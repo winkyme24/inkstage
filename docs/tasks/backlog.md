@@ -128,3 +128,19 @@ The plan document is at v0.4 and reflects everything above. Where the plan and t
 - **NUL characters in user text** (architect): rule text rejects `\x00`, but project names and other plain string columns do not; on PostgreSQL that is a 500 instead of `validation_failed`. Define one shared text type for user-entered strings and use it everywhere.
 - **Derived coverage for singleton sub-resources** (coordinator, architect): settings and the metering routes are added to the covered set by hand. Let the isolation registry describe them so their coverage is derived like the rest.
 - **PostgreSQL suite over one minute** (coordinator, architect): about 63 s at Task 005. Bring it back under a minute before Tasks 006–007 add more generated tests (e.g. one migrated schema per session with truncation between tests, or parallel runs).
+
+## Follow-ups from the Task 006 review
+
+In progress:
+- **`usage_events` insert-or-replace hole** (architect, PR #16 review point 2): on SQLite, `REPLACE` with a new `id` and an existing `(call_id, unit)` overwrites a billing line. A small fix PR is under way (branch `fix/usage-events-replace-guard`): migration `0007` recreates the SQLite trigger with `unique_key=("call_id", "unit")`, plus a completeness test derived from model metadata (`AGENTS.md` rule 5). Coordinator review only.
+
+Later (architect):
+- **Writes without the project lock are possible by construction.** `EntityStore.for_project(lock=False)` returns an object with `create` / `replace` available. The store should remember whether it holds the project lock and refuse writes when it does not. Do it the next time this file is touched (Task 007 or the trash feature).
+- **Undelete must re-check place cycles.** A chain through a deleted place is treated as ended, so a cycle can exist "through" a deleted node and is harmless while it stays deleted. The future trash-and-restore feature must run the place-chain check when it brings an entity back.
+- **N+1 on entity lists.** `output()` resolves references with one query per entity; resolve them per page in one batch when lists grow.
+
+Later (coordinator):
+- **Record where a restore came from** (`restored_from` on the revision row): the history list cannot tell a restore from an edit today. Useful for retcon analysis (design D4).
+- **Search cost.** Entity `q` search scans the project in batches on every request; fine at hundreds of entities, revisit before projects reach thousands.
+- **One write-session pattern.** The project-level write dependency from Task 006 and the backlog item "immediate session for non-GET requests on SQLite" become one pattern used by every non-GET route.
+- **`extra_fields` keys** have no length limit or NUL check; cover them with the shared text type (Task 008 item 2).
