@@ -20,6 +20,27 @@
 
 ---
 
+## Status
+
+> 🚧 **Inkstage is in early development.** What exists today is a backend API with tests; there is no user interface yet. Everything listed under "What works today" is merged and working. The sections after it describe what Inkstage is being built to do.
+
+### What works today
+
+A backend API (Python, FastAPI) that runs on SQLite or PostgreSQL. Every feature below is tested on both databases in CI. Model features use your own API key.
+
+- **Bring in your outline, word for word** — paste an outline and it becomes a tree of editable nodes. The model only marks where to cut; the server slices your text, so nothing you wrote is reworded.
+- **You approve what goes into your story** — AI suggestions arrive as proposals. You read them, edit them, and only then write them into the outline, at the place you pointed to. If the outline changed in the meantime, you are told what changed before anything is written.
+- **An outline that knows what is settled** — each node is fixed, rough or still open; scenes you are determined to show can be pinned; fragments can wait unplaced until you know where they go.
+- **Ask about your own story** — a question is answered against your outline, your characters and your rules, in the background, with the cost of each run recorded.
+- **Characters and world** — characters (public persona and true self), places, factions, items and lore with provenance and sources; every change is kept as a version you can restore.
+- **Idea pool** — fragments, tags, search, discard and restore.
+- **Projects** — genres, target forms, logic and setting rigor, and your own standing rules for the AI.
+- **Your own model keys** — Anthropic, OpenAI and any OpenAI-compatible provider (for example xAI's Grok, DeepSeek or Gemini's compatible endpoint). Keys are encrypted at rest, with priorities, monthly caps and failover between keys.
+- **Usage metering** — every model call records tokens and cost, priced from your own price list; unknown cost is shown as unknown, never as zero.
+- **Accounts and isolation** — four account tiers, server-side sessions, an append-only audit log, and every user's work scoped to that user in one central place; a test fails if any route is left uncovered.
+
+In progress: help at a place on the outline — getting from one point to another, making a required turn believable, grounding an emotion in events, and filling the world with people who are not stock figures — plus export and import of whole projects. Next: a writing interface and Docker deployment. To run the backend locally, see [`server/README.md`](server/README.md).
+
 ## Why Inkstage
 
 AI has made it easier than ever to generate words, images and video. Yet the easier it becomes to generate, the rarer a good story gets.
@@ -33,23 +54,6 @@ Inkstage is not a machine that writes for you. It is a set of tools that works t
 - **Like a partner who learns you.** From every choice you make and every edit you keep, it learns your taste and your voice.
 
 But it is only ever a pen. You pick the ideas, you set the taste, you decide where the story goes. The same pen writes very different works in different hands — the quality of the result still belongs to the creator.
-
-## Status
-
-> 🚧 **Inkstage is in early development.** The backend foundation and the first story-layer tables are working; there is no user interface yet. The sections after this one describe what Inkstage is being built to do. Stars, ideas and early contributors are very welcome.
-
-### What works today
-
-A backend API (Python, FastAPI) that runs on SQLite or PostgreSQL. Every feature below is tested on both databases in CI.
-
-- **Accounts and roles** — four tiers (admin, super admin, operator, user), server-side sessions, an append-only audit log, a command-line tool for the server operator.
-- **Isolation** — every user's projects, keys and writing are scoped to that user in one central place; a test fails if any route is left uncovered.
-- **Your own model keys** — Anthropic, OpenAI and any OpenAI-compatible provider (DeepSeek, Grok, Gemini and others). Keys are encrypted at rest, with priorities, monthly caps and failover between keys.
-- **Usage metering** — every model call records tokens and cost, priced from your own price list; unknown cost is shown as unknown, never as zero.
-- **Projects** — genres, target forms, logic and setting rigor, and the project's own rules for the reviewers.
-- **Characters and world** — characters (public persona and true self), places, factions, items and lore with provenance and sources; every change is kept as a version you can restore.
-
-In progress: the idea pool. Next: a writing interface and Docker deployment. To run the backend locally, see [`server/README.md`](server/README.md).
 
 ## The Scene Workbench
 
