@@ -153,3 +153,8 @@ Later (coordinator):
 
 - **Lock object from `project_writer()`** (architect): stores declare that they hold the project lock with a constructor flag (`locked=True`). When a third store appears, `project_writer()` should yield a lock token that only it can create, and stores accept only that token.
 - **Rename `ideas.check` → `verification`, and add the list index** (architect, coordinator; **assigned to Task 011**): `check` is a reserved word. Rename it in the migration that adds `assist_runs` / `assist_items` (design `outline-and-assist.md` §7, end), and add the index `(project_id, created_at, id)` on `ideas` in the same migration.
+
+## Follow-ups from the Task 008 review (architect)
+
+- **Test cleanup must not hit the wrong database:** the PostgreSQL cleanup fixture truncates every table with the append-only triggers disabled. Refuse to run unless the database name contains `test`.
+- **Keys that always answer 403** are tried first on every call and fail over each time. When the workbench makes many calls, remember a recent 403 per credential for a few minutes and try it last.
