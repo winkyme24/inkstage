@@ -1,0 +1,338 @@
+import logging
+from asyncio import CancelledError
+from dataclasses import dataclass
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import BaseModel, Field, ValidationError, model_validator
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.ai.metering import actions, calls, finish_action
+from app.ai.router import AiRouter
+from app.ai.types import CallContext, Capability, TextRequest
+from app.core.errors import AppError
+from app.core.ownership import OwnedRepository
+from app.core.user_text import UserText
+from app.db.base import utc_now
+from app.db.models import AssistItem, AssistRun, Entity, ModelCall, User
+from app.services.assist.context import (
+    Anchor,
+    assemble_context,
+    entities,
+    validate_anchor,
+)
+from app.services.assist.tools import (
+    ITEM_STATES,
+    TOOLS,
+    Fields,
+    Option,
+    parse_items,
+    prompt,
+)
+from app.services.entity_data import entity_validation_error, invalid_field
+from app.services.outline import OutlineStore
+from app.services.outline_data import EntityIds
+from app.services.projects import project_repository
+from app.services.runner import Runner
+
+logger = logging.getLogger(__name__)
+ACTIVE = ("queued", "running")
+type RunStatus = Literal[
+    "queued", "running", "succeeded", "failed", "interrupted", "cancelled"
+]
+type TerminalStatus = Literal["succeeded", "failed", "interrupted", "cancelled"]
+type ItemState = Literal["open", "picked", "dismissed", "ignored", "fixed", "answered"]
+
+
+class RunOptions(Fields):
+    second_review: bool = False
+    auto_context: bool = True
+
+
+class RunCreate(Fields):
+    tool: Annotated[UserText, Field(min_length=1, max_length=32)]
+    anchor: Anchor = Field(default_factory=Anchor)
+    input: dict[str, object] = Field(default_factory=dict)
+    entity_ids: EntityIds = Field(default_factory=list)
+    session_id: UUID | None = None
+    options: RunOptions = Field(default_factory=RunOptions)
+
+
+class ItemPatch(Fields):
+    state: ItemState | None = None
+    note: Annotated[UserText, Field(max_length=500)] | None = None
+
+    @model_validator(mode="after")
+    def reject_null_state(self) -> "ItemPatch":
+        if "state" in self.model_fields_set and self.state is None:
+            raise invalid_field("body.state", "null_not_allowed")
+        return self
+
+
+def runs(session: AsyncSession, owner: UUID) -> OwnedRepository[AssistRun]:
+    return OwnedRepository(session, AssistRun, owner, AssistRun.erased_at.is_(None))
+
+
+def project_runs(
+    session: AsyncSession, owner: UUID, project_id: UUID
+) -> OwnedRepository[AssistRun]:
+    return OwnedRepository(
+        session,
+        AssistRun,
+        owner,
+        (AssistRun.project_id == project_id) & AssistRun.erased_at.is_(None),
+    )
+
+
+def run_items(session: AsyncSession, run: AssistRun) -> OwnedRepository[AssistItem]:
+    return OwnedRepository(
+        session,
+        AssistItem,
+        run.owner_id,
+        (AssistItem.project_id == run.project_id) & (AssistItem.run_id == run.id),
+    )
+
+
+async def create_run(
+    session: AsyncSession, owner: UUID, project_id: UUID, data: RunCreate
+) -> AssistRun:
+    project = await project_repository(session, owner).get(project_id, for_update=True)
+    tool = TOOLS.get(data.tool)
+    if tool is None:
+        raise invalid_field("body.tool", "assist_unknown_tool")
+    if data.anchor.kind not in tool.anchors:
+        raise invalid_field("body.anchor", "assist_anchor_shape")
+    try:
+        inputs = tool.input_model.model_validate(data.input).model_dump(mode="json")
+    except ValidationError as exc:
+        raise entity_validation_error(exc, "body.input") from None
+
+    # Every enqueue for this owner locks the same account row on PostgreSQL.
+    # SQLite's immediate writer serializes enqueue across projects.
+    await session.execute(select(User.id).where(User.id == owner).with_for_update())
+    if (
+        len(
+            await runs(session, owner).list(
+                limit=2, extra=(AssistRun.status.in_(ACTIVE),)
+            )
+        )
+        >= 2
+    ):
+        raise AppError("assist.too_many_runs", 429)
+    validate_anchor(data.anchor, await OutlineStore(session, project).list_nodes())
+    if data.entity_ids:
+        known = await entities(session, project).list(
+            limit=None, extra=(Entity.id.in_(data.entity_ids),)
+        )
+        found = {entity.id for entity in known}
+        for i, identifier in enumerate(data.entity_ids):
+            if identifier not in found:
+                raise invalid_field(f"body.entity_ids.{i}", "reference_missing")
+    inputs["entity_ids"] = [str(identifier) for identifier in data.entity_ids]
+    action = await actions(session, owner).create(
+        project_id=project_id, type=f"assist.{data.tool}", status="running"
+    )
+    return await project_runs(session, owner, project_id).create(
+        project_id=project_id,
+        tool=data.tool,
+        status="queued",
+        anchor=data.anchor.model_dump(mode="json", exclude_unset=True),
+        session_id=data.session_id,
+        input=inputs,
+        options=data.options.model_dump(mode="json"),
+        manifest={},
+        action_id=action.id,
+    )
+
+
+async def complete(
+    repo: OwnedRepository[AssistRun],
+    run: AssistRun,
+    status: TerminalStatus,
+    **values: object,
+) -> AssistRun:
+    now = utc_now()
+    action_status = "interrupted" if status == "cancelled" else status
+    await finish_action(
+        repo.session, run.owner_id, run.action_id, action_status, finished_at=now
+    )
+    return await repo.update(
+        run.id, status=status, step=None, finished_at=now, updated_at=now, **values
+    )
+
+
+async def interrupt_stale_runs(session: AsyncSession) -> None:
+    # Startup can enumerate account IDs without bypassing owned-table scoping.
+    owners = await session.scalars(select(User.id))
+    for owner in owners:
+        repo = runs(session, owner)
+        for run in await repo.list(limit=None, extra=(AssistRun.status.in_(ACTIVE),)):
+            await complete(repo, run, "interrupted")
+
+
+async def item_patch(
+    session: AsyncSession, run: AssistRun, item_id: UUID, data: ItemPatch
+) -> AssistItem:
+    repo = run_items(session, run)
+    item = await repo.get(item_id)
+    if data.state is not None and data.state not in ITEM_STATES[item.kind]:
+        raise invalid_field("body.state", "assist_item_state")
+    values = data.model_dump(exclude_unset=True)
+    return (
+        await repo.update(item.id, updated_at=utc_now(), **values) if values else item
+    )
+
+
+async def erase(repo: OwnedRepository[AssistRun], run: AssistRun) -> None:
+    items = run_items(repo.session, run)
+    for item in await items.list(limit=None):
+        await items.update(
+            item.id, content={}, note=None, verification=None, updated_at=utc_now()
+        )
+    now = utc_now()
+    await repo.update(
+        run.id, anchor={}, input={}, manifest={}, erased_at=now, updated_at=now
+    )
+
+
+def resolve_names(option: Option, cards: list[Entity]) -> dict[str, object]:
+    output = option.model_dump(mode="json")
+    nodes = []
+    for node in option.nodes:
+        values = node.model_dump(mode="json")
+        ids: list[str] = []
+        unmatched: list[str] = []
+        for name in node.entity_names:
+            matches = [card.id for card in cards if card.name == name]
+            if not matches:
+                matches = [card.id for card in cards if name in card.aliases]
+            if len(matches) == 1:
+                ids.append(str(matches[0]))
+            else:
+                unmatched.append(name)
+        values.update(entity_ids=list(dict.fromkeys(ids)), entity_names=unmatched)
+        nodes.append(values)
+    output["nodes"] = nodes
+    return output
+
+
+@dataclass
+class AssistService:
+    ai: AiRouter
+    runner: Runner
+
+    async def cancel(self, owner: UUID, project_id: UUID, run_id: UUID) -> AssistRun:
+        await self.runner.cancel(run_id)
+        # The task may have been cancelled before its coroutine ever started.
+        async with self.ai.meter.write.begin() as session:
+            repo = project_runs(session, owner, project_id)
+            run = await repo.get(run_id, for_update=True)
+            if run.status in ACTIVE:
+                run = await complete(repo, run, "cancelled")
+            return run
+
+    async def execute(self, owner: UUID, project_id: UUID, run_id: UUID) -> None:
+        try:
+            async with self.ai.meter.write.begin() as session:
+                repo = project_runs(session, owner, project_id)
+                run = await repo.get(run_id, for_update=True)
+                if run.status != "queued":
+                    return
+                project = await project_repository(session, owner).get(project_id)
+                tool = TOOLS[run.tool]
+                version, system = prompt(tool)
+                messages, manifest = await assemble_context(session, project, run)
+                manifest["prompts"] = {run.tool: version}
+                await repo.update(
+                    run.id,
+                    status="running",
+                    step="generate",
+                    manifest=manifest,
+                    updated_at=utc_now(),
+                )
+            result = await self.ai.generate_text(
+                CallContext(owner, run.action_id, project_id, tool.role),
+                Capability.TEXT,
+                tool.tier,
+                TextRequest(
+                    system=system,
+                    messages=messages,
+                    max_tokens=4096,
+                    json_schema=tool.output_model.model_json_schema(),
+                ),
+            )
+            parsed, partial = parse_items(tool, result.result.text, run.input)
+            await self.finish(
+                owner, project_id, run_id, "succeeded", items=parsed, partial=partial
+            )
+        except CancelledError:
+            await self.finish(owner, project_id, run_id, "cancelled")
+            raise
+        except AppError as exc:
+            await self.finish(owner, project_id, run_id, "failed", error_code=exc.code)
+        except Exception as exc:
+            logger.error("Assist run %s failed with %s", run_id, type(exc).__name__)
+            await self.finish(
+                owner, project_id, run_id, "failed", error_code="internal_error"
+            )
+
+    async def finish(
+        self,
+        owner: UUID,
+        project_id: UUID,
+        run_id: UUID,
+        status: TerminalStatus,
+        *,
+        items: list[tuple[str, BaseModel]] | None = None,
+        partial: bool = False,
+        error_code: str | None = None,
+    ) -> None:
+        async with self.ai.meter.write.begin() as session:
+            repo = project_runs(session, owner, project_id)
+            run = await repo.get(run_id, for_update=True)
+            if run.status not in ACTIVE:
+                return
+            attempts = await calls(session, owner).list(
+                limit=None,
+                extra=(ModelCall.action_id == run.action_id,),
+                order_by=(ModelCall.attempt.asc(),),
+            )
+            manifest = dict(run.manifest)
+            if attempts:
+                manifest["steps"] = [
+                    {
+                        "provider": attempt.provider,
+                        "model": attempt.model,
+                        "call_id": str(attempt.id),
+                    }
+                    for attempt in attempts
+                ]
+            cards: list[Entity] = []
+            if items and any(isinstance(content, Option) for _, content in items):
+                # Resolve names against the project's current cards.
+                cards = await OwnedRepository(
+                    session,
+                    Entity,
+                    owner,
+                    (Entity.project_id == project_id) & Entity.deleted_at.is_(None),
+                ).list(limit=None)
+            repo_items = run_items(session, run)
+            for position, (kind, content) in enumerate(items or [], start=1):
+                await repo_items.create(
+                    project_id=project_id,
+                    run_id=run.id,
+                    position=position,
+                    kind=kind,
+                    content=resolve_names(content, cards)
+                    if isinstance(content, Option)
+                    else content.model_dump(mode="json"),
+                )
+            await complete(
+                repo,
+                run,
+                status,
+                manifest=manifest,
+                partial=partial,
+                error_code=error_code,
+            )

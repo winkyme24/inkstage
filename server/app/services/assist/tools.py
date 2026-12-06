@@ -1,0 +1,170 @@
+import json
+from collections import Counter
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from app.ai.types import Tier
+from app.core.errors import AppError
+from app.core.user_text import UserText
+from app.services.outline_data import Body, Purpose, State, Title
+
+type AnchorKind = Literal["outline", "node", "span"]
+type ExplanatoryText = Annotated[UserText, Field(min_length=1, max_length=4000)]
+
+
+class Fields(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class FreeQuestion(Fields):
+    question: Annotated[UserText, Field(min_length=1, max_length=4000)]
+    want_options: bool = False
+
+
+class Answer(Fields):
+    text: ExplanatoryText
+
+
+class ProposedNode(Fields):
+    title: Title
+    body: Body | None
+    purpose: Purpose | None
+    state: State
+    entity_names: list[Title]
+
+
+class Option(Fields):
+    title: Title
+    flavour: Literal["expected", "surprise"]
+    nodes: list[ProposedNode] = Field(min_length=1, max_length=30)
+    holds_because: ExplanatoryText
+    draws_on: list[ExplanatoryText]
+    does: list[ExplanatoryText]
+    sets_up: list[ExplanatoryText]
+    costs: ExplanatoryText
+    conflicts_with: list[ExplanatoryText]
+
+
+class AnswerItem(Fields):
+    kind: Literal["answer"]
+    content: Answer
+
+
+class OptionItem(Fields):
+    kind: Literal["option"]
+    content: Option
+
+
+class FreeQuestionOutput(Fields):
+    items: list[AnswerItem | OptionItem]
+
+
+@dataclass(frozen=True)
+class ItemSpec:
+    model: type[BaseModel]
+    expected: range | None = None
+    enabled_by: str | None = None
+    keep_at_most: int | None = None
+
+    def enabled(self, inputs: Mapping[str, object]) -> bool:
+        return self.enabled_by is None or inputs.get(self.enabled_by) is True
+
+
+@dataclass(frozen=True)
+class Tool:
+    anchors: frozenset[AnchorKind]
+    input_model: type[BaseModel]
+    items: dict[str, ItemSpec]
+    output_model: type[BaseModel]
+    role: str
+    tier: Tier
+    prompt_file: str
+
+
+TOOLS = {
+    "free_question": Tool(
+        frozenset({"outline", "node", "span"}),
+        FreeQuestion,
+        {
+            "answer": ItemSpec(Answer, expected=range(1, 2), keep_at_most=1),
+            "option": ItemSpec(Option, expected=range(3, 6), enabled_by="want_options"),
+        },
+        FreeQuestionOutput,
+        "assist",
+        "strong",
+        "free_question.md",
+    ),
+}
+PROMPTS = Path(__file__).resolve().parents[2] / "prompts"
+ITEM_STATES = {
+    "answer": {"open", "dismissed"},
+    "option": {"open", "picked", "dismissed"},
+    "proposal": {"open", "picked", "dismissed"},
+    "finding": {"open", "ignored", "fixed"},
+    "question": {"open", "answered"},
+    "verdict": {"open"},
+}
+
+
+def prompt(tool: Tool) -> tuple[str, str]:
+    header, _, body = (
+        (PROMPTS / tool.prompt_file).read_text(encoding="utf-8").partition("\n")
+    )
+    name, separator, version = header.partition(": ")
+    if separator != ": " or name != "version" or not version or not body.strip():
+        raise ValueError("Invalid assist prompt version header")
+    return version, body.strip()
+
+
+def json_items(text: str) -> list[object]:
+    decoder = json.JSONDecoder()
+    for offset, char in enumerate(text):
+        if char not in "{[":
+            continue
+        try:
+            value, _ = decoder.raw_decode(text, offset)
+        except (ValueError, RecursionError):
+            continue
+        if isinstance(value, dict):
+            value = value.get("items")
+        if isinstance(value, list):
+            return value
+        break
+    raise AppError("assist.unparseable_output", 422)
+
+
+def parse_items(
+    tool: Tool, text: str, inputs: Mapping[str, object]
+) -> tuple[list[tuple[str, BaseModel]], bool]:
+    items: list[tuple[str, BaseModel]] = []
+    counts: Counter[str] = Counter()
+    values = json_items(text)
+    for value in values:
+        if not isinstance(value, dict) or set(value) != {"kind", "content"}:
+            continue
+        kind = value["kind"]
+        if not isinstance(kind, str) or (spec := tool.items.get(kind)) is None:
+            continue
+        if not spec.enabled(inputs) or (
+            spec.keep_at_most is not None and counts[kind] >= spec.keep_at_most
+        ):
+            continue
+        try:
+            content = spec.model.model_validate(value["content"])
+        except ValidationError:
+            continue
+        items.append((kind, content))
+        counts[kind] += 1
+    if not items:
+        raise AppError("assist.unparseable_output", 422)
+    partial = len(items) != len(values) or any(
+        spec.expected is not None
+        and spec.enabled(inputs)
+        and counts[kind] not in spec.expected
+        for kind, spec in tool.items.items()
+    )
+    return items, partial

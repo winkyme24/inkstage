@@ -31,9 +31,7 @@
   "ai.malformed_response": "The model provider returned an unusable response.",
   "ai.invalid_request": "The model provider could not accept this request.",
   "ai.content_refused": "The model provider refused the request.",
-  "ai.not_supported": "The selected adapter does not support this option."
+  "ai.not_supported": "The selected adapter does not support this option.",
+  "assist.too_many_runs": "You already have two assist runs pending.",
+  "assist.unparseable_output": "The model returned no usable assist items."
 }
-
-
-
-

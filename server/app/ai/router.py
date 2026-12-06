@@ -217,9 +217,11 @@ class AiRouter:
             )
             failure: ProviderError | None = None
             try:
-                result = await self.adapters[pair.provider].generate_text(
-                    request, credential
-                )
+                adapter = self.adapters[pair.provider]
+                payload = request
+                if request.json_schema is not None and not adapter.supports_json_schema:
+                    payload = request.model_copy(update={"json_schema": None})
+                result = await adapter.generate_text(payload, credential)
                 credential.usage = result.usage
                 credential.request_id = result.provider_request_id
                 attempt.status = "ok"

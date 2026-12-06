@@ -62,6 +62,8 @@ def finish(value: object, requested_stop: bool) -> StopReason:
 
 
 class CompatibleAdapter:
+    supports_json_schema = False
+
     def __init__(
         self, settings: Settings, transport: httpx.AsyncBaseTransport | None = None
     ) -> None:

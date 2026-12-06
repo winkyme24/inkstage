@@ -10,6 +10,7 @@ from app.ai.metering import (
     actions,
     load_usage,
     monthly_usage,
+    summary_total,
     usd,
 )
 from app.core.auth import CurrentUser
@@ -92,23 +93,6 @@ async def action_detail(
     return {
         **action_output(row, records),
         "calls": [call_output(record) for record in records],
-    }
-
-
-def summary_total(records: list[CallUsage]) -> dict[str, object]:
-    known_cost = 0
-    unknown_calls = 0
-    for record in records:
-        cost = record.total
-        if cost is None:
-            unknown_calls += 1
-        else:
-            known_cost += cost
-    return {
-        "call_count": len(records),
-        "cost_usd": usd(known_cost) if unknown_calls == 0 else None,
-        "known_cost_usd": usd(known_cost),
-        "unknown_cost_calls": unknown_calls,
     }
 
 

@@ -122,7 +122,7 @@ def parse_data(
 
 
 def character_brief(entity: Entity, viewer: str) -> CharacterData:
-    if viewer != "author":
+    if viewer not in {"author", "writer", "reviewer"}:
         raise ValueError("Unsupported character brief viewer")
     if entity.kind != "character":
         raise ValueError("Expected a character entity")

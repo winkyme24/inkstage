@@ -78,6 +78,8 @@ def payload(request: TextRequest, credential: ProviderCredential) -> dict[str, A
 
 
 class ClaudeAdapter:
+    supports_json_schema = True
+
     def __init__(
         self, settings: Settings, transport: httpx2.AsyncBaseTransport | None = None
     ) -> None:

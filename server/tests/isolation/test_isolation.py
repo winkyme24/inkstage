@@ -27,6 +27,7 @@ from app.services.projects import project_children, project_repository
 from tests.accounts.conftest import AccountFactory
 from tests.accounts.test_auth import login
 
+from .test_assist import ASSIST_REGISTRY, ASSIST_ROUTES
 from .test_usage_isolation import METERING_REGISTRY, METERING_ROUTES
 
 PROJECT_BODY = {"name": "Sample project", "writing_language": "zh-Hans"}
@@ -167,7 +168,11 @@ def assert_route_coverage(app: FastAPI) -> None:
         assert path is not None and methods, f"Unhandled route: {route}"
         actual.update((method, path) for method in methods)
 
-    covered = METERING_ROUTES | {("GET", SETTINGS_PATH), ("PUT", SETTINGS_PATH)}
+    covered = (
+        METERING_ROUTES
+        | ASSIST_ROUTES
+        | {("GET", SETTINGS_PATH), ("PUT", SETTINGS_PATH)}
+    )
     for resource in REGISTRY.values():
         covered.update(resource.routes)
     for history in HISTORY_REGISTRY.values():
@@ -207,7 +212,13 @@ def test_isolation_registry_covers_all_owned_models() -> None:
         for mapper in Base.registry.mappers
         if issubclass(mapper.class_, OwnedMixin)
     }
-    assert owned == set(REGISTRY) | set(METERING_REGISTRY) | set(HISTORY_REGISTRY)
+    assert (
+        owned
+        == set(REGISTRY)
+        | set(METERING_REGISTRY)
+        | set(HISTORY_REGISTRY)
+        | ASSIST_REGISTRY
+    )
     owned_tables = {model.__tablename__ for model in owned}
     assert not owned_tables & INFRASTRUCTURE_TABLES
     assert set(Base.metadata.tables) == owned_tables | INFRASTRUCTURE_TABLES

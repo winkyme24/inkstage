@@ -220,9 +220,11 @@ class OutlineStore:
         changes = data.model_dump(mode="json", exclude_unset=True)
         if data.entity_ids is not None:
             await self._validate_entities(data.entity_ids, node.entity_ids)
-        if changes:
-            changes["updated_at"] = utc_now()
-        return await self._nodes.update(node_id, **changes)
+        if not any(getattr(node, field) != value for field, value in changes.items()):
+            return node
+        return await self._nodes.update(
+            node_id, revision=node.revision + 1, updated_at=utc_now(), **changes
+        )
 
     async def _subtree(self, node: OutlineNode) -> OutlineBranch:
         return outline_branches(await self.list_nodes())[node.id]
@@ -242,7 +244,11 @@ class OutlineStore:
                 raise invalid_field("body.parent_id", "outline_too_deep")
             position = await self._position(data, moving=node_id)
         return await self._nodes.update(
-            node_id, parent_id=data.parent_id, position=position, updated_at=utc_now()
+            node_id,
+            parent_id=data.parent_id,
+            position=position,
+            updated_at=utc_now(),
+            revision=node.revision + 1,
         )
 
     async def delete(self, node_id: UUID) -> None:

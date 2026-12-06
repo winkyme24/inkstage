@@ -32,7 +32,7 @@ class IdeaOutput(BaseModel):
     text: str
     tags: list[str]
     status: IdeaStatus
-    check: dict[str, object] | None
+    verification: dict[str, object] | None
     created_at: datetime
     updated_at: datetime
 
