@@ -12,6 +12,14 @@ Authors can build and edit their cast and their world, with every change kept as
 
 ## Scope
 
+### 0. Harden the project-child helper first (architect, Task 005 review)
+
+Do these before adding the first table, in their own commit:
+
+- **A child table cannot forget the helper.** Add a metadata test: every mapped class that uses `ProjectChildMixin` has a foreign key whose column pairs are exactly `(project_id → projects.id, owner_id → projects.owner_id)`. Today a model that omits `project_child_constraints()` has no project foreign key at all and nothing fails. Prove the test fires with a test-only model that leaves the constraints out.
+- **`project_id` is immutable on the flush path too.** The repository refuses a `project_id` change, but `row.project_id = other` followed by a flush would move a child between the owner's own projects. Extend the existing `before_flush` guard that protects `owner_id` to refuse a changed `project_id` on any `ProjectChildMixin` row, with a test on both engines.
+- Read `projects.settings` only through `ProjectSettings.from_storage`, never the raw column.
+
 ### 1. `entities` (owned, soft-deleted)
 
 | Field | Notes |
