@@ -1,0 +1,171 @@
+from collections.abc import AsyncIterator
+from datetime import datetime
+from typing import Annotated, Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Request
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.core.auth import CurrentUser
+from app.db.models.entities import Entity
+from app.db.models.outline import OutlineNode
+from app.db.session import SessionDependency
+from app.services.entity_data import EntityKind
+from app.services.outline import (
+    OutlineBranch,
+    OutlineStore,
+    outline_tree,
+    outline_writer,
+)
+from app.services.outline_data import (
+    OutlineBulk,
+    OutlineCreate,
+    OutlineMove,
+    OutlinePatch,
+    State,
+)
+
+router = APIRouter(prefix="/api/projects/{project_id}/outline/nodes")
+
+
+class ResolvedEntity(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    name: str
+    kind: EntityKind
+
+
+class MissingEntity(BaseModel):
+    id: UUID
+    missing: Literal[True] = True
+
+
+class NodeSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    parent_id: UUID | None
+    position: int | None
+    title: str
+    state: State
+    pinned: bool
+    created_at: datetime
+    updated_at: datetime
+    entities: list[ResolvedEntity | MissingEntity] = Field(default_factory=list)
+
+
+class NodeDetail(NodeSummary):
+    body: str | None
+    purpose: str | None
+
+
+class TreeNode(NodeSummary):
+    body: str | None = None
+    purpose: str | None = None
+    children: list["TreeNode"]
+
+
+class OutlineTree(BaseModel):
+    tree: list[TreeNode]
+    unplaced: list[TreeNode]
+
+
+def references(
+    node: OutlineNode, entities: dict[str, Entity]
+) -> list[ResolvedEntity | MissingEntity]:
+    return [
+        ResolvedEntity.model_validate(entity)
+        if (entity := entities.get(value)) is not None
+        else MissingEntity(id=UUID(value), missing=True)
+        for value in node.entity_ids
+    ]
+
+
+async def detail(store: OutlineStore, node: OutlineNode) -> NodeDetail:
+    output = NodeDetail.model_validate(node)
+    output.entities = references(node, await store.resolve_entities([node]))
+    return output
+
+
+def tree_node(
+    branch: OutlineBranch, entities: dict[str, Entity], *, bodies: bool
+) -> TreeNode:
+    node = branch.node
+    values = NodeSummary.model_validate(node).model_dump()
+    if bodies:
+        values.update(body=node.body, purpose=node.purpose)
+    values["entities"] = references(node, entities)
+    return TreeNode(
+        **values,
+        children=[
+            tree_node(child, entities, bodies=bodies) for child in branch.children
+        ],
+    )
+
+
+async def read_store(
+    project_id: UUID, user: CurrentUser, session: SessionDependency
+) -> OutlineStore:
+    return await OutlineStore.for_project(session, user.id, project_id)
+
+
+async def write_store(
+    project_id: UUID, user: CurrentUser, request: Request, session: SessionDependency
+) -> AsyncIterator[OutlineStore]:
+    await session.commit()
+    factory: async_sessionmaker[AsyncSession] = request.app.state.write_session_factory
+    async with outline_writer(factory, user.id, project_id) as store:
+        yield store
+
+
+ReadStore = Annotated[OutlineStore, Depends(read_store)]
+WriteStore = Annotated[OutlineStore, Depends(write_store, scope="function")]
+
+
+@router.get("", response_model_exclude_unset=True)
+async def list_nodes(store: ReadStore, bodies: bool = False) -> OutlineTree:
+    nodes = await store.list_nodes()
+    tree, unplaced = outline_tree(nodes)
+    entities = await store.resolve_entities(nodes)
+    return OutlineTree(
+        tree=[tree_node(branch, entities, bodies=bodies) for branch in tree],
+        unplaced=[tree_node(branch, entities, bodies=bodies) for branch in unplaced],
+    )
+
+
+@router.post("", status_code=201)
+async def create_node(data: OutlineCreate, store: WriteStore) -> NodeDetail:
+    return await detail(store, await store.create(data))
+
+
+@router.post("/bulk", status_code=201)
+async def create_nodes(data: OutlineBulk, store: WriteStore) -> list[TreeNode]:
+    branches = await store.create_bulk(data)
+    entities = await store.resolve_entities(
+        node for branch in branches for node in branch.walk()
+    )
+    return [tree_node(branch, entities, bodies=True) for branch in branches]
+
+
+@router.get("/{node_id}")
+async def get_node(node_id: UUID, store: ReadStore) -> NodeDetail:
+    return await detail(store, await store.get(node_id))
+
+
+@router.patch("/{node_id}")
+async def update_node(
+    node_id: UUID, data: OutlinePatch, store: WriteStore
+) -> NodeDetail:
+    return await detail(store, await store.update(node_id, data))
+
+
+@router.delete("/{node_id}", status_code=204)
+async def delete_node(node_id: UUID, store: WriteStore) -> None:
+    await store.delete(node_id)
+
+
+@router.post("/{node_id}/move")
+async def move_node(node_id: UUID, data: OutlineMove, store: WriteStore) -> NodeDetail:
+    return await detail(store, await store.move(node_id, data))

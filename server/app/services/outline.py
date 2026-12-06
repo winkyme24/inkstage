@@ -1,0 +1,294 @@
+from collections.abc import AsyncIterator, Iterable, Iterator
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+from uuid import UUID
+
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.core.errors import AppError
+from app.db.base import utc_now
+from app.db.models.entities import Entity
+from app.db.models.outline import OutlineNode
+from app.db.models.projects import Project
+from app.services.entity_data import invalid_field
+from app.services.outline_data import (
+    MAX_DEPTH,
+    BulkNode,
+    NodeFields,
+    OutlineBulk,
+    OutlineCreate,
+    OutlineMove,
+    OutlinePatch,
+    Placement,
+)
+from app.services.projects import (
+    ProjectChildRepository,
+    project_repository,
+    project_writer,
+)
+
+POSITION_GAP = 2**20
+MAX_POSITION = 2**63 - 1
+
+
+@dataclass
+class OutlineBranch:
+    node: OutlineNode
+    children: list["OutlineBranch"] = field(default_factory=list)
+
+    def walk(self) -> Iterator[OutlineNode]:
+        yield self.node
+        for child in self.children:
+            yield from child.walk()
+
+
+def outline_branches(nodes: Iterable[OutlineNode]) -> dict[UUID, OutlineBranch]:
+    branches = {node.id: OutlineBranch(node) for node in nodes}
+    for branch in branches.values():
+        if branch.node.parent_id is not None:
+            branches[branch.node.parent_id].children.append(branch)
+    return branches
+
+
+def outline_tree(
+    nodes: Iterable[OutlineNode],
+) -> tuple[list[OutlineBranch], list[OutlineBranch]]:
+    roots: list[OutlineBranch] = []
+    unplaced: list[OutlineBranch] = []
+    for branch in outline_branches(nodes).values():
+        node = branch.node
+        if node.position is None:
+            unplaced.append(branch)
+        elif node.parent_id is None:
+            roots.append(branch)
+    unplaced.sort(
+        key=lambda branch: (branch.node.created_at, branch.node.id), reverse=True
+    )
+    return roots, unplaced
+
+
+class OutlineStore:
+    def __init__(
+        self, session: AsyncSession, project: Project, *, locked: bool = False
+    ) -> None:
+        self._nodes = ProjectChildRepository(
+            session, OutlineNode, project, OutlineNode.deleted_at.is_(None)
+        )
+        self._entities = ProjectChildRepository(
+            session, Entity, project, Entity.deleted_at.is_(None)
+        )
+        self._locked = locked
+
+    @classmethod
+    async def for_project(
+        cls, session: AsyncSession, owner: UUID, project_id: UUID
+    ) -> "OutlineStore":
+        project = await project_repository(session, owner).get(project_id)
+        return cls(session, project)
+
+    def _require_lock(self) -> None:
+        if not self._locked or not self._nodes.session.in_transaction():
+            raise RuntimeError("Outline writes require a project lock")
+
+    async def get(self, node_id: UUID) -> OutlineNode:
+        return await self._nodes.get(node_id)
+
+    async def list_nodes(self) -> list[OutlineNode]:
+        return await self._nodes.list(
+            limit=None, order_by=(OutlineNode.position.asc(), OutlineNode.id.asc())
+        )
+
+    async def _find_entities(self, ids: set[UUID]) -> dict[str, Entity]:
+        if not ids:
+            return {}
+        # Very large outlines can exceed the database's bind parameter limit.
+        rows = await self._entities.list(
+            limit=None, extra=(Entity.id.in_(ids),) if len(ids) <= 900 else ()
+        )
+        return {str(row.id): row for row in rows if row.id in ids}
+
+    async def resolve_entities(self, nodes: Iterable[OutlineNode]) -> dict[str, Entity]:
+        return await self._find_entities(
+            {UUID(value) for n in nodes for value in n.entity_ids}
+        )
+
+    async def _validate_entities(
+        self, ids: list[UUID], existing: Iterable[str] = (), *, path: str = "body"
+    ) -> None:
+        retained = set(existing)
+        new_ids = {value for value in ids if str(value) not in retained}
+        known = await self._find_entities(new_ids)
+        for index, value in enumerate(ids):
+            if value in new_ids and str(value) not in known:
+                raise invalid_field(f"{path}.entity_ids.{index}", "reference_missing")
+
+    async def _parent_depth(
+        self, parent_id: UUID | None, moving: UUID | None = None
+    ) -> int:
+        depth = 0
+        seen = {moving} if moving is not None else set()
+        while parent_id is not None:
+            if parent_id in seen:
+                raise invalid_field("body.parent_id", "outline_cycle")
+            seen.add(parent_id)
+            try:
+                parent = await self.get(parent_id)
+            except AppError as exc:
+                if exc.code != "not_found":
+                    raise
+                raise invalid_field("body.parent_id", "reference_missing") from None
+            if parent.position is None:
+                raise invalid_field("body.parent_id", "outline_parent_unplaced")
+            depth += 1
+            parent_id = parent.parent_id
+        return depth
+
+    async def _position(self, placement: Placement, moving: UUID | None = None) -> int:
+        criteria = [
+            OutlineNode.parent_id == placement.parent_id,
+            OutlineNode.position.is_not(None),
+        ]
+        if moving is not None:
+            criteria.append(OutlineNode.id != moving)
+        siblings = await self._nodes.list(
+            limit=None,
+            extra=tuple(criteria),
+            order_by=(OutlineNode.position.asc(), OutlineNode.id.asc()),
+        )
+        anchor = placement.after_id or placement.before_id
+        index = len(siblings)
+        if anchor is not None:
+            for index, sibling in enumerate(siblings):
+                if sibling.id == anchor:
+                    index += int(placement.after_id is not None)
+                    break
+            else:
+                key = "after_id" if placement.after_id is not None else "before_id"
+                raise invalid_field(f"body.{key}", "reference_missing")
+
+        lower = siblings[index - 1].position if index else 0
+        assert lower is not None
+        if index == len(siblings):
+            if lower <= MAX_POSITION - POSITION_GAP:
+                return lower + POSITION_GAP
+        else:
+            upper = siblings[index].position
+            assert upper is not None
+            if upper - lower > 1:
+                return (lower + upper) // 2
+
+        now = utc_now()
+        for i, sibling in enumerate(siblings, start=1):
+            position = i * POSITION_GAP
+            if sibling.position != position:
+                await self._nodes.update(sibling.id, position=position, updated_at=now)
+        if index == len(siblings):
+            return (index + 1) * POSITION_GAP
+        return index * POSITION_GAP + POSITION_GAP // 2
+
+    async def _create_at(
+        self,
+        data: NodeFields,
+        parent_id: UUID | None,
+        position: int | None,
+        *,
+        path: str = "body",
+    ) -> OutlineNode:
+        await self._validate_entities(data.entity_ids, path=path)
+        return await self._nodes.create(
+            title=data.title,
+            body=data.body,
+            purpose=data.purpose,
+            state=data.state,
+            pinned=data.pinned,
+            entity_ids=[str(value) for value in data.entity_ids],
+            parent_id=parent_id,
+            position=position,
+        )
+
+    async def create(self, data: OutlineCreate) -> OutlineNode:
+        self._require_lock()
+        if data.unplaced:
+            return await self._create_at(data, None, None)
+        if await self._parent_depth(data.parent_id) >= MAX_DEPTH:
+            raise invalid_field("body.parent_id", "outline_too_deep")
+        return await self._create_at(data, data.parent_id, await self._position(data))
+
+    async def update(self, node_id: UUID, data: OutlinePatch) -> OutlineNode:
+        self._require_lock()
+        node = await self.get(node_id)
+        changes = data.model_dump(mode="json", exclude_unset=True)
+        if data.entity_ids is not None:
+            await self._validate_entities(data.entity_ids, node.entity_ids)
+        if changes:
+            changes["updated_at"] = utc_now()
+        return await self._nodes.update(node_id, **changes)
+
+    async def _subtree(self, node: OutlineNode) -> OutlineBranch:
+        return outline_branches(await self.list_nodes())[node.id]
+
+    async def move(self, node_id: UUID, data: OutlineMove) -> OutlineNode:
+        self._require_lock()
+        node = await self.get(node_id)
+        subtree = await self._subtree(node)
+        position = None
+        if data.unplace:
+            if subtree.children:
+                raise invalid_field("body.unplace", "outline_has_children")
+        else:
+            depth = await self._parent_depth(data.parent_id, node_id)
+            height = subtree_height(subtree)
+            if depth + height > MAX_DEPTH:
+                raise invalid_field("body.parent_id", "outline_too_deep")
+            position = await self._position(data, moving=node_id)
+        return await self._nodes.update(
+            node_id, parent_id=data.parent_id, position=position, updated_at=utc_now()
+        )
+
+    async def delete(self, node_id: UUID) -> None:
+        self._require_lock()
+        subtree = await self._subtree(await self.get(node_id))
+        now = utc_now()
+        for node in subtree.walk():
+            await self._nodes.soft_delete(node.id, deleted_at=now, updated_at=now)
+
+    async def create_bulk(self, data: OutlineBulk) -> list[OutlineBranch]:
+        self._require_lock()
+        depth = await self._parent_depth(data.parent_id)
+        return await self._create_group(data.nodes, data, depth, "body.nodes")
+
+    async def _create_group(
+        self, nodes: list[BulkNode], placement: Placement, depth: int, path: str
+    ) -> list[OutlineBranch]:
+        if nodes and depth >= MAX_DEPTH:
+            raise invalid_field(path, "outline_too_deep")
+        created: list[OutlineBranch] = []
+        for index, data in enumerate(nodes):
+            node_path = f"{path}.{index}"
+            node = await self._create_at(
+                data,
+                placement.parent_id,
+                await self._position(placement),
+                path=node_path,
+            )
+            children = await self._create_group(
+                data.children,
+                Placement(parent_id=node.id),
+                depth + 1,
+                f"{node_path}.children",
+            )
+            created.append(OutlineBranch(node, children))
+            placement = Placement(parent_id=placement.parent_id, after_id=node.id)
+        return created
+
+
+def subtree_height(subtree: OutlineBranch) -> int:
+    return 1 + max((subtree_height(child) for child in subtree.children), default=0)
+
+
+@asynccontextmanager
+async def outline_writer(
+    factory: async_sessionmaker[AsyncSession], owner: UUID, project_id: UUID
+) -> AsyncIterator[OutlineStore]:
+    async with project_writer(factory, owner, project_id) as (session, project):
+        yield OutlineStore(session, project, locked=True)

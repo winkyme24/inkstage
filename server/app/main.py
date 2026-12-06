@@ -16,6 +16,7 @@ from app.api.credentials import router as credentials_router
 from app.api.entities import router as entities_router
 from app.api.health import router
 from app.api.ideas import router as ideas_router
+from app.api.outline import router as outline_router
 from app.api.playground import router as playground_router
 from app.api.projects import router as projects_router
 from app.api.usage import router as usage_router
@@ -84,6 +85,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(projects_router)
     application.include_router(entities_router)
     application.include_router(ideas_router)
+    application.include_router(outline_router)
     application.include_router(playground_router)
     application.include_router(usage_router)
     application.include_router(credentials_router)
