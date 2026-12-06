@@ -1,0 +1,557 @@
+import asyncio
+import json
+from contextlib import aclosing
+from datetime import UTC, datetime, timedelta, timezone
+from uuid import UUID, uuid4
+
+import pytest
+from fastapi import FastAPI
+from httpx import AsyncClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.pool import QueuePool
+
+from app.ai.catalogue import Catalogue, line_cost
+from app.ai.errors import (
+    AuthFailed,
+    ContentRefused,
+    InvalidRequest,
+    ProviderUnavailable,
+    RateLimited,
+    Timeout,
+)
+from app.ai.metering import (
+    actions,
+    calls,
+    load_usage,
+    month_bounds,
+    monthly_usage,
+    usage,
+)
+from app.ai.providers.fake import FakeAdapter
+from app.ai.router import AiRouter, resolve
+from app.ai.types import (
+    CallContext,
+    Capability,
+    Message,
+    ProviderCredential,
+    TextDelta,
+    TextRequest,
+    TextResult,
+    Usage,
+)
+from app.core.config import Settings
+from app.core.errors import AppError
+from app.db.base import Base, utc_now
+from app.db.models import Credential, ModelCall
+from app.db.session import make_session_factory
+from app.main import create_app
+from app.services.credentials import CredentialRepository
+from tests.accounts.conftest import AccountFactory
+from tests.accounts.test_auth import login
+
+SAMPLE = TextRequest(
+    messages=[Message(role="user", content="Invented sample")], max_tokens=32
+)
+OBSERVED = Usage(token_in=1, token_out=2, token_reasoning=1)
+
+
+@pytest.fixture
+def fake(app: FastAPI, client: AsyncClient) -> AiRouter:
+    api: AiRouter = app.state.ai
+    api.adapters = {
+        "anthropic": FakeAdapter("invented-response-marker", OBSERVED),
+        "openai": FakeAdapter("invented-response-marker", OBSERVED),
+    }
+    api.meter.prices = {
+        "anthropic": {"sample": {"token_in": "0.0005", "token_out": "0.00125"}},
+        "openai": {"sample": {"token_in": "0.0005", "token_out": "0.00125"}},
+    }
+    return api
+
+
+async def add_credential(
+    client: AsyncClient,
+    provider: str = "anthropic",
+    *,
+    cap: str | None = None,
+) -> UUID:
+    response = await client.post(
+        "/api/me/credentials",
+        json={
+            "provider": provider,
+            "label": provider,
+            "key": "invented-api-key",
+            "tier_models": {"text.fast": "sample"},
+            "monthly_cap_usd": cap,
+            "priority": 5 if provider == "openai" else 0,
+        },
+    )
+    assert response.status_code == 201, response.text
+    return UUID(response.json()["id"])
+
+
+async def test_playground_metering_and_no_content_leaks(
+    fake: AiRouter,
+    client: AsyncClient,
+    engine: AsyncEngine,
+    account_factory: AccountFactory,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    user = await account_factory()
+    await login(client, user.email)
+    key = await add_credential(client)
+    reply = await client.post(
+        "/api/playground/generate",
+        json={
+            "tier": "fast",
+            "prompt": "invented-prompt-marker",
+            "max_tokens": 32,
+        },
+    )
+    assert reply.status_code == 200, reply.text
+    data = reply.json()
+    assert data["text"] == "invented-response-marker"
+    assert data["usage"] == OBSERVED.model_dump()
+    assert data["cost_usd"] == "0.000000004"
+    action = (await client.get(f"/api/me/usage/actions/{data['action_id']}")).json()
+    assert action["status"] == "succeeded" and action["call_count"] == 1
+    assert action["cost_usd"] == data["cost_usd"]
+    assert action["calls"][0]["id"] == data["call_id"]
+    lines = {line["unit"]: line for line in action["calls"][0]["usage"]}
+    assert lines["token_in"] == {
+        "unit": "token_in",
+        "quantity": 1,
+        "unit_price_per_million": "0.0005",
+        "cost_usd": "0.000000001",
+    }
+    assert lines["token_out"]["cost_usd"] == "0.000000003"
+    assert "token_reasoning" not in lines
+    summary = (
+        await client.get(
+            "/api/me/usage/summary", params={"month": utc_now().strftime("%Y-%m")}
+        )
+    ).json()
+    assert summary["credentials"][0]["credential_id"] == str(key)
+    assert summary["models"][0]["model"] == "sample"
+    assert summary["models"][0]["cost_usd"] == data["cost_usd"]
+    async with engine.connect() as connection:
+        stored = repr(
+            [
+                (await connection.execute(select(table))).all()
+                for table in Base.metadata.sorted_tables
+            ]
+        )
+    for needle in (
+        "invented-prompt-marker",
+        "invented-response-marker",
+        "invented-api-key",
+    ):
+        assert needle not in stored
+        assert needle not in caplog.text
+
+
+def test_decimal_and_utc_boundaries() -> None:
+    assert line_cost(123, "0.123456") == 15185
+    assert line_cost(1, "0.00049") == 0
+    assert line_cost(1, "0.0005") == 1
+    assert line_cost(1, None) is None
+    first = datetime(2026, 12, 1, tzinfo=UTC)
+    assert month_bounds(first) == (first, datetime(2027, 1, 1, tzinfo=UTC))
+    assert month_bounds(first - timedelta(microseconds=1))[1] == first
+
+
+@pytest.mark.parametrize(
+    ("failure", "tries"),
+    [
+        (RateLimited, 2),
+        (ProviderUnavailable, 2),
+        (Timeout, 2),
+        (AuthFailed, 2),
+        (InvalidRequest, 1),
+        (ContentRefused, 1),
+    ],
+)
+async def test_failover_by_error_class(
+    fake: AiRouter,
+    client: AsyncClient,
+    account_factory: AccountFactory,
+    failure: type,
+    tries: int,
+) -> None:
+    user = await account_factory()
+    await login(client, user.email)
+    first = await add_credential(client)
+    await add_credential(client, "openai")
+    fake.adapters = {
+        "anthropic": FakeAdapter(error=failure),
+        "openai": FakeAdapter("recovered", OBSERVED),
+    }
+    reply = await client.post(
+        "/api/playground/generate",
+        json={
+            "tier": "fast",
+            "prompt": "Sample",
+            "max_tokens": 16,
+        },
+    )
+    assert reply.status_code == (200 if tries == 2 else 422)
+    if tries == 2:
+        assert reply.json()["text"] == "recovered"
+    page = (await client.get("/api/me/usage/actions")).json()
+    assert page[0]["status"] == ("succeeded" if tries == 2 else "failed")
+    detail = (await client.get(f"/api/me/usage/actions/{page[0]['id']}")).json()
+    assert len(detail["calls"]) == tries
+    assert detail["calls"][0]["error_class"] == failure.__name__
+    assert detail["calls"][0]["status"] == "error"
+    async with fake.meter.read() as session:
+        assert (await CredentialRepository(session, user.id).get(first)).status == (
+            "invalid" if failure is AuthFailed else "active"
+        )
+
+
+@pytest.mark.parametrize("after_delta", [False, True])
+async def test_sse_failover_only_before_delta(
+    fake: AiRouter,
+    client: AsyncClient,
+    account_factory: AccountFactory,
+    after_delta: bool,
+) -> None:
+    user = await account_factory()
+    await login(client, user.email)
+    await add_credential(client)
+    await add_credential(client, "openai")
+    fake.adapters = {
+        "anthropic": FakeAdapter(
+            "first", OBSERVED, error=Timeout, fail_after_delta=after_delta
+        ),
+        "openai": FakeAdapter("second", OBSERVED),
+    }
+    response = await client.post(
+        "/api/playground/generate",
+        json={
+            "tier": "fast",
+            "prompt": "Sample",
+            "max_tokens": 16,
+            "stream": True,
+        },
+    )
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    assert "event: delta" in response.text
+    assert ("event: error" in response.text) is after_delta
+    assert ("event: done" in response.text) is not after_delta
+    assert ("first" in response.text) is after_delta
+    assert ("second" in response.text) is not after_delta
+    if after_delta:
+        assert "ai.timeout" in response.text
+    else:
+        done = [
+            event
+            for event in response.text.split("\n\n")
+            if event.startswith("event: done")
+        ][0]
+        result = json.loads(done.split("\ndata: ")[1])
+        assert "text" not in result and result["usage"] == OBSERVED.model_dump()
+    page = (await client.get("/api/me/usage/actions")).json()
+    assert page[0]["call_count"] == (1 if after_delta else 2)
+
+
+async def test_closed_stream_records_aborted_and_observed_usage(
+    fake: AiRouter,
+    client: AsyncClient,
+    account_factory: AccountFactory,
+) -> None:
+    user = await account_factory()
+    await login(client, user.email)
+    await add_credential(client)
+    async with fake.meter.open_action(user.id, "playground") as action:
+        ctx = CallContext(user.id, action.id)
+        async with aclosing(
+            fake.stream_text(ctx, Capability.TEXT, "fast", SAMPLE)
+        ) as stream:
+            assert isinstance(await anext(stream), TextDelta)
+    async with fake.meter.read() as session:
+        recorded = await load_usage(session, user.id)
+        assert [(item.call.status, item.total) for item in recorded] == [("aborted", 4)]
+
+
+async def test_unknown_usage_and_cap_boundary(
+    fake: AiRouter,
+    client: AsyncClient,
+    account_factory: AccountFactory,
+) -> None:
+    user = await account_factory()
+    await login(client, user.email)
+    key = await add_credential(client, cap="0.000000004")
+    body = {"tier": "fast", "prompt": "Sample", "max_tokens": 16}
+    fake.adapters = {"anthropic": FakeAdapter()}
+    unknown = await client.post("/api/playground/generate", json=body)
+    assert unknown.json()["usage"] is None and unknown.json()["cost_usd"] is None
+    fake.adapters = {"anthropic": FakeAdapter(usage=OBSERVED)}
+    fake.meter.prices = {"anthropic": {"sample": {"token_in": "0.0005"}}}
+    partial = await client.post("/api/playground/generate", json=body)
+    assert partial.json()["usage"] is not None and partial.json()["cost_usd"] is None
+    assert (await client.get("/api/me/credentials")).json()[0]["cap_unreliable"] is True
+    fake.meter.prices = {
+        "anthropic": {"sample": {"token_in": "0.0005", "token_out": "0.00125"}}
+    }
+    assert (await client.post("/api/playground/generate", json=body)).status_code == 200
+    blocked = await client.post("/api/playground/generate", json=body)
+    assert blocked.json()["error"]["code"] == "ai.all_credentials_failed"
+    async with fake.meter.read() as session:
+        records = await monthly_usage(
+            session, user.id, utc_now(), ModelCall.credential_id == key
+        )
+        assert [item.total for item in records] == [None, None, 4]
+        assert records[0].lines == []
+        assert any(line.cost_nusd is None for line in records[1].lines)
+
+
+async def test_context_required_and_stale_action_sweep(
+    fake: AiRouter,
+    settings: Settings,
+    account_factory: AccountFactory,
+) -> None:
+    with pytest.raises(TypeError, match="call context"):
+        await fake.generate_text(None, Capability.TEXT, "fast", SAMPLE)
+    user = await account_factory()
+    async with fake.meter.write.begin() as session:
+        repo = actions(session, user.id)
+        stale = await repo.create(
+            type="playground",
+            status="running",
+            created_at=utc_now() - timedelta(hours=3),
+        )
+        fresh = await repo.create(type="playground", status="running")
+    app = create_app(settings)
+    async with app.router.lifespan_context(app):
+        async with fake.meter.read() as session:
+            repo = actions(session, user.id)
+            finished = await repo.get(stale.id)
+            assert finished.status == "interrupted" and finished.finished_at is not None
+            assert (await repo.get(fresh.id)).status == "running"
+
+
+async def test_cap_uses_utc_completion_month(
+    fake: AiRouter,
+    client: AsyncClient,
+    account_factory: AccountFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    owner = await account_factory()
+    await login(client, owner.email)
+    credential_id = await add_credential(client, cap="0.000000004")
+    cutoff = datetime(2026, 12, 1, tzinfo=UTC)
+    local = datetime(2026, 12, 1, 8, tzinfo=timezone(timedelta(hours=8)))
+    monkeypatch.setattr("app.ai.router.utc_now", lambda: local)
+    monkeypatch.setattr("app.ai.metering.utc_now", lambda: cutoff)
+    async with fake.meter.write.begin() as session:
+        row = await actions(session, owner.id).create(
+            type="playground", status="succeeded"
+        )
+        previous = await calls(session, owner.id).create(
+            action_id=row.id,
+            attempt=1,
+            provider="anthropic",
+            model="sample",
+            credential_id=credential_id,
+            streamed=False,
+            status="ok",
+            latency_ms=1,
+            usage_reported=True,
+            usage_complete=True,
+            created_at=cutoff - timedelta(microseconds=1),
+        )
+        await usage(session, owner.id).create(
+            call_id=previous.id,
+            unit="token_in",
+            quantity=1,
+            unit_price_per_million="0.004",
+            cost_nusd=4,
+        )
+    body = {"tier": "fast", "prompt": "Sample", "max_tokens": 16}
+    assert (await client.post("/api/playground/generate", json=body)).status_code == 200
+    blocked = await client.post("/api/playground/generate", json=body)
+    assert blocked.json()["error"]["code"] == "ai.all_credentials_failed"
+    summary = await client.get("/api/me/usage/summary", params={"month": "2026-12"})
+    assert summary.json()["credentials"] == [
+        {
+            "credential_id": str(credential_id),
+            "call_count": 1,
+            "cost_usd": "0.000000004",
+            "known_cost_usd": "0.000000004",
+            "unknown_cost_calls": 0,
+        }
+    ]
+
+
+def test_candidate_precedence_and_status() -> None:
+    catalogue = Catalogue.model_validate(
+        {
+            "tiers": {
+                "text.fast": [
+                    {"provider": "anthropic", "model": "base"},
+                    {"provider": "openai", "model": "other"},
+                ]
+            },
+            "roles": {
+                "review.logic": {"text.fast": [{"provider": "openai", "model": "role"}]}
+            },
+        }
+    )
+
+    def row(provider: str, priority: int, **extra: object) -> Credential:
+        return Credential(id=uuid4(), provider=provider, priority=priority, **extra)
+
+    default = row("anthropic", 0, status="active")
+    first = row("openai", 2, status="active", tier_models={"text.fast": "role"})
+    second = row("openai", 9, status="active")
+    excluded = [
+        row("openai", -1, status="disabled"),
+        row("openai", -1, status="invalid"),
+        row("openai", -1, status="active", revoked_at=utc_now()),
+    ]
+    result = resolve(
+        catalogue, [second, default, first, *excluded], "text.fast", "review.logic"
+    )
+    assert [(pair.credential_id, pair.model) for pair in result] == [
+        (first.id, "role"),
+        (second.id, "role"),
+        (default.id, "base"),
+        (first.id, "other"),
+        (second.id, "other"),
+    ]
+    with pytest.raises(AppError, match="ai.no_credential_for_tier"):
+        resolve(catalogue, excluded, "text.fast", None)
+
+
+async def test_sqlite_immediate_writer_serializes_before_read(
+    engine: AsyncEngine,
+    account_factory: AccountFactory,
+) -> None:
+    if engine.dialect.name != "sqlite":
+        pytest.skip("SQLite-specific transaction start")
+    user = await account_factory()
+    writer = make_session_factory(engine, immediate=True)
+    async with writer.begin() as session:
+        row = await actions(session, user.id).create(
+            type="playground", status="running"
+        )
+    first_read = asyncio.Event()
+    contender_started = asyncio.Event()
+    let_first_write = asyncio.Event()
+
+    async def write_first() -> None:
+        async with writer.begin() as session:
+            repo = actions(session, user.id)
+            await repo.get(row.id)
+            first_read.set()
+            await let_first_write.wait()
+            await repo.update(row.id, status="failed")
+
+    async def write_second() -> None:
+        await first_read.wait()
+        async with writer.begin() as session:
+            repo = actions(session, user.id)
+            contender_started.set()
+            current = await repo.get(row.id)
+            assert current.status == "failed"
+            await repo.update(row.id, status="succeeded")
+
+    async with asyncio.timeout(5), asyncio.TaskGroup() as group:
+        group.create_task(write_first())
+        group.create_task(write_second())
+        await contender_started.wait()
+        await asyncio.sleep(0.05)
+        let_first_write.set()
+    async with writer() as session:
+        assert (await actions(session, user.id).get(row.id)).status == "succeeded"
+
+
+async def test_mixed_action_and_month_show_known_cost(
+    fake: AiRouter,
+    client: AsyncClient,
+    account_factory: AccountFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = datetime(2026, 12, 15, tzinfo=UTC)
+    monkeypatch.setattr("app.ai.metering.utc_now", lambda: now)
+    user = await account_factory()
+    await login(client, user.email)
+    first = await add_credential(client)
+    await add_credential(client, "openai")
+    fake.adapters = {
+        "anthropic": FakeAdapter(error=RateLimited),
+        "openai": FakeAdapter("Invented recovery", OBSERVED),
+    }
+    body = {"prompt": "Invented test prompt", "max_tokens": 32}
+    result = await client.post(
+        "/api/playground/generate", json={"tier": "fast", **body}
+    )
+    assert result.status_code == 200, result.text
+    action_id = result.json()["action_id"]
+    page = (await client.get("/api/me/usage/actions")).json()
+    (item,) = page
+    detail = (await client.get(f"/api/me/usage/actions/{action_id}")).json()
+
+    expected = {
+        "call_count": 2,
+        "cost_usd": None,
+        "known_cost_usd": "0.000000004",
+        "unknown_cost_calls": 1,
+    }
+    for report in (item, detail):
+        assert {key: report[key] for key in expected} == expected
+
+    fake.adapters = {"anthropic": FakeAdapter("Invented answer", OBSERVED)}
+    second = await client.post(
+        "/api/playground/generate",
+        json={"credential_id": str(first), "model": "sample", **body},
+    )
+    assert second.status_code == 200, second.text
+    summary = (
+        await client.get("/api/me/usage/summary", params={"month": "2026-12"})
+    ).json()
+    credential = next(
+        row for row in summary["credentials"] if row["credential_id"] == str(first)
+    )
+    model = next(row for row in summary["models"] if row["provider"] == "anthropic")
+    for group in (credential, model):
+        assert {key: group[key] for key in expected} == expected
+
+
+@pytest.mark.parametrize("explicit", [False, True])
+async def test_nonstreaming_playground_releases_connection_before_call(
+    fake: AiRouter,
+    client: AsyncClient,
+    account_factory: AccountFactory,
+    explicit: bool,
+) -> None:
+    user = await account_factory()
+    await login(client, user.email)
+    credential_id = await add_credential(client)
+    engine = fake.meter.read.kw["bind"]
+    assert isinstance(engine, AsyncEngine)
+    pool = engine.pool
+    assert isinstance(pool, QueuePool)
+
+    class PoolCheckingAdapter(FakeAdapter):
+        async def generate_text(
+            self, request: TextRequest, credential: ProviderCredential
+        ) -> TextResult:
+            assert pool.checkedout() == 0
+            return await super().generate_text(request, credential)
+
+    fake.adapters = {"anthropic": PoolCheckingAdapter("Invented answer", OBSERVED)}
+    selection = (
+        {"credential_id": str(credential_id), "model": "sample"}
+        if explicit
+        else {"tier": "fast"}
+    )
+    response = await client.post(
+        "/api/playground/generate",
+        json={**selection, "prompt": "Invented test prompt", "max_tokens": 32},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["text"] == "Invented answer"

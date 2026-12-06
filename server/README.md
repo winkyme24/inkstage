@@ -182,6 +182,46 @@ To rotate:
 4. After a successful run, configure the server with the new key alone and
    restart. Keep old keys protected for any backups still encrypted with them.
 
+## Model playground and metering (Task 004)
+
+To verify with your own provider account:
+
+1. From `server/`, install the locked dependencies and apply migrations with
+   `uv sync --locked` and `uv run alembic upgrade head`.
+2. Copy `config/models.example.yaml` and `config/pricing.example.yaml` to
+   `config/models.yaml` and `config/pricing.yaml`. Replace the model placeholders
+   with current model IDs and enter prices as quoted USD per million units.
+   Set `INKSTAGE_MODELS_FILE=config/models.yaml` and
+   `INKSTAGE_PRICING_FILE=config/pricing.yaml`. The default catalogue examples
+   are for development, and their placeholder model IDs are never sent.
+3. Configure the master key and local browser origin as described above, start
+   the server, then sign in. Add a dedicated test key through
+   `POST /api/me/credentials`. Use `anthropic` for Claude, `openai` for
+   OpenAI, or `openai_compatible` with the provider's API base URL.
+4. POST `{"tier":"fast","prompt":"Say hello in one sentence.","max_tokens":32}`
+   to `/api/playground/generate`. To select an explicit model, replace
+   `tier` with `credential_id` and `model`. Repeat with `"stream":true`
+   and inspect the event stream in an HTTP client that displays SSE.
+   The stream emits `delta` events and a terminal `done` or `error` event.
+5. Check `GET /api/me/usage/actions/{id}` using the returned `action_id`, and
+   `GET /api/me/usage/summary?month=YYYY-MM` using the current UTC month.
+   Compare each recorded unit with the provider's usage and configured price.
+   Reasoning tokens are already in the billed output count. Use a short sample
+   prompt because the two live calls may incur a provider charge.
+
+Claude uses Messages, OpenAI uses Responses, and OpenAI-compatible endpoints
+use Chat Completions. Each compatible call resolves and validates its base URL
+again and connects to a validated address without following redirects. Link-local
+addresses are blocked even with the local network override. DNS timeout
+defaults to five seconds. Provider timeout defaults to 300 seconds.
+
+Monthly credential caps are a best-effort brake based on known completed costs
+in the current UTC month. A call that crosses the limit or concurrent calls may
+overshoot. Calls of unknown cost do not count toward the cap. The credentials
+list marks such a cap with `cap_unreliable`. Usage and cost are reported as
+unknown when the necessary provider counts or prices are missing. No prompt or
+model output is stored in the metering tables.
+
 ## Errors and shared types
 
 Errors use `{"error":{"code":"...","message":"...","params":{}}}`.
@@ -203,5 +243,6 @@ metadata only, never manuscript or other user content.
 `UTCDateTime` rejects naive input and restores timezone information on SQLite.
 `Nusd` aliases SQLAlchemy `BigInteger`. Money helpers accept `Decimal` USD,
 round half-up once to integer nano-USD, and return exact decimal USD strings.
+
 
 

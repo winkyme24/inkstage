@@ -5,8 +5,25 @@ from urllib.parse import urlsplit
 
 from app.core.errors import AppError
 
+NAT64 = ipaddress.IPv6Network("64:ff9b::/96")
 
-async def validate_outbound_url(url: str, *, allow_private: bool = False) -> None:
+
+def ipv4_payloads(address: ipaddress.IPv6Address) -> tuple[ipaddress.IPv4Address, ...]:
+    if address.sixtofour is not None:
+        return (address.sixtofour,)
+    if address.teredo is not None:
+        return address.teredo
+    if address in NAT64:
+        return (ipaddress.IPv4Address(int(address) & 0xFFFFFFFF),)
+    return ()
+
+
+async def validate_outbound_url(
+    url: str,
+    *,
+    allow_private: bool = False,
+    dns_timeout: float = 5,
+) -> tuple[str, ...]:
     error = AppError("credentials.invalid_base_url", 422)
     if any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in url):
         raise error
@@ -33,13 +50,14 @@ async def validate_outbound_url(url: str, *, allow_private: bool = False) -> Non
         addresses = [ipaddress.ip_address(host)]
     except ValueError:
         try:
-            records = await asyncio.get_running_loop().getaddrinfo(
-                host,
-                port or (443 if parts.scheme == "https" else 80),
-                type=socket.SOCK_STREAM,
-            )
+            async with asyncio.timeout(dns_timeout):
+                records = await asyncio.get_running_loop().getaddrinfo(
+                    host,
+                    port or (443 if parts.scheme == "https" else 80),
+                    type=socket.SOCK_STREAM,
+                )
             addresses = [ipaddress.ip_address(record[4][0]) for record in records]
-        except (OSError, ValueError, UnicodeError):
+        except (OSError, ValueError, TimeoutError):
             raise error from None
     if not addresses:
         raise error
@@ -50,9 +68,16 @@ async def validate_outbound_url(url: str, *, allow_private: bool = False) -> Non
         site_local = (
             isinstance(address, ipaddress.IPv6Address) and address.is_site_local
         )
-        if address.is_multicast or address.is_unspecified:
+        if isinstance(address, ipaddress.IPv6Address) and any(
+            not item.is_global or item.is_multicast or item.is_reserved
+            for item in ipv4_payloads(address)
+        ):
+            raise error
+        if address.is_link_local or address.is_multicast or address.is_unspecified:
             raise error
         if not allow_private and (
             not address.is_global or address.is_reserved or site_local
         ):
             raise error
+
+    return tuple(dict.fromkeys(str(address) for address in addresses))

@@ -5,10 +5,18 @@ from fastapi import Depends, FastAPI
 from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
 from starlette.responses import HTMLResponse, JSONResponse
 
+from app.ai.catalogue import load_catalogue, load_pricing
+from app.ai.metering import Metering, interrupt_stale_actions
+from app.ai.providers.claude import ClaudeAdapter
+from app.ai.providers.compatible import CompatibleAdapter
+from app.ai.providers.openai_text import OpenAIAdapter
+from app.ai.router import AiRouter
 from app.api.auth import router as auth_router
 from app.api.credentials import router as credentials_router
 from app.api.health import router
+from app.api.playground import router as playground_router
 from app.api.projects import router as projects_router
+from app.api.usage import router as usage_router
 from app.core.auth import enforce_request
 from app.core.config import Settings
 from app.core.crypto import master_keyring
@@ -25,7 +33,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         application.state.policy = load_policy(configured.policy_file)
-        application.state.keyring = master_keyring(configured.master_keys)
+        keyring = master_keyring(configured.master_keys)
+        application.state.keyring = keyring
+        catalogue = load_catalogue(configured.models_file)
+        prices = load_pricing(configured.pricing_file)
         passwords = Passwords(configured)
         await passwords.initialize()
         application.state.passwords = passwords
@@ -33,8 +44,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         configured.prepare_data_dir()
         assert configured.database_url is not None
         engine = make_engine(configured.database_url)
-        application.state.session_factory = make_session_factory(engine)
+        read = make_session_factory(engine)
+        write = make_session_factory(engine, immediate=True)
+        application.state.session_factory = read
         try:
+            await interrupt_stale_actions(
+                engine, write, configured.action_stale_minutes
+            )
+            application.state.ai = AiRouter(
+                Metering(read, write, prices),
+                catalogue,
+                keyring,
+                {
+                    "anthropic": ClaudeAdapter(configured),
+                    "openai": OpenAIAdapter(configured),
+                    "openai_compatible": CompatibleAdapter(configured),
+                },
+            )
             yield
         finally:
             await engine.dispose()
@@ -53,6 +79,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(router)
     application.include_router(auth_router)
     application.include_router(projects_router)
+    application.include_router(playground_router)
+    application.include_router(usage_router)
     application.include_router(credentials_router)
 
     # FastAPI's built-in docs routes bypass application dependencies.

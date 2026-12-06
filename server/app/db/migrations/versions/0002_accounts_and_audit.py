@@ -3,6 +3,7 @@
 import sqlalchemy as sa
 from alembic import op
 
+from app.db.migrations.append_only import append_only, drop_append_only
 from app.db.types import UTCDateTime
 
 revision: str = "0002"
@@ -80,44 +81,12 @@ def upgrade() -> None:
             name="actor_role",
         ),
     )
-    if op.get_bind().dialect.name == "sqlite":
-        for operation in ("UPDATE", "DELETE"):
-            op.execute(f"""
-                CREATE TRIGGER audit_log_no_{operation.lower()}
-                BEFORE {operation} ON audit_log
-                BEGIN SELECT RAISE(ABORT, 'Audit entries are append-only'); END
-            """)
-        # SQLite REPLACE can skip DELETE triggers on default connections.
-        op.execute("""
-            CREATE TRIGGER audit_log_no_replace
-            BEFORE INSERT ON audit_log
-            WHEN EXISTS (SELECT 1 FROM audit_log WHERE id = NEW.id)
-            BEGIN SELECT RAISE(ABORT, 'Audit entries are append-only'); END
-        """)
-    else:
-        op.execute("""
-            CREATE FUNCTION inkstage_reject_audit_mutation() RETURNS trigger
-            LANGUAGE plpgsql AS $$
-            BEGIN RAISE EXCEPTION 'Audit entries are append-only'; END;
-            $$
-        """)
-        op.execute("""
-            CREATE TRIGGER audit_log_append_only
-            BEFORE UPDATE OR DELETE ON audit_log
-            FOR EACH ROW EXECUTE FUNCTION inkstage_reject_audit_mutation()
-        """)
-        # TRUNCATE bypasses row-level DELETE triggers on PostgreSQL.
-        op.execute("""
-            CREATE TRIGGER audit_log_no_truncate
-            BEFORE TRUNCATE ON audit_log
-            FOR EACH STATEMENT EXECUTE FUNCTION inkstage_reject_audit_mutation()
-        """)
+    append_only("audit_log")
 
 
 def downgrade() -> None:
+    drop_append_only("audit_log")
     op.drop_table("audit_log")
-    if op.get_bind().dialect.name == "postgresql":
-        op.execute("DROP FUNCTION inkstage_reject_audit_mutation()")
     op.drop_index("ix_sessions_user_id", table_name="sessions")
     op.drop_table("sessions")
     op.drop_index("uq_users_single_admin", table_name="users")

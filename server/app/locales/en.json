@@ -17,8 +17,20 @@
   "accounts.account_conflict": "The account conflicts with an existing account.",
   "credentials.invalid_base_url": "Enter a valid base URL for this provider.",
   "credentials.duplicate_label": "A credential already uses this label.",
-  "credentials.unreadable": "The credential could not be read with the configured keys."
+  "credentials.unreadable": "The credential could not be read with the configured keys.",
+  "ai.no_credential_for_tier": "No credential can serve this capability and tier.",
+  "ai.all_credentials_failed": "No credential could complete the call.",
+  "ai.provider_unavailable": "The model provider is unavailable.",
+  "ai.rate_limited": "The model provider rejected the call due to its rate limit.",
+  "ai.timeout": "The model provider timed out.",
+  "ai.auth_failed": "The model provider rejected the credential.",
+  "ai.outcome_unknown": "The model provider may have processed the request, but its outcome is unknown.",
+  "ai.malformed_response": "The model provider returned an unusable response.",
+  "ai.invalid_request": "The model provider could not accept this request.",
+  "ai.content_refused": "The model provider refused the request.",
+  "ai.not_supported": "The selected adapter does not support this option."
 }
+
 
 
 

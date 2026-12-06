@@ -1,0 +1,91 @@
+from datetime import datetime
+from uuid import UUID
+
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    ForeignKeyConstraint,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.append_only import AppendOnlyMixin
+from app.core.ownership import OwnedMixin
+from app.db.base import Base
+from app.db.types import UTCDateTime
+
+
+class Action(OwnedMixin, Base):
+    __tablename__ = "actions"
+    __table_args__ = (
+        UniqueConstraint("id", "owner_id", name="uq_actions_id_owner_id"),
+        ForeignKeyConstraint(
+            ["project_id", "owner_id"], ["projects.id", "projects.owner_id"]
+        ),
+        CheckConstraint(
+            "status IN ('running', 'succeeded', 'failed', 'interrupted')", name="status"
+        ),
+    )
+
+    project_id: Mapped[UUID | None]
+    type: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(16))
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+
+
+class ModelCall(AppendOnlyMixin, OwnedMixin, Base):
+    __tablename__ = "model_calls"
+    __table_args__ = (
+        UniqueConstraint("id", "owner_id", name="uq_model_calls_id_owner_id"),
+        ForeignKeyConstraint(
+            ["action_id", "owner_id"], ["actions.id", "actions.owner_id"]
+        ),
+        ForeignKeyConstraint(
+            ["project_id", "owner_id"], ["projects.id", "projects.owner_id"]
+        ),
+        ForeignKeyConstraint(
+            ["credential_id", "owner_id"], ["credentials.id", "credentials.owner_id"]
+        ),
+        CheckConstraint("status IN ('ok', 'error', 'aborted')", name="status"),
+    )
+
+    action_id: Mapped[UUID]
+    project_id: Mapped[UUID | None]
+    attempt: Mapped[int]
+    provider: Mapped[str] = mapped_column(String(32))
+    model: Mapped[str] = mapped_column(Text)
+    credential_id: Mapped[UUID]
+    role: Mapped[str | None] = mapped_column(Text)
+    streamed: Mapped[bool]
+    status: Mapped[str] = mapped_column(String(16))
+    error_class: Mapped[str | None] = mapped_column(String(64))
+    latency_ms: Mapped[int]
+    provider_request_id: Mapped[str | None] = mapped_column(String(255))
+    usage_reported: Mapped[bool]
+    usage_complete: Mapped[bool]
+    token_reasoning: Mapped[int | None] = mapped_column(BigInteger())
+
+
+class UsageEvent(AppendOnlyMixin, OwnedMixin, Base):
+    __tablename__ = "usage_events"
+    __table_args__ = (
+        UniqueConstraint("id", "owner_id", name="uq_usage_events_id_owner_id"),
+        ForeignKeyConstraint(
+            ["call_id", "owner_id"], ["model_calls.id", "model_calls.owner_id"]
+        ),
+        CheckConstraint("quantity > 0", name="quantity"),
+        CheckConstraint(
+            "unit IN ('token_in', 'token_cache_write',"
+            " 'token_cache_read', 'token_out')",
+            name="unit",
+        ),
+        UniqueConstraint("call_id", "unit"),
+    )
+
+    call_id: Mapped[UUID]
+    unit: Mapped[str] = mapped_column(String(24))
+    quantity: Mapped[int] = mapped_column(BigInteger())
+    unit_price_per_million: Mapped[str | None] = mapped_column(String(80))
+    cost_nusd: Mapped[int | None] = mapped_column(BigInteger())

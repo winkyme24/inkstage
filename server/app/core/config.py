@@ -17,6 +17,11 @@ class Settings(BaseSettings):
     test_database_url: str | None = None
     default_locale: str = "en"
     supported_locales: tuple[str, ...] = ("en", "zh-CN")
+    ai_timeout_seconds: float = Field(default=300, gt=0, allow_inf_nan=False)
+    dns_timeout_seconds: float = Field(default=5, gt=0, allow_inf_nan=False)
+    action_stale_minutes: int = Field(default=60, ge=1)
+    models_file: Path = Path("config/models.example.yaml")
+    pricing_file: Path = Path("config/pricing.example.yaml")
     cookie_secure: bool = True
     master_keys: str | None = Field(default=None, repr=False)
     allow_private_base_urls: bool = False
@@ -32,6 +37,8 @@ class Settings(BaseSettings):
     def resolve_paths(self) -> Self:
         if self.argon2_memory_cost < 8 * self.argon2_parallelism:
             raise ValueError("Argon2 memory must be at least eight times parallelism")
+        self.models_file = (SERVER_DIR / self.models_file).resolve()
+        self.pricing_file = (SERVER_DIR / self.pricing_file).resolve()
         if not self.policy_file.is_absolute():
             self.policy_file = SERVER_DIR / self.policy_file
         self.policy_file = self.policy_file.resolve()

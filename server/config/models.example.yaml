@@ -1,0 +1,12 @@
+# Copy to models.yaml and set INKSTAGE_MODELS_FILE as needed.
+# Claude models: https://platform.claude.com/docs/en/about-claude/models/overview
+# OpenAI models: https://developers.openai.com/api/docs/models
+tiers:
+  text.fast:
+    - {provider: anthropic, model: "<model-id>"}
+    - {provider: openai, model: "<model-id>"}
+  text.strong:
+    - {provider: anthropic, model: "<model-id>"}
+    - {provider: openai, model: "<model-id>"}
+# Optional role-specific candidates are tried before the tier defaults.
+roles: {}

@@ -1,0 +1,219 @@
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from uuid import UUID
+
+import pytest
+from fastapi import FastAPI
+from httpx import AsyncClient
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError, IntegrityError
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from app.ai.metering import calls, usage
+from app.ai.providers.fake import FakeAdapter
+from app.ai.types import Usage
+from app.api.playground import router as playground_router
+from app.api.usage import router as usage_router
+from app.core.ownership import OwnedMixin, unscoped
+from app.core.permissions import Role
+from app.db.base import utc_now
+from app.db.models import Action, ModelCall, UsageEvent
+from app.db.session import make_session_factory
+from tests.accounts.conftest import AccountFactory
+from tests.accounts.test_auth import login
+
+from .test_ai_metering import add_credential
+
+
+@dataclass(frozen=True)
+class UsageResource:
+    factory: Callable[
+        [AsyncClient, AccountFactory], Awaitable[tuple[UUID, UUID, UUID, UUID]]
+    ]
+    extract: Callable[[dict], list[str]]
+    route: str = "/api/me/usage/actions"
+
+
+@pytest.fixture
+def fake_usage(app: FastAPI, client: AsyncClient) -> None:
+    api = app.state.ai
+    api.adapters = {"anthropic": FakeAdapter("Sample", Usage(token_in=3, token_out=5))}
+    api.meter.prices = {"anthropic": {"sample": {"token_in": "1", "token_out": "2"}}}
+
+
+async def example(
+    client: AsyncClient,
+    account_factory: AccountFactory,
+) -> tuple[UUID, UUID, UUID, UUID]:
+    owner = await account_factory()
+    await login(client, owner.email)
+    credential_id = await add_credential(client)
+    result = await client.post(
+        "/api/playground/generate",
+        json={
+            "credential_id": str(credential_id),
+            "model": "sample",
+            "prompt": "Sample input",
+            "max_tokens": 32,
+        },
+    )
+    assert result.status_code == 200, result.text
+    return (
+        owner.id,
+        credential_id,
+        UUID(result.json()["action_id"]),
+        UUID(result.json()["call_id"]),
+    )
+
+
+METERING_REGISTRY: dict[type[OwnedMixin], UsageResource] = {
+    Action: UsageResource(example, lambda action: [action["id"]]),
+    ModelCall: UsageResource(
+        example, lambda action: [call["id"] for call in action["calls"]]
+    ),
+    UsageEvent: UsageResource(
+        example,
+        lambda action: [
+            line["unit"] for call in action["calls"] for line in call["usage"]
+        ],
+    ),
+}
+
+
+def test_metering_isolation_covers_all_routes() -> None:
+    assert {
+        route.path for route in (*usage_router.routes, *playground_router.routes)
+    } == {
+        "/api/playground/generate",
+        "/api/me/usage/actions",
+        "/api/me/usage/actions/{identifier}",
+        "/api/me/usage/summary",
+    }
+
+
+@pytest.mark.parametrize(
+    "resource",
+    METERING_REGISTRY.values(),
+    ids=[model.__name__ for model in METERING_REGISTRY],
+)
+@pytest.mark.parametrize("other_role", [Role.USER, Role.ADMIN])
+async def test_usage_routes_do_not_expose_another_owner(
+    resource: UsageResource,
+    other_role: Role,
+    client: AsyncClient,
+    account_factory: AccountFactory,
+    fake_usage: None,
+) -> None:
+    _, credential_id, action_id, _ = await resource.factory(client, account_factory)
+    path = f"{resource.route}/{action_id}"
+    assert resource.extract((await client.get(path)).json())
+    assert (await client.get(resource.route)).json()[0]["id"] == str(action_id)
+    month = utc_now().strftime("%Y-%m")
+    summary = "/api/me/usage/summary"
+    assert (await client.get(summary, params={"month": month})).json()["models"]
+
+    other = await account_factory(other_role)
+    client.cookies.clear()
+    await login(client, other.email)
+    assert (await client.get(path)).status_code == 404
+    assert (await client.get(resource.route)).json() == []
+    assert (await client.get(summary, params={"month": month})).json() == {
+        "month": month,
+        "credentials": [],
+        "models": [],
+    }
+    for streamed in (True, False):
+        response = await client.post(
+            "/api/playground/generate",
+            json={
+                "credential_id": str(credential_id),
+                "model": "sample",
+                "prompt": "Unauthorized example",
+                "max_tokens": 16,
+                "stream": streamed,
+            },
+        )
+        assert response.status_code == 404
+        assert response.json()["error"]["code"] == "not_found"
+
+
+@pytest.mark.parametrize("model", [ModelCall, UsageEvent])
+async def test_metering_database_triggers_reject_mutation(
+    engine: AsyncEngine,
+    client: AsyncClient,
+    account_factory: AccountFactory,
+    fake_usage: None,
+    model: type[ModelCall] | type[UsageEvent],
+) -> None:
+    await example(client, account_factory)
+    table = model.__table__
+    cols = ", ".join(column.name for column in table.columns)
+    target = table.name
+    field = "status" if model is ModelCall else "quantity"
+    sample = "'error'" if model is ModelCall else "99"
+    names = ", ".join(
+        sample if col.name == field else col.name for col in table.columns
+    )
+    insert = f" INTO {target} ({cols}) SELECT {names} FROM {target}"
+    statements = [f"UPDATE {target} SET {field} = {sample}", f"DELETE FROM {target}"]
+    if engine.dialect.name == "sqlite":
+        statements += ["INSERT OR REPLACE" + insert, "REPLACE" + insert]
+    else:
+        statements += [
+            f"TRUNCATE {target} CASCADE",
+            "INSERT"
+            + insert
+            + f" ON CONFLICT (id) DO UPDATE SET {field} = excluded.{field}",
+        ]
+    read = text(f"SELECT * FROM {target} ORDER BY id")
+    async with engine.connect() as connection:
+        before = (await connection.execute(read)).all()
+    for statement in statements:
+        with pytest.raises(DBAPIError, match=f"{target} rows are append-only"):
+            async with engine.begin() as connection:
+                await connection.execute(text(statement))
+        async with engine.connect() as connection:
+            assert (await connection.execute(read)).all() == before
+
+
+@pytest.mark.parametrize("operation", ["update", "delete"])
+@pytest.mark.parametrize("model", [ModelCall, UsageEvent])
+async def test_metering_orm_flush_is_append_only(
+    engine: AsyncEngine,
+    client: AsyncClient,
+    account_factory: AccountFactory,
+    fake_usage: None,
+    model: type[ModelCall] | type[UsageEvent],
+    operation: str,
+) -> None:
+    owner, _, _, _ = await example(client, account_factory)
+    async with make_session_factory(engine)() as session:
+        row: ModelCall | UsageEvent
+        if model is ModelCall:
+            row = (await calls(session, owner).list())[0]
+        else:
+            row = (await usage(session, owner).list())[0]
+        with unscoped("test that append-only rejects ORM writes even in trusted scope"):
+            if operation == "delete":
+                await session.delete(row)
+            elif isinstance(row, ModelCall):
+                row.status = "error"
+            else:
+                row.quantity = 99
+            with pytest.raises(ValueError, match="Rows are append-only"):
+                await session.flush()
+
+
+async def test_database_rejects_cross_owner_usage_reference(
+    engine: AsyncEngine,
+    client: AsyncClient,
+    account_factory: AccountFactory,
+    fake_usage: None,
+) -> None:
+    _, _, _, call_id = await example(client, account_factory)
+    other = await account_factory()
+    with pytest.raises(IntegrityError):
+        async with make_session_factory(engine).begin() as session:
+            await usage(session, other.id).create(
+                call_id=call_id, unit="token_in", quantity=1
+            )
