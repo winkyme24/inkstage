@@ -8,9 +8,9 @@
 > 5. **场景的每个版本都不可改**，改就是新版本；定稿就是指定其中一个版本为正史。认知变化和依赖关系跟着版本走，所以换一个版本定稿不会留下脏数据。
 > 6. **人物、地点、势力、器物、设定条目放在同一张表里**，不同题材的差异放在可扩展的字段里。
 >
-> 文末列了几个需要你拍板的问题，以及动手做表之前建议先做的一个小实验。
+> 2026-12-06 与项目所有者确认后的补充：一个项目只有一条时间线，时间循环和失忆按"认知被遮蔽"处理；同时发生的场景可以标成一组；章节、集、幕是各产出形态自己的分组，默认一场戏就是一节；定稿就是并入正史并且记账，没想好的戏留在草稿；动手做场景相关的表之前先做一次抽取实验，做法见第 8 节。
 
-Status: **proposed**, awaiting owner approval. Author: architect. Nothing here is implemented; tasks are cut from it after approval.
+Status: **proposed**, revised after owner review on 2026-12-06; approved when this PR is merged. Author: architect. Nothing here is implemented; tasks are cut from it after approval.
 
 All examples are invented. No user manuscript content appears in this repository (`AGENTS.md` rule 1).
 
@@ -44,7 +44,8 @@ Every temporal rule in the system uses one integer per scene, `story_pos`. Dates
 - Works identically for dated history, invented calendars and stories with no dates.
 - `time_label` (free text, e.g. "third year of the reign, spring") is for people and prompts.
 - `story_day` (optional integer, days from a project-chosen origin) exists only so a reviewer can check durations such as travel time. Nothing else depends on it.
-- **One timeline per project.** Loops and branching timelines are out of scope (see open questions).
+- **One timeline per project**, ordered as the story world lives through it. A time loop does not need a second timeline: the second pass through the same day simply comes later on the line. What changes in a loop or after amnesia is *who still remembers*, and that is handled as masked knowledge (D3).
+- **Simultaneous scenes** still get distinct positions, in any order, and share a `parallel_key`. This is safe because knowledge only moves through explicit events: a character in one scene cannot learn what happened in the other unless some event says so. The key adds two rules: a character may be in the cast of only one scene of the group (a warning otherwise), and a fact made public in one scene of the group is presumed known only *after* the whole group. A long event that overlaps others (a siege lasting days) is split into several scenes.
 
 Things that happen but are never written as a scene — backstory, events between scenes, news spreading — are **off-screen scenes** on the same timeline. So every change to the world or to someone's knowledge is attached to exactly one scene row, and position lives in exactly one table.
 
@@ -59,7 +60,9 @@ What A knows at scene S = A's knowledge events in canon scenes with `story_pos �
 - The knowledge table (characters × tracked facts at a chosen moment) is the same query.
 - Cost is small: one indexed query per character, a few thousand rows at most. Cache only if measurements say so.
 
-Stance is one of `knows`, `suspects`, `disbelieves`. No event means unaware. No numeric confidence: nobody can calibrate it and no check needs it.
+Stance is one of `knows`, `suspects`, `disbelieves`, `unaware`. No event at all also means unaware. No numeric confidence: nobody can calibrate it and no check needs it.
+
+**Forgetting is masking, not deletion.** Amnesia is an `unaware` event (via `forgot`) on the facts lost; recovery is a later `knows` event (via `recalled`). For a wholesale reset — a time loop where everyone but the protagonist forgets, or a character losing years of memory — a scene carries a `reset`: from this scene on, the listed characters' events since a given earlier scene are ignored by the fold, until an explicit recovery. The events themselves stay, so the author and the re-reading check can still see what was once known.
 
 ### D4. Debts and retcon impact are queries over references
 Each scene version records **references** to the facts and entities it relies on, with the revision it saw.
@@ -72,6 +75,13 @@ No separate debts table and no separate impact list: both would be copies that d
 
 ### D5. Scene versions are immutable; canon is a pointer
 Every generated, edited, mixed or imported take is a new `scene_versions` row. Finalising sets `scenes.canon_version_id`. References and knowledge events belong to a **version**, so choosing a different version as canon swaps them cleanly, and nothing is lost.
+
+Scene status has exactly three meanings:
+- `idea` — a placeholder; may have no position yet.
+- `draft` — written, in one or more versions, but **not part of canon**: it contributes nothing to anyone's knowledge and establishes nothing. A scene that is finished as text but not yet decided as story stays here.
+- `final` — merged into canon, with its bookkeeping confirmed (section 6).
+
+Any view or check can be run "including drafts" to preview what canon would look like; this never changes stored data.
 
 A version's content is either `beats` (the performed scene: ordered turns and actions) or `prose` (text the author wrote or imported). Extraction works on both. This is what lets a half-written manuscript be imported as scenes with prose versions.
 
@@ -144,6 +154,8 @@ Relationships between characters ("A and B are sworn enemies") are `state` facts
 | story_pos | BIGINT, nullable while unplaced |
 | narrative_pos | BIGINT, nullable; `offscreen` scenes have none |
 | time_label, story_day | display label; optional day count |
+| parallel_key | nullable; scenes sharing a value happen at the same time (D2) |
+| reset (JSON) | nullable; `{since_scene_id, characters: [...] or "all_except": [...], world: bool}` (D3). `world: true` also ends every `state` fact started in the span |
 | place_id | → entities, nullable |
 | status | `idea` / `draft` / `final` |
 | brief (JSON) | goal, required beats, intended emotion, rigour overrides; validated |
@@ -192,8 +204,8 @@ Only `confirmed` and `waived` references of **canon** versions take part in debt
 | seq | order inside the scene |
 | knower_id | → entities (a character) |
 | fact_id | |
-| stance | `knows` / `suspects` / `disbelieves` |
-| via | `witnessed` / `told` / `inferred` / `deceived` |
+| stance | `knows` / `suspects` / `disbelieves` / `unaware` |
+| via | `witnessed` / `told` / `inferred` / `deceived` / `forgot` / `recalled` |
 | from_id | nullable → entities; who told or deceived them |
 | seen_revision | of the fact |
 | state | `proposed` / `confirmed` |
@@ -228,7 +240,13 @@ The idea pool: text, tags (JSON), check (JSON: the period reviewer's verdict and
 
 **News spreads.** An off-screen scene "word of the defeat reaches the capital" sets `public_from_scene_id` on the fact. From there every character is presumed to know it; a character cut off from news gets an explicit event (or none is needed if they are simply absent from later scenes).
 
-**An imported manuscript.** Each chapter or passage becomes a `staged` scene with one `prose` version of origin `imported`, status `final`. Extraction proposes entities, facts, references and knowledge events; the author confirms in batches. Until confirmed, checks that need them are skipped and the UI says which.
+**Two things at once.** While the duel happens at the ford (scene 21), the letter is forged in the capital (scene 22). Both carry `parallel_key = "p7"`. Nobody at the ford knows about the letter, because no event gives it to them; the duel's outcome, made public in 21, is presumed known in the capital only from scene 23.
+
+**A time loop.** The day restarts at scene 30. Scene 30 carries `reset = {since_scene_id: 18, all_except: [protagonist], world: true}`. From 30 on, the protagonist's knowledge still includes everything learned in 18–29; everyone else's does not; the people who died in the first pass are alive again. The over-knowledge check now catches a side character "remembering" the first pass.
+
+**Amnesia.** A blow to the head in scene 14: `unaware` events (via `forgot`) on the facts lost, or a `reset` naming that one character. In scene 44 a `knows` event via `recalled` brings one of them back.
+
+**An imported manuscript.** Each chapter or passage becomes a `staged` scene with one `prose` version of origin `imported`, status `draft`. Extraction proposes entities, facts, references and knowledge events; the author confirms them scene by scene or accepts a whole batch, and each confirmed scene becomes `final`. Tools that do not need the ledger (storyboard from a script, style notes) work on drafts.
 
 ## 5. What an actor is given
 
@@ -250,7 +268,7 @@ The manifest is what makes "why did the model know that?" answerable afterwards,
 4. `canon_version_id` is set, status becomes `final`.
 5. Debt and staleness queries re-run for the project.
 
-Steps 2–3 can be skipped ("finalise without bookkeeping"); the scene is canon, the checks that depend on its bookkeeping are skipped, and it is flagged as unindexed. The tool must never hold the manuscript hostage to its own ledger.
+Finalising always includes step 3. It must stay light: one screen, proposals pre-filled, "accept all" available, a target of a couple of minutes per scene. A scene whose story the author has not settled stays a `draft`, however polished its text.
 
 Un-finalising clears `canon_version_id`; the version and its rows stay.
 
@@ -263,12 +281,27 @@ Un-finalising clears `canon_version_id`; the version and its rows stay.
 
 ## 8. Experiment before building scenes
 
-Before any task creates `scenes`, `facts` or `knowledge_events`:
+Purpose: find out whether a model can propose a scene's bookkeeping well enough that confirming it is quick. Do this before any task creates `scenes`, `facts` or `knowledge_events`. It needs no code and does not wait for Task 004: it runs in an ordinary chat. Only the cost figure waits for the playground.
 
-Take two or three scenes (the owner's own, kept outside the repository), run extraction by hand through the playground (Task 004) with a draft prompt, and count: facts proposed, how many the author keeps unchanged, edits or discards; the same for knowledge events. Record cost per scene.
+**Material (the owner's own, never committed):**
+- Three consecutive scenes, roughly 800–3000 characters each. Ideally one where someone lies or hides something, one where information changes hands in dialogue, one that is mostly action or emotion.
+- A cast list: each name with one line, plus the secrets the author already knows.
 
-- If most proposals survive with light edits → build as designed.
-- If not → keep D1, D2, D5 and D6, and make references and knowledge events author-initiated (the author marks what matters; the model only assists), which changes the workbench but not these tables.
+**Procedure:**
+1. Give the model the prompt in the appendix, the cast list and scene 1. It returns numbered proposals in four lists.
+2. Mark every proposal: **keep** (correct as written), **edit** (right idea, wrong detail), **drop** (wrong or not worth tracking). Then write down anything important it **missed**.
+3. Repeat for scenes 2 and 3, each time passing the kept and edited facts from earlier scenes, so that re-use of existing facts is tested.
+4. Ask one control question: "What does <character> know at the start of scene 3, and what do they wrongly believe?" Compare the answer derived from the confirmed lists with the author's own.
+5. Time step 2 for each scene.
+
+**Record** (a small table per scene): proposals, kept, edited, dropped, missed, minutes spent.
+
+**Reading the result.** These thresholds are a starting judgement, not a measured standard:
+- *Go as designed:* about 70% or more kept unchanged, at most two important misses per scene, a few minutes per scene, and the control question answered correctly.
+- *Adjust the prompt and repeat once:* results close to that.
+- *Change the approach:* the author rewrites most proposals or finds the marking tedious. Then keep D1, D2, D5 and D6, and make references and knowledge events author-initiated: the author marks what matters and the model only assists. The tables stay the same; the workbench changes.
+
+The coordinator can run the session; the result table (numbers only, no manuscript text) goes into the PR or issue that cuts the first scene task.
 
 ## 9. Build order
 
@@ -282,10 +315,48 @@ The tables are independent enough to arrive with the features that need them:
 
 Each step is one or two tasks. All these tables are owned tables and go into the isolation suite.
 
-## 10. Open questions for the owner
+## 10. Decisions confirmed by the owner (2026-12-06)
 
-1. **One timeline per project.** Time loops, rebirth with a replayed life, and branching worlds would need several timelines. Proposed: not supported in the first version; a previous life is modelled as backstory. Acceptable?
-2. **Chapters live in the novel output module**, not in the story layer; the story layer only knows the reading order of scenes. Acceptable?
-3. **Three stances and no numeric confidence** (`knows` / `suspects` / `disbelieves`). Enough for how you think about what characters know?
-4. **Finalising without bookkeeping is allowed** (section 6). The alternative is to require the checklist every time, which keeps the ledger complete but slows writing.
-5. **The experiment in section 8** needs two or three real scenes from you and about an hour once Task 004 is merged.
+1. **One timeline per project.** Loops and amnesia are masked knowledge (D3); simultaneous scenes use `parallel_key` (D2).
+2. **Grouping belongs to each output form.** Chapters, episodes and acts are the same idea: an ordered grouping of scenes for one form. The story layer keeps only the reading order. Every output module uses one shared grouping structure, and its default is one scene per section, so a chapter or a screenplay scene is simply "that scene" until the author groups differently. The same story can be cut into novel chapters and into episodes without conflict.
+3. **Four stances, no numeric confidence**: `knows`, `suspects`, `disbelieves`, and `unaware` for forgetting.
+4. **Final means in canon, with bookkeeping.** There is no "final but unindexed" state; undecided scenes stay drafts.
+5. **The extraction experiment** runs as described in section 8.
+
+## Appendix — draft extraction prompt for the experiment
+
+Written in English; the model is told to answer in the manuscript's language. Refine it during the experiment and keep the final wording for the task that implements extraction.
+
+```
+You are the continuity keeper for a work of fiction. Read the scene and propose its bookkeeping.
+Answer in the language of the scene. Be selective: propose only what a later scene could
+plausibly depend on or contradict. Do not invent anything the text does not support.
+
+You are given:
+- CAST: the characters, each with a one-line description and any secrets the author has stated.
+- KNOWN FACTS: numbered facts already confirmed from earlier scenes (may be empty).
+- SCENE: the text.
+
+Return four numbered lists.
+
+A. FACTS — new facts this scene establishes, one sentence each.
+   For each: kind (event / state / rule); truth (true / false / open — "false" for a lie or a
+   mistaken claim made in the scene); whether it is a secret worth tracking (yes / no).
+   If a fact is already in KNOWN FACTS, reuse its number instead of creating a new one.
+
+B. KNOWLEDGE CHANGES — who comes to hold what, in order.
+   For each: character; fact (number from KNOWN FACTS or from list A); stance after
+   (knows / suspects / disbelieves / unaware); how (witnessed / told / inferred / deceived /
+   forgot / recalled); from whom, if anyone.
+   Include characters who are deceived. Include only characters present or explicitly reached.
+
+C. REQUIREMENTS — what must already be true or already known for this scene to make sense,
+   that the scene itself does not establish.
+   For each: the fact (number, or a new sentence), and, if it is about knowledge,
+   which character must hold which stance.
+
+D. THREADS — anything planted for the reader (foreshadowing, a clue, an open question),
+   and anything paid off. For each: plant / hint / payoff, and one line describing it.
+
+Finally, one line: anything in the scene that seems to contradict KNOWN FACTS.
+```
