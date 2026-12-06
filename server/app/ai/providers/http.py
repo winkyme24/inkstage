@@ -12,6 +12,7 @@ import openai
 
 from app.ai.errors import (
     RETRYABLE_ERRORS,
+    AccessDenied,
     AuthFailed,
     ContentRefused,
     InvalidRequest,
@@ -103,8 +104,10 @@ def request_id(headers: httpx.Headers | httpx2.Headers) -> str | None:
 def event_error(code: object) -> ProviderError:
     if code in ("rate_limit_error", "rate_limit_exceeded"):
         return RateLimited()
-    if code in ("authentication_error", "permission_error", "invalid_api_key"):
+    if code in ("authentication_error", "invalid_api_key"):
         return AuthFailed()
+    if code == "permission_error":
+        return AccessDenied()
     if code in ("invalid_request_error", "context_length_exceeded"):
         return InvalidRequest()
     if code in ("content_filter", "content_policy_violation"):
@@ -147,8 +150,10 @@ def sdk_failures(credential: ProviderCredential) -> Iterator[None]:
         status = exc.status_code
         if status == 429:
             raise RateLimited() from None
-        if status in {401, 403}:
+        if status == 401:
             raise AuthFailed() from None
+        if status == 403:
+            raise AccessDenied() from None
         if 400 <= status < 500:
             body = mapping(exc.body)
             code = mapping(body.get("error", body)).get("code")

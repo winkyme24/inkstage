@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.errors import AppError
+from app.core.user_text import STORED_TEXT
 from app.db.base import utc_now
 from app.db.models.entities import Entity, EntityRevision
 from app.db.models.projects import Project
@@ -53,7 +54,9 @@ def references(data: EntityData) -> Iterator[Reference]:
 
 
 def stored_content(entity: Entity) -> EntityContent:
-    content = EntityContent.model_validate(entity, from_attributes=True)
+    content = EntityContent.model_validate(
+        entity, from_attributes=True, context=STORED_TEXT
+    )
     content.data = parse_data(content.kind, content.data, from_storage=True).model_dump(
         mode="json"
     )
@@ -61,7 +64,7 @@ def stored_content(entity: Entity) -> EntityContent:
 
 
 def snapshot_content(row: EntityRevision) -> EntityContent:
-    content = EntityContent.model_validate(row.snapshot)
+    content = EntityContent.model_validate(row.snapshot, context=STORED_TEXT)
     content.data = parse_data(content.kind, content.data, from_storage=True).model_dump(
         mode="json"
     )
@@ -234,6 +237,7 @@ class EntityStore:
         note: str | None,
         *,
         restore: bool = False,
+        data_supplied: bool = True,
     ) -> Entity:
         self._require_lock()
         if content.kind != entity.kind:
@@ -241,7 +245,7 @@ class EntityStore:
         stored = stored_content(entity)
         previous = stored.model_dump(mode="json")
         snapshot = content.model_dump(mode="json")
-        data = content.validated_data()
+        data = content.validated_data(from_storage=restore or not data_supplied)
         snapshot["data"] = data.model_dump(mode="json")
         if not restore and previous == snapshot:
             return entity
@@ -249,9 +253,8 @@ class EntityStore:
             await self.validate_references(data, entity.id, restore=True)
         elif previous["data"] != snapshot["data"]:
             # Target identity survives label changes and list reordering.
-            existing_targets = frozenset(
-                ref.id for ref in references(parse_data(stored.kind, stored.data))
-            )
+            previous_data = parse_data(stored.kind, stored.data, from_storage=True)
+            existing_targets = frozenset(ref.id for ref in references(previous_data))
             await self.validate_references(
                 data, entity.id, existing_targets=existing_targets
             )

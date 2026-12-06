@@ -1,15 +1,44 @@
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 
 import pytest
+from alembic import command
+from alembic.config import Config
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from app.core.config import Settings
+from app.core.config import SERVER_DIR, Settings
 from app.core.crypto import generate_master_key
 from app.db.session import make_engine
 from app.main import create_app
+
+
+def migrate(database_url: str, data_dir: Path, *, upgrade: bool) -> None:
+    config = Config(str(SERVER_DIR / "alembic.ini"))
+    with pytest.MonkeyPatch.context() as env:
+        env.setenv("INKSTAGE_DATABASE_URL", database_url)
+        env.setenv("INKSTAGE_DATA_DIR", str(data_dir))
+        if upgrade:
+            command.upgrade(config, "head")
+        else:
+            command.downgrade(config, "base")
+
+
+@pytest.fixture(scope="session")
+def migrated_account_db(
+    tmp_path_factory: pytest.TempPathFactory,
+) -> Iterator[Path | None]:
+    directory = tmp_path_factory.mktemp("account-db")
+    test_url = Settings().test_database_url
+    template = None if test_url else directory / "template.db"
+    url = test_url or f"sqlite+aiosqlite:///{(directory / 'template.db').as_posix()}"
+    migrate(url, directory, upgrade=True)
+    try:
+        yield template
+    finally:
+        if test_url:
+            migrate(test_url, directory, upgrade=False)
 
 
 @pytest.fixture

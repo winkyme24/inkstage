@@ -6,6 +6,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.core.user_text import UserText
+
 
 class Capability(StrEnum):
     TEXT = "text"
@@ -36,7 +38,7 @@ class CallContext:
 
 class TextBlock(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    content: str = Field(min_length=1)
+    content: UserText = Field(min_length=1)
     cache: bool = False
 
 

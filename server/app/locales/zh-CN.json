@@ -22,6 +22,7 @@
   "credentials.unreadable": "配置的主密钥无法读取此凭据。",
   "ai.no_credential_for_tier": "没有可用于此能力和档位的凭据。",
   "ai.all_credentials_failed": "没有凭据能够完成此次调用。",
+  "ai.no_usable_credentials": "没有可用的凭据。请检查凭据状态和月度额度。",
   "ai.provider_unavailable": "模型服务商暂不可用。",
   "ai.rate_limited": "模型服务商因调用频率限制拒绝了请求。",
   "ai.timeout": "模型服务商响应超时。",

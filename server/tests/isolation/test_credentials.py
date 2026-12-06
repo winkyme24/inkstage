@@ -1,3 +1,4 @@
+import asyncio
 from uuid import UUID
 
 import pytest
@@ -5,6 +6,8 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.ai.errors import InvalidRequest
+from app.ai.providers.http import http_client
 from app.cli import execute, main, parser
 from app.core.config import Settings
 from app.core.crypto import generate_master_key, master_keyring
@@ -30,7 +33,7 @@ async def test_credential_lifecycle(
     data = {
         "provider": "openai",
         "label": "Sample",
-        "key": key,
+        "key": f" \t{key}\r\n",
         "tier_models": {"text.fast": "sample-model"},
         "monthly_cap_usd": "9223372036.854775807",
         "priority": -5,
@@ -64,6 +67,12 @@ async def test_credential_lifecycle(
     assert conflict.json()["error"]["code"] == "credentials.duplicate_label"
     path = f"{collection}/{identifier}"
     assert (await client.patch(path, json={"key": key})).status_code == 422
+    assert (
+        await client.patch(path, json={"base_url": "https://unused.example.test"})
+    ).status_code == 422
+    rounded = await client.patch(path, json={"monthly_cap_usd": "0.0000000010"})
+    assert rounded.status_code == 422
+    assert rounded.json()["error"]["code"] == "validation_failed"
     disabled = await client.patch(
         path, json={"status": "disabled", "monthly_cap_usd": "0.000000001"}
     )
@@ -93,10 +102,12 @@ async def test_credential_lifecycle(
 @pytest.mark.parametrize(
     "changes",
     [
+        {"key": " \t\r\n"},
         {"tier_models": {"text.unknown": "invented"}},
         {"tier_models": {"text.fast": 7}},
         {"monthly_cap_usd": 0.1},
         {"monthly_cap_usd": "-0.01"},
+        {"monthly_cap_usd": "0.0000000005"},
         {"monthly_cap_usd": "9223372036.854775808"},
         {"base_url": "https://example.test"},
         {"provider": "openai_compatible"},
@@ -202,3 +213,63 @@ def test_generate_cli_without_config(capsys: pytest.CaptureFixture[str]) -> None
     assert main(["generate-master-key"]) == 0
     generated = capsys.readouterr().out.strip()
     assert master_keyring(generated).encrypt(b"invented")
+
+
+async def test_save_credential_uses_configured_dns_timeout(
+    client: AsyncClient,
+    settings: Settings,
+    account_factory: AccountFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = await account_factory()
+    await login(client, user.email)
+    settings.dns_timeout_seconds = 0.01
+    cancelled = asyncio.Event()
+
+    async def slow_resolution(*args: object, **kwargs: object) -> None:
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cancelled.set()
+
+    with monkeypatch.context() as dns:
+        dns.setattr(asyncio.get_running_loop(), "getaddrinfo", slow_resolution)
+        result = await asyncio.wait_for(
+            client.post(
+                "/api/me/credentials",
+                json={
+                    "provider": "openai_compatible",
+                    "label": "Sample",
+                    "key": "invented-key",
+                    "base_url": "https://slow.example.test",
+                },
+            ),
+            timeout=1,
+        )
+    assert result.status_code == 422
+    assert result.json()["error"]["code"] == "credentials.invalid_base_url"
+    assert cancelled.is_set()
+
+
+async def test_private_override_refuses_link_local_at_save_and_call(
+    client: AsyncClient, settings: Settings, account_factory: AccountFactory
+) -> None:
+    user = await account_factory()
+    await login(client, user.email)
+    settings.allow_private_base_urls = True
+    for host in ("169.254.1.2", "[fe80::1]", "[::ffff:169.254.1.2]"):
+        url = f"http://{host}/v1"
+        result = await client.post(
+            "/api/me/credentials",
+            json={
+                "provider": "openai_compatible",
+                "label": "Sample",
+                "key": "invented-key",
+                "base_url": url,
+            },
+        )
+        assert result.status_code == 422
+        assert result.json()["error"]["code"] == "credentials.invalid_base_url"
+        with pytest.raises(InvalidRequest):
+            async with await http_client(settings, url):
+                pytest.fail("Link-local address passed call-time validation")

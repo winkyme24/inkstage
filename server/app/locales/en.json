@@ -22,6 +22,7 @@
   "credentials.unreadable": "The credential could not be read with the configured keys.",
   "ai.no_credential_for_tier": "No credential can serve this capability and tier.",
   "ai.all_credentials_failed": "No credential could complete the call.",
+  "ai.no_usable_credentials": "No usable credential is available. Check credential status and monthly caps.",
   "ai.provider_unavailable": "The model provider is unavailable.",
   "ai.rate_limited": "The model provider rejected the call due to its rate limit.",
   "ai.timeout": "The model provider timed out.",

@@ -4,13 +4,14 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Request, Response
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 from sqlalchemy import delete, select
 
 from app.core.auth import COOKIE_NAME, CurrentUser
 from app.core.config import Settings
 from app.core.errors import AppError
 from app.core.security import LoginThrottle, Passwords, token_digest
+from app.core.user_text import UserText, reject_controls
 from app.db.base import utc_now
 from app.db.models.accounts import LoginSession, Status, User
 from app.db.session import SessionDependency
@@ -18,29 +19,30 @@ from app.services.accounts import normalize_email, revoke_sessions
 
 router = APIRouter()
 Email = Annotated[
-    str, Field(min_length=3, max_length=254, pattern=r"^[^@\s]+@[^@\s]+$")
+    UserText, Field(min_length=3, max_length=254, pattern=r"^[^@\s]+@[^@\s]+$")
 ]
-Password = Annotated[str, Field(min_length=10, max_length=1024)]
+Password = Annotated[UserText, Field(min_length=10, max_length=1024)]
 
 
 class LoginInput(BaseModel):
     email: Email
-    password: Annotated[str, Field(max_length=1024)]
+    password: Annotated[UserText, Field(max_length=1024)]
 
     @field_validator("email", mode="before")
     @classmethod
-    def normalize(cls, value: object) -> object:
+    def normalize(cls, value: object, info: ValidationInfo) -> object:
+        reject_controls(value, info)
         return normalize_email(value) if isinstance(value, str) else value
 
 
 class PasswordInput(BaseModel):
-    current_password: Annotated[str, Field(max_length=1024)]
+    current_password: Annotated[UserText, Field(max_length=1024)]
     new_password: Password
 
 
 class ProfileInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    display_name: Annotated[str, Field(max_length=120)] | None = None
+    display_name: Annotated[UserText, Field(max_length=120)] | None = None
     locale: Literal["en", "zh-CN"] | None = None
 
 

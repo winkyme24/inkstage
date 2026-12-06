@@ -7,6 +7,7 @@ from cryptography.fernet import MultiFernet
 from fastapi import APIRouter, Query, Request
 from pydantic import (
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     SecretStr,
@@ -19,6 +20,7 @@ from app.core.auth import CurrentUser
 from app.core.config import Settings
 from app.core.errors import AppError
 from app.core.net import validate_outbound_url
+from app.core.user_text import UserText, reject_controls
 from app.db.base import utc_now
 from app.db.models import ModelCall
 from app.db.models.credentials import Credential
@@ -28,10 +30,10 @@ from app.services.credentials import CredentialRepository
 
 router = APIRouter(prefix="/api/me/credentials")
 Provider = Literal["anthropic", "openai", "openai_compatible"]
-Label = Annotated[str, Field(min_length=1, max_length=120)]
+Label = Annotated[UserText, Field(min_length=1, max_length=120)]
 Priority = Annotated[int, Field(strict=True, ge=-(2**31), le=2**31 - 1)]
 Money = Annotated[
-    str, Field(strict=True, max_length=128, pattern=r"^[0-9]+(\.[0-9]+)?$")
+    UserText, Field(strict=True, max_length=128, pattern=r"^[0-9]+(\.[0-9]+)?$")
 ]
 TIERS = frozenset({"text.fast", "text.strong"})
 
@@ -39,7 +41,7 @@ TIERS = frozenset({"text.fast", "text.strong"})
 class CredentialFields(BaseModel):
     model_config = ConfigDict(extra="forbid")
     label: Label | None = None
-    tier_models: dict[str, str] | None = None
+    tier_models: dict[str, UserText] | None = None
     priority: Priority | None = None
     monthly_cap_usd: Money | None = None
 
@@ -60,8 +62,11 @@ class CredentialFields(BaseModel):
     @field_validator("monthly_cap_usd")
     @classmethod
     def validate_cap(cls, value: str | None) -> str | None:
-        if value is not None and usd_to_nusd(Decimal(value)) > 2**63 - 1:
-            raise ValueError("Monthly cap exceeds supported range")
+        if value is not None:
+            if len(value.partition(".")[2]) > 9:
+                raise ValueError("Monthly cap supports at most nine decimal places")
+            if usd_to_nusd(Decimal(value)) > 2**63 - 1:
+                raise ValueError("Monthly cap exceeds supported range")
         return value
 
     def storage_values(self) -> dict[str, object]:
@@ -76,11 +81,20 @@ class CredentialFields(BaseModel):
         return values
 
 
+def strip_pasted_key(value: object) -> object:
+    return value.strip() if isinstance(value, str) else value
+
+
 class CredentialCreate(CredentialFields):
     provider: Provider
     label: Label
-    key: Annotated[SecretStr, Field(min_length=1, max_length=16384)]
-    base_url: Annotated[str, Field(max_length=2048)] | None = None
+    key: Annotated[
+        SecretStr,
+        Field(min_length=1, max_length=16384),
+        BeforeValidator(strip_pasted_key),
+        BeforeValidator(reject_controls),
+    ]
+    base_url: Annotated[UserText, Field(max_length=2048)] | None = None
     priority: Priority = 0
 
 

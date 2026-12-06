@@ -106,3 +106,13 @@ def test_version_zero_upgrade_does_not_mutate_storage() -> None:
     assert upgraded.schema_version == 1
     assert upgraded.model_dump()["description"] == "Invented"
     assert old["schema_version"] == 0
+
+
+def test_extra_field_text_validation_preserves_stored_data() -> None:
+    for malformed in ({"a" * 101: "sample"}, {"key\x00": "sample"}, {"key": "\x01"}):
+        payload = {"extra_fields": malformed}
+        with pytest.raises(ValidationError):
+            parse_data("character", payload)
+        stored = parse_data("character", payload, from_storage=True)
+        assert stored.extra_fields == malformed
+    assert parse_data("character", {"extra_fields": {"a" * 100: "\t\n\r"}}).extra_fields

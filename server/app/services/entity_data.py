@@ -1,18 +1,34 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    ValidationInfo,
+    field_validator,
+)
 
 from app.core.errors import AppError
+from app.core.user_text import STORED_TEXT, UserText
 from app.db.models.entities import Entity
 
 type EntityKind = Literal["character", "place", "faction", "item", "lore"]
 type Provenance = Literal["historical", "extrapolated", "invented", "artistic_licence"]
-type ShortText = Annotated[
-    str, Field(min_length=1, max_length=200, pattern=r"^[^\x00]+$")
-]
-type CardText = Annotated[str, Field(max_length=2000, pattern=r"^[^\x00]*$")]
-type Note = Annotated[str, Field(max_length=500, pattern=r"^[^\x00]*$")]
+type ShortText = Annotated[UserText, Field(min_length=1, max_length=200)]
+type CardText = Annotated[UserText, Field(max_length=2000)]
+type Note = Annotated[UserText, Field(max_length=500)]
+
+
+def validate_extra_field_key(value: str, info: ValidationInfo) -> str:
+    if info.context is not STORED_TEXT and len(value) > 100:
+        raise ValueError("Extra field names must be at most 100 characters")
+    return value
+
+
+type ExtraFieldKey = Annotated[UserText, AfterValidator(validate_extra_field_key)]
 
 
 class StrictFields(BaseModel):
@@ -21,7 +37,9 @@ class StrictFields(BaseModel):
 
 class CardData(StrictFields):
     schema_version: Literal[1] = 1
-    extra_fields: dict[str, CardText] = Field(default_factory=dict, max_length=30)
+    extra_fields: dict[ExtraFieldKey, CardText] = Field(
+        default_factory=dict, max_length=30
+    )
 
     @field_validator("schema_version", mode="before")
     @classmethod
@@ -77,7 +95,7 @@ class ItemData(CardData):
 
 
 class LoreData(CardData):
-    content: Annotated[str, Field(max_length=8000, pattern=r"^[^\x00]*$")] | None = None
+    content: Annotated[UserText, Field(max_length=8000)] | None = None
 
 
 type EntityData = CharacterData | PlaceData | FactionData | ItemData | LoreData
@@ -98,7 +116,9 @@ def parse_data(
         version = payload.get("schema_version", 0)
         if type(version) is int and version == 0:
             payload = {**payload, "schema_version": 1}
-    return MODELS[kind].model_validate(payload)
+    return MODELS[kind].model_validate(
+        payload, context=STORED_TEXT if from_storage else None
+    )
 
 
 def character_brief(entity: Entity, viewer: str) -> CharacterData:
@@ -116,7 +136,7 @@ class Citation(StrictFields):
     locator: CardText | None = None
     # Citations are author-provided strings and are never fetched.
     url: (
-        Annotated[str, Field(max_length=2048, pattern=r"^https?://[^\s\x00]+$")] | None
+        Annotated[UserText, Field(max_length=2048, pattern=r"^https?://[^\s]+$")] | None
     ) = None
 
 
@@ -142,7 +162,7 @@ class EntityContent(StrictFields):
             raise ValueError("Aliases must be unique")
         return value
 
-    def validated_data(self) -> EntityData:
+    def validated_data(self, *, from_storage: bool = False) -> EntityData:
         if self.kind == "lore":
             if self.provenance is None:
                 raise invalid_field("body.provenance", "missing")
@@ -151,20 +171,27 @@ class EntityContent(StrictFields):
                 if getattr(self, field):
                     raise invalid_field(f"body.{field}", "lore_only")
         try:
-            return parse_data(self.kind, self.data)
+            return parse_data(self.kind, self.data, from_storage=from_storage)
         except ValidationError as exc:
             raise entity_validation_error(exc, "body.data") from None
 
 
 def entity_validation_error(exc: ValidationError, prefix: str) -> AppError:
     # Match the application's validation envelope without echoing inputs.
-    fields = [
-        {
-            "field": ".".join((prefix, *(str(p) for p in error["loc"]))),
-            "type": error["type"],
-        }
-        for error in exc.errors()
-    ]
+    fields = []
+    for error in exc.errors():
+        location = error["loc"]
+        if location[:1] == ("extra_fields",):
+            # Map keys are user content and must not appear in errors.
+            location = ("extra_fields",)
+        if error["type"] == "extra_forbidden" and location != ("extra_fields",):
+            location = location[:-1]
+        fields.append(
+            {
+                "field": ".".join((prefix, *(str(p) for p in location))),
+                "type": error["type"],
+            }
+        )
     return AppError("validation_failed", 422, {"errors": fields})
 
 

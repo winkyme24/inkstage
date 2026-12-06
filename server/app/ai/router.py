@@ -46,6 +46,10 @@ class Pair:
     model: str
 
 
+def no_usable_credentials() -> AppError:
+    return AppError("ai.no_usable_credentials", 422)
+
+
 def resolve(
     catalogue: Catalogue,
     rows: list[Credential],
@@ -53,7 +57,11 @@ def resolve(
     role: str | None,
 ) -> list[Pair]:
     eligible = sorted(
-        (row for row in rows if row.status == "active" and row.revoked_at is None),
+        (
+            row
+            for row in rows
+            if row.status in {"active", "disabled"} and row.revoked_at is None
+        ),
         key=lambda row: row.priority,
     )
     pairs = [
@@ -80,7 +88,11 @@ def resolve(
                 "providers": list(dict.fromkeys(item.provider for item in candidates)),
             },
         )
-    return list(dict.fromkeys(pairs))
+    active = {row.id for row in eligible if row.status == "active"}
+    usable = list(dict.fromkeys(pair for pair in pairs if pair.credential_id in active))
+    if not usable:
+        raise no_usable_credentials()
+    return usable
 
 
 class AiRouter:
@@ -114,7 +126,7 @@ class AiRouter:
             repository = CredentialRepository(session, ctx.user)
             if explicit is not None:
                 row = await repository.get(explicit.credential_id)
-                if row.status != "active":
+                if row.status == "invalid":
                     raise AppError("not_found", 404)
                 return [Pair(row.id, row.provider, explicit.model)]
             rows = await repository.list(limit=None)
@@ -146,6 +158,8 @@ class AiRouter:
 
     @staticmethod
     def _failed(errors: list[str]) -> AppError:
+        if not errors:
+            return no_usable_credentials()
         return AppError("ai.all_credentials_failed", 502, {"errors": errors})
 
     @staticmethod

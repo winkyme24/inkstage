@@ -3,11 +3,12 @@ from uuid import UUID
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
+from app.core.user_text import UserText
 from app.services.entity_data import invalid_field
 
-type Title = Annotated[str, Field(min_length=1, max_length=200, pattern=r"^[^\x00]+$")]
-type Body = Annotated[str, Field(max_length=4000, pattern=r"^[^\x00]*$")]
-type Purpose = Annotated[str, Field(max_length=1000, pattern=r"^[^\x00]*$")]
+type Title = Annotated[UserText, Field(min_length=1, max_length=200)]
+type Body = Annotated[UserText, Field(max_length=4000)]
+type Purpose = Annotated[UserText, Field(max_length=1000)]
 type State = Literal["fixed", "rough", "open"]
 
 

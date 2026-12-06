@@ -27,6 +27,10 @@ class AuthFailed(ProviderError):
     code = "ai.auth_failed"
 
 
+class AccessDenied(ProviderError):
+    code = "ai.auth_failed"
+
+
 class OutcomeUnknown(ProviderError):
     code = "ai.outcome_unknown"
 
@@ -40,7 +44,7 @@ class MalformedResponse(ProviderError):
     code = "ai.malformed_response"
 
 
-RETRYABLE_ERRORS = (RateLimited, ProviderUnavailable, Timeout, AuthFailed)
+RETRYABLE_ERRORS = (RateLimited, ProviderUnavailable, Timeout, AuthFailed, AccessDenied)
 
 
 class ContentRefused(ProviderError):
