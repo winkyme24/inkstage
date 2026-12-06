@@ -1,4 +1,3 @@
-import os
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -14,10 +13,11 @@ from app.main import create_app
 
 @pytest.fixture
 def settings(tmp_path: Path) -> Settings:
+    test_database_url = Settings().test_database_url
     return Settings(
         _env_file=None,
         data_dir=tmp_path / "data",
-        database_url=os.environ.get("INKSTAGE_TEST_DATABASE_URL")
+        database_url=test_database_url
         or f"sqlite+aiosqlite:///{(tmp_path / 'test.db').as_posix()}",
         default_locale="en",
         supported_locales=("en", "zh-CN"),

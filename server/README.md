@@ -62,8 +62,8 @@ The SQLite-only pragma test is skipped on PostgreSQL; all shared behavior runs
 on both. CI runs lint, format, strict typing, tests, and migration checks in both
 database jobs on every push and PR.
 
-The `uv run python -m app.cli --help` command in AGENTS.md belongs to the later
-account-management CLI task and is not implemented in this skeleton.
+The `uv run python -m app.cli --help` command displays the CLI skeleton's help.
+Account-management commands belong to later tasks.
 Policy/model/pricing configuration files and their consumers also belong to
 later tasks; `config/` is reserved here.
 

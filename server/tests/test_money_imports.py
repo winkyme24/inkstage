@@ -93,3 +93,15 @@ def test_provider_directory_is_only_exception() -> None:
             check=False,
         )
         assert result.returncode == expected, result.stdout
+
+
+def test_cli_help() -> None:
+    result = subprocess.run(
+        [sys.executable, "-m", "app.cli", "--help"],
+        cwd=SERVER_DIR,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0
+    assert "usage: inkstage" in result.stdout
