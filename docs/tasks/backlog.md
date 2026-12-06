@@ -109,6 +109,7 @@ The plan document is at v0.4 and reflects everything above. Where the plan and t
 
 ## Deployment checklist (before the first real use on the server)
 
+- **OpenAI live check — done 2026-12-06:** three calls (non-streaming, streaming with reasoning, `openai_compatible` through the pinned transport) recorded 32 input and 171 output tokens, exactly matching the OpenAI usage page.
 - **Anthropic live check** (deferred by the owner from Task 004 on 2026-12-06): one non-streaming and one streaming call per Claude model in the catalogue, one with `temperature` set; compare tokens and cost with the Anthropic console. If a model rejects `temperature`, the adapter raises `NotSupported` before sending.
 - **One-command smoke test**: add `python -m app.cli smoke-test` that logs in as a given user, calls each configured credential once (non-streaming and streaming) through the router, and prints pass/fail with recorded tokens and cost, so live checks no longer need manual steps.
 
@@ -121,3 +122,9 @@ The plan document is at v0.4 and reflects everything above. Where the plan and t
 - **Outbound proxy:** an explicit proxy setting for the two official adapters, for self-hosters who can only reach the APIs through a proxy (`trust_env` stays off for pinned calls).
 - **Distinct error when every key was skipped** (over cap, disabled), instead of `ai.all_credentials_failed` with an empty list.
 - **HTTP client per call** costs a TLS handshake each time; pool per credential when the workbench needs it.
+
+## Follow-ups from the Task 005 review
+
+- **NUL characters in user text** (architect): rule text rejects `\x00`, but project names and other plain string columns do not; on PostgreSQL that is a 500 instead of `validation_failed`. Define one shared text type for user-entered strings and use it everywhere.
+- **Derived coverage for singleton sub-resources** (coordinator, architect): settings and the metering routes are added to the covered set by hand. Let the isolation registry describe them so their coverage is derived like the rest.
+- **PostgreSQL suite over one minute** (coordinator, architect): about 63 s at Task 005. Bring it back under a minute before Tasks 006–007 add more generated tests (e.g. one migrated schema per session with truncation between tests, or parallel runs).
