@@ -11,9 +11,11 @@ import httpx2
 import openai
 
 from app.ai.errors import (
+    RETRYABLE_ERRORS,
     AuthFailed,
     ContentRefused,
     InvalidRequest,
+    MalformedResponse,
     ProviderError,
     ProviderUnavailable,
     RateLimited,
@@ -110,7 +112,7 @@ def event_error(code: object) -> ProviderError:
 
 
 @contextmanager
-def map_sdk_failures(credential: ProviderCredential) -> Iterator[None]:
+def sdk_failures(credential: ProviderCredential) -> Iterator[None]:
     try:
         yield
     except (
@@ -139,21 +141,44 @@ def map_sdk_failures(credential: ProviderCredential) -> Iterator[None]:
         anthropic.APIError,
         httpx.HTTPError,
         httpx2.HTTPError,
-        ValueError,
-        KeyError,
-        TypeError,
     ):
         raise ProviderUnavailable() from None
+
+
+@contextmanager
+def map_sdk_failures(credential: ProviderCredential) -> Iterator[None]:
+    try:
+        with sdk_failures(credential):
+            yield
+    except RETRYABLE_ERRORS:
+        if credential.response_completed:
+            raise MalformedResponse() from None
+        raise
+    except (ValueError, KeyError, TypeError, AttributeError, IndexError):
+        # Parser failures must not send a potentially billable call again.
+        raise MalformedResponse() from None
 
 
 def mapping(value: object) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
-def count(value: object) -> int:
-    if type(value) is not int or not 0 <= value <= 2**63 - 1:
-        raise ProviderUnavailable()
+def response_object(value: object) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise MalformedResponse()
     return value
+
+
+def count(value: object) -> int | None:
+    return value if type(value) is int and 0 <= value <= 2**63 - 1 else None
+
+
+def detail_count(details: object, field: str) -> int | None:
+    if details is None:
+        return 0
+    if not isinstance(details, dict):
+        return None
+    return count(details.get(field, 0))
 
 
 def openai_usage(value: object, *, chat: bool) -> Usage | None:
@@ -165,17 +190,22 @@ def openai_usage(value: object, *, chat: bool) -> Usage | None:
         if chat
         else ("input_tokens", "output_tokens")
     )
-    inputs = mapping(raw.get(input_key + "_details"))
-    outputs = mapping(raw.get(output_key + "_details"))
+    inputs = raw.get(input_key + "_details")
+    outputs = raw.get(output_key + "_details")
     total = count(raw.get(input_key))
-    read = count(inputs.get("cached_tokens") or 0)
-    write = count(inputs.get("cache_write_tokens") or 0)
+    read = detail_count(inputs, "cached_tokens")
+    write = detail_count(inputs, "cache_write_tokens")
+    uncached = (
+        count(total - read - write)
+        if total is not None and read is not None and write is not None
+        else None
+    )
     return Usage(
-        token_in=count(total - read - write),
+        token_in=uncached,
         token_cache_write=write,
         token_cache_read=read,
         token_out=count(raw.get(output_key)),
-        token_reasoning=count(outputs.get("reasoning_tokens") or 0),
+        token_reasoning=detail_count(outputs, "reasoning_tokens"),
     )
 
 
@@ -187,10 +217,10 @@ async def sse_json(lines: AsyncIterator[str]) -> AsyncIterator[dict[str, Any]]:
             data.clear()
             if payload.strip() == "[DONE]":
                 return
-            yield mapping(json.loads(payload))
+            yield response_object(json.loads(payload))
         elif line.startswith("data:"):
             data.append(line[5:].lstrip())
     if data:
         payload = "\n".join(data)
         if payload.strip() != "[DONE]":
-            yield mapping(json.loads(payload))
+            yield response_object(json.loads(payload))

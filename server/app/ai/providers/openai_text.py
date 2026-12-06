@@ -4,7 +4,7 @@ from typing import Any
 import httpx
 from openai import AsyncOpenAI
 
-from app.ai.errors import ContentRefused, NotSupported, ProviderUnavailable
+from app.ai.errors import ContentRefused, MalformedResponse, NotSupported
 from app.ai.providers.http import (
     event_error,
     http_client,
@@ -12,6 +12,7 @@ from app.ai.providers.http import (
     mapping,
     openai_usage,
     request_id,
+    response_object,
     sse_json,
 )
 from app.ai.types import ProviderCredential, TextDelta, TextRequest, TextResult
@@ -51,7 +52,15 @@ def from_response(
 ) -> TextResult:
     credential.usage = openai_usage(response.get("usage"), chat=False)
     error = mapping(response.get("error"))
-    if error or response.get("status") == "failed":
+    status = response.get("status")
+    if (
+        status == "failed"
+        and not credential.response_completed
+        and not response.get("output")
+    ):
+        raise event_error(error.get("code"))
+    credential.response_completed = True
+    if error or status == "failed":
         raise event_error(error.get("code"))
     reason = mapping(response.get("incomplete_details")).get("reason")
     parts = [
@@ -64,8 +73,10 @@ def from_response(
         part.get("type") == "refusal" for part in parts
     ):
         raise ContentRefused()
-    if response.get("status") != "completed" and reason != "max_output_tokens":
-        raise ProviderUnavailable()
+    if status != "completed" and not (
+        status == "incomplete" and reason == "max_output_tokens"
+    ):
+        raise MalformedResponse()
     return TextResult(
         text="".join(
             part["text"] for part in parts if part.get("type") == "output_text"
@@ -105,7 +116,7 @@ class OpenAIAdapter:
                     **payload(request, credential)
                 ) as raw:
                     credential.request_id = request_id(raw.headers)
-                    return from_response(mapping(await raw.json()), credential)
+                    return from_response(response_object(await raw.json()), credential)
 
     async def stream_text(
         self, request: TextRequest, credential: ProviderCredential
@@ -127,10 +138,11 @@ class OpenAIAdapter:
                             "response.incomplete",
                             "response.failed",
                         ):
+                            credential.response_completed = kind != "response.failed"
                             yield from_response(
-                                mapping(event.get("response")), credential
+                                response_object(event.get("response")), credential
                             )
                             return
                         elif kind == "error":
                             raise event_error(event.get("code"))
-                raise ProviderUnavailable()
+                raise MalformedResponse()

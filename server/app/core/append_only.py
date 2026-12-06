@@ -13,4 +13,4 @@ def reject_append_only_mutation(
     instances: object,
 ) -> None:
     if any(isinstance(row, AppendOnlyMixin) for row in session.dirty | session.deleted):
-        raise ValueError("Audit and usage entries are append-only")
+        raise ValueError("Rows are append-only")

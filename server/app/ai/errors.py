@@ -32,6 +32,13 @@ class InvalidRequest(ProviderError):
     status = 422
 
 
+class MalformedResponse(ProviderError):
+    code = "ai.malformed_response"
+
+
+RETRYABLE_ERRORS = (RateLimited, ProviderUnavailable, Timeout, AuthFailed)
+
+
 class ContentRefused(ProviderError):
     code = "ai.content_refused"
     status = 422

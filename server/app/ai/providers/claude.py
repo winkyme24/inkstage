@@ -4,13 +4,14 @@ from typing import Any
 import httpx2
 from anthropic import AsyncAnthropic
 
-from app.ai.errors import ContentRefused, ProviderUnavailable
+from app.ai.errors import ContentRefused, MalformedResponse
 from app.ai.providers.http import (
     count,
     event_error,
     map_sdk_failures,
     mapping,
     request_id,
+    response_object,
     sse_json,
 )
 from app.ai.types import (
@@ -26,13 +27,13 @@ from app.core.config import Settings
 
 
 def usage_from_message(raw: dict[str, Any]) -> Usage | None:
-    if not raw or "input_tokens" not in raw or "output_tokens" not in raw:
+    if not raw:
         return None
     return Usage(
-        token_in=count(raw["input_tokens"]),
-        token_out=count(raw["output_tokens"]),
-        token_cache_read=count(raw.get("cache_read_input_tokens") or 0),
-        token_cache_write=count(raw.get("cache_creation_input_tokens") or 0),
+        token_in=count(raw.get("input_tokens")),
+        token_out=count(raw.get("output_tokens")),
+        token_cache_read=count(raw.get("cache_read_input_tokens", 0)),
+        token_cache_write=count(raw.get("cache_creation_input_tokens", 0)),
     )
 
 
@@ -41,7 +42,11 @@ def stop_reason(value: object) -> StopReason:
         raise ContentRefused()
     if value in ("max_tokens", "model_context_window_exceeded"):
         return "max_tokens"
-    return "stop" if value == "stop_sequence" else "end"
+    if value == "stop_sequence":
+        return "stop"
+    if value == "end_turn":
+        return "end"
+    raise MalformedResponse()
 
 
 def block(value: TextBlock) -> dict[str, Any]:
@@ -103,8 +108,13 @@ class ClaudeAdapter:
                     **payload(request, credential)
                 ) as raw:
                     credential.request_id = request_id(raw.headers)
-                    message = mapping(await raw.json())
-                credential.usage = usage_from_message(mapping(message.get("usage")))
+                    message = response_object(await raw.json())
+                    credential.usage = usage_from_message(mapping(message.get("usage")))
+                    credential.response_completed = message.get(
+                        "type"
+                    ) != "error" or bool(message.get("content"))
+                    if message.get("type") == "error":
+                        raise event_error(mapping(message.get("error")).get("type"))
                 return TextResult(
                     text="".join(
                         block["text"]
@@ -142,14 +152,9 @@ class ClaudeAdapter:
                                 mapping(mapping(event.get("message")).get("usage"))
                             )
                         elif kind == "message_delta":
-                            usage.update(
-                                {
-                                    key: val
-                                    for key, val in mapping(event.get("usage")).items()
-                                    if val is not None
-                                }
-                            )
+                            usage.update(mapping(event.get("usage")))
                             reason = mapping(event.get("delta")).get("stop_reason")
+                            credential.response_completed |= reason is not None
                         elif kind == "content_block_delta":
                             delta = mapping(event.get("delta"))
                             if delta.get("type") == "text_delta":
@@ -160,6 +165,7 @@ class ClaudeAdapter:
                         elif kind == "error":
                             raise event_error(mapping(event.get("error")).get("type"))
                         elif kind == "message_stop":
+                            credential.response_completed = True
                             yield TextResult(
                                 text="".join(parts),
                                 stop_reason=stop_reason(reason),
@@ -168,4 +174,4 @@ class ClaudeAdapter:
                             )
                             return
                         credential.usage = usage_from_message(usage)
-                raise ProviderUnavailable()
+                raise MalformedResponse()

@@ -350,6 +350,7 @@ async def test_cap_uses_utc_completion_month(
             status="ok",
             latency_ms=1,
             usage_reported=True,
+            usage_complete=True,
             created_at=cutoff - timedelta(microseconds=1),
         )
         await usage(session, owner.id).create(

@@ -108,6 +108,7 @@ class Metering:
         ctx = attempt.ctx
         credential = attempt.credential
         observation = credential.usage
+        complete = observation is not None and observation.billable_counts_complete
         finished = utc_now()
         latency_ms = min(int((monotonic() - attempt.started) * 1000), 2**31 - 1)
         async with self.write.begin() as session:
@@ -126,9 +127,10 @@ class Metering:
                 latency_ms=latency_ms,
                 created_at=finished,
                 usage_reported=observation is not None,
+                usage_complete=complete,
                 token_reasoning=observation.token_reasoning if observation else None,
             )
-            total: int | None = 0 if observation is not None else None
+            total: int | None = 0 if complete else None
             if observation is not None:
                 # Unknown prices are distinct from zero-priced units.
                 models = self.prices.get(cast(Provider, attempt.provider), {})
@@ -194,7 +196,7 @@ class CallUsage:
 
     @property
     def total(self) -> int | None:
-        if not self.call.usage_reported:
+        if not self.call.usage_complete:
             return None
         total = 0
         for line in self.lines:

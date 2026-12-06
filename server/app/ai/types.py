@@ -61,11 +61,15 @@ class TextRequest(BaseModel):
 
 class Usage(BaseModel):
     model_config = ConfigDict(frozen=True)
-    token_in: int = Field(ge=0, le=2**63 - 1)
-    token_cache_write: int = Field(default=0, ge=0, le=2**63 - 1)
-    token_cache_read: int = Field(default=0, ge=0, le=2**63 - 1)
-    token_out: int = Field(ge=0, le=2**63 - 1)
-    token_reasoning: int = Field(default=0, ge=0, le=2**63 - 1)
+    token_in: int | None = Field(ge=0, le=2**63 - 1)
+    token_cache_write: int | None = Field(default=0, ge=0, le=2**63 - 1)
+    token_cache_read: int | None = Field(default=0, ge=0, le=2**63 - 1)
+    token_out: int | None = Field(ge=0, le=2**63 - 1)
+    token_reasoning: int | None = Field(default=0, ge=0, le=2**63 - 1)
+
+    @property
+    def billable_counts_complete(self) -> bool:
+        return all(getattr(self, unit) is not None for unit in UNITS)
 
 
 class TextDelta(BaseModel):
@@ -87,6 +91,7 @@ class ProviderCredential:
     # Updated as providers report data, including before a stream is interrupted.
     usage: Usage | None = None
     request_id: str | None = None
+    response_completed: bool = False
 
 
 class TextAdapter(Protocol):

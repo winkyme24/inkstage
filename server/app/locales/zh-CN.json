@@ -24,6 +24,7 @@
   "ai.rate_limited": "模型服务商因调用频率限制拒绝了请求。",
   "ai.timeout": "模型服务商响应超时。",
   "ai.auth_failed": "模型服务商拒绝了此凭据。",
+  "ai.malformed_response": "模型服务商返回了无法处理的响应。",
   "ai.invalid_request": "模型服务商无法接受此请求。",
   "ai.content_refused": "模型服务商拒绝生成内容。",
   "ai.not_supported": "所选适配器不支持此选项。"

@@ -169,7 +169,7 @@ async def test_metering_database_triggers_reject_mutation(
     async with engine.connect() as connection:
         before = (await connection.execute(read)).all()
     for statement in statements:
-        with pytest.raises(DBAPIError, match="Usage entries are append-only"):
+        with pytest.raises(DBAPIError, match=f"{target} rows are append-only"):
             async with engine.begin() as connection:
                 await connection.execute(text(statement))
         async with engine.connect() as connection:
@@ -200,7 +200,7 @@ async def test_metering_orm_flush_is_append_only(
                 row.status = "error"
             else:
                 row.quantity = 99
-            with pytest.raises(ValueError, match="append-only"):
+            with pytest.raises(ValueError, match="Rows are append-only"):
                 await session.flush()
 
 

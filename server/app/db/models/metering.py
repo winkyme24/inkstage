@@ -64,6 +64,7 @@ class ModelCall(AppendOnlyMixin, OwnedMixin, Base):
     latency_ms: Mapped[int]
     provider_request_id: Mapped[str | None] = mapped_column(String(255))
     usage_reported: Mapped[bool]
+    usage_complete: Mapped[bool]
     token_reasoning: Mapped[int | None] = mapped_column(BigInteger())
 
 

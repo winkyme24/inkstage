@@ -20,7 +20,7 @@ def append_only(table: str) -> None:
     message = (
         "Audit entries are append-only"
         if table == "audit_log"
-        else "Usage entries are append-only"
+        else f"{table} rows are append-only"
     )
     if op.get_bind().dialect.name == "sqlite":
         for operation in ("UPDATE", "DELETE"):

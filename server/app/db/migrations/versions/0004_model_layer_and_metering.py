@@ -49,6 +49,7 @@ def upgrade() -> None:
         sa.Column("latency_ms", sa.Integer(), nullable=False),
         sa.Column("provider_request_id", sa.String(255)),
         sa.Column("usage_reported", sa.Boolean(), nullable=False),
+        sa.Column("usage_complete", sa.Boolean(), nullable=False),
         sa.Column("token_reasoning", sa.BigInteger()),
         sa.UniqueConstraint("id", "owner_id", name="uq_model_calls_id_owner_id"),
         sa.ForeignKeyConstraint(

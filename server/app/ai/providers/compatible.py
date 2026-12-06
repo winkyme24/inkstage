@@ -7,8 +7,8 @@ from openai import AsyncOpenAI
 from app.ai.errors import (
     ContentRefused,
     InvalidRequest,
+    MalformedResponse,
     NotSupported,
-    ProviderUnavailable,
 )
 from app.ai.providers.http import (
     event_error,
@@ -17,6 +17,7 @@ from app.ai.providers.http import (
     mapping,
     openai_usage,
     request_id,
+    response_object,
     sse_json,
 )
 from app.ai.types import (
@@ -55,7 +56,7 @@ def finish(value: object, requested_stop: bool) -> StopReason:
     if value == "length":
         return "max_tokens"
     if value != "stop":
-        raise ProviderUnavailable()
+        raise MalformedResponse()
     # Chat Completions combines natural endings and supplied stop strings.
     return "stop" if requested_stop else "end"
 
@@ -94,11 +95,15 @@ class CompatibleAdapter:
                     **payload(request, credential)
                 ) as raw:
                     credential.request_id = request_id(raw.headers)
-                    response = mapping(await raw.json())
-                credential.usage = openai_usage(response.get("usage"), chat=True)
-                choices = response.get("choices") or []
+                    response = response_object(await raw.json())
+                    credential.usage = openai_usage(response.get("usage"), chat=True)
+                    choices = response.get("choices") or []
+                    error = mapping(response.get("error"))
+                    credential.response_completed = not error or bool(choices)
+                    if error:
+                        raise event_error(error.get("code") or error.get("type"))
                 if not choices:
-                    raise ProviderUnavailable()
+                    raise MalformedResponse()
                 choice = choices[0]
                 message = mapping(choice.get("message"))
                 if message.get("refusal"):
@@ -127,14 +132,17 @@ class CompatibleAdapter:
                 ) as raw:
                     credential.request_id = request_id(raw.headers)
                     async for event in sse_json(raw.iter_lines()):
-                        if error := mapping(event.get("error")):
-                            raise event_error(error.get("code") or error.get("type"))
                         if event.get("usage") is not None:
                             credential.usage = openai_usage(event["usage"], chat=True)
+                            credential.response_completed = True
+                        if error := mapping(event.get("error")):
+                            raise event_error(error.get("code") or error.get("type"))
                         for choice in event.get("choices") or []:
                             delta = mapping(choice.get("delta"))
                             refused = refused or bool(delta.get("refusal"))
-                            reason = choice.get("finish_reason") or reason
+                            if choice.get("finish_reason") is not None:
+                                reason = choice["finish_reason"]
+                                credential.response_completed = True
                             if text := delta.get("content"):
                                 parts.append(text)
                                 yield TextDelta(text=text)
