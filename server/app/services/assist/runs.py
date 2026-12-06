@@ -108,6 +108,12 @@ async def create_run(
         raise invalid_field("body.tool", "assist_unknown_tool")
     if data.anchor.kind not in tool.anchors:
         raise invalid_field("body.anchor", "assist_anchor_shape")
+    if (
+        data.tool == "bridge"
+        and data.anchor.after_id is None
+        and data.anchor.before_id is None
+    ):
+        raise invalid_field("body.anchor", "assist_anchor_shape")
     try:
         inputs = tool.input_model.model_validate(data.input).model_dump(mode="json")
     except ValidationError as exc:
@@ -127,6 +133,10 @@ async def create_run(
         raise AppError("assist.too_many_runs", 429)
     nodes = await OutlineStore(session, project).list_nodes()
     validate_anchor(data.anchor, nodes)
+    if data.tool == "ground_emotion":
+        anchored = next(node for node in nodes if node.id == data.anchor.node_id)
+        if not (anchored.purpose or "").strip():
+            raise invalid_field("body.anchor.node_id", "assist_purpose_required")
     if data.tool == "import_outline":
         import_depth(data.anchor, ordered_outline(nodes))
     if data.entity_ids:

@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.types import Message
 from app.db.models import AssistRun, Entity, OutlineNode, Project, ProjectRule
-from app.services.assist.tools import TOOLS, AnchorKind, Fields
+from app.services.assist.tools import NODE_BEAT_TOOLS, TOOLS, AnchorKind, Fields
 from app.services.entity_data import character_brief, invalid_field
 from app.services.outline import OutlineBranch, OutlineStore, outline_tree
 from app.services.outline_data import MAX_DEPTH
@@ -89,7 +89,11 @@ class Surroundings:
 
 
 def surroundings(
-    anchor: Anchor, tree: list[tuple[OutlineNode, int]], nodes: list[OutlineNode]
+    anchor: Anchor,
+    tree: list[tuple[OutlineNode, int]],
+    nodes: list[OutlineNode],
+    *,
+    tool: str,
 ) -> Surroundings:
     if anchor.kind == "outline":
         return Surroundings([], [], [], [], [])
@@ -112,6 +116,8 @@ def surroundings(
         start = indexed[node.id]
         end = start + 1
         here = [node]
+        if tool in NODE_BEAT_TOOLS:
+            here.extend(child for child, _ in tree if child.parent_id == node.id)
         parent = node.parent_id
     else:
         start = end = len(tree)
@@ -127,17 +133,28 @@ def surroundings(
         if anchor.after_id is None and anchor.before_id is None and parent is not None:
             start = end = end_of_subtree(indexed[parent])
         here = span
+        if tool == "bridge":
+            here = [
+                *([live[anchor.after_id]] if anchor.after_id is not None else []),
+                *span,
+                *([live[anchor.before_id]] if anchor.before_id is not None else []),
+            ]
 
     ancestors: list[OutlineNode] = []
     while parent is not None:
         ancestor = live[parent]
         ancestors.append(ancestor)
         parent = ancestor.parent_id
-    ancestor_ids = {node.id for node in ancestors}
-    upstream = [node for node, _ in tree[:start] if node.id not in ancestor_ids][-20:]
+    here_ids = {node.id for node in here}
+    excluded_upstream = here_ids | {node.id for node in ancestors}
+    upstream = [node for node, _ in tree[:start] if node.id not in excluded_upstream][
+        -20:
+    ]
     downstream = []
     fixed = 0
     for node, _ in tree[end:]:
+        if node.id in here_ids:
+            continue
         if node.pinned or (node.state == "fixed" and fixed < 20):
             downstream.append(node)
         fixed += int(node.state == "fixed")
@@ -218,7 +235,7 @@ async def assemble_context(
     roots, unplaced = outline_tree(nodes)
     validate_anchor(anchor, nodes)
     ordered = [entry for root in roots for entry in walk(root)]
-    nearby = surroundings(anchor, ordered, nodes)
+    nearby = surroundings(anchor, ordered, nodes, tool=run.tool)
     depth = import_depth(anchor, ordered) if run.tool == "import_outline" else None
     raw_selected = run.input.get("entity_ids", [])
     assert isinstance(raw_selected, list)
@@ -271,6 +288,13 @@ async def assemble_context(
         pin = ", pinned" if node.pinned else ""
         return f"{'  ' * level}{node.id} [{node.state}{pin}] {node.title}"
 
+    # With a single end, the same node can anchor either side of the crossing.
+    place = (
+        {"place": anchor.model_dump(mode="json", exclude_none=True)}
+        if run.tool == "bridge"
+        and (anchor.after_id is None or anchor.before_id is None)
+        else {}
+    )
     messages = [
         material(
             "PROJECT",
@@ -304,6 +328,7 @@ async def assemble_context(
                 "here": [full_node(node) for node in nearby.here],
                 "downstream": [full_node(node) for node in nearby.downstream],
                 "ancestors": [full_node(node) for node in nearby.ancestors],
+                **place,
             },
         ),
         material(
