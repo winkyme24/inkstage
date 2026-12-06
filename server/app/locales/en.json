@@ -6,6 +6,7 @@
   "method_not_allowed": "This method is not allowed.",
   "http_error": "The request could not be completed.",
   "auth.invalid_credentials": "Invalid credentials.",
+  "auth.current_password_incorrect": "The current password is incorrect.",
   "auth.authentication_required": "Authentication is required.",
   "auth.password_change_required": "Change your password before continuing.",
   "auth.origin_not_allowed": "This request origin is not allowed.",

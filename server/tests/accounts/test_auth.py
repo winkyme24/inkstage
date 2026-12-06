@@ -1,3 +1,4 @@
+import asyncio
 from datetime import timedelta
 
 import pytest
@@ -151,7 +152,8 @@ async def test_password_change_keeps_current(
             "new_password": "changed-sample-123",
         },
     )
-    assert bad.status_code == 401
+    assert bad.status_code == 403
+    assert bad.json()["error"]["code"] == "auth.current_password_incorrect"
     short = await client.post(
         "/api/auth/password",
         json={
@@ -271,7 +273,7 @@ async def test_locale_prefers_account(
             "new_password": "changed-sample-123",
         },
     )
-    assert response.json()["error"]["message"] == "登录凭据无效。"
+    assert response.json()["error"]["message"] == "当前密码不正确。"
 
 
 async def test_login_lockout_and_release(
@@ -295,3 +297,122 @@ async def test_login_lockout_and_release(
     assert blocked.status_code == 401
     clock[0] += 901
     await login(client, user.email)
+
+
+async def test_password_failures_share_login_limit(
+    app: FastAPI,
+    client: AsyncClient,
+    account_factory: AccountFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = await account_factory()
+    await login(client, user.email)
+    verify = app.state.passwords.verify
+    calls = 0
+
+    async def count_verifications(hashed: str, password: str) -> bool:
+        nonlocal calls
+        calls += 1
+        return await verify(hashed, password)
+
+    monkeypatch.setattr(app.state.passwords, "verify", count_verifications)
+    maximum = app.state.settings.login_max_failures
+    for _ in range(maximum - 1):
+        response = await client.post(
+            "/api/auth/password",
+            json={
+                "current_password": "wrong",
+                "new_password": "changed-sample-123",
+            },
+        )
+        assert response.status_code == 403
+        assert response.json()["error"]["code"] == "auth.current_password_incorrect"
+
+    data = {"email": user.email.upper(), "password": "wrong"}
+    assert (await client.post("/api/auth/login", json=data)).status_code == 401
+    data["password"] = SAMPLE_PASSWORD
+    assert (await client.post("/api/auth/login", json=data)).status_code == 401
+    blocked = await client.post(
+        "/api/auth/password",
+        json={
+            "current_password": SAMPLE_PASSWORD,
+            "new_password": "changed-sample-123",
+        },
+    )
+    assert blocked.status_code == 403
+    assert calls == maximum
+    assert (await client.get("/api/auth/me")).status_code == 200
+
+
+async def test_different_emails_verify_concurrently(
+    app: FastAPI,
+    client: AsyncClient,
+    account_factory: AccountFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    first, second = await account_factory(), await account_factory()
+    entered = asyncio.Event()
+    hashes: set[str] = set()
+
+    async def verify(hashed: str, password: str) -> bool:
+        hashes.add(hashed)
+        if len(hashes) == 2:
+            entered.set()
+        await entered.wait()
+        return False
+
+    monkeypatch.setattr(app.state.passwords, "verify", verify)
+    async with asyncio.timeout(5):
+        await asyncio.gather(
+            *(
+                client.post(
+                    "/api/auth/login",
+                    json={
+                        "email": user.email,
+                        "password": "wrong",
+                    },
+                )
+                for user in (first, second)
+            )
+        )
+    assert hashes == {first.password_hash, second.password_hash}
+
+
+async def test_same_email_concurrent_attempts_stop_at_cap(
+    app: FastAPI,
+    client: AsyncClient,
+    account_factory: AccountFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = await account_factory()
+    maximum = app.state.settings.login_max_failures
+    at_cap = asyncio.Event()
+    release = asyncio.Event()
+    calls = 0
+
+    async def verify(hashed: str, password: str) -> bool:
+        nonlocal calls
+        calls += 1
+        if calls == maximum:
+            at_cap.set()
+        await release.wait()
+        return False
+
+    monkeypatch.setattr(app.state.passwords, "verify", verify)
+    data = {"email": user.email, "password": "wrong"}
+    async with asyncio.TaskGroup() as group:
+        attempts = [
+            group.create_task(client.post("/api/auth/login", json=data))
+            for _ in range(maximum)
+        ]
+        try:
+            async with asyncio.timeout(5):
+                await at_cap.wait()
+                refused = await asyncio.gather(
+                    *(client.post("/api/auth/login", json=data) for _ in range(2))
+                )
+                assert all(response.status_code == 401 for response in refused)
+                assert calls == maximum
+        finally:
+            release.set()
+    assert all(attempt.result().status_code == 401 for attempt in attempts)

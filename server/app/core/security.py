@@ -3,7 +3,7 @@ import hashlib
 import secrets
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
@@ -41,10 +41,10 @@ def token_digest(token: str) -> str:
 
 
 @dataclass
-class Failures:
-    first: float
+class AttemptWindow:
+    expires_at: float
     count: int = 0
-    blocked_until: float = 0
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
 class LoginThrottle:
@@ -53,27 +53,32 @@ class LoginThrottle:
     def __init__(self, maximum: int) -> None:
         self.maximum = maximum
         self.clock: Callable[[], float] = time.monotonic
-        self.failures: dict[str, Failures] = {}
-        # Serializing attempts prevents concurrent password checks bypassing the cap.
-        self.lock = asyncio.Lock()
+        self.attempts: dict[str, AttemptWindow] = {}
+        self.next_cleanup = 0.0
 
-    def check(self, email: str) -> None:
+    async def reserve(self, email: str) -> AttemptWindow | None:
         now = self.clock()
-        self.failures = {
-            key: value
-            for key, value in self.failures.items()
-            if now < max(value.first + self.window, value.blocked_until)
-        }
-        state = self.failures.get(email)
-        if state is not None and now < state.blocked_until:
-            raise AppError("auth.invalid_credentials", 401)
+        if now >= self.next_cleanup:
+            self.attempts = {
+                key: state
+                for key, state in self.attempts.items()
+                if now < state.expires_at
+            }
+            self.next_cleanup = now + self.window
+        state = self.attempts.get(email)
+        if state is None or now >= state.expires_at:
+            state = self.attempts[email] = AttemptWindow(expires_at=now + self.window)
 
-    def fail(self, email: str) -> None:
-        now = self.clock()
-        state = self.failures.setdefault(email, Failures(first=now))
-        state.count += 1
-        if state.count >= self.maximum:
-            state.blocked_until = now + self.window
+        async with state.lock:
+            if state.count >= self.maximum:
+                return None
+            state.count += 1
+            if state.count == self.maximum:
+                state.expires_at = now + self.window
+        return state
 
-    def clear(self, email: str) -> None:
-        self.failures.pop(email, None)
+    async def clear(self, email: str, reservation: AttemptWindow) -> None:
+        async with reservation.lock:
+            # A slow success must not clear a newer window for this email.
+            if self.attempts.get(email) is reservation:
+                del self.attempts[email]

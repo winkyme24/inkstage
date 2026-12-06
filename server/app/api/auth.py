@@ -64,17 +64,17 @@ async def login(
     passwords: Passwords = request.app.state.passwords
     throttle: LoginThrottle = request.app.state.login_throttle
     settings: Settings = request.app.state.settings
-    async with throttle.lock:
-        throttle.check(data.email)
-        user = await session.scalar(select(User).where(User.email == data.email))
-        valid = await passwords.verify(
-            user.password_hash if user is not None else passwords.dummy_hash,
-            data.password,
-        )
-        if user is None or not valid or user.status != Status.ACTIVE:
-            throttle.fail(data.email)
-            raise AppError("auth.invalid_credentials", 401)
-        throttle.clear(data.email)
+    reservation = await throttle.reserve(data.email)
+    if reservation is None:
+        raise AppError("auth.invalid_credentials", 401)
+    user = await session.scalar(select(User).where(User.email == data.email))
+    valid = await passwords.verify(
+        user.password_hash if user is not None else passwords.dummy_hash,
+        data.password,
+    )
+    if user is None or not valid or user.status != Status.ACTIVE:
+        raise AppError("auth.invalid_credentials", 401)
+    await throttle.clear(data.email, reservation)
     token = secrets.token_urlsafe(32)
     ttl = settings.session_ttl_days * 24 * 60 * 60
     session.add(
@@ -128,8 +128,13 @@ async def change_password(
     session: SessionDependency,
 ) -> None:
     passwords: Passwords = request.app.state.passwords
-    if not await passwords.verify(user.password_hash, data.current_password):
-        raise AppError("auth.invalid_credentials", 401)
+    throttle: LoginThrottle = request.app.state.login_throttle
+    reservation = await throttle.reserve(user.email)
+    if reservation is None or not await passwords.verify(
+        user.password_hash, data.current_password
+    ):
+        raise AppError("auth.current_password_incorrect", 403)
+    await throttle.clear(user.email, reservation)
     user.password_hash = await passwords.hash(data.new_password)
     user.must_change_password = False
     current: LoginSession = request.state.login_session

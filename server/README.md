@@ -125,8 +125,11 @@ allowed, for CLI/non-browser clients.
 Login and health remain public without a valid cookie; account/profile endpoints
 require a live session and active account. Login failures for unknown email,
 wrong password, disabled account, and lockout use the same error envelope.
-After five failures for an email within 15 minutes, it is locked for 15 minutes
-from the threshold attempt. Successful login clears that email's counter.
+Login and current-password checks share a counter per email. Each verification
+reserves a slot before running. By default, the fifth reservation within
+15 minutes blocks additional checks for 15 minutes unless a check succeeds and
+clears the counter. A wrong current password or a blocked password-change
+attempt returns HTTP 403 with `auth.current_password_incorrect`.
 The counter is process-local, consistent with the single-process deployment.
 
 Password reset, disable, and role changes revoke all sessions. Changing one's

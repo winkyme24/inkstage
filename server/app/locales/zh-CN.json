@@ -6,6 +6,7 @@
   "method_not_allowed": "不允许使用此请求方法。",
   "http_error": "无法完成请求。",
   "auth.invalid_credentials": "登录凭据无效。",
+  "auth.current_password_incorrect": "当前密码不正确。",
   "auth.authentication_required": "请先登录。",
   "auth.password_change_required": "请先修改密码再继续。",
   "auth.origin_not_allowed": "不允许此请求来源。",
