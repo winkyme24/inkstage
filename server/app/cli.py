@@ -4,6 +4,7 @@ import getpass
 import json
 import sys
 from collections.abc import Sequence
+from typing import Never
 from uuid import UUID
 
 from pydantic import BaseModel, ValidationError
@@ -32,7 +33,7 @@ class AccountInput(BaseModel):
 
 
 class SafeArgumentParser(argparse.ArgumentParser):
-    def error(self, message: str) -> None:
+    def error(self, message: str) -> Never:
         # argparse normally echoes rejected input, including accidental secrets.
         self.print_usage(sys.stderr)
         self.exit(2, "inkstage: invalid command arguments; use --help.\n")
