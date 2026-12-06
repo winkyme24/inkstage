@@ -8,7 +8,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.projects import Limit, Offset
 from app.core.auth import CurrentUser
-from app.db.base import utc_now
 from app.db.models.entities import EntityRevision
 from app.db.session import SessionDependency
 from app.services.entities import (
@@ -97,7 +96,7 @@ async def create_entity(data: EntityContent, store: WriteStore) -> dict[str, obj
 
 @router.get("/{entity_id}")
 async def get_entity(entity_id: UUID, store: ReadStore) -> dict[str, object]:
-    return await store.output(await store.entities.get(entity_id))
+    return await store.output(await store.get(entity_id))
 
 
 @router.patch("/{entity_id}")
@@ -121,8 +120,7 @@ async def change_entity(
 
 @router.delete("/{entity_id}", status_code=204)
 async def delete_entity(entity_id: UUID, store: WriteStore) -> None:
-    now = utc_now()
-    await store.entities.soft_delete(entity_id, deleted_at=now, updated_at=now)
+    await store.delete(entity_id)
 
 
 def revision_metadata(row: EntityRevision) -> dict[str, object]:

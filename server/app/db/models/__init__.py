@@ -2,6 +2,7 @@ from app.db.models.accounts import LoginSession, User
 from app.db.models.audit import AuditLog
 from app.db.models.credentials import Credential
 from app.db.models.entities import Entity, EntityRevision
+from app.db.models.ideas import Idea
 from app.db.models.metering import Action, ModelCall, UsageEvent
 from app.db.models.projects import Project, ProjectRule
 
@@ -11,6 +12,7 @@ __all__ = [
     "Credential",
     "Entity",
     "EntityRevision",
+    "Idea",
     "LoginSession",
     "ModelCall",
     "Project",

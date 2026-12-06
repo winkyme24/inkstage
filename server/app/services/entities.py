@@ -10,6 +10,7 @@ from sqlalchemy.sql.elements import ColumnElement
 from app.core.errors import AppError
 from app.db.base import utc_now
 from app.db.models.entities import Entity, EntityRevision
+from app.db.models.projects import Project
 from app.services.entity_data import (
     CharacterData,
     EntityContent,
@@ -21,7 +22,11 @@ from app.services.entity_data import (
     invalid_field,
     parse_data,
 )
-from app.services.projects import ProjectChildRepository, project_repository
+from app.services.projects import (
+    ProjectChildRepository,
+    project_repository,
+    project_writer,
+)
 
 
 @dataclass(frozen=True)
@@ -69,25 +74,45 @@ class EntityStore:
         entities: ProjectChildRepository[Entity],
         revisions: ProjectChildRepository[EntityRevision],
         including_deleted: ProjectChildRepository[Entity],
+        *,
+        locked: bool = False,
     ) -> None:
-        self.entities = entities
-        self.revisions = revisions
-        self.including_deleted = including_deleted
+        self._entities = entities
+        self._revisions = revisions
+        self._including_deleted = including_deleted
+        self._locked = locked
 
     @classmethod
     async def for_project(
-        cls, session: AsyncSession, owner: UUID, project_id: UUID, *, lock: bool = False
+        cls, session: AsyncSession, owner: UUID, project_id: UUID
     ) -> "EntityStore":
-        project = await project_repository(session, owner).get(
-            project_id, for_update=lock
-        )
+        project = await project_repository(session, owner).get(project_id)
+        return cls._from_project(session, project)
+
+    @classmethod
+    def _from_project(
+        cls, session: AsyncSession, project: Project, *, locked: bool = False
+    ) -> "EntityStore":
         return cls(
             ProjectChildRepository(
                 session, Entity, project, Entity.deleted_at.is_(None)
             ),
             ProjectChildRepository(session, EntityRevision, project, true()),
             ProjectChildRepository(session, Entity, project, true()),
+            locked=locked,
         )
+
+    def _require_lock(self) -> None:
+        if not self._locked or not self._entities.session.in_transaction():
+            raise RuntimeError("Entity writes require a project lock")
+
+    async def get(self, entity_id: UUID) -> Entity:
+        return await self._entities.get(entity_id)
+
+    async def delete(self, entity_id: UUID) -> None:
+        self._require_lock()
+        now = utc_now()
+        await self._entities.soft_delete(entity_id, deleted_at=now, updated_at=now)
 
     async def list_entities(
         self, kind: EntityKind | None, q: str | None, offset: int, limit: int
@@ -96,14 +121,14 @@ class EntityStore:
             (Entity.kind == kind,) if kind else ()
         )
         if not q:
-            return await self.entities.list(offset=offset, limit=limit, extra=filters)
+            return await self._entities.list(offset=offset, limit=limit, extra=filters)
 
         # Search individual values with the same Unicode case folding on both engines.
         matched: list[Entity] = []
         needle = q.casefold()
         start = 0
         while len(matched) < limit:
-            rows = await self.entities.list(offset=start, limit=200, extra=filters)
+            rows = await self._entities.list(offset=start, limit=200, extra=filters)
             for row in rows:
                 if any(
                     needle in value.casefold() for value in (row.name, *row.aliases)
@@ -126,7 +151,7 @@ class EntityStore:
             return output
         targets = {
             row.id: row.kind
-            for row in await self.entities.list(
+            for row in await self._entities.list(
                 limit=None, extra=(Entity.id.in_({ref.id for ref in refs}),)
             )
         }
@@ -152,7 +177,7 @@ class EntityStore:
         restore: bool = False,
         existing_targets: frozenset[UUID] = frozenset(),
     ) -> None:
-        repo = self.including_deleted if restore else self.entities
+        repo = self._including_deleted if restore else self._entities
         for ref in references(data):
             if ref.id in existing_targets:
                 continue
@@ -179,25 +204,26 @@ class EntityStore:
             if data.parent_place_id is None:
                 return
             try:
-                current = await self.entities.get(data.parent_place_id)
+                current = await self._entities.get(data.parent_place_id)
             except AppError as exc:
                 if exc.code != "not_found":
                     raise
                 return
 
     async def create(self, content: EntityContent) -> Entity:
+        self._require_lock()
         data = content.validated_data()
         await self.validate_references(data)
         snapshot = content.model_dump(mode="json")
         snapshot["data"] = data.model_dump(mode="json")
-        entity = await self.entities.create(**snapshot, revision=1)
-        await self.record(entity, snapshot, None)
+        entity = await self._entities.create(**snapshot, revision=1)
+        await self._record(entity, snapshot, None)
         return entity
 
-    async def record(
+    async def _record(
         self, entity: Entity, snapshot: dict[str, object], note: str | None
     ) -> None:
-        await self.revisions.create(
+        await self._revisions.create(
             entity_id=entity.id, revision=entity.revision, snapshot=snapshot, note=note
         )
 
@@ -209,6 +235,7 @@ class EntityStore:
         *,
         restore: bool = False,
     ) -> Entity:
+        self._require_lock()
         if content.kind != entity.kind:
             raise invalid_field("body.kind", "immutable")
         stored = stored_content(entity)
@@ -230,14 +257,14 @@ class EntityStore:
             )
         if entity.revision == 2**31 - 1:
             raise AppError("entity.revision_limit", 409)
-        updated = await self.entities.update(
+        updated = await self._entities.update(
             entity.id, **snapshot, revision=entity.revision + 1, updated_at=utc_now()
         )
-        await self.record(updated, snapshot, note)
+        await self._record(updated, snapshot, note)
         return updated
 
     async def checked(self, entity_id: UUID, revision: int) -> Entity:
-        entity = await self.entities.get(entity_id)
+        entity = await self._entities.get(entity_id)
         if entity.revision != revision:
             raise AppError(
                 "revision_conflict", 409, {"current_revision": entity.revision}
@@ -247,8 +274,8 @@ class EntityStore:
     async def history(
         self, entity_id: UUID, offset: int, limit: int
     ) -> list[EntityRevision]:
-        await self.entities.get(entity_id)
-        return await self.revisions.list(
+        await self._entities.get(entity_id)
+        return await self._revisions.list(
             offset=offset,
             limit=limit,
             extra=(EntityRevision.entity_id == entity_id,),
@@ -256,8 +283,8 @@ class EntityStore:
         )
 
     async def historical(self, entity_id: UUID, revision: int) -> EntityRevision:
-        await self.entities.get(entity_id)
-        rows = await self.revisions.list(
+        await self._entities.get(entity_id)
+        rows = await self._revisions.list(
             limit=1,
             extra=(
                 EntityRevision.entity_id == entity_id,
@@ -299,7 +326,5 @@ class EntityStore:
 async def entity_writer(
     factory: async_sessionmaker[AsyncSession], owner: UUID, project_id: UUID
 ) -> AsyncIterator[EntityStore]:
-    async with factory.begin() as session:
-        # Different places can participate in one cycle. Serialize writes to the
-        # whole project, with the immediate transaction on SQLite.
-        yield await EntityStore.for_project(session, owner, project_id, lock=True)
+    async with project_writer(factory, owner, project_id) as (session, project):
+        yield EntityStore._from_project(session, project, locked=True)
