@@ -16,7 +16,7 @@ Login, settings (keys, usage), project list, playground. `docker compose up` for
 Project settings, character cards, world entries, idea pool, single-question help, logic and period review, import/export. Depends on the story-layer design.
 
 - Cut so far (design §9 step 1, after Task 003): Task 005 project settings and rules, Task 006 entities, Task 007 idea pool.
-- Still to cut: single-question help and logic / period review — designed in `docs/design/assist-and-review.md` (proposed; no task before the owner approves it; its section 13 gives the build order). Import/export.
+- Still to cut: single-question help and logic / period review — designed in `docs/design/assist-and-review.md` (proposed; no task before the owner approves it; its section 14 gives the build order). Import/export.
 - Deferred to the scenes task: `ideas.placed_scene_id` and the `placed` status (no `scenes` table yet).
 
 ### Background runner for multi-call actions
