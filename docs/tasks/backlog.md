@@ -16,7 +16,11 @@ Login, settings (keys, usage), project list, playground. `docker compose up` for
 Project settings, character cards, world entries, idea pool, single-question help, logic and period review, import/export. Depends on the story-layer design.
 
 - Cut so far (design §9 step 1, after Task 003): Task 005 project settings and rules, Task 006 entities, Task 007 idea pool.
-- Still to cut: single-question help and logic / period review — designed, together with the outline they hang on, in `docs/design/outline-and-assist.md` (proposed; no task before the owner approves it; its section 16 gives the build order). Import and export are part of that design (section 9); merging a bundle into an existing project, and importing cards from free text, are left for later.
+- `docs/design/outline-and-assist.md` is **approved** (PR #22). Tasks are cut from its section 16, in eight steps:
+  - Step 1 → **Task 009** outline nodes. Step 2 → **Task 010** export, import and settings `tags` (after Task 009).
+  - Step 3 (runner, runs and items, context assembly, adoption, `free_question`, `import_outline`) is cut after Task 009 is merged; questions on design §5–7 go to the architect first.
+  - Steps 4–8 follow the design's order.
+- Merging a bundle into an existing project, and importing cards from free text, are left for later.
 - Deferred to the scenes task: `ideas.placed_scene_id` and the `placed` status (no `scenes` table yet).
 
 ### Background runner for multi-call actions
@@ -144,3 +148,8 @@ Later (coordinator):
 - **Search cost.** Entity `q` search scans the project in batches on every request; fine at hundreds of entities, revisit before projects reach thousands.
 - **One write-session pattern.** The project-level write dependency from Task 006 and the backlog item "immediate session for non-GET requests on SQLite" become one pattern used by every non-GET route.
 - **`extra_fields` keys** have no length limit or NUL check; cover them with the shared text type (Task 008 item 2).
+
+## Follow-ups from the Task 007 review
+
+- **Lock object from `project_writer()`** (architect): stores declare that they hold the project lock with a constructor flag (`locked=True`). When a third store appears, `project_writer()` should yield a lock token that only it can create, and stores accept only that token.
+- **Rename `ideas.check` → `verification`, and add the list index** (architect, coordinator): `check` is a reserved word. Rename it in the migration that adds `assist_runs` / `assist_items` (design `outline-and-assist.md` §7, end), and add the index `(project_id, created_at, id)` on `ideas` in the same migration.

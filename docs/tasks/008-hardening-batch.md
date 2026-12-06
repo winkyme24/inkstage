@@ -2,7 +2,7 @@
 
 > 中文摘要：把前几轮审查留下的小修补打包成一个任务：PostgreSQL 测试提速到一分钟内、用户输入文本统一拒绝 NUL 字符、密钥前后空格、额度精度、DNS 超时、私网放行时仍挡链路本地地址、403 不判死密钥、全部密钥被跳过时给出单独的错误。不加表、不加迁移，可以和 Task 006、007 并行。
 
-**Prerequisite:** Task 006 merged. Independent of Task 007. **Adds no migration.** Read `AGENTS.md` first.
+**Prerequisite:** Task 006 merged. Independent of Tasks 007, 009 and 010. **Adds no migration.** If Task 009 or 010 merges first, convert their text fields to the shared type too. Read `AGENTS.md` first.
 
 **Review:** touches credentials and outbound network rules → coordinator review, then architect final review (`docs/workflow.md` rule 2).
 
