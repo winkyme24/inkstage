@@ -1,8 +1,7 @@
 from uuid import UUID
 
-from sqlalchemy import and_, event, false, or_, select, true
+from sqlalchemy import and_, false, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.errors import AppError
@@ -79,15 +78,6 @@ def visible_to(viewer: Account) -> ColumnElement[bool]:
     if viewer.role == Role.SUPER_ADMIN:
         return AuditLog.actor_role == Role.OPERATOR.value
     return false()
-
-
-@event.listens_for(Session, "before_flush")
-def reject_audit_mutation(
-    session: Session, flush_context: object, instances: object
-) -> None:
-    for item in session.dirty | session.deleted:
-        if isinstance(item, AuditLog):
-            raise ValueError("Audit entries are append-only")
 
 
 async def list_entries(

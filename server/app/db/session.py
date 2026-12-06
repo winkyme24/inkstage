@@ -29,7 +29,10 @@ def sqlite_pragmas(connection: DBAPIConnection, record: ConnectionPoolEntry) -> 
 
 
 def sqlite_begin(connection: Connection) -> None:
-    connection.exec_driver_sql("BEGIN")
+    if connection.get_execution_options().get("sqlite_immediate"):
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+    else:
+        connection.exec_driver_sql("BEGIN")
 
 
 def make_engine(url: str) -> AsyncEngine:
@@ -40,7 +43,14 @@ def make_engine(url: str) -> AsyncEngine:
     return engine
 
 
-def make_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
+def make_session_factory(
+    engine: AsyncEngine,
+    *,
+    immediate: bool = False,
+) -> async_sessionmaker[AsyncSession]:
+    # Only short write units opt in. Never hold this lock during a provider call.
+    if immediate and engine.dialect.name == "sqlite":
+        engine = engine.execution_options(sqlite_immediate=True)
     return async_sessionmaker(engine, expire_on_commit=False)
 
 

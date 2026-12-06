@@ -60,7 +60,6 @@ async def dns(monkeypatch: pytest.MonkeyPatch) -> None:
         "https://localhost",
         "https://127.0.0.1",
         "https://10.0.0.1",
-        "https://169.254.169.254",
         "https://[::1]",
         "https://private.example.test",
         "https://mixed.example.test",
@@ -95,3 +94,28 @@ async def test_override_still_rejects_unsafe_url(url: str, dns: None) -> None:
 
 async def test_all_public_dns_answers_are_allowed(dns: None) -> None:
     await validate_outbound_url("https://public.example.test/v1")
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://169.254.169.254",
+        "http://[fe80::1]",
+        "https://[2002:a00:1::1]",
+        "https://[64:ff9b::a00:1]",
+        "https://[2001:0:808:808:0:0:f5ff:fffe]",
+    ],
+)
+async def test_embedded_private_and_link_local_never_escape(url: str) -> None:
+    for allow in (False, True):
+        with pytest.raises(AppError, match="credentials.invalid_base_url"):
+            await validate_outbound_url(url, allow_private=allow)
+
+
+async def test_dns_timeout_is_invalid_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def wait_forever(*args: object, **kwargs: object) -> None:
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", wait_forever)
+    with pytest.raises(AppError, match="credentials.invalid_base_url"):
+        await validate_outbound_url("https://public.example.test", dns_timeout=0.01)

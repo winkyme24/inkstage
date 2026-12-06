@@ -1,0 +1,10 @@
+# Copy to pricing.yaml and set INKSTAGE_PRICING_FILE as needed.
+# Prices are USD per million tokens. Copy current prices for each exact model.
+# Anthropic: https://platform.claude.com/docs/en/about-claude/pricing
+# OpenAI: https://openai.com/api/pricing/
+# For compatible endpoints, use the operator's pricing. Empty maps mean unknown.
+anthropic:
+  "<model-id>": {}
+openai:
+  "<model-id>": {}
+openai_compatible: {}

@@ -1,0 +1,164 @@
+from collections.abc import AsyncGenerator
+from typing import Any
+
+import httpx
+from anthropic import AsyncAnthropic
+
+from app.ai.errors import ContentRefused, ProviderUnavailable
+from app.ai.providers.http import (
+    count,
+    event_error,
+    http_client,
+    map_sdk_failures,
+    mapping,
+    request_id,
+    sse_json,
+)
+from app.ai.types import (
+    ProviderCredential,
+    StopReason,
+    TextBlock,
+    TextDelta,
+    TextRequest,
+    TextResult,
+    Usage,
+)
+from app.core.config import Settings
+
+
+def usage_from_message(raw: dict[str, Any]) -> Usage | None:
+    if not raw or "input_tokens" not in raw or "output_tokens" not in raw:
+        return None
+    return Usage(
+        token_in=count(raw["input_tokens"]),
+        token_out=count(raw["output_tokens"]),
+        token_cache_read=count(raw.get("cache_read_input_tokens") or 0),
+        token_cache_write=count(raw.get("cache_creation_input_tokens") or 0),
+    )
+
+
+def stop_reason(value: object) -> StopReason:
+    if value == "refusal":
+        raise ContentRefused()
+    if value in ("max_tokens", "model_context_window_exceeded"):
+        return "max_tokens"
+    return "stop" if value == "stop_sequence" else "end"
+
+
+def block(value: TextBlock) -> dict[str, Any]:
+    item: dict[str, Any] = {"type": "text", "text": value.content}
+    if value.cache:
+        item["cache_control"] = {"type": "ephemeral"}
+    return item
+
+
+def payload(request: TextRequest, credential: ProviderCredential) -> dict[str, Any]:
+    params: dict[str, Any] = {
+        "model": credential.model,
+        "max_tokens": request.max_tokens,
+        "messages": [
+            {"role": item.role, "content": [block(item)]} for item in request.messages
+        ],
+    }
+    if system := request.system_block():
+        params["system"] = [block(system)]
+    if request.stop is not None:
+        params["stop_sequences"] = request.stop
+    if request.temperature is not None:
+        params["temperature"] = request.temperature
+    if request.json_schema is not None:
+        params["output_config"] = {
+            "format": {"type": "json_schema", "schema": request.json_schema}
+        }
+    return params
+
+
+class ClaudeAdapter:
+    def __init__(
+        self, settings: Settings, transport: httpx.AsyncBaseTransport | None = None
+    ) -> None:
+        self.settings = settings
+        self.transport = transport
+
+    async def generate_text(
+        self, request: TextRequest, credential: ProviderCredential
+    ) -> TextResult:
+        async with await http_client(self.settings, transport=self.transport) as http:
+            client = AsyncAnthropic(
+                api_key=credential.key,
+                base_url="https://api.anthropic.com",
+                max_retries=0,
+                timeout=self.settings.ai_timeout_seconds,
+                http_client=http,
+            )
+            with map_sdk_failures(credential):
+                async with client.messages.with_streaming_response.create(
+                    **payload(request, credential)
+                ) as raw:
+                    credential.request_id = request_id(raw.headers)
+                    message = mapping(await raw.json())
+                credential.usage = usage_from_message(mapping(message.get("usage")))
+                return TextResult(
+                    text="".join(
+                        block["text"]
+                        for block in message.get("content", [])
+                        if block.get("type") == "text"
+                    ),
+                    stop_reason=stop_reason(message.get("stop_reason")),
+                    usage=credential.usage,
+                    provider_request_id=credential.request_id,
+                )
+
+    async def stream_text(
+        self, request: TextRequest, credential: ProviderCredential
+    ) -> AsyncGenerator[TextDelta | TextResult, None]:
+        async with await http_client(self.settings, transport=self.transport) as http:
+            client = AsyncAnthropic(
+                api_key=credential.key,
+                base_url="https://api.anthropic.com",
+                max_retries=0,
+                timeout=self.settings.ai_timeout_seconds,
+                http_client=http,
+            )
+            parts: list[str] = []
+            usage: dict[str, Any] = {}
+            reason: object = None
+            with map_sdk_failures(credential):
+                async with client.messages.with_streaming_response.create(
+                    stream=True, **payload(request, credential)
+                ) as raw:
+                    credential.request_id = request_id(raw.headers)
+                    async for event in sse_json(raw.iter_lines()):
+                        kind = event.get("type")
+                        if kind == "message_start":
+                            usage.update(
+                                mapping(mapping(event.get("message")).get("usage"))
+                            )
+                        elif kind == "message_delta":
+                            usage.update(
+                                {
+                                    key: val
+                                    for key, val in mapping(event.get("usage")).items()
+                                    if val is not None
+                                }
+                            )
+                            reason = mapping(event.get("delta")).get("stop_reason")
+                        elif kind == "content_block_delta":
+                            delta = mapping(event.get("delta"))
+                            if delta.get("type") == "text_delta":
+                                text = delta["text"]
+                                parts.append(text)
+                                if text:
+                                    yield TextDelta(text=text)
+                        elif kind == "error":
+                            raise event_error(mapping(event.get("error")).get("type"))
+                        elif kind == "message_stop":
+                            yield TextResult(
+                                text="".join(parts),
+                                stop_reason=stop_reason(reason),
+                                usage=credential.usage,
+                                provider_request_id=credential.request_id,
+                            )
+                            return
+                        credential.usage = usage_from_message(usage)
+                raise ProviderUnavailable()

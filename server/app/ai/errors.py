@@ -1,0 +1,41 @@
+from app.core.errors import AppError
+
+
+class ProviderError(Exception):
+    status = 502
+    code = "ai.provider_unavailable"
+
+    def as_app_error(self) -> AppError:
+        return AppError(self.code, self.status)
+
+
+class RateLimited(ProviderError):
+    code = "ai.rate_limited"
+    status = 429
+
+
+class ProviderUnavailable(ProviderError):
+    pass
+
+
+class Timeout(ProviderError):
+    code = "ai.timeout"
+    status = 504
+
+
+class AuthFailed(ProviderError):
+    code = "ai.auth_failed"
+
+
+class InvalidRequest(ProviderError):
+    code = "ai.invalid_request"
+    status = 422
+
+
+class ContentRefused(ProviderError):
+    code = "ai.content_refused"
+    status = 422
+
+
+class NotSupported(InvalidRequest):
+    code = "ai.not_supported"

@@ -1,0 +1,148 @@
+from collections.abc import AsyncGenerator
+from typing import Any
+
+import httpx
+from openai import AsyncOpenAI
+
+from app.ai.errors import (
+    ContentRefused,
+    InvalidRequest,
+    NotSupported,
+    ProviderUnavailable,
+)
+from app.ai.providers.http import (
+    event_error,
+    http_client,
+    map_sdk_failures,
+    mapping,
+    openai_usage,
+    request_id,
+    sse_json,
+)
+from app.ai.types import (
+    ProviderCredential,
+    StopReason,
+    TextDelta,
+    TextRequest,
+    TextResult,
+)
+from app.core.config import Settings
+
+
+def payload(request: TextRequest, credential: ProviderCredential) -> dict[str, Any]:
+    if request.json_schema is not None:
+        raise NotSupported()
+    messages = [
+        {"role": item.role, "content": item.content} for item in request.messages
+    ]
+    if system := request.system_block():
+        messages.insert(0, {"role": "system", "content": system.content})
+    params: dict[str, Any] = {
+        "model": credential.model,
+        "max_tokens": request.max_tokens,
+        "messages": messages,
+    }
+    if request.temperature is not None:
+        params["temperature"] = request.temperature
+    if request.stop is not None:
+        params["stop"] = request.stop
+    return params
+
+
+def finish(value: object, requested_stop: bool) -> StopReason:
+    if value == "content_filter":
+        raise ContentRefused()
+    if value == "length":
+        return "max_tokens"
+    if value != "stop":
+        raise ProviderUnavailable()
+    # Chat Completions combines natural endings and supplied stop strings.
+    return "stop" if requested_stop else "end"
+
+
+class CompatibleAdapter:
+    def __init__(
+        self, settings: Settings, transport: httpx.AsyncBaseTransport | None = None
+    ) -> None:
+        self.settings = settings
+        self.transport = transport
+
+    async def http(self, credential: ProviderCredential) -> httpx.AsyncClient:
+        if credential.base_url is None:
+            raise InvalidRequest()
+        return await http_client(self.settings, credential.base_url, self.transport)
+
+    def client(
+        self, credential: ProviderCredential, http: httpx.AsyncClient
+    ) -> AsyncOpenAI:
+        return AsyncOpenAI(
+            api_key=credential.key,
+            base_url=credential.base_url,
+            max_retries=0,
+            timeout=self.settings.ai_timeout_seconds,
+            http_client=http,
+        )
+
+    async def generate_text(
+        self, request: TextRequest, credential: ProviderCredential
+    ) -> TextResult:
+        async with await self.http(credential) as http:
+            with map_sdk_failures(credential):
+                async with self.client(
+                    credential, http
+                ).chat.completions.with_streaming_response.create(
+                    **payload(request, credential)
+                ) as raw:
+                    credential.request_id = request_id(raw.headers)
+                    response = mapping(await raw.json())
+                credential.usage = openai_usage(response.get("usage"), chat=True)
+                choices = response.get("choices") or []
+                if not choices:
+                    raise ProviderUnavailable()
+                choice = choices[0]
+                message = mapping(choice.get("message"))
+                if message.get("refusal"):
+                    raise ContentRefused()
+                return TextResult(
+                    text=message.get("content") or "",
+                    stop_reason=finish(choice.get("finish_reason"), bool(request.stop)),
+                    usage=credential.usage,
+                    provider_request_id=credential.request_id,
+                )
+
+    async def stream_text(
+        self, request: TextRequest, credential: ProviderCredential
+    ) -> AsyncGenerator[TextDelta | TextResult, None]:
+        async with await self.http(credential) as http:
+            reason: object = None
+            refused = False
+            parts: list[str] = []
+            with map_sdk_failures(credential):
+                async with self.client(
+                    credential, http
+                ).chat.completions.with_streaming_response.create(
+                    stream=True,
+                    stream_options={"include_usage": True},
+                    **payload(request, credential),
+                ) as raw:
+                    credential.request_id = request_id(raw.headers)
+                    async for event in sse_json(raw.iter_lines()):
+                        if error := mapping(event.get("error")):
+                            raise event_error(error.get("code") or error.get("type"))
+                        if event.get("usage") is not None:
+                            credential.usage = openai_usage(event["usage"], chat=True)
+                        for choice in event.get("choices") or []:
+                            delta = mapping(choice.get("delta"))
+                            refused = refused or bool(delta.get("refusal"))
+                            reason = choice.get("finish_reason") or reason
+                            if text := delta.get("content"):
+                                parts.append(text)
+                                yield TextDelta(text=text)
+                if refused:
+                    raise ContentRefused()
+                yield TextResult(
+                    text="".join(parts),
+                    stop_reason=finish(reason, bool(request.stop)),
+                    usage=credential.usage,
+                    provider_request_id=credential.request_id,
+                )

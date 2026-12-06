@@ -1,0 +1,149 @@
+import json
+from collections.abc import AsyncGenerator
+from contextlib import aclosing
+from uuid import UUID
+
+from anyio import CancelScope
+from fastapi import APIRouter, Request
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+from starlette.responses import StreamingResponse
+from starlette.types import Send
+
+from app.ai.metering import MeteredResult, usd
+from app.ai.router import AiRouter, ExplicitModel
+from app.ai.types import CallContext, Capability, Message, TextDelta, TextRequest, Tier
+from app.core.auth import CurrentUser
+from app.core.errors import AppError, error_response, internal_error_handler
+from app.db.session import SessionDependency
+from app.services.credentials import CredentialRepository
+
+router = APIRouter(prefix="/api/playground")
+
+
+class PlaygroundInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    tier: Tier | None = None
+    credential_id: UUID | None = None
+    model: str | None = Field(
+        default=None, min_length=1, max_length=255, pattern=r"^\S+$"
+    )
+    prompt: str | None = Field(default=None, min_length=1)
+    messages: list[Message] | None = Field(default=None, min_length=1)
+    max_tokens: int = Field(gt=0, le=2**31 - 1, strict=True)
+    stream: bool = False
+
+    @model_validator(mode="after")
+    def validate_choice(self) -> "PlaygroundInput":
+        if (self.prompt is None) == (self.messages is None):
+            raise ValueError("Specify prompt or messages")
+        if self.tier is not None:
+            if self.credential_id is not None or self.model is not None:
+                raise ValueError("Choose a tier or an explicit credential and model")
+        elif self.credential_id is None or self.model is None:
+            raise ValueError("Choose a tier or an explicit credential and model")
+        return self
+
+    def text_request(self) -> TextRequest:
+        messages = self.messages
+        if messages is None:
+            assert self.prompt is not None
+            messages = [Message(role="user", content=self.prompt)]
+        return TextRequest(messages=messages, max_tokens=self.max_tokens)
+
+
+def output(result: MeteredResult) -> dict[str, object]:
+    return {
+        "text": result.result.text,
+        "stop_reason": result.result.stop_reason,
+        "usage": result.result.usage.model_dump()
+        if result.result.usage is not None
+        else None,
+        "cost_usd": usd(result.cost_nusd),
+        "action_id": str(result.action_id),
+        "call_id": str(result.call_id),
+    }
+
+
+def event(name: str, data: dict[str, object]) -> str:
+    return f"event: {name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+class PlaygroundStream(StreamingResponse):
+    def __init__(self, events: AsyncGenerator[str, None]) -> None:
+        self.events = events
+        super().__init__(
+            events,
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+
+    async def stream_response(self, send: Send) -> None:
+        try:
+            await super().stream_response(send)
+        finally:
+            # A disconnect can occur while sending a yielded delta, before the
+            # generator is resumed. Close it here so the attempt is still metered.
+            with CancelScope(shield=True):
+                await self.events.aclose()
+
+
+async def events_for(
+    api: AiRouter,
+    user_id: UUID,
+    tier: Tier,
+    text: TextRequest,
+    explicit: ExplicitModel | None,
+    request: Request,
+) -> AsyncGenerator[str, None]:
+    try:
+        async with api.meter.open_action(user_id, "playground") as action:
+            stream = api.stream_text(
+                CallContext(user_id, action.id),
+                Capability.TEXT,
+                tier,
+                text,
+                explicit=explicit,
+            )
+            async with aclosing(stream):
+                async for item in stream:
+                    if isinstance(item, TextDelta):
+                        yield event("delta", {"text": item.text})
+                    else:
+                        result = output(item)
+                        result.pop("text")
+        yield event("done", result)
+    except AppError as exc:
+        response = error_response(request, exc)
+        yield f"event: error\ndata: {bytes(response.body).decode()}\n\n"
+    except Exception as exc:
+        response = await internal_error_handler(request, exc)
+        yield f"event: error\ndata: {bytes(response.body).decode()}\n\n"
+
+
+@router.post("/generate", response_model=None)
+async def generate(
+    data: PlaygroundInput,
+    request: Request,
+    user: CurrentUser,
+    session: SessionDependency,
+) -> dict[str, object] | StreamingResponse:
+    api: AiRouter = request.app.state.ai
+    explicit = None
+    if data.credential_id is not None and data.model is not None:
+        row = await CredentialRepository(session, user.id).get(data.credential_id)
+        if row.status != "active":
+            raise AppError("not_found", 404)
+        explicit = ExplicitModel(row.id, data.model)
+    tier: Tier = data.tier or "fast"
+    text = data.text_request()
+    if data.stream:
+        return PlaygroundStream(events_for(api, user.id, tier, text, explicit, request))
+    async with api.meter.open_action(user.id, "playground") as action:
+        result = await api.generate_text(
+            CallContext(user.id, action.id),
+            Capability.TEXT,
+            tier,
+            text,
+            explicit=explicit,
+        )
+    return output(result)

@@ -3,10 +3,11 @@ from uuid import UUID
 from sqlalchemy import JSON, CheckConstraint, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.core.append_only import AppendOnlyMixin
 from app.db.base import Base, RecordMixin
 
 
-class AuditLog(RecordMixin, Base):
+class AuditLog(AppendOnlyMixin, RecordMixin, Base):
     __tablename__ = "audit_log"
     __table_args__ = (
         CheckConstraint(

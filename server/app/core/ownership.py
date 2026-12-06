@@ -109,7 +109,7 @@ class OwnedRepository[Model: OwnedMixin]:
         self,
         *,
         offset: int = 0,
-        limit: int = 50,
+        limit: int | None = 50,
         extra: tuple[ColumnElement[bool], ...] = (),
     ) -> list[Model]:
         rows = await self.session.scalars(

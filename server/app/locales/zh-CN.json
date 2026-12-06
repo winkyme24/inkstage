@@ -17,8 +17,18 @@
   "accounts.account_conflict": "该账号与已有账号冲突。",
   "credentials.invalid_base_url": "请输入适用于该服务商的有效基础网址。",
   "credentials.duplicate_label": "已有凭据使用此标签。",
-  "credentials.unreadable": "配置的主密钥无法读取此凭据。"
+  "credentials.unreadable": "配置的主密钥无法读取此凭据。",
+  "ai.no_credential_for_tier": "没有可用于此能力和档位的凭据。",
+  "ai.all_credentials_failed": "没有凭据能够完成此次调用。",
+  "ai.provider_unavailable": "模型服务商暂不可用。",
+  "ai.rate_limited": "模型服务商因调用频率限制拒绝了请求。",
+  "ai.timeout": "模型服务商响应超时。",
+  "ai.auth_failed": "模型服务商拒绝了此凭据。",
+  "ai.invalid_request": "模型服务商无法接受此请求。",
+  "ai.content_refused": "模型服务商拒绝生成内容。",
+  "ai.not_supported": "所选适配器不支持此选项。"
 }
+
 
 
 

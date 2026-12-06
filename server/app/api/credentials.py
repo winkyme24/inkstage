@@ -14,10 +14,13 @@ from pydantic import (
     model_validator,
 )
 
+from app.ai.metering import monthly_usage
 from app.core.auth import CurrentUser
 from app.core.config import Settings
 from app.core.errors import AppError
 from app.core.net import validate_outbound_url
+from app.db.base import utc_now
+from app.db.models import ModelCall
 from app.db.models.credentials import Credential
 from app.db.session import SessionDependency
 from app.db.types import nusd_to_usd_str, usd_to_nusd
@@ -103,10 +106,14 @@ class CredentialOutput(BaseModel):
     monthly_cap_usd: str | None
     status: str
     created_at: datetime
+    cap_unreliable: bool = False
 
     @classmethod
-    def from_row(cls, row: Credential) -> "CredentialOutput":
+    def from_row(
+        cls, row: Credential, *, cap_unreliable: bool = False
+    ) -> "CredentialOutput":
         return cls(
+            cap_unreliable=cap_unreliable,
             id=row.id,
             provider=row.provider,
             label=row.label,
@@ -132,9 +139,20 @@ async def list_credentials(
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> list[CredentialOutput]:
     repository = CredentialRepository(session, user.id)
+    page = await repository.list(offset=offset, limit=limit)
+    capped = [row.id for row in page if row.monthly_cap_nusd is not None]
+    unreliable = set()
+    if capped:
+        unreliable = {
+            item.call.credential_id
+            for item in await monthly_usage(
+                session, user.id, utc_now(), ModelCall.credential_id.in_(capped)
+            )
+            if item.total is None
+        }
     return [
-        CredentialOutput.from_row(row)
-        for row in await repository.list(offset=offset, limit=limit)
+        CredentialOutput.from_row(row, cap_unreliable=row.id in unreliable)
+        for row in page
     ]
 
 
@@ -150,7 +168,9 @@ async def create_credential(
     if data.base_url is not None:
         settings: Settings = request.app.state.settings
         await validate_outbound_url(
-            data.base_url, allow_private=settings.allow_private_base_urls
+            data.base_url,
+            allow_private=settings.allow_private_base_urls,
+            dns_timeout=settings.dns_timeout_seconds,
         )
     keyring: MultiFernet = request.app.state.keyring
     key = data.key.get_secret_value()
