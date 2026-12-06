@@ -6,12 +6,8 @@ Nothing here is to be implemented until it becomes a numbered task file. The not
 
 ## Next up
 
-### Story-layer design (`docs/design/story-layer.md`) — before any story table
-A design document, not code. It must settle:
-- whether a **fact** is a first-class record with an id (knowledge ledger, retcon analysis and "debts" all depend on it)
-- how **story time** is represented and ordered (exact dates, fuzzy times, flashbacks; writing order differs from story order)
-- who records a scene's dependencies on facts, and how the author confirms them
-- scene versions, canon, and what "finalising" a scene writes
+### Story-layer design — proposed
+`docs/design/story-layer.md` is written and awaits owner approval. No task may create story tables before it is approved. Its section 9 gives the build order; its section 8 describes an experiment to run after Task 004 and before any task creates `scenes`, `facts` or `knowledge_events`.
 
 ### Frontend shell and Docker
 Login, settings (keys, usage), project list, playground. `docker compose up` for self-hosting.
