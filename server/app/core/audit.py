@@ -17,6 +17,7 @@ ACTIONS = frozenset(
         "user.role_changed",
         "user.password_reset",
         "audit.listed",
+        "credentials.master_keys_rotated",
     }
 )
 FIELDS = frozenset(
@@ -29,6 +30,7 @@ FIELDS = frozenset(
         "password_hash",
         "must_change_password",
         "created_by_id",
+        "encrypted_key",
     }
 )
 
@@ -55,7 +57,7 @@ def record(
     target_id: UUID | None,
     details: dict[str, object],
 ) -> AuditLog:
-    if action not in ACTIONS or target_type not in {"user", "audit_log"}:
+    if action not in ACTIONS or target_type not in {"user", "audit_log", "credential"}:
         raise ValueError("Unknown audit action or target type")
     if actor is not None and actor.role == Role.USER:
         raise ValueError("Ordinary users cannot perform management actions")

@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     default_locale: str = "en"
     supported_locales: tuple[str, ...] = ("en", "zh-CN")
     cookie_secure: bool = True
+    master_keys: str | None = Field(default=None, repr=False)
+    allow_private_base_urls: bool = False
     session_ttl_days: int = Field(default=30, ge=1)
     login_max_failures: int = Field(default=5, ge=1)
     allowed_origins: tuple[str, ...] = ()

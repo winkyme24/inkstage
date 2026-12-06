@@ -1,0 +1,50 @@
+from uuid import UUID
+
+from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from app.core.ownership import unscoped
+from app.db.models import Project
+from app.db.session import make_session_factory
+from tests.accounts.conftest import AccountFactory
+from tests.accounts.test_auth import login
+
+from .test_isolation import create_project
+
+
+async def test_project_crud_and_pagination(
+    client: AsyncClient,
+    engine: AsyncEngine,
+    account_factory: AccountFactory,
+) -> None:
+    user = await account_factory()
+    await login(client, user.email)
+    ids = [str(await create_project(client)) for _ in range(3)]
+    first = await client.get("/api/projects", params={"limit": 2})
+    second = await client.get("/api/projects", params={"limit": 2, "offset": 2})
+    assert [item["id"] for item in first.json() + second.json()] == ids
+
+    path = f"/api/projects/{ids[0]}"
+    initial = (await client.get(path)).json()
+    assert initial["writing_language"] == "zh-Hans"
+    changed = await client.patch(
+        path, json={"name": "New name", "writing_language": "en-US"}
+    )
+    assert changed.status_code == 200
+    assert changed.json()["name"] == "New name"
+    assert changed.json()["writing_language"] == "en-US"
+    assert changed.json()["updated_at"] > initial["updated_at"]
+    assert (
+        await client.patch(path, json={"writing_language": "en_US"})
+    ).status_code == 422
+    assert (await client.patch(path, json={"name": None})).status_code == 422
+    assert (await client.delete(path)).status_code == 204
+    assert (await client.get(path)).status_code == 404
+    assert (await client.patch(path, json={"name": "Deleted"})).status_code == 404
+    assert [item["id"] for item in (await client.get("/api/projects")).json()] == ids[
+        1:
+    ]
+    with unscoped("verify retained project tombstone"):
+        async with make_session_factory(engine)() as session:
+            row = await session.get(Project, UUID(ids[0]))
+            assert row is not None and row.deleted_at is not None

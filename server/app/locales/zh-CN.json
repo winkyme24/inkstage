@@ -14,7 +14,11 @@
   "permission_denied": "权限不足。",
   "accounts.admin_exists": "管理员已存在。",
   "accounts.email_exists": "此邮箱的账号已存在。",
-  "accounts.account_conflict": "该账号与已有账号冲突。"
+  "accounts.account_conflict": "该账号与已有账号冲突。",
+  "credentials.invalid_base_url": "请输入适用于该服务商的有效基础网址。",
+  "credentials.duplicate_label": "已有凭据使用此标签。",
+  "credentials.unreadable": "配置的主密钥无法读取此凭据。"
 }
+
 
 
