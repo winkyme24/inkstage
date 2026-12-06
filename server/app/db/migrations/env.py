@@ -4,6 +4,7 @@ from alembic import context
 from sqlalchemy import Connection
 
 from app.core.config import Settings
+from app.db import models  # noqa: F401 -- register all migration metadata
 from app.db.base import Base
 from app.db.session import make_engine
 

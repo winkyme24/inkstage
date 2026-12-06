@@ -1,7 +1,8 @@
-# Backend skeleton (Task 001)
+# Backend development
 
-This branch provides the empty backend for review. There are no business tables,
-accounts, model calls, or frontend yet.
+Task 001 supplies the backend skeleton. This Task 002 branch adds accounts,
+revocable sessions, roles, policy validation, and an append-only management audit
+for review. There are no management HTTP endpoints, AI calls, or frontend.
 
 ## Setup and run
 
@@ -23,7 +24,7 @@ http://127.0.0.1:8000/api/health. Health executes a database query and returns
 directories are resolved against `server/`, independently of the working
 directory, and created at application or migration startup. Without a database
 URL override, the SQLite file is `<DATA_DIR>/inkstage.db`.
-`server/.env.example` documents all five settings. Supported locales are a JSON
+`server/.env.example` documents every setting. Supported locales are a JSON
 array; only the supplied English and Simplified Chinese catalogues are accepted.
 
 The application uses a single process. Each request database dependency owns one
@@ -31,7 +32,9 @@ transaction, committing on success or rolling back on failure. Routes use
 `SessionDependency`, which finishes the transaction before sending the response
 so commit failures also return the safe error envelope. SQLite connections
 enable foreign keys and WAL. Use generic SQLAlchemy `JSON` for future JSON columns.
-No application table is created by the empty baseline migration.
+Revision 0002 creates users, sessions, and audit_log after the empty baseline.
+SQLite uses explicit transactions so savepoints cannot commit an account
+independently of its audit entry.
 
 ## Checks
 
@@ -56,16 +59,86 @@ INKSTAGE_DATABASE_URL="$INKSTAGE_TEST_DATABASE_URL" uv run alembic check
 
 In PowerShell, use `$env:INKSTAGE_TEST_DATABASE_URL='...'` and
 `$env:INKSTAGE_DATABASE_URL=$env:INKSTAGE_TEST_DATABASE_URL`.
-Use an isolated database: tests create and remove their own test-only tables.
+Use a dedicated, disposable database: account tests upgrade and downgrade the
+application migrations and remove account/session/audit tables during cleanup.
 Tests never call AI providers or external HTTP services.
-The SQLite-only pragma test is skipped on PostgreSQL; all shared behavior runs
-on both. CI runs lint, format, strict typing, tests, and migration checks in both
+The SQLite pragma test is skipped on PostgreSQL; the PostgreSQL TRUNCATE test is
+skipped on SQLite. All shared behavior runs on both. CI runs lint, format,
+strict typing, tests, and migration checks in both
 database jobs on every push and PR.
 
-The `uv run python -m app.cli --help` command displays the CLI skeleton's help.
-Account-management commands belong to later tasks.
-Policy/model/pricing configuration files and their consumers also belong to
-later tasks; `config/` is reserved here.
+## Accounts and CLI
+
+Apply migrations before creating accounts. The CLI acts as the server operator;
+successful commands record a system audit entry in the same transaction.
+Run `uv run python -m app.cli --help` for the command list.
+
+```sh
+uv run python -m app.cli create-admin --email admin@example.test
+uv run python -m app.cli create-user --email writer@example.test --role user
+uv run python -m app.cli set-role --email writer@example.test --role operator
+uv run python -m app.cli disable-user --email writer@example.test
+uv run python -m app.cli enable-user --email writer@example.test
+uv run python -m app.cli reset-password --email writer@example.test
+uv run python -m app.cli audit list --limit 50
+```
+
+Create/reset commands prompt for a password without echo. Alternatively use
+`--password-stdin` to read one line from a secure pipe. Passwords are never
+command-line arguments and must have at least 10 characters (maximum 1024).
+`create-user` supports `--display-name` and roles `super_admin`, `operator`,
+or `user`. New accounts use the configured default locale.
+
+Only `create-admin` can create the first admin; a unique partial index prevents
+a second. The admin cannot be disabled, enabled, or demoted. Password reset
+works for all accounts; admin reset remains CLI-only.
+
+Non-admin creation and reset require a password change at next login. Admin
+creation/reset do not set that flag. While the flag is set, authenticated API
+requests may only use `auth/me`, `auth/password`, and `auth/logout`.
+Log out before attempting another login with that cookie.
+
+`audit list` outputs JSON lines, newest first. `--before <entry UUID>` continues
+from a previous entry; `--limit` accepts 1–1000. Listing itself records
+`audit.listed` after reading, so that new entry is not part of its own output.
+Audit details contain IDs and changed field names, never account display names,
+email addresses, passwords, or creative content.
+
+## HTTP authentication
+
+| Endpoint | Input / behavior |
+| --- | --- |
+| `POST /api/auth/login` | JSON `email`, `password`; sets the session cookie |
+| `GET /api/auth/me` | Safe profile, including role and password-change flag |
+| `POST /api/auth/password` | JSON `current_password`, `new_password`; keeps only this session |
+| `POST /api/auth/logout` | Revokes this session and clears its cookie |
+| `PATCH /api/me` | Optional `display_name` and `locale`; role/status fields are rejected |
+
+The cookie contains a random 256-bit token. Only its SHA-256 digest is stored.
+Cookies are HttpOnly, SameSite=Lax, and Secure by default, lasting 30 days unless
+configured otherwise. For local HTTP only, set `INKSTAGE_COOKIE_SECURE=false`.
+For browser writes (including Swagger), configure `INKSTAGE_ALLOWED_ORIGINS`
+as an exact JSON list, for example `["http://127.0.0.1:8000"]`.
+By default no Origin-bearing write is allowed. Requests without Origin are
+allowed, for CLI/non-browser clients.
+
+Login and health remain public without a valid cookie; account/profile endpoints
+require a live session and active account. Login failures for unknown email,
+wrong password, disabled account, and lockout use the same error envelope.
+Login and current-password checks share a counter per email. Each verification
+reserves a slot before running. By default, the fifth reservation within
+15 minutes blocks additional checks for 15 minutes unless a check succeeds and
+clears the counter. A wrong current password or a blocked password-change
+attempt returns HTTP 403 with `auth.current_password_incorrect`.
+The counter is process-local, consistent with the single-process deployment.
+
+Password reset, disable, and role changes revoke all sessions. Changing one's
+password revokes all other sessions. No endpoint deletes a user.
+
+`INKSTAGE_POLICY_FILE` defaults to `config/policy.yaml` and is validated at
+startup. Roles and permissions are an allowlist; admin has all known permissions
+implicitly, ordinary users have none, and operators cannot manage peers.
+Policy changes require restart. Model/pricing loaders remain for later tasks.
 
 ## Errors and shared types
 
@@ -74,10 +147,13 @@ Validation errors have code `validation_failed` and put their list of
 `{field,type}` records in `params.errors`, preserving the object-shaped
 `params` contract. Validation values and exception text are never returned.
 Unknown framework errors are translated without exposing their detail text.
-Unhandled exceptions are consumed before the server can log their content.
+Unhandled exceptions keep the same safe 500 envelope. One error log records only
+the exception class and route template (for example `/api/items/{id}`), with no
+exception message, traceback, raw path, query string, or request body.
 
-`Accept-Language` supports quality weights; any Chinese tag maps to `zh-CN`.
-Otherwise a supported match or the configured default is used. Missing message
+The logged-in user's locale takes priority. Otherwise `Accept-Language` supports
+quality weights; any Chinese tag maps to `zh-CN`. A supported match or the
+configured default is used. Missing message
 keys fall back to English, then the code. Error parameters must contain safe
 metadata only, never manuscript or other user content.
 
@@ -85,3 +161,4 @@ metadata only, never manuscript or other user content.
 `UTCDateTime` rejects naive input and restores timezone information on SQLite.
 `Nusd` aliases SQLAlchemy `BigInteger`. Money helpers accept `Decimal` USD,
 round half-up once to integer nano-USD, and return exact decimal USD strings.
+

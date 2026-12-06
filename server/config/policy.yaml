@@ -1,0 +1,8 @@
+super_admin:
+  - manage_operators
+  - manage_users
+  - view_global_usage
+operator:
+  - manage_users
+  - view_global_usage
+

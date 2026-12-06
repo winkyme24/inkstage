@@ -1,0 +1,158 @@
+import secrets
+from datetime import timedelta
+from typing import Annotated, Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Request, Response
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy import delete, select
+
+from app.core.auth import COOKIE_NAME, CurrentUser
+from app.core.config import Settings
+from app.core.errors import AppError
+from app.core.security import LoginThrottle, Passwords, token_digest
+from app.db.base import utc_now
+from app.db.models.accounts import LoginSession, Status, User
+from app.db.session import SessionDependency
+from app.services.accounts import normalize_email, revoke_sessions
+
+router = APIRouter()
+Email = Annotated[
+    str, Field(min_length=3, max_length=254, pattern=r"^[^@\s]+@[^@\s]+$")
+]
+Password = Annotated[str, Field(min_length=10, max_length=1024)]
+
+
+class LoginInput(BaseModel):
+    email: Email
+    password: Annotated[str, Field(max_length=1024)]
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def normalize(cls, value: object) -> object:
+        return normalize_email(value) if isinstance(value, str) else value
+
+
+class PasswordInput(BaseModel):
+    current_password: Annotated[str, Field(max_length=1024)]
+    new_password: Password
+
+
+class ProfileInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    display_name: Annotated[str, Field(max_length=120)] | None = None
+    locale: Literal["en", "zh-CN"] | None = None
+
+
+class UserOutput(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    email: str
+    display_name: str
+    role: str
+    locale: str
+    must_change_password: bool
+
+
+@router.post("/api/auth/login")
+async def login(
+    data: LoginInput,
+    request: Request,
+    response: Response,
+    session: SessionDependency,
+) -> UserOutput:
+    passwords: Passwords = request.app.state.passwords
+    throttle: LoginThrottle = request.app.state.login_throttle
+    settings: Settings = request.app.state.settings
+    reservation = await throttle.reserve(data.email)
+    if reservation is None:
+        raise AppError("auth.invalid_credentials", 401)
+    user = await session.scalar(select(User).where(User.email == data.email))
+    valid = await passwords.verify(
+        user.password_hash if user is not None else passwords.dummy_hash,
+        data.password,
+    )
+    if user is None or not valid or user.status != Status.ACTIVE:
+        raise AppError("auth.invalid_credentials", 401)
+    await throttle.clear(data.email, reservation)
+    token = secrets.token_urlsafe(32)
+    ttl = settings.session_ttl_days * 24 * 60 * 60
+    session.add(
+        LoginSession(
+            user_id=user.id,
+            token_hash=token_digest(token),
+            expires_at=utc_now() + timedelta(seconds=ttl),
+        )
+    )
+    response.set_cookie(
+        COOKIE_NAME,
+        token,
+        max_age=ttl,
+        httponly=True,
+        secure=settings.cookie_secure,
+        samesite="lax",
+        path="/",
+    )
+    return UserOutput.model_validate(user)
+
+
+@router.get("/api/auth/me")
+async def me(user: CurrentUser) -> UserOutput:
+    return UserOutput.model_validate(user)
+
+
+@router.post("/api/auth/logout", status_code=204)
+async def logout(
+    request: Request,
+    response: Response,
+    user: CurrentUser,
+    session: SessionDependency,
+) -> None:
+    current: LoginSession = request.state.login_session
+    await session.execute(delete(LoginSession).where(LoginSession.id == current.id))
+    settings: Settings = request.app.state.settings
+    response.delete_cookie(
+        COOKIE_NAME,
+        path="/",
+        httponly=True,
+        secure=settings.cookie_secure,
+        samesite="lax",
+    )
+
+
+@router.post("/api/auth/password", status_code=204)
+async def change_password(
+    data: PasswordInput,
+    request: Request,
+    user: CurrentUser,
+    session: SessionDependency,
+) -> None:
+    passwords: Passwords = request.app.state.passwords
+    throttle: LoginThrottle = request.app.state.login_throttle
+    reservation = await throttle.reserve(user.email)
+    if reservation is None or not await passwords.verify(
+        user.password_hash, data.current_password
+    ):
+        raise AppError("auth.current_password_incorrect", 403)
+    await throttle.clear(user.email, reservation)
+    user.password_hash = await passwords.hash(data.new_password)
+    user.must_change_password = False
+    current: LoginSession = request.state.login_session
+    await revoke_sessions(session, user.id, except_id=current.id)
+
+
+@router.patch("/api/me")
+async def update_profile(
+    data: ProfileInput,
+    request: Request,
+    user: CurrentUser,
+) -> UserOutput:
+    settings: Settings = request.app.state.settings
+    if data.locale is not None:
+        if data.locale not in settings.supported_locales:
+            raise AppError("validation_failed", 422)
+        user.locale = data.locale
+        request.state.locale = data.locale
+    if data.display_name is not None:
+        user.display_name = data.display_name
+    return UserOutput.model_validate(user)
