@@ -4,7 +4,7 @@ from typing import Any
 import httpx2
 from anthropic import AsyncAnthropic
 
-from app.ai.errors import ContentRefused, MalformedResponse
+from app.ai.errors import ContentRefused, MalformedResponse, OutcomeUnknown
 from app.ai.providers.http import (
     count,
     event_error,
@@ -95,18 +95,19 @@ class ClaudeAdapter:
     async def generate_text(
         self, request: TextRequest, credential: ProviderCredential
     ) -> TextResult:
-        async with self.http() as http:
-            client = AsyncAnthropic(
-                api_key=credential.key,
-                base_url="https://api.anthropic.com",
-                max_retries=0,
-                timeout=self.settings.ai_timeout_seconds,
-                http_client=http,
-            )
-            with map_sdk_failures(credential):
+        with map_sdk_failures(credential):
+            async with self.http() as http:
+                client = AsyncAnthropic(
+                    api_key=credential.key,
+                    base_url="https://api.anthropic.com",
+                    max_retries=0,
+                    timeout=self.settings.ai_timeout_seconds,
+                    http_client=http,
+                )
                 async with client.messages.with_streaming_response.create(
                     **payload(request, credential)
                 ) as raw:
+                    credential.response_started = True
                     credential.request_id = request_id(raw.headers)
                     message = response_object(await raw.json())
                     credential.usage = usage_from_message(mapping(message.get("usage")))
@@ -129,21 +130,22 @@ class ClaudeAdapter:
     async def stream_text(
         self, request: TextRequest, credential: ProviderCredential
     ) -> AsyncGenerator[TextDelta | TextResult, None]:
-        async with self.http() as http:
-            client = AsyncAnthropic(
-                api_key=credential.key,
-                base_url="https://api.anthropic.com",
-                max_retries=0,
-                timeout=self.settings.ai_timeout_seconds,
-                http_client=http,
-            )
-            parts: list[str] = []
-            usage: dict[str, Any] = {}
-            reason: object = None
-            with map_sdk_failures(credential):
+        with map_sdk_failures(credential):
+            async with self.http() as http:
+                client = AsyncAnthropic(
+                    api_key=credential.key,
+                    base_url="https://api.anthropic.com",
+                    max_retries=0,
+                    timeout=self.settings.ai_timeout_seconds,
+                    http_client=http,
+                )
+                parts: list[str] = []
+                usage: dict[str, Any] = {}
+                reason: object = None
                 async with client.messages.with_streaming_response.create(
                     stream=True, **payload(request, credential)
                 ) as raw:
+                    credential.response_started = True
                     credential.request_id = request_id(raw.headers)
                     async for event in sse_json(raw.iter_lines()):
                         kind = event.get("type")
@@ -174,4 +176,4 @@ class ClaudeAdapter:
                             )
                             return
                         credential.usage = usage_from_message(usage)
-                raise MalformedResponse()
+                raise OutcomeUnknown()

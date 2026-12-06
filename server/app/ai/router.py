@@ -13,8 +13,8 @@ from app.ai.errors import (
     AuthFailed,
     InvalidRequest,
     NotSupported,
+    OutcomeUnknown,
     ProviderError,
-    ProviderUnavailable,
 )
 from app.ai.metering import Attempt, MeteredResult, Metering, actions, monthly_usage
 from app.ai.types import (
@@ -150,6 +150,8 @@ class AiRouter:
 
     @staticmethod
     def _error(attempt: Attempt, exc: Exception) -> None:
+        if isinstance(exc, OutcomeUnknown):
+            attempt.credential.usage = None
         attempt.status = "error"
         attempt.error_class = type(exc).__name__
         attempt.invalidate = isinstance(exc, AuthFailed)
@@ -243,7 +245,7 @@ class AiRouter:
                         credential.response_completed = True
                         result = chunk
                 if result is None:
-                    raise ProviderUnavailable()
+                    raise OutcomeUnknown()
                 credential.usage = result.usage
                 credential.request_id = result.provider_request_id
                 attempt.status = "ok"

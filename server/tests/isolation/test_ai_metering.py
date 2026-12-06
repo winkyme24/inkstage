@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.pool import QueuePool
 
 from app.ai.catalogue import Catalogue, line_cost
 from app.ai.errors import (
@@ -29,7 +30,16 @@ from app.ai.metering import (
 )
 from app.ai.providers.fake import FakeAdapter
 from app.ai.router import AiRouter, resolve
-from app.ai.types import CallContext, Capability, Message, TextDelta, TextRequest, Usage
+from app.ai.types import (
+    CallContext,
+    Capability,
+    Message,
+    ProviderCredential,
+    TextDelta,
+    TextRequest,
+    TextResult,
+    Usage,
+)
 from app.core.config import Settings
 from app.core.errors import AppError
 from app.db.base import Base, utc_now
@@ -370,6 +380,8 @@ async def test_cap_uses_utc_completion_month(
             "credential_id": str(credential_id),
             "call_count": 1,
             "cost_usd": "0.000000004",
+            "known_cost_usd": "0.000000004",
+            "unknown_cost_calls": 0,
         }
     ]
 
@@ -455,3 +467,91 @@ async def test_sqlite_immediate_writer_serializes_before_read(
         let_first_write.set()
     async with writer() as session:
         assert (await actions(session, user.id).get(row.id)).status == "succeeded"
+
+
+async def test_mixed_action_and_month_show_known_cost(
+    fake: AiRouter,
+    client: AsyncClient,
+    account_factory: AccountFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = datetime(2026, 12, 15, tzinfo=UTC)
+    monkeypatch.setattr("app.ai.metering.utc_now", lambda: now)
+    user = await account_factory()
+    await login(client, user.email)
+    first = await add_credential(client)
+    await add_credential(client, "openai")
+    fake.adapters = {
+        "anthropic": FakeAdapter(error=RateLimited),
+        "openai": FakeAdapter("Invented recovery", OBSERVED),
+    }
+    body = {"prompt": "Invented test prompt", "max_tokens": 32}
+    result = await client.post(
+        "/api/playground/generate", json={"tier": "fast", **body}
+    )
+    assert result.status_code == 200, result.text
+    action_id = result.json()["action_id"]
+    page = (await client.get("/api/me/usage/actions")).json()
+    (item,) = page
+    detail = (await client.get(f"/api/me/usage/actions/{action_id}")).json()
+
+    expected = {
+        "call_count": 2,
+        "cost_usd": None,
+        "known_cost_usd": "0.000000004",
+        "unknown_cost_calls": 1,
+    }
+    for report in (item, detail):
+        assert {key: report[key] for key in expected} == expected
+
+    fake.adapters = {"anthropic": FakeAdapter("Invented answer", OBSERVED)}
+    second = await client.post(
+        "/api/playground/generate",
+        json={"credential_id": str(first), "model": "sample", **body},
+    )
+    assert second.status_code == 200, second.text
+    summary = (
+        await client.get("/api/me/usage/summary", params={"month": "2026-12"})
+    ).json()
+    credential = next(
+        row for row in summary["credentials"] if row["credential_id"] == str(first)
+    )
+    model = next(row for row in summary["models"] if row["provider"] == "anthropic")
+    for group in (credential, model):
+        assert {key: group[key] for key in expected} == expected
+
+
+@pytest.mark.parametrize("explicit", [False, True])
+async def test_nonstreaming_playground_releases_connection_before_call(
+    fake: AiRouter,
+    client: AsyncClient,
+    account_factory: AccountFactory,
+    explicit: bool,
+) -> None:
+    user = await account_factory()
+    await login(client, user.email)
+    credential_id = await add_credential(client)
+    engine = fake.meter.read.kw["bind"]
+    assert isinstance(engine, AsyncEngine)
+    pool = engine.pool
+    assert isinstance(pool, QueuePool)
+
+    class PoolCheckingAdapter(FakeAdapter):
+        async def generate_text(
+            self, request: TextRequest, credential: ProviderCredential
+        ) -> TextResult:
+            assert pool.checkedout() == 0
+            return await super().generate_text(request, credential)
+
+    fake.adapters = {"anthropic": PoolCheckingAdapter("Invented answer", OBSERVED)}
+    selection = (
+        {"credential_id": str(credential_id), "model": "sample"}
+        if explicit
+        else {"tier": "fast"}
+    )
+    response = await client.post(
+        "/api/playground/generate",
+        json={**selection, "prompt": "Invented test prompt", "max_tokens": 32},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["text"] == "Invented answer"

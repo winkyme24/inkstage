@@ -24,6 +24,7 @@
   "ai.rate_limited": "The model provider rejected the call due to its rate limit.",
   "ai.timeout": "The model provider timed out.",
   "ai.auth_failed": "The model provider rejected the credential.",
+  "ai.outcome_unknown": "The model provider may have processed the request, but its outcome is unknown.",
   "ai.malformed_response": "The model provider returned an unusable response.",
   "ai.invalid_request": "The model provider could not accept this request.",
   "ai.content_refused": "The model provider refused the request.",

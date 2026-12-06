@@ -16,6 +16,7 @@ from app.ai.errors import (
     ContentRefused,
     InvalidRequest,
     MalformedResponse,
+    OutcomeUnknown,
     ProviderError,
     ProviderUnavailable,
     RateLimited,
@@ -111,17 +112,36 @@ def event_error(code: object) -> ProviderError:
     return ProviderUnavailable()
 
 
+def transport_failure(
+    exc: BaseException, credential: ProviderCredential
+) -> ProviderError:
+    # The SDK wraps HTTP transport failures. A timeout alone says nothing
+    # about whether the provider might already have processed the request.
+    cause = (
+        exc.__cause__
+        if isinstance(exc, (openai.APIConnectionError, anthropic.APIConnectionError))
+        else exc
+    )
+    if not credential.response_started:
+        if isinstance(cause, (httpx.ConnectError, httpx2.ConnectError)):
+            return ProviderUnavailable()
+        if isinstance(
+            cause,
+            (
+                httpx.ConnectTimeout,
+                httpx2.ConnectTimeout,
+                httpx.PoolTimeout,
+                httpx2.PoolTimeout,
+            ),
+        ):
+            return Timeout()
+    return OutcomeUnknown()
+
+
 @contextmanager
 def sdk_failures(credential: ProviderCredential) -> Iterator[None]:
     try:
         yield
-    except (
-        openai.APITimeoutError,
-        anthropic.APITimeoutError,
-        httpx.TimeoutException,
-        httpx2.TimeoutException,
-    ):
-        raise Timeout() from None
     except (openai.APIStatusError, anthropic.APIStatusError) as exc:
         credential.request_id = request_id(exc.response.headers)
         status = exc.status_code
@@ -135,14 +155,19 @@ def sdk_failures(credential: ProviderCredential) -> Iterator[None]:
             if code in ("content_filter", "content_policy_violation"):
                 raise ContentRefused() from None
             raise InvalidRequest() from None
-        raise ProviderUnavailable() from None
+        if 500 <= status < 600:
+            raise ProviderUnavailable() from None
+        raise MalformedResponse() from None
     except (
-        openai.APIError,
-        anthropic.APIError,
+        openai.APIConnectionError,
+        anthropic.APIConnectionError,
         httpx.HTTPError,
         httpx2.HTTPError,
-    ):
-        raise ProviderUnavailable() from None
+    ) as exc:
+        raise transport_failure(exc, credential) from None
+    except (openai.APIError, anthropic.APIError):
+        # An unclassified SDK failure cannot establish that no request was sent.
+        raise OutcomeUnknown() from None
 
 
 @contextmanager
@@ -150,6 +175,9 @@ def map_sdk_failures(credential: ProviderCredential) -> Iterator[None]:
     try:
         with sdk_failures(credential):
             yield
+    except OutcomeUnknown:
+        credential.usage = None
+        raise
     except RETRYABLE_ERRORS:
         if credential.response_completed:
             raise MalformedResponse() from None
@@ -209,7 +237,9 @@ def openai_usage(value: object, *, chat: bool) -> Usage | None:
     )
 
 
-async def sse_json(lines: AsyncIterator[str]) -> AsyncIterator[dict[str, Any]]:
+async def sse_json(
+    lines: AsyncIterator[str], *, require_done: bool = False
+) -> AsyncIterator[dict[str, Any]]:
     data: list[str] = []
     async for line in lines:
         if line == "" and data:
@@ -222,5 +252,13 @@ async def sse_json(lines: AsyncIterator[str]) -> AsyncIterator[dict[str, Any]]:
             data.append(line[5:].lstrip())
     if data:
         payload = "\n".join(data)
-        if payload.strip() != "[DONE]":
-            yield response_object(json.loads(payload))
+        if payload.strip() == "[DONE]":
+            return
+        try:
+            event = json.loads(payload)
+        except json.JSONDecodeError:
+            # EOF left an unterminated event, with no explicit provider outcome.
+            raise OutcomeUnknown() from None
+        yield response_object(event)
+    if require_done:
+        raise OutcomeUnknown()

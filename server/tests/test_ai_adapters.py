@@ -9,10 +9,11 @@ from app.ai.errors import (
     AuthFailed,
     ContentRefused,
     InvalidRequest,
+    MalformedResponse,
     NotSupported,
+    OutcomeUnknown,
     ProviderUnavailable,
     RateLimited,
-    Timeout,
 )
 from app.ai.providers.claude import ClaudeAdapter
 from app.ai.providers.compatible import CompatibleAdapter
@@ -245,7 +246,7 @@ async def test_sdk_usage_on_the_wire(
 @pytest.mark.parametrize(
     ("status", "error"),
     [
-        (301, ProviderUnavailable),
+        (301, MalformedResponse),
         (401, AuthFailed),
         (403, AuthFailed),
         (422, InvalidRequest),
@@ -310,7 +311,7 @@ async def test_compatible_schema_is_not_silently_ignored(
     ("wire_error", "expected"),
     [
         (httpx.ConnectError, ProviderUnavailable),
-        (httpx.ReadTimeout, Timeout),
+        (httpx.ReadTimeout, OutcomeUnknown),
     ],
 )
 async def test_openai_network_errors_are_normalized(

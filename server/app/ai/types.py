@@ -91,6 +91,7 @@ class ProviderCredential:
     # Updated as providers report data, including before a stream is interrupted.
     usage: Usage | None = None
     request_id: str | None = None
+    response_started: bool = False
     response_completed: bool = False
 
 

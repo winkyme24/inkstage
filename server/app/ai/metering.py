@@ -1,4 +1,4 @@
-from collections.abc import AsyncIterator, Iterable
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -222,16 +222,6 @@ async def load_usage(
             lines[event.call_id].append(event)
         result.extend(CallUsage(row, lines[row.id]) for row in batch)
     return result
-
-
-def total_cost(records: Iterable[CallUsage]) -> int | None:
-    total = 0
-    for record in records:
-        cost = record.total
-        if cost is None:
-            return None
-        total += cost
-    return total
 
 
 async def monthly_usage(

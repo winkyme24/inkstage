@@ -87,13 +87,14 @@ class CompatibleAdapter:
     async def generate_text(
         self, request: TextRequest, credential: ProviderCredential
     ) -> TextResult:
-        async with await self.http(credential) as http:
-            with map_sdk_failures(credential):
+        with map_sdk_failures(credential):
+            async with await self.http(credential) as http:
                 async with self.client(
                     credential, http
                 ).chat.completions.with_streaming_response.create(
                     **payload(request, credential)
                 ) as raw:
+                    credential.response_started = True
                     credential.request_id = request_id(raw.headers)
                     response = response_object(await raw.json())
                     credential.usage = openai_usage(response.get("usage"), chat=True)
@@ -118,11 +119,11 @@ class CompatibleAdapter:
     async def stream_text(
         self, request: TextRequest, credential: ProviderCredential
     ) -> AsyncGenerator[TextDelta | TextResult, None]:
-        async with await self.http(credential) as http:
-            reason: object = None
-            refused = False
-            parts: list[str] = []
-            with map_sdk_failures(credential):
+        with map_sdk_failures(credential):
+            async with await self.http(credential) as http:
+                reason: object = None
+                refused = False
+                parts: list[str] = []
                 async with self.client(
                     credential, http
                 ).chat.completions.with_streaming_response.create(
@@ -130,8 +131,9 @@ class CompatibleAdapter:
                     stream_options={"include_usage": True},
                     **payload(request, credential),
                 ) as raw:
+                    credential.response_started = True
                     credential.request_id = request_id(raw.headers)
-                    async for event in sse_json(raw.iter_lines()):
+                    async for event in sse_json(raw.iter_lines(), require_done=True):
                         if event.get("usage") is not None:
                             credential.usage = openai_usage(event["usage"], chat=True)
                             credential.response_completed = True

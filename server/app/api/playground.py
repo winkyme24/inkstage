@@ -138,6 +138,8 @@ async def generate(
     text = data.text_request()
     if data.stream:
         return PlaygroundStream(events_for(api, user.id, tier, text, explicit, request))
+    # The identity and credential reads are finished before provider I/O.
+    await session.commit()
     async with api.meter.open_action(user.id, "playground") as action:
         result = await api.generate_text(
             CallContext(user.id, action.id),

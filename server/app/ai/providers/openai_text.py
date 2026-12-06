@@ -4,7 +4,12 @@ from typing import Any
 import httpx
 from openai import AsyncOpenAI
 
-from app.ai.errors import ContentRefused, MalformedResponse, NotSupported
+from app.ai.errors import (
+    ContentRefused,
+    MalformedResponse,
+    NotSupported,
+    OutcomeUnknown,
+)
 from app.ai.providers.http import (
     event_error,
     http_client,
@@ -108,26 +113,32 @@ class OpenAIAdapter:
     async def generate_text(
         self, request: TextRequest, credential: ProviderCredential
     ) -> TextResult:
-        async with await http_client(self.settings, transport=self.transport) as http:
-            with map_sdk_failures(credential):
+        with map_sdk_failures(credential):
+            async with await http_client(
+                self.settings, transport=self.transport
+            ) as http:
                 async with self.client(
                     credential, http
                 ).responses.with_streaming_response.create(
                     **payload(request, credential)
                 ) as raw:
+                    credential.response_started = True
                     credential.request_id = request_id(raw.headers)
                     return from_response(response_object(await raw.json()), credential)
 
     async def stream_text(
         self, request: TextRequest, credential: ProviderCredential
     ) -> AsyncGenerator[TextDelta | TextResult, None]:
-        async with await http_client(self.settings, transport=self.transport) as http:
-            with map_sdk_failures(credential):
+        with map_sdk_failures(credential):
+            async with await http_client(
+                self.settings, transport=self.transport
+            ) as http:
                 async with self.client(
                     credential, http
                 ).responses.with_streaming_response.create(
                     stream=True, **payload(request, credential)
                 ) as raw:
+                    credential.response_started = True
                     credential.request_id = request_id(raw.headers)
                     async for event in sse_json(raw.iter_lines()):
                         kind = event.get("type")
@@ -145,4 +156,4 @@ class OpenAIAdapter:
                             return
                         elif kind == "error":
                             raise event_error(event.get("code"))
-                raise MalformedResponse()
+                raise OutcomeUnknown()

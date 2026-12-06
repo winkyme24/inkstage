@@ -27,6 +27,10 @@ class AuthFailed(ProviderError):
     code = "ai.auth_failed"
 
 
+class OutcomeUnknown(ProviderError):
+    code = "ai.outcome_unknown"
+
+
 class InvalidRequest(ProviderError):
     code = "ai.invalid_request"
     status = 422
