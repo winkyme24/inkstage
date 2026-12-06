@@ -13,7 +13,15 @@ from sqlalchemy.orm import DeclarativeBase, Mapper, aliased
 from app.core.ownership import OwnedMixin, OwnedRepository, ProjectChildMixin, unscoped
 from app.core.permissions import Role
 from app.db.base import Base
-from app.db.models import Credential, Entity, EntityRevision, Idea, Project, ProjectRule
+from app.db.models import (
+    Credential,
+    Entity,
+    EntityRevision,
+    Idea,
+    OutlineNode,
+    Project,
+    ProjectRule,
+)
 from app.db.session import make_session_factory
 from app.services.projects import project_children, project_repository
 from tests.accounts.conftest import AccountFactory
@@ -35,6 +43,9 @@ class Resource:
     item_methods: tuple[str, ...] = ("PATCH", "DELETE")
     parent: Callable[[AsyncClient], Awaitable[UUID]] | None = None
     extra_reads: tuple[str, ...] = ()
+    collection_key: str | None = None
+    collection_posts: tuple[tuple[str, dict[str, object]], ...] = ()
+    item_posts: tuple[tuple[str, dict[str, object]], ...] = ()
 
     @property
     def routes(self) -> set[tuple[str, str]]:
@@ -43,6 +54,7 @@ class Resource:
             ("POST", self.collection),
             *((method, self.item) for method in self.item_methods),
             *(("GET", path) for path in self.extra_reads),
+            *(("POST", path) for path, _ in self.collection_posts + self.item_posts),
         }
 
 
@@ -89,6 +101,27 @@ REGISTRY: dict[type[OwnedMixin], Resource] = {
         item_methods=("GET", "PATCH", "DELETE"),
         parent=create_project,
         extra_reads=("/api/projects/{project_id}/ideas/tags",),
+    ),
+    OutlineNode: Resource(
+        "/api/projects/{project_id}/outline/nodes",
+        "/api/projects/{project_id}/outline/nodes/{node_id}",
+        {"title": "Sample node"},
+        {"title": "Updated node"},
+        item_methods=("GET", "PATCH", "DELETE"),
+        parent=create_project,
+        collection_key="tree",
+        collection_posts=(
+            (
+                "/api/projects/{project_id}/outline/nodes/bulk",
+                {"nodes": [{"title": "Sample"}]},
+            ),
+        ),
+        item_posts=(
+            (
+                "/api/projects/{project_id}/outline/nodes/{node_id}/move",
+                {"parent_id": None},
+            ),
+        ),
     ),
 }
 
@@ -224,6 +257,15 @@ async def test_cross_owner_isolation(
     client: AsyncClient,
     account_factory: AccountFactory,
 ) -> None:
+    async def items(path: str) -> list[dict[str, object]]:
+        response = await client.get(path)
+        assert response.status_code == 200
+        payload = response.json()
+        if resource.collection_key is not None:
+            payload = payload[resource.collection_key]
+        assert isinstance(payload, list)
+        return payload
+
     owner = await account_factory()
     other = await account_factory(other_role)
     await login(client, owner.email)
@@ -232,13 +274,13 @@ async def test_cross_owner_isolation(
     created = await client.post(collection, json=resource.create_body)
     assert created.status_code == 201, created.text
     identifier = created.json()["id"]
-    assert (await client.get(collection)).json()[0]["id"] == identifier
+    assert (await items(collection))[0]["id"] == identifier
 
     client.cookies.clear()
     await login(client, other.email)
     own_parent_id = await resource.parent(client) if resource.parent else None
     own_collection = resource.collection.format(project_id=own_parent_id)
-    assert (await client.get(own_collection)).json() == []
+    assert await items(own_collection) == []
     for template in resource.extra_reads:
         own = await client.get(template.format(project_id=own_parent_id))
         foreign = await client.get(template.format(project_id=parent_id))
@@ -251,34 +293,38 @@ async def test_cross_owner_isolation(
             denied = await client.request(method, collection, **kwargs)
             assert denied.status_code == 404
             assert denied.json()["error"]["code"] == "not_found"
+    for template, body in resource.collection_posts:
+        denied = await client.post(template.format(project_id=parent_id), json=body)
+        assert denied.status_code == 404
+        assert denied.json()["error"]["code"] == "not_found"
 
     for project_id in {parent_id, own_parent_id}:
-        for method in resource.item_methods:
-            kwargs = {"json": resource.changes} if method == "PATCH" else {}
-            existing = resource.item.format(
-                project_id=project_id,
-                identifier=identifier,
-                rule_id=identifier,
-                entity_id=identifier,
-                idea_id=identifier,
+        routes = [
+            (method, resource.item, resource.changes if method == "PATCH" else None)
+            for method in resource.item_methods
+        ]
+        routes.extend(("POST", path, body) for path, body in resource.item_posts)
+        for method, template, body in routes:
+            existing, missing = (
+                template.format(
+                    project_id=project_id,
+                    identifier=item_id,
+                    rule_id=item_id,
+                    entity_id=item_id,
+                    idea_id=item_id,
+                    node_id=item_id,
+                )
+                for item_id in (identifier, str(uuid4()))
             )
-            missing_id = uuid4()
-            missing = resource.item.format(
-                project_id=project_id,
-                identifier=missing_id,
-                rule_id=missing_id,
-                entity_id=missing_id,
-                idea_id=missing_id,
-            )
-            foreign = await client.request(method, existing, **kwargs)
-            absent = await client.request(method, missing, **kwargs)
+            foreign = await client.request(method, existing, json=body)
+            absent = await client.request(method, missing, json=body)
             assert foreign.status_code == absent.status_code == 404
             assert foreign.json() == absent.json()
             assert foreign.json()["error"]["code"] == "not_found"
 
     client.cookies.clear()
     await login(client, owner.email)
-    assert (await client.get(collection)).json()[0]["id"] == identifier
+    assert (await items(collection))[0]["id"] == identifier
     for template in resource.extra_reads:
         response = await client.get(template.format(project_id=parent_id))
         assert response.status_code == 200 and response.json()

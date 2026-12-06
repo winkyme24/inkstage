@@ -4,6 +4,7 @@ from app.db.models.credentials import Credential
 from app.db.models.entities import Entity, EntityRevision
 from app.db.models.ideas import Idea
 from app.db.models.metering import Action, ModelCall, UsageEvent
+from app.db.models.outline import OutlineNode
 from app.db.models.projects import Project, ProjectRule
 
 __all__ = [
@@ -15,6 +16,7 @@ __all__ = [
     "Idea",
     "LoginSession",
     "ModelCall",
+    "OutlineNode",
     "Project",
     "ProjectRule",
     "UsageEvent",
