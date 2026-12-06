@@ -1,8 +1,8 @@
 from dataclasses import dataclass
-from typing import Annotated
+from typing import Annotated, Self
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
@@ -64,6 +64,18 @@ class Adoption(Fields):
     accept_changes: bool = False
     fix_anchor: bool = False
 
+    @model_validator(mode="after")
+    def limit_nodes(self) -> Self:
+        pending = list(self.nodes)
+        count = 0
+        while pending:
+            node = pending.pop()
+            count += 1
+            if count > 500:
+                raise invalid_field("body.nodes", "assist_too_many_nodes")
+            pending.extend(node.children)
+        return self
+
 
 @dataclass(frozen=True)
 class AdoptionResult:
@@ -78,6 +90,7 @@ def check_context(
     manifest: dict[str, object],
     accept_changes: bool,
 ) -> list[OutlineNode]:
+    ordered = ordered_outline(nodes)
     try:
         validate_anchor(anchor, nodes)
     except AppError:
@@ -92,7 +105,7 @@ def check_context(
         or not isinstance(old_nearby, list)
     ):
         raise AppError("assist.not_adoptable", 409)
-    nearby = surroundings(anchor, ordered_outline(nodes), nodes)
+    nearby = surroundings(anchor, ordered, nodes)
     current = {str(node.id): node.revision for node in nodes}
     anchors = {
         str(identifier)

@@ -215,8 +215,8 @@ async def assemble_context(
     ).list(limit=None, extra=rule_filters)
     nodes = await OutlineStore(session, project).list_nodes()
     anchor = Anchor.model_validate(run.anchor)
-    validate_anchor(anchor, nodes)
     roots, unplaced = outline_tree(nodes)
+    validate_anchor(anchor, nodes)
     ordered = [entry for root in roots for entry in walk(root)]
     nearby = surroundings(anchor, ordered, nodes)
     depth = import_depth(anchor, ordered) if run.tool == "import_outline" else None

@@ -6,6 +6,7 @@ from httpx import AsyncClient
 
 from app.db.models import Entity, OutlineNode, ProjectRule
 from app.services.assist.runs import project_runs, run_items
+from app.services.outline import OutlineStore, outline_branches, outline_tree
 from app.services.projects import ProjectChildRepository, project_writer
 from tests.accounts.conftest import AccountFactory
 from tests.accounts.test_auth import login
@@ -126,12 +127,63 @@ async def test_adoption_lands_at_anchor_and_can_find_nodes_by_origin(
     ).json()
     assert [row["id"] for row in found["tree"]] == [first["id"], second["id"]]
     await conflict(client, endpoint, "assist.already_adopted")
-    for node in found["tree"]:
-        assert (await client.delete(f"{outline}/{node['id']}")).status_code == 204
-    assert (
-        await client.patch(endpoint.removesuffix("/adopt"), json={"state": "open"})
-    ).status_code == 200
+
+
+async def test_adoption_can_be_repeated_after_all_its_nodes_are_deleted(
+    client, configured
+):
+    _, project_id, _, _ = configured
+    anchor = await make_node(client, project_id, "Anchor")
+    path, items = await proposal(client, configured, {"node_id": anchor})
+    endpoint = item_path(path, items[1])
+    body = {"nodes": [{"title": "First"}, {"title": "Second"}]}
+    adopted = await client.post(endpoint, json=body)
+    assert adopted.status_code == 201, adopted.text
+    first, second = adopted.json()["nodes"]
+    outline = outline_url(project_id)
+    assert (await client.delete(f"{outline}/{first['id']}")).status_code == 204
     await conflict(client, endpoint, "assist.already_adopted")
+    assert (await client.delete(f"{outline}/{second['id']}")).status_code == 204
+
+    repeated = await client.post(endpoint, json=body)
+    assert repeated.status_code == 201, repeated.text
+    for old, new in zip((first, second), repeated.json()["nodes"], strict=True):
+        assert new["id"] != old["id"]
+        assert new["origin_item_id"] == old["origin_item_id"] == items[1]["id"]
+
+
+async def test_nodes_cap_counts_nested_nodes(client, configured):
+    _, project_id, _, _ = configured
+    anchor = await make_node(client, project_id, "Anchor")
+    path, items = await proposal(client, configured, {"node_id": anchor})
+    response = await client.post(
+        item_path(path, items[1]),
+        json={"nodes": [{"title": "Parent", "children": [{"title": "Beat"}] * 500}]},
+    )
+    assert response.status_code == 422
+    error = response.json()["error"]
+    assert error["code"] == "validation_failed"
+    assert error["params"]["errors"] == [
+        {"field": "body.nodes", "type": "assist_too_many_nodes"}
+    ]
+
+
+async def test_full_tree_rejects_orphans_and_subset_can_include_them(
+    client, configured
+):
+    owner, project_id, _, ai = configured
+    parent = await make_node(client, project_id, "Parent")
+    child = await make_node(client, project_id, "Child", parent_id=parent)
+    async with project_writer(ai.meter.write, owner, project_id) as (session, row):
+        store = OutlineStore(session, row)
+        node = await store.get(UUID(child))
+        roots, _ = outline_tree([node], allow_orphans=True)
+        assert [root.node.id for root in roots] == [node.id]
+        await ProjectChildRepository(
+            session, OutlineNode, row, OutlineNode.deleted_at.is_(None)
+        ).update(UUID(parent), deleted_at=node.created_at)
+        with pytest.raises(RuntimeError, match="no live parent"):
+            outline_branches(await store.list_nodes())
 
 
 @pytest.mark.parametrize(
