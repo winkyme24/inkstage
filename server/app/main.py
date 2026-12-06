@@ -13,6 +13,7 @@ from app.ai.providers.openai_text import OpenAIAdapter
 from app.ai.router import AiRouter
 from app.api.auth import router as auth_router
 from app.api.credentials import router as credentials_router
+from app.api.entities import router as entities_router
 from app.api.health import router
 from app.api.playground import router as playground_router
 from app.api.projects import router as projects_router
@@ -47,6 +48,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         read = make_session_factory(engine)
         write = make_session_factory(engine, immediate=True)
         application.state.session_factory = read
+        application.state.write_session_factory = write
         try:
             await interrupt_stale_actions(
                 engine, write, configured.action_stale_minutes
@@ -79,6 +81,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(router)
     application.include_router(auth_router)
     application.include_router(projects_router)
+    application.include_router(entities_router)
     application.include_router(playground_router)
     application.include_router(usage_router)
     application.include_router(credentials_router)
