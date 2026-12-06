@@ -1,3 +1,4 @@
+import asyncio
 from uuid import UUID
 
 import pytest
@@ -64,6 +65,9 @@ async def test_credential_lifecycle(
     assert conflict.json()["error"]["code"] == "credentials.duplicate_label"
     path = f"{collection}/{identifier}"
     assert (await client.patch(path, json={"key": key})).status_code == 422
+    assert (
+        await client.patch(path, json={"base_url": "https://unused.example.test"})
+    ).status_code == 422
     rounded = await client.patch(path, json={"monthly_cap_usd": "0.0000000010"})
     assert rounded.status_code == 422
     assert rounded.json()["error"]["code"] == "validation_failed"
@@ -207,3 +211,39 @@ def test_generate_cli_without_config(capsys: pytest.CaptureFixture[str]) -> None
     assert main(["generate-master-key"]) == 0
     generated = capsys.readouterr().out.strip()
     assert master_keyring(generated).encrypt(b"invented")
+
+
+async def test_save_credential_uses_configured_dns_timeout(
+    client: AsyncClient,
+    settings: Settings,
+    account_factory: AccountFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = await account_factory()
+    await login(client, user.email)
+    settings.dns_timeout_seconds = 0.01
+    cancelled = asyncio.Event()
+
+    async def slow_resolution(*args: object, **kwargs: object) -> None:
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cancelled.set()
+
+    with monkeypatch.context() as dns:
+        dns.setattr(asyncio.get_running_loop(), "getaddrinfo", slow_resolution)
+        result = await asyncio.wait_for(
+            client.post(
+                "/api/me/credentials",
+                json={
+                    "provider": "openai_compatible",
+                    "label": "Sample",
+                    "key": "invented-key",
+                    "base_url": "https://slow.example.test",
+                },
+            ),
+            timeout=1,
+        )
+    assert result.status_code == 422
+    assert result.json()["error"]["code"] == "credentials.invalid_base_url"
+    assert cancelled.is_set()
