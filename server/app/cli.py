@@ -1,14 +1,156 @@
 import argparse
+import asyncio
+import getpass
+import json
+import sys
+from collections.abc import Sequence
+from uuid import UUID
+
+from pydantic import BaseModel, ValidationError
+from sqlalchemy.exc import SQLAlchemyError
+
+from app.api.auth import Email, Password, ProfileInput
+from app.core import audit
+from app.core.config import Settings
+from app.core.errors import AppError
+from app.core.permissions import Role, load_policy
+from app.core.security import Passwords
+from app.db.models.accounts import Status
+from app.db.session import make_engine, make_session_factory
+from app.services.accounts import (
+    create_account,
+    find_user,
+    reset_password,
+    set_role,
+    set_status,
+)
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(
-        prog="inkstage",
-        description="Inkstage backend. Management commands are not implemented yet.",
-    )
-    parser.parse_args()
-    parser.print_help()
+class AccountInput(BaseModel):
+    email: Email
+    password: Password | None = None
+
+
+def parser() -> argparse.ArgumentParser:
+    result = argparse.ArgumentParser(prog="inkstage")
+    commands = result.add_subparsers(dest="command", required=True)
+    for name in (
+        "create-admin",
+        "create-user",
+        "set-role",
+        "disable-user",
+        "enable-user",
+        "reset-password",
+    ):
+        command = commands.add_parser(name)
+        command.add_argument("--email", required=True)
+        if name in {"create-admin", "create-user", "reset-password"}:
+            command.add_argument("--password-stdin", action="store_true")
+        if name in {"create-user", "set-role"}:
+            command.add_argument(
+                "--role", required=True, choices=["super_admin", "operator", "user"]
+            )
+        if name == "create-user":
+            command.add_argument("--display-name", default="")
+    audit_command = commands.add_parser("audit")
+    audit_commands = audit_command.add_subparsers(dest="audit_command", required=True)
+    listing = audit_commands.add_parser("list")
+    listing.add_argument("--limit", type=int, default=50)
+    listing.add_argument("--before", type=UUID)
+    return result
+
+
+async def execute(
+    args: argparse.Namespace, settings: Settings, password: str | None = None
+) -> list[dict[str, object]]:
+    load_policy(settings.policy_file)
+    settings.prepare_data_dir()
+    assert settings.database_url is not None
+    passwords = Passwords(settings)
+    engine = make_engine(settings.database_url)
+    output: list[dict[str, object]] = []
+    try:
+        async with make_session_factory(engine).begin() as session:
+            if args.command == "audit":
+                if not 1 <= args.limit <= 1000:
+                    raise ValueError("Audit limit must be between 1 and 1000")
+                rows = await audit.list_entries(session, args.limit, args.before)
+                output = [
+                    {
+                        "id": str(row.id),
+                        "actor_id": str(row.actor_id) if row.actor_id else None,
+                        "actor_role": row.actor_role,
+                        "action": row.action,
+                        "target_type": row.target_type,
+                        "target_id": str(row.target_id) if row.target_id else None,
+                        "details": row.details,
+                        "created_at": row.created_at.isoformat(),
+                    }
+                    for row in rows
+                ]
+                audit.record(session, None, "audit.listed", "audit_log", None, {})
+            else:
+                data = AccountInput(email=args.email.strip().lower(), password=password)
+                if args.command in {"create-admin", "create-user"}:
+                    assert password is not None
+                    profile = ProfileInput(
+                        display_name=getattr(args, "display_name", "")
+                    )
+                    user = await create_account(
+                        session,
+                        passwords,
+                        data.email,
+                        password,
+                        Role.ADMIN
+                        if args.command == "create-admin"
+                        else Role(args.role),
+                        profile.display_name or "",
+                        admin=args.command == "create-admin",
+                    )
+                else:
+                    user = await find_user(session, data.email)
+                    if args.command == "set-role":
+                        await set_role(session, user, Role(args.role))
+                    elif args.command in {"disable-user", "enable-user"}:
+                        status = (
+                            Status.DISABLED
+                            if args.command == "disable-user"
+                            else Status.ACTIVE
+                        )
+                        await set_status(session, user, status)
+                    elif args.command == "reset-password":
+                        assert password is not None
+                        await reset_password(session, passwords, user, password)
+                output = [{"id": str(user.id), "status": "ok"}]
+    finally:
+        await engine.dispose()
+    return output
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = parser().parse_args(argv)
+    password = None
+    if args.command in {"create-admin", "create-user", "reset-password"}:
+        password = (
+            sys.stdin.readline().rstrip("\r\n")
+            if args.password_stdin
+            else getpass.getpass("Password: ")
+        )
+    try:
+        result = asyncio.run(execute(args, Settings(), password))
+    except AppError as exc:
+        print(f"Error: {exc.code}", file=sys.stderr)
+        return 1
+    except (ValidationError, ValueError):
+        print("Error: invalid command input or configuration.", file=sys.stderr)
+        return 1
+    except SQLAlchemyError as exc:
+        print(f"Database error: {type(exc).__name__}", file=sys.stderr)
+        return 1
+    for row in result:
+        print(json.dumps(row, ensure_ascii=True))
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

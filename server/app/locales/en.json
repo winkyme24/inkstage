@@ -4,6 +4,16 @@
   "internal_error": "An internal error occurred.",
   "not_found": "The requested resource was not found.",
   "method_not_allowed": "This method is not allowed.",
-  "http_error": "The request could not be completed."
+  "http_error": "The request could not be completed.",
+  "auth.invalid_credentials": "Invalid credentials.",
+  "auth.authentication_required": "Authentication is required.",
+  "auth.password_change_required": "Change your password before continuing.",
+  "auth.origin_not_allowed": "This request origin is not allowed.",
+  "auth.password_too_short": "The password must contain at least 10 characters.",
+  "permission_denied": "Permission denied.",
+  "accounts.admin_exists": "An administrator already exists.",
+  "accounts.email_exists": "An account with this email already exists.",
+  "accounts.account_conflict": "The account conflicts with an existing account."
 }
+
 

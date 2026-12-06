@@ -21,6 +21,11 @@ def settings(tmp_path: Path) -> Settings:
         or f"sqlite+aiosqlite:///{(tmp_path / 'test.db').as_posix()}",
         default_locale="en",
         supported_locales=("en", "zh-CN"),
+        cookie_secure=False,
+        argon2_time_cost=1,
+        argon2_memory_cost=8,
+        argon2_parallelism=1,
+        allowed_origins=("http://test",),
     )
 
 

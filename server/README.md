@@ -85,3 +85,4 @@ metadata only, never manuscript or other user content.
 `UTCDateTime` rejects naive input and restores timezone information on SQLite.
 `Nusd` aliases SQLAlchemy `BigInteger`. Money helpers accept `Decimal` USD,
 round half-up once to integer nano-USD, and return exact decimal USD strings.
+

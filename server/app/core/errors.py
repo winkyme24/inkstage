@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException
@@ -6,6 +8,8 @@ from starlette.responses import JSONResponse
 
 from app.core.config import Settings
 from app.core.i18n import resolve_locale, translate
+
+logger = logging.getLogger(__name__)
 
 
 class AppError(Exception):
@@ -22,7 +26,9 @@ class AppError(Exception):
 def error_response(request: Request, error: AppError) -> JSONResponse:
     settings: Settings = request.app.state.settings
     messages: dict[str, dict[str, str]] = request.app.state.messages
-    locale = resolve_locale(request.headers.get("accept-language"), settings)
+    locale = getattr(request.state, "locale", None) or resolve_locale(
+        request.headers.get("accept-language"), settings
+    )
     return JSONResponse(
         status_code=error.status,
         content={
@@ -52,6 +58,10 @@ async def validation_handler(request: Request, exc: Exception) -> JSONResponse:
 
 
 async def internal_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    # Never use the raw path, str(exc), or exc_info: all may contain user input.
+    route = request.scope.get("route")
+    template = getattr(route, "path", "<unmatched>")
+    logger.error("Unhandled exception class=%s route=%s", type(exc).__name__, template)
     return error_response(request, AppError("internal_error", 500))
 
 

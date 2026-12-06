@@ -1,8 +1,8 @@
 from collections.abc import AsyncIterator
-from typing import Annotated
+from typing import Annotated, Protocol, cast
 
 from fastapi import Depends, Request
-from sqlalchemy import event
+from sqlalchemy import Connection, event
 from sqlalchemy.engine.interfaces import DBAPIConnection
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -13,7 +13,13 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.pool import ConnectionPoolEntry
 
 
+class SQLiteConnection(Protocol):
+    isolation_level: str | None
+
+
 def sqlite_pragmas(connection: DBAPIConnection, record: ConnectionPoolEntry) -> None:
+    # Explicit BEGIN keeps SAVEPOINT account creation inside the audit transaction.
+    cast(SQLiteConnection, connection).isolation_level = None
     cursor = connection.cursor()
     try:
         cursor.execute("PRAGMA foreign_keys=ON")
@@ -22,10 +28,15 @@ def sqlite_pragmas(connection: DBAPIConnection, record: ConnectionPoolEntry) -> 
         cursor.close()
 
 
+def sqlite_begin(connection: Connection) -> None:
+    connection.exec_driver_sql("BEGIN")
+
+
 def make_engine(url: str) -> AsyncEngine:
-    engine = create_async_engine(url)
+    engine = create_async_engine(url, hide_parameters=True)
     if engine.dialect.name == "sqlite":
         event.listen(engine.sync_engine, "connect", sqlite_pragmas)
+        event.listen(engine.sync_engine, "begin", sqlite_begin)
     return engine
 
 

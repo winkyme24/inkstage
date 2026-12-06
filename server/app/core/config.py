@@ -1,7 +1,7 @@
 from pathlib import Path
 from typing import Self
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 SERVER_DIR = Path(__file__).resolve().parents[2]
@@ -17,9 +17,22 @@ class Settings(BaseSettings):
     test_database_url: str | None = None
     default_locale: str = "en"
     supported_locales: tuple[str, ...] = ("en", "zh-CN")
+    cookie_secure: bool = True
+    session_ttl_days: int = Field(default=30, ge=1)
+    login_max_failures: int = Field(default=5, ge=1)
+    allowed_origins: tuple[str, ...] = ()
+    policy_file: Path = SERVER_DIR / "config/policy.yaml"
+    argon2_time_cost: int = Field(default=3, ge=1)
+    argon2_memory_cost: int = Field(default=65536, ge=8)
+    argon2_parallelism: int = Field(default=4, ge=1)
 
     @model_validator(mode="after")
     def resolve_paths(self) -> Self:
+        if self.argon2_memory_cost < 8 * self.argon2_parallelism:
+            raise ValueError("Argon2 memory must be at least eight times parallelism")
+        if not self.policy_file.is_absolute():
+            self.policy_file = SERVER_DIR / self.policy_file
+        self.policy_file = self.policy_file.resolve()
         if not self.data_dir.is_absolute():
             self.data_dir = SERVER_DIR / self.data_dir
         self.data_dir = self.data_dir.resolve()
