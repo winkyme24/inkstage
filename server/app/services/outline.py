@@ -1,6 +1,7 @@
 from collections.abc import AsyncIterator, Iterable, Iterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import true
@@ -214,8 +215,12 @@ class OutlineStore:
         *,
         path: str = "body",
         origin_item_id: UUID | None = None,
+        created_at: datetime | None = None,
+        identifier: UUID | None = None,
     ) -> OutlineNode:
         await self._validate_entities(data.entity_ids, path=path)
+        timestamps = {"created_at": created_at} if created_at is not None else {}
+        identity = {"id": identifier} if identifier is not None else {}
         return await self._nodes.create(
             title=data.title,
             body=data.body,
@@ -226,6 +231,8 @@ class OutlineStore:
             parent_id=parent_id,
             position=position,
             origin_item_id=origin_item_id,
+            **timestamps,
+            **identity,
         )
 
     async def create(self, data: OutlineCreate) -> OutlineNode:
@@ -235,6 +242,25 @@ class OutlineStore:
         if await self._parent_depth(data.parent_id) >= MAX_DEPTH:
             raise invalid_field("body.parent_id", "outline_too_deep")
         return await self._create_at(data, data.parent_id, await self._position(data))
+
+    async def create_imported(
+        self,
+        data: NodeFields,
+        parent_id: UUID | None,
+        position: int | None,
+        created_at: datetime | None,
+        *,
+        identifier: UUID | None = None,
+    ) -> OutlineNode:
+        """Insert into a fresh outline with a validated graph and order."""
+        self._require_lock()
+        return await self._create_at(
+            data,
+            parent_id,
+            position,
+            created_at=created_at,
+            identifier=identifier,
+        )
 
     async def update(self, node_id: UUID, data: OutlinePatch) -> OutlineNode:
         self._require_lock()

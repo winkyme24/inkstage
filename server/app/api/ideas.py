@@ -17,9 +17,9 @@ from app.services.ideas import (
     IdeaStatus,
     IdeaStore,
     StatusFilter,
-    Tag,
     idea_writer,
 )
+from app.services.tags import Tag
 
 router = APIRouter(prefix="/api/projects/{project_id}/ideas")
 

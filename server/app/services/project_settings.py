@@ -10,6 +10,7 @@ from pydantic import (
 )
 
 from app.core.user_text import STORED_TEXT, UserText
+from app.services.tags import TagList, normalize_tags
 
 type Genre = Literal[
     "wuxia",
@@ -75,7 +76,8 @@ class ProjectRigour(BaseModel):
 class ProjectSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    schema_version: Literal[1] = 1
+    schema_version: Literal[2] = 2
+    tags: TagList = Field(default_factory=list)
     theme: Annotated[UserText, Field(max_length=4000)] | None = None
     genres: list[Genre] = Field(default_factory=list, max_length=5)
     genre_other: Annotated[UserText, Field(min_length=1, max_length=100)] | None = (
@@ -83,6 +85,11 @@ class ProjectSettings(BaseModel):
     )
     target_forms: list[TargetForm] = Field(default_factory=list, max_length=8)
     rigour: ProjectRigour = Field(default_factory=ProjectRigour)
+
+    @field_validator("tags")
+    @classmethod
+    def validate_tags(cls, values: list[str]) -> list[str]:
+        return normalize_tags(values)
 
     @field_validator("schema_version", mode="before")
     @classmethod
@@ -112,10 +119,15 @@ class ProjectSettings(BaseModel):
                 raise ValueError("Other genre name requires the other genre code")
         return value
 
-    @classmethod
-    def from_storage(cls, payload: Mapping[str, object]) -> Self:
+    @staticmethod
+    def upgrade(payload: Mapping[str, object]) -> dict[str, object]:
         data = dict(payload)
         version = data.get("schema_version", 0)
-        if type(version) is int and version == 0:
-            data["schema_version"] = 1
-        return cls.model_validate(data, context=STORED_TEXT)
+        if type(version) is int and version in (0, 1):
+            data["schema_version"] = 2
+            data.setdefault("tags", [])
+        return data
+
+    @classmethod
+    def from_storage(cls, payload: Mapping[str, object]) -> Self:
+        return cls.model_validate(cls.upgrade(payload), context=STORED_TEXT)

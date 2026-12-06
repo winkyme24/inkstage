@@ -1,9 +1,10 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -16,12 +17,9 @@ from app.services.projects import (
     project_repository,
     project_writer,
 )
+from app.services.tags import TagList, normalize_tags
 
 type IdeaText = Annotated[UserText, Field(min_length=1, max_length=4000)]
-type Tag = Annotated[
-    UserText, AfterValidator(str.strip), Field(min_length=1, max_length=50)
-]
-type TagList = Annotated[list[Tag], Field(max_length=20)]
 type IdeaStatus = Literal["loose", "discarded"]
 type StatusFilter = Literal["loose", "discarded", "all"]
 
@@ -41,17 +39,10 @@ class IdeaFields(BaseModel):
 
     @field_validator("tags")
     @classmethod
-    def normalize_tags(cls, value: list[str] | None) -> list[str]:
+    def validate_tags(cls, value: list[str] | None) -> list[str]:
         if value is None:
             raise ValueError("Idea tags cannot be null")
-        seen: set[str] = set()
-        tags: list[str] = []
-        for tag in value:
-            folded = tag.casefold()
-            if folded not in seen:
-                tags.append(tag)
-                seen.add(folded)
-        return tags
+        return normalize_tags(value)
 
 
 class IdeaCreate(IdeaFields):
@@ -93,9 +84,18 @@ class IdeaStore:
     async def get(self, idea_id: UUID) -> Idea:
         return await self._ideas.get(idea_id)
 
-    async def create(self, data: IdeaCreate) -> Idea:
+    async def create(
+        self,
+        data: IdeaCreate,
+        *,
+        status: IdeaStatus = "loose",
+        created_at: datetime | None = None,
+    ) -> Idea:
         self._require_lock()
-        return await self._ideas.create(**data.model_dump())
+        timestamps = {"created_at": created_at} if created_at is not None else {}
+        return await self._ideas.create(
+            **data.model_dump(), status=status, **timestamps
+        )
 
     async def update(self, idea_id: UUID, data: IdeaPatch) -> Idea:
         self._require_lock()

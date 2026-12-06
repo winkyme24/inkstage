@@ -1,6 +1,7 @@
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import true
@@ -51,6 +52,34 @@ def references(data: EntityData) -> Iterator[Reference]:
         yield Reference(
             data.initial_holder_id, ("character", "faction"), "initial_holder_id"
         )
+
+
+def replace_entity_links(
+    data: EntityData,
+    resolve: Callable[[UUID, str], UUID | None],
+) -> EntityData:
+    if isinstance(data, CharacterData):
+        relations = []
+        for index, relation in enumerate(data.relations):
+            target = resolve(relation.entity_id, f"relations.{index}.entity_id")
+            if target is not None:
+                relations.append(relation.model_copy(update={"entity_id": target}))
+        return data.model_copy(update={"relations": relations})
+    if isinstance(data, PlaceData) and data.parent_place_id is not None:
+        return data.model_copy(
+            update={
+                "parent_place_id": resolve(data.parent_place_id, "parent_place_id"),
+            }
+        )
+    if isinstance(data, ItemData) and data.initial_holder_id is not None:
+        return data.model_copy(
+            update={
+                "initial_holder_id": resolve(
+                    data.initial_holder_id, "initial_holder_id"
+                ),
+            }
+        )
+    return data
 
 
 def stored_content(entity: Entity) -> EntityContent:
@@ -178,6 +207,7 @@ class EntityStore:
         entity_id: UUID | None = None,
         *,
         restore: bool = False,
+        check_place_cycle: bool = True,
         existing_targets: frozenset[UUID] = frozenset(),
     ) -> None:
         repo = self._including_deleted if restore else self._entities
@@ -193,7 +223,7 @@ class EntityStore:
                 raise invalid_field(field, "reference_missing") from None
             if target.kind not in ref.kinds:
                 raise invalid_field(field, "reference_kind")
-            if isinstance(data, PlaceData):
+            if check_place_cycle and isinstance(data, PlaceData):
                 await self.check_place_chain(target, entity_id)
 
     async def check_place_chain(self, current: Entity, entity_id: UUID | None) -> None:
@@ -222,6 +252,40 @@ class EntityStore:
         entity = await self._entities.create(**snapshot, revision=1)
         await self._record(entity, snapshot, None)
         return entity
+
+    async def stage_import(
+        self,
+        identifier: UUID,
+        content: EntityContent,
+        revision: int,
+        created_at: datetime | None,
+    ) -> Entity:
+        """Stage a validated card before validating links to other staged cards."""
+        self._require_lock()
+        snapshot = content.model_dump(mode="json")
+        snapshot["data"] = content.validated_data().model_dump(mode="json")
+        timestamps = {"created_at": created_at} if created_at is not None else {}
+        return await self._entities.create(
+            id=identifier, revision=revision, **snapshot, **timestamps
+        )
+
+    async def add_import_revision(
+        self,
+        entity: Entity,
+        content: EntityContent,
+        number: int,
+        note: str | None,
+        created_at: datetime | None,
+    ) -> None:
+        self._require_lock()
+        timestamps = {"created_at": created_at} if created_at is not None else {}
+        await self._revisions.create(
+            entity_id=entity.id,
+            revision=number,
+            snapshot=content.model_dump(mode="json"),
+            note=note,
+            **timestamps,
+        )
 
     async def _record(
         self, entity: Entity, snapshot: dict[str, object], note: str | None

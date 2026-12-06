@@ -16,7 +16,8 @@ from tests.accounts.test_auth import login
 from .test_isolation import RULE_BODY, SETTINGS_PATH, create_project
 
 DEFAULTS = {
-    "schema_version": 1,
+    "schema_version": 2,
+    "tags": [],
     "theme": None,
     "genres": [],
     "genre_other": None,
@@ -41,7 +42,8 @@ async def test_settings_defaults_round_trip_and_replacement(
     assert response.json() == DEFAULTS
 
     settings = {
-        "schema_version": 1,
+        "schema_version": 2,
+        "tags": [],
         "theme": "Invented theme",
         "genres": ["wuxia", "other"],
         "genre_other": "Invented genre",
@@ -81,6 +83,10 @@ async def test_settings_defaults_round_trip_and_replacement(
         ({"rigour": {"setting": "invalid"}}, "body.rigour.setting"),
         ({"rigour": {"extra": "low"}}, "body.rigour.extra"),
         ({"schema_version": 0}, "body.schema_version"),
+        ({"schema_version": 1}, "body.schema_version"),
+        ({"tags": [" "]}, "body.tags.0"),
+        ({"tags": ["x" * 51]}, "body.tags.0"),
+        ({"tags": ["Sample"] * 21}, "body.tags"),
         ({"schema_version": True}, "body.schema_version"),
     ],
 )
@@ -96,13 +102,17 @@ async def test_invalid_settings_field_paths(
     assert (await client.get(path)).json() == DEFAULTS
 
 
+@pytest.mark.parametrize("version", [0, 1])
 async def test_legacy_settings_upgrade_is_read_only(
-    client: AsyncClient, engine: AsyncEngine, account_factory: AccountFactory
+    client: AsyncClient,
+    engine: AsyncEngine,
+    account_factory: AccountFactory,
+    version: int,
 ) -> None:
     user = await account_factory()
     await login(client, user.email)
     project_id = await create_project(client)
-    legacy = {"schema_version": 0, "theme": "Invented legacy theme"}
+    legacy = {"schema_version": version, "theme": "Invented legacy theme"}
     sessions = make_session_factory(engine)
     async with sessions.begin() as session:
         await project_repository(session, user.id).update(project_id, settings=legacy)
