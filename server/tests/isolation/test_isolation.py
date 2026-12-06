@@ -13,7 +13,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapper, aliased
 from app.core.ownership import OwnedMixin, OwnedRepository, ProjectChildMixin, unscoped
 from app.core.permissions import Role
 from app.db.base import Base
-from app.db.models import Credential, Entity, EntityRevision, Project, ProjectRule
+from app.db.models import Credential, Entity, EntityRevision, Idea, Project, ProjectRule
 from app.db.session import make_session_factory
 from app.services.projects import project_children, project_repository
 from tests.accounts.conftest import AccountFactory
@@ -34,6 +34,7 @@ class Resource:
     changes: dict[str, object]
     item_methods: tuple[str, ...] = ("PATCH", "DELETE")
     parent: Callable[[AsyncClient], Awaitable[UUID]] | None = None
+    extra_reads: tuple[str, ...] = ()
 
     @property
     def routes(self) -> set[tuple[str, str]]:
@@ -41,6 +42,7 @@ class Resource:
             ("GET", self.collection),
             ("POST", self.collection),
             *((method, self.item) for method in self.item_methods),
+            *(("GET", path) for path in self.extra_reads),
         }
 
 
@@ -78,6 +80,15 @@ REGISTRY: dict[type[OwnedMixin], Resource] = {
         {"name": "Updated character", "revision": 1},
         item_methods=("GET", "PATCH", "DELETE"),
         parent=create_project,
+    ),
+    Idea: Resource(
+        "/api/projects/{project_id}/ideas",
+        "/api/projects/{project_id}/ideas/{idea_id}",
+        {"text": "Sample idea", "tags": ["Sample tag"]},
+        {"text": "Updated idea"},
+        item_methods=("GET", "PATCH", "DELETE"),
+        parent=create_project,
+        extra_reads=("/api/projects/{project_id}/ideas/tags",),
     ),
 }
 
@@ -228,6 +239,12 @@ async def test_cross_owner_isolation(
     own_parent_id = await resource.parent(client) if resource.parent else None
     own_collection = resource.collection.format(project_id=own_parent_id)
     assert (await client.get(own_collection)).json() == []
+    for template in resource.extra_reads:
+        own = await client.get(template.format(project_id=own_parent_id))
+        foreign = await client.get(template.format(project_id=parent_id))
+        assert own.status_code == 200 and own.json() == []
+        assert foreign.status_code == 404
+        assert foreign.json()["error"]["code"] == "not_found"
     if resource.parent:
         for method in ("GET", "POST"):
             kwargs = {"json": resource.create_body} if method == "POST" else {}
@@ -243,6 +260,7 @@ async def test_cross_owner_isolation(
                 identifier=identifier,
                 rule_id=identifier,
                 entity_id=identifier,
+                idea_id=identifier,
             )
             missing_id = uuid4()
             missing = resource.item.format(
@@ -250,6 +268,7 @@ async def test_cross_owner_isolation(
                 identifier=missing_id,
                 rule_id=missing_id,
                 entity_id=missing_id,
+                idea_id=missing_id,
             )
             foreign = await client.request(method, existing, **kwargs)
             absent = await client.request(method, missing, **kwargs)
@@ -260,6 +279,9 @@ async def test_cross_owner_isolation(
     client.cookies.clear()
     await login(client, owner.email)
     assert (await client.get(collection)).json()[0]["id"] == identifier
+    for template in resource.extra_reads:
+        response = await client.get(template.format(project_id=parent_id))
+        assert response.status_code == 200 and response.json()
 
 
 @pytest.mark.parametrize("other_role", [Role.USER, Role.ADMIN])

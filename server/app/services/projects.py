@@ -1,6 +1,8 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from uuid import UUID
 
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.ownership import OwnedRepository, ProjectChildMixin
@@ -53,3 +55,16 @@ async def project_children[Child: ProjectChildMixin](
 ) -> ProjectChildRepository[Child]:
     project = await project_repository(session, owner_id).get(project_id)
     return ProjectChildRepository(session, model, project, visible)
+
+
+@asynccontextmanager
+async def project_writer(
+    factory: async_sessionmaker[AsyncSession], owner_id: UUID, project_id: UUID
+) -> AsyncIterator[tuple[AsyncSession, Project]]:
+    # The write factory starts an immediate transaction on SQLite. PostgreSQL
+    # locks the project row to serialize writes within the project.
+    async with factory.begin() as session:
+        project = await project_repository(session, owner_id).get(
+            project_id, for_update=True
+        )
+        yield session, project
