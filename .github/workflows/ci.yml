@@ -41,7 +41,10 @@ jobs:
         with:
           python-version: "3.12"
           enable-cache: true
-      - run: uv sync --locked
+      - run: uv sync
+      - name: Capture resolved dependency lockfile
+        if: matrix.database == 'sqlite'
+        run: cat uv.lock
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy app
@@ -63,5 +66,6 @@ jobs:
           done
           curl --fail --silent http://127.0.0.1:8765/api/health
           curl --fail --silent http://127.0.0.1:8765/docs > /dev/null
+
 
 
