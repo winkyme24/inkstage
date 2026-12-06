@@ -7,7 +7,7 @@ from sqlalchemy import ForeignKey, Uuid, event, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, ORMExecuteState, Session, mapped_column
 from sqlalchemy.sql import visitors
-from sqlalchemy.sql.elements import ColumnElement
+from sqlalchemy.sql.elements import ClauseElement, ColumnElement
 
 from app.core.errors import AppError
 from app.db.base import Base, RecordMixin
@@ -50,7 +50,10 @@ def require_owner_scope(state: ORMExecuteState) -> None:
     # Check both ORM entities and SQL expression nodes (joins, aliases and subqueries).
     if any(issubclass(mapper.class_, OwnedMixin) for mapper in state.all_mappers):
         raise RuntimeError("Owned statement requires an owner scope")
-    for node in visitors.iterate(state.statement):
+    statement = state.statement
+    if not isinstance(statement, ClauseElement):
+        return
+    for node in visitors.iterate(statement):
         table = getattr(node, "table", None)
         if node in owned_tables or table in owned_tables:
             raise RuntimeError("Owned statement requires an owner scope")

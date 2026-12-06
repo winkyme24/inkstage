@@ -4,6 +4,7 @@ from cryptography.fernet import InvalidToken, MultiFernet
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.errors import AppError
 from app.core.ownership import OwnedRepository, unscoped
@@ -16,7 +17,7 @@ class CredentialRepository(OwnedRepository[Credential]):
         super().__init__(session, Credential, owner_id, Credential.revoked_at.is_(None))
 
     async def check_label(self, label: str, current: UUID | None = None) -> None:
-        filters = (Credential.label == label,)
+        filters: tuple[ColumnElement[bool], ...] = (Credential.label == label,)
         if current is not None:
             filters += (Credential.id != current,)
         if await self.list(limit=1, extra=filters):
