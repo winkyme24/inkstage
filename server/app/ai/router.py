@@ -1,7 +1,7 @@
 from collections.abc import AsyncGenerator, Mapping
 from dataclasses import dataclass
 from time import monotonic
-from typing import cast
+from typing import Literal, cast
 from uuid import UUID
 
 from anyio import CancelScope
@@ -46,8 +46,14 @@ class Pair:
     model: str
 
 
-def no_usable_credentials() -> AppError:
-    return AppError("ai.no_usable_credentials", 422)
+Unavailable = Literal["disabled", "invalid", "over_cap"]
+
+
+def no_usable_credentials(reasons: Mapping[UUID, Unavailable]) -> AppError:
+    counts = dict.fromkeys(("disabled", "invalid", "over_cap"), 0)
+    for reason in reasons.values():
+        counts[reason] += 1
+    return AppError("ai.no_usable_credentials", 422, dict(counts))
 
 
 def resolve(
@@ -55,12 +61,13 @@ def resolve(
     rows: list[Credential],
     tier: TextTier,
     role: str | None,
-) -> list[Pair]:
+) -> tuple[list[Pair], dict[UUID, Unavailable]]:
     eligible = sorted(
         (
             row
             for row in rows
-            if row.status in {"active", "disabled"} and row.revoked_at is None
+            if row.status in {"active", "disabled", "invalid"}
+            and row.revoked_at is None
         ),
         key=lambda row: row.priority,
     )
@@ -88,11 +95,18 @@ def resolve(
                 "providers": list(dict.fromkeys(item.provider for item in candidates)),
             },
         )
-    active = {row.id for row in eligible if row.status == "active"}
-    usable = list(dict.fromkeys(pair for pair in pairs if pair.credential_id in active))
+    statuses = {row.id: row.status for row in eligible}
+    reasons: dict[UUID, Unavailable] = {}
+    usable: list[Pair] = []
+    for pair in dict.fromkeys(pairs):
+        status = statuses[pair.credential_id]
+        if status == "disabled" or status == "invalid":
+            reasons[pair.credential_id] = cast(Unavailable, status)
+        else:
+            usable.append(pair)
     if not usable:
-        raise no_usable_credentials()
-    return usable
+        raise no_usable_credentials(reasons)
+    return usable, reasons
 
 
 class AiRouter:
@@ -114,7 +128,7 @@ class AiRouter:
         capability: Capability,
         tier: Tier,
         explicit: ExplicitModel | None,
-    ) -> list[Pair]:
+    ) -> tuple[list[Pair], dict[UUID, Unavailable]]:
         if not isinstance(ctx, CallContext):
             raise TypeError("A call context is required")
         if capability != Capability.TEXT:
@@ -126,26 +140,26 @@ class AiRouter:
             repository = CredentialRepository(session, ctx.user)
             if explicit is not None:
                 row = await repository.get(explicit.credential_id)
-                if row.status == "invalid":
-                    raise AppError("not_found", 404)
-                return [Pair(row.id, row.provider, explicit.model)]
+                return [Pair(row.id, row.provider, explicit.model)], {}
             rows = await repository.list(limit=None)
         return resolve(self.catalogue, rows, cast(TextTier, f"text.{tier}"), ctx.role)
 
-    async def _prepare(self, ctx: CallContext, pair: Pair) -> ProviderCredential | None:
+    async def _prepare(
+        self, ctx: CallContext, pair: Pair
+    ) -> ProviderCredential | Unavailable | None:
         async with self.meter.read() as session:
             repository = CredentialRepository(session, ctx.user)
             try:
                 row = await repository.get(pair.credential_id)
-                if row.status != "active":
-                    return None
+                if row.status == "disabled" or row.status == "invalid":
+                    return cast(Unavailable, row.status)
                 cap = row.monthly_cap_nusd
                 if cap is not None:
                     records = await monthly_usage(
                         session, ctx.user, utc_now(), ModelCall.credential_id == row.id
                     )
                     if sum(record.total or 0 for record in records) >= cap:
-                        return None
+                        return "over_cap"
                 return ProviderCredential(
                     model=pair.model,
                     key=await reveal_for_call(repository, row.id, self.keyring),
@@ -157,9 +171,9 @@ class AiRouter:
                 raise
 
     @staticmethod
-    def _failed(errors: list[str]) -> AppError:
+    def _failed(errors: list[str], reasons: Mapping[UUID, Unavailable]) -> AppError:
         if not errors:
-            return no_usable_credentials()
+            return no_usable_credentials(reasons)
         return AppError("ai.all_credentials_failed", 502, {"errors": errors})
 
     @staticmethod
@@ -181,8 +195,14 @@ class AiRouter:
     ) -> MeteredResult:
         errors: list[str] = []
         number = 0
-        for pair in await self._pairs(ctx, capability, tier, explicit):
+        pairs, reasons = await self._pairs(ctx, capability, tier, explicit)
+        for pair in pairs:
+            if pair.credential_id in reasons:
+                continue
             credential = await self._prepare(ctx, pair)
+            if isinstance(credential, str):
+                reasons[pair.credential_id] = credential
+                continue
             if credential is None:
                 continue
             number += 1
@@ -219,7 +239,7 @@ class AiRouter:
             ):
                 raise failure.as_app_error()
             errors.append(type(failure).__name__)
-        raise self._failed(errors)
+        raise self._failed(errors, reasons)
 
     async def stream_text(
         self,
@@ -232,8 +252,14 @@ class AiRouter:
     ) -> AsyncGenerator[TextDelta | MeteredResult, None]:
         errors: list[str] = []
         number = 0
-        for pair in await self._pairs(ctx, capability, tier, explicit):
+        pairs, reasons = await self._pairs(ctx, capability, tier, explicit)
+        for pair in pairs:
+            if pair.credential_id in reasons:
+                continue
             credential = await self._prepare(ctx, pair)
+            if isinstance(credential, str):
+                reasons[pair.credential_id] = credential
+                continue
             if credential is None:
                 continue
             number += 1
@@ -286,4 +312,4 @@ class AiRouter:
             ):
                 raise failure.as_app_error()
             errors.append(type(failure).__name__)
-        raise self._failed(errors)
+        raise self._failed(errors, reasons)
