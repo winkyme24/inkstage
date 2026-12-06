@@ -94,6 +94,8 @@ data/                  runtime data (database, uploads). Git-ignored. Never comm
   - *tier*: `fast` or `strong`
   - optional *role* (for example `review.logic`) that the catalogue may map to a different model
 - Model IDs, prices and role mappings live in `server/config/`, never in code.
+- **Never send a possibly billed request twice on your own.** Fail over to another credential only when the provider certainly did not do the work: the connection was never established, or the provider answered with an error (an HTTP error status, or an explicit error event before any text). Once a request has been sent and the outcome is unknown — read timeout, dropped connection, a stream that ended early — or once any response has arrived, record the attempt and stop.
+- **Never hold a database transaction or connection across a provider call.** Finish or release the request's session first; record the result in a new short transaction afterwards.
 
 ### 3. Data isolation is enforced centrally
 - Every table holding user data has a non-null `owner_id` column (the `OwnedMixin`), including child tables under a project. Ownership is never derived by joining through a parent.
@@ -139,6 +141,7 @@ data/                  runtime data (database, uploads). Git-ignored. Never comm
 - Every model call attempt is recorded (provider, model, credential, status, latency), with one usage line per unit: `token_in`, `token_cache_write`, `token_cache_read`, `token_out`, later `image`, `second`.
 - Usage numbers come from the provider's response. If the provider reports none, record usage and cost as **unknown** (null), never as zero and never estimated.
 - Usage records are append-only.
+- An unknown cost never becomes zero and never hides the known ones: wherever a total is shown, report the exact sum of the known costs together with the number of calls whose cost is unknown.
 - **Money is stored as integers in nano-USD** (1 USD = 1 000 000 000) in `BIGINT` columns named `*_nusd`. Do not use floats, and do not use `NUMERIC` columns, which are not exact on SQLite.
 - Prices are configured as decimal strings in **USD per 1 000 000 units**. Cost of a usage line = `quantity × price ÷ 1 000 000`, computed with `Decimal` and rounded half-up to a whole nano-USD, once, per line. The unit price used is stored on the line.
 - The HTTP API sends and accepts money as decimal strings in USD (`"0.0123"`).
