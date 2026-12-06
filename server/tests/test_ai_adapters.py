@@ -278,6 +278,37 @@ async def test_sdk_errors_are_safe_and_never_retried(
     assert "Invented" not in str(captured.value)
 
 
+@pytest.mark.parametrize(
+    ("code", "error"),
+    [
+        ("authentication_error", AuthFailed),
+        ("invalid_api_key", AuthFailed),
+        ("permission_error", AccessDenied),
+    ],
+)
+async def test_compatible_stream_auth_error_classification(
+    settings: Settings, mock_dns: list[str], code: str, error: type[Exception]
+) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert json.loads(request.content)["stream"] is True
+        event = json.dumps({"error": {"code": code}})
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            content=f"data: {event}\n\n".encode(),
+        )
+
+    adapter = CompatibleAdapter(settings, httpx.MockTransport(handler))
+    credential = ProviderCredential(
+        "sample", "invented-key", "https://sample.example.test/v1"
+    )
+    with pytest.raises(error) as captured:
+        async for _ in adapter.stream_text(TEXT, credential):
+            pytest.fail("An auth error before text must not yield a stream event")
+    assert type(captured.value) is error
+    assert mock_dns == ["sample.example.test"]
+
+
 async def test_openai_refusal_is_classified_after_usage(settings: Settings) -> None:
     response = documented_payload("openai", documented_usage("openai", False))
     response["output"][0]["content"] = [{"type": "refusal", "refusal": "invented"}]

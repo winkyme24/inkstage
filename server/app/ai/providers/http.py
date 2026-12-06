@@ -104,7 +104,9 @@ def request_id(headers: httpx.Headers | httpx2.Headers) -> str | None:
 def event_error(code: object) -> ProviderError:
     if code in ("rate_limit_error", "rate_limit_exceeded"):
         return RateLimited()
-    if code in ("authentication_error", "permission_error", "invalid_api_key"):
+    if code in ("authentication_error", "invalid_api_key"):
+        return AuthFailed()
+    if code == "permission_error":
         return AccessDenied()
     if code in ("invalid_request_error", "context_length_exceeded"):
         return InvalidRequest()
