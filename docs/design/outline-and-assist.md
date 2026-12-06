@@ -169,7 +169,7 @@ What is "most worth knowing next" depends on the genre. Each genre code has a sh
 
 Answers about tone and sub-type have a place to go: project settings gain `tags` (schema version 2), up to 20 short free-text labels in the author's own words. The guide may propose tags, a genre, the theme line, nodes and cards.
 
-**`import_outline`** must not improve the author's outline. It splits and labels: one node per event or turn, in the author's own words, `fixed` where the text is definite and `rough` where it hedges, `open` where the author wrote that they do not know. It may nest when the text has parts. The server checks each node's body against the pasted text and marks a node the model reworded as `altered`, for the author to see and correct; it does not discard the import.
+**`import_outline`** must not improve the author's outline. The model only marks where to cut: for each node a nesting level, a short title, the first few words of its text copied exactly, and a state (`fixed` where the text is definite, `rough` where it hedges, `open` where the author wrote that they do not know). The server cuts the pasted text at those marks, so every node body is the author's own text and nothing is lost or reworded. This also keeps the model's output small however long the outline is.
 
 **`arrange`** is for fragments. It places unplaced nodes relative to the placed ones and the pinned ones, gives the reason for each placement, and lists every gap that remains as an `open` node to adopt. It never changes a node's content.
 
@@ -193,10 +193,10 @@ Answers about tone and sub-type have a place to go: project settings gain `tags`
 
 Assembled by one function and recorded in the run's manifest.
 
-1. **Frame** — theme, genres, rigour, the project rules that apply.
+1. **Frame** — theme, genres, tags, rigour, and project rules. Tools that generate receive every rule of the project: rules are the author's standing decisions and a generator should respect all of them. Review tools receive the rules whose `applies_to` is null or names a check that tool performs.
 2. **The outline in brief** — every node's title, state and pinned flag, indented by level; unplaced nodes listed separately. This is the map; it is short even for a long outline.
 3. **The surroundings in full** — bodies and purposes of: the anchor's nodes; the nearest upstream nodes (up to 20); every pinned node downstream, and the nearest fixed ones (up to 20); the anchor's ancestors.
-4. **The cast** — full cards of the entities named on those nodes and of any the author selected, up to 20 cards and 24 000 characters. For `enrich_cast` and `guide`, also a roster: one line for every live character and faction (up to 300).
+4. **The cast** — full cards of the entities named on those nodes and of any the author selected, up to 20 cards and 24 000 characters. With `auto_context: false` only the selected cards are sent; that option affects nothing else. For `enrich_cast` and `guide`, also a roster: one line for every live character and faction (up to 300).
 5. **The author's words** — the question, the pasted text, or the answer to the guide's last question.
 
 Parts 1, 2 and 4 are a stable prefix and are sent with `cache=True`.
@@ -298,7 +298,7 @@ A bundle's format version lets later releases read older files; a bundle from a 
 - `spawn(run_id, coroutine)` keeps a strong reference to the task and removes it when done.
 - The task opens short transactions to update `status`, `step`, `manifest` and to insert items; it never holds one across a provider call.
 - Cancellation cancels the task; in-flight model calls are recorded as `aborted` by the model layer; the run becomes `cancelled` and its action `interrupted` (on an action, `interrupted` means stopped before finishing, by a restart or by the author; `failed` means ended with an error).
-- Startup: runs still `queued` or `running` become `interrupted`, alongside the existing sweep of stale actions. Shutdown cancels running tasks first.
+- Startup: runs still `queued` or `running` become `interrupted`, alongside the existing sweep of stale actions. Shutdown stops running tasks and records them as `interrupted`, not `cancelled`: the author did not cancel them.
 - Single process. Nothing survives a restart, by design; the author re-runs.
 
 ## 11. Model selection and output handling
@@ -308,6 +308,7 @@ Catalogue roles, all `strong` tier by default: `assist` (outline tools and `guid
 For second reviews the router gains one argument, `avoid` (the provider and model already used in this run): prefer another provider, then another model, then anything, and report the level achieved. Failover rules are unchanged.
 
 - Where the adapter supports `json_schema`, the tool's schema is sent; otherwise the prompt asks for JSON and the server parses leniently (strip fences, take the outermost value).
+- Each tool has its own output budget (`max_tokens`). Output cut off at the budget fails the run with `assist.output_truncated`.
 - Items are validated one by one. Invalid ones are dropped and the run is `partial`; if none is valid the run fails with `assist.unparseable_output`.
 - Entity names in proposed nodes are matched to cards by exact name or alias within the project; unmatched names stay as text.
 - A provider error fails the run with its `ai.*` code; `ai.outcome_unknown` is not retried. A failed second review or reconcile keeps the first review (`partial`).
@@ -328,6 +329,8 @@ The author can ask, at any time, for a claim to be checked against the web: a pe
 ## 13. Prompt outlines
 
 Full wording is written in the implementing tasks and reviewed by the architect. The structure and the instructions that matter are fixed here.
+
+The shared frame and the shared instructions for options are separate versioned files (`_frame.md`, `_options.md`), so tools cannot drift apart; each tool's file holds only what is specific to it. The exact wording of the frame, the options block, `free_question` and `import_outline` is fixed in Task 012.
 
 **Shared frame (cacheable):**
 ```
@@ -367,7 +370,7 @@ Do not rewrite fixed or pinned nodes. Do not write prose scenes.
 
 **`guide`** adds: "Decide the single most useful thing to learn next about this story, given what is already there. Ask one question, plainly, with two to four short suggested answers that differ from each other. Say in one line what the answer will unlock. If the author has just answered, first turn that answer into at most three small proposals — a node, a card, a line of theme — in the author's own terms. Never ask what the project already answers. Never ask more than one question."
 
-**`import_outline`** adds: "Split the author's text into outline nodes. Keep their wording and their order. Do not add, improve or resolve anything. Mark a node fixed where the text is definite, rough where it hedges, open where the author says they do not know."
+**`import_outline`** adds: "Split the author's text into outline nodes, one for each event or turn, in the author's order. Do not add, improve, merge or resolve anything. For each node return its level, a short title, the first 10 to 40 characters of its text copied exactly, and its state. Do not return the text itself."
 
 **`review_logic`**, **`review_period`** and **reconcile** are as in the review of written text: quote the exact words, report only the named kinds of problem at the project's rigour, give basis and confidence for period findings, never invent a source, return an empty list when the text holds; the reconciler classifies every finding from both lists and adds none.
 
