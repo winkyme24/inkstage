@@ -64,6 +64,9 @@ async def test_credential_lifecycle(
     assert conflict.json()["error"]["code"] == "credentials.duplicate_label"
     path = f"{collection}/{identifier}"
     assert (await client.patch(path, json={"key": key})).status_code == 422
+    rounded = await client.patch(path, json={"monthly_cap_usd": "0.0000000010"})
+    assert rounded.status_code == 422
+    assert rounded.json()["error"]["code"] == "validation_failed"
     disabled = await client.patch(
         path, json={"status": "disabled", "monthly_cap_usd": "0.000000001"}
     )
@@ -98,6 +101,7 @@ async def test_credential_lifecycle(
         {"tier_models": {"text.fast": 7}},
         {"monthly_cap_usd": 0.1},
         {"monthly_cap_usd": "-0.01"},
+        {"monthly_cap_usd": "0.0000000005"},
         {"monthly_cap_usd": "9223372036.854775808"},
         {"base_url": "https://example.test"},
         {"provider": "openai_compatible"},

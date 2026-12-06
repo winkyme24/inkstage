@@ -62,8 +62,11 @@ class CredentialFields(BaseModel):
     @field_validator("monthly_cap_usd")
     @classmethod
     def validate_cap(cls, value: str | None) -> str | None:
-        if value is not None and usd_to_nusd(Decimal(value)) > 2**63 - 1:
-            raise ValueError("Monthly cap exceeds supported range")
+        if value is not None:
+            if len(value.partition(".")[2]) > 9:
+                raise ValueError("Monthly cap supports at most nine decimal places")
+            if usd_to_nusd(Decimal(value)) > 2**63 - 1:
+                raise ValueError("Monthly cap exceeds supported range")
         return value
 
     def storage_values(self) -> dict[str, object]:
