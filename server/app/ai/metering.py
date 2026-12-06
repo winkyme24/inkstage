@@ -16,9 +16,8 @@ from app.ai.types import UNITS, CallContext, ProviderCredential, TextResult
 from app.core.errors import AppError
 from app.core.ownership import OwnedRepository, unscoped
 from app.db.base import utc_now
-from app.db.models import Action, ModelCall, Project, UsageEvent
+from app.db.models import Action, Credential, ModelCall, Project, UsageEvent
 from app.db.types import nusd_to_usd_str
-from app.services.credentials import CredentialRepository
 
 
 def month_bounds(now: datetime) -> tuple[datetime, datetime]:
@@ -109,6 +108,8 @@ class Metering:
         ctx = attempt.ctx
         credential = attempt.credential
         observation = credential.usage
+        finished = utc_now()
+        latency_ms = min(int((monotonic() - attempt.started) * 1000), 2**31 - 1)
         async with self.write.begin() as session:
             row = await calls(session, ctx.user).create(
                 action_id=ctx.action_id,
@@ -122,7 +123,8 @@ class Metering:
                 status=attempt.status,
                 error_class=attempt.error_class,
                 provider_request_id=credential.request_id,
-                latency_ms=min(int((monotonic() - attempt.started) * 1000), 2**31 - 1),
+                latency_ms=latency_ms,
+                created_at=finished,
                 usage_reported=observation is not None,
                 token_reasoning=observation.token_reasoning if observation else None,
             )
@@ -144,14 +146,19 @@ class Metering:
                         quantity=quantity,
                         unit_price_per_million=price,
                         cost_nusd=cost,
+                        created_at=finished,
                     )
             if attempt.invalidate:
                 try:
-                    await CredentialRepository(session, ctx.user).update(
-                        attempt.credential_id, status="invalid"
-                    )
+                    await OwnedRepository(
+                        session,
+                        Credential,
+                        ctx.user,
+                        Credential.revoked_at.is_(None)
+                        & (Credential.status == "active"),
+                    ).update(attempt.credential_id, status="invalid")
                 except AppError as exc:
-                    # A concurrent revocation is already stronger than invalidation.
+                    # Keep a concurrent revocation or disable in effect.
                     if exc.code != "not_found":
                         raise
             return row.id, total

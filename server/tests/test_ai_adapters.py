@@ -12,6 +12,7 @@ from app.ai.errors import (
     NotSupported,
     ProviderUnavailable,
     RateLimited,
+    Timeout,
 )
 from app.ai.providers.claude import ClaudeAdapter
 from app.ai.providers.compatible import CompatibleAdapter
@@ -303,3 +304,25 @@ async def test_compatible_schema_is_not_silently_ignored(
                 "sample", "invented-key", "https://sample.example.test/v1"
             ),
         )
+
+
+@pytest.mark.parametrize(
+    ("wire_error", "expected"),
+    [
+        (httpx.ConnectError, ProviderUnavailable),
+        (httpx.ReadTimeout, Timeout),
+    ],
+)
+async def test_openai_network_errors_are_normalized(
+    settings: Settings,
+    wire_error: type[Exception],
+    expected: type[Exception],
+) -> None:
+    def fail(request: httpx.Request) -> httpx.Response:
+        raise wire_error("Invented diagnostic")
+
+    with pytest.raises(expected) as captured:
+        await OpenAIAdapter(settings, httpx.MockTransport(fail)).generate_text(
+            TEXT, ProviderCredential("sample", "invented-key")
+        )
+    assert "Invented diagnostic" not in str(captured.value)

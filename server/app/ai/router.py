@@ -10,6 +10,7 @@ from cryptography.fernet import MultiFernet
 from app.ai.catalogue import PLACEHOLDER, Catalogue, TextTier
 from app.ai.errors import (
     AuthFailed,
+    ContentRefused,
     InvalidRequest,
     NotSupported,
     ProviderError,
@@ -197,10 +198,7 @@ class AiRouter:
                     call_id, cost = await self.meter.record(attempt)
             if failure is None:
                 return MeteredResult(result, ctx.action_id, call_id, cost)
-            if (
-                isinstance(failure, InvalidRequest)
-                or failure.code == "ai.content_refused"
-            ):
+            if isinstance(failure, (InvalidRequest, ContentRefused)):
                 raise failure.as_app_error()
             errors.append(type(failure).__name__)
         raise self._failed(errors)
@@ -262,11 +260,7 @@ class AiRouter:
                 yield MeteredResult(result, ctx.action_id, call_id, cost)
                 return
             assert failure is not None
-            if (
-                sent
-                or isinstance(failure, InvalidRequest)
-                or failure.code == "ai.content_refused"
-            ):
+            if sent or isinstance(failure, (InvalidRequest, ContentRefused)):
                 raise failure.as_app_error()
             errors.append(type(failure).__name__)
         raise self._failed(errors)

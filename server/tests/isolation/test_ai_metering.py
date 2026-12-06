@@ -1,7 +1,7 @@
 import asyncio
 import json
 from contextlib import aclosing
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
 import pytest
@@ -19,7 +19,14 @@ from app.ai.errors import (
     RateLimited,
     Timeout,
 )
-from app.ai.metering import actions, load_usage, month_bounds, monthly_usage
+from app.ai.metering import (
+    actions,
+    calls,
+    load_usage,
+    month_bounds,
+    monthly_usage,
+    usage,
+)
 from app.ai.providers.fake import FakeAdapter
 from app.ai.router import AiRouter, resolve
 from app.ai.types import CallContext, Capability, Message, TextDelta, TextRequest, Usage
@@ -314,6 +321,56 @@ async def test_context_required_and_stale_action_sweep(
             finished = await repo.get(stale.id)
             assert finished.status == "interrupted" and finished.finished_at is not None
             assert (await repo.get(fresh.id)).status == "running"
+
+
+async def test_cap_uses_utc_completion_month(
+    fake: AiRouter,
+    client: AsyncClient,
+    account_factory: AccountFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    owner = await account_factory()
+    await login(client, owner.email)
+    credential_id = await add_credential(client, cap="0.000000004")
+    cutoff = datetime(2026, 12, 1, tzinfo=UTC)
+    local = datetime(2026, 12, 1, 8, tzinfo=timezone(timedelta(hours=8)))
+    monkeypatch.setattr("app.ai.router.utc_now", lambda: local)
+    monkeypatch.setattr("app.ai.metering.utc_now", lambda: cutoff)
+    async with fake.meter.write.begin() as session:
+        row = await actions(session, owner.id).create(
+            type="playground", status="succeeded"
+        )
+        previous = await calls(session, owner.id).create(
+            action_id=row.id,
+            attempt=1,
+            provider="anthropic",
+            model="sample",
+            credential_id=credential_id,
+            streamed=False,
+            status="ok",
+            latency_ms=1,
+            usage_reported=True,
+            created_at=cutoff - timedelta(microseconds=1),
+        )
+        await usage(session, owner.id).create(
+            call_id=previous.id,
+            unit="token_in",
+            quantity=1,
+            unit_price_per_million="0.004",
+            cost_nusd=4,
+        )
+    body = {"tier": "fast", "prompt": "Sample", "max_tokens": 16}
+    assert (await client.post("/api/playground/generate", json=body)).status_code == 200
+    blocked = await client.post("/api/playground/generate", json=body)
+    assert blocked.json()["error"]["code"] == "ai.all_credentials_failed"
+    summary = await client.get("/api/me/usage/summary", params={"month": "2026-12"})
+    assert summary.json()["credentials"] == [
+        {
+            "credential_id": str(credential_id),
+            "call_count": 1,
+            "cost_usd": "0.000000004",
+        }
+    ]
 
 
 def test_candidate_precedence_and_status() -> None:

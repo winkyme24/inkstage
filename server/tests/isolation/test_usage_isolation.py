@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -12,6 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from app.ai.metering import calls, usage
 from app.ai.providers.fake import FakeAdapter
 from app.ai.types import Usage
+from app.api.playground import router as playground_router
+from app.api.usage import router as usage_router
 from app.core.ownership import OwnedMixin, unscoped
 from app.core.permissions import Role
 from app.db.base import utc_now
@@ -25,19 +27,11 @@ from .test_ai_metering import add_credential
 
 @dataclass(frozen=True)
 class UsageResource:
+    factory: Callable[
+        [AsyncClient, AccountFactory], Awaitable[tuple[UUID, UUID, UUID, UUID]]
+    ]
     extract: Callable[[dict], list[str]]
     route: str = "/api/me/usage/actions"
-
-
-METERING_REGISTRY: dict[type[OwnedMixin], UsageResource] = {
-    Action: UsageResource(lambda action: [action["id"]]),
-    ModelCall: UsageResource(lambda action: [call["id"] for call in action["calls"]]),
-    UsageEvent: UsageResource(
-        lambda action: [
-            line["unit"] for call in action["calls"] for line in call["usage"]
-        ]
-    ),
-}
 
 
 @pytest.fixture
@@ -72,6 +66,31 @@ async def example(
     )
 
 
+METERING_REGISTRY: dict[type[OwnedMixin], UsageResource] = {
+    Action: UsageResource(example, lambda action: [action["id"]]),
+    ModelCall: UsageResource(
+        example, lambda action: [call["id"] for call in action["calls"]]
+    ),
+    UsageEvent: UsageResource(
+        example,
+        lambda action: [
+            line["unit"] for call in action["calls"] for line in call["usage"]
+        ],
+    ),
+}
+
+
+def test_metering_isolation_covers_all_routes() -> None:
+    assert {
+        route.path for route in (*usage_router.routes, *playground_router.routes)
+    } == {
+        "/api/playground/generate",
+        "/api/me/usage/actions",
+        "/api/me/usage/actions/{identifier}",
+        "/api/me/usage/summary",
+    }
+
+
 @pytest.mark.parametrize(
     "resource",
     METERING_REGISTRY.values(),
@@ -85,7 +104,7 @@ async def test_usage_routes_do_not_expose_another_owner(
     account_factory: AccountFactory,
     fake_usage: None,
 ) -> None:
-    _, credential_id, action_id, _ = await example(client, account_factory)
+    _, credential_id, action_id, _ = await resource.factory(client, account_factory)
     path = f"{resource.route}/{action_id}"
     assert resource.extract((await client.get(path)).json())
     assert (await client.get(resource.route)).json()[0]["id"] == str(action_id)

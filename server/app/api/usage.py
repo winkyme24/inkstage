@@ -101,7 +101,6 @@ def summary_total(records: list[CallUsage]) -> dict[str, object]:
     return {
         "call_count": len(records),
         "cost_usd": usd(total_cost(records)),
-        "known_cost_usd": usd(sum(record.total or 0 for record in records)),
     }
 
 

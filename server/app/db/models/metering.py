@@ -6,6 +6,7 @@ from sqlalchemy import (
     CheckConstraint,
     ForeignKeyConstraint,
     String,
+    Text,
     UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -54,9 +55,9 @@ class ModelCall(AppendOnlyMixin, OwnedMixin, Base):
     project_id: Mapped[UUID | None]
     attempt: Mapped[int]
     provider: Mapped[str] = mapped_column(String(32))
-    model: Mapped[str] = mapped_column(String(255))
+    model: Mapped[str] = mapped_column(Text)
     credential_id: Mapped[UUID]
-    role: Mapped[str | None] = mapped_column(String(120))
+    role: Mapped[str | None] = mapped_column(Text)
     streamed: Mapped[bool]
     status: Mapped[str] = mapped_column(String(16))
     error_class: Mapped[str | None] = mapped_column(String(64))
