@@ -16,7 +16,7 @@ A place to drop fragments at any time, find them again, and later hand them to t
 
 | Field | Notes |
 | --- | --- |
-| id, owner_id, project_id, created_at, updated_at, deleted_at | Per `AGENTS.md` rules 3 and 9; created through the project-child helper |
+| id, owner_id, project_id, created_at, updated_at, deleted_at | Per `AGENTS.md` rules 3 and 9; created through the project-child helper, with its keys: `UNIQUE (id, owner_id)` and the composite foreign key `(project_id, owner_id) → projects (id, owner_id)` (Task 005 §3) |
 | text | 1–4 000 characters |
 | tags | JSON list of strings, 0–20 items, each 1–50 characters, trimmed, unique case-insensitively |
 | status | `loose` / `discarded`. Default `loose` |
@@ -38,7 +38,8 @@ A place to drop fragments at any time, find them again, and later hand them to t
 - Filters: status default, `all`, multiple tags, `q`; pagination order.
 - Discard and restore; soft delete hides from lists and tag counts.
 - `check` cannot be set through the API (field ignored or `validation_failed` — choose `validation_failed` with `extra="forbid"`).
-- Isolation: `ideas` registered in the suite; another user's project or idea → 404; ideas of a deleted project → 404.
+- Isolation: `ideas` registered in the suite as a nested resource and its routes covered by the route-completeness check (Task 005 §4); another user's project or idea → 404; ideas of a deleted project → 404.
+- Composite keys: a direct insert of an idea whose `owner_id` differs from its project's owner is rejected by the database on both engines.
 - No user content in logs (as in Task 006).
 - Locale keys for every new error in both languages.
 
