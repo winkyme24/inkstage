@@ -21,6 +21,7 @@ def upgrade() -> None:
         sa.Column("created_at", UTCDateTime(), nullable=False),
         sa.Column("updated_at", UTCDateTime(), nullable=False),
         sa.Column("deleted_at", UTCDateTime()),
+        sa.UniqueConstraint("id", "owner_id", name="uq_projects_id_owner_id"),
     )
     op.create_index("ix_projects_owner_id", "projects", ["owner_id"])
     op.create_table(
@@ -38,6 +39,7 @@ def upgrade() -> None:
         sa.Column("status", sa.String(16), nullable=False),
         sa.Column("created_at", UTCDateTime(), nullable=False),
         sa.Column("revoked_at", UTCDateTime()),
+        sa.UniqueConstraint("id", "owner_id", name="uq_credentials_id_owner_id"),
         sa.CheckConstraint(
             "provider IN ('anthropic', 'openai', 'openai_compatible')",
             name="provider",

@@ -3,11 +3,11 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from uuid import UUID
 
-from sqlalchemy import ForeignKey, Uuid, event, insert, select, update
+from sqlalchemy import ForeignKey, Uuid, event, insert, inspect, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, ORMExecuteState, Session, mapped_column
 from sqlalchemy.sql import visitors
-from sqlalchemy.sql.elements import ClauseElement, ColumnElement
+from sqlalchemy.sql.elements import ClauseElement, ColumnElement, TextClause
 
 from app.core.errors import AppError
 from app.db.base import Base, RecordMixin
@@ -34,12 +34,19 @@ def unscoped(reason: str) -> Iterator[None]:
 
 @event.listens_for(Session, "do_orm_execute")
 def require_owner_scope(state: ORMExecuteState) -> None:
+    if _scope_bypass.get() is not None:
+        return
+    statement = state.statement
+    if not isinstance(statement, ClauseElement):
+        return
+    nodes = tuple(visitors.iterate(statement))
+    if any(isinstance(node, TextClause) for node in nodes):
+        raise RuntimeError("Textual SQL requires unscoped access")
     if (
         state.is_relationship_load
         or state.is_column_load
         or not (state.is_select or state.is_update or state.is_delete)
         or state.execution_options.get("owner_scope") is True
-        or _scope_bypass.get() is not None
     ):
         return
     owned_tables = {
@@ -50,13 +57,29 @@ def require_owner_scope(state: ORMExecuteState) -> None:
     # Check both ORM entities and SQL expression nodes (joins, aliases and subqueries).
     if any(issubclass(mapper.class_, OwnedMixin) for mapper in state.all_mappers):
         raise RuntimeError("Owned statement requires an owner scope")
-    statement = state.statement
-    if not isinstance(statement, ClauseElement):
-        return
-    for node in visitors.iterate(statement):
+    for node in nodes:
         table = getattr(node, "table", None)
         if node in owned_tables or table in owned_tables:
             raise RuntimeError("Owned statement requires an owner scope")
+
+
+@event.listens_for(Session, "before_flush")
+def guard_owned_flush(
+    session: Session, flush_context: object, instances: object
+) -> None:
+    # Existing owned rows may be edited in place, but never moved to another owner.
+    for row in session.dirty | session.deleted:
+        if (
+            isinstance(row, OwnedMixin)
+            and inspect(row).attrs.owner_id.history.has_changes()
+        ):
+            raise RuntimeError("Owned record owner_id is immutable")
+    if _scope_bypass.get() is None and any(
+        isinstance(row, OwnedMixin) for row in session.new | session.deleted
+    ):
+        raise RuntimeError(
+            "Owned record flush inserts and deletes require unscoped access"
+        )
 
 
 class OwnedRepository[Model: OwnedMixin]:

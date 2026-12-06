@@ -1,6 +1,14 @@
 from datetime import datetime
 
-from sqlalchemy import JSON, CheckConstraint, Index, LargeBinary, String, text
+from sqlalchemy import (
+    JSON,
+    CheckConstraint,
+    Index,
+    LargeBinary,
+    String,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.ownership import OwnedMixin
@@ -11,6 +19,7 @@ from app.db.types import Nusd, UTCDateTime
 class Credential(OwnedMixin, Base):
     __tablename__ = "credentials"
     __table_args__ = (
+        UniqueConstraint("id", "owner_id", name="uq_credentials_id_owner_id"),
         CheckConstraint(
             "provider IN ('anthropic', 'openai', 'openai_compatible')",
             name="provider",

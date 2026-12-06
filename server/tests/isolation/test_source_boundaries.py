@@ -21,3 +21,15 @@ def test_owner_scope_marker_stays_in_ownership_module() -> None:
 def test_api_does_not_use_unscoped_access() -> None:
     offenders = files_containing(APP_DIR / "api", b"unscoped(")
     assert not offenders, f"unscoped access under app/api/: {offenders}"
+
+
+def test_api_and_services_do_not_use_raw_connections() -> None:
+    offenders = [
+        (path, marker.decode("ascii"))
+        for folder in ("api", "services")
+        for marker in (b".connection(", b"exec_driver_sql")
+        for path in files_containing(APP_DIR / folder, marker)
+    ]
+    assert not offenders, (
+        f"Raw connection access under app/api/ or app/services/: {offenders}"
+    )
