@@ -13,6 +13,7 @@ from sqlalchemy.pool import QueuePool
 
 from app.ai.catalogue import Catalogue, line_cost
 from app.ai.errors import (
+    AccessDenied,
     AuthFailed,
     ContentRefused,
     InvalidRequest,
@@ -168,6 +169,7 @@ def test_decimal_and_utc_boundaries() -> None:
         (ProviderUnavailable, 2),
         (Timeout, 2),
         (AuthFailed, 2),
+        (AccessDenied, 2),
         (InvalidRequest, 1),
         (ContentRefused, 1),
     ],

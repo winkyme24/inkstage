@@ -6,6 +6,7 @@ import httpx2
 import pytest
 
 from app.ai.errors import (
+    AccessDenied,
     AuthFailed,
     ContentRefused,
     InvalidRequest,
@@ -248,7 +249,7 @@ async def test_sdk_usage_on_the_wire(
     [
         (301, MalformedResponse),
         (401, AuthFailed),
-        (403, AuthFailed),
+        (403, AccessDenied),
         (422, InvalidRequest),
         (429, RateLimited),
         (503, ProviderUnavailable),
