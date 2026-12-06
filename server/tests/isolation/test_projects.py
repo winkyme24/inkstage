@@ -48,3 +48,21 @@ async def test_project_crud_and_pagination(
         async with make_session_factory(engine)() as session:
             row = await session.get(Project, UUID(ids[0]))
             assert row is not None and row.deleted_at is not None
+
+
+async def test_project_name_control_characters(
+    client: AsyncClient, account_factory: AccountFactory
+) -> None:
+    user = await account_factory()
+    await login(client, user.email)
+    for char in ("\x00", "\x0b", "\x1f"):
+        rejected = await client.post(
+            "/api/projects",
+            json={"name": f"Sample{char}name", "writing_language": "en"},
+        )
+        assert rejected.status_code == 422
+        assert rejected.json()["error"]["code"] == "validation_failed"
+    accepted = await client.post(
+        "/api/projects", json={"name": "Sample\tname\n\r", "writing_language": "en"}
+    )
+    assert accepted.status_code == 201

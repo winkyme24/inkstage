@@ -9,6 +9,8 @@ from pydantic import (
     field_validator,
 )
 
+from app.core.user_text import STORED_TEXT, UserText
+
 type Genre = Literal[
     "wuxia",
     "xianxia",
@@ -74,10 +76,10 @@ class ProjectSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     schema_version: Literal[1] = 1
-    theme: Annotated[str, Field(max_length=4000)] | None = None
+    theme: Annotated[UserText, Field(max_length=4000)] | None = None
     genres: list[Genre] = Field(default_factory=list, max_length=5)
-    genre_other: Annotated[str, Field(min_length=1, max_length=100)] | None = Field(
-        default=None, validate_default=True
+    genre_other: Annotated[UserText, Field(min_length=1, max_length=100)] | None = (
+        Field(default=None, validate_default=True)
     )
     target_forms: list[TargetForm] = Field(default_factory=list, max_length=8)
     rigour: ProjectRigour = Field(default_factory=ProjectRigour)
@@ -116,4 +118,4 @@ class ProjectSettings(BaseModel):
         version = data.get("schema_version", 0)
         if type(version) is int and version == 0:
             data["schema_version"] = 1
-        return cls.model_validate(data)
+        return cls.model_validate(data, context=STORED_TEXT)

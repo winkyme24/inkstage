@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.core.auth import CurrentUser
+from app.core.user_text import UserText
 from app.db.base import utc_now
 from app.db.models import ProjectRule
 from app.db.session import SessionDependency
@@ -19,8 +20,8 @@ from app.services.projects import (
 )
 
 router = APIRouter(prefix="/api/projects")
-Name = Annotated[str, Field(min_length=1, max_length=200)]
-Language = Annotated[str, Field(min_length=1, max_length=255)]
+Name = Annotated[UserText, Field(min_length=1, max_length=200)]
+Language = Annotated[UserText, Field(min_length=1, max_length=255)]
 Limit = Annotated[int, Query(ge=1, le=100)]
 Offset = Annotated[int, Query(ge=0, le=2**31 - 1)]
 LANGUAGE_TAG = re.compile(
@@ -185,9 +186,7 @@ async def replace_project_settings(
 
 
 type ReviewCheck = Literal["logic", "setting", "knowledge", "motive", "providence"]
-type RuleText = Annotated[
-    str, Field(min_length=1, max_length=500, pattern=r"^[^\x00]+$")
-]
+type RuleText = Annotated[UserText, Field(min_length=1, max_length=500)]
 
 
 class ProjectRulePatch(BaseModel):

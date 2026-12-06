@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.projects import Limit, Offset
 from app.core.auth import CurrentUser
+from app.core.user_text import UserText
 from app.db.session import SessionDependency
 from app.services.ideas import (
     IdeaCreate,
@@ -65,7 +66,7 @@ async def list_ideas(
     store: ReadStore,
     status: StatusFilter = "loose",
     tag: Annotated[list[Tag] | None, Query()] = None,
-    q: Annotated[str, Query(max_length=4000)] = "",
+    q: Annotated[UserText, Query(max_length=4000)] = "",
     offset: Offset = 0,
     limit: Limit = 50,
 ) -> list[IdeaOutput]:

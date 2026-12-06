@@ -388,10 +388,15 @@ async def test_outline_validation_and_deleted_project(
     for key in ("title", "pinned", "state", "entity_ids"):
         invalid(await client.patch(path, json={key: None}), "null_not_allowed")
     for key in ("title", "body", "purpose"):
-        invalid(
-            await client.post(outline, json={"title": "Sample", key: "a\x00b"}),
-            "string_pattern_mismatch",
-        )
+        for char in ("\x00", "\x1f"):
+            changed = {key: f"a{char}b"}
+            node = {"title": "Sample", **changed}
+            invalid(await client.post(outline, json=node), "value_error")
+            invalid(await client.patch(path, json=changed), "value_error")
+            invalid(
+                await client.post(f"{outline}/bulk", json={"nodes": [node]}),
+                "value_error",
+            )
     invalid(
         await client.post(
             outline, json={"title": "Sample", "parent_id": None, "unplaced": True}

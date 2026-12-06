@@ -14,6 +14,7 @@ from app.ai.router import AiRouter, ExplicitModel
 from app.ai.types import CallContext, Capability, Message, TextDelta, TextRequest, Tier
 from app.core.auth import CurrentUser
 from app.core.errors import AppError, error_response, internal_error_handler
+from app.core.user_text import UserText
 from app.db.session import SessionDependency
 from app.services.credentials import CredentialRepository
 
@@ -24,10 +25,10 @@ class PlaygroundInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     tier: Tier | None = None
     credential_id: UUID | None = None
-    model: str | None = Field(
+    model: UserText | None = Field(
         default=None, min_length=1, max_length=255, pattern=r"^\S+$"
     )
-    prompt: str | None = Field(default=None, min_length=1)
+    prompt: UserText | None = Field(default=None, min_length=1)
     messages: list[Message] | None = Field(default=None, min_length=1)
     max_tokens: int = Field(gt=0, le=2**31 - 1, strict=True)
     stream: bool = False

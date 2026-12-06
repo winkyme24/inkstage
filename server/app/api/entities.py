@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.projects import Limit, Offset
 from app.core.auth import CurrentUser
+from app.core.user_text import STORED_TEXT, UserText
 from app.db.models.entities import EntityRevision
 from app.db.session import SessionDependency
 from app.services.entities import (
@@ -79,7 +80,7 @@ WriteStore = Annotated[EntityStore, Depends(write_store, scope="function")]
 async def list_entities(
     store: ReadStore,
     kind: EntityKind | None = None,
-    q: Annotated[str | None, Query(max_length=200)] = None,
+    q: Annotated[UserText | None, Query(max_length=200)] = None,
     offset: Offset = 0,
     limit: Limit = 50,
 ) -> list[dict[str, object]]:
@@ -111,11 +112,13 @@ async def change_entity(
     # Revalidate merged fields so PATCH enforces the same shape as create.
     try:
         updated = EntityContent.model_validate(
-            {**current.model_dump(mode="json"), **changes}
+            {**current.model_dump(mode="json"), **changes}, context=STORED_TEXT
         )
     except ValidationError as exc:
         raise entity_validation_error(exc, "body") from None
-    return await store.output(await store.replace(entity, updated, data.note))
+    return await store.output(
+        await store.replace(entity, updated, data.note, data_supplied="data" in changes)
+    )
 
 
 @router.delete("/{entity_id}", status_code=204)

@@ -3,10 +3,11 @@ from contextlib import asynccontextmanager
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.sql.elements import ColumnElement
 
+from app.core.user_text import UserText
 from app.db.base import utc_now
 from app.db.models.ideas import Idea
 from app.db.models.projects import Project
@@ -16,14 +17,9 @@ from app.services.projects import (
     project_writer,
 )
 
-type IdeaText = Annotated[
-    str, Field(min_length=1, max_length=4000, pattern=r"^[^\x00]+$")
-]
+type IdeaText = Annotated[UserText, Field(min_length=1, max_length=4000)]
 type Tag = Annotated[
-    str,
-    StringConstraints(
-        strip_whitespace=True, min_length=1, max_length=50, pattern=r"^[^\x00]+$"
-    ),
+    UserText, AfterValidator(str.strip), Field(min_length=1, max_length=50)
 ]
 type TagList = Annotated[list[Tag], Field(max_length=20)]
 type IdeaStatus = Literal["loose", "discarded"]
