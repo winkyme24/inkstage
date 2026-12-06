@@ -33,6 +33,7 @@ ASSIST_ROUTES = {
     ("DELETE", PREFIX + "/{run_id}"),
     ("POST", PREFIX + "/{run_id}/cancel"),
     ("PATCH", PREFIX + "/{run_id}/items/{item_id}"),
+    ("POST", PREFIX + "/{run_id}/items/{item_id}/adopt"),
 }
 ANSWER = {"kind": "answer", "content": {"text": "Invented assist answer"}}
 BODY = {"tool": "free_question", "input": {"question": "Invented assist question"}}
@@ -100,7 +101,7 @@ async def configured(
             "provider": "anthropic",
             "label": "Sample",
             "key": "invented-key",
-            "tier_models": {"text.strong": "sample"},
+            "tier_models": {"text.strong": "sample", "text.fast": "sample"},
         },
     )
     assert reply.status_code == 201, reply.text

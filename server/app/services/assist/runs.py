@@ -20,8 +20,11 @@ from app.services.assist.context import (
     Anchor,
     assemble_context,
     entities,
+    import_depth,
+    ordered_outline,
     validate_anchor,
 )
+from app.services.assist.import_outline import import_nodes
 from app.services.assist.tools import (
     ITEM_STATES,
     TOOLS,
@@ -75,14 +78,16 @@ def runs(session: AsyncSession, owner: UUID) -> OwnedRepository[AssistRun]:
 
 
 def project_runs(
-    session: AsyncSession, owner: UUID, project_id: UUID
+    session: AsyncSession,
+    owner: UUID,
+    project_id: UUID,
+    *,
+    include_erased: bool = False,
 ) -> OwnedRepository[AssistRun]:
-    return OwnedRepository(
-        session,
-        AssistRun,
-        owner,
-        (AssistRun.project_id == project_id) & AssistRun.erased_at.is_(None),
-    )
+    scope = AssistRun.project_id == project_id
+    if not include_erased:
+        scope = scope & AssistRun.erased_at.is_(None)
+    return OwnedRepository(session, AssistRun, owner, scope)
 
 
 def run_items(session: AsyncSession, run: AssistRun) -> OwnedRepository[AssistItem]:
@@ -120,7 +125,10 @@ async def create_run(
         >= 2
     ):
         raise AppError("assist.too_many_runs", 429)
-    validate_anchor(data.anchor, await OutlineStore(session, project).list_nodes())
+    nodes = await OutlineStore(session, project).list_nodes()
+    validate_anchor(data.anchor, nodes)
+    if data.tool == "import_outline":
+        import_depth(data.anchor, ordered_outline(nodes))
     if data.entity_ids:
         known = await entities(session, project).list(
             limit=None, extra=(Entity.id.in_(data.entity_ids),)
@@ -264,7 +272,14 @@ class AssistService:
             )
             if result.result.stop_reason == "max_tokens":
                 raise AppError("assist.output_truncated", 422)
-            parsed, partial = parse_items(tool, result.result.text, run.input)
+            if run.tool == "import_outline":
+                text = run.input["text"]
+                depth = manifest["import_depth"]
+                assert isinstance(text, str) and isinstance(depth, int)
+                outline, partial = import_nodes(result.result.text, text, depth)
+                parsed: list[tuple[str, BaseModel]] = [("option", outline)]
+            else:
+                parsed, partial = parse_items(tool, result.result.text, run.input)
             await self.finish(
                 owner, project_id, run_id, "succeeded", items=parsed, partial=partial
             )

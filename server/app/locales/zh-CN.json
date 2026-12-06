@@ -33,6 +33,10 @@
   "ai.content_refused": "模型服务商拒绝生成内容。",
   "ai.not_supported": "所选适配器不支持此选项。",
   "assist.too_many_runs": "已有两个求助任务在等待或执行。",
+  "assist.anchor_changed": "本次求助开始后，大纲的落点已发生变化。",
+  "assist.outline_changed": "本次求助开始后，落点周围的大纲节点已发生变化。",
+  "assist.not_adoptable": "此求助条目无法采纳。",
+  "assist.already_adopted": "此求助条目已经采纳。",
   "assist.output_truncated": "模型达到输出长度上限，未能完成。",
   "assist.unparseable_output": "模型没有返回可用的求助结果。"
 }

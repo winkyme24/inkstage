@@ -12,6 +12,7 @@ from app.db.models import AssistRun, Entity, OutlineNode, Project, ProjectRule
 from app.services.assist.tools import TOOLS, AnchorKind, Fields
 from app.services.entity_data import character_brief, invalid_field
 from app.services.outline import OutlineBranch, OutlineStore, outline_tree
+from app.services.outline_data import MAX_DEPTH
 from app.services.project_settings import ProjectSettings
 from app.services.projects import ProjectChildRepository
 
@@ -143,6 +144,23 @@ def surroundings(
     return Surroundings(upstream, here, downstream, ancestors, span)
 
 
+def ordered_outline(nodes: list[OutlineNode]) -> list[tuple[OutlineNode, int]]:
+    roots, _ = outline_tree(nodes)
+    return [entry for root in roots for entry in walk(root)]
+
+
+def import_depth(anchor: Anchor, tree: list[tuple[OutlineNode, int]]) -> int:
+    if anchor.parent_id is None:
+        return MAX_DEPTH
+    for node, depth in tree:
+        if node.id == anchor.parent_id:
+            remaining = MAX_DEPTH - depth - 1
+            if remaining <= 0:
+                raise invalid_field("body.anchor.parent_id", "outline_too_deep")
+            return remaining
+    raise invalid_field("body.anchor.parent_id", "reference_missing")
+
+
 def material(label: str, value: object, *, cache: bool = False) -> Message:
     # A JSON value keeps embedded newlines and delimiter-like text inside the data.
     return Message(
@@ -201,6 +219,7 @@ async def assemble_context(
     roots, unplaced = outline_tree(nodes)
     ordered = [entry for root in roots for entry in walk(root)]
     nearby = surroundings(anchor, ordered, nodes)
+    depth = import_depth(anchor, ordered) if run.tool == "import_outline" else None
     raw_selected = run.input.get("entity_ids", [])
     assert isinstance(raw_selected, list)
     identifiers = [UUID(identifier) for identifier in raw_selected]
@@ -298,6 +317,7 @@ async def assemble_context(
         "span": [str(node.id) for node in nearby.span],
         "entities": sent_entities,
         "rules": [str(rule.id) for rule in rules],
+        **({"import_depth": depth} if depth is not None else {}),
         "prompts": {},
         "steps": [],
     }
