@@ -97,9 +97,17 @@ data/                  runtime data (database, uploads). Git-ignored. Never comm
 
 ### 3. Data isolation is enforced centrally
 - Every table holding user data has a non-null `owner_id` column (the `OwnedMixin`), including child tables under a project. Ownership is never derived by joining through a parent.
-- All access to owned tables goes through the shared repository base in `app/core/`. A session-level guard rejects any top-level query on an owned table that was not scoped. Routes never write their own ownership checks.
+- Account infrastructure — `users`, `sessions`, `audit_log` — is not user data and has no `owner_id`. Any other table without `owner_id` must be added to the isolation suite's explicit allow-list, with a comment saying why.
+- All access to owned tables goes through the shared repository base in `app/core/`. Routes never write their own ownership checks. The session guards reject, outside `unscoped(reason)`:
+  - any top-level select, update or delete on an owned table that was not scoped;
+  - textual SQL;
+  - adding or deleting owned objects through the unit of work, and any change to `owner_id`.
+- `unscoped(reason)` is for the CLI and for aggregate reports that expose no content. It is never used under `app/api/`. Raw connections are never used under `app/api/` or `app/services/`.
+- **References between owned tables carry the owner.** Every owned table has `UNIQUE (id, owner_id)`. A foreign key from one owned table to another is composite — `(project_id, owner_id) → projects (id, owner_id)` — so a row can only point at a parent of the same owner.
+- A reference stored inside a JSON field cannot have a foreign key. Validate it through the repository when it is written, and resolve it through the repository when it is read; a target that is missing, deleted or not the caller's reads as missing.
+- No ORM `relationship()` from a non-owned model to an owned model.
 - Another user's record answers **404**, never 403.
-- Every new owned table must be registered in the isolation test suite; the suite fails if one is missing.
+- Every new owned table must be registered in the isolation test suite, and every route that returns owned data must be exercised by it; the suite fails if a table or a route is missing.
 
 ### 4. Roles and permissions
 - Four tiers, top to bottom: `admin` (exactly one), `super_admin`, `operator`, `user`. An account has exactly one role. There are no per-user permission grants.
@@ -116,6 +124,7 @@ data/                  runtime data (database, uploads). Git-ignored. Never comm
 ### 5. Audit log
 - Every management action writes an audit entry: actor, the actor's role **at that moment**, action, target, timestamp, details.
 - The audit log is **append-only**, enforced in the database by triggers on both SQLite and PostgreSQL and by an ORM guard.
+- Every append-only table (audit, usage, revision histories) uses the one shared mechanism: triggers that reject update, delete and, on SQLite, insert-or-replace of an existing row, plus `TRUNCATE` on PostgreSQL, and the ORM guard. Do not write a second mechanism.
 - Visibility is by the recorded role: a viewer sees entries whose actor role is strictly below their own. `admin` sees everything. Nobody but `admin` sees entries of their own tier. Ordinary users never see audit entries.
 - An audit entry is written in the same transaction as the action it records.
 
