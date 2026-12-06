@@ -127,6 +127,7 @@ data/                  runtime data (database, uploads). Git-ignored. Never comm
 - Every management action writes an audit entry: actor, the actor's role **at that moment**, action, target, timestamp, details.
 - The audit log is **append-only**, enforced in the database by triggers on both SQLite and PostgreSQL and by an ORM guard.
 - Every append-only table (audit, usage, revision histories) uses the one shared mechanism: triggers that reject update, delete and, on SQLite, insert-or-replace of an existing row, plus `TRUNCATE` on PostgreSQL, and the ORM guard. Do not write a second mechanism.
+- On SQLite, `REPLACE` removes the row that conflicts on **any** unique constraint. Pass every unique key of an append-only table (other than `id`) to the helper; a test compares the triggers with the model metadata and fails if one is missing.
 - Visibility is by the recorded role: a viewer sees entries whose actor role is strictly below their own. `admin` sees everything. Nobody but `admin` sees entries of their own tier. Ordinary users never see audit entries.
 - An audit entry is written in the same transaction as the action it records.
 
