@@ -1,0 +1,139 @@
+from datetime import UTC, datetime, timedelta, timezone
+from uuid import UUID
+
+import pytest
+from sqlalchemy import (
+    JSON,
+    Column,
+    ForeignKey,
+    Integer,
+    MetaData,
+    Table,
+    insert,
+    select,
+    text,
+)
+from sqlalchemy.exc import IntegrityError, StatementError
+from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+from app.db.base import NAMING_CONVENTION, RecordMixin
+from app.db.session import get_session, make_session_factory
+from app.db.types import Nusd, UTCDateTime
+
+
+class TestBase(DeclarativeBase):
+    metadata = MetaData(naming_convention=NAMING_CONVENTION)
+
+
+class Sample(RecordMixin, TestBase):
+    __tablename__ = "test_skeleton_sample"
+    payload: Mapped[dict] = mapped_column(JSON)
+    cost_nusd: Mapped[int] = mapped_column(Nusd)
+
+
+@pytest.fixture
+async def sample_table(engine: AsyncEngine):
+    async with engine.begin() as connection:
+        await connection.run_sync(TestBase.metadata.create_all)
+    try:
+        yield
+    finally:
+        async with engine.begin() as connection:
+            await connection.run_sync(TestBase.metadata.drop_all)
+
+
+async def test_types_roundtrip(engine: AsyncEngine, sample_table) -> None:
+    instant = datetime(2026, 1, 2, 3, 4, 5, 123456, tzinfo=timezone(timedelta(hours=8)))
+    factory = make_session_factory(engine)
+    async with factory.begin() as session:
+        row = Sample(
+            created_at=instant,
+            payload={"sample": "invented"},
+            cost_nusd=9_007_199_254_740_993,
+        )
+        session.add(row)
+        await session.flush()
+        identifier = row.id
+        assert isinstance(identifier, UUID)
+    async with factory() as session:
+        restored = await session.get(Sample, identifier)
+        assert restored.created_at == instant.astimezone(UTC)
+        assert restored.created_at.tzinfo is UTC
+        assert restored.payload == {"sample": "invented"}
+        assert restored.cost_nusd == 9_007_199_254_740_993
+
+
+async def test_default_timestamp(engine: AsyncEngine, sample_table) -> None:
+    factory = make_session_factory(engine)
+    async with factory.begin() as session:
+        row = Sample(payload={}, cost_nusd=0)
+        session.add(row)
+        await session.flush()
+        assert row.created_at.tzinfo is UTC
+
+
+async def test_naive_timestamp_rejected(engine: AsyncEngine, sample_table) -> None:
+    factory = make_session_factory(engine)
+    with pytest.raises(StatementError):
+        async with factory.begin() as session:
+            session.add(
+                Sample(created_at=datetime(2026, 1, 1), payload={}, cost_nusd=0)
+            )
+
+
+async def test_sqlite_pragmas(engine: AsyncEngine) -> None:
+    if engine.dialect.name != "sqlite":
+        pytest.skip("SQLite-specific connection pragmas")
+    metadata = MetaData(naming_convention=NAMING_CONVENTION)
+    Table("test_skeleton_parent", metadata, Column("id", Integer, primary_key=True))
+    child = Table(
+        "test_skeleton_child",
+        metadata,
+        Column("id", Integer, primary_key=True),
+        Column("parent_id", ForeignKey("test_skeleton_parent.id")),
+    )
+    async with engine.begin() as connection:
+        assert (await connection.scalar(text("PRAGMA foreign_keys"))) == 1
+        assert (await connection.scalar(text("PRAGMA journal_mode"))) == "wal"
+        await connection.run_sync(metadata.create_all)
+    try:
+        with pytest.raises(IntegrityError):
+            async with engine.begin() as connection:
+                await connection.execute(insert(child).values(id=1, parent_id=999))
+    finally:
+        async with engine.begin() as connection:
+            await connection.run_sync(metadata.drop_all)
+
+
+async def test_session_commit_and_rollback(
+    app, client, engine: AsyncEngine, sample_table
+) -> None:
+    from typing import Annotated
+
+    from fastapi import Depends
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from app.core.errors import AppError
+
+    @app.post("/test-transaction/{fail}")
+    async def transact(
+        fail: bool, session: Annotated[AsyncSession, Depends(get_session)]
+    ):
+        session.add(Sample(payload={"sample": "transaction"}, cost_nusd=1))
+        await session.flush()
+        if fail:
+            raise AppError("not_found", 404)
+        return {"status": "ok"}
+
+    assert (await client.post("/test-transaction/false")).status_code == 200
+    assert (await client.post("/test-transaction/true")).status_code == 404
+    async with make_session_factory(engine)() as session:
+        rows = list((await session.scalars(select(Sample))).all())
+    assert len(rows) == 1
+
+
+def test_utc_type_none(engine) -> None:
+    column_type = UTCDateTime()
+    assert column_type.process_bind_param(None, engine.dialect) is None
+    assert column_type.process_result_value(None, engine.dialect) is None

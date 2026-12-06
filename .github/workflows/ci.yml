@@ -1,0 +1,54 @@
+name: Backend CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        database: [sqlite, postgresql]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: inkstage
+          POSTGRES_PASSWORD: ci_only
+          POSTGRES_DB: inkstage_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U inkstage -d inkstage_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: server
+    env:
+      INKSTAGE_DATA_DIR: ${{ runner.temp }}/inkstage-data
+      INKSTAGE_TEST_DATABASE_URL: ${{ matrix.database == 'postgresql' && 'postgresql+asyncpg://inkstage:ci_only@localhost:5432/inkstage_test' || '' }}
+      INKSTAGE_DATABASE_URL: ${{ matrix.database == 'postgresql' && 'postgresql+asyncpg://inkstage:ci_only@localhost:5432/inkstage_test' || format('sqlite+aiosqlite:///{0}/inkstage-ci.db', runner.temp) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - run: uv sync
+      - name: Show resolved lockfile
+        if: matrix.database == 'sqlite'
+        run: cat uv.lock
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy app
+      - run: uv run pytest
+      - run: uv run alembic upgrade head
+      - run: uv run alembic check
+

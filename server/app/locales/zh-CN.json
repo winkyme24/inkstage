@@ -1,0 +1,9 @@
+{
+  "database_unavailable": "数据库暂时不可用。",
+  "validation_failed": "请求无效。",
+  "internal_error": "发生内部错误。",
+  "not_found": "未找到请求的资源。",
+  "method_not_allowed": "不允许使用此请求方法。",
+  "http_error": "无法完成请求。"
+}
+
