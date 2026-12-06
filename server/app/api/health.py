@@ -1,19 +1,16 @@
-from typing import Annotated
-
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
-from app.db.session import get_session
+from app.db.session import SessionDependency
 
 router = APIRouter()
 
 
 @router.get("/api/health")
 async def health(
-    session: Annotated[AsyncSession, Depends(get_session)],
+    session: SessionDependency,
 ) -> dict[str, str]:
     try:
         await session.execute(text("SELECT 1"))

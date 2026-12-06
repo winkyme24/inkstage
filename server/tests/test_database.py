@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from app.db.base import NAMING_CONVENTION, RecordMixin
-from app.db.session import get_session, make_session_factory
+from app.db.session import SessionDependency, make_session_factory
 from app.db.types import Nusd, UTCDateTime
 
 
@@ -115,17 +115,10 @@ async def test_sqlite_pragmas(engine: AsyncEngine) -> None:
 async def test_session_commit_and_rollback(
     app: FastAPI, client: AsyncClient, engine: AsyncEngine, sample_table: None
 ) -> None:
-    from typing import Annotated
-
-    from fastapi import Depends
-    from sqlalchemy.ext.asyncio import AsyncSession
-
     from app.core.errors import AppError
 
     @app.post("/test-transaction/{fail}")
-    async def transact(
-        fail: bool, session: Annotated[AsyncSession, Depends(get_session)]
-    ) -> dict[str, str]:
+    async def transact(fail: bool, session: SessionDependency) -> dict[str, str]:
         session.add(Sample(payload={"sample": "transaction"}, cost_nusd=1))
         await session.flush()
         if fail:
@@ -137,6 +130,22 @@ async def test_session_commit_and_rollback(
     async with make_session_factory(engine)() as session:
         rows = list((await session.scalars(select(Sample))).all())
     assert len(rows) == 1
+
+
+async def test_commit_failure_returns_error(
+    app: FastAPI, client: AsyncClient, engine: AsyncEngine, sample_table: None
+) -> None:
+    @app.post("/test-commit-failure")
+    async def transact(session: SessionDependency) -> dict[str, str]:
+        # The missing non-null payload fails at the final commit/flush.
+        session.add(Sample(cost_nusd=1))
+        return {"status": "ok"}
+
+    response = await client.post("/test-commit-failure")
+    assert response.status_code == 500
+    assert response.json()["error"]["code"] == "internal_error"
+    async with make_session_factory(engine)() as session:
+        assert list((await session.scalars(select(Sample))).all()) == []
 
 
 def test_utc_type_none(engine: AsyncEngine) -> None:

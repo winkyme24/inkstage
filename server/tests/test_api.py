@@ -1,5 +1,4 @@
 from collections.abc import AsyncIterator
-from typing import NoReturn
 from unittest.mock import AsyncMock
 
 import pytest
@@ -52,7 +51,7 @@ async def test_app_error_locale(
     app: FastAPI, client: AsyncClient, locale: str, message: str
 ) -> None:
     @app.get("/test-error")
-    async def fail() -> NoReturn:
+    async def fail() -> None:
         raise AppError("not_found", 404, {"record_id": 123})
 
     response = await client.get("/test-error", headers={"Accept-Language": locale})
@@ -87,7 +86,7 @@ async def test_unhandled_redacts_content(
     app: FastAPI, client: AsyncClient, caplog: pytest.LogCaptureFixture
 ) -> None:
     @app.get("/test-crash")
-    async def crash() -> NoReturn:
+    async def crash() -> None:
         raise RuntimeError("private-manuscript")
 
     response = await client.get("/test-crash")

@@ -27,7 +27,9 @@ URL override, the SQLite file is `<DATA_DIR>/inkstage.db`.
 array; only the supplied English and Simplified Chinese catalogues are accepted.
 
 The application uses a single process. Each request database dependency owns one
-transaction, committing on success or rolling back on failure. SQLite connections
+transaction, committing on success or rolling back on failure. Routes use
+`SessionDependency`, which finishes the transaction before sending the response
+so commit failures also return the safe error envelope. SQLite connections
 enable foreign keys and WAL. Use generic SQLAlchemy `JSON` for future JSON columns.
 No application table is created by the empty baseline migration.
 

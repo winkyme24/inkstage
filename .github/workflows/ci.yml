@@ -48,4 +48,17 @@ jobs:
       - run: uv run pytest
       - run: uv run alembic upgrade head
       - run: uv run alembic check
+      - name: Start server and smoke-test health and docs
+        run: |
+          uv run uvicorn app.main:app --host 127.0.0.1 --port 8765 --no-access-log &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 50); do
+            if curl --fail --silent http://127.0.0.1:8765/api/health; then
+              break
+            fi
+            sleep 0.2
+          done
+          curl --fail --silent http://127.0.0.1:8765/api/health
+          curl --fail --silent http://127.0.0.1:8765/docs > /dev/null
 
