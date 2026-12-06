@@ -1,3 +1,5 @@
+from collections.abc import AsyncIterator
+from typing import NoReturn
 from unittest.mock import AsyncMock
 
 import pytest
@@ -21,7 +23,7 @@ async def test_health_database_failure(app: FastAPI, client: AsyncClient) -> Non
         "sensitive query", {}, Exception("secret connection details")
     )
 
-    async def broken_session():
+    async def broken_session() -> AsyncIterator[AsyncMock]:
         yield session
 
     app.dependency_overrides[get_session] = broken_session
@@ -50,7 +52,7 @@ async def test_app_error_locale(
     app: FastAPI, client: AsyncClient, locale: str, message: str
 ) -> None:
     @app.get("/test-error")
-    async def fail():
+    async def fail() -> NoReturn:
         raise AppError("not_found", 404, {"record_id": 123})
 
     response = await client.get("/test-error", headers={"Accept-Language": locale})
@@ -66,7 +68,7 @@ async def test_app_error_locale(
 
 async def test_validation_redacts_input(app: FastAPI, client: AsyncClient) -> None:
     @app.get("/test-validation")
-    async def validate(count: int):
+    async def validate(count: int) -> dict[str, int]:
         return {"count": count}
 
     response = await client.get("/test-validation?count=private-manuscript")
@@ -85,7 +87,7 @@ async def test_unhandled_redacts_content(
     app: FastAPI, client: AsyncClient, caplog: pytest.LogCaptureFixture
 ) -> None:
     @app.get("/test-crash")
-    async def crash():
+    async def crash() -> NoReturn:
         raise RuntimeError("private-manuscript")
 
     response = await client.get("/test-crash")

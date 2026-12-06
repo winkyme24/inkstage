@@ -1,7 +1,10 @@
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta, timezone
 from uuid import UUID
 
 import pytest
+from fastapi import FastAPI
+from httpx import AsyncClient
 from sqlalchemy import (
     JSON,
     Column,
@@ -22,28 +25,28 @@ from app.db.session import get_session, make_session_factory
 from app.db.types import Nusd, UTCDateTime
 
 
-class TestBase(DeclarativeBase):
+class SampleBase(DeclarativeBase):
     metadata = MetaData(naming_convention=NAMING_CONVENTION)
 
 
-class Sample(RecordMixin, TestBase):
+class Sample(RecordMixin, SampleBase):
     __tablename__ = "test_skeleton_sample"
-    payload: Mapped[dict] = mapped_column(JSON)
+    payload: Mapped[dict[str, object]] = mapped_column(JSON)
     cost_nusd: Mapped[int] = mapped_column(Nusd)
 
 
 @pytest.fixture
-async def sample_table(engine: AsyncEngine):
+async def sample_table(engine: AsyncEngine) -> AsyncIterator[None]:
     async with engine.begin() as connection:
-        await connection.run_sync(TestBase.metadata.create_all)
+        await connection.run_sync(SampleBase.metadata.create_all)
     try:
         yield
     finally:
         async with engine.begin() as connection:
-            await connection.run_sync(TestBase.metadata.drop_all)
+            await connection.run_sync(SampleBase.metadata.drop_all)
 
 
-async def test_types_roundtrip(engine: AsyncEngine, sample_table) -> None:
+async def test_types_roundtrip(engine: AsyncEngine, sample_table: None) -> None:
     instant = datetime(2026, 1, 2, 3, 4, 5, 123456, tzinfo=timezone(timedelta(hours=8)))
     factory = make_session_factory(engine)
     async with factory.begin() as session:
@@ -58,13 +61,14 @@ async def test_types_roundtrip(engine: AsyncEngine, sample_table) -> None:
         assert isinstance(identifier, UUID)
     async with factory() as session:
         restored = await session.get(Sample, identifier)
+        assert restored is not None
         assert restored.created_at == instant.astimezone(UTC)
         assert restored.created_at.tzinfo is UTC
         assert restored.payload == {"sample": "invented"}
         assert restored.cost_nusd == 9_007_199_254_740_993
 
 
-async def test_default_timestamp(engine: AsyncEngine, sample_table) -> None:
+async def test_default_timestamp(engine: AsyncEngine, sample_table: None) -> None:
     factory = make_session_factory(engine)
     async with factory.begin() as session:
         row = Sample(payload={}, cost_nusd=0)
@@ -73,7 +77,9 @@ async def test_default_timestamp(engine: AsyncEngine, sample_table) -> None:
         assert row.created_at.tzinfo is UTC
 
 
-async def test_naive_timestamp_rejected(engine: AsyncEngine, sample_table) -> None:
+async def test_naive_timestamp_rejected(
+    engine: AsyncEngine, sample_table: None
+) -> None:
     factory = make_session_factory(engine)
     with pytest.raises(StatementError):
         async with factory.begin() as session:
@@ -107,7 +113,7 @@ async def test_sqlite_pragmas(engine: AsyncEngine) -> None:
 
 
 async def test_session_commit_and_rollback(
-    app, client, engine: AsyncEngine, sample_table
+    app: FastAPI, client: AsyncClient, engine: AsyncEngine, sample_table: None
 ) -> None:
     from typing import Annotated
 
@@ -119,7 +125,7 @@ async def test_session_commit_and_rollback(
     @app.post("/test-transaction/{fail}")
     async def transact(
         fail: bool, session: Annotated[AsyncSession, Depends(get_session)]
-    ):
+    ) -> dict[str, str]:
         session.add(Sample(payload={"sample": "transaction"}, cost_nusd=1))
         await session.flush()
         if fail:
@@ -133,7 +139,7 @@ async def test_session_commit_and_rollback(
     assert len(rows) == 1
 
 
-def test_utc_type_none(engine) -> None:
+def test_utc_type_none(engine: AsyncEngine) -> None:
     column_type = UTCDateTime()
     assert column_type.process_bind_param(None, engine.dialect) is None
     assert column_type.process_result_value(None, engine.dialect) is None

@@ -65,6 +65,6 @@ def test_locale_keys_and_fallback() -> None:
         {"supported_locales": ()},
     ],
 )
-def test_invalid_locales(overrides: dict) -> None:
+def test_invalid_locales(overrides: dict[str, object]) -> None:
     with pytest.raises(ValueError):
         Settings(_env_file=None, **overrides)
