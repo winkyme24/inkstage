@@ -51,6 +51,8 @@ Things that happen but are never written as a scene — backstory, events betwee
 
 `narrative_pos` is the separate order in which the reader meets the scenes (flashbacks differ from `story_pos`). Chapters and volumes belong to the novel output module, not here.
 
+The author's **outline** (`outline-and-assist.md`) is the plan that comes before scenes: a tree of nodes in the author's own order. A scene will refer to the outline node it realises; the two stay separate tables.
+
 ### D3. Knowledge is derived by folding events along story order
 We store **knowledge events**: "in this scene, this character's stance on this fact became X, because Y". We do not store "what A knows now".
 
@@ -221,7 +223,7 @@ Promises made to the reader: foreshadowing, clues, open questions. Kept separate
 `status` is set by the author; a `payoff` link suggests `paid`. Before export, every `open` thread is listed for the author to pay off or drop.
 
 ### `ideas` †
-The idea pool: text, tags (JSON), check (JSON: the period reviewer's verdict and sources), placed_scene_id (nullable), status (`loose` / `placed` / `discarded`).
+The idea pool: text, tags (JSON), verification (JSON: the period reviewer's verdict and basis; stored as `check` until the migration in `outline-and-assist.md` renames it), placed_scene_id (nullable), status (`loose` / `placed` / `discarded`).
 
 ### Project settings
 `projects` gains `settings` (JSON, validated): theme statement, genres, target form, default rigour levels. Project-wide waivers ("do not question how high they can leap") live in `project_rules`: text, applies_to (check name, nullable), created_at.

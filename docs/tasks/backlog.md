@@ -16,11 +16,11 @@ Login, settings (keys, usage), project list, playground. `docker compose up` for
 Project settings, character cards, world entries, idea pool, single-question help, logic and period review, import/export. Depends on the story-layer design.
 
 - Cut so far (design §9 step 1, after Task 003): Task 005 project settings and rules, Task 006 entities, Task 007 idea pool.
-- Still to cut: single-question help, logic and period review (need Task 004 and a short prompt design), import/export.
+- Still to cut: single-question help and logic / period review — designed, together with the outline they hang on, in `docs/design/outline-and-assist.md` (proposed; no task before the owner approves it; its section 16 gives the build order). Import and export are part of that design (section 9); merging a bundle into an existing project, and importing cards from free text, are left for later.
 - Deferred to the scenes task: `ideas.placed_scene_id` and the `placed` status (no `scenes` table yet).
 
 ### Background runner for multi-call actions
-In-process asyncio tasks, status in the database, progress over SSE (`AGENTS.md` tech stack). Build it with the first feature that makes several model calls.
+In-process asyncio tasks, status in the database, progress over SSE (`AGENTS.md` tech stack). Build it with the first feature that makes several model calls. Its minimal form (polling, no SSE) is specified in `docs/design/outline-and-assist.md` section 10.
 
 ## Later
 
