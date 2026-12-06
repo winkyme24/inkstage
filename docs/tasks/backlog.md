@@ -106,3 +106,18 @@ The plan document is at v0.4 and reflects everything above. Where the plan and t
 - **Link-local under the override** (architect, Task 003): with `INKSTAGE_ALLOW_PRIVATE_BASE_URLS=true`, `169.254.169.254` and `fe80::/10` are still accepted. Block link-local even under the override: local models never live there, cloud metadata does.
 - **Cap precision** (architect, Task 003): a `monthly_cap_usd` with more than nine decimal places is rounded, so a tiny positive cap can become zero and block everything. Reject it with `validation_failed` instead of rounding.
 - **DNS timeout** (architect, Task 003): save-time `base_url` validation resolves DNS without a timeout. Add one, and treat a timeout as invalid.
+
+## Deployment checklist (before the first real use on the server)
+
+- **Anthropic live check** (deferred by the owner from Task 004 on 2026-12-06): one non-streaming and one streaming call per Claude model in the catalogue, one with `temperature` set; compare tokens and cost with the Anthropic console. If a model rejects `temperature`, the adapter raises `NotSupported` before sending.
+- **One-command smoke test**: add `python -m app.cli smoke-test` that logs in as a given user, calls each configured credential once (non-streaming and streaming) through the router, and prints pass/fail with recorded tokens and cost, so live checks no longer need manual steps.
+
+## Follow-ups from the Task 004 review (architect)
+
+- **Ordinary write requests on SQLite** still start with a deferred `BEGIN`; use the immediate session factory for non-GET requests on SQLite.
+- **Cap check cost:** aggregate in SQL (sum of known costs plus a count of unknown-cost calls) before the workbench makes thousands of calls a month.
+- **403 is not always a dead key:** only 401 marks a credential `invalid`; a 403 (model not enabled, region, WAF) fails over without invalidating.
+- **Pinned address fallback:** try the validated addresses in order on connect failure, not only the first (IPv6 that resolves but does not route).
+- **Outbound proxy:** an explicit proxy setting for the two official adapters, for self-hosters who can only reach the APIs through a proxy (`trust_env` stays off for pinned calls).
+- **Distinct error when every key was skipped** (over cap, disabled), instead of `ai.all_credentials_failed` with an empty list.
+- **HTTP client per call** costs a TLS handshake each time; pool per credential when the workbench needs it.
