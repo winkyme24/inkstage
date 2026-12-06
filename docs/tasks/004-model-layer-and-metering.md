@@ -130,3 +130,27 @@ If every pair is skipped or fails, raise `ai.all_credentials_failed` with the er
 ## Out of scope
 
 Platform key pool, credits, estimates, reservations, pricing or routing admin (backlog). Background runner for multi-call actions (backlog, with the first feature that needs it). Image, audio and video generation. Frontend and Docker.
+
+## Addenda from the reviews of Tasks 002 and 003 (binding)
+
+These come from the coordinator and architect reviews of PRs #7 and #8 and from `AGENTS.md` rules 3 and 5 as updated in PR #9. Where they differ from the sections above, they win.
+
+1. **Owner-carrying keys** (`AGENTS.md` rule 3). `actions`, `model_calls` and `usage_events` each declare `UNIQUE (id, owner_id)`. Every reference to another owned table is a composite foreign key that includes `owner_id`:
+   - `model_calls (action_id, owner_id) → actions (id, owner_id)`
+   - `model_calls (credential_id, owner_id) → credentials (id, owner_id)`
+   - `usage_events (call_id, owner_id) → model_calls (id, owner_id)`
+   - `actions` / `model_calls (project_id, owner_id) → projects (id, owner_id)` where `project_id` is set (a nullable composite key is fine on both engines).
+   The metadata tests added in Task 003 must pass for the new tables.
+2. **One append-only mechanism** (`AGENTS.md` rule 5). Task 002's trigger SQL is inline in migration `0002`. Extract it first into a migration helper that takes a table name (for example `append_only(table)` / `drop_append_only(table)`), keep `0002`'s behaviour unchanged, and use it for `model_calls` and `usage_events`. Tests on both new tables: `UPDATE`, `DELETE`, SQLite `INSERT OR REPLACE` / `REPLACE`, PostgreSQL `TRUNCATE` and `INSERT … ON CONFLICT DO UPDATE` are rejected and leave the row unchanged. Task 006 will reuse the same helper.
+3. **Writes go through the repository.** The unit-of-work guard from Task 003 rejects `session.add` / `session.delete` of owned objects outside `unscoped(...)`. Record actions, calls and usage through `OwnedRepository` (or a subclass). The stale-action sweep at startup is the one place that may run `unscoped("mark stale actions interrupted")`.
+4. **Call-time outbound checks.** Before each request with a `base_url`:
+   - call `validate_outbound_url` again, and **connect only to an address that passed validation** (resolve, validate every answer, then pin the connection to a validated address while keeping the original host for TLS and the `Host` header), so a DNS answer that changes between check and connect cannot reach a private address;
+   - do not follow redirects;
+   - keep a test that 6to4 (`2002::/16`), NAT64 (`64:ff9b::/96`) and Teredo forms embedding a private IPv4 address are rejected, so a Python upgrade cannot change it silently.
+5. **Two fixes to `validate_outbound_url` itself** (it is shared by save time and call time):
+   - block link-local addresses (`169.254.0.0/16`, `fe80::/10`) **even when** `INKSTAGE_ALLOW_PRIVATE_BASE_URLS=true`;
+   - resolve DNS with a timeout (setting `INKSTAGE_DNS_TIMEOUT_SECONDS`, default 5); a timeout is an invalid URL.
+6. **SQLite write contention.** Calls finish concurrently (streams, failover), and SQLite can refuse a deferred transaction's read-to-write upgrade with "database is locked". Choose either `BEGIN IMMEDIATE` for transactions that write, or a bounded retry on that specific error, implement it in `app/db/session.py`, add a test with concurrent writers on SQLite, and explain the choice under **Open questions** for the architect.
+7. **`openai_compatible` uses Chat Completions**, as stated in §2 — not the Responses API — because the common compatible providers (DeepSeek, xAI, Google's compatibility endpoint) support Chat Completions.
+
+Not in this task (backlog): binding ciphertext to its row, rejecting caps with more than nine decimals, trimming whitespace from pasted keys.
