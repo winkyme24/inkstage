@@ -9,9 +9,11 @@
 >
 > **求助的方式：**指着脉络上的一段或一个节点发起。工具看到的是：上游已定的节点（当作事实）、下游已定和"必须到达"的节点（不能破坏，最好呼应）、相关的人物卡。给出的每个方案都是一小串可以写回脉络的节点，并且要说明它凭什么站得住、怎么一举多得、用了哪些已有的人和事、为后面埋了什么。作者选中、改过之后写回脉络，那一段就从"想不通"变实了。
 >
+> **来了又走，走了又来：**这是项目一开始就定的原则。只带一个前因、一个后果进来，把中间接上就走，是完整的一次使用，不需要先建人物卡、填设置。任何时候都可以把做到一半的东西整个导出带走，以后再原样导回来接着做。导出有两种：给人看、能贴到别处的 Markdown，和能无损导回的项目文件。
+>
 > **其余决定不变：**求助记录与条目共用一套结构；在后台运行；对贴进来的正文做逻辑与考据审核时用"主审、独立复核、对账"三步；考据先凭模型知识，联网核实是随时可发起的单独一步，用作者自己的密钥；点子不筛；提示词是带版本号的文件。
 >
-> 2026-12-06 与项目所有者三次确认后的版本。
+> 2026-12-06 与项目所有者四次确认后的版本。
 
 Status: **proposed**; approved when this PR is merged. Author: architect. Tasks are cut from it after approval.
 
@@ -33,7 +35,9 @@ The three ways of working are not modes to choose between. They are different st
 
 At any time, anywhere on the outline: **bridge**, **justify**, **enrich the cast**, **ground an emotion**, or just ask.
 
-In scope: the outline; the tools above; review of a pasted passage for logic and period; the period check of an idea; online verification; the minimal background runner.
+**The smallest use is a complete use.** An author who brings one cause and one consequence, and wants only the join, creates two nodes and runs `bridge`. No cards, no theme, no settings are required for any tool; each works with whatever the project holds and says less when it knows less. And the author can leave with the result at any point and come back with it later (D9).
+
+In scope: the outline; import and export at every step; the tools above; review of a pasted passage for logic and period; the period check of an idea; online verification; the minimal background runner.
 
 Out of scope: scenes, facts and knowledge events and everything that needs them; the workbench; learning from choices (this design only records them); the frontend.
 
@@ -95,10 +99,20 @@ First review; an independent second review that never sees the first; then the s
 The stress test of an outline uses the same finding shape and may use the same second review.
 
 ### D7. Period review states its basis; online verification is a separate step
-The period reviewer works from the model's own knowledge. Every finding carries `basis` and `confidence`; the prompt forbids citing a specific source unless it is in a lore card. Lore marked `invented` or `artistic_licence`, and anything covered by a project rule, is not flagged. Results are labelled "model knowledge, not verified online" until an online verification is attached (section 11).
+The period reviewer works from the model's own knowledge. Every finding carries `basis` and `confidence`; the prompt forbids citing a specific source unless it is in a lore card. Lore marked `invented` or `artistic_licence`, and anything covered by a project rule, is not flagged. Results are labelled "model knowledge, not verified online" until an online verification is attached (section 12).
 
 ### D8. Options are not filtered; prompts are versioned files
 Every option the model produced is returned, in its order. Prompts live in `server/app/prompts/<tool>.md` with a `version`; each run records the versions it used. They are in English and tell the model to answer in the project's writing language.
+
+### D9. Come and go: everything can be taken out and brought back
+From the first plan of this project: an author may build a whole story here, or use one step and leave. So:
+
+- **Nothing is required before a tool can be used** (section 1).
+- **Everything the author has made can be exported at any time**, whole or in part, in a form they can read and use elsewhere.
+- **What was exported can be imported again** and work continues where it stopped, with nothing lost.
+- **Material made elsewhere can be brought in** as text and turned into nodes.
+
+Section 9 specifies the two export forms and the import.
 
 ## 3. The outline
 
@@ -144,11 +158,15 @@ The existing free-text `theme` in project settings stays as the one-line stateme
 | `free_question` | optional | Answers a question in the light of the outline | answer, options if asked |
 | `review_logic`, `review_period` | none (pasted passage, up to 30 000 characters; the client warns above 12 000) | Review written text | findings |
 | `verify_idea` | none | Period check of an idea | 1 verdict |
-| `verify_online` | none | Checks a claim on the web (section 11) | 1 verification |
+| `verify_online` | none | Checks a claim on the web (section 12) | 1 verification |
 
 ### Notes per tool
 
-**`guide`** is for the author who has only an intention. It is not a questionnaire. Each step looks at everything the project holds — theme, cards, outline, and the questions already answered in this session — decides what single thing is most worth knowing next, and asks it, with two to four suggested answers and room for the author's own. After each answer it proposes at most three small things: a node, a character or place card, a line for the theme. Nothing is written unless the author adopts it. The session's memory is the project itself plus the session's earlier questions and answers; runs of one session share a `session_id`.
+**`guide`** is for the author who has only an intention ("I want to write a cultivation story"). It is not a questionnaire. Each step looks at everything the project holds — theme, cards, outline, and the questions already answered in this session — decides what single thing is most worth knowing next, and asks it, with two to four suggested answers and room for the author's own. After each answer it proposes at most three small things: a node, a character or place card, a line for the theme. Nothing is written unless the author adopts it. The session's memory is the project itself plus the session's earlier questions and answers; runs of one session share a `session_id`.
+
+What is "most worth knowing next" depends on the genre. Each genre code has a short **decision list** in `server/app/prompts/genres/<code>.md`: the things a story of that kind usually has to settle, in a sensible order (for cultivation fiction: what the protagonist's edge is, how the power system works and what it costs, the tone and sub-type the author is after, who the leads are and what binds them, who stands in the way). The guide is given the lists for the project's genres and asks about the first item the project does not yet answer; it may leave the list when the author's answers lead elsewhere. The lists are versioned with the prompts and are suggestions to the model, not a form shown to the author. A genre without a list uses a general one.
+
+Answers about tone and sub-type have a place to go: project settings gain `tags` (schema version 2), up to 20 short free-text labels in the author's own words. The guide may propose tags, a genre, the theme line, nodes and cards.
 
 **`import_outline`** must not improve the author's outline. It splits and labels: one node per event or turn, in the author's own words, `fixed` where the text is definite and `rough` where it hedges, `open` where the author wrote that they do not know. It may nest when the text has parts.
 
@@ -165,7 +183,7 @@ The existing free-text `theme` in project settings stays as the one-line stateme
 ### Item content
 - **Option** (outline tools): `title`, `flavour` (`expected` / `surprise`), `nodes` (the proposed nodes: title, body, purpose, state, entity names resolved to ids where they match), and the D3 fields. `enrich_cast` figures add the fields above.
 - **Question** (`guide`): `text`, `why_this` (one line: what the answer will unlock), `suggestions` (2–4 short answers).
-- **Proposal** (`guide`): `target` (`node` / `entity` / `theme`) and the content to create.
+- **Proposal** (`guide`): `target` (`node` / `entity` / `theme` / `genre` / `tag`) and the content to create.
 - **Finding**: `check` (`logic`, `motive`, `providence`, `setting`, `knowledge`, plus `thread` and `earned` for outline findings), `severity`, `problem`, `suggestion` (optional), and its anchor: `node_ids` for outline findings, or `quote` for passage findings (the server checks the quote occurs in the passage and marks it `unanchored` if not). `basis` and `confidence` are required for period findings. `agreement` is set by reconcile.
 - **Verdict**: `attested` / `plausible` / `doubtful` / `anachronistic`, `summary`, `basis`, `confidence`.
 
@@ -247,7 +265,30 @@ Under `/api/projects/{project_id}/assist`:
 - `POST /runs/{id}/items/{item_id}/verify-online`, and `POST /api/projects/{project_id}/ideas/{idea_id}/verify-online`.
 - `DELETE /runs/{id}` — erases the content.
 
-## 9. Runner
+## 9. Import and export
+
+No model calls except where stated.
+
+### Export
+`GET /api/projects/{project_id}/export` with `format` and `scope`.
+
+| Format | For | Content |
+| --- | --- | --- |
+| `markdown` | Reading, pasting into another tool, keeping a copy | The outline as nested headings with each node's state, pin and purpose; cards as sections by kind; ideas as a list |
+| `bundle` | Coming back | One JSON file, lossless: format version, project name and writing language, settings, rules, entities (current content; revision history on request), outline nodes, ideas |
+
+`scope`: the whole project; one outline node with its subtree; selected entities. A subtree export in Markdown is how an author takes one finished stretch away.
+
+Never exported: credentials, usage and cost records, other users' anything. Assist runs are not part of a bundle; what the author adopted from them already is, as nodes and cards.
+
+### Import
+- `POST /api/projects/import` with a bundle → a **new project** owned by the caller. Every id is regenerated and every reference inside the bundle (parents, entity links, relations) is remapped; a reference that points outside the bundle is dropped and reported. The content is validated by the same models as the ordinary endpoints, so an edited or hand-written bundle is checked like any other input. Size limit 20 MB.
+- Merging a bundle into an existing project is not in this version; it is noted in the backlog.
+- Text from elsewhere comes in through `import_outline` (section 4), which uses a model and therefore does not promise an exact round trip. Markdown exported from here is ordinary text to that tool.
+
+A bundle's format version lets later releases read older files; a bundle from a newer release is refused with a clear error.
+
+## 10. Runner
 
 `app/services/runner.py`, deliberately small:
 
@@ -257,7 +298,7 @@ Under `/api/projects/{project_id}/assist`:
 - Startup: runs still `queued` or `running` become `interrupted`, alongside the existing sweep of stale actions. Shutdown cancels running tasks first.
 - Single process. Nothing survives a restart, by design; the author re-runs.
 
-## 10. Model selection and output handling
+## 11. Model selection and output handling
 
 Catalogue roles, all `strong` tier by default: `assist` (outline tools and `guide`), `review.logic` (also `stress_test`), `review.period` (also `verify_idea`). `import_outline` and `arrange` may use `fast`.
 
@@ -269,7 +310,7 @@ For second reviews the router gains one argument, `avoid` (the provider and mode
 - A provider error fails the run with its `ai.*` code; `ai.outcome_unknown` is not retried. A failed second review or reconcile keeps the first review (`partial`).
 - No prompt, outline, passage or item text is ever logged (rule 1).
 
-## 11. Online verification
+## 12. Online verification
 
 The author can ask, at any time, for a claim to be checked against the web: a period finding, an idea's verdict, or an idea not yet checked. It runs on the author's own key, through the provider's own web-search tool, and is metered like every other call.
 
@@ -281,7 +322,7 @@ The author can ask, at any time, for a claim to be checked against the web: a pe
 
 **Tool `verify_online`** writes to the item's `verification` (or the idea's): `status` (`supported` / `contradicted` / `inconclusive`), `summary`, `sources` (only from the returned citations; the server drops any other URL), `checked_at`, `run_id`. It never changes the finding or its state, and verifying again replaces the previous result. Sources are stored as strings and shown as links.
 
-## 12. Prompt outlines
+## 13. Prompt outlines
 
 Full wording is written in the implementing tasks and reviewed by the architect. The structure and the instructions that matter are fixed here.
 
@@ -327,7 +368,7 @@ Do not rewrite fixed or pinned nodes. Do not write prose scenes.
 
 **`review_logic`**, **`review_period`** and **reconcile** are as in the review of written text: quote the exact words, report only the named kinds of problem at the project's rigour, give basis and confidence for period findings, never invent a source, return an empty list when the text holds; the reconciler classifies every finding from both lists and adds none.
 
-## 13. What must be tested
+## 14. What must be tested
 
 All with the fake adapter and scripted outputs:
 
@@ -339,29 +380,33 @@ All with the fake adapter and scripted outputs:
 - Reviews: the second review never receives the first review's text; `agreement` set; a failed second review keeps the first; quote anchoring; rigour changes the instruction sent.
 - Runner: status and step transitions, cancel, interrupted on restart, concurrency cap, no pooled connection checked out during a model call.
 - Erasure wipes content and keeps the row; adopted nodes survive it.
+- Every tool runs on a project with two nodes and nothing else.
+- Export and import: a bundle exported and imported gives a project equal in content with all ids new and all internal references intact; a reference outside the bundle is dropped and reported; a tampered bundle is rejected by validation; no credential or usage data appears in any export; subtree and selection scopes; the importing user owns every row.
+- `guide` receives the decision lists of the project's genres and the general list otherwise.
 - No content in logs at DEBUG.
 
-## 14. Trial
+## 15. Trial
 
-Prompt quality cannot be unit-tested. After step 3 of the build order the owner uses their real outline, through the API: import it, run `stress_test`, then `bridge` or `justify` on three stretches that are actually stuck, and `enrich_cast` once. For every option and finding: would keep / would not / wrong. Record the counts and the cost per run; no manuscript text leaves the owner's machine.
+Prompt quality cannot be unit-tested. After step 4 of the build order the owner uses their real outline, through the API: import it, run `stress_test`, then `bridge` or `justify` on three stretches that are actually stuck, and `enrich_cast` once. For every option and finding: would keep / would not / wrong. Record the counts and the cost per run; no manuscript text leaves the owner's machine.
 
 What to look for, as a judgement and not a measured standard: at least one way per run the author would keep or build on; ways that use what the story already has; few findings that are simply wrong. A tool that falls short gets a new prompt version and the trial repeats for it. `guide` is tried separately, on a new empty project.
 
-## 15. Build order
+## 16. Build order
 
 1. **Outline nodes**: table, API, move, bulk create. No model calls. Architect review (new owned table).
-2. **Runner, runs and items, context assembly, adoption; `free_question` and `import_outline` end to end.** Architect review.
-3. **`bridge`, `justify`, `enrich_cast`, `ground_emotion`.** The owner's stuck points. Architect reviews the prompts. → **Trial** (section 14).
-4. **`stress_test`, `flesh_out`, `arrange`.** Architect reviews the prompts.
-5. **`guide`.** Architect reviews the prompt.
-6. **Router `avoid`; `review_logic`, `review_period`, reconcile, `verify_idea`.** Architect review (routing) and prompts.
-7. **Online verification.** Architect review (model layer and metering).
+2. **Export and import** (section 9), and the `tags` setting. No model calls. Architect review (bundle import creates owned rows in bulk).
+3. **Runner, runs and items, context assembly, adoption; `free_question` and `import_outline` end to end.** Architect review.
+4. **`bridge`, `justify`, `enrich_cast`, `ground_emotion`.** The owner's stuck points. Architect reviews the prompts. → **Trial** (section 15).
+5. **`stress_test`, `flesh_out`, `arrange`.** Architect reviews the prompts.
+6. **`guide`**, with the genre decision lists. Architect reviews the prompt and the lists.
+7. **Router `avoid`; `review_logic`, `review_period`, reconcile, `verify_idea`.** Architect review (routing) and prompts.
+8. **Online verification.** Architect review (model layer and metering).
 
-Steps 4, 5 and 6 are independent of one another.
+Steps 5, 6 and 7 are independent of one another. Step 2 can run alongside step 3.
 
 Everything here is reachable only through the API until the frontend shell exists. The outline is the screen the frontend should be built around.
 
-## 16. Decisions confirmed by the owner (2026-12-06)
+## 17. Decisions confirmed by the owner (2026-12-06)
 
 1. **The outline is the spine; help is asked at a place on it.** The clearer the outline, the less the tool does.
 2. **Every kind of author is served by the same outline**: guided from nothing, checked and fleshed out from a full outline, arranged and bridged from fragments.
@@ -370,3 +415,5 @@ Everything here is reachable only through the API until the frontend shell exist
 5. **Period review uses model knowledge first; online verification is a required feature**, at any time, on the author's own key.
 6. **Passage limit 30 000 characters**, with a warning above 12 000.
 7. **Runs are kept until the author deletes them; deleting erases the content.**
+8. **Come and go.** One join between a cause and a consequence is a complete use; nothing has to be set up first. Everything can be exported at any step and imported again to continue (D9, section 9).
+9. **The guide follows the genre**: for each genre, the decisions a story of that kind has to make, asked one at a time.
