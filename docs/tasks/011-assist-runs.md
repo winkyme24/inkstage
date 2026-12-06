@@ -16,6 +16,14 @@ Every later tool is "a prompt, an input schema and an output schema" (design D4)
 
 ## Scope
 
+### 0. Close the credential-availability gap first (architect, PR #25 final review)
+
+Do this before anything else, in its own commit:
+- `resolve()` in `app/ai/router.py` counts `active` and `disabled` credentials as existing but not `invalid` ones. Treat `invalid` like `disabled`: when the user has credentials for the tier but none is usable, return `ai.no_usable_credentials`, not `ai.no_credential_for_tier`.
+- An explicit `credential_id` whose credential is `invalid` also returns `ai.no_usable_credentials` (422), no longer 404.
+- `ai.no_usable_credentials` carries the reasons as counts in `params`: `{disabled, invalid, over_cap}`.
+- One test per case: only disabled, only invalid, only over cap, a mix (counts correct), explicit disabled, explicit invalid; streaming and non-streaming give the same code and params.
+
 ### 1. Migration `0010`
 
 - `outline_nodes.revision` — integer, not null, server default `1`, CHECK `>= 1`. Existing rows get 1.
@@ -85,6 +93,8 @@ Prompt file `server/app/prompts/free_question.md` with a `version` header, in En
 - `DELETE /runs/{id}` — **erases**: `input`, `anchor`, `manifest` → `{}`, every item's `content` → `{}` and `note` → null, `erased_at` set, in one transaction; afterwards 404 and not listed. A running run is cancelled first. Nodes already adopted keep their `origin_item_id`.
 
 ## Tests required
+
+- §0: the cases listed there.
 
 All with the fake adapter and scripted outputs, on both engines:
 - Revision: +1 on a real PATCH and on each move/unplace; unchanged on no-op PATCH, on renumbering (siblings and the moved node's neighbours), on soft delete; bulk-created nodes start at 1; migration gives existing rows 1.
