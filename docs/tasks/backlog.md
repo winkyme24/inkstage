@@ -79,3 +79,9 @@ See `AGENTS.md` rule 4. Compliance review for a hosted deployment, if ever neede
 
 ### Project plan
 The plan document is at v0.4 and reflects everything above. Where the plan and this repository disagree, the repository wins.
+
+## Follow-ups from code review (coordinator)
+
+- **Expired sessions** (from Task 002): rows past `expires_at` are never purged. Delete them on login or with a CLI command.
+- **Allowed origins** (from Task 002): `INKSTAGE_ALLOWED_ORIGINS` defaults to empty, so browser writes are refused until it is set. The frontend/Docker task must set or derive it (e.g. from a public URL setting) and document it.
+- **Profile locale error** (from Task 002): `PATCH /api/me` with an unsupported locale should return `validation_failed` with the field in `params`, like other validation errors.
