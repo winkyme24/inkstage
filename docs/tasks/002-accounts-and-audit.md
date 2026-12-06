@@ -54,9 +54,9 @@ Locale resolution from Task 001 now prefers the logged-in user's `locale`.
 | `manage_operators` | ✓ | |
 | `manage_users` | ✓ | ✓ |
 | `view_global_usage` | ✓ | ✓ |
-| `view_user_content` | ✓ | |
 
 - `admin` implicitly holds every permission and is not listed in the file. `user` holds none.
+- There is deliberately no permission for reading other users' content (`AGENTS.md` rule 4).
 - Loaded and validated at startup. The server refuses to start if the file names an unknown role or permission, grants anything to `user`, mentions `admin`, or gives `operator` a permission `super_admin` lacks.
 - `require(permission)` is the FastAPI dependency routes will use. No route needs it yet; test it with a route registered only in the test suite.
 
@@ -102,4 +102,4 @@ Passwords are read from an interactive prompt or with `--password-stdin`. Never 
 
 ## Out of scope
 
-HTTP endpoints for managing users or reading the audit log, and managers viewing user content (backlog: admin console). API tokens (backlog). Projects and credentials (Task 003).
+HTTP endpoints for managing users or reading the audit log (backlog: admin console). API tokens (backlog). Projects and credentials (Task 003).

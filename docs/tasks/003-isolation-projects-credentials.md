@@ -13,7 +13,7 @@ The isolation mechanism every later table will use, proven on two real resources
 ### 1. Ownership scoping (`app/core/ownership.py`)
 - `OwnedMixin`: `owner_id` → `users.id`, non-null, indexed.
 - `OwnedRepository[Model]`: `get`, `list` (paginated), `create`, `update`, and `soft_delete` where the model supports it. Every statement is filtered by the current user's id and marked with the execution option `owner_scope`.
-- **Guard:** a `do_orm_execute` listener that raises if a top-level `SELECT`, `UPDATE` or `DELETE` touches an `OwnedMixin` entity without `owner_scope`. Skip relationship and column loads. The only escape is `unscoped(reason: str)`, for the CLI and for future audited manager reads; nothing in `app/api/` may use it in this task.
+- **Guard:** a `do_orm_execute` listener that raises if a top-level `SELECT`, `UPDATE` or `DELETE` touches an `OwnedMixin` entity without `owner_scope`. Skip relationship and column loads. The only escape is `unscoped(reason: str)`, for the CLI and for aggregate reports that expose no content (for example global usage totals); nothing in `app/api/` may use it in this task.
 - A record owned by someone else behaves exactly like a missing one: 404 with `not_found`.
 
 ### 2. Isolation test suite (`tests/isolation/`)
@@ -76,4 +76,4 @@ Responses show the masked key only (`…` + `key_last4`). `key_last4` is stored 
 
 ## Out of scope
 
-Platform-owned credentials and any credential sharing (backlog: platform pool). Managers reading other users' projects (backlog: admin console). Calling providers (Task 004).
+Platform-owned credentials and any credential sharing (backlog: platform pool). Calling providers (Task 004).

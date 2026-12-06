@@ -104,7 +104,8 @@ data/                  runtime data (database, uploads). Git-ignored. Never comm
 ### 4. Roles and permissions
 - Four tiers, top to bottom: `admin` (exactly one), `super_admin`, `operator`, `user`. An account has exactly one role. There are no per-user permission grants.
 - **Hard rules live in code and cannot be configured away:**
-  - Any action on another account, including reading its content, requires the target's tier to be **strictly below** the actor's.
+  - Any action on another account requires the target's tier to be **strictly below** the actor's.
+  - **No role can read another user's creative content.** There is no permission for it and no code path. If a deployment ever needs compliance review, it will be a separate, off-by-default setting designed in its own task, disclosed in the terms of service and visible to the affected user.
   - Nobody can change their own role or status.
   - A role can only be granted if it is strictly below the granter's.
   - The `admin` account cannot be disabled, demoted or deleted. Its password is reset only from the CLI.
@@ -113,7 +114,7 @@ data/                  runtime data (database, uploads). Git-ignored. Never comm
 - User accounts are never hard-deleted, only disabled.
 
 ### 5. Audit log
-- Every management action (and every view of another user's content) writes an audit entry: actor, the actor's role **at that moment**, action, target, timestamp, details.
+- Every management action writes an audit entry: actor, the actor's role **at that moment**, action, target, timestamp, details.
 - The audit log is **append-only**, enforced in the database by triggers on both SQLite and PostgreSQL and by an ORM guard.
 - Visibility is by the recorded role: a viewer sees entries whose actor role is strictly below their own. `admin` sees everything. Nobody but `admin` sees entries of their own tier. Ordinary users never see audit entries.
 - An audit entry is written in the same transaction as the action it records.

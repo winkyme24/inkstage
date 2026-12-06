@@ -25,9 +25,9 @@ In-process asyncio tasks, status in the database, progress over SSE (`AGENTS.md`
 ## Later
 
 ### Admin console API
-- HTTP endpoints for creating, disabling and re-roling accounts; reading the audit log; viewing another user's content.
-- Every one of them applies the hard rules in `AGENTS.md` rule 4, in particular **target strictly below the actor** — including content views (a `super_admin` must not be able to read the admin's or another `super_admin`'s projects).
-- Content views go through `unscoped(reason)` and write `content.viewed`. Decide then whether listing counts as viewing.
+- HTTP endpoints for creating, disabling and re-roling accounts, and for reading the audit log.
+- Every one of them applies the hard rules in `AGENTS.md` rule 4, in particular **target strictly below the actor**.
+- **No endpoint exposes another user's creative content** (decided 2026-12-06). Usage reports show totals and metadata only.
 - Record refused attempts as well as successful actions.
 - User groups, if wanted, need their own table and design; nothing refers to groups today.
 
@@ -46,10 +46,36 @@ For the "every feature has an API" promise. Add beside the cookie in `get_curren
 ### Other capabilities
 Image, audio, video, 3D adapters and their units (`image`, `second`).
 
-## Decisions for the project owner (not coding tasks)
+## Decisions made on 2026-12-06 (constraints for the tasks above)
 
-- **Contributor agreement** (CLA or DCO) before the first outside contribution is merged.
-- **Admin access to user content**: make it a deployment setting and state it in the terms of service before opening to other users.
-- **Cross-vendor review with a single key**: what the review panel does when a user has keys for only one provider.
-- **Cost per scene**: estimate actors × versions × reviewers against the monthly budget before building the scene workbench.
-- **Project plan**: v0.3 predates several decisions (name, licence, open-source timing, key storage). Publish a v0.4 or move the settled parts into `docs/`.
+### Contributor agreement: CLA
+- Outside contributions require a **licence-grant CLA**: contributors keep their copyright and grant the project owner the right to license their contribution under other terms as well. Not a copyright assignment.
+- The open-source edition stays under AGPL-3.0. This promise is stated in the README.
+- Before the first outside PR is merged: have the CLA text reviewed by a lawyer, add `CLA.md` and `CONTRIBUTING.md`, and enable a CLA-signing bot on pull requests. Until then, outside PRs stay unmerged.
+
+### No access to user content
+See `AGENTS.md` rule 4. Compliance review for a hosted deployment, if ever needed, is a separate off-by-default setting: disclosed in the terms of service, every access visible to the affected user.
+
+### Review independence (scene workbench)
+- Hard rule: the writer and the reviewer are never the same model call, and the reviewer never sees the first reviewer's verdict or reasoning before forming its own.
+- A different vendor is preferred, not required. Three levels, chosen automatically from the user's credentials and shown next to every review result:
+
+| User has | Second review by | Label |
+| --- | --- | --- |
+| keys for two vendors | the other vendor | cross-vendor |
+| one vendor, two models | the other model | same-vendor |
+| one model | a separate call of the same model | single-model |
+
+- No level blocks the run. The UI may suggest adding a second vendor.
+- "Logic and aesthetics reviewed by Claude" is a default in `models.yaml` roles, not a rule.
+
+### Cost defaults (scene workbench)
+- Actors use the `fast` tier; reviewers and the writer use `strong`. All configurable.
+- A per-scene budget (default 2 USD, per project) and an estimate shown before a run.
+- Full review only for the versions the author shortlists; the other versions get a hard-flaw check on the `fast` tier.
+- Default batch: two expected versions plus one surprise. A cap on dialogue rounds.
+- Character cards and scene setup are sent as a cacheable prefix.
+- **Before building the workbench:** run one real scene by hand through the playground (Task 004) and replace the planning estimate (about 0.5M input and 35k output tokens per scene) with measured numbers.
+
+### Project plan
+The plan document is at v0.4 and reflects everything above. Where the plan and this repository disagree, the repository wins.
