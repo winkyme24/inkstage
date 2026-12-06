@@ -2,7 +2,7 @@
 
 > 中文摘要：灵感池。作者随手丢进来的碎片（人物、地点、事件、想要的剧情走向、史书里看到的冷门器物和习俗、某个意象），可以加标签、筛选、搜索、丢弃和找回。考据核实结果的字段先留好，但本任务不调用 AI，不填它。"安放到某场戏"要等场景表建好再加。不做界面。依据 `docs/design/story-layer.md` 第 3 节 `ideas` 和第 9 节第 1 步。
 
-**Prerequisite:** Task 005 merged (shared project-child helper). Independent of Task 006; either may go first. **Read `AGENTS.md` and `docs/design/story-layer.md` §3 `ideas` first.**
+**Prerequisite:** Task 006 merged (project-child helper hardening, project-level writes). May run in parallel with the `usage_events` fix PR (`fix/usage-events-replace-guard`, migration `0007`): **whichever of the two merges second rebases onto `main` and points its migration's `down_revision` at the new head**; `alembic heads` must show one head. **Read `AGENTS.md` (rules 3, 5, 9), `docs/design/story-layer.md` §3 `ideas` and the Task 006 code (`app/services/entities.py`, `app/services/projects.py`) first.**
 
 **Review:** adds an owned table → coordinator review, then architect final review (`docs/workflow.md` rule 2).
 
@@ -24,7 +24,17 @@ A place to drop fragments at any time, find them again, and later hand them to t
 
 `placed_scene_id` and the `placed` status from the design are **not** added in this task: the `scenes` table does not exist yet. They arrive with the scenes task (design §9 step 2), which adds the column, the foreign key and the status value together.
 
-### 2. Endpoints (under `/api/projects/{project_id}/ideas`)
+### 2. Writes and patterns reused from Task 006
+
+- **Keys:** the model's `__table_args__` start with `*project_child_constraints("ideas")`. The metadata test from Task 006 §0 fails otherwise.
+- **Project-level writes:** every create, change and delete runs in one short write transaction that first takes the project row (`FOR UPDATE` on PostgreSQL, the immediate transaction on SQLite), exactly like entities. Do not copy `entity_writer`: move it to `app/services/projects.py` as one shared helper (e.g. `project_writer(factory, owner_id, project_id)`) and use it from both modules.
+- **Locked stores only write** (architect, PR #16 review): since this task touches `app/services/entities.py` anyway, make `EntityStore` remember whether it was built with the project lock and refuse `create` / `replace` when it was not (`RuntimeError`, with a test). Give the idea service the same property.
+- **Search and tags:** case-insensitive matching uses `str.casefold()` in Python, as entity search does, so SQLite and PostgreSQL behave the same. Tag uniqueness compares casefolded values; the stored tag keeps the author's spelling of the first occurrence.
+- **Text:** reject `\x00` in `text` and tags the same way Task 006 does (Task 008 replaces this with a shared type later).
+- **Validation errors:** same envelope as Task 006, never echoing input values.
+- **Append-only:** this task adds no append-only table, so `AGENTS.md` rule 5 (every unique key passed to `append_only()`) does not apply. If you find yourself adding one, stop and ask.
+
+### 3. Endpoints (under `/api/projects/{project_id}/ideas`)
 - `GET` — paginated, newest first; filters: `status` (default `loose`; `all` for both), `tag` (repeatable, all must match), `q` (case-insensitive substring on text). Excludes soft-deleted.
 - `POST` — `{text, tags?}`.
 - `GET /{idea_id}`
