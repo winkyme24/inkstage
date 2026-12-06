@@ -1,8 +1,10 @@
 # Backend development
 
-Task 001 supplies the backend skeleton. This Task 002 branch adds accounts,
-revocable sessions, roles, policy validation, and an append-only management audit
-for review. There are no management HTTP endpoints, AI calls, or frontend.
+The backend API: accounts and roles with an append-only audit log, owner-scoped
+projects and encrypted model credentials, a model router with usage metering,
+project settings and rules, and characters and world entries with version history.
+There is no frontend yet. The sections below were written task by task; the API
+reference is the OpenAPI page at `/docs` of a running server.
 
 ## Setup and run
 

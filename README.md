@@ -36,7 +36,20 @@ But it is only ever a pen. You pick the ideas, you set the taste, you decide whe
 
 ## Status
 
-> 🚧 **Inkstage is in early development.** The design is settled and the foundation is being built. The features below describe what Inkstage is being built to do; see the [roadmap](#roadmap) for what exists today. Stars, ideas and early contributors are very welcome.
+> 🚧 **Inkstage is in early development.** The backend foundation and the first story-layer tables are working; there is no user interface yet. The sections after this one describe what Inkstage is being built to do. Stars, ideas and early contributors are very welcome.
+
+### What works today
+
+A backend API (Python, FastAPI) that runs on SQLite or PostgreSQL. Every feature below is tested on both databases in CI.
+
+- **Accounts and roles** — four tiers (admin, super admin, operator, user), server-side sessions, an append-only audit log, a command-line tool for the server operator.
+- **Isolation** — every user's projects, keys and writing are scoped to that user in one central place; a test fails if any route is left uncovered.
+- **Your own model keys** — Anthropic, OpenAI and any OpenAI-compatible provider (DeepSeek, Grok, Gemini and others). Keys are encrypted at rest, with priorities, monthly caps and failover between keys.
+- **Usage metering** — every model call records tokens and cost, priced from your own price list; unknown cost is shown as unknown, never as zero.
+- **Projects** — genres, target forms, logic and setting rigor, and the project's own rules for the reviewers.
+- **Characters and world** — characters (public persona and true self), places, factions, items and lore with provenance and sources; every change is kept as a version you can restore.
+
+In progress: the idea pool. Next: a writing interface and Docker deployment. To run the backend locally, see [`server/README.md`](server/README.md).
 
 ## The Scene Workbench
 
@@ -134,7 +147,7 @@ Wuxia, xianxia, fantasy, sci-fi, mystery, detective, horror, the supernatural, h
 
 ## Open by Design
 
-- **Self-hosted first.** One-command Docker deployment. No secrets in the repository.
+- **Self-hosted first.** Runs on your own server; one-command Docker deployment is planned. No secrets in the repository.
 - **Bring your own keys.** Connect Anthropic, OpenAI, OpenAI-compatible providers, and image, voice and video models. Keys are stored encrypted.
 - **Multi-user from day one.** Per-user data isolation, tiered admin roles, audit logs and usage metering are part of the core.
 - **Multilingual.** Interface, writing language and translation are independent. The interface ships in English and Simplified Chinese.
@@ -143,7 +156,7 @@ Wuxia, xianxia, fantasy, sci-fi, mystery, detective, horror, the supernatural, h
 
 | Phase | Scope | Status |
 | --- | --- | --- |
-| 1 · Foundation | Accounts & roles, model layer with your own keys, usage metering, i18n, characters & world, idea pool, focused AI help, logic & historical review, import/export | 🛠️ In progress |
+| 1 · Foundation | ✅ Accounts & roles · ✅ model layer with your own keys · ✅ usage metering · ✅ i18n · ✅ project settings · ✅ characters & world<br>🛠️ idea pool · writing interface · Docker · focused AI help · logic & historical review · import/export | 🛠️ In progress |
 | 2 · Scene Workbench | Three-pane workbench, AI actors, takes with surprises, review panel, knowledge states, canon | Planned |
 | 3 · Structure & Growth | Owed promises, retcon analysis, foreshadowing ledger, twist re-reading, emotion curve, style & preference learning | Planned |
 | 4 · Scripts & Release | Screenplay, storyboard, translation, admin console, public release | Planned |
@@ -156,7 +169,9 @@ Inkstage began with a wuxia novel set in China's Northern and Southern Dynasties
 
 ## Contributing
 
-Inkstage is at its very beginning, which makes it a good time to shape it. Open an issue to share an idea, a workflow you wish existed, or a genre that needs special care. Contribution guidelines will follow as the codebase takes shape.
+Inkstage is at its very beginning, which makes it a good time to shape it. Open an issue to share an idea, a workflow you wish existed, or a genre that needs special care.
+
+If you want to read or work on the code: [`AGENTS.md`](AGENTS.md) holds the rules every change follows, [`docs/workflow.md`](docs/workflow.md) how work is designed, reviewed and merged, [`docs/design/`](docs/design/) the designs, and [`docs/tasks/`](docs/tasks/) the tasks done and planned. Full contribution guidelines will follow.
 
 The open-source edition of Inkstage will always be released under the AGPL. Before an outside contribution is merged, its author will be asked to sign a contributor license agreement: you keep the copyright to your work and grant the project the right to license it under other terms as well. The agreement text will be published with the contribution guidelines.
 
