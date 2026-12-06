@@ -57,6 +57,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         application.state.write_session_factory = write
         runner = Runner()
         application.state.runner = runner
+        has_runs = False
         try:
             async with engine.connect() as connection:
                 has_runs = await connection.run_sync(
@@ -80,8 +81,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
             yield
         finally:
-            await runner.shutdown()
-            await engine.dispose()
+            try:
+                await runner.shutdown()
+                if has_runs:
+                    async with write.begin() as session:
+                        await interrupt_stale_runs(session)
+            finally:
+                await engine.dispose()
 
     application = FastAPI(
         title="Inkstage",

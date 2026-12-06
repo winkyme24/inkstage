@@ -26,7 +26,7 @@ async def test_context_span_caps_and_manifest(
         relevant = await rules.create(
             text="Sample tool rule", applies_to="free_question"
         )
-        await rules.create(text="Sample excluded rule", applies_to="setting")
+        targeted = await rules.create(text="Sample setting rule", applies_to="setting")
 
         cards = entities(session, project)
         selected = await cards.create(
@@ -127,14 +127,15 @@ async def test_context_span_caps_and_manifest(
     )
     assert detail["status"] == "succeeded", detail
     assert fake.request is not None
-    frame, outline, cast, full, author = [
+    _, sent_rules, outline, cast, full, author = [
         json.loads(message.content.split("\n", 1)[1])
         for message in fake.request.messages
     ]
     assert author["question"] == question
-    assert [rule["id"] for rule in frame["rules"]] == [
+    assert [rule["id"] for rule in sent_rules] == [
         str(general.id),
         str(relevant.id),
+        str(targeted.id),
     ]
     assert outline["unplaced"] == [f"{unplaced.id} [rough] Sample parked"]
     assert len(outline["tree"]) == 50
@@ -176,4 +177,18 @@ async def test_context_span_caps_and_manifest(
     assert manifest["entities"] == {
         card["id"]: (2 if card["id"] == str(selected.id) else 1) for card in cast
     }
-    assert manifest["rules"] == [str(general.id), str(relevant.id)]
+    assert manifest["rules"] == [str(general.id), str(relevant.id), str(targeted.id)]
+
+    manual = await enqueue(
+        client,
+        project_id,
+        input={"question": question},
+        anchor=run["anchor"],
+        entity_ids=[str(selected.id)],
+        options={"auto_context": False},
+    )
+    detail = await terminal(
+        client, f"{PREFIX.format(project_id=project_id)}/{manual['id']}"
+    )
+    assert detail["manifest"]["entities"] == {str(selected.id): 2}
+    assert detail["manifest"]["surroundings"] == manifest["surroundings"]

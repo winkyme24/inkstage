@@ -90,10 +90,10 @@ class EntityStore:
         cls, session: AsyncSession, owner: UUID, project_id: UUID
     ) -> "EntityStore":
         project = await project_repository(session, owner).get(project_id)
-        return cls._from_project(session, project)
+        return cls.from_project(session, project)
 
     @classmethod
-    def _from_project(
+    def from_project(
         cls, session: AsyncSession, project: Project, *, locked: bool = False
     ) -> "EntityStore":
         return cls(
@@ -330,4 +330,4 @@ async def entity_writer(
     factory: async_sessionmaker[AsyncSession], owner: UUID, project_id: UUID
 ) -> AsyncIterator[EntityStore]:
     async with project_writer(factory, owner, project_id) as (session, project):
-        yield EntityStore._from_project(session, project, locked=True)
+        yield EntityStore.from_project(session, project, locked=True)

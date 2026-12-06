@@ -43,12 +43,15 @@ class Placement(OutlineInput):
         return self
 
 
-class NodeFields(OutlineInput):
+class NodeContent(OutlineInput):
     title: Title
     body: Body | None = None
     purpose: Purpose | None = None
     state: State = "rough"
     pinned: bool = False
+
+
+class NodeFields(NodeContent):
     entity_ids: EntityIds = Field(default_factory=list)
 
 
@@ -92,7 +95,7 @@ class OutlineMove(Placement):
 
 
 class BulkNode(NodeFields):
-    children: list["BulkNode"] = Field(default_factory=list, max_length=MAX_BULK_NODES)
+    children: list["BulkNode"] = Field(default_factory=list)
 
 
 class OutlineBulk(Placement):

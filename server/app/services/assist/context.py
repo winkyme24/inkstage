@@ -9,9 +9,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.types import Message
 from app.db.models import AssistRun, Entity, OutlineNode, Project, ProjectRule
-from app.services.assist.tools import AnchorKind, Fields
+from app.services.assist.tools import TOOLS, AnchorKind, Fields
 from app.services.entity_data import character_brief, invalid_field
 from app.services.outline import OutlineBranch, OutlineStore, outline_tree
+from app.services.outline_data import MAX_DEPTH
 from app.services.project_settings import ProjectSettings
 from app.services.projects import ProjectChildRepository
 
@@ -143,6 +144,23 @@ def surroundings(
     return Surroundings(upstream, here, downstream, ancestors, span)
 
 
+def ordered_outline(nodes: list[OutlineNode]) -> list[tuple[OutlineNode, int]]:
+    roots, _ = outline_tree(nodes)
+    return [entry for root in roots for entry in walk(root)]
+
+
+def import_depth(anchor: Anchor, tree: list[tuple[OutlineNode, int]]) -> int:
+    if anchor.parent_id is None:
+        return MAX_DEPTH
+    for node, depth in tree:
+        if node.id == anchor.parent_id:
+            remaining = MAX_DEPTH - depth - 1
+            if remaining <= 0:
+                raise invalid_field("body.anchor.parent_id", "outline_too_deep")
+            return remaining
+    raise invalid_field("body.anchor.parent_id", "reference_missing")
+
+
 def material(label: str, value: object, *, cache: bool = False) -> Message:
     # A JSON value keeps embedded newlines and delimiter-like text inside the data.
     return Message(
@@ -184,44 +202,58 @@ async def assemble_context(
     session: AsyncSession, project: Project, run: AssistRun
 ) -> tuple[list[Message], dict[str, object]]:
     settings = ProjectSettings.from_storage(project.settings)
+    tool_rules = TOOLS[run.tool].rules
+    rule_filters = (
+        ()
+        if tool_rules == "all"
+        else (
+            ProjectRule.applies_to.is_(None) | ProjectRule.applies_to.in_(tool_rules),
+        )
+    )
     rules = await ProjectChildRepository(
         session, ProjectRule, project, ProjectRule.deleted_at.is_(None)
-    ).list(
-        limit=None,
-        extra=(
-            (ProjectRule.applies_to == run.tool) | ProjectRule.applies_to.is_(None),
-        ),
-    )
+    ).list(limit=None, extra=rule_filters)
     nodes = await OutlineStore(session, project).list_nodes()
     anchor = Anchor.model_validate(run.anchor)
     validate_anchor(anchor, nodes)
     roots, unplaced = outline_tree(nodes)
     ordered = [entry for root in roots for entry in walk(root)]
     nearby = surroundings(anchor, ordered, nodes)
+    depth = import_depth(anchor, ordered) if run.tool == "import_outline" else None
     raw_selected = run.input.get("entity_ids", [])
     assert isinstance(raw_selected, list)
-    identifiers = list(
-        dict.fromkeys(
-            [
-                *(UUID(identifier) for identifier in raw_selected),
-                *(
-                    UUID(identifier)
-                    for node in nearby.nodes()
-                    for identifier in node.entity_ids
-                ),
-            ]
+    identifiers = [UUID(identifier) for identifier in raw_selected]
+    pasted = ""
+    if run.options.get("auto_context", True):
+        identifiers.extend(
+            UUID(identifier)
+            for node in nearby.nodes()
+            for identifier in node.entity_ids
         )
-    )
+        text = run.input.get("text")
+        if isinstance(text, str):
+            pasted = text.casefold()
     catalog = entities(session, project)
     # Bound parameter count is limited on SQLite.
-    filters = (Entity.id.in_(identifiers),) if len(identifiers) <= 900 else ()
+    filters = (
+        (Entity.id.in_(identifiers),) if not pasted and len(identifiers) <= 900 else ()
+    )
     by_id = {
         entity.id: entity for entity in await catalog.list(limit=None, extra=filters)
     }
+    if pasted:
+        identifiers.extend(
+            entity.id
+            for entity in by_id.values()
+            if any(
+                name and name.casefold() in pasted
+                for name in [entity.name, *entity.aliases]
+            )
+        )
     cards: list[dict[str, object]] = []
     sent_entities: dict[str, int] = {}
     size = len(json.dumps(cards))
-    for identifier in identifiers:
+    for identifier in dict.fromkeys(identifiers):
         entity = by_id.get(identifier)
         if entity is None:
             continue
@@ -241,15 +273,19 @@ async def assemble_context(
 
     messages = [
         material(
-            "PROJECT AND RULES",
+            "PROJECT",
             {
                 "writing_language": project.writing_language,
                 "theme": settings.theme,
                 "genres": settings.genres,
                 "genre_other": settings.genre_other,
                 "rigour": settings.rigour.model_dump(),
-                "rules": [{"id": str(rule.id), "text": rule.text} for rule in rules],
             },
+        ),
+        # Cache RULES with PROJECT as its prefix to leave room for the system block.
+        material(
+            "RULES",
+            [{"id": str(rule.id), "text": rule.text} for rule in rules],
             cache=True,
         ),
         material(
@@ -281,6 +317,7 @@ async def assemble_context(
         "span": [str(node.id) for node in nearby.span],
         "entities": sent_entities,
         "rules": [str(rule.id) for rule in rules],
+        **({"import_depth": depth} if depth is not None else {}),
         "prompts": {},
         "steps": [],
     }

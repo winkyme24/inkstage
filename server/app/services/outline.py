@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from uuid import UUID
 
+from sqlalchemy import true
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.errors import AppError
@@ -45,8 +46,11 @@ class OutlineBranch:
 def outline_branches(nodes: Iterable[OutlineNode]) -> dict[UUID, OutlineBranch]:
     branches = {node.id: OutlineBranch(node) for node in nodes}
     for branch in branches.values():
-        if branch.node.parent_id is not None:
-            branches[branch.node.parent_id].children.append(branch)
+        if (
+            branch.node.parent_id is not None
+            and (parent := branches.get(branch.node.parent_id)) is not None
+        ):
+            parent.children.append(branch)
     return branches
 
 
@@ -55,11 +59,12 @@ def outline_tree(
 ) -> tuple[list[OutlineBranch], list[OutlineBranch]]:
     roots: list[OutlineBranch] = []
     unplaced: list[OutlineBranch] = []
-    for branch in outline_branches(nodes).values():
+    branches = outline_branches(nodes)
+    for branch in branches.values():
         node = branch.node
         if node.position is None:
             unplaced.append(branch)
-        elif node.parent_id is None:
+        elif node.parent_id not in branches:
             roots.append(branch)
     unplaced.sort(
         key=lambda branch: (branch.node.created_at, branch.node.id), reverse=True
@@ -71,6 +76,7 @@ class OutlineStore:
     def __init__(
         self, session: AsyncSession, project: Project, *, locked: bool = False
     ) -> None:
+        self._project = project
         self._nodes = ProjectChildRepository(
             session, OutlineNode, project, OutlineNode.deleted_at.is_(None)
         )
@@ -93,9 +99,23 @@ class OutlineStore:
     async def get(self, node_id: UUID) -> OutlineNode:
         return await self._nodes.get(node_id)
 
-    async def list_nodes(self) -> list[OutlineNode]:
+    async def list_nodes(
+        self, *, origin_item_id: UUID | None = None
+    ) -> list[OutlineNode]:
         return await self._nodes.list(
-            limit=None, order_by=(OutlineNode.position.asc(), OutlineNode.id.asc())
+            limit=None,
+            extra=(OutlineNode.origin_item_id == origin_item_id,)
+            if origin_item_id is not None
+            else (),
+            order_by=(OutlineNode.position.asc(), OutlineNode.id.asc()),
+        )
+
+    async def has_origin(self, item_id: UUID) -> bool:
+        repo = ProjectChildRepository(
+            self._nodes.session, OutlineNode, self._project, true()
+        )
+        return bool(
+            await repo.list(limit=1, extra=(OutlineNode.origin_item_id == item_id,))
         )
 
     async def _find_entities(self, ids: set[UUID]) -> dict[str, Entity]:
@@ -193,6 +213,7 @@ class OutlineStore:
         position: int | None,
         *,
         path: str = "body",
+        origin_item_id: UUID | None = None,
     ) -> OutlineNode:
         await self._validate_entities(data.entity_ids, path=path)
         return await self._nodes.create(
@@ -204,6 +225,7 @@ class OutlineStore:
             entity_ids=[str(value) for value in data.entity_ids],
             parent_id=parent_id,
             position=position,
+            origin_item_id=origin_item_id,
         )
 
     async def create(self, data: OutlineCreate) -> OutlineNode:
@@ -259,12 +281,28 @@ class OutlineStore:
             await self._nodes.soft_delete(node.id, deleted_at=now, updated_at=now)
 
     async def create_bulk(self, data: OutlineBulk) -> list[OutlineBranch]:
+        return await self.create_tree(data.nodes, data)
+
+    async def create_tree(
+        self,
+        nodes: list[BulkNode],
+        placement: Placement,
+        *,
+        origin_item_id: UUID | None = None,
+    ) -> list[OutlineBranch]:
         self._require_lock()
-        depth = await self._parent_depth(data.parent_id)
-        return await self._create_group(data.nodes, data, depth, "body.nodes")
+        depth = await self._parent_depth(placement.parent_id)
+        return await self._create_group(
+            nodes, placement, depth, "body.nodes", origin_item_id
+        )
 
     async def _create_group(
-        self, nodes: list[BulkNode], placement: Placement, depth: int, path: str
+        self,
+        nodes: list[BulkNode],
+        placement: Placement,
+        depth: int,
+        path: str,
+        origin_item_id: UUID | None,
     ) -> list[OutlineBranch]:
         if nodes and depth >= MAX_DEPTH:
             raise invalid_field(path, "outline_too_deep")
@@ -276,12 +314,14 @@ class OutlineStore:
                 placement.parent_id,
                 await self._position(placement),
                 path=node_path,
+                origin_item_id=origin_item_id,
             )
             children = await self._create_group(
                 data.children,
                 Placement(parent_id=node.id),
                 depth + 1,
                 f"{node_path}.children",
+                origin_item_id,
             )
             created.append(OutlineBranch(node, children))
             placement = Placement(parent_id=placement.parent_id, after_id=node.id)

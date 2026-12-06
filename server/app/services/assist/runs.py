@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.metering import actions, calls, finish_action
 from app.ai.router import AiRouter
-from app.ai.types import CallContext, Capability, TextRequest
+from app.ai.types import CallContext, Capability, TextBlock, TextRequest
 from app.core.errors import AppError
 from app.core.ownership import OwnedRepository
 from app.core.user_text import UserText
@@ -20,8 +20,11 @@ from app.services.assist.context import (
     Anchor,
     assemble_context,
     entities,
+    import_depth,
+    ordered_outline,
     validate_anchor,
 )
+from app.services.assist.import_outline import import_nodes
 from app.services.assist.tools import (
     ITEM_STATES,
     TOOLS,
@@ -75,14 +78,16 @@ def runs(session: AsyncSession, owner: UUID) -> OwnedRepository[AssistRun]:
 
 
 def project_runs(
-    session: AsyncSession, owner: UUID, project_id: UUID
+    session: AsyncSession,
+    owner: UUID,
+    project_id: UUID,
+    *,
+    include_erased: bool = False,
 ) -> OwnedRepository[AssistRun]:
-    return OwnedRepository(
-        session,
-        AssistRun,
-        owner,
-        (AssistRun.project_id == project_id) & AssistRun.erased_at.is_(None),
-    )
+    scope = AssistRun.project_id == project_id
+    if not include_erased:
+        scope = scope & AssistRun.erased_at.is_(None)
+    return OwnedRepository(session, AssistRun, owner, scope)
 
 
 def run_items(session: AsyncSession, run: AssistRun) -> OwnedRepository[AssistItem]:
@@ -120,7 +125,10 @@ async def create_run(
         >= 2
     ):
         raise AppError("assist.too_many_runs", 429)
-    validate_anchor(data.anchor, await OutlineStore(session, project).list_nodes())
+    nodes = await OutlineStore(session, project).list_nodes()
+    validate_anchor(data.anchor, nodes)
+    if data.tool == "import_outline":
+        import_depth(data.anchor, ordered_outline(nodes))
     if data.entity_ids:
         known = await entities(session, project).list(
             limit=None, extra=(Entity.id.in_(data.entity_ids),)
@@ -241,9 +249,9 @@ class AssistService:
                     return
                 project = await project_repository(session, owner).get(project_id)
                 tool = TOOLS[run.tool]
-                version, system = prompt(tool)
+                versions, system = prompt(run.tool, tool, run.input)
                 messages, manifest = await assemble_context(session, project, run)
-                manifest["prompts"] = {run.tool: version}
+                manifest["prompts"] = versions
                 await repo.update(
                     run.id,
                     status="running",
@@ -256,18 +264,29 @@ class AssistService:
                 Capability.TEXT,
                 tool.tier,
                 TextRequest(
-                    system=system,
+                    system=TextBlock(content=system, cache=True),
                     messages=messages,
-                    max_tokens=4096,
+                    max_tokens=tool.max_tokens,
                     json_schema=tool.output_model.model_json_schema(),
                 ),
             )
-            parsed, partial = parse_items(tool, result.result.text, run.input)
+            if result.result.stop_reason == "max_tokens":
+                raise AppError("assist.output_truncated", 422)
+            if run.tool == "import_outline":
+                text = run.input["text"]
+                depth = manifest["import_depth"]
+                assert isinstance(text, str) and isinstance(depth, int)
+                outline, partial = import_nodes(result.result.text, text, depth)
+                parsed: list[tuple[str, BaseModel]] = [("option", outline)]
+            else:
+                parsed, partial = parse_items(tool, result.result.text, run.input)
             await self.finish(
                 owner, project_id, run_id, "succeeded", items=parsed, partial=partial
             )
         except CancelledError:
-            await self.finish(owner, project_id, run_id, "cancelled")
+            await self.finish(
+                owner, project_id, run_id, self.runner.stop_status(run_id)
+            )
             raise
         except AppError as exc:
             await self.finish(owner, project_id, run_id, "failed", error_code=exc.code)

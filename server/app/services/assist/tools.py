@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from app.ai.types import Tier
 from app.core.errors import AppError
 from app.core.user_text import UserText
-from app.services.outline_data import Body, Purpose, State, Title
+from app.services.outline_data import Body, BulkNode, Purpose, State, Title
 
 type AnchorKind = Literal["outline", "node", "span"]
 type ExplanatoryText = Annotated[UserText, Field(min_length=1, max_length=4000)]
@@ -23,6 +23,25 @@ class Fields(BaseModel):
 class FreeQuestion(Fields):
     question: Annotated[UserText, Field(min_length=1, max_length=4000)]
     want_options: bool = False
+
+
+class ImportOutline(Fields):
+    text: Annotated[UserText, Field(min_length=1, max_length=30000)]
+
+
+class ImportMarker(Fields):
+    level: Annotated[int, Field(strict=True, ge=1, le=4)]
+    title: Title
+    starts_with: Annotated[UserText, Field(min_length=10, max_length=40)]
+    state: State
+
+
+class ImportMarkers(Fields):
+    markers: list[ImportMarker] = Field(min_length=1)
+
+
+class ImportedOutline(Fields):
+    nodes: list[BulkNode]
 
 
 class Answer(Fields):
@@ -83,9 +102,22 @@ class Tool:
     role: str
     tier: Tier
     prompt_file: str
+    max_tokens: int
+    rules: Literal["all"] | frozenset[str]
 
 
 TOOLS = {
+    "import_outline": Tool(
+        frozenset({"outline", "span"}),
+        ImportOutline,
+        {},
+        ImportMarkers,
+        "assist",
+        "fast",
+        "import_outline.md",
+        8000,
+        "all",
+    ),
     "free_question": Tool(
         frozenset({"outline", "node", "span"}),
         FreeQuestion,
@@ -97,6 +129,8 @@ TOOLS = {
         "assist",
         "strong",
         "free_question.md",
+        12000,
+        "all",
     ),
 }
 PROMPTS = Path(__file__).resolve().parents[2] / "prompts"
@@ -110,17 +144,28 @@ ITEM_STATES = {
 }
 
 
-def prompt(tool: Tool) -> tuple[str, str]:
-    header, _, body = (
-        (PROMPTS / tool.prompt_file).read_text(encoding="utf-8").partition("\n")
-    )
+def read_prompt(filename: str) -> tuple[str, str]:
+    header, _, body = (PROMPTS / filename).read_text(encoding="utf-8").partition("\n")
     name, separator, version = header.partition(": ")
     if separator != ": " or name != "version" or not version or not body.strip():
         raise ValueError("Invalid assist prompt version header")
     return version, body.strip()
 
 
-def json_items(text: str) -> list[object]:
+def prompt(
+    tool_code: str, tool: Tool, inputs: Mapping[str, object]
+) -> tuple[dict[str, str], str]:
+    files = {"_frame": "_frame.md", tool_code: tool.prompt_file}
+    if (option := tool.items.get("option")) is not None and option.enabled(inputs):
+        files["_options"] = "_options.md"
+    prompts = {key: read_prompt(filename) for key, filename in files.items()}
+    return (
+        {key: version for key, (version, _) in prompts.items()},
+        "\n\n".join(body for _, body in prompts.values()),
+    )
+
+
+def json_items(text: str, key: str = "items") -> list[object]:
     decoder = json.JSONDecoder()
     for offset, char in enumerate(text):
         if char not in "{[":
@@ -130,7 +175,7 @@ def json_items(text: str) -> list[object]:
         except (ValueError, RecursionError):
             continue
         if isinstance(value, dict):
-            value = value.get("items")
+            value = value.get(key)
         if isinstance(value, list):
             return value
         break

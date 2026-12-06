@@ -8,9 +8,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.ai.metering import load_usage, summary_total
+from app.api.outline import TreeNode, tree_node
 from app.core.auth import CurrentUser
 from app.db.models import AssistItem, AssistRun, ModelCall
 from app.db.session import SessionDependency
+from app.services.assist.adoption import Adoption, adopt_item
 from app.services.assist.runs import (
     ACTIVE,
     AssistService,
@@ -23,7 +25,8 @@ from app.services.assist.runs import (
     project_runs,
     run_items,
 )
-from app.services.projects import project_repository
+from app.services.outline import OutlineStore
+from app.services.projects import project_repository, project_writer
 
 router = APIRouter(prefix="/api/projects/{project_id}/assist/runs")
 
@@ -42,6 +45,12 @@ class ItemOutput(BaseModel):
     unanchored: bool
     verification: dict[str, object] | None
     updated_at: datetime
+
+
+class AdoptionOutput(BaseModel):
+    item: ItemOutput
+    nodes: list[TreeNode]
+    entity_ids: list[UUID]
 
 
 class RunOutput(BaseModel):
@@ -188,6 +197,30 @@ async def patch_item(
         )
         item = await item_patch(writer, run, item_id, data)
         return ItemOutput.model_validate(item)
+
+
+@router.post("/{run_id}/items/{item_id}/adopt", status_code=201)
+async def adopt(
+    project_id: UUID,
+    run_id: UUID,
+    item_id: UUID,
+    data: Adoption,
+    request: Request,
+    user: CurrentUser,
+    session: SessionDependency,
+) -> AdoptionOutput:
+    await session.commit()
+    factory = service(request).ai.meter.write
+    async with project_writer(factory, user.id, project_id) as (writer, project):
+        result = await adopt_item(writer, project, run_id, item_id, data)
+        entities = await OutlineStore(writer, project).resolve_entities(
+            node for branch in result.nodes for node in branch.walk()
+        )
+        return AdoptionOutput(
+            item=ItemOutput.model_validate(result.item),
+            nodes=[tree_node(branch, entities, bodies=True) for branch in result.nodes],
+            entity_ids=result.entity_ids,
+        )
 
 
 @router.delete("/{run_id}", status_code=204)

@@ -47,6 +47,7 @@ class NodeSummary(BaseModel):
 
     id: UUID
     parent_id: UUID | None
+    origin_item_id: UUID | None
     position: int | None
     title: str
     state: State
@@ -126,8 +127,12 @@ WriteStore = Annotated[OutlineStore, Depends(write_store, scope="function")]
 
 
 @router.get("", response_model_exclude_unset=True)
-async def list_nodes(store: ReadStore, bodies: bool = False) -> OutlineTree:
-    nodes = await store.list_nodes()
+async def list_nodes(
+    store: ReadStore,
+    bodies: bool = False,
+    origin_item_id: UUID | None = None,
+) -> OutlineTree:
+    nodes = await store.list_nodes(origin_item_id=origin_item_id)
     tree, unplaced = outline_tree(nodes)
     entities = await store.resolve_entities(nodes)
     return OutlineTree(
