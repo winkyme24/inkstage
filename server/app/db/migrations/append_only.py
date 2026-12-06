@@ -15,13 +15,36 @@ def function_name(table: str) -> str:
     )
 
 
-def append_only(table: str, *, unique_key: tuple[str, ...] = ()) -> None:
-    function = function_name(table)
-    message = (
+def _message(table: str) -> str:
+    return (
         "Audit entries are append-only"
         if table == "audit_log"
         else f"{table} rows are append-only"
     )
+
+
+def create_sqlite_no_replace_trigger(
+    table: str, *, unique_key: tuple[str, ...] = ()
+) -> None:
+    function_name(table)
+    message = _message(table)
+    match = "id = NEW.id"
+    if unique_key:
+        if not all(re.fullmatch(r"[a-z][a-z0-9_]*", column) for column in unique_key):
+            raise ValueError("Append-only key columns must be SQL identifiers")
+        alternate = " AND ".join(f"{column} = NEW.{column}" for column in unique_key)
+        match += f" OR ({alternate})"
+    op.execute(f"""
+        CREATE TRIGGER {table}_no_replace
+        BEFORE INSERT ON {table}
+        WHEN EXISTS (SELECT 1 FROM {table} WHERE {match})
+        BEGIN SELECT RAISE(ABORT, '{message}'); END
+    """)
+
+
+def append_only(table: str, *, unique_key: tuple[str, ...] = ()) -> None:
+    function = function_name(table)
+    message = _message(table)
     if op.get_bind().dialect.name == "sqlite":
         for operation in ("UPDATE", "DELETE"):
             op.execute(f"""
@@ -29,22 +52,7 @@ def append_only(table: str, *, unique_key: tuple[str, ...] = ()) -> None:
                 BEFORE {operation} ON {table}
                 BEGIN SELECT RAISE(ABORT, '{message}'); END
             """)
-        match = "id = NEW.id"
-        if unique_key:
-            if not all(
-                re.fullmatch(r"[a-z][a-z0-9_]*", column) for column in unique_key
-            ):
-                raise ValueError("Append-only key columns must be SQL identifiers")
-            alternate = " AND ".join(
-                f"{column} = NEW.{column}" for column in unique_key
-            )
-            match += f" OR ({alternate})"
-        op.execute(f"""
-            CREATE TRIGGER {table}_no_replace
-            BEFORE INSERT ON {table}
-            WHEN EXISTS (SELECT 1 FROM {table} WHERE {match})
-            BEGIN SELECT RAISE(ABORT, '{message}'); END
-        """)
+        create_sqlite_no_replace_trigger(table, unique_key=unique_key)
     else:
         op.execute(f"""
             CREATE FUNCTION {function}() RETURNS trigger
