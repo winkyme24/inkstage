@@ -85,3 +85,8 @@ The plan document is at v0.4 and reflects everything above. Where the plan and t
 - **Expired sessions** (from Task 002): rows past `expires_at` are never purged. Delete them on login or with a CLI command.
 - **Allowed origins** (from Task 002): `INKSTAGE_ALLOWED_ORIGINS` defaults to empty, so browser writes are refused until it is set. The frontend/Docker task must set or derive it (e.g. from a public URL setting) and document it.
 - **Profile locale error** (from Task 002): `PATCH /api/me` with an unsupported locale should return `validation_failed` with the field in `params`, like other validation errors.
+- **Lockout used against the owner** (architect, Task 002): anyone who knows the admin's email can keep it locked out. Before exposing the server to other users: key the throttle on email + client address or use growing delays instead of hard lockout, and add a CLI command to clear a lock.
+- **Unauthenticated argon2 work** (architect, Task 002): the Docker/deploy task puts a per-address rate limit in front of `/api/auth/login`.
+- **SQLite write contention** (architect, Task 002): deferred `BEGIN` can fail the read-to-write upgrade under concurrent writers. Task 004 decides between `BEGIN IMMEDIATE` for writing requests and a retry.
+- **Managing super admins** (architect, Task 002): the admin-console task hard-requires `admin` for these routes; no configurable permission.
+- **Forced password change** (architect, Task 002): reject reusing the current password.
