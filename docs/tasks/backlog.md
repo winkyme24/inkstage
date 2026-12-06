@@ -15,6 +15,10 @@ Login, settings (keys, usage), project list, playground. `docker compose up` for
 ### First writing features (phase 1 of the roadmap)
 Project settings, character cards, world entries, idea pool, single-question help, logic and period review, import/export. Depends on the story-layer design.
 
+- Cut so far (design §9 step 1, after Task 003): Task 005 project settings and rules, Task 006 entities, Task 007 idea pool.
+- Still to cut: single-question help, logic and period review (need Task 004 and a short prompt design), import/export.
+- Deferred to the scenes task: `ideas.placed_scene_id` and the `placed` status (no `scenes` table yet).
+
 ### Background runner for multi-call actions
 In-process asyncio tasks, status in the database, progress over SSE (`AGENTS.md` tech stack). Build it with the first feature that makes several model calls.
 
@@ -38,6 +42,13 @@ For the "every feature has an API" promise. Add beside the cookie in `get_curren
 - One conversion rate from USD to credits, not two multipliers.
 - Operator top-up limits need a per-day total as well as a per-transaction cap.
 - Runtime-editable prices need price history; today's `unit_price_per_million` on each usage line already keeps past records correct.
+
+### Provider presets
+- In the key settings, offer named presets for common OpenAI-compatible providers (for example DeepSeek, xAI Grok, Google Gemini's OpenAI-compatible endpoint) that fill in `base_url` and suggested `tier_models`. Presets are data shipped in `server/config/` and editable by self-hosters; the credential is still stored as `openai_compatible`.
+- Each preset documents its known gaps (prompt caching, usage fields, reasoning controls). The model layer keeps recording unknown usage as null (`AGENTS.md` rule 7).
+- A native adapter for a provider (for example Google's own API) is a separate task, cut only when a compatibility gap actually hurts.
+- Task 004 review: the `openai_compatible` adapter must use the Chat Completions endpoint, which these providers support, not the newer Responses API.
+- A preset's `base_url` goes through exactly the same validation as a hand-typed one, at save time and at call time (architect, tasks 005–007 review).
 
 ### Other capabilities
 Image, audio, video, 3D adapters and their units (`image`, `second`).
@@ -75,3 +86,23 @@ See `AGENTS.md` rule 4. Compliance review for a hosted deployment, if ever neede
 
 ### Project plan
 The plan document is at v0.4 and reflects everything above. Where the plan and this repository disagree, the repository wins.
+
+## Follow-ups from code review (coordinator)
+
+- **Expired sessions** (from Task 002): rows past `expires_at` are never purged. Delete them on login or with a CLI command.
+- **Allowed origins** (from Task 002): `INKSTAGE_ALLOWED_ORIGINS` defaults to empty, so browser writes are refused until it is set. The frontend/Docker task must set or derive it (e.g. from a public URL setting) and document it.
+- **Profile locale error** (from Task 002): `PATCH /api/me` with an unsupported locale should return `validation_failed` with the field in `params`, like other validation errors.
+- **Lockout used against the owner** (architect, Task 002): anyone who knows the admin's email can keep it locked out. Before exposing the server to other users: key the throttle on email + client address or use growing delays instead of hard lockout, and add a CLI command to clear a lock.
+- **Unauthenticated argon2 work** (architect, Task 002): the Docker/deploy task puts a per-address rate limit in front of `/api/auth/login`.
+- **SQLite write contention** (architect, Task 002): deferred `BEGIN` can fail the read-to-write upgrade under concurrent writers. Task 004 decides between `BEGIN IMMEDIATE` for writing requests and a retry.
+- **Trash and restore for entities** (architect, tasks 005–007 review; for the frontend task): soft-deleted entities have no undelete endpoint yet. Add a trash view and restore with the frontend.
+- **Managing super admins** (architect, Task 002): the admin-console task hard-requires `admin` for these routes; no configurable permission.
+- **Forced password change** (architect, Task 002): reject reusing the current password.
+- **Relationships to owned models** (from Task 003) — **decided**: no `relationship()` from a non-owned model to an owned model. The rule is in `AGENTS.md` rule 3 (PR #9) and enforced by the metadata test added in PR #8.
+- **Pasted keys with whitespace** (from Task 003): strip leading and trailing whitespace from a credential key on create.
+- **IPv6 forms embedding IPv4** (from Task 003, for Task 004): the architect confirmed that on the Python version used, 6to4 and NAT64 forms are already rejected without the override (`is_private` / `is_reserved`). Task 004's call-time check keeps a test for them so a Python upgrade cannot silently change it.
+- **Route completeness** (architect, Task 003) — **assigned to Task 005 §4**: every route in `app.routes` is either exercised by the isolation suite or on an explicit allow-list of routes that return no owned data; the registry describes nested resources.
+- **Bind ciphertext to its row** (architect, Task 003; in Task 004 or right after): someone with database write access but without the master keys could copy a victim's ciphertext into their own credential, or point a victim's `openai_compatible` credential at their own server, and receive the key on the next call. Authenticate `id`, `owner_id`, `provider` and `base_url` together with the key (include them in the encrypted payload and compare on decrypt).
+- **Link-local under the override** (architect, Task 003): with `INKSTAGE_ALLOW_PRIVATE_BASE_URLS=true`, `169.254.169.254` and `fe80::/10` are still accepted. Block link-local even under the override: local models never live there, cloud metadata does.
+- **Cap precision** (architect, Task 003): a `monthly_cap_usd` with more than nine decimal places is rounded, so a tiny positive cap can become zero and block everything. Reject it with `validation_failed` instead of rounding.
+- **DNS timeout** (architect, Task 003): save-time `base_url` validation resolves DNS without a timeout. Add one, and treat a timeout as invalid.
