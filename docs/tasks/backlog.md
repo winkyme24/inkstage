@@ -43,6 +43,12 @@ For the "every feature has an API" promise. Add beside the cookie in `get_curren
 - Operator top-up limits need a per-day total as well as a per-transaction cap.
 - Runtime-editable prices need price history; today's `unit_price_per_million` on each usage line already keeps past records correct.
 
+### Provider presets
+- In the key settings, offer named presets for common OpenAI-compatible providers (for example DeepSeek, xAI Grok, Google Gemini's OpenAI-compatible endpoint) that fill in `base_url` and suggested `tier_models`. Presets are data shipped in `server/config/` and editable by self-hosters; the credential is still stored as `openai_compatible`.
+- Each preset documents its known gaps (prompt caching, usage fields, reasoning controls). The model layer keeps recording unknown usage as null (`AGENTS.md` rule 7).
+- A native adapter for a provider (for example Google's own API) is a separate task, cut only when a compatibility gap actually hurts.
+- Task 004 review: the `openai_compatible` adapter must use the Chat Completions endpoint, which these providers support, not the newer Responses API.
+
 ### Other capabilities
 Image, audio, video, 3D adapters and their units (`image`, `second`).
 
