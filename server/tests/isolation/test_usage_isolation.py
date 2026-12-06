@@ -12,8 +12,6 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from app.ai.metering import calls, usage
 from app.ai.providers.fake import FakeAdapter
 from app.ai.types import Usage
-from app.api.playground import router as playground_router
-from app.api.usage import router as usage_router
 from app.core.ownership import OwnedMixin, unscoped
 from app.core.permissions import Role
 from app.db.base import utc_now
@@ -80,15 +78,12 @@ METERING_REGISTRY: dict[type[OwnedMixin], UsageResource] = {
 }
 
 
-def test_metering_isolation_covers_all_routes() -> None:
-    assert {
-        route.path for route in (*usage_router.routes, *playground_router.routes)
-    } == {
-        "/api/playground/generate",
-        "/api/me/usage/actions",
-        "/api/me/usage/actions/{identifier}",
-        "/api/me/usage/summary",
-    }
+METERING_ROUTES = {
+    ("POST", "/api/playground/generate"),
+    ("GET", "/api/me/usage/actions"),
+    ("GET", "/api/me/usage/actions/{identifier}"),
+    ("GET", "/api/me/usage/summary"),
+}
 
 
 @pytest.mark.parametrize(

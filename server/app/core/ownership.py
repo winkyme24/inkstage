@@ -111,11 +111,18 @@ class OwnedRepository[Model: OwnedMixin]:
         offset: int = 0,
         limit: int | None = 50,
         extra: tuple[ColumnElement[bool], ...] = (),
+        newest_first: bool = False,
     ) -> list[Model]:
+        created_at, identifier = self.model.created_at, self.model.id
+        order = (
+            (created_at.desc(), identifier.desc())
+            if newest_first
+            else (created_at.asc(), identifier.asc())
+        )
         rows = await self.session.scalars(
             select(self.model)
             .where(*self.filters, *extra)
-            .order_by(self.model.created_at, self.model.id)
+            .order_by(*order)
             .offset(offset)
             .limit(limit)
             .execution_options(owner_scope=True)

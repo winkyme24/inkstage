@@ -3,6 +3,8 @@ from dataclasses import dataclass
 from uuid import UUID, uuid4
 
 import pytest
+from fastapi import APIRouter, FastAPI
+from fastapi.routing import iter_route_contexts
 from httpx import AsyncClient
 from sqlalchemy import UniqueConstraint, delete, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -11,52 +13,111 @@ from sqlalchemy.orm import aliased
 from app.core.ownership import OwnedMixin, OwnedRepository, unscoped
 from app.core.permissions import Role
 from app.db.base import Base
-from app.db.models import Credential, Project
+from app.db.models import Credential, Project, ProjectRule
 from app.db.session import make_session_factory
 from tests.accounts.conftest import AccountFactory
 from tests.accounts.test_auth import login
 
-from .test_usage_isolation import METERING_REGISTRY
+from .test_usage_isolation import METERING_REGISTRY, METERING_ROUTES
+
+PROJECT_BODY = {"name": "Sample project", "writing_language": "zh-Hans"}
+RULE_BODY = {"text": "Accept sample exception", "applies_to": "setting"}
+SETTINGS_PATH = "/api/projects/{project_id}/settings"
 
 
 @dataclass(frozen=True)
 class Resource:
-    create: Callable[[AsyncClient], Awaitable[UUID]]
     collection: str
+    item: str
+    create_body: dict[str, object]
     changes: dict[str, object]
-    detail_read: bool = False
+    item_methods: tuple[str, ...] = ("PATCH", "DELETE")
+    parent: Callable[[AsyncClient], Awaitable[UUID]] | None = None
+
+    @property
+    def routes(self) -> set[tuple[str, str]]:
+        return {
+            ("GET", self.collection),
+            ("POST", self.collection),
+            *((method, self.item) for method in self.item_methods),
+        }
 
 
 async def create_project(client: AsyncClient) -> UUID:
-    response = await client.post(
-        "/api/projects", json={"name": "Sample project", "writing_language": "zh-Hans"}
-    )
-    assert response.status_code == 201
-    return UUID(response.json()["id"])
-
-
-async def create_credential(client: AsyncClient) -> UUID:
-    response = await client.post(
-        "/api/me/credentials",
-        json={"provider": "openai", "label": "Sample", "key": "invented-key-sample"},
-    )
+    response = await client.post("/api/projects", json=PROJECT_BODY)
     assert response.status_code == 201
     return UUID(response.json()["id"])
 
 
 REGISTRY: dict[type[OwnedMixin], Resource] = {
     Project: Resource(
-        create_project,
         "/api/projects",
+        "/api/projects/{identifier}",
+        PROJECT_BODY,
         {"name": "Updated project"},
-        detail_read=True,
+        item_methods=("GET", "PATCH", "DELETE"),
     ),
     Credential: Resource(
-        create_credential,
         "/api/me/credentials",
+        "/api/me/credentials/{identifier}",
+        {"provider": "openai", "label": "Sample", "key": "invented-key-sample"},
         {"label": "Updated credential"},
     ),
+    ProjectRule: Resource(
+        "/api/projects/{project_id}/rules",
+        "/api/projects/{project_id}/rules/{rule_id}",
+        RULE_BODY,
+        {"text": "Updated sample rule"},
+        parent=create_project,
+    ),
 }
+
+ROUTE_ALLOW_LIST = {
+    ("GET", "/api/health"): "Platform and database health only.",
+    ("POST", "/api/auth/login"): "Account identity and session creation.",
+    ("GET", "/api/auth/me"): "Current account identity only.",
+    ("POST", "/api/auth/logout"): "Ends the current session.",
+    ("POST", "/api/auth/password"): "Updates the current account's password.",
+    ("PATCH", "/api/me"): "Updates current account preferences.",
+    ("GET", "/openapi.json"): "Public API schema.",
+    ("GET", "/docs"): "Public Swagger documentation.",
+    ("GET", "/redoc"): "Public ReDoc documentation.",
+}
+
+
+def assert_route_coverage(app: FastAPI) -> None:
+    actual: set[tuple[str, str]] = set()
+    for route in iter_route_contexts(app.routes):
+        path, methods = route.path, route.methods
+        assert path is not None and methods, f"Unhandled route: {route}"
+        actual.update((method, path) for method in methods)
+
+    covered = METERING_ROUTES | {("GET", SETTINGS_PATH), ("PUT", SETTINGS_PATH)}
+    for resource in REGISTRY.values():
+        covered.update(resource.routes)
+    exempt = ROUTE_ALLOW_LIST.keys()
+    assert not covered & exempt, "Isolation-covered routes must not be exempt"
+    uncovered = actual - covered - exempt
+    assert not uncovered, f"Uncovered routes: {sorted(uncovered)}"
+    stale = (covered | exempt) - actual
+    assert not stale, f"Stale routes: {sorted(stale)}"
+
+
+def test_route_completeness(app: FastAPI) -> None:
+    assert_route_coverage(app)
+
+
+def test_route_completeness_detects_unregistered_route(app: FastAPI) -> None:
+    router = APIRouter()
+
+    @router.get("/hidden", include_in_schema=False)
+    async def hidden() -> None:
+        pass
+
+    app.include_router(router, prefix="/test")
+    with pytest.raises(AssertionError, match=r"Uncovered routes:.*GET.*?/test/hidden"):
+        assert_route_coverage(app)
+
 
 # These tables store account, authentication and platform audit infrastructure.
 # They have no creative-content owner and are deliberately excluded from isolation.
@@ -110,7 +171,7 @@ def test_owned_foreign_keys_keep_references_within_owner() -> None:
 
 
 @pytest.mark.parametrize(
-    "resource", list(REGISTRY.values()), ids=["projects", "credentials"]
+    "resource", REGISTRY.values(), ids=[model.__tablename__ for model in REGISTRY]
 )
 @pytest.mark.parametrize("other_role", [Role.USER, Role.ADMIN])
 async def test_cross_owner_isolation(
@@ -122,30 +183,67 @@ async def test_cross_owner_isolation(
     owner = await account_factory()
     other = await account_factory(other_role)
     await login(client, owner.email)
-    identifier = await resource.create(client)
-    assert (await client.get(resource.collection)).json()[0]["id"] == str(identifier)
+    parent_id = await resource.parent(client) if resource.parent else None
+    collection = resource.collection.format(project_id=parent_id)
+    created = await client.post(collection, json=resource.create_body)
+    assert created.status_code == 201, created.text
+    identifier = created.json()["id"]
+    assert (await client.get(collection)).json()[0]["id"] == identifier
 
     client.cookies.clear()
     await login(client, other.email)
-    assert (await client.get(resource.collection)).json() == []
-    methods = ["PATCH", "DELETE"]
-    if resource.detail_read:
-        methods.append("GET")
-    for method in methods:
-        kwargs = {"json": resource.changes} if method == "PATCH" else {}
-        foreign = await client.request(
-            method, f"{resource.collection}/{identifier}", **kwargs
-        )
-        absent = await client.request(
-            method, f"{resource.collection}/{uuid4()}", **kwargs
-        )
-        assert foreign.status_code == absent.status_code == 404
-        assert foreign.json() == absent.json()
-        assert foreign.json()["error"]["code"] == "not_found"
+    own_parent_id = await resource.parent(client) if resource.parent else None
+    own_collection = resource.collection.format(project_id=own_parent_id)
+    assert (await client.get(own_collection)).json() == []
+    if resource.parent:
+        for method in ("GET", "POST"):
+            kwargs = {"json": resource.create_body} if method == "POST" else {}
+            denied = await client.request(method, collection, **kwargs)
+            assert denied.status_code == 404
+            assert denied.json()["error"]["code"] == "not_found"
+
+    for project_id in {parent_id, own_parent_id}:
+        for method in resource.item_methods:
+            kwargs = {"json": resource.changes} if method == "PATCH" else {}
+            existing = resource.item.format(
+                project_id=project_id, identifier=identifier, rule_id=identifier
+            )
+            missing_id = uuid4()
+            missing = resource.item.format(
+                project_id=project_id, identifier=missing_id, rule_id=missing_id
+            )
+            foreign = await client.request(method, existing, **kwargs)
+            absent = await client.request(method, missing, **kwargs)
+            assert foreign.status_code == absent.status_code == 404
+            assert foreign.json() == absent.json()
+            assert foreign.json()["error"]["code"] == "not_found"
 
     client.cookies.clear()
     await login(client, owner.email)
-    assert (await client.get(resource.collection)).json()[0]["id"] == str(identifier)
+    assert (await client.get(collection)).json()[0]["id"] == identifier
+
+
+@pytest.mark.parametrize("other_role", [Role.USER, Role.ADMIN])
+async def test_settings_isolation(
+    other_role: Role, client: AsyncClient, account_factory: AccountFactory
+) -> None:
+    owner = await account_factory()
+    other = await account_factory(other_role)
+    await login(client, owner.email)
+    path = SETTINGS_PATH.format(project_id=await create_project(client))
+    assert (await client.put(path, json={"theme": "Invented theme"})).status_code == 200
+
+    client.cookies.clear()
+    await login(client, other.email)
+    for method in ("GET", "PUT"):
+        kwargs = {"json": {"theme": "Unauthorized edit"}} if method == "PUT" else {}
+        response = await client.request(method, path, **kwargs)
+        assert response.status_code == 404
+        assert response.json()["error"]["code"] == "not_found"
+
+    client.cookies.clear()
+    await login(client, owner.email)
+    assert (await client.get(path)).json()["theme"] == "Invented theme"
 
 
 async def test_owner_guard(
