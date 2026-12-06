@@ -1,6 +1,6 @@
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi import FastAPI
@@ -160,9 +160,32 @@ async def test_metering_database_triggers_reject_mutation(
             + insert
             + f" ON CONFLICT (id) DO UPDATE SET {field} = excluded.{field}",
         ]
+    if model is UsageEvent:
+        new_id = uuid4()
+        is_sqlite = engine.dialect.name == "sqlite"
+        id_sql = f"'{new_id.hex}'" if is_sqlite else f"CAST('{new_id}' AS UUID)"
+        replacement = ", ".join(
+            id_sql if col.name == "id" else "99" if col.name == "quantity" else col.name
+            for col in table.columns
+        )
+        # Select a single line so the only conflict is the existing alternate key.
+        alternate_insert = (
+            f" INTO {target} ({cols}) SELECT {replacement} FROM {target} LIMIT 1"
+        )
+        if is_sqlite:
+            statements += [
+                "INSERT OR REPLACE" + alternate_insert,
+                "REPLACE" + alternate_insert,
+            ]
+        else:
+            statements.append(
+                "INSERT" + alternate_insert + " ON CONFLICT (call_id, unit) "
+                "DO UPDATE SET quantity = excluded.quantity"
+            )
     read = text(f"SELECT * FROM {target} ORDER BY id")
     async with engine.connect() as connection:
         before = (await connection.execute(read)).all()
+    assert before
     for statement in statements:
         with pytest.raises(DBAPIError, match=f"{target} rows are append-only"):
             async with engine.begin() as connection:
