@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.types import Message
 from app.db.models import AssistRun, Entity, OutlineNode, Project, ProjectRule
-from app.services.assist.tools import AnchorKind, Fields
+from app.services.assist.tools import TOOLS, AnchorKind, Fields
 from app.services.entity_data import character_brief, invalid_field
 from app.services.outline import OutlineBranch, OutlineStore, outline_tree
 from app.services.project_settings import ProjectSettings
@@ -184,14 +184,17 @@ async def assemble_context(
     session: AsyncSession, project: Project, run: AssistRun
 ) -> tuple[list[Message], dict[str, object]]:
     settings = ProjectSettings.from_storage(project.settings)
+    tool_rules = TOOLS[run.tool].rules
+    rule_filters = (
+        ()
+        if tool_rules == "all"
+        else (
+            ProjectRule.applies_to.is_(None) | ProjectRule.applies_to.in_(tool_rules),
+        )
+    )
     rules = await ProjectChildRepository(
         session, ProjectRule, project, ProjectRule.deleted_at.is_(None)
-    ).list(
-        limit=None,
-        extra=(
-            (ProjectRule.applies_to == run.tool) | ProjectRule.applies_to.is_(None),
-        ),
-    )
+    ).list(limit=None, extra=rule_filters)
     nodes = await OutlineStore(session, project).list_nodes()
     anchor = Anchor.model_validate(run.anchor)
     validate_anchor(anchor, nodes)
@@ -200,28 +203,38 @@ async def assemble_context(
     nearby = surroundings(anchor, ordered, nodes)
     raw_selected = run.input.get("entity_ids", [])
     assert isinstance(raw_selected, list)
-    identifiers = list(
-        dict.fromkeys(
-            [
-                *(UUID(identifier) for identifier in raw_selected),
-                *(
-                    UUID(identifier)
-                    for node in nearby.nodes()
-                    for identifier in node.entity_ids
-                ),
-            ]
+    identifiers = [UUID(identifier) for identifier in raw_selected]
+    pasted = ""
+    if run.options.get("auto_context", True):
+        identifiers.extend(
+            UUID(identifier)
+            for node in nearby.nodes()
+            for identifier in node.entity_ids
         )
-    )
+        text = run.input.get("text")
+        if isinstance(text, str):
+            pasted = text.casefold()
     catalog = entities(session, project)
     # Bound parameter count is limited on SQLite.
-    filters = (Entity.id.in_(identifiers),) if len(identifiers) <= 900 else ()
+    filters = (
+        (Entity.id.in_(identifiers),) if not pasted and len(identifiers) <= 900 else ()
+    )
     by_id = {
         entity.id: entity for entity in await catalog.list(limit=None, extra=filters)
     }
+    if pasted:
+        identifiers.extend(
+            entity.id
+            for entity in by_id.values()
+            if any(
+                name and name.casefold() in pasted
+                for name in [entity.name, *entity.aliases]
+            )
+        )
     cards: list[dict[str, object]] = []
     sent_entities: dict[str, int] = {}
     size = len(json.dumps(cards))
-    for identifier in identifiers:
+    for identifier in dict.fromkeys(identifiers):
         entity = by_id.get(identifier)
         if entity is None:
             continue
@@ -241,15 +254,19 @@ async def assemble_context(
 
     messages = [
         material(
-            "PROJECT AND RULES",
+            "PROJECT",
             {
                 "writing_language": project.writing_language,
                 "theme": settings.theme,
                 "genres": settings.genres,
                 "genre_other": settings.genre_other,
                 "rigour": settings.rigour.model_dump(),
-                "rules": [{"id": str(rule.id), "text": rule.text} for rule in rules],
             },
+            cache=True,
+        ),
+        material(
+            "RULES",
+            [{"id": str(rule.id), "text": rule.text} for rule in rules],
             cache=True,
         ),
         material(

@@ -83,6 +83,8 @@ class Tool:
     role: str
     tier: Tier
     prompt_file: str
+    max_tokens: int
+    rules: Literal["all"] | frozenset[str]
 
 
 TOOLS = {
@@ -97,6 +99,8 @@ TOOLS = {
         "assist",
         "strong",
         "free_question.md",
+        12000,
+        "all",
     ),
 }
 PROMPTS = Path(__file__).resolve().parents[2] / "prompts"
@@ -110,14 +114,25 @@ ITEM_STATES = {
 }
 
 
-def prompt(tool: Tool) -> tuple[str, str]:
-    header, _, body = (
-        (PROMPTS / tool.prompt_file).read_text(encoding="utf-8").partition("\n")
-    )
+def read_prompt(filename: str) -> tuple[str, str]:
+    header, _, body = (PROMPTS / filename).read_text(encoding="utf-8").partition("\n")
     name, separator, version = header.partition(": ")
     if separator != ": " or name != "version" or not version or not body.strip():
         raise ValueError("Invalid assist prompt version header")
     return version, body.strip()
+
+
+def prompt(
+    tool_code: str, tool: Tool, inputs: Mapping[str, object]
+) -> tuple[dict[str, str], str]:
+    files = {"_frame": "_frame.md", tool_code: tool.prompt_file}
+    if (option := tool.items.get("option")) is not None and option.enabled(inputs):
+        files["_options"] = "_options.md"
+    prompts = {key: read_prompt(filename) for key, filename in files.items()}
+    return (
+        {key: version for key, (version, _) in prompts.items()},
+        "\n\n".join(body for _, body in prompts.values()),
+    )
 
 
 def json_items(text: str) -> list[object]:

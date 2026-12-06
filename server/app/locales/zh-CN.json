@@ -33,5 +33,6 @@
   "ai.content_refused": "模型服务商拒绝生成内容。",
   "ai.not_supported": "所选适配器不支持此选项。",
   "assist.too_many_runs": "已有两个求助任务在等待或执行。",
+  "assist.output_truncated": "模型达到输出长度上限，未能完成。",
   "assist.unparseable_output": "模型没有返回可用的求助结果。"
 }

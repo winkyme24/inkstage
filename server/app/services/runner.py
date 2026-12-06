@@ -1,7 +1,7 @@
 import asyncio
 import logging
 from collections.abc import Coroutine
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 logger = logging.getLogger(__name__)
@@ -9,6 +9,7 @@ logger = logging.getLogger(__name__)
 
 class Runner:
     def __init__(self) -> None:
+        self._stops: dict[UUID, Literal["cancelled", "interrupted"]] = {}
         self._tasks: dict[UUID, asyncio.Task[None]] = {}
 
     def spawn(self, run_id: UUID, coroutine: Coroutine[Any, Any, None]) -> None:
@@ -18,23 +19,31 @@ class Runner:
 
     def _finished(self, run_id: UUID, task: asyncio.Task[None]) -> None:
         self._tasks.pop(run_id, None)
+        self._stops.pop(run_id, None)
         if not task.cancelled() and (error := task.exception()) is not None:
             logger.error(
                 "Background run %s stopped with %s", run_id, type(error).__name__
             )
 
+    def stop_status(self, run_id: UUID) -> Literal["cancelled", "interrupted"]:
+        return self._stops.get(run_id, "interrupted")
+
     async def cancel(self, run_id: UUID) -> None:
-        task = self._tasks.get(run_id)
-        if task is not None:
-            await self._stop([task])
+        await self._stop([run_id], "cancelled")
 
     async def shutdown(self) -> None:
-        await self._stop(list(self._tasks.values()))
+        await self._stop(list(self._tasks), "interrupted")
 
-    @staticmethod
-    async def _stop(tasks: list[asyncio.Task[None]]) -> None:
-        for task in tasks:
+    async def _stop(
+        self, run_ids: list[UUID], status: Literal["cancelled", "interrupted"]
+    ) -> None:
+        tasks = []
+        for run_id in run_ids:
+            if (task := self._tasks.get(run_id)) is None:
+                continue
             if not task.cancelling():
+                self._stops[run_id] = status
                 task.cancel()
+            tasks.append(task)
         if tasks:
             await asyncio.shield(asyncio.gather(*tasks, return_exceptions=True))

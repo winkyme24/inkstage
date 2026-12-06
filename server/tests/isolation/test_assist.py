@@ -51,6 +51,7 @@ class Script(FakeAdapter):
         self.release = asyncio.Event()
         self.release.set()
         self.failure: Exception | None = None
+        self.truncated = False
 
     async def generate_text(
         self, request: TextRequest, credential: ProviderCredential
@@ -68,8 +69,13 @@ class Script(FakeAdapter):
         if self.failure:
             raise self.failure
         unstructured = request.model_copy(update={"json_schema": None})
-        return await FakeAdapter(self.response, USAGE).generate_text(
+        result = await FakeAdapter(self.response, USAGE).generate_text(
             unstructured, credential
+        )
+        return (
+            result.model_copy(update={"stop_reason": "max_tokens"})
+            if self.truncated
+            else result
         )
 
 
@@ -203,11 +209,18 @@ async def test_free_question_and_erasure(
     assert data["cost_usd"] == data["known_cost_usd"] == "0.000000002"
     assert data["unknown_cost_calls"] == 0
     assert data["manifest"]["nodes"] == {node["id"]: 1 for node in nodes}
-    assert data["manifest"]["prompts"] == {"free_question": "1"}
+    versions = {"_frame": "1", "free_question": "2"}
+    if want_options:
+        versions["_options"] = "1"
+    assert data["manifest"]["prompts"] == versions
     assert data["manifest"]["steps"][0]["model"] == "sample"
     assert fake.request is not None
     assert (fake.request.json_schema is not None) is want_options
+    system = fake.request.system_block()
+    assert system is not None and system.cache
+    assert fake.request.max_tokens == 12000
     assert [message.cache for message in fake.request.messages] == [
+        True,
         True,
         True,
         True,
@@ -488,3 +501,32 @@ async def test_assist_composite_foreign_keys(
 def test_mixed_anchor_shape_is_rejected() -> None:
     with pytest.raises(AppError, match="validation_failed"):
         Anchor.model_validate({"node_id": str(uuid4()), "parent_id": None})
+
+
+async def test_output_truncation(configured, client):
+    _, project_id, fake, _ = configured
+    fake.response = "{"
+    fake.truncated = True
+    run = await enqueue(client, project_id)
+    detail = await terminal(
+        client, f"{PREFIX.format(project_id=project_id)}/{run['id']}"
+    )
+    assert detail["status"] == "failed"
+    assert detail["error_code"] == "assist.output_truncated"
+
+
+async def test_shutdown_interrupts_run_and_action(configured, client):
+    owner, project_id, fake, ai = configured
+    fake.release.clear()
+    run = await enqueue(client, project_id)
+    async with asyncio.timeout(10):
+        await fake.started.wait()
+    await fake.app.state.runner.shutdown()
+    detail = await terminal(
+        client, f"{PREFIX.format(project_id=project_id)}/{run['id']}"
+    )
+    assert detail["status"] == "interrupted"
+    async with ai.meter.read() as session:
+        assert (
+            await actions(session, owner).get(UUID(run["action_id"]))
+        ).status == "interrupted"

@@ -33,5 +33,6 @@
   "ai.content_refused": "The model provider refused the request.",
   "ai.not_supported": "The selected adapter does not support this option.",
   "assist.too_many_runs": "You already have two assist runs pending.",
+  "assist.output_truncated": "The model reached its output limit before finishing.",
   "assist.unparseable_output": "The model returned no usable assist items."
 }
