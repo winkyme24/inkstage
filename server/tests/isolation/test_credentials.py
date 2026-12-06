@@ -2,6 +2,7 @@ from uuid import UUID
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.cli import execute, main, parser
@@ -9,7 +10,7 @@ from app.core.config import Settings
 from app.core.crypto import generate_master_key, master_keyring
 from app.core.errors import AppError
 from app.core.ownership import unscoped
-from app.db.models import Credential
+from app.db.models import AuditLog, Credential
 from app.db.session import make_session_factory
 from app.services.credentials import CredentialRepository, reveal_for_call
 from tests.accounts.conftest import AccountFactory
@@ -147,10 +148,15 @@ async def test_rotate_reencrypts_all_and_rolls_back_on_unknown_key(
     async with make_session_factory(engine)() as session:
         repo = CredentialRepository(session, owner.id)
         assert (await repo.get(ids[0])).encrypted_key == ciphertext[0]
+        assert await session.scalar(select(AuditLog)) is None
 
     settings.master_keys += f",{unrelated}"
     assert await execute(command, settings) == [{"rotated": 2}]
     async with make_session_factory(engine)() as session:
+        entry = (await session.scalars(select(AuditLog))).one()
+        assert entry.actor_role == "system"
+        assert entry.action == "credentials.master_keys_rotated"
+        assert entry.details == {"fields": ["encrypted_key"]}
         for account, identifier, original in zip(
             (owner, other),
             ids,
@@ -166,6 +172,30 @@ async def test_rotate_reencrypts_all_and_rolls_back_on_unknown_key(
                     master_keyring(primary),
                 )
             ).startswith("invented-")
+
+
+async def test_compatible_credential_respects_private_url_setting(
+    client: AsyncClient,
+    settings: Settings,
+    account_factory: AccountFactory,
+) -> None:
+    user = await account_factory()
+    await login(client, user.email)
+    path = "/api/me/credentials"
+    data = {
+        "label": "Local sample",
+        "provider": "openai_compatible",
+        "key": "invented-api-key-sample",
+        "base_url": "http://127.0.0.1:8001/v1",
+        "tier_models": {"text.strong": "local-test-model"},
+    }
+    assert (await client.post(path, json=data)).status_code == 422
+    settings.allow_private_base_urls = True
+    created = await client.post(path, json=data)
+    assert created.status_code == 201
+    assert created.json()["base_url"] == data["base_url"]
+    assert created.json()["tier_models"] == data["tier_models"]
+    assert data["key"] not in created.text
 
 
 def test_generate_cli_without_config(capsys: pytest.CaptureFixture[str]) -> None:

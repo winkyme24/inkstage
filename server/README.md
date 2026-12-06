@@ -11,6 +11,7 @@ Install Python 3.12 and uv. Run all commands below from `server/`:
 ```sh
 uv sync --locked
 # Optional: copy .env.example to .env and adjust the settings.
+# Set INKSTAGE_MASTER_KEYS before starting the server (see below).
 uv run alembic upgrade head
 uv run alembic check
 uv run uvicorn app.main:app --reload
@@ -140,6 +141,47 @@ startup. Roles and permissions are an allowlist; admin has all known permissions
 implicitly, ordinary users have none, and operators cannot manage peers.
 Policy changes require restart. Model/pricing loaders remain for later tasks.
 
+## Projects and credentials (Task 003)
+
+The Task 003 branch adds owner-scoped projects at `/api/projects` and credentials
+at `/api/me/credentials`. Both require an authenticated account. Collection
+requests accept `offset` (default 0) and `limit` (default 50, maximum 100).
+Projects take a name and a BCP 47 writing language such as `zh-Hans`. Deleting
+a project hides it and keeps its row.
+
+Credentials take a provider, label, API key, and optional tier model mapping,
+priority and monthly cap. Only `openai_compatible` takes a base URL, which it
+requires. The default accepts HTTPS with public addresses only. An operator
+can set `INKSTAGE_ALLOW_PRIVATE_BASE_URLS=true` for local HTTP or private
+unicast addresses. URLs cannot include user information, queries or fragments.
+The server resolves the host at save time. Task 004 is responsible for
+checking the address at use time. No provider calls are made in this task.
+
+Credential responses show a masked key. PATCH can change metadata or set
+status to active or disabled. DELETE revokes the credential and erases the
+encrypted key while retaining the row. Monthly caps use nonnegative decimal
+strings in the API and are rounded half-up to whole nano-USD when stored.
+
+### Set up and rotate master keys
+
+From `server/`, run `uv run python -m app.cli generate-master-key`. Put the
+generated key in `INKSTAGE_MASTER_KEYS` using a protected local `.env` or
+your deployment's secret configuration. Keep it out of shell history and Git.
+Startup refuses a missing or invalid setting. **Anyone with the database and
+the corresponding master keys can decrypt stored credentials.**
+
+To rotate:
+
+1. Stop the server and other credential writers. Back up the database and
+   keep its existing master keys in protected storage.
+2. Generate a new master key. Set `INKSTAGE_MASTER_KEYS` to a comma-separated
+   list with the new key first, followed by the keys used by existing rows.
+3. Run `uv run python -m app.cli rotate-master-keys`. Rotation commits all
+   credentials and a system audit entry together. If a row cannot be
+   decrypted, the command fails and leaves the database unchanged.
+4. After a successful run, configure the server with the new key alone and
+   restart. Keep old keys protected for any backups still encrypted with them.
+
 ## Errors and shared types
 
 Errors use `{"error":{"code":"...","message":"...","params":{}}}`.
@@ -161,4 +203,5 @@ metadata only, never manuscript or other user content.
 `UTCDateTime` rejects naive input and restores timezone information on SQLite.
 `Nusd` aliases SQLAlchemy `BigInteger`. Money helpers accept `Decimal` USD,
 round half-up once to integer nano-USD, and return exact decimal USD strings.
+
 

@@ -86,6 +86,14 @@ async def execute(
             if args.command == "rotate-master-keys":
                 keyring = master_keyring(settings.master_keys)
                 output = [{"rotated": await rotate_master_keys(session, keyring)}]
+                audit.record(
+                    session,
+                    None,
+                    "credentials.master_keys_rotated",
+                    "credential",
+                    None,
+                    {"fields": ["encrypted_key"]},
+                )
             elif args.command == "audit":
                 if not 1 <= args.limit <= 1000:
                     raise ValueError("Audit limit must be between 1 and 1000")

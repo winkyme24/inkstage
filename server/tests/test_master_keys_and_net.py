@@ -28,7 +28,7 @@ def test_every_master_key_is_validated() -> None:
 
 
 @pytest.fixture
-def dns(monkeypatch: pytest.MonkeyPatch) -> None:
+async def dns(monkeypatch: pytest.MonkeyPatch) -> None:
     records = {
         "localhost": ["127.0.0.1", "::1"],
         "private.example.test": ["10.0.0.8"],
