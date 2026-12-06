@@ -55,8 +55,16 @@ A decision that is only in a chat does not exist. Whoever makes it writes it to 
 ### 5. Task files
 The coordinator writes task files in the shape of the existing ones: a Chinese summary, goal, scope, tests required, acceptance criteria, out of scope. One task is one PR and should be reviewable in one sitting; split anything larger.
 
+### 6. Parallel lanes
+From Task 006 on, independent tasks run at the same time, each in its own Codex session and branch. The coordinator names the lanes when dispatching.
+- Two tasks may run in parallel only if neither needs the other's code. The task file says so in its **Prerequisite** line.
+- At most one open PR at a time may add a migration on top of a given head. When two migration PRs are open, the one merged second rebases onto `main` and points its migration's `down_revision` at the new head before merging; `alembic heads` must show one head.
+- Shared files (isolation registry, locale files, `conftest.py`) conflict often but trivially: the PR merged second rebases and keeps both sides.
+- Batches of small, unrelated fixes from the backlog are one task file and one PR, so they cost one review, not one each.
+
 ## Current sequence
 
 1. Tasks 001 → 004, in order. None depends on an unwritten design.
 2. In parallel, the architect writes `docs/design/story-layer.md`. It blocks character cards, world entries and everything after them, not tasks 001–004.
 3. After Task 004 is merged, the owner runs one real scene by hand through the playground to measure cost. The scene-workbench design starts from those numbers.
+4. After Task 005, three parallel lanes: Task 006 (entities), Task 007 (ideas) and Task 008 (hardening batch, no migration). 006 and 007 both add a migration: whichever merges second re-points it (rule 6).
