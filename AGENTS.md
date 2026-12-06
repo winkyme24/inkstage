@@ -1,6 +1,6 @@
 # AGENTS.md — Rules for AI coding agents (and humans)
 
-Read this file before every task. It holds the rules that apply to all work in this repository. Task-specific instructions live in `docs/tasks/`; work that is deliberately postponed is listed in `docs/tasks/backlog.md`.
+Read this file before every task. It holds the rules that apply to all work in this repository. Task-specific instructions live in `docs/tasks/`; work that is deliberately postponed is listed in `docs/tasks/backlog.md`. Who does what (architect, coordinator, implementer) is in `docs/workflow.md`.
 
 **If a task file and this file disagree, or something is ambiguous:** do not stop and do not guess silently. Follow this file, choose the stricter reading, and list the point under **Open questions** in the PR description.
 
