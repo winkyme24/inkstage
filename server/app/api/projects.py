@@ -13,6 +13,7 @@ from app.db.session import SessionDependency
 from app.services.project_settings import ProjectSettings
 from app.services.projects import (
     ProjectChildRepository,
+    load_project_settings,
     project_children,
     project_repository,
 )
@@ -167,8 +168,7 @@ async def get_project_settings(
     user: CurrentUser,
     session: SessionDependency,
 ) -> ProjectSettings:
-    project = await project_repository(session, user.id).get(project_id)
-    return ProjectSettings.from_storage(project.settings)
+    return await load_project_settings(session, user.id, project_id)
 
 
 @router.put("/{project_id}/settings")

@@ -1,4 +1,4 @@
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from uuid import UUID, uuid4
 
@@ -8,13 +8,14 @@ from fastapi.routing import iter_route_contexts
 from httpx import AsyncClient
 from sqlalchemy import UniqueConstraint, delete, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncEngine
-from sqlalchemy.orm import aliased
+from sqlalchemy.orm import DeclarativeBase, Mapper, aliased
 
-from app.core.ownership import OwnedMixin, OwnedRepository, unscoped
+from app.core.ownership import OwnedMixin, OwnedRepository, ProjectChildMixin, unscoped
 from app.core.permissions import Role
 from app.db.base import Base
 from app.db.models import Credential, Project, ProjectRule
 from app.db.session import make_session_factory
+from app.services.projects import project_children, project_repository
 from tests.accounts.conftest import AccountFactory
 from tests.accounts.test_auth import login
 
@@ -320,3 +321,47 @@ async def test_owned_flush_cannot_change_owner(
                     await session.flush()
             else:
                 await session.flush()
+
+
+def assert_project_child_keys(mappers: Iterable[Mapper]) -> None:
+    expected = {("project_id", "projects.id"), ("owner_id", "projects.owner_id")}
+    for mapper in mappers:
+        if not issubclass(mapper.class_, ProjectChildMixin):
+            continue
+        assert any(
+            {(part.parent.name, part.target_fullname) for part in key.elements}
+            == expected
+            for key in mapper.local_table.foreign_key_constraints
+        ), f"{mapper.class_.__name__} requires the composite project owner key"
+
+
+def test_project_children_have_composite_project_key() -> None:
+    assert_project_child_keys(Base.registry.mappers)
+
+
+def test_project_child_key_check_detects_missing_constraint() -> None:
+    class TestBase(DeclarativeBase):
+        pass
+
+    class MissingProjectKey(ProjectChildMixin, TestBase):
+        __tablename__ = "missing_project_key"
+
+    with pytest.raises(AssertionError, match="MissingProjectKey requires"):
+        assert_project_child_keys(TestBase.registry.mappers)
+
+
+async def test_project_child_cannot_move_projects_on_flush(
+    engine: AsyncEngine, account_factory: AccountFactory
+) -> None:
+    owner = await account_factory()
+    async with make_session_factory(engine)() as session:
+        projects = project_repository(session, owner.id)
+        first = await projects.create(name="First", writing_language="en")
+        second = await projects.create(name="Second", writing_language="en")
+        rules = await project_children(
+            session, owner.id, first.id, ProjectRule, ProjectRule.deleted_at.is_(None)
+        )
+        rule = await rules.create(text="Sample")
+        rule.project_id = second.id
+        with pytest.raises(RuntimeError, match="project_id is immutable"):
+            await session.flush()

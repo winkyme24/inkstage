@@ -21,6 +21,10 @@ class OwnedMixin(RecordMixin):
     )
 
 
+class ProjectChildMixin(OwnedMixin):
+    project_id: Mapped[UUID]
+
+
 @contextmanager
 def unscoped(reason: str) -> Iterator[None]:
     if not reason.strip():
@@ -67,13 +71,18 @@ def require_owner_scope(state: ORMExecuteState) -> None:
 def guard_owned_flush(
     session: Session, flush_context: object, instances: object
 ) -> None:
-    # Existing owned rows may be edited in place, but never moved to another owner.
+    # Existing owned rows may be edited in place without changing their identity.
     for row in session.dirty | session.deleted:
         if (
             isinstance(row, OwnedMixin)
             and inspect(row).attrs.owner_id.history.has_changes()
         ):
             raise RuntimeError("Owned record owner_id is immutable")
+        if (
+            isinstance(row, ProjectChildMixin)
+            and inspect(row).attrs.project_id.history.has_changes()
+        ):
+            raise RuntimeError("Project child project_id is immutable")
     if _scope_bypass.get() is None and any(
         isinstance(row, OwnedMixin) for row in session.new | session.deleted
     ):
