@@ -221,7 +221,7 @@ async def test_free_question_and_erasure(
     assert system is not None and system.cache
     assert fake.request.max_tokens == 12000
     assert [message.cache for message in fake.request.messages] == [
-        True,
+        False,
         True,
         True,
         True,

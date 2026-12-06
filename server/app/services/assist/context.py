@@ -281,8 +281,8 @@ async def assemble_context(
                 "genre_other": settings.genre_other,
                 "rigour": settings.rigour.model_dump(),
             },
-            cache=True,
         ),
+        # Cache RULES with PROJECT as its prefix to leave room for the system block.
         material(
             "RULES",
             [{"id": str(rule.id), "text": rule.text} for rule in rules],
