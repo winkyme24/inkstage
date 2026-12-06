@@ -62,7 +62,7 @@ Use Task 008's shared text type where it exists; otherwise follow the existing m
 Design §14 "Export and import", on both engines:
 - Round trip: create a project with settings (incl. tags), rules, entities of every kind with references between them, a nested outline with unplaced and pinned nodes and entity links, ideas; export bundle; import; the new project equals the original in content (compare normalised), with **every id new** and **every internal reference pointing at the new ids**.
 - With `history=true`, revisions are carried over and the newest equals the entity.
-- Scope `node`: subtree only plus referenced entities; a reference from the subtree to an entity outside the selection … is included because referenced entities are exported; a parent outside the subtree is dropped.
+- Scope `node`: the subtree and the entities its nodes reference; the subtree root becomes a root on import; references from those entities to entities not exported are dropped and reported.
 - Scope `entities`: references to non-selected entities are dropped on import and reported.
 - A reference outside the bundle is dropped and reported; a wrong-kind reference is a validation error.
 - Tampered bundle: unknown field, over-long text, invalid kind, a cycle in `parent_id`, depth over 4, duplicate ids → `validation_failed`, nothing written.
