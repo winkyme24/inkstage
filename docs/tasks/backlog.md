@@ -96,3 +96,6 @@ The plan document is at v0.4 and reflects everything above. Where the plan and t
 - **SQLite write contention** (architect, Task 002): deferred `BEGIN` can fail the read-to-write upgrade under concurrent writers. Task 004 decides between `BEGIN IMMEDIATE` for writing requests and a retry.
 - **Managing super admins** (architect, Task 002): the admin-console task hard-requires `admin` for these routes; no configurable permission.
 - **Forced password change** (architect, Task 002): reject reusing the current password.
+- **Relationships to owned models** (from Task 003): the ownership guard skips relationship loads, so a `relationship()` from a non-owned model to an owned one would bypass it. Proposed rule (architect to decide): no such relationship, enforced by a test.
+- **Pasted keys with whitespace** (from Task 003): strip leading and trailing whitespace from a credential key on create.
+- **IPv6 forms embedding IPv4** (from Task 003, for Task 004): call-time URL checks also reject 6to4 (`2002::/16`), NAT64 (`64:ff9b::/96`) and Teredo addresses whose embedded IPv4 address is private.
