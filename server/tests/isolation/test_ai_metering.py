@@ -300,7 +300,8 @@ async def test_unknown_usage_and_cap_boundary(
     }
     assert (await client.post("/api/playground/generate", json=body)).status_code == 200
     blocked = await client.post("/api/playground/generate", json=body)
-    assert blocked.json()["error"]["code"] == "ai.all_credentials_failed"
+    assert blocked.status_code == 422
+    assert blocked.json()["error"]["code"] == "ai.no_usable_credentials"
     async with fake.meter.read() as session:
         records = await monthly_usage(
             session, user.id, utc_now(), ModelCall.credential_id == key
@@ -375,7 +376,8 @@ async def test_cap_uses_utc_completion_month(
     body = {"tier": "fast", "prompt": "Sample", "max_tokens": 16}
     assert (await client.post("/api/playground/generate", json=body)).status_code == 200
     blocked = await client.post("/api/playground/generate", json=body)
-    assert blocked.json()["error"]["code"] == "ai.all_credentials_failed"
+    assert blocked.status_code == 422
+    assert blocked.json()["error"]["code"] == "ai.no_usable_credentials"
     summary = await client.get("/api/me/usage/summary", params={"month": "2026-12"})
     assert summary.json()["credentials"] == [
         {
@@ -424,8 +426,10 @@ def test_candidate_precedence_and_status() -> None:
         (first.id, "other"),
         (second.id, "other"),
     ]
-    with pytest.raises(AppError, match="ai.no_credential_for_tier"):
+    with pytest.raises(AppError, match="ai.no_usable_credentials"):
         resolve(catalogue, excluded, "text.fast", None)
+    with pytest.raises(AppError, match="ai.no_credential_for_tier"):
+        resolve(catalogue, excluded[1:], "text.fast", None)
 
 
 async def test_sqlite_immediate_writer_serializes_before_read(
@@ -557,3 +561,37 @@ async def test_nonstreaming_playground_releases_connection_before_call(
     )
     assert response.status_code == 200, response.text
     assert response.json()["text"] == "Invented answer"
+
+
+async def test_no_usable_credential_for_disabled_and_capped_keys(
+    fake: AiRouter, client: AsyncClient, account_factory: AccountFactory
+) -> None:
+    user = await account_factory()
+    await login(client, user.email)
+    disabled = await add_credential(client)
+    updated = await client.patch(
+        f"/api/me/credentials/{disabled}", json={"status": "disabled"}
+    )
+    assert updated.status_code == 200
+
+    path = "/api/playground/generate"
+    prompt = {"prompt": "Sample", "max_tokens": 16}
+    for selection in (
+        {"tier": "fast"},
+        {"credential_id": str(disabled), "model": "sample"},
+    ):
+        blocked = await client.post(path, json={**prompt, **selection})
+        assert blocked.status_code == 422
+        assert blocked.json()["error"]["code"] == "ai.no_usable_credentials"
+
+    await add_credential(client, "openai", cap="0")
+    streamed = await client.post(path, json={**prompt, "tier": "fast", "stream": True})
+    assert streamed.status_code == 200
+    assert "event: error" in streamed.text
+    assert "ai.no_usable_credentials" in streamed.text
+    assert "ai.all_credentials_failed" not in streamed.text
+    page = (await client.get("/api/me/usage/actions")).json()
+    assert page
+    for action in page:
+        detail = await client.get(f"/api/me/usage/actions/{action['id']}")
+        assert detail.json()["calls"] == []
