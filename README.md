@@ -158,6 +158,8 @@ Inkstage began with a wuxia novel set in China's Northern and Southern Dynasties
 
 Inkstage is at its very beginning, which makes it a good time to shape it. Open an issue to share an idea, a workflow you wish existed, or a genre that needs special care. Contribution guidelines will follow as the codebase takes shape.
 
+The open-source edition of Inkstage will always be released under the AGPL. Before an outside contribution is merged, its author will be asked to sign a contributor license agreement: you keep the copyright to your work and grant the project the right to license it under other terms as well. The agreement text will be published with the contribution guidelines.
+
 ## License
 
 [GNU Affero General Public License v3.0](LICENSE). You are free to use, modify and self-host Inkstage. If you offer a modified version as a network service, you must make your changes available under the same license.

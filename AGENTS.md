@@ -1,0 +1,166 @@
+# AGENTS.md — Rules for AI coding agents (and humans)
+
+Read this file before every task. It holds the rules that apply to all work in this repository. Task-specific instructions live in `docs/tasks/`; work that is deliberately postponed is listed in `docs/tasks/backlog.md`.
+
+**If a task file and this file disagree, or something is ambiguous:** do not stop and do not guess silently. Follow this file, choose the stricter reading, and list the point under **Open questions** in the PR description.
+
+## What Inkstage is
+
+Inkstage (墨台) is an open-source, self-hostable **universal creator platform**. Its core is a **story layer** (world, characters, scenes, each character's knowledge, canon). **Output modules** turn the story into novels, screenplays, storyboards, images, comics, audio, video and translations. A crew of AI agents (actors, writer, reviewers) works on scenes; the human author always has the final say. See `README.md` for the product overview.
+
+Users bring their own model API keys. A platform-funded key pool and a credit system belong to the future hosted version and are **not built yet** (see the backlog). Do not add them.
+
+## Workflow
+
+- **One task, one PR.** Work only on what the task file asks. Do not add features, refactors or dependencies beyond its scope. If you see something worth doing, list it under "Follow-ups" in the PR description.
+- **Branch naming:** `feat/<short-name>`, `fix/<short-name>`, `docs/<short-name>`.
+- **Commits:** Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `chore:`, `refactor:`).
+- **PR description:** what changed, how to run it, how it was tested, anything left undone, **Open questions**, **Follow-ups**.
+- **CI must pass.** Lint, type checks and tests run on every PR, on SQLite and PostgreSQL.
+- **Keep the README honest.** Never describe a feature as available until it is merged and working.
+
+## Commands
+
+All backend commands run from `server/`.
+
+```
+uv sync                                  # install dependencies
+uv run ruff check . && uv run ruff format --check .
+uv run mypy app
+uv run pytest                            # SQLite by default
+INKSTAGE_TEST_DATABASE_URL=postgresql+asyncpg://… uv run pytest   # same suite on PostgreSQL
+uv run alembic upgrade head
+uv run alembic check                     # models and migrations must agree
+uv run uvicorn app.main:app --reload
+uv run python -m app.cli --help
+```
+
+Run lint, type check and tests before opening a PR.
+
+## Tech stack (do not change without an approved task)
+
+| Area | Choice |
+| --- | --- |
+| Backend | Python 3.12, FastAPI, Pydantic v2, pydantic-settings |
+| Concurrency | **Async end to end**: `async def` routes, SQLAlchemy 2.x async ORM (`aiosqlite`, `asyncpg`), async provider clients. No blocking I/O inside request handlers |
+| Database | SQLite by default; everything must also run on PostgreSQL. No dialect-only SQL except where a task names it (triggers, partial indexes) and covers both |
+| Migrations | Alembic, `render_as_batch=True`, explicit constraint naming convention |
+| Long actions | A multi-call action runs as an in-process asyncio background task with its status stored in the database and progress sent over SSE. No external queue (Celery, Redis) until a task approves one. The server runs as a single process for now |
+| Streaming | Model adapters expose both a one-shot and a streaming call. HTTP streaming uses SSE |
+| Frontend | React + TypeScript + Vite, i18next for translations |
+| Tests | pytest + pytest-asyncio (backend), Vitest (frontend) |
+| Lint / format | ruff (lint + format), mypy (strict on `app/`), ESLint + Prettier |
+| Packaging | `uv` for Python dependencies, `pnpm` for the frontend |
+| Deploy | Docker + docker compose |
+
+## Repository layout
+
+```
+server/                FastAPI backend (run all backend commands here)
+  app/
+    core/              config, errors, i18n, security, permissions, audit, ownership scoping
+    db/                engine, session, base classes, column types
+      models/          ORM models
+      migrations/      Alembic
+    ai/                provider adapters, catalogue, router, metering   ← the ONLY place that calls AI providers
+    api/               HTTP routes
+    services/          business logic
+    locales/           en.json, zh-CN.json (backend messages)
+    cli.py
+  config/              policy.yaml, models.yaml, pricing.yaml (read at startup)
+  tests/
+web/                   React frontend
+  src/locales/         en/*.json, zh-CN/*.json
+docker/                Dockerfiles, compose files
+docs/                  design notes, task files, assets
+data/                  runtime data (database, uploads). Git-ignored. Never commit.
+```
+
+`INKSTAGE_DATA_DIR` defaults to `../data` relative to `server/` and is resolved to an absolute path at startup. There is exactly one data directory.
+
+## Non-negotiable rules
+
+### 1. No secrets and no manuscripts where they do not belong
+- Never commit API keys, passwords, tokens, `.env` files or real user data. Only `.env.example` with placeholder values.
+- `data/` and `.env*` (except `.env.example`) must stay in `.gitignore`.
+- User creative content (manuscripts, characters, scenes) never belongs in the repo, including tests and fixtures. Tests use short invented samples.
+- **Never write prompt or response text, or any other user content, to logs, audit entries, usage records or error messages.** Log ids, sizes and error classes only.
+
+### 2. All AI calls go through `app/ai/`
+- Nothing outside `app/ai/` may import a provider SDK (`anthropic`, `openai`, …) or call a provider HTTP API. This is enforced by ruff's banned-import rule; do not add ignores outside `app/ai/providers/`.
+- Every model call carries a **call context**: user, action id, and project and crew role if any. Calls without context fail.
+- Business code asks for a **capability and tier**, never a model ID:
+  - *capability*: `text` (later `image`, `audio`, `video`, `3d`)
+  - *tier*: `fast` or `strong`
+  - optional *role* (for example `review.logic`) that the catalogue may map to a different model
+- Model IDs, prices and role mappings live in `server/config/`, never in code.
+
+### 3. Data isolation is enforced centrally
+- Every table holding user data has a non-null `owner_id` column (the `OwnedMixin`), including child tables under a project. Ownership is never derived by joining through a parent.
+- All access to owned tables goes through the shared repository base in `app/core/`. A session-level guard rejects any top-level query on an owned table that was not scoped. Routes never write their own ownership checks.
+- Another user's record answers **404**, never 403.
+- Every new owned table must be registered in the isolation test suite; the suite fails if one is missing.
+
+### 4. Roles and permissions
+- Four tiers, top to bottom: `admin` (exactly one), `super_admin`, `operator`, `user`. An account has exactly one role. There are no per-user permission grants.
+- **Hard rules live in code and cannot be configured away:**
+  - Any action on another account requires the target's tier to be **strictly below** the actor's.
+  - **No role can read another user's creative content.** There is no permission for it and no code path. If a deployment ever needs compliance review, it will be a separate, off-by-default setting designed in its own task, disclosed in the terms of service and visible to the affected user.
+  - Nobody can change their own role or status.
+  - A role can only be granted if it is strictly below the granter's.
+  - The `admin` account cannot be disabled, demoted or deleted. Its password is reset only from the CLI.
+  - Audit visibility (rule 5).
+- **Everything else comes from `config/policy.yaml`**, checked only through the shared `require(permission)` helper. Never write `if role == …` in routes or services. The file is validated at startup and the server refuses to start if it breaks a hard rule.
+- User accounts are never hard-deleted, only disabled.
+
+### 5. Audit log
+- Every management action writes an audit entry: actor, the actor's role **at that moment**, action, target, timestamp, details.
+- The audit log is **append-only**, enforced in the database by triggers on both SQLite and PostgreSQL and by an ORM guard.
+- Visibility is by the recorded role: a viewer sees entries whose actor role is strictly below their own. `admin` sees everything. Nobody but `admin` sees entries of their own tier. Ordinary users never see audit entries.
+- An audit entry is written in the same transaction as the action it records.
+
+### 6. Credentials (API keys)
+- Keys are encrypted at rest with the master keys from the environment (`INKSTAGE_MASTER_KEYS`, first key is primary, older keys still decrypt). Plaintext keys never appear in the API, the logs or the database.
+- The API shows keys only in masked form (`…a1b2`).
+- Deleting a credential **revokes** it: the ciphertext is wiped and the row stays, because usage records point to it.
+- A user-supplied `base_url` is validated when saved and again before every call: `https` only and no private, loopback or link-local address, unless the operator sets `INKSTAGE_ALLOW_PRIVATE_BASE_URLS=true`.
+- Whoever holds the master keys and the database can decrypt the keys. Never claim otherwise in docs or UI.
+
+### 7. Metering and money
+- Every model call attempt is recorded (provider, model, credential, status, latency), with one usage line per unit: `token_in`, `token_cache_write`, `token_cache_read`, `token_out`, later `image`, `second`.
+- Usage numbers come from the provider's response. If the provider reports none, record usage and cost as **unknown** (null), never as zero and never estimated.
+- Usage records are append-only.
+- **Money is stored as integers in nano-USD** (1 USD = 1 000 000 000) in `BIGINT` columns named `*_nusd`. Do not use floats, and do not use `NUMERIC` columns, which are not exact on SQLite.
+- Prices are configured as decimal strings in **USD per 1 000 000 units**. Cost of a usage line = `quantity × price ÷ 1 000 000`, computed with `Decimal` and rounded half-up to a whole nano-USD, once, per line. The unit price used is stored on the line.
+- The HTTP API sends and accepts money as decimal strings in USD (`"0.0123"`).
+
+### 8. Errors and internationalisation
+- Every error response has one shape: `{"error": {"code": "permission_denied", "message": "…", "params": {…}}}`. `code` is stable and is what clients match on; `message` is translated.
+- Language: the logged-in user's `locale`, else `Accept-Language`, else the default. Any `zh*` tag maps to `zh-CN` until other Chinese locales exist.
+- No user-facing string is hard-coded. Frontend strings live in `web/src/locales/<lang>/*.json`, backend messages in `server/app/locales/`. Every key exists in **both** `en` and `zh-CN`.
+- Logs and CLI output are English and exempt from translation.
+- The interface language is independent of a project's writing language.
+
+### 9. Deletion
+- Rows that append-only records point to (users, projects, credentials, actions) are soft-deleted or disabled, never removed.
+
+### 10. Output modules
+- Each output module declares its inputs, the capability it needs and the format it produces. Do not couple the story layer to any single output format.
+- For now modules are ordinary packages inside this repository. Do not build runtime loading of third-party code.
+
+### 11. Configuration has one source of truth
+- `policy.yaml`, `models.yaml` and `pricing.yaml` are read at startup and are read-only at runtime. Do not add database overrides or admin endpoints for them without a task that says so.
+
+## Testing rules
+
+- **Tests never call real AI providers.** Use the fake adapter or mocked HTTP. No network access in tests.
+- Each PR adds tests for the behaviour it introduces, including permission and isolation tests where relevant.
+- The suite must pass on SQLite and PostgreSQL.
+- Keep tests fast: the whole suite should run in well under a minute. Tests use the cheapest argon2 parameters.
+- Times are timezone-aware UTC everywhere.
+
+## Code style
+
+- Type hints everywhere in Python; keep functions small and named for what they do.
+- Prefer clear, boring code over clever code. Comment the *why*, not the *what*.
+- Database changes always come with an Alembic migration.

@@ -1,0 +1,81 @@
+# Backlog — postponed work and the decisions already made for it
+
+> 中文摘要：这里记录被有意延后的工作，以及审查时已经定下的规则。等到要做的时候，从这里拆出正式的任务文件。这里的内容现在都不要实现。
+
+Nothing here is to be implemented until it becomes a numbered task file. The notes under each item are constraints that task must respect.
+
+## Next up
+
+### Story-layer design (`docs/design/story-layer.md`) — before any story table
+A design document, not code. It must settle:
+- whether a **fact** is a first-class record with an id (knowledge ledger, retcon analysis and "debts" all depend on it)
+- how **story time** is represented and ordered (exact dates, fuzzy times, flashbacks; writing order differs from story order)
+- who records a scene's dependencies on facts, and how the author confirms them
+- scene versions, canon, and what "finalising" a scene writes
+
+### Frontend shell and Docker
+Login, settings (keys, usage), project list, playground. `docker compose up` for self-hosting.
+
+### First writing features (phase 1 of the roadmap)
+Project settings, character cards, world entries, idea pool, single-question help, logic and period review, import/export. Depends on the story-layer design.
+
+### Background runner for multi-call actions
+In-process asyncio tasks, status in the database, progress over SSE (`AGENTS.md` tech stack). Build it with the first feature that makes several model calls.
+
+## Later
+
+### Admin console API
+- HTTP endpoints for creating, disabling and re-roling accounts, and for reading the audit log.
+- Every one of them applies the hard rules in `AGENTS.md` rule 4, in particular **target strictly below the actor**.
+- **No endpoint exposes another user's creative content** (decided 2026-12-06). Usage reports show totals and metadata only.
+- Record refused attempts as well as successful actions.
+- User groups, if wanted, need their own table and design; nothing refers to groups today.
+
+### API tokens
+For the "every feature has an API" promise. Add beside the cookie in `get_current_user`.
+
+### Platform key pool and credits (hosted version)
+- Credentials owned by the platform; routing weights and per-user assignments.
+- **The billing source of an action is fixed when the action starts.** No failover from a user's own key to the platform pool, or the reverse, in the middle of an action.
+- Credits are integers in an append-only ledger. Balance checks and reservations take a row lock on the user so concurrent actions cannot both spend the same balance.
+- Action lifecycle: rough estimate (upper bound from `max_tokens`; clearly labelled approximate) → reserve → run → settle. A failed action is charged for what it actually used. A stale reservation is released by the same reaper that marks actions `interrupted`. Define what happens when actual cost exceeds the reservation before writing code.
+- One conversion rate from USD to credits, not two multipliers.
+- Operator top-up limits need a per-day total as well as a per-transaction cap.
+- Runtime-editable prices need price history; today's `unit_price_per_million` on each usage line already keeps past records correct.
+
+### Other capabilities
+Image, audio, video, 3D adapters and their units (`image`, `second`).
+
+## Decisions made on 2026-12-06 (constraints for the tasks above)
+
+### Contributor agreement: CLA
+- Outside contributions require a **licence-grant CLA**: contributors keep their copyright and grant the project owner the right to license their contribution under other terms as well. Not a copyright assignment.
+- The open-source edition stays under AGPL-3.0. This promise is stated in the README.
+- Before the first outside PR is merged: have the CLA text reviewed by a lawyer, add `CLA.md` and `CONTRIBUTING.md`, and enable a CLA-signing bot on pull requests. Until then, outside PRs stay unmerged.
+
+### No access to user content
+See `AGENTS.md` rule 4. Compliance review for a hosted deployment, if ever needed, is a separate off-by-default setting: disclosed in the terms of service, every access visible to the affected user.
+
+### Review independence (scene workbench)
+- Hard rule: the writer and the reviewer are never the same model call, and the reviewer never sees the first reviewer's verdict or reasoning before forming its own.
+- A different vendor is preferred, not required. Three levels, chosen automatically from the user's credentials and shown next to every review result:
+
+| User has | Second review by | Label |
+| --- | --- | --- |
+| keys for two vendors | the other vendor | cross-vendor |
+| one vendor, two models | the other model | same-vendor |
+| one model | a separate call of the same model | single-model |
+
+- No level blocks the run. The UI may suggest adding a second vendor.
+- "Logic and aesthetics reviewed by Claude" is a default in `models.yaml` roles, not a rule.
+
+### Cost defaults (scene workbench)
+- Actors use the `fast` tier; reviewers and the writer use `strong`. All configurable.
+- A per-scene budget (default 2 USD, per project) and an estimate shown before a run.
+- Full review only for the versions the author shortlists; the other versions get a hard-flaw check on the `fast` tier.
+- Default batch: two expected versions plus one surprise. A cap on dialogue rounds.
+- Character cards and scene setup are sent as a cacheable prefix.
+- **Before building the workbench:** run one real scene by hand through the playground (Task 004) and replace the planning estimate (about 0.5M input and 35k output tokens per scene) with measured numbers.
+
+### Project plan
+The plan document is at v0.4 and reflects everything above. Where the plan and this repository disagree, the repository wins.
