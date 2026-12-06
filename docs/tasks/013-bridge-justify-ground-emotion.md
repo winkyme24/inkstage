@@ -6,7 +6,7 @@
 
 **Review:** coordinator review, then architect final review; the architect reviews the prompts.
 
-> **Prompts: architect to write the wording into §2 before dispatch.** Until then this task is not dispatched.
+> **Prompts: written by the architect in §2 (2026-12-06). Use the wording as given.** Two small changes to the scope came with them: `justify` takes an optional `purpose`, and §3 fixes what "here" contains for each anchor.
 
 ## 0. First, in its own commit: follow-ups from the Task 012 architect review
 
@@ -27,7 +27,7 @@ Registered in the tool registry; each is a prompt file, an input model, item mod
 | Code | Anchor | Input | Items | `max_tokens` |
 | --- | --- | --- | --- | --- |
 | `bridge` | span `{parent_id, after_id, before_id}` with both `after_id` and `before_id` set (two ends under one parent), or a place with one end | `{note? (≤ 2 000): what the stretch must achieve}` | 3–5 `option` | 12 000 |
-| `justify` | node `{node_id}` | `{need (1–2 000): what must be true and for how long}` | 3–5 `option` | 12 000 |
+| `justify` | node `{node_id}` | `{need (1–2 000): what must be true and for how long, purpose? (≤ 2 000): what it is for in the story}` | 3–5 `option` | 12 000 |
 | `ground_emotion` | node `{node_id}`; the node must have a non-empty `purpose` (else field error `assist_purpose_required`) | `{note? (≤ 2 000)}` | 3–5 `option` | 10 000 |
 
 Server-side checks on the returned items (invalid items dropped → `partial`, as for every tool):
@@ -37,30 +37,103 @@ Server-side checks on the returned items (invalid items dropped → `partial`, a
 
 Adoption uses Task 012 unchanged: `bridge` writes between the ends (or at the place), `justify` and `ground_emotion` write children of the anchored node (and may `fix_anchor`).
 
-### 2. Prompts (architect's wording)
+### 2. Prompts (architect's wording — use as written)
 
-Files `server/app/prompts/bridge.md`, `justify.md`, `ground_emotion.md`, each `version: 1`, after `_frame.md` and with `_options.md`. The surroundings block already gives UPSTREAM / HERE / DOWNSTREAM.
+Files `server/app/prompts/bridge.md`, `justify.md`, `ground_emotion.md`, each `version: 1`. The system prompt is `_frame.md` + the tool file + `_options.md`, as for `free_question` with options.
 
 `bridge.md`:
 ```
-(architect to write)
+The author knows where this stretch of the story starts and where it has to arrive, and cannot
+see how to get from one to the other.
+In SURROUNDINGS, "here" lists the starting node first and the destination node last, with any
+nodes the author already has between them. If only one end is given, the other side is open:
+carry on from the given node, or lead up to it, whichever its place in the outline shows.
+AUTHOR TEXT may say what the stretch must achieve.
+
+Propose three to five ways across. Each way is the nodes that belong between the two ends, in
+order: as few as will carry it, usually two to five.
+- Start from the starting node as it stands and arrive at the destination as it stands. Do not
+  alter either end to make the crossing easier.
+- Keep and use any node already between them, unless it is marked open.
+- Every step must follow from the one before. A reader should be able to say why each thing
+  happens. Do not let the destination arrive by luck, through a stranger, or because a
+  character suddenly acts unlike themselves. If someone has to change their mind, show what
+  changes it.
+- Mind what each character knows at each step. Nobody may act on something they have not yet
+  learned.
+- Do not use up or contradict anything the downstream nodes still need.
+The obvious route may appear once. Each of the others must find a different engine for the
+crossing: a different character driving it, a different pressure, or a different order in
+which things come to light.
 ```
 
 `justify.md`:
 ```
-(architect to write)
+The author needs something to be true in the story and cannot yet make it believable. It is the
+node in "here" together with what AUTHOR TEXT says under "need". The node's own purpose, and
+"purpose" in AUTHOR TEXT, say what it is for.
+Do not question whether it should happen. Your work is to make a careful reader believe it.
+
+Propose three to five causes. Each is the nodes that establish it, to be written beneath the
+node: what happens, in order, so that it becomes true and stays true.
+For each cause answer two questions separately:
+- why_it_happens: what brings it about.
+- why_it_lasts: why it stays so for as long as the author needs. Why does the character not
+  undo it? Why does nobody else undo it for them? What would have to change for it to end?
+A cause that would not survive the character simply deciding otherwise is not an answer.
+A cause the character has every reason and every means to escape is not an answer.
+Name the kind of cause in cause_kind:
+- outside_constraint: something holds them;
+- own_choice: they will not, for a reason that is theirs;
+- false_belief: they, or the others, believe something that is not so;
+- changed_identity: to the world, they are no longer who they were;
+- duty: they have taken something on and cannot put it down;
+- other.
+No two causes may be of the same kind.
+Prefer a cause that comes out of who the character already is in CAST and what already happened
+upstream: their wants, their fears, their debts, something they did. The strongest cause is one
+the reader could have seen coming and did not.
+In "does", say how the cause serves each purpose the author gave, one entry for each purpose.
+In "costs", include how it could end: what would release it, and what that moment would look
+like. Make sure the ending it implies does not contradict a downstream node.
 ```
 
 `ground_emotion.md`:
 ```
-(architect to write)
+The node in "here" has a purpose: a feeling, or a turn between people, that the author wants
+the reader to have. Stated outright it will not land. Find what happens that makes the reader
+feel it without being told.
+AUTHOR TEXT may add what the author has in mind.
+
+Propose three to five ways. Each is one to three nodes, to be written beneath the node: a
+concrete event, an action, an object, something said or left unsaid.
+- Show it through what someone does, fails to do, keeps, or avoids. Not through a character
+  explaining how they feel, and not through weather or scenery standing in for feeling.
+- Use what the story already has: an object seen upstream, a habit from a card, a promise made
+  earlier, a place these people share. A detail the reader has met before carries more than a
+  new one.
+- Be specific to these people. If the idea would fit any two characters in any story, it is
+  not there yet.
+- Understatement is stronger than display. Prefer the smaller gesture.
+- Stay inside the node. Do not move the story past what the node says happens.
+In holds_because, say why this will make the reader feel it. In sets_up, say where the same
+detail could come back later.
 ```
 
-Followed by the JSON output format for each tool, as for `free_question`.
+Output format, appended to each tool file after the text above (the options block comes from `_options.md`):
+- `bridge.md` and `ground_emotion.md`: `Return only a JSON object with an items array. Each element has kind "option" and content. An option has title, flavour ("expected" or "surprise"), a nodes array, string holds_because and costs fields, and arrays of strings for draws_on, does, sets_up and conflicts_with.`
+- `justify.md`: the same, with `string why_it_happens, why_it_lasts and cause_kind fields` added, and `holds_because` kept as a one-line summary of the two.
 
 ### 3. Manifest and context
 
-No change to context assembly beyond what the tools need: `bridge` with two ends sends both ends and the nodes between them as HERE; a node anchor sends the node and its children as HERE. Record prompt versions as now.
+The prompts rely on exactly this, so it is part of the contract and tested:
+- `bridge`, two ends: `here` = the starting node, then the nodes between, then the destination node, **each in full whatever its state**. Today the destination is sent in full only when it is fixed or pinned (it comes from the downstream list); a `rough` destination must be sent too.
+- `bridge`, one end (a place): `here` = that one node.
+- Node anchor (`justify`, `ground_emotion`): `here` = the node, then its live children in order.
+- The ends and the children in `here` are not repeated in `upstream` or `downstream`.
+- The staleness checks of Task 012 are unchanged: the ends are anchor nodes already; children of an anchored node count as surroundings.
+
+Record prompt versions as now (frame, options, tool).
 
 ## Tests required
 
@@ -71,7 +144,8 @@ Fake adapter, scripted outputs, both engines:
 - `ground_emotion`: node without `purpose` refused at enqueue.
 - Adoption round trip per tool: `bridge` lands between the ends; `justify` / `ground_emotion` land as children; `fix_anchor` settles the node.
 - Every tool runs on a project with two nodes and nothing else (design §14).
-- The prompt sent contains frame + options + tool text, and the manifest lists all three versions.
+- The prompt sent contains frame + tool text + options, and the manifest lists all three versions; each tool file's text equals §2.
+- Context: for a two-ended `bridge`, a `rough` destination appears in `here` in full, last; a node anchor's children appear in `here`; nothing in `here` is duplicated in `upstream` or `downstream`.
 - No content in logs at DEBUG; locale keys in both languages.
 
 ## Acceptance criteria
