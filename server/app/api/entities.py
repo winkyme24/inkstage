@@ -1,0 +1,156 @@
+from collections.abc import AsyncIterator
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Path, Query, Request
+from pydantic import Field, ValidationError, field_validator
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.api.projects import Limit, Offset
+from app.core.auth import CurrentUser
+from app.db.base import utc_now
+from app.db.models.entities import EntityRevision
+from app.db.session import SessionDependency
+from app.services.entities import (
+    EntityStore,
+    entity_writer,
+    snapshot_content,
+    stored_content,
+)
+from app.services.entity_data import (
+    AliasList,
+    CardText,
+    EntityContent,
+    EntityKind,
+    Note,
+    Provenance,
+    RevisionNumber,
+    ShortText,
+    SourceList,
+    StrictFields,
+    entity_validation_error,
+)
+
+router = APIRouter(prefix="/api/projects/{project_id}/entities")
+RevisionPath = Annotated[int, Path(ge=1, le=2**31 - 1)]
+
+
+class RevisionRequest(StrictFields):
+    revision: RevisionNumber
+
+
+class EntityPatch(RevisionRequest):
+    name: ShortText | None = None
+    aliases: AliasList | None = None
+    summary: CardText | None = None
+    data: dict[str, object] | None = None
+    provenance: Provenance | None = None
+    sources: SourceList | None = None
+    secret: Annotated[bool, Field(strict=True)] | None = None
+    note: Note | None = None
+
+    @field_validator("name", "aliases", "data", "sources", "secret")
+    @classmethod
+    def required_if_supplied(cls, value: object) -> object:
+        if value is None:
+            raise ValueError("Field cannot be null")
+        return value
+
+
+async def read_store(
+    project_id: UUID, user: CurrentUser, session: SessionDependency
+) -> EntityStore:
+    return await EntityStore.for_project(session, user.id, project_id)
+
+
+async def write_store(
+    project_id: UUID, user: CurrentUser, request: Request, session: SessionDependency
+) -> AsyncIterator[EntityStore]:
+    await session.commit()
+    factory: async_sessionmaker[AsyncSession] = request.app.state.write_session_factory
+    async with entity_writer(factory, user.id, project_id) as store:
+        yield store
+
+
+ReadStore = Annotated[EntityStore, Depends(read_store)]
+WriteStore = Annotated[EntityStore, Depends(write_store, scope="function")]
+
+
+@router.get("")
+async def list_entities(
+    store: ReadStore,
+    kind: EntityKind | None = None,
+    q: Annotated[str | None, Query(max_length=200)] = None,
+    offset: Offset = 0,
+    limit: Limit = 50,
+) -> list[dict[str, object]]:
+    return [
+        await store.output(entity)
+        for entity in await store.list_entities(kind, q, offset, limit)
+    ]
+
+
+@router.post("", status_code=201)
+async def create_entity(data: EntityContent, store: WriteStore) -> dict[str, object]:
+    return await store.output(await store.create(data))
+
+
+@router.get("/{entity_id}")
+async def get_entity(entity_id: UUID, store: ReadStore) -> dict[str, object]:
+    return await store.output(await store.entities.get(entity_id))
+
+
+@router.patch("/{entity_id}")
+async def change_entity(
+    entity_id: UUID, data: EntityPatch, store: WriteStore
+) -> dict[str, object]:
+    entity = await store.checked(entity_id, data.revision)
+    changes = data.model_dump(
+        mode="json", exclude_unset=True, exclude={"revision", "note"}
+    )
+    current = stored_content(entity)
+    # Revalidate merged fields so PATCH enforces the same shape as create.
+    try:
+        updated = EntityContent.model_validate(
+            {**current.model_dump(mode="json"), **changes}
+        )
+    except ValidationError as exc:
+        raise entity_validation_error(exc, "body") from None
+    return await store.output(await store.replace(entity, updated, data.note))
+
+
+@router.delete("/{entity_id}", status_code=204)
+async def delete_entity(entity_id: UUID, store: WriteStore) -> None:
+    now = utc_now()
+    await store.entities.soft_delete(entity_id, deleted_at=now, updated_at=now)
+
+
+def revision_metadata(row: EntityRevision) -> dict[str, object]:
+    return {"revision": row.revision, "note": row.note, "created_at": row.created_at}
+
+
+@router.get("/{entity_id}/revisions")
+async def list_revisions(
+    entity_id: UUID, store: ReadStore, offset: Offset = 0, limit: Limit = 50
+) -> list[dict[str, object]]:
+    return [
+        revision_metadata(row) for row in await store.history(entity_id, offset, limit)
+    ]
+
+
+@router.get("/{entity_id}/revisions/{revision}")
+async def get_revision(
+    entity_id: UUID, revision: RevisionPath, store: ReadStore
+) -> dict[str, object]:
+    row = await store.historical(entity_id, revision)
+    return {**revision_metadata(row), "snapshot": await store.snapshot_output(row)}
+
+
+@router.post("/{entity_id}/revisions/{revision}/restore")
+async def restore_revision(
+    entity_id: UUID, revision: RevisionPath, data: RevisionRequest, store: WriteStore
+) -> dict[str, object]:
+    entity = await store.checked(entity_id, data.revision)
+    row = await store.historical(entity_id, revision)
+    content = snapshot_content(row)
+    return await store.output(await store.replace(entity, content, None, restore=True))

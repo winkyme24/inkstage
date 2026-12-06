@@ -3,14 +3,22 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
-from app.core.ownership import OwnedRepository
-from app.db.models.projects import Project, ProjectChildMixin
+from app.core.ownership import OwnedRepository, ProjectChildMixin
+from app.db.models.projects import Project
+from app.services.project_settings import ProjectSettings
 
 
 def project_repository(
     session: AsyncSession, owner_id: UUID
 ) -> OwnedRepository[Project]:
     return OwnedRepository(session, Project, owner_id, Project.deleted_at.is_(None))
+
+
+async def load_project_settings(
+    session: AsyncSession, owner_id: UUID, project_id: UUID
+) -> ProjectSettings:
+    project = await project_repository(session, owner_id).get(project_id)
+    return ProjectSettings.from_storage(project.settings)
 
 
 class ProjectChildRepository[Child: ProjectChildMixin](OwnedRepository[Child]):

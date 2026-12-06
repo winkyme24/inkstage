@@ -1,5 +1,4 @@
 from datetime import datetime
-from uuid import UUID
 
 from sqlalchemy import (
     JSON,
@@ -12,7 +11,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.core.ownership import OwnedMixin
+from app.core.ownership import OwnedMixin, ProjectChildMixin
 from app.db.base import Base, utc_now
 from app.db.types import UTCDateTime
 
@@ -30,10 +29,6 @@ class Project(OwnedMixin, Base):
     writing_language: Mapped[str] = mapped_column(String(255))
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
     deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
-
-
-class ProjectChildMixin(OwnedMixin):
-    project_id: Mapped[UUID]
 
 
 def project_child_constraints(

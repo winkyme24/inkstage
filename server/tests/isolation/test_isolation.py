@@ -1,4 +1,4 @@
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from uuid import UUID, uuid4
 
@@ -8,13 +8,14 @@ from fastapi.routing import iter_route_contexts
 from httpx import AsyncClient
 from sqlalchemy import UniqueConstraint, delete, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncEngine
-from sqlalchemy.orm import aliased
+from sqlalchemy.orm import DeclarativeBase, Mapper, aliased
 
-from app.core.ownership import OwnedMixin, OwnedRepository, unscoped
+from app.core.ownership import OwnedMixin, OwnedRepository, ProjectChildMixin, unscoped
 from app.core.permissions import Role
 from app.db.base import Base
-from app.db.models import Credential, Project, ProjectRule
+from app.db.models import Credential, Entity, EntityRevision, Project, ProjectRule
 from app.db.session import make_session_factory
+from app.services.projects import project_children, project_repository
 from tests.accounts.conftest import AccountFactory
 from tests.accounts.test_auth import login
 
@@ -70,6 +71,36 @@ REGISTRY: dict[type[OwnedMixin], Resource] = {
         {"text": "Updated sample rule"},
         parent=create_project,
     ),
+    Entity: Resource(
+        "/api/projects/{project_id}/entities",
+        "/api/projects/{project_id}/entities/{entity_id}",
+        {"kind": "character", "name": "Sample character"},
+        {"name": "Updated character", "revision": 1},
+        item_methods=("GET", "PATCH", "DELETE"),
+        parent=create_project,
+    ),
+}
+
+
+@dataclass(frozen=True)
+class HistoryResource:
+    parent: Resource
+    collection: str
+    item: str
+    restore: str
+
+    @property
+    def routes(self) -> set[tuple[str, str]]:
+        return {("GET", self.collection), ("GET", self.item), ("POST", self.restore)}
+
+
+HISTORY_REGISTRY: dict[type[OwnedMixin], HistoryResource] = {
+    EntityRevision: HistoryResource(
+        REGISTRY[Entity],
+        "/api/projects/{project_id}/entities/{entity_id}/revisions",
+        "/api/projects/{project_id}/entities/{entity_id}/revisions/{revision}",
+        "/api/projects/{project_id}/entities/{entity_id}/revisions/{revision}/restore",
+    ),
 }
 
 ROUTE_ALLOW_LIST = {
@@ -95,6 +126,8 @@ def assert_route_coverage(app: FastAPI) -> None:
     covered = METERING_ROUTES | {("GET", SETTINGS_PATH), ("PUT", SETTINGS_PATH)}
     for resource in REGISTRY.values():
         covered.update(resource.routes)
+    for history in HISTORY_REGISTRY.values():
+        covered.update(history.routes)
     exempt = ROUTE_ALLOW_LIST.keys()
     assert not covered & exempt, "Isolation-covered routes must not be exempt"
     uncovered = actual - covered - exempt
@@ -130,7 +163,7 @@ def test_isolation_registry_covers_all_owned_models() -> None:
         for mapper in Base.registry.mappers
         if issubclass(mapper.class_, OwnedMixin)
     }
-    assert owned == set(REGISTRY) | set(METERING_REGISTRY)
+    assert owned == set(REGISTRY) | set(METERING_REGISTRY) | set(HISTORY_REGISTRY)
     owned_tables = {model.__tablename__ for model in owned}
     assert not owned_tables & INFRASTRUCTURE_TABLES
     assert set(Base.metadata.tables) == owned_tables | INFRASTRUCTURE_TABLES
@@ -206,11 +239,17 @@ async def test_cross_owner_isolation(
         for method in resource.item_methods:
             kwargs = {"json": resource.changes} if method == "PATCH" else {}
             existing = resource.item.format(
-                project_id=project_id, identifier=identifier, rule_id=identifier
+                project_id=project_id,
+                identifier=identifier,
+                rule_id=identifier,
+                entity_id=identifier,
             )
             missing_id = uuid4()
             missing = resource.item.format(
-                project_id=project_id, identifier=missing_id, rule_id=missing_id
+                project_id=project_id,
+                identifier=missing_id,
+                rule_id=missing_id,
+                entity_id=missing_id,
             )
             foreign = await client.request(method, existing, **kwargs)
             absent = await client.request(method, missing, **kwargs)
@@ -320,3 +359,95 @@ async def test_owned_flush_cannot_change_owner(
                     await session.flush()
             else:
                 await session.flush()
+
+
+def assert_project_child_keys(mappers: Iterable[Mapper]) -> None:
+    expected = {("project_id", "projects.id"), ("owner_id", "projects.owner_id")}
+    for mapper in mappers:
+        if not issubclass(mapper.class_, ProjectChildMixin):
+            continue
+        assert any(
+            {(part.parent.name, part.target_fullname) for part in key.elements}
+            == expected
+            for key in mapper.local_table.foreign_key_constraints
+        ), f"{mapper.class_.__name__} requires the composite project owner key"
+
+
+def test_project_children_have_composite_project_key() -> None:
+    assert_project_child_keys(Base.registry.mappers)
+
+
+def test_project_child_key_check_detects_missing_constraint() -> None:
+    class TestBase(DeclarativeBase):
+        pass
+
+    class MissingProjectKey(ProjectChildMixin, TestBase):
+        __tablename__ = "missing_project_key"
+
+    with pytest.raises(AssertionError, match="MissingProjectKey requires"):
+        assert_project_child_keys(TestBase.registry.mappers)
+
+
+async def test_project_child_cannot_move_projects_on_flush(
+    engine: AsyncEngine, account_factory: AccountFactory
+) -> None:
+    owner = await account_factory()
+    async with make_session_factory(engine)() as session:
+        projects = project_repository(session, owner.id)
+        first = await projects.create(name="First", writing_language="en")
+        second = await projects.create(name="Second", writing_language="en")
+        rules = await project_children(
+            session, owner.id, first.id, ProjectRule, ProjectRule.deleted_at.is_(None)
+        )
+        rule = await rules.create(text="Sample")
+        rule.project_id = second.id
+        with pytest.raises(RuntimeError, match="project_id is immutable"):
+            await session.flush()
+
+
+@pytest.mark.parametrize("history", HISTORY_REGISTRY.values())
+@pytest.mark.parametrize("other_role", [Role.USER, Role.ADMIN])
+async def test_history_isolation(
+    history: HistoryResource,
+    other_role: Role,
+    client: AsyncClient,
+    account_factory: AccountFactory,
+) -> None:
+    owner = await account_factory()
+    other = await account_factory(other_role)
+    await login(client, owner.email)
+    assert history.parent.parent is not None
+    project_id = await history.parent.parent(client)
+    created = await client.post(
+        history.parent.collection.format(project_id=project_id),
+        json=history.parent.create_body,
+    )
+    assert created.status_code == 201
+    parameters = {"entity_id": created.json()["id"], "revision": 1}
+    own_history = history.collection.format(project_id=project_id, **parameters)
+    assert (await client.get(own_history)).json()[0]["revision"] == 1
+
+    client.cookies.clear()
+    await login(client, other.email)
+    other_project = await history.parent.parent(client)
+    for parent in (project_id, other_project):
+        for method, template in history.routes:
+            response = await client.request(
+                method,
+                template.format(project_id=parent, **parameters),
+                json={"revision": 1} if method == "POST" else None,
+            )
+            assert response.status_code == 404
+            assert response.json()["error"]["code"] == "not_found"
+
+    client.cookies.clear()
+    await login(client, owner.email)
+    assert (await client.delete(f"/api/projects/{project_id}")).status_code == 204
+    collection = history.parent.collection.format(project_id=project_id)
+    item = history.parent.item.format(project_id=project_id, **parameters)
+    assert (await client.get(collection)).status_code == 404
+    assert (
+        await client.post(collection, json=history.parent.create_body)
+    ).status_code == 404
+    assert (await client.get(item)).status_code == 404
+    assert (await client.get(own_history)).status_code == 404

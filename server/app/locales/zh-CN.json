@@ -1,4 +1,6 @@
 {
+  "revision_conflict": "该条目已更改。请重新加载后再编辑。",
+  "entity.revision_limit": "该条目已达到版本数量上限。",
   "database_unavailable": "数据库暂时不可用。",
   "validation_failed": "请求无效。",
   "internal_error": "发生内部错误。",

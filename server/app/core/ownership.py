@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, ORMExecuteState, Session, mapped_column
 from sqlalchemy.sql import visitors
 from sqlalchemy.sql.elements import ClauseElement, ColumnElement, TextClause
+from sqlalchemy.sql.roles import OrderByRole
 
 from app.core.errors import AppError
 from app.db.base import Base, RecordMixin
@@ -19,6 +20,10 @@ class OwnedMixin(RecordMixin):
     owner_id: Mapped[UUID] = mapped_column(
         Uuid, ForeignKey("users.id"), index=True, nullable=False
     )
+
+
+class ProjectChildMixin(OwnedMixin):
+    project_id: Mapped[UUID]
 
 
 @contextmanager
@@ -67,13 +72,18 @@ def require_owner_scope(state: ORMExecuteState) -> None:
 def guard_owned_flush(
     session: Session, flush_context: object, instances: object
 ) -> None:
-    # Existing owned rows may be edited in place, but never moved to another owner.
+    # Existing owned rows may be edited in place without changing their identity.
     for row in session.dirty | session.deleted:
         if (
             isinstance(row, OwnedMixin)
             and inspect(row).attrs.owner_id.history.has_changes()
         ):
             raise RuntimeError("Owned record owner_id is immutable")
+        if (
+            isinstance(row, ProjectChildMixin)
+            and inspect(row).attrs.project_id.history.has_changes()
+        ):
+            raise RuntimeError("Project child project_id is immutable")
     if _scope_bypass.get() is None and any(
         isinstance(row, OwnedMixin) for row in session.new | session.deleted
     ):
@@ -95,12 +105,11 @@ class OwnedRepository[Model: OwnedMixin]:
         self.owner_id = owner_id
         self.filters = (model.owner_id == owner_id, visible)
 
-    async def get(self, identifier: UUID) -> Model:
-        row = await self.session.scalar(
-            select(self.model)
-            .where(*self.filters, self.model.id == identifier)
-            .execution_options(owner_scope=True)
-        )
+    async def get(self, identifier: UUID, *, for_update: bool = False) -> Model:
+        statement = select(self.model).where(*self.filters, self.model.id == identifier)
+        if for_update:
+            statement = statement.with_for_update()
+        row = await self.session.scalar(statement.execution_options(owner_scope=True))
         if row is None:
             raise AppError("not_found", 404)
         return row
@@ -112,6 +121,7 @@ class OwnedRepository[Model: OwnedMixin]:
         limit: int | None = 50,
         extra: tuple[ColumnElement[bool], ...] = (),
         newest_first: bool = False,
+        order_by: tuple[OrderByRole, ...] = (),
     ) -> list[Model]:
         created_at, identifier = self.model.created_at, self.model.id
         order = (
@@ -122,7 +132,7 @@ class OwnedRepository[Model: OwnedMixin]:
         rows = await self.session.scalars(
             select(self.model)
             .where(*self.filters, *extra)
-            .order_by(*order)
+            .order_by(*(order_by or order))
             .offset(offset)
             .limit(limit)
             .execution_options(owner_scope=True)
