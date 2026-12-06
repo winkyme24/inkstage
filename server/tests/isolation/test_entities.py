@@ -224,17 +224,31 @@ async def test_reference_validation_missing_projection_and_restore(
             )
             return {field: reference}
 
-        for target, status in (
-            (sibling_target, 404),
-            (foreign_targets[target_kind], 404),
-            (wrong, 422),
-        ):
-            rejected = await client.post(
-                entities, json={"name": "Sample", "kind": source, "data": data(target)}
-            )
-            assert rejected.status_code == status, rejected.text
+        deleted = (await create(client, entities, kind=target_kind))["id"]
+        assert (await client.delete(f"{entities}/{deleted}")).status_code == 204
         linked = await create(client, entities, kind=source, data=data(local_target))
         item = f"{entities}/{linked['id']}"
+        path = "relations.0.entity_id" if source == "character" else field
+        for target, error_type in (
+            (sibling_target, "reference_missing"),
+            (foreign_targets[target_kind], "reference_missing"),
+            (deleted, "reference_missing"),
+            (str(uuid4()), "reference_missing"),
+            (wrong, "reference_kind"),
+        ):
+            for rejected in (
+                await client.post(
+                    entities,
+                    json={"name": "Sample", "kind": source, "data": data(target)},
+                ),
+                await client.patch(item, json={"revision": 1, "data": data(target)}),
+            ):
+                assert rejected.status_code == 422, rejected.text
+                error = rejected.json()["error"]
+                assert error["code"] == "validation_failed"
+                assert error["params"] == {
+                    "errors": [{"field": f"body.data.{path}", "type": error_type}]
+                }
         assert (await client.delete(f"{entities}/{local_target}")).status_code == 204
         missing = (await client.get(item)).json()["data"]
         if source == "character":
@@ -248,12 +262,57 @@ async def test_reference_validation_missing_projection_and_restore(
             entities,
             json={"name": "Sample", "kind": source, "data": data(local_target)},
         )
-        assert new_link.status_code == 404
-        clear = await client.patch(item, json={"revision": 1, "data": {}})
+        assert new_link.status_code == 422
+        retained = await client.patch(
+            item,
+            json={
+                "revision": 1,
+                "data": {**data(local_target), "extra_fields": {"sample": "Edit"}},
+            },
+        )
+        assert retained.status_code == 200, retained.text
+        assert retained.json()["revision"] == 2
+        assert retained.json()["data"] == {
+            **missing,
+            "extra_fields": {"sample": "Edit"},
+        }
+        clear = await client.patch(item, json={"revision": 2, "data": {}})
         assert clear.status_code == 200, clear.text
-        restore = await client.post(f"{item}/revisions/1/restore", json={"revision": 2})
+        restore = await client.post(f"{item}/revisions/1/restore", json={"revision": 3})
         assert restore.status_code == 200, restore.text
         assert restore.json()["data"] == missing
+
+    faction = await create(client, entities, kind="faction")
+    dead = await create(client, entities)
+    relation = {"entity_id": dead["id"], "label": "Invented old tie"}
+    card = await create(client, entities, data={"relations": [relation]})
+    assert (await client.delete(f"{entities}/{dead['id']}")).status_code == 204
+    response = await client.patch(
+        f"{entities}/{card['id']}",
+        json={
+            "revision": 1,
+            "data": {
+                "relations": [
+                    {"entity_id": faction["id"], "label": "Invented faction tie"},
+                    {**relation, "label": "Edited old tie"},
+                ]
+            },
+        },
+    )
+    assert response.status_code == 200, response.text
+    faction_relation, dead_relation = response.json()["data"]["relations"]
+    assert faction_relation == {
+        "entity_id": faction["id"],
+        "label": "Invented faction tie",
+    }
+    assert dead_relation == {
+        "entity_id": dead["id"],
+        "label": "Edited old tie",
+        "missing": True,
+    }
+    assert (await create(client, entities, data={"relations": [faction_relation]}))[
+        "data"
+    ]["relations"] == [faction_relation]
 
     parent = await create(client, entities, kind="place")
     child = await create(

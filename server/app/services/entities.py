@@ -35,7 +35,9 @@ def references(data: EntityData) -> Iterator[Reference]:
     if isinstance(data, CharacterData):
         for i, relation in enumerate(data.relations):
             yield Reference(
-                relation.entity_id, ("character",), f"relations.{i}.entity_id"
+                relation.entity_id,
+                ("character", "faction"),
+                f"relations.{i}.entity_id",
             )
     elif isinstance(data, PlaceData) and data.parent_place_id is not None:
         yield Reference(data.parent_place_id, ("place",), "parent_place_id")
@@ -143,13 +145,26 @@ class EntityStore:
         return output
 
     async def validate_references(
-        self, data: EntityData, entity_id: UUID | None = None, *, restore: bool = False
+        self,
+        data: EntityData,
+        entity_id: UUID | None = None,
+        *,
+        restore: bool = False,
+        existing_targets: frozenset[UUID] = frozenset(),
     ) -> None:
         repo = self.including_deleted if restore else self.entities
         for ref in references(data):
-            target = await repo.get(ref.id)
+            if ref.id in existing_targets:
+                continue
+            field = f"body.data.{ref.field}"
+            try:
+                target = await repo.get(ref.id)
+            except AppError as exc:
+                if exc.code != "not_found":
+                    raise
+                raise invalid_field(field, "reference_missing") from None
             if target.kind not in ref.kinds:
-                raise invalid_field(f"body.data.{ref.field}", "reference_kind")
+                raise invalid_field(field, "reference_kind")
             if isinstance(data, PlaceData):
                 await self.check_place_chain(target, entity_id)
 
@@ -196,14 +211,23 @@ class EntityStore:
     ) -> Entity:
         if content.kind != entity.kind:
             raise invalid_field("body.kind", "immutable")
-        previous = stored_content(entity).model_dump(mode="json")
+        stored = stored_content(entity)
+        previous = stored.model_dump(mode="json")
         snapshot = content.model_dump(mode="json")
         data = content.validated_data()
         snapshot["data"] = data.model_dump(mode="json")
         if not restore and previous == snapshot:
             return entity
-        if restore or previous["data"] != snapshot["data"]:
-            await self.validate_references(data, entity.id, restore=restore)
+        if restore:
+            await self.validate_references(data, entity.id, restore=True)
+        elif previous["data"] != snapshot["data"]:
+            # Target identity survives label changes and list reordering.
+            existing_targets = frozenset(
+                ref.id for ref in references(parse_data(stored.kind, stored.data))
+            )
+            await self.validate_references(
+                data, entity.id, existing_targets=existing_targets
+            )
         if entity.revision == 2**31 - 1:
             raise AppError("entity.revision_limit", 409)
         updated = await self.entities.update(
