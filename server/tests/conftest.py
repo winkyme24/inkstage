@@ -40,7 +40,7 @@ def app(settings: Settings) -> FastAPI:
 async def client(app: FastAPI) -> AsyncIterator[AsyncClient]:
     async with app.router.lifespan_context(app):
         async with AsyncClient(
-            transport=ASGITransport(app=app, raise_app_exceptions=False),
+            transport=ASGITransport(app=app),
             base_url="http://test",
         ) as instance:
             yield instance
