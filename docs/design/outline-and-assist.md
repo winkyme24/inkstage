@@ -127,7 +127,8 @@ Section 9 specifies the two export forms and the import.
 | state | `fixed` / `rough` / `open` |
 | pinned | bool |
 | entity_ids | JSON list of entities involved, validated and resolved through the repository (rule 3); at most 30 |
-| origin_item_id | Nullable: the assist item this node was adopted from |
+| origin_item_id | Nullable: the assist item this node was adopted from. Its composite foreign key to `assist_items` is added with that table |
+| revision | Integer, starts at 1. +1 when the author changes the node's content or moves it; **not** changed by renumbering siblings. Added in build step 3, where adoption needs it |
 | updated_at, deleted_at | |
 
 - Writes go through the shared project writer (project lock). Moving a node under one of its own descendants is refused, with the same chain walk as places.
@@ -203,7 +204,7 @@ Everything from the author is material, not instruction; the prompt delimits it 
 
 **Why a clearer outline costs less.** With many fixed nodes around the anchor, part 3 leaves little open, the model is asked for less, and its options are easier to judge. With an empty outline the tools still work — `guide` exists for that — but each call has more to invent.
 
-**Manifest**: node ids and the `updated_at` of each as sent, entity ids with revisions, rule ids, prompt versions, and per step the provider, model and call id.
+**Manifest**: node ids and the `revision` of each as sent, entity ids with revisions, rule ids, prompt versions, and per step the provider, model and call id.
 
 ## 6. Adopting a result
 
@@ -213,7 +214,7 @@ Everything from the author is material, not instruction; the prompt delimits it 
 - For `justify`, `flesh_out`, `ground_emotion`: the new nodes become children of the anchored node, and the node itself may be updated from `open` or `rough` to `fixed`.
 - For `arrange`: the unplaced nodes receive their positions.
 - For `import_outline`: the nodes are created at the given place.
-- Adoption never touches a pinned or fixed node other than the anchor, and is refused if the outline around the anchor changed after the run started (compare with the manifest); the author re-runs or adopts by hand.
+- Adoption never touches a pinned or fixed node other than the anchor, and is refused if the outline around the anchor changed after the run started — a node in the surroundings has a newer `revision`, or was added, moved or removed; the author re-runs or adopts by hand. Timestamps are not used for this: renumbering a sibling group touches every row in it without the author having changed anything.
 
 Sending an option to the idea pool instead, or turning an ignored finding into a project rule, uses the existing endpoints followed by a `PATCH` of the item.
 
