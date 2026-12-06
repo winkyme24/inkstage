@@ -145,6 +145,7 @@ async def test_outline_renumber_is_local_and_transactional(
     assert children[-1]["position"] == 22 * POSITION_GAP
     assert children[-1]["id"] == right["id"]
     assert children[-1]["updated_at"] != right["updated_at"]
+    assert all(row["revision"] == 1 for row in children)
     assert after["tree"][1] == before["tree"][1]
     assert (await client.get(f"{outline}/{other['id']}")).json() == other
 
@@ -479,3 +480,49 @@ async def test_outline_db_constraints_and_writer(
                         updated_at=utc_now(),
                     )
                 )
+
+
+async def test_revision_tracks_author_edits_only(
+    outline: str,
+    client: AsyncClient,
+    engine: AsyncEngine,
+) -> None:
+    first = await create(client, outline, "First revision sample")
+    second = await create(client, outline, "Second revision sample")
+    assert first["revision"] == second["revision"] == 1
+    path = f"{outline}/{first['id']}"
+    changed = (await client.patch(path, json={"body": "Invented change"})).json()
+    assert changed["revision"] == 2
+    for data in ({}, {"body": "Invented change"}):
+        unchanged = (await client.patch(path, json=data)).json()
+        assert unchanged["revision"] == 2
+        assert unchanged["updated_at"] == changed["updated_at"]
+    for revision, placement in enumerate(
+        (
+            {"parent_id": None, "after_id": second["id"]},
+            {"unplace": True},
+            {"unplace": True},
+        ),
+        start=3,
+    ):
+        response = await client.post(f"{path}/move", json=placement)
+        assert response.status_code == 200 and response.json()["revision"] == revision
+    assert (await client.get(f"{outline}/{second['id']}")).json()["revision"] == 1
+    bulk = await client.post(
+        f"{outline}/bulk",
+        json={
+            "nodes": [{"title": "Bulk parent", "children": [{"title": "Bulk child"}]}]
+        },
+    )
+    assert bulk.status_code == 201
+    inserted = bulk.json()[0]
+    assert inserted["revision"] == inserted["children"][0]["revision"] == 1
+    assert (await client.delete(path)).status_code == 204
+    table = OutlineNode.__table__
+    async with engine.connect() as connection:
+        assert (
+            await connection.scalar(
+                select(table.c.revision).where(table.c.id == UUID(first["id"]))
+            )
+            == 5
+        )

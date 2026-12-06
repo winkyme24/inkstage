@@ -51,6 +51,7 @@ class NodeSummary(BaseModel):
     title: str
     state: State
     pinned: bool
+    revision: int
     created_at: datetime
     updated_at: datetime
     entities: list[ResolvedEntity | MissingEntity] = Field(default_factory=list)

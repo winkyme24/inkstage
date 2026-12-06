@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI
 from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
+from sqlalchemy import inspect
 from starlette.responses import HTMLResponse, JSONResponse
 
 from app.ai.catalogue import load_catalogue, load_pricing
@@ -11,6 +12,7 @@ from app.ai.providers.claude import ClaudeAdapter
 from app.ai.providers.compatible import CompatibleAdapter
 from app.ai.providers.openai_text import OpenAIAdapter
 from app.ai.router import AiRouter
+from app.api.assist import router as assist_router
 from app.api.auth import router as auth_router
 from app.api.credentials import router as credentials_router
 from app.api.entities import router as entities_router
@@ -28,6 +30,8 @@ from app.core.i18n import load_messages
 from app.core.permissions import load_policy
 from app.core.security import LoginThrottle, Passwords
 from app.db.session import make_engine, make_session_factory
+from app.services.assist.runs import interrupt_stale_runs
+from app.services.runner import Runner
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -51,7 +55,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         write = make_session_factory(engine, immediate=True)
         application.state.session_factory = read
         application.state.write_session_factory = write
+        runner = Runner()
+        application.state.runner = runner
         try:
+            async with engine.connect() as connection:
+                has_runs = await connection.run_sync(
+                    lambda conn: inspect(conn).has_table("assist_runs")
+                )
+            if has_runs:
+                async with write.begin() as session:
+                    await interrupt_stale_runs(session)
             await interrupt_stale_actions(
                 engine, write, configured.action_stale_minutes
             )
@@ -67,6 +80,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
             yield
         finally:
+            await runner.shutdown()
             await engine.dispose()
 
     application = FastAPI(
@@ -82,6 +96,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     install_error_handlers(application)
     application.include_router(router)
     application.include_router(auth_router)
+    application.include_router(assist_router)
     application.include_router(projects_router)
     application.include_router(entities_router)
     application.include_router(ideas_router)

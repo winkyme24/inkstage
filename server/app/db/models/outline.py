@@ -31,6 +31,11 @@ class OutlineNode(ProjectChildMixin, Base):
             ("parent_id", "owner_id", "project_id"),
             ("outline_nodes.id", "outline_nodes.owner_id", "outline_nodes.project_id"),
         ),
+        ForeignKeyConstraint(
+            ("origin_item_id", "owner_id", "project_id"),
+            ("assist_items.id", "assist_items.owner_id", "assist_items.project_id"),
+        ),
+        CheckConstraint("revision >= 1", name="revision"),
         CheckConstraint("state IN ('fixed', 'rough', 'open')", name="state"),
         CheckConstraint("position IS NOT NULL OR parent_id IS NULL", name="unplaced"),
         CheckConstraint("length(title) BETWEEN 1 AND 200", name="title_length"),
@@ -48,5 +53,6 @@ class OutlineNode(ProjectChildMixin, Base):
     pinned: Mapped[bool] = mapped_column(server_default=false())
     entity_ids: Mapped[list[str]] = mapped_column(JSON(none_as_null=True))
     origin_item_id: Mapped[UUID | None]
+    revision: Mapped[int] = mapped_column(server_default="1")
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
     deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime())

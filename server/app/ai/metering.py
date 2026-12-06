@@ -1,3 +1,4 @@
+from asyncio import CancelledError
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -64,6 +65,19 @@ class Attempt:
     invalidate: bool = False
 
 
+async def finish_action(
+    session: AsyncSession,
+    owner: UUID,
+    action_id: UUID,
+    status: str,
+    *,
+    finished_at: datetime,
+) -> None:
+    await actions(session, owner).update(
+        action_id, status=status, finished_at=finished_at
+    )
+
+
 class Metering:
     def __init__(
         self,
@@ -97,11 +111,14 @@ class Metering:
         try:
             yield row
             status = "succeeded"
+        except (CancelledError, GeneratorExit):
+            status = "interrupted"
+            raise
         finally:
             with CancelScope(shield=True):
                 async with self.write.begin() as session:
-                    await actions(session, user).update(
-                        row.id, status=status, finished_at=utc_now()
+                    await finish_action(
+                        session, user, row.id, status, finished_at=utc_now()
                     )
 
     async def record(self, attempt: Attempt) -> tuple[UUID, int | None]:
@@ -238,3 +255,20 @@ async def monthly_usage(
         ModelCall.created_at < end,
         *filters,
     )
+
+
+def summary_total(records: list[CallUsage]) -> dict[str, object]:
+    known_cost = 0
+    unknown_calls = 0
+    for record in records:
+        cost = record.total
+        if cost is None:
+            unknown_calls += 1
+        else:
+            known_cost += cost
+    return {
+        "call_count": len(records),
+        "cost_usd": usd(known_cost) if unknown_calls == 0 else None,
+        "known_cost_usd": usd(known_cost),
+        "unknown_cost_calls": unknown_calls,
+    }

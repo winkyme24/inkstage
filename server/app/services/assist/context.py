@@ -1,0 +1,286 @@
+import json
+from collections.abc import Iterator
+from dataclasses import dataclass
+from typing import Self
+from uuid import UUID
+
+from pydantic import model_validator
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.ai.types import Message
+from app.db.models import AssistRun, Entity, OutlineNode, Project, ProjectRule
+from app.services.assist.tools import AnchorKind, Fields
+from app.services.entity_data import character_brief, invalid_field
+from app.services.outline import OutlineBranch, OutlineStore, outline_tree
+from app.services.project_settings import ProjectSettings
+from app.services.projects import ProjectChildRepository
+
+SPAN_FIELDS = {"parent_id", "after_id", "before_id"}
+
+
+class Anchor(Fields):
+    node_id: UUID | None = None
+    parent_id: UUID | None = None
+    after_id: UUID | None = None
+    before_id: UUID | None = None
+
+    @model_validator(mode="after")
+    def valid_shape(self) -> Self:
+        if "node_id" in self.model_fields_set and (
+            self.node_id is None or self.model_fields_set & SPAN_FIELDS
+        ):
+            raise invalid_field("body.anchor.node_id", "assist_anchor_shape")
+        return self
+
+    @property
+    def kind(self) -> AnchorKind:
+        if self.node_id is not None:
+            return "node"
+        return "span" if self.model_fields_set else "outline"
+
+
+def entities(session: AsyncSession, project: Project) -> ProjectChildRepository[Entity]:
+    return ProjectChildRepository(session, Entity, project, Entity.deleted_at.is_(None))
+
+
+def validate_anchor(anchor: Anchor, nodes: list[OutlineNode]) -> None:
+    live = {node.id: node for node in nodes}
+    for field in ("node_id", "parent_id", "after_id", "before_id"):
+        identifier = getattr(anchor, field)
+        if identifier is None:
+            continue
+        node = live.get(identifier)
+        if (
+            node is None
+            or (field != "node_id" and node.position is None)
+            or (
+                field in {"after_id", "before_id"}
+                and node.parent_id != anchor.parent_id
+            )
+        ):
+            raise invalid_field(f"body.anchor.{field}", "reference_missing")
+    if anchor.after_id is not None and anchor.before_id is not None:
+        after, before = live[anchor.after_id], live[anchor.before_id]
+        assert after.position is not None and before.position is not None
+        if (after.position, after.id) >= (before.position, before.id):
+            raise invalid_field("body.anchor.before_id", "assist_anchor_order")
+
+
+def walk(branch: OutlineBranch, level: int = 0) -> Iterator[tuple[OutlineNode, int]]:
+    yield branch.node, level
+    for child in branch.children:
+        yield from walk(child, level + 1)
+
+
+@dataclass(frozen=True)
+class Surroundings:
+    upstream: list[OutlineNode]
+    here: list[OutlineNode]
+    downstream: list[OutlineNode]
+    ancestors: list[OutlineNode]
+    span: list[OutlineNode]
+
+    def nodes(self) -> Iterator[OutlineNode]:
+        yield from self.upstream
+        yield from self.here
+        yield from self.downstream
+        yield from self.ancestors
+
+
+def surroundings(
+    anchor: Anchor, tree: list[tuple[OutlineNode, int]], nodes: list[OutlineNode]
+) -> Surroundings:
+    if anchor.kind == "outline":
+        return Surroundings([], [], [], [], [])
+    indexed = {node.id: i for i, (node, _) in enumerate(tree)}
+    live = {node.id: node for node in nodes}
+
+    def end_of_subtree(index: int) -> int:
+        depth = tree[index][1]
+        end = index + 1
+        while end < len(tree) and tree[end][1] > depth:
+            end += 1
+        return end
+
+    span: list[OutlineNode] = []
+    parent = anchor.parent_id
+    if anchor.node_id is not None:
+        node = live[anchor.node_id]
+        if node.position is None:
+            return Surroundings([], [node], [], [], [])
+        start = indexed[node.id]
+        end = start + 1
+        here = [node]
+        parent = node.parent_id
+    else:
+        start = end = len(tree)
+        if anchor.after_id is not None:
+            start = end_of_subtree(indexed[anchor.after_id])
+            end = start
+        if anchor.before_id is not None:
+            end = indexed[anchor.before_id]
+            if anchor.after_id is None:
+                start = end
+            else:
+                span = [node for node, _ in tree[start:end] if node.parent_id == parent]
+        if anchor.after_id is None and anchor.before_id is None and parent is not None:
+            start = end = end_of_subtree(indexed[parent])
+        here = span
+
+    ancestors: list[OutlineNode] = []
+    while parent is not None:
+        ancestor = live[parent]
+        ancestors.append(ancestor)
+        parent = ancestor.parent_id
+    ancestor_ids = {node.id for node in ancestors}
+    upstream = [node for node, _ in tree[:start] if node.id not in ancestor_ids][-20:]
+    downstream = []
+    fixed = 0
+    for node, _ in tree[end:]:
+        if node.pinned or (node.state == "fixed" and fixed < 20):
+            downstream.append(node)
+        fixed += int(node.state == "fixed")
+    return Surroundings(upstream, here, downstream, ancestors, span)
+
+
+def material(label: str, value: object, *, cache: bool = False) -> Message:
+    # A JSON value keeps embedded newlines and delimiter-like text inside the data.
+    return Message(
+        role="user",
+        content=f"{label}\n{json.dumps(value, ensure_ascii=False)}",
+        cache=cache,
+    )
+
+
+def full_node(node: OutlineNode) -> dict[str, object]:
+    return {
+        "id": str(node.id),
+        "title": node.title,
+        "body": node.body,
+        "purpose": node.purpose,
+        "state": node.state,
+        "pinned": node.pinned,
+    }
+
+
+def card(entity: Entity) -> dict[str, object]:
+    data = entity.data
+    if entity.kind == "character":
+        data = character_brief(entity, "writer").model_dump(mode="json")
+    return {
+        "id": str(entity.id),
+        "kind": entity.kind,
+        "name": entity.name,
+        "aliases": entity.aliases,
+        "summary": entity.summary,
+        "data": data,
+        "sources": entity.sources,
+        "provenance": entity.provenance,
+        "secret": entity.secret,
+    }
+
+
+async def assemble_context(
+    session: AsyncSession, project: Project, run: AssistRun
+) -> tuple[list[Message], dict[str, object]]:
+    settings = ProjectSettings.from_storage(project.settings)
+    rules = await ProjectChildRepository(
+        session, ProjectRule, project, ProjectRule.deleted_at.is_(None)
+    ).list(
+        limit=None,
+        extra=(
+            (ProjectRule.applies_to == run.tool) | ProjectRule.applies_to.is_(None),
+        ),
+    )
+    nodes = await OutlineStore(session, project).list_nodes()
+    anchor = Anchor.model_validate(run.anchor)
+    validate_anchor(anchor, nodes)
+    roots, unplaced = outline_tree(nodes)
+    ordered = [entry for root in roots for entry in walk(root)]
+    nearby = surroundings(anchor, ordered, nodes)
+    raw_selected = run.input.get("entity_ids", [])
+    assert isinstance(raw_selected, list)
+    identifiers = list(
+        dict.fromkeys(
+            [
+                *(UUID(identifier) for identifier in raw_selected),
+                *(
+                    UUID(identifier)
+                    for node in nearby.nodes()
+                    for identifier in node.entity_ids
+                ),
+            ]
+        )
+    )
+    catalog = entities(session, project)
+    # Bound parameter count is limited on SQLite.
+    filters = (Entity.id.in_(identifiers),) if len(identifiers) <= 900 else ()
+    by_id = {
+        entity.id: entity for entity in await catalog.list(limit=None, extra=filters)
+    }
+    cards: list[dict[str, object]] = []
+    sent_entities: dict[str, int] = {}
+    size = len(json.dumps(cards))
+    for identifier in identifiers:
+        entity = by_id.get(identifier)
+        if entity is None:
+            continue
+        data = card(entity)
+        added = len(json.dumps(data, ensure_ascii=False)) + (2 if cards else 0)
+        if size + added > 24000:
+            continue
+        cards.append(data)
+        sent_entities[str(identifier)] = entity.revision
+        size += added
+        if len(cards) == 20:
+            break
+
+    def map_line(node: OutlineNode, level: int) -> str:
+        pin = ", pinned" if node.pinned else ""
+        return f"{'  ' * level}{node.id} [{node.state}{pin}] {node.title}"
+
+    messages = [
+        material(
+            "PROJECT AND RULES",
+            {
+                "writing_language": project.writing_language,
+                "theme": settings.theme,
+                "genres": settings.genres,
+                "genre_other": settings.genre_other,
+                "rigour": settings.rigour.model_dump(),
+                "rules": [{"id": str(rule.id), "text": rule.text} for rule in rules],
+            },
+            cache=True,
+        ),
+        material(
+            "OUTLINE",
+            {
+                "tree": [map_line(node, level) for node, level in ordered],
+                "unplaced": [map_line(branch.node, 0) for branch in unplaced],
+            },
+            cache=True,
+        ),
+        material("CAST", cards, cache=True),
+        material(
+            "SURROUNDINGS",
+            {
+                "upstream": [full_node(node) for node in nearby.upstream],
+                "here": [full_node(node) for node in nearby.here],
+                "downstream": [full_node(node) for node in nearby.downstream],
+                "ancestors": [full_node(node) for node in nearby.ancestors],
+            },
+        ),
+        material(
+            "AUTHOR TEXT",
+            {key: value for key, value in run.input.items() if key != "entity_ids"},
+        ),
+    ]
+    return messages, {
+        "nodes": {str(node.id): node.revision for node in nodes},
+        "surroundings": [str(node.id) for node in nearby.nodes()],
+        "span": [str(node.id) for node in nearby.span],
+        "entities": sent_entities,
+        "rules": [str(rule.id) for rule in rules],
+        "prompts": {},
+        "steps": [],
+    }

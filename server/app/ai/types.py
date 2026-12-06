@@ -98,6 +98,8 @@ class ProviderCredential:
 
 
 class TextAdapter(Protocol):
+    supports_json_schema: bool
+
     async def generate_text(
         self, request: TextRequest, credential: ProviderCredential
     ) -> TextResult: ...

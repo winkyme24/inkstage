@@ -1,0 +1,208 @@
+from datetime import datetime
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Query, Request
+from pydantic import BaseModel, ConfigDict
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
+
+from app.ai.metering import load_usage, summary_total
+from app.core.auth import CurrentUser
+from app.db.models import AssistItem, AssistRun, ModelCall
+from app.db.session import SessionDependency
+from app.services.assist.runs import (
+    ACTIVE,
+    AssistService,
+    ItemPatch,
+    RunCreate,
+    RunStatus,
+    create_run,
+    erase,
+    item_patch,
+    project_runs,
+    run_items,
+)
+from app.services.projects import project_repository
+
+router = APIRouter(prefix="/api/projects/{project_id}/assist/runs")
+
+
+class ItemOutput(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    run_id: UUID
+    position: int
+    kind: str
+    content: dict[str, object]
+    state: str
+    note: str | None
+    agreement: str | None
+    unanchored: bool
+    verification: dict[str, object] | None
+    updated_at: datetime
+
+
+class RunOutput(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    project_id: UUID
+    tool: str
+    status: RunStatus
+    step: str | None
+    anchor: dict[str, object]
+    session_id: UUID | None
+    input: dict[str, object]
+    options: dict[str, object]
+    manifest: dict[str, object]
+    independence: str | None
+    error_code: str | None
+    partial: bool
+    action_id: UUID
+    created_at: datetime
+    updated_at: datetime
+    finished_at: datetime | None
+    entity_ids: list[UUID]
+
+    @classmethod
+    def from_run(cls, run: AssistRun) -> "RunOutput":
+        values = {
+            name: getattr(run, name)
+            for name in cls.model_fields
+            if name != "entity_ids"
+        }
+        payload = dict(run.input)
+        values.update(input=payload, entity_ids=payload.pop("entity_ids", []))
+        return cls.model_validate(values)
+
+
+class RunDetail(RunOutput):
+    items: list[ItemOutput]
+    cost_usd: str | None
+    known_cost_usd: str
+    unknown_cost_calls: int
+
+
+def service(request: Request) -> AssistService:
+    return AssistService(request.app.state.ai, request.app.state.runner)
+
+
+async def visible_run(
+    session: AsyncSession, owner: UUID, project_id: UUID, run_id: UUID
+) -> AssistRun:
+    await project_repository(session, owner).get(project_id)
+    return await project_runs(session, owner, project_id).get(run_id)
+
+
+@router.post("", status_code=202)
+async def enqueue(
+    project_id: UUID,
+    data: RunCreate,
+    request: Request,
+    user: CurrentUser,
+    session: SessionDependency,
+) -> RunOutput:
+    assist = service(request)
+    await session.commit()
+    async with assist.ai.meter.write.begin() as writer:
+        run = await create_run(writer, user.id, project_id, data)
+    assist.runner.spawn(run.id, assist.execute(user.id, project_id, run.id))
+    return RunOutput.from_run(run)
+
+
+@router.get("")
+async def list_runs(
+    project_id: UUID,
+    user: CurrentUser,
+    session: SessionDependency,
+    tool: str | None = None,
+    status: RunStatus | None = None,
+    session_id: UUID | None = None,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+) -> list[RunOutput]:
+    await project_repository(session, user.id).get(project_id)
+    filters: list[ColumnElement[bool]] = []
+    if tool is not None:
+        filters.append(AssistRun.tool == tool)
+    if status is not None:
+        filters.append(AssistRun.status == status)
+    if session_id is not None:
+        filters.append(AssistRun.session_id == session_id)
+    rows = await project_runs(session, user.id, project_id).list(
+        limit=limit, offset=offset, newest_first=True, extra=tuple(filters)
+    )
+    return [RunOutput.from_run(row) for row in rows]
+
+
+@router.get("/{run_id}")
+async def show(
+    project_id: UUID, run_id: UUID, user: CurrentUser, session: SessionDependency
+) -> RunDetail:
+    run = await visible_run(session, user.id, project_id, run_id)
+    items = await run_items(session, run).list(
+        limit=None, order_by=(AssistItem.position.asc(),)
+    )
+    records = await load_usage(session, user.id, ModelCall.action_id == run.action_id)
+    return RunDetail.model_validate(
+        {
+            **RunOutput.from_run(run).model_dump(),
+            **summary_total(records),
+            "items": items,
+        }
+    )
+
+
+@router.post("/{run_id}/cancel")
+async def cancel(
+    project_id: UUID,
+    run_id: UUID,
+    request: Request,
+    user: CurrentUser,
+    session: SessionDependency,
+) -> RunOutput:
+    run = await visible_run(session, user.id, project_id, run_id)
+    await session.commit()
+    if run.status in ACTIVE:
+        run = await service(request).cancel(user.id, project_id, run_id)
+    return RunOutput.from_run(run)
+
+
+@router.patch("/{run_id}/items/{item_id}")
+async def patch_item(
+    project_id: UUID,
+    run_id: UUID,
+    item_id: UUID,
+    data: ItemPatch,
+    request: Request,
+    user: CurrentUser,
+    session: SessionDependency,
+) -> ItemOutput:
+    await session.commit()
+    async with service(request).ai.meter.write.begin() as writer:
+        await project_repository(writer, user.id).get(project_id)
+        run = await project_runs(writer, user.id, project_id).get(
+            run_id, for_update=True
+        )
+        item = await item_patch(writer, run, item_id, data)
+        return ItemOutput.model_validate(item)
+
+
+@router.delete("/{run_id}", status_code=204)
+async def delete(
+    project_id: UUID,
+    run_id: UUID,
+    request: Request,
+    user: CurrentUser,
+    session: SessionDependency,
+) -> None:
+    run = await visible_run(session, user.id, project_id, run_id)
+    await session.commit()
+    assist = service(request)
+    if run.status in ACTIVE:
+        await assist.cancel(user.id, project_id, run_id)
+    async with assist.ai.meter.write.begin() as writer:
+        repo = project_runs(writer, user.id, project_id)
+        await erase(repo, await repo.get(run_id, for_update=True))

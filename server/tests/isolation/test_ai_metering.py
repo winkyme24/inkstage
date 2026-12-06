@@ -416,7 +416,7 @@ def test_candidate_precedence_and_status() -> None:
         row("openai", -1, status="invalid"),
         row("openai", -1, status="active", revoked_at=utc_now()),
     ]
-    result = resolve(
+    result, reasons = resolve(
         catalogue, [second, default, first, *excluded], "text.fast", "review.logic"
     )
     assert [(pair.credential_id, pair.model) for pair in result] == [
@@ -426,10 +426,11 @@ def test_candidate_precedence_and_status() -> None:
         (first.id, "other"),
         (second.id, "other"),
     ]
+    assert reasons == {excluded[0].id: "disabled", excluded[1].id: "invalid"}
     with pytest.raises(AppError, match="ai.no_usable_credentials"):
         resolve(catalogue, excluded, "text.fast", None)
     with pytest.raises(AppError, match="ai.no_credential_for_tier"):
-        resolve(catalogue, excluded[1:], "text.fast", None)
+        resolve(catalogue, excluded[2:], "text.fast", None)
 
 
 async def test_sqlite_immediate_writer_serializes_before_read(
@@ -563,35 +564,71 @@ async def test_nonstreaming_playground_releases_connection_before_call(
     assert response.json()["text"] == "Invented answer"
 
 
-async def test_no_usable_credential_for_disabled_and_capped_keys(
-    fake: AiRouter, client: AsyncClient, account_factory: AccountFactory
+@pytest.mark.parametrize(
+    ("statuses", "explicit", "expected"),
+    [
+        (("disabled",), False, (1, 0, 0)),
+        (("invalid",), False, (0, 1, 0)),
+        (("over_cap",), False, (0, 0, 1)),
+        (("disabled", "invalid", "over_cap"), False, (1, 1, 1)),
+        (("disabled",), True, (1, 0, 0)),
+        (("invalid",), True, (0, 1, 0)),
+    ],
+    ids=[
+        "disabled",
+        "invalid",
+        "over-cap",
+        "mixed",
+        "explicit-disabled",
+        "explicit-invalid",
+    ],
+)
+async def test_no_usable_credential_reasons(
+    fake: AiRouter,
+    client: AsyncClient,
+    account_factory: AccountFactory,
+    statuses: tuple[str, ...],
+    explicit: bool,
+    expected: tuple[int, ...],
 ) -> None:
     user = await account_factory()
     await login(client, user.email)
-    disabled = await add_credential(client)
-    updated = await client.patch(
-        f"/api/me/credentials/{disabled}", json={"status": "disabled"}
+    for index, status in enumerate(statuses):
+        reply = await client.post(
+            "/api/me/credentials",
+            json={
+                "provider": "anthropic",
+                "label": f"sample-{index}",
+                "key": "invented-api-key",
+                "tier_models": {"text.fast": "sample"},
+                "monthly_cap_usd": "0" if status == "over_cap" else None,
+            },
+        )
+        assert reply.status_code == 201
+        identifier = UUID(reply.json()["id"])
+        if status != "over_cap":
+            async with fake.meter.write.begin() as session:
+                await CredentialRepository(session, user.id).update(
+                    identifier, status=status
+                )
+    selection = (
+        {"credential_id": str(identifier), "model": "sample"}
+        if explicit
+        else {"tier": "fast"}
     )
-    assert updated.status_code == 200
+    body = {**selection, "prompt": "Sample", "max_tokens": 16}
+    response = await client.post("/api/playground/generate", json=body)
+    assert response.status_code == 422
+    error = response.json()["error"]
+    assert error["code"] == "ai.no_usable_credentials"
+    assert error["params"] == dict(
+        zip(("disabled", "invalid", "over_cap"), expected, strict=True)
+    )
 
-    path = "/api/playground/generate"
-    prompt = {"prompt": "Sample", "max_tokens": 16}
-    for selection in (
-        {"tier": "fast"},
-        {"credential_id": str(disabled), "model": "sample"},
-    ):
-        blocked = await client.post(path, json={**prompt, **selection})
-        assert blocked.status_code == 422
-        assert blocked.json()["error"]["code"] == "ai.no_usable_credentials"
-
-    await add_credential(client, "openai", cap="0")
-    streamed = await client.post(path, json={**prompt, "tier": "fast", "stream": True})
+    streamed = await client.post(
+        "/api/playground/generate", json={**body, "stream": True}
+    )
     assert streamed.status_code == 200
-    assert "event: error" in streamed.text
-    assert "ai.no_usable_credentials" in streamed.text
-    assert "ai.all_credentials_failed" not in streamed.text
-    page = (await client.get("/api/me/usage/actions")).json()
-    assert page
-    for action in page:
-        detail = await client.get(f"/api/me/usage/actions/{action['id']}")
-        assert detail.json()["calls"] == []
+    event, data = streamed.text.strip().splitlines()
+    assert event == "event: error"
+    assert json.loads(data.removeprefix("data: "))["error"] == error

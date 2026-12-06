@@ -132,8 +132,6 @@ async def generate(
     explicit = None
     if data.credential_id is not None and data.model is not None:
         row = await CredentialRepository(session, user.id).get(data.credential_id)
-        if row.status == "invalid":
-            raise AppError("not_found", 404)
         explicit = ExplicitModel(row.id, data.model)
     tier: Tier = data.tier or "fast"
     text = data.text_request()

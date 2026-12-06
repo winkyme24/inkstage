@@ -8,6 +8,8 @@ from app.ai.types import ProviderCredential, TextDelta, TextRequest, TextResult,
 
 @dataclass(frozen=True)
 class FakeAdapter:
+    supports_json_schema = False
+
     text: str = "Sample response"
     usage: Usage | None = None
     delay: float = 0

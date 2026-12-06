@@ -460,6 +460,7 @@ async def test_database_rejects_wrong_entity_and_revision_ownership(
 
 def test_character_brief_fails_closed() -> None:
     row = Entity(kind="character", data={"true_self": {"identity": "Invented"}})
-    assert character_brief(row, "author").true_self is not None
+    for viewer in ("author", "writer", "reviewer"):
+        assert character_brief(row, viewer).true_self is not None
     with pytest.raises(ValueError, match="Unsupported"):
-        character_brief(row, "writer")
+        character_brief(row, "unsupported")

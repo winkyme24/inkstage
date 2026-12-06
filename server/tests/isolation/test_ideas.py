@@ -49,7 +49,7 @@ async def test_idea_pool_lifecycle_filters_and_tags(
     untagged = await add_idea(client, path)
     assert first["tags"] == ["Straße", "River"]
     assert untagged["tags"] == []
-    assert first["status"] == "loose" and first["check"] is None
+    assert first["status"] == "loose" and first["verification"] is None
     first_path = f"{path}/{first['id']}"
     assert (await client.get(first_path)).json() == first
 
@@ -149,7 +149,7 @@ async def test_idea_validation_fields(
         ({"tags": "sample"}, "tags"),
         ({"tags": None}, "tags"),
         ({"tags": [str(n) for n in range(21)]}, "tags"),
-        ({"check": None}, "check"),
+        ({"verification": None}, "verification"),
         ({"placed_scene_id": None}, "placed_scene_id"),
     ):
         responses = (

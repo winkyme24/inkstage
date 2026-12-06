@@ -93,6 +93,8 @@ def from_response(
 
 
 class OpenAIAdapter:
+    supports_json_schema = True
+
     def __init__(
         self, settings: Settings, transport: httpx.AsyncBaseTransport | None = None
     ) -> None:
