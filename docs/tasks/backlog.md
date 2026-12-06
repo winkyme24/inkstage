@@ -18,7 +18,7 @@ Project settings, character cards, world entries, idea pool, single-question hel
 - Cut so far (design §9 step 1, after Task 003): Task 005 project settings and rules, Task 006 entities, Task 007 idea pool.
 - `docs/design/outline-and-assist.md` is **approved** (PR #22). Tasks are cut from its section 16, in eight steps:
   - Step 1 → **Task 009** outline nodes. Step 2 → **Task 010** export, import and settings `tags` (after Task 009).
-  - Step 3 (runner, runs and items, context assembly, adoption, `free_question`, `import_outline`) is cut after Task 009 is merged; questions on design §5–7 go to the architect first.
+  - Step 3 → **Task 011** (runner, runs and items, context and manifest, `outline_nodes.revision`, the `origin_item_id` key, the `ideas.check` rename and index, `free_question`) and **Task 012** (adoption with the revision check, `import_outline`). Both carry questions for the architect at the top; dispatch after they are answered.
   - Steps 4–8 follow the design's order.
 - Merging a bundle into an existing project, and importing cards from free text, are left for later.
 - Deferred to the scenes task: `ideas.placed_scene_id` and the `placed` status (no `scenes` table yet).
@@ -152,4 +152,4 @@ Later (coordinator):
 ## Follow-ups from the Task 007 review
 
 - **Lock object from `project_writer()`** (architect): stores declare that they hold the project lock with a constructor flag (`locked=True`). When a third store appears, `project_writer()` should yield a lock token that only it can create, and stores accept only that token.
-- **Rename `ideas.check` → `verification`, and add the list index** (architect, coordinator): `check` is a reserved word. Rename it in the migration that adds `assist_runs` / `assist_items` (design `outline-and-assist.md` §7, end), and add the index `(project_id, created_at, id)` on `ideas` in the same migration.
+- **Rename `ideas.check` → `verification`, and add the list index** (architect, coordinator; **assigned to Task 011**): `check` is a reserved word. Rename it in the migration that adds `assist_runs` / `assist_items` (design `outline-and-assist.md` §7, end), and add the index `(project_id, created_at, id)` on `ideas` in the same migration.
