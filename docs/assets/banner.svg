@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="400" viewBox="0 0 1280 400">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0d0d10"/>
+      <stop offset="1" stop-color="#1b1a1f"/>
+    </linearGradient>
+    <radialGradient id="spot" cx="0.5" cy="0" r="0.9">
+      <stop offset="0" stop-color="#f4ead5" stop-opacity="0.22"/>
+      <stop offset="0.55" stop-color="#f4ead5" stop-opacity="0.05"/>
+      <stop offset="1" stop-color="#f4ead5" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="ink" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#000" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#000" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="rough" x="-10%" y="-10%" width="120%" height="120%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="7"/>
+      <feDisplacementMap in="SourceGraphic" scale="3"/>
+    </filter>
+  </defs>
+
+  <rect width="1280" height="400" fill="url(#bg)"/>
+  <!-- ink wash -->
+  <ellipse cx="180" cy="330" rx="320" ry="140" fill="url(#ink)"/>
+  <ellipse cx="1150" cy="80" rx="260" ry="120" fill="url(#ink)"/>
+  <!-- stage spotlight -->
+  <polygon points="560,0 720,0 960,400 320,400" fill="url(#spot)"/>
+  <!-- stage floor line -->
+  <line x1="240" y1="318" x2="1040" y2="318" stroke="#f4ead5" stroke-opacity="0.18" stroke-width="1"/>
+
+  <!-- wordmark -->
+  <text x="640" y="205" text-anchor="middle" font-family="Georgia, 'Noto Serif CJK SC', serif" font-size="112" letter-spacing="6" fill="#f4ead5">Inkstage</text>
+
+  <!-- seal 墨台 -->
+  <g transform="translate(898,124)">
+    <rect x="0" y="0" width="76" height="76" rx="6" fill="#b3261e" filter="url(#rough)"/>
+    <text x="38" y="35" text-anchor="middle" font-family="'Noto Serif CJK SC', serif" font-weight="bold" font-size="30" fill="#f4ead5">墨</text>
+    <text x="38" y="67" text-anchor="middle" font-family="'Noto Serif CJK SC', serif" font-weight="bold" font-size="30" fill="#f4ead5">台</text>
+  </g>
+
+  <text x="640" y="268" text-anchor="middle" font-family="'Noto Serif CJK SC', Georgia, serif" font-size="26" letter-spacing="4" fill="#f4ead5" fill-opacity="0.85">通用创作者平台  ·  Universal Creator Platform</text>
+  <text x="640" y="356" text-anchor="middle" font-family="Georgia, 'Noto Serif CJK SC', serif" font-style="italic" font-size="22" letter-spacing="2" fill="#f4ead5" fill-opacity="0.55">One story, every form.<tspan dx="28" font-style="normal" font-family="'Noto Serif CJK SC', serif">一个故事，万种形态。</tspan></text>
+</svg>
