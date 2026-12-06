@@ -31,8 +31,15 @@ class AccountInput(BaseModel):
     password: Password | None = None
 
 
+class SafeArgumentParser(argparse.ArgumentParser):
+    def error(self, message: str) -> None:
+        # argparse normally echoes rejected input, including accidental secrets.
+        self.print_usage(sys.stderr)
+        self.exit(2, "inkstage: invalid command arguments; use --help.\n")
+
+
 def parser() -> argparse.ArgumentParser:
-    result = argparse.ArgumentParser(prog="inkstage")
+    result = SafeArgumentParser(prog="inkstage", allow_abbrev=False)
     commands = result.add_subparsers(dest="command", required=True)
     for name in (
         "create-admin",
@@ -42,7 +49,7 @@ def parser() -> argparse.ArgumentParser:
         "enable-user",
         "reset-password",
     ):
-        command = commands.add_parser(name)
+        command = commands.add_parser(name, allow_abbrev=False)
         command.add_argument("--email", required=True)
         if name in {"create-admin", "create-user", "reset-password"}:
             command.add_argument("--password-stdin", action="store_true")
@@ -52,9 +59,9 @@ def parser() -> argparse.ArgumentParser:
             )
         if name == "create-user":
             command.add_argument("--display-name", default="")
-    audit_command = commands.add_parser("audit")
+    audit_command = commands.add_parser("audit", allow_abbrev=False)
     audit_commands = audit_command.add_subparsers(dest="audit_command", required=True)
-    listing = audit_commands.add_parser("list")
+    listing = audit_commands.add_parser("list", allow_abbrev=False)
     listing.add_argument("--limit", type=int, default=50)
     listing.add_argument("--before", type=UUID)
     return result

@@ -92,6 +92,8 @@ async def test_cli_lifecycle_and_audit(settings: Settings, engine: AsyncEngine) 
         saved_user = await session.get(User, UUID(str(user["id"])))
         assert not saved_admin.must_change_password
         assert saved_user.must_change_password
+        assert saved_admin.password_hash.startswith("$argon2id$")
+        assert saved_user.password_hash.startswith("$argon2id$")
         all_entries = list((await session.scalars(select(AuditLog))).all())
         assert len(all_entries) == 8
         assert "audit.listed" in {entry.action for entry in all_entries}
@@ -153,6 +155,24 @@ async def test_cli_session_revocation(
     assert (await client.get("/api/auth/me")).status_code == 401
     async with make_session_factory(engine)() as session:
         assert list((await session.scalars(select(LoginSession))).all()) == []
+
+
+def test_cli_refuses_password_argument_without_echo(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit):
+        parser().parse_args(
+            [
+                "create-admin",
+                "--email",
+                "sample@example.test",
+                "--password",
+                "accidental-secret-marker",
+            ]
+        )
+    output = capsys.readouterr()
+    assert "accidental-secret-marker" not in output.out + output.err
+    assert "invalid command arguments" in output.err
 
 
 async def test_cli_pagination(settings: Settings) -> None:
