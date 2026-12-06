@@ -6,9 +6,9 @@
 
 **Review:** new owned tables, a change to an existing table, background execution and model calls → coordinator review, then architect final review; the architect also reviews the `free_question` prompt.
 
-> **Architect to confirm before dispatch** (coordinator's proposed reading in brackets):
-> 1. `free_question` returns "answer, options if asked" (§4), but §7 lists no `answer` kind. [Add kind `answer` with content `{text}` and states `open` / `dismissed`; options asked for are ordinary `option` items, adoptable only when the run has a node or span anchor.]
-> 2. A cancelled run: `actions.status` allows `running/succeeded/failed/interrupted`. [The run becomes `cancelled`; its action becomes `interrupted`; no change to the `actions` CHECK.]
+> **Confirmed by the architect (2026-12-06):**
+> 1. Item kind `answer` exists: content `{text}`, states `open` / `dismissed`. Options asked for are ordinary `option` items, adoptable only when the run has a node or span anchor.
+> 2. A cancelled run is `cancelled`; its action is `interrupted`. No change to the `actions` CHECK. From now on `interrupted` on an action means "stopped before it finished, by a restart or by the author"; `failed` means "ended with an error".
 
 ## Goal
 
@@ -35,7 +35,7 @@ Every later tool is "a prompt, an input schema and an output schema" (design D4)
 
 `assist_runs`: `tool`, `status` (`queued` / `running` / `succeeded` / `failed` / `interrupted` / `cancelled`), `step`, `anchor` (JSON), `session_id`, `input` (JSON), `options` (JSON `{second_review, auto_context}`), `manifest` (JSON), `independence` (nullable), `error_code`, `partial` (bool), `action_id` (composite key to `actions (id, owner_id)`), `finished_at`, `erased_at`, `updated_at`.
 
-`assist_items`: `run_id` (composite key `(run_id, owner_id, project_id) → assist_runs`), `position`, `kind` (`option` / `finding` / `question` / `proposal` / `verdict` / `answer` — the last per the confirmation above), `content` (JSON), `agreement`, `unanchored`, `verification` (nullable JSON), `state`, `note` (≤ 500), `updated_at`. CHECK constraints for `kind` and `state`.
+`assist_items`: `run_id` (composite key `(run_id, owner_id, project_id) → assist_runs`), `position`, `kind` (`option` / `finding` / `question` / `proposal` / `verdict` / `answer`), `content` (JSON), `agreement`, `unanchored`, `verification` (nullable JSON), `state`, `note` (≤ 500), `updated_at`. CHECK constraints for `kind` and `state`.
 
 Neither table is append-only (erasure changes content). Both are registered in the isolation suite.
 
@@ -56,13 +56,13 @@ One function, `assemble_context(store…, run) → (blocks, manifest)`, in `app/
 4. **Cast** — full cards of entities referenced by the nodes in part 3, plus `entity_ids` selected on the run; at most 20 cards and 24 000 characters, through `character_brief` with new viewers `writer` and `reviewer` (both see everything; unknown viewer still raises). Roster only for tools that ask for it (none in this task).
 5. **Author's words** — the run's input.
 
-Parts 1, 2, 4 are sent as a stable prefix with `cache=True`. Everything from the author is delimited as material. **Manifest**: `{nodes: {id: revision}` for every node in parts 2–3, `surroundings: [ids of part 3]`, `entities: {id: revision}`, `rules: [ids]`, `prompts: {name: version}`, `steps: [{provider, model, call_id}]}`.
+Parts 1, 2, 4 are sent as a stable prefix with `cache=True`. Everything from the author is delimited as material. **Manifest**: `{nodes: {id: revision}` for every node in parts 2–3, `surroundings: [ids of part 3]`, `span: [ids of the live siblings strictly between the two ends, in order]` for a span or place anchor (empty list when there are none), `entities: {id: revision}`, `rules: [ids]`, `prompts: {name: version}`, `steps: [{provider, model, call_id}]}`.
 
 ### 7. Runner (design §10)
 
 `app/services/runner.py`: `spawn(run_id, coroutine)` with strong references; the task opens **short** transactions to set `status` / `step` / `manifest` and insert items; **no transaction or pooled connection is held across a provider call** (test it). Cancel cancels the task, the model layer records in-flight calls as `aborted`, the run becomes `cancelled`. Startup: `queued` / `running` runs become `interrupted` (alongside `interrupt_stale_actions`); shutdown cancels running tasks first. Single process.
 
-Each run opens one action of type `assist.<tool>` with the project, and closes it with the run.
+Each run opens one action of type `assist.<tool>` with the project, and closes it with the run: `succeeded` or `failed` as today, and `interrupted` when the run was cancelled. `open_action` currently marks every abnormal exit `failed`; extend it so that cancellation ends the action as `interrupted` (a small, tested change in `app/ai/metering.py`).
 
 ### 8. Model calls and output (design §11)
 

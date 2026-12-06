@@ -169,7 +169,7 @@ What is "most worth knowing next" depends on the genre. Each genre code has a sh
 
 Answers about tone and sub-type have a place to go: project settings gain `tags` (schema version 2), up to 20 short free-text labels in the author's own words. The guide may propose tags, a genre, the theme line, nodes and cards.
 
-**`import_outline`** must not improve the author's outline. It splits and labels: one node per event or turn, in the author's own words, `fixed` where the text is definite and `rough` where it hedges, `open` where the author wrote that they do not know. It may nest when the text has parts.
+**`import_outline`** must not improve the author's outline. It splits and labels: one node per event or turn, in the author's own words, `fixed` where the text is definite and `rough` where it hedges, `open` where the author wrote that they do not know. It may nest when the text has parts. The server checks each node's body against the pasted text and marks a node the model reworded as `altered`, for the author to see and correct; it does not discard the import.
 
 **`arrange`** is for fragments. It places unplaced nodes relative to the placed ones and the pinned ones, gives the reason for each placement, and lists every gap that remains as an `open` node to adopt. It never changes a node's content.
 
@@ -187,6 +187,7 @@ Answers about tone and sub-type have a place to go: project settings gain `tags`
 - **Proposal** (`guide`): `target` (`node` / `entity` / `theme` / `genre` / `tag`) and the content to create.
 - **Finding**: `check` (`logic`, `motive`, `providence`, `setting`, `knowledge`, plus `thread` and `earned` for outline findings), `severity`, `problem`, `suggestion` (optional), and its anchor: `node_ids` for outline findings, or `quote` for passage findings (the server checks the quote occurs in the passage and marks it `unanchored` if not). `basis` and `confidence` are required for period findings. `agreement` is set by reconcile.
 - **Verdict**: `attested` / `plausible` / `doubtful` / `anachronistic`, `summary`, `basis`, `confidence`.
+- **Answer** (`free_question`): `text`.
 
 ## 5. What the model is shown
 
@@ -214,7 +215,8 @@ Everything from the author is material, not instruction; the prompt delimits it 
 - For `justify`, `flesh_out`, `ground_emotion`: the new nodes become children of the anchored node, and the node itself may be updated from `open` or `rough` to `fixed`.
 - For `arrange`: the unplaced nodes receive their positions.
 - For `import_outline`: the nodes are created at the given place.
-- Adoption never touches a pinned or fixed node other than the anchor, and is refused if the outline around the anchor changed after the run started — a node in the surroundings has a newer `revision`, or was added, moved or removed; the author re-runs or adopts by hand. Timestamps are not used for this: renumbering a sibling group touches every row in it without the author having changed anything.
+- Adoption never touches a pinned or fixed node other than the anchor.
+- **If the outline changed after the run started**, two cases. The anchor itself changed (the anchored node or an end of the span was edited, moved or deleted, or a node was inserted into or removed from the span): adoption is refused, because writing there no longer means what the option meant. Only the surroundings changed (another node of context part 3 has a newer `revision`, or was added, moved or removed): the author is told which nodes changed and may adopt anyway. Cards, rules and the rest of the map are not compared. Timestamps are not used for any of this: renumbering a sibling group touches every row in it without the author having changed anything.
 
 Sending an option to the idea pool instead, or turning an ignored finding into a project rule, uses the existing endpoints followed by a `PATCH` of the item.
 
@@ -244,11 +246,11 @@ Both are project children; both go into the isolation suite.
 | Field | Notes |
 | --- | --- |
 | run_id | → `assist_runs (id, owner_id, project_id)` |
-| position, kind | `option` / `finding` / `question` / `proposal` / `verdict` |
+| position, kind | `option` / `finding` / `question` / `proposal` / `verdict` / `answer` |
 | content | JSON, validated per kind and tool; changed only by erasure |
 | agreement, unanchored | Findings |
 | verification | Nullable JSON: the latest online verification |
-| state | `open` / `picked` / `dismissed` for options and proposals; `open` / `ignored` / `fixed` for findings; `open` / `answered` for questions |
+| state | `open` / `picked` / `dismissed` for options and proposals; `open` / `ignored` / `fixed` for findings; `open` / `answered` for questions; `open` / `dismissed` for answers |
 | note | The author's, up to 500 characters |
 | updated_at | |
 
@@ -295,7 +297,7 @@ A bundle's format version lets later releases read older files; a bundle from a 
 
 - `spawn(run_id, coroutine)` keeps a strong reference to the task and removes it when done.
 - The task opens short transactions to update `status`, `step`, `manifest` and to insert items; it never holds one across a provider call.
-- Cancellation cancels the task; in-flight model calls are recorded as `aborted` by the model layer; the run becomes `cancelled`.
+- Cancellation cancels the task; in-flight model calls are recorded as `aborted` by the model layer; the run becomes `cancelled` and its action `interrupted` (on an action, `interrupted` means stopped before finishing, by a restart or by the author; `failed` means ended with an error).
 - Startup: runs still `queued` or `running` become `interrupted`, alongside the existing sweep of stale actions. Shutdown cancels running tasks first.
 - Single process. Nothing survives a restart, by design; the author re-runs.
 
