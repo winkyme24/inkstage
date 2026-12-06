@@ -78,12 +78,17 @@ class CredentialFields(BaseModel):
         return values
 
 
+def strip_pasted_key(value: object) -> object:
+    return value.strip() if isinstance(value, str) else value
+
+
 class CredentialCreate(CredentialFields):
     provider: Provider
     label: Label
     key: Annotated[
         SecretStr,
         Field(min_length=1, max_length=16384),
+        BeforeValidator(strip_pasted_key),
         BeforeValidator(reject_controls),
     ]
     base_url: Annotated[UserText, Field(max_length=2048)] | None = None

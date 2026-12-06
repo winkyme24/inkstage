@@ -30,7 +30,7 @@ async def test_credential_lifecycle(
     data = {
         "provider": "openai",
         "label": "Sample",
-        "key": key,
+        "key": f" \t{key}\r\n",
         "tier_models": {"text.fast": "sample-model"},
         "monthly_cap_usd": "9223372036.854775807",
         "priority": -5,
@@ -93,6 +93,7 @@ async def test_credential_lifecycle(
 @pytest.mark.parametrize(
     "changes",
     [
+        {"key": " \t\r\n"},
         {"tier_models": {"text.unknown": "invented"}},
         {"tier_models": {"text.fast": 7}},
         {"monthly_cap_usd": 0.1},
