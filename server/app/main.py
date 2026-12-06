@@ -6,9 +6,12 @@ from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
 from starlette.responses import HTMLResponse, JSONResponse
 
 from app.api.auth import router as auth_router
+from app.api.credentials import router as credentials_router
 from app.api.health import router
+from app.api.projects import router as projects_router
 from app.core.auth import enforce_request
 from app.core.config import Settings
+from app.core.crypto import master_keyring
 from app.core.errors import install_error_handlers
 from app.core.i18n import load_messages
 from app.core.permissions import load_policy
@@ -22,6 +25,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         application.state.policy = load_policy(configured.policy_file)
+        application.state.keyring = master_keyring(configured.master_keys)
         passwords = Passwords(configured)
         await passwords.initialize()
         application.state.passwords = passwords
@@ -48,6 +52,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     install_error_handlers(application)
     application.include_router(router)
     application.include_router(auth_router)
+    application.include_router(projects_router)
+    application.include_router(credentials_router)
 
     # FastAPI's built-in docs routes bypass application dependencies.
     @application.get("/openapi.json", include_in_schema=False)

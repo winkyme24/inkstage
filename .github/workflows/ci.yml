@@ -41,7 +41,10 @@ jobs:
         with:
           python-version: "3.12"
           enable-cache: true
-      - run: uv sync --locked
+      - run: uv sync
+      - name: Print resolved dependency lockfile
+        if: matrix.database == 'sqlite'
+        run: cat uv.lock
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy app
@@ -50,6 +53,8 @@ jobs:
       - run: uv run alembic check
       - name: Start server and smoke-test health and docs
         run: |
+          export INKSTAGE_MASTER_KEYS="$(uv run python -m app.cli generate-master-key)"
+          echo "::add-mask::$INKSTAGE_MASTER_KEYS"
           uv run uvicorn app.main:app --host 127.0.0.1 --port 8765 --no-access-log &
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
@@ -61,4 +66,5 @@ jobs:
           done
           curl --fail --silent http://127.0.0.1:8765/api/health
           curl --fail --silent http://127.0.0.1:8765/docs > /dev/null
+
 

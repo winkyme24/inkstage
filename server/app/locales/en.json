@@ -14,7 +14,11 @@
   "permission_denied": "Permission denied.",
   "accounts.admin_exists": "An administrator already exists.",
   "accounts.email_exists": "An account with this email already exists.",
-  "accounts.account_conflict": "The account conflicts with an existing account."
+  "accounts.account_conflict": "The account conflicts with an existing account.",
+  "credentials.invalid_base_url": "Enter a valid base URL for this provider.",
+  "credentials.duplicate_label": "A credential already uses this label.",
+  "credentials.unreadable": "The credential could not be read with the configured keys."
 }
+
 
 

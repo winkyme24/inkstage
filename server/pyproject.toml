@@ -12,6 +12,7 @@ dependencies = [
   "asyncpg>=0.30,<1",
   "alembic>=1.14,<2",
   "argon2-cffi>=23.1,<26",
+  "cryptography>=44,<50",
   "pyyaml>=6,<7",
 ]
 
@@ -47,5 +48,6 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 pythonpath = ["."]
+
 
 

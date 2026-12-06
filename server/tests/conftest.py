@@ -7,6 +7,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.core.config import Settings
+from app.core.crypto import generate_master_key
 from app.db.session import make_engine
 from app.main import create_app
 
@@ -26,6 +27,7 @@ def settings(tmp_path: Path) -> Settings:
         argon2_memory_cost=8,
         argon2_parallelism=1,
         allowed_origins=("http://test",),
+        master_keys=generate_master_key(),
     )
 
 

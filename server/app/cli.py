@@ -13,6 +13,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.api.auth import Email, Password, ProfileInput
 from app.core import audit
 from app.core.config import Settings
+from app.core.crypto import MasterKeyError, generate_master_key, master_keyring
 from app.core.errors import AppError
 from app.core.permissions import Role, load_policy
 from app.core.security import Passwords
@@ -25,6 +26,7 @@ from app.services.accounts import (
     set_role,
     set_status,
 )
+from app.services.credentials import rotate_master_keys
 
 
 class AccountInput(BaseModel):
@@ -65,6 +67,8 @@ def parser() -> argparse.ArgumentParser:
     listing = audit_commands.add_parser("list", allow_abbrev=False)
     listing.add_argument("--limit", type=int, default=50)
     listing.add_argument("--before", type=UUID)
+    commands.add_parser("generate-master-key", allow_abbrev=False)
+    commands.add_parser("rotate-master-keys", allow_abbrev=False)
     return result
 
 
@@ -79,7 +83,10 @@ async def execute(
     output: list[dict[str, object]] = []
     try:
         async with make_session_factory(engine).begin() as session:
-            if args.command == "audit":
+            if args.command == "rotate-master-keys":
+                keyring = master_keyring(settings.master_keys)
+                output = [{"rotated": await rotate_master_keys(session, keyring)}]
+            elif args.command == "audit":
                 if not 1 <= args.limit <= 1000:
                     raise ValueError("Audit limit must be between 1 and 1000")
                 rows = await audit.list_entries(session, args.limit, args.before)
@@ -138,6 +145,9 @@ async def execute(
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = parser().parse_args(argv)
+    if args.command == "generate-master-key":
+        print(generate_master_key())
+        return 0
     password = None
     if args.command in {"create-admin", "create-user", "reset-password"}:
         password = (
@@ -149,6 +159,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         result = asyncio.run(execute(args, Settings(), password))
     except AppError as exc:
         print(f"Error: {exc.code}", file=sys.stderr)
+        return 1
+    except MasterKeyError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
         return 1
     except (ValidationError, ValueError):
         print("Error: invalid command input or configuration.", file=sys.stderr)
