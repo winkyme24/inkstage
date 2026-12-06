@@ -244,6 +244,9 @@ async def test_origin_and_password_gate(
     assert (await client.get("/api/auth/me")).status_code == 200
     for method, path in [
         ("GET", "/api/health"),
+        ("GET", "/docs"),
+        ("GET", "/redoc"),
+        ("GET", "/openapi.json"),
         ("PATCH", "/api/me"),
         ("POST", "/api/auth/login"),
     ]:

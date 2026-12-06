@@ -2,6 +2,8 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI
+from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
+from starlette.responses import HTMLResponse, JSONResponse
 
 from app.api.auth import router as auth_router
 from app.api.health import router
@@ -34,13 +36,32 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await engine.dispose()
 
     application = FastAPI(
-        title="Inkstage", lifespan=lifespan, dependencies=[Depends(enforce_request)]
+        title="Inkstage",
+        lifespan=lifespan,
+        dependencies=[Depends(enforce_request)],
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
     )
     application.state.settings = configured
     application.state.messages = load_messages()
     install_error_handlers(application)
     application.include_router(router)
     application.include_router(auth_router)
+
+    # FastAPI's built-in docs routes bypass application dependencies.
+    @application.get("/openapi.json", include_in_schema=False)
+    async def openapi() -> JSONResponse:
+        return JSONResponse(application.openapi())
+
+    @application.get("/docs", include_in_schema=False)
+    async def docs() -> HTMLResponse:
+        return get_swagger_ui_html(openapi_url="/openapi.json", title=application.title)
+
+    @application.get("/redoc", include_in_schema=False)
+    async def redoc() -> HTMLResponse:
+        return get_redoc_html(openapi_url="/openapi.json", title=application.title)
+
     return application
 
 
