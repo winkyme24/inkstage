@@ -1,0 +1,9 @@
+{
+  "database_unavailable": "The database is unavailable.",
+  "validation_failed": "The request is invalid.",
+  "internal_error": "An internal error occurred.",
+  "not_found": "The requested resource was not found.",
+  "method_not_allowed": "This method is not allowed.",
+  "http_error": "The request could not be completed."
+}
+

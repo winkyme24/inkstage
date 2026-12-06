@@ -221,3 +221,10 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Inkstage runtime data and local configuration
+data/
+.env.*
+!.env.example
+node_modules/
+
