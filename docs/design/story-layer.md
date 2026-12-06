@@ -221,7 +221,7 @@ Promises made to the reader: foreshadowing, clues, open questions. Kept separate
 `status` is set by the author; a `payoff` link suggests `paid`. Before export, every `open` thread is listed for the author to pay off or drop.
 
 ### `ideas` †
-The idea pool: text, tags (JSON), check (JSON: the period reviewer's verdict and sources), placed_scene_id (nullable), status (`loose` / `placed` / `discarded`).
+The idea pool: text, tags (JSON), verification (JSON: the period reviewer's verdict and basis; stored as `check` until the migration in `assist-and-review.md` renames it), placed_scene_id (nullable), status (`loose` / `placed` / `discarded`).
 
 ### Project settings
 `projects` gains `settings` (JSON, validated): theme statement, genres, target form, default rigour levels. Project-wide waivers ("do not question how high they can leap") live in `project_rules`: text, applies_to (check name, nullable), created_at.
