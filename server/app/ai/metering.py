@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from time import monotonic
-from typing import Literal
+from typing import Literal, cast
 from uuid import UUID
 
 from anyio import CancelScope
@@ -11,7 +11,7 @@ from sqlalchemy import inspect, true, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from sqlalchemy.sql.elements import ColumnElement
 
-from app.ai.catalogue import PriceMap, line_cost
+from app.ai.catalogue import PriceMap, Provider, line_cost
 from app.ai.types import UNITS, CallContext, ProviderCredential, TextResult
 from app.core.errors import AppError
 from app.core.ownership import OwnedRepository, unscoped
@@ -129,7 +129,7 @@ class Metering:
             total: int | None = 0 if observation is not None else None
             if observation is not None:
                 # Unknown prices are distinct from zero-priced units.
-                models = dict(self.prices).get(attempt.provider, {})
+                models = self.prices.get(cast(Provider, attempt.provider), {})
                 prices = models.get(credential.model, {})
                 for unit in UNITS:
                     quantity = getattr(observation, unit)

@@ -1,14 +1,13 @@
 from collections.abc import AsyncGenerator
 from typing import Any
 
-import httpx
+import httpx2
 from anthropic import AsyncAnthropic
 
 from app.ai.errors import ContentRefused, ProviderUnavailable
 from app.ai.providers.http import (
     count,
     event_error,
-    http_client,
     map_sdk_failures,
     mapping,
     request_id,
@@ -65,7 +64,7 @@ def payload(request: TextRequest, credential: ProviderCredential) -> dict[str, A
     if request.stop is not None:
         params["stop_sequences"] = request.stop
     if request.temperature is not None:
-        params["temperature"] = request.temperature
+        params["extra_body"] = {"temperature": request.temperature}
     if request.json_schema is not None:
         params["output_config"] = {
             "format": {"type": "json_schema", "schema": request.json_schema}
@@ -75,15 +74,23 @@ def payload(request: TextRequest, credential: ProviderCredential) -> dict[str, A
 
 class ClaudeAdapter:
     def __init__(
-        self, settings: Settings, transport: httpx.AsyncBaseTransport | None = None
+        self, settings: Settings, transport: httpx2.AsyncBaseTransport | None = None
     ) -> None:
         self.settings = settings
         self.transport = transport
 
+    def http(self) -> httpx2.AsyncClient:
+        return httpx2.AsyncClient(
+            transport=self.transport,
+            timeout=self.settings.ai_timeout_seconds,
+            follow_redirects=False,
+            trust_env=False,
+        )
+
     async def generate_text(
         self, request: TextRequest, credential: ProviderCredential
     ) -> TextResult:
-        async with await http_client(self.settings, transport=self.transport) as http:
+        async with self.http() as http:
             client = AsyncAnthropic(
                 api_key=credential.key,
                 base_url="https://api.anthropic.com",
@@ -112,7 +119,7 @@ class ClaudeAdapter:
     async def stream_text(
         self, request: TextRequest, credential: ProviderCredential
     ) -> AsyncGenerator[TextDelta | TextResult, None]:
-        async with await http_client(self.settings, transport=self.transport) as http:
+        async with self.http() as http:
             client = AsyncAnthropic(
                 api_key=credential.key,
                 base_url="https://api.anthropic.com",

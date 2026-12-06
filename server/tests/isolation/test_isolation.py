@@ -16,6 +16,8 @@ from app.db.session import make_session_factory
 from tests.accounts.conftest import AccountFactory
 from tests.accounts.test_auth import login
 
+from .test_usage_isolation import METERING_REGISTRY
+
 
 @dataclass(frozen=True)
 class Resource:
@@ -67,7 +69,7 @@ def test_isolation_registry_covers_all_owned_models() -> None:
         for mapper in Base.registry.mappers
         if issubclass(mapper.class_, OwnedMixin)
     }
-    assert owned == set(REGISTRY)
+    assert owned == set(REGISTRY) | set(METERING_REGISTRY)
     owned_tables = {model.__tablename__ for model in owned}
     assert not owned_tables & INFRASTRUCTURE_TABLES
     assert set(Base.metadata.tables) == owned_tables | INFRASTRUCTURE_TABLES

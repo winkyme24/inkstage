@@ -7,6 +7,7 @@ from typing import Any
 
 import anthropic
 import httpx
+import httpx2
 import openai
 
 from app.ai.errors import (
@@ -91,7 +92,7 @@ async def http_client(
     )
 
 
-def request_id(headers: httpx.Headers) -> str | None:
+def request_id(headers: httpx.Headers | httpx2.Headers) -> str | None:
     value = headers.get("request-id") or headers.get("x-request-id")
     return value if value and re.fullmatch(r"[A-Za-z0-9_.:-]{1,255}", value) else None
 
@@ -112,7 +113,12 @@ def event_error(code: object) -> ProviderError:
 def map_sdk_failures(credential: ProviderCredential) -> Iterator[None]:
     try:
         yield
-    except (openai.APITimeoutError, anthropic.APITimeoutError, httpx.TimeoutException):
+    except (
+        openai.APITimeoutError,
+        anthropic.APITimeoutError,
+        httpx.TimeoutException,
+        httpx2.TimeoutException,
+    ):
         raise Timeout() from None
     except (openai.APIStatusError, anthropic.APIStatusError) as exc:
         credential.request_id = request_id(exc.response.headers)
@@ -128,7 +134,15 @@ def map_sdk_failures(credential: ProviderCredential) -> Iterator[None]:
                 raise ContentRefused() from None
             raise InvalidRequest() from None
         raise ProviderUnavailable() from None
-    except (openai.APIError, anthropic.APIError, httpx.HTTPError, ValueError):
+    except (
+        openai.APIError,
+        anthropic.APIError,
+        httpx.HTTPError,
+        httpx2.HTTPError,
+        ValueError,
+        KeyError,
+        TypeError,
+    ):
         raise ProviderUnavailable() from None
 
 
