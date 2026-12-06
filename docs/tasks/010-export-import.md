@@ -2,7 +2,7 @@
 
 > 中文摘要：导出与导入，加项目设置里的 tags。作者随时可以把项目（或某段脉络、选中的人物卡）导出成两种形式：给人看、能贴到别处的 Markdown，和能原样导回的项目文件（bundle）。bundle 导入为调用者名下的新项目，所有 id 重新生成、内部引用全部重映射，指向外部的引用丢弃并报告，内容用与普通接口相同的规则校验。导出绝不包含密钥、用量花费、求助记录或任何他人数据。项目设置升级到第 2 版，新增最多 20 个作者自定的短标签。不调用模型，不做界面。依据 `docs/design/outline-and-assist.md` D9、第 9 节和第 16 节第 2 步。
 
-**Prerequisite:** **Task 009 merged** (outline nodes are part of the bundle from its first format version, so the format never has a version without them). Runs after Task 009, and may run in parallel with design step 3. **Read `AGENTS.md` (rules 1, 3, 7, 9), `docs/design/outline-and-assist.md` (D9, §9, §14 "Export and import"), and `app/services/project_settings.py` first.**
+**Prerequisite:** Tasks 009–012 merged (all are). Runs in parallel with Task 013. **Read `AGENTS.md` (rules 1, 3, 7, 9), `docs/design/outline-and-assist.md` (D9, §9, §14 "Export and import"), and `app/services/project_settings.py` first.**
 
 **Review:** creates owned rows in bulk → coordinator review, then architect final review (`docs/workflow.md` rule 2).
 
@@ -38,8 +38,9 @@ Query: `format` = `markdown` | `bundle`; `scope` = `project` (default) | `node` 
 ```
 - Each record keeps its bundle-local `id` so references inside the bundle can be remapped on import; owner ids, project ids and timestamps other than `created_at` are **not** included.
 - Scope `node`: that subtree (with the subtree root's parent dropped) and the entities its nodes reference; no rules, ideas or settings. Scope `entities`: those entities only.
-- **Never exported, in any format or scope** (tested): credentials or anything from them, usage and cost records, actions, model calls, assist runs and items, audit entries, `owner_id`, other users' anything. Ideas' `verification`/`check` content is not exported in this version.
+- **Never exported, in any format or scope** (tested): credentials or anything from them, usage and cost records, actions, model calls, assist runs and items, audit entries, `owner_id`, other users' anything. Ideas' `verification` content is not exported in this version.
 - Soft-deleted records are not exported.
+- Outline nodes are exported without `origin_item_id` and without `revision` (assist runs are not in a bundle); on import every node starts at revision 1 with `origin_item_id` null. Ideas are exported without `verification`.
 
 ### 3. Import — `POST /api/projects/import`
 

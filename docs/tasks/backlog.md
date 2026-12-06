@@ -19,7 +19,8 @@ Project settings, character cards, world entries, idea pool, single-question hel
 - `docs/design/outline-and-assist.md` is **approved** (PR #22). Tasks are cut from its section 16, in eight steps:
   - Step 1 → **Task 009** outline nodes. Step 2 → **Task 010** export, import and settings `tags` (after Task 009).
   - Step 3 → **Task 011** (runner, runs and items, context and manifest, `outline_nodes.revision`, the `origin_item_id` key, the `ideas.check` rename and index, `free_question`) and **Task 012** (adoption with the revision check, `import_outline`). Both carry questions for the architect at the top; dispatch after they are answered.
-  - Steps 4–8 follow the design's order.
+  - Step 4 → **Task 013** (`bridge`, `justify`, `ground_emotion`, plus §0 from the Task 012 review) and **Task 014** (`enrich_cast`, roster). Prompts written by the architect into the task files before dispatch. Then the owner's trial (design §15).
+  - Steps 5–8 follow the design's order.
 - Merging a bundle into an existing project, and importing cards from free text, are left for later.
 - Deferred to the scenes task: `ideas.placed_scene_id` and the `placed` status (no `scenes` table yet).
 
