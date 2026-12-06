@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import secrets
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from argon2 import PasswordHasher
@@ -51,12 +52,13 @@ class LoginThrottle:
 
     def __init__(self, maximum: int) -> None:
         self.maximum = maximum
+        self.clock: Callable[[], float] = time.monotonic
         self.failures: dict[str, Failures] = {}
         # Serializing attempts prevents concurrent password checks bypassing the cap.
         self.lock = asyncio.Lock()
 
     def check(self, email: str) -> None:
-        now = time.monotonic()
+        now = self.clock()
         self.failures = {
             key: value
             for key, value in self.failures.items()
@@ -67,7 +69,7 @@ class LoginThrottle:
             raise AppError("auth.invalid_credentials", 401)
 
     def fail(self, email: str) -> None:
-        now = time.monotonic()
+        now = self.clock()
         state = self.failures.setdefault(email, Failures(first=now))
         state.count += 1
         if state.count >= self.maximum:

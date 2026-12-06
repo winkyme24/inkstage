@@ -101,6 +101,33 @@ async def test_unhandled_redacts_content(
     assert "private-manuscript" not in caplog.text
 
 
+async def test_unhandled_logs_only_class_and_route_template(
+    app: FastAPI, client: AsyncClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    @app.post("/test-log/{identifier}")
+    async def crash(identifier: str) -> None:
+        raise RuntimeError("exception-secret-marker")
+
+    response = await client.post(
+        "/test-log/path-secret-marker?search=query-secret-marker",
+        content="body-secret-marker",
+    )
+    assert response.status_code == 500
+    assert response.json()["error"] == {
+        "code": "internal_error",
+        "message": "An internal error occurred.",
+        "params": {},
+    }
+    records = [record for record in caplog.records if record.name == "app.core.errors"]
+    assert len(records) == 1
+    message = records[0].getMessage()
+    assert "RuntimeError" in message
+    assert "/test-log/{identifier}" in message
+    assert records[0].exc_info is None
+    for secret in ("exception-secret", "path-secret", "query-secret", "body-secret"):
+        assert secret not in message
+
+
 @pytest.mark.parametrize(
     ("method", "path", "status", "code"),
     [

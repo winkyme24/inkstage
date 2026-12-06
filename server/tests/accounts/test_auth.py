@@ -1,0 +1,294 @@
+from datetime import timedelta
+
+import pytest
+from fastapi import FastAPI
+from httpx import AsyncClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from app.core.auth import COOKIE_NAME
+from app.core.permissions import Role
+from app.core.security import token_digest
+from app.db.base import utc_now
+from app.db.models.accounts import LoginSession, Status, User
+from app.db.session import make_session_factory
+from app.services.accounts import reset_password, set_role, set_status
+
+from .conftest import SAMPLE_PASSWORD, AccountFactory
+
+
+async def login(
+    client: AsyncClient, email: str, password: str = SAMPLE_PASSWORD
+) -> None:
+    response = await client.post(
+        "/api/auth/login", json={"email": email, "password": password}
+    )
+    assert response.status_code == 200, response.text
+
+
+async def test_login_cookie_me_and_profile(
+    client: AsyncClient, account_factory: AccountFactory, engine: AsyncEngine
+) -> None:
+    user = await account_factory(email="sample@example.test")
+    response = await client.post(
+        "/api/auth/login",
+        json={
+            "email": "SAMPLE@EXAMPLE.TEST",
+            "password": SAMPLE_PASSWORD,
+        },
+    )
+    assert response.status_code == 200
+    header = response.headers["set-cookie"].lower()
+    assert "httponly" in header and "samesite=lax" in header
+    assert "max-age=2592000" in header
+    token = client.cookies[COOKIE_NAME]
+    assert len(token) == 43
+    async with make_session_factory(engine)() as session:
+        row = await session.scalar(select(LoginSession))
+        assert row.token_hash == token_digest(token)
+        assert row.token_hash != token
+    profile = (await client.get("/api/auth/me")).json()
+    assert set(profile) == {
+        "id",
+        "email",
+        "display_name",
+        "role",
+        "locale",
+        "must_change_password",
+    }
+    assert profile["id"] == str(user.id)
+    updated = await client.patch(
+        "/api/me", json={"display_name": "New sample", "locale": "zh-CN"}
+    )
+    assert updated.json()["display_name"] == "New sample"
+    assert updated.json()["locale"] == "zh-CN"
+    forbidden = await client.patch("/api/me", json={"role": "admin"})
+    assert forbidden.status_code == 422
+    assert forbidden.json()["error"]["message"] == "请求无效。"
+
+
+async def test_identical_login_errors(
+    client: AsyncClient, account_factory: AccountFactory
+) -> None:
+    await account_factory(email="active@example.test")
+    await account_factory(email="disabled@example.test", status=Status.DISABLED)
+    bodies = []
+    for email, password in [
+        ("missing@example.test", SAMPLE_PASSWORD),
+        ("active@example.test", "wrong"),
+        ("disabled@example.test", SAMPLE_PASSWORD),
+    ]:
+        response = await client.post(
+            "/api/auth/login", json={"email": email, "password": password}
+        )
+        assert response.status_code == 401
+        bodies.append(response.json())
+        assert "set-cookie" not in response.headers
+    assert bodies[0] == bodies[1] == bodies[2]
+    assert bodies[0]["error"]["code"] == "auth.invalid_credentials"
+
+
+async def test_secure_cookie_by_default(
+    app: FastAPI, client: AsyncClient, account_factory: AccountFactory
+) -> None:
+    user = await account_factory()
+    app.state.settings.cookie_secure = True
+    response = await client.post(
+        "/api/auth/login",
+        json={
+            "email": user.email,
+            "password": SAMPLE_PASSWORD,
+        },
+    )
+    assert "; Secure" in response.headers["set-cookie"]
+
+
+@pytest.mark.parametrize(
+    "path", ["/api/auth/me", "/api/me", "/api/auth/password", "/api/auth/logout"]
+)
+async def test_auth_required(client: AsyncClient, path: str) -> None:
+    method = (
+        "GET"
+        if path.endswith("/me") and "/auth/" in path
+        else ("PATCH" if path == "/api/me" else "POST")
+    )
+    response = await client.request(method, path, json={})
+    assert response.status_code == 401
+
+
+async def test_logout_revokes_only_current(
+    client: AsyncClient, account_factory: AccountFactory, engine: AsyncEngine
+) -> None:
+    user = await account_factory()
+    await login(client, user.email)
+    first = client.cookies[COOKIE_NAME]
+    await login(client, user.email)
+    second = client.cookies[COOKIE_NAME]
+    assert first != second
+    assert (await client.post("/api/auth/logout")).status_code == 204
+    assert COOKIE_NAME not in client.cookies
+    client.cookies.set(COOKIE_NAME, second)
+    assert (await client.get("/api/auth/me")).status_code == 401
+    client.cookies.set(COOKIE_NAME, first)
+    assert (await client.get("/api/auth/me")).status_code == 200
+    async with make_session_factory(engine)() as session:
+        assert len(list((await session.scalars(select(LoginSession))).all())) == 1
+
+
+async def test_password_change_keeps_current(
+    client: AsyncClient, account_factory: AccountFactory, engine: AsyncEngine
+) -> None:
+    user = await account_factory(must_change=True)
+    await login(client, user.email)
+    first = client.cookies[COOKIE_NAME]
+    client.cookies.clear()
+    await login(client, user.email)
+    second = client.cookies[COOKIE_NAME]
+    bad = await client.post(
+        "/api/auth/password",
+        json={
+            "current_password": "wrong",
+            "new_password": "changed-sample-123",
+        },
+    )
+    assert bad.status_code == 401
+    short = await client.post(
+        "/api/auth/password",
+        json={
+            "current_password": SAMPLE_PASSWORD,
+            "new_password": "short",
+        },
+    )
+    assert short.status_code == 422
+    response = await client.post(
+        "/api/auth/password",
+        json={
+            "current_password": SAMPLE_PASSWORD,
+            "new_password": "changed-sample-123",
+        },
+    )
+    assert response.status_code == 204
+    assert (await client.get("/api/auth/me")).json()["must_change_password"] is False
+    client.cookies.clear()
+    client.cookies.set(COOKIE_NAME, first)
+    assert (await client.get("/api/auth/me")).status_code == 401
+    client.cookies.clear()
+    client.cookies.set(COOKIE_NAME, second)
+    assert (await client.get("/api/auth/me")).status_code == 200
+    async with make_session_factory(engine)() as session:
+        persisted = await session.get(User, user.id)
+        assert not persisted.must_change_password
+
+
+async def test_expired_or_malformed_session(
+    client: AsyncClient, account_factory: AccountFactory, engine: AsyncEngine
+) -> None:
+    user = await account_factory()
+    await login(client, user.email)
+    async with make_session_factory(engine).begin() as session:
+        row = await session.scalar(select(LoginSession))
+        row.expires_at = utc_now() - timedelta(seconds=1)
+    assert (await client.get("/api/auth/me")).status_code == 401
+    client.cookies.clear()
+    client.cookies.set(COOKIE_NAME, "invalid-token")
+    assert (await client.get("/api/auth/me")).status_code == 401
+
+
+@pytest.mark.parametrize("action", ["reset", "disable", "role"])
+async def test_management_revokes_all_sessions(
+    action: str,
+    client: AsyncClient,
+    app: FastAPI,
+    account_factory: AccountFactory,
+    engine: AsyncEngine,
+) -> None:
+    user = await account_factory()
+    await login(client, user.email)
+    async with make_session_factory(engine).begin() as session:
+        target = await session.get(User, user.id)
+        if action == "reset":
+            await reset_password(
+                session, app.state.passwords, target, "reset-sample-123"
+            )
+        elif action == "disable":
+            await set_status(session, target, Status.DISABLED)
+        else:
+            await set_role(session, target, Role.OPERATOR)
+    assert (await client.get("/api/auth/me")).status_code == 401
+    async with make_session_factory(engine)() as session:
+        assert list((await session.scalars(select(LoginSession))).all()) == []
+
+
+async def test_disabled_user_even_if_session_still_exists(
+    client: AsyncClient, account_factory: AccountFactory, engine: AsyncEngine
+) -> None:
+    user = await account_factory()
+    await login(client, user.email)
+    async with make_session_factory(engine).begin() as session:
+        target = await session.get(User, user.id)
+        target.status = Status.DISABLED
+    assert (await client.get("/api/auth/me")).status_code == 401
+
+
+async def test_origin_and_password_gate(
+    client: AsyncClient, account_factory: AccountFactory
+) -> None:
+    user = await account_factory(must_change=True)
+    response = await client.post(
+        "/api/auth/login",
+        headers={"Origin": "https://untrusted.test"},
+        json={"email": user.email, "password": SAMPLE_PASSWORD},
+    )
+    assert response.status_code == 403
+    await login(client, user.email)
+    assert (await client.get("/api/auth/me")).status_code == 200
+    for method, path in [
+        ("GET", "/api/health"),
+        ("PATCH", "/api/me"),
+        ("POST", "/api/auth/login"),
+    ]:
+        denied = await client.request(method, path, json={})
+        assert denied.status_code == 403
+        assert denied.json()["error"]["code"] == "auth.password_change_required"
+    assert (
+        await client.post("/api/auth/logout", headers={"Origin": "http://test"})
+    ).status_code == 204
+
+
+async def test_locale_prefers_account(
+    client: AsyncClient, account_factory: AccountFactory
+) -> None:
+    user = await account_factory(locale="zh-CN")
+    await login(client, user.email)
+    response = await client.post(
+        "/api/auth/password",
+        headers={"Accept-Language": "en"},
+        json={
+            "current_password": "wrong",
+            "new_password": "changed-sample-123",
+        },
+    )
+    assert response.json()["error"]["message"] == "登录凭据无效。"
+
+
+async def test_login_lockout_and_release(
+    app: FastAPI,
+    client: AsyncClient,
+    account_factory: AccountFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = [1000.0]
+    monkeypatch.setattr(app.state.login_throttle, "clock", lambda: clock[0])
+    user = await account_factory()
+    for _ in range(app.state.settings.login_max_failures):
+        response = await client.post(
+            "/api/auth/login", json={"email": user.email, "password": "wrong"}
+        )
+        assert response.status_code == 401
+    blocked = await client.post(
+        "/api/auth/login",
+        json={"email": user.email.upper(), "password": SAMPLE_PASSWORD},
+    )
+    assert blocked.status_code == 401
+    clock[0] += 901
+    await login(client, user.email)
