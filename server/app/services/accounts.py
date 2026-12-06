@@ -9,6 +9,7 @@ from app.core.errors import AppError
 from app.core.permissions import (
     Account,
     Role,
+    check_admin_creation,
     check_grant,
     check_mutable,
     password_reset_requires_change,
@@ -40,10 +41,10 @@ async def create_account(
     *,
     admin: bool = False,
     actor: Account | None = None,
+    locale: str = "en",
 ) -> User:
     if admin:
-        if actor is not None or role != Role.ADMIN:
-            raise AppError("permission_denied", 403)
+        check_admin_creation(actor, role)
         if await session.scalar(select(User.id).where(User.role == Role.ADMIN)):
             raise AppError("accounts.admin_exists", 409)
     else:
@@ -58,7 +59,7 @@ async def create_account(
         display_name=display_name,
         role=role,
         status=Status.ACTIVE,
-        locale="en",
+        locale=locale,
         must_change_password=not admin,
         created_by_id=actor.id if actor else None,
     )

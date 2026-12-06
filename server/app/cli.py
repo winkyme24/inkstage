@@ -106,6 +106,7 @@ async def execute(
                         else Role(args.role),
                         profile.display_name or "",
                         admin=args.command == "create-admin",
+                        locale=settings.default_locale,
                     )
                 else:
                     user = await find_user(session, data.email)

@@ -68,6 +68,11 @@ def check_grant(actor: Account | None, role: Role) -> None:
         raise AppError("permission_denied", 403)
 
 
+def check_admin_creation(actor: Account | None, role: Role) -> None:
+    if actor is not None or role != Role.ADMIN:
+        raise AppError("permission_denied", 403)
+
+
 def password_reset_requires_change(target: Account) -> bool:
     return target.role != Role.ADMIN
 
