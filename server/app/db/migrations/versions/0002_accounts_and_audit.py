@@ -87,6 +87,13 @@ def upgrade() -> None:
                 BEFORE {operation} ON audit_log
                 BEGIN SELECT RAISE(ABORT, 'Audit entries are append-only'); END
             """)
+        # SQLite REPLACE can skip DELETE triggers on default connections.
+        op.execute("""
+            CREATE TRIGGER audit_log_no_replace
+            BEFORE INSERT ON audit_log
+            WHEN EXISTS (SELECT 1 FROM audit_log WHERE id = NEW.id)
+            BEGIN SELECT RAISE(ABORT, 'Audit entries are append-only'); END
+        """)
     else:
         op.execute("""
             CREATE FUNCTION inkstage_reject_audit_mutation() RETURNS trigger

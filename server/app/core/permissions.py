@@ -24,22 +24,22 @@ class Role(StrEnum):
 
     def __lt__(self, other: str) -> bool:
         if not isinstance(other, Role):
-            return NotImplemented
+            raise TypeError("Role ordering requires two Role values")
         return self.rank < other.rank
 
     def __le__(self, other: str) -> bool:
         if not isinstance(other, Role):
-            return NotImplemented
+            raise TypeError("Role ordering requires two Role values")
         return self.rank <= other.rank
 
     def __gt__(self, other: str) -> bool:
         if not isinstance(other, Role):
-            return NotImplemented
+            raise TypeError("Role ordering requires two Role values")
         return self.rank > other.rank
 
     def __ge__(self, other: str) -> bool:
         if not isinstance(other, Role):
-            return NotImplemented
+            raise TypeError("Role ordering requires two Role values")
         return self.rank >= other.rank
 
 

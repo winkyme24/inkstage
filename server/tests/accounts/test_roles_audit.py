@@ -87,24 +87,48 @@ async def test_audit_orm_guard(
                 await session.delete(saved)
 
 
+COPY_AUDIT_ROW = """
+    INTO audit_log (id, created_at, actor_id, actor_role, action,
+                    target_type, target_id, details)
+    SELECT id, created_at, actor_id, actor_role, 'user.disabled',
+           target_type, target_id, details
+    FROM audit_log
+"""
+
+
 @pytest.mark.parametrize(
-    "statement",
+    ("statement", "dialect"),
     [
-        "UPDATE audit_log SET action = 'user.disabled'",
-        "DELETE FROM audit_log",
+        ("UPDATE audit_log SET action = 'user.disabled'", None),
+        ("DELETE FROM audit_log", None),
+        ("INSERT OR REPLACE " + COPY_AUDIT_ROW, "sqlite"),
+        ("REPLACE " + COPY_AUDIT_ROW, "sqlite"),
+        (
+            "INSERT "
+            + COPY_AUDIT_ROW
+            + "ON CONFLICT (id) DO UPDATE SET action = excluded.action",
+            "postgresql",
+        ),
     ],
 )
 async def test_audit_raw_sql_guard(
-    statement: str, engine: AsyncEngine, account_factory: AccountFactory
+    statement: str,
+    dialect: str | None,
+    engine: AsyncEngine,
+    account_factory: AccountFactory,
 ) -> None:
+    if dialect is not None and engine.dialect.name != dialect:
+        pytest.skip(f"{dialect}-specific statement")
     actor = await account_factory(Role.ADMIN)
     async with make_session_factory(engine).begin() as session:
         audit.record(session, actor, "user.created", "user", actor.id, {})
-    with pytest.raises(DBAPIError):
+    with pytest.raises(DBAPIError, match="Audit entries are append-only"):
         async with engine.begin() as connection:
             await connection.execute(text(statement))
     async with make_session_factory(engine)() as session:
-        assert len(list((await session.scalars(select(AuditLog))).all())) == 1
+        assert (await session.scalars(select(AuditLog.action))).all() == [
+            "user.created"
+        ]
 
 
 async def test_postgres_truncate_guard(

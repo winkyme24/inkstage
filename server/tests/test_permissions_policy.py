@@ -1,4 +1,6 @@
+from collections.abc import Callable
 from dataclasses import dataclass
+from operator import ge, gt, le, lt
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -24,6 +26,15 @@ def test_all_role_pairs(actor_role: Role, target_role: Role) -> None:
     assert can_act_on(actor, target) is expected
     assert can_grant(actor, target_role) is expected
     assert not can_act_on(actor, Actor(actor.id, target_role))
+
+
+@pytest.mark.parametrize("compare", [lt, le, gt, ge])
+def test_role_ordering_rejects_plain_strings(
+    compare: Callable[[str, str], bool],
+) -> None:
+    for left, right in [(Role.ADMIN, "user"), ("super_admin", Role.USER)]:
+        with pytest.raises(TypeError, match="Role ordering requires two Role values"):
+            compare(left, right)
 
 
 def test_ordered_enum_and_default_policy() -> None:
