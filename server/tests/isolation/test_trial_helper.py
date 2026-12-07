@@ -218,7 +218,8 @@ async def test_interrupt_cancels_active_run(
             task.cancel()
     runs = await client.get(f"/api/projects/{project_id}/assist/runs")
     assert [run["status"] for run in runs.json()] == ["cancelled"]
-    assert "失败（failed）（cancelled）" in helper.summary.path.read_text(encoding="utf-8")
+    summary = helper.summary.path.read_text(encoding="utf-8")
+    assert "失败（failed）（cancelled）" in summary
 
 
 def test_reject_output_inside_repository() -> None:
