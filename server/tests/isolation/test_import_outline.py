@@ -30,7 +30,7 @@ async def import_result(client, configured, text, markers, **options):
     assert item["kind"] == "option"
     assert "".join(texts(item["content"]["nodes"])) == text
     assert fake.request.max_tokens == 8000
-    assert detail["manifest"]["prompts"] == {"_frame": "1", "import_outline": "1"}
+    assert detail["manifest"]["prompts"] == {"_frame": "2", "import_outline": "1"}
     return item_path(path, item), detail, item["content"]["nodes"]
 
 

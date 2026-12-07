@@ -24,11 +24,13 @@ from app.services.assist.context import (
     ordered_outline,
     validate_anchor,
 )
+from app.services.assist.figures import figure_card, match_card
 from app.services.assist.import_outline import import_nodes
 from app.services.assist.tools import (
     ITEM_STATES,
     TOOLS,
     Fields,
+    Figure,
     Option,
     parse_items,
     prompt,
@@ -214,7 +216,9 @@ async def erase(repo: OwnedRepository[AssistRun], run: AssistRun) -> None:
     )
 
 
-def resolve_names(option: Option, cards: list[Entity]) -> dict[str, object]:
+def resolve_names(
+    option: Option, cards: list[Entity], *, new_name: str | None = None
+) -> dict[str, object]:
     output = option.model_dump(mode="json")
     nodes = []
     for node in option.nodes:
@@ -222,17 +226,40 @@ def resolve_names(option: Option, cards: list[Entity]) -> dict[str, object]:
         ids: list[str] = []
         unmatched: list[str] = []
         for name in node.entity_names:
-            matches = [card.id for card in cards if card.name == name]
-            if not matches:
-                matches = [card.id for card in cards if name in card.aliases]
-            if len(matches) == 1:
-                ids.append(str(matches[0]))
+            if name == new_name:
+                ids.append("new:0")
+            elif (match := match_card(name, cards)) is not None:
+                ids.append(str(match.id))
             else:
                 unmatched.append(name)
         values.update(entity_ids=list(dict.fromkeys(ids)), entity_names=unmatched)
         nodes.append(values)
     output["nodes"] = nodes
     return output
+
+
+def enrich_items(
+    items: list[tuple[str, BaseModel]], cards: list[Entity], map_nodes: object
+) -> tuple[list[tuple[str, dict[str, object]]], bool]:
+    assert isinstance(map_nodes, dict)
+    existing = {
+        name.casefold() for card in cards for name in (card.name, *card.aliases)
+    }
+    gaps: list[tuple[str, dict[str, object]]] = []
+    figures: list[tuple[str, dict[str, object]]] = []
+    for kind, content in items:
+        if isinstance(content, Figure):
+            if content.name.casefold() in existing:
+                continue
+            details = resolve_names(content, cards, new_name=content.name)
+            if content.enters_at not in map_nodes:
+                details["enters_at"] = None
+            details["cards"] = [figure_card(content, cards).model_dump(mode="json")]
+            figures.append((kind, details))
+        else:
+            gaps.append((kind, content.model_dump(mode="json")))
+    partial = len(gaps) + len(figures) != len(items) or items[0][0] != "answer"
+    return gaps + figures, partial
 
 
 @dataclass
@@ -346,16 +373,29 @@ class AssistService:
                     owner,
                     (Entity.project_id == project_id) & Entity.deleted_at.is_(None),
                 ).list(limit=None)
+            if run.tool == "enrich_cast" and items:
+                prepared, filtered = enrich_items(items, cards, manifest.get("nodes"))
+                partial |= filtered
+                if not prepared:
+                    status, error_code = "failed", "assist.unparseable_output"
+            else:
+                prepared = [
+                    (
+                        kind,
+                        resolve_names(content, cards)
+                        if isinstance(content, Option)
+                        else content.model_dump(mode="json"),
+                    )
+                    for kind, content in items or []
+                ]
             repo_items = run_items(session, run)
-            for position, (kind, content) in enumerate(items or [], start=1):
+            for position, (kind, content) in enumerate(prepared, start=1):
                 await repo_items.create(
                     project_id=project_id,
                     run_id=run.id,
                     position=position,
                     kind=kind,
-                    content=resolve_names(content, cards)
-                    if isinstance(content, Option)
-                    else content.model_dump(mode="json"),
+                    content=content,
                 )
             await complete(
                 repo,

@@ -196,7 +196,7 @@ async def adopt_item(
     writable = (
         (anchor.kind == "node" and run.tool in NODE_TOOLS)
         or (anchor.kind == "span" and run.tool in SPAN_TOOLS)
-        or (anchor.kind == "outline" and run.tool == "import_outline")
+        or (anchor.kind == "outline" and run.tool in {"import_outline", "enrich_cast"})
     )
     if (
         run.erased_at is not None
@@ -223,6 +223,9 @@ async def adopt_item(
         if anchored.state in {"open", "rough"}:
             await store.update(anchored.id, OutlinePatch(state="fixed"))
 
+    unplaced = run.tool == "enrich_cast" and anchor.kind == "outline"
+    if run.tool == "enrich_cast" and len(data.cards) != 1:
+        raise invalid_field("body.cards", "assist_figure_card_required")
     if data.cards and not item.content.get("cards"):
         raise invalid_field("body.cards", "assist_cards_not_proposed")
     card_store = EntityStore.from_project(session, project, locked=True)
@@ -232,7 +235,9 @@ async def adopt_item(
         node.resolved(card_ids, f"body.nodes.{index}")
         for index, node in enumerate(data.nodes)
     ]
-    created = await store.create_tree(prepared, placement, origin_item_id=item.id)
+    created = await store.create_tree(
+        prepared, placement, origin_item_id=item.id, unplaced=unplaced
+    )
     if replaced is not None:
         await store.delete(replaced.id)
     picked = await items.update(item.id, state="picked", updated_at=utc_now())

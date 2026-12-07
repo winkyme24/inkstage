@@ -101,6 +101,8 @@
   "assist.already_adopted": "此求助条目已经采纳。",
   "validation.assist_too_many_nodes": "一次采纳最多可包含 500 个脉络节点。",
   "validation.assist_purpose_required": "使用此工具前，请填写脉络节点的用意。",
+  "validation.assist_figure_card_required": "采纳人物提案时须提交一张人物或势力卡。",
+  "validation.outline_has_children": "未定位的脉络节点不能有子节点。",
   "assist.output_truncated": "模型达到输出长度上限，未能完成。",
   "assist.unparseable_output": "模型没有返回可用的求助结果。"
 }

@@ -101,6 +101,8 @@
   "assist.already_adopted": "This assist item has already been adopted.",
   "validation.assist_too_many_nodes": "An adoption can contain at most 500 outline nodes.",
   "validation.assist_purpose_required": "The outline node needs a purpose for this tool.",
+  "validation.assist_figure_card_required": "Adopting a figure requires exactly one card.",
+  "validation.outline_has_children": "An unplaced outline node cannot have children.",
   "assist.output_truncated": "The model reached its output limit before finishing.",
   "assist.unparseable_output": "The model returned no usable assist items."
 }

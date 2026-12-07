@@ -133,7 +133,7 @@ def surroundings(
         if anchor.after_id is None and anchor.before_id is None and parent is not None:
             start = end = end_of_subtree(indexed[parent])
         here = span
-        if tool == "bridge":
+        if tool in {"bridge", "enrich_cast"}:
             here = [
                 *([live[anchor.after_id]] if anchor.after_id is not None else []),
                 *span,
@@ -219,7 +219,8 @@ async def assemble_context(
     session: AsyncSession, project: Project, run: AssistRun
 ) -> tuple[list[Message], dict[str, object]]:
     settings = ProjectSettings.from_storage(project.settings)
-    tool_rules = TOOLS[run.tool].rules
+    tool = TOOLS[run.tool]
+    tool_rules = tool.rules
     rule_filters = (
         ()
         if tool_rules == "all"
@@ -251,6 +252,13 @@ async def assemble_context(
         if isinstance(text, str):
             pasted = text.casefold()
     catalog = entities(session, project)
+    roster = (
+        await catalog.list(
+            limit=300, extra=(Entity.kind.in_(("character", "faction")),)
+        )
+        if tool.roster
+        else []
+    )
     # Bound parameter count is limited on SQLite.
     filters = (
         (Entity.id.in_(identifiers),) if not pasted and len(identifiers) <= 900 else ()
@@ -320,7 +328,27 @@ async def assemble_context(
             },
             cache=True,
         ),
-        material("CAST", cards, cache=True),
+        # ROSTER's cache breakpoint also covers CAST, within Claude's four blocks.
+        material("CAST", cards, cache=not tool.roster),
+        *(
+            [
+                material(
+                    "ROSTER",
+                    [
+                        {
+                            "name": entity.name,
+                            "kind": entity.kind,
+                            "aliases": entity.aliases,
+                            "summary": (entity.summary or "")[:120],
+                        }
+                        for entity in roster
+                    ],
+                    cache=True,
+                )
+            ]
+            if tool.roster
+            else []
+        ),
         material(
             "SURROUNDINGS",
             {
@@ -341,6 +369,11 @@ async def assemble_context(
         "surroundings": [str(node.id) for node in nearby.nodes()],
         "span": [str(node.id) for node in nearby.span],
         "entities": sent_entities,
+        **(
+            {"roster": {str(entity.id): entity.revision for entity in roster}}
+            if tool.roster
+            else {}
+        ),
         "rules": [str(rule.id) for rule in rules],
         **({"import_depth": depth} if depth is not None else {}),
         "prompts": {},
