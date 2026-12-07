@@ -1,6 +1,6 @@
 # Workflow — who does what
 
-> 中文摘要：三个角色的分工。架构师（Claude Fable）负责设计文档、硬规则、阶段规划和关键 PR 的终审；协调者（Claude Opus）负责拆任务、给 Codex 派活、PR 初审和日常工作；实现者（Codex）按任务文件写代码。原则是：越难反悔的决定越往上交，越具体可验证的事越往下放。先有设计，再有任务。
+> 中文摘要：三个角色的分工。架构师（Claude Fable）只管大模块怎么拆：设计文档、硬规则、阶段规划，以及模型提示词的措辞；协调者（Claude Opus）负责拆任务、给 Codex 派活、**审核每一个 PR（只审一轮，不再有架构师终审）**和日常工作；实现者（Codex）按任务文件写代码。架构师只在三种情况下被叫来：要开新模块、要改硬规则、协调者主动上报。原则是：越难反悔的决定越往上交，越具体可验证的事越往下放。先有设计，再有任务。
 
 Inkstage is built by one human owner and three AI roles. This file says which role does what, so that each session can start from the repository alone, without earlier conversations.
 
@@ -10,8 +10,8 @@ The principle: **the harder a decision is to undo, the higher it goes; the more 
 
 | | Architect (Claude Fable) | Coordinator (Claude Opus) | Implementer (Codex) |
 | --- | --- | --- | --- |
-| Does | Design documents (story layer, knowledge system, scene workbench); changes to the rules in `AGENTS.md`; phase planning and trade-offs; final review of sensitive PRs; licence, security and business-model questions | Turns the backlog into task files; assigns tasks to the implementer and tracks progress; first review of every PR; docs and copy; day-to-day work with the owner | Writes code and tests for one task file; opens the PR; lists open questions in it |
-| Does not | Write routine task files or track progress | Change hard rules; make structural decisions that have no design document behind them | Go beyond the task's scope; change the tech stack |
+| Does | Design documents (story layer, knowledge system, scene workbench); changes to the rules in `AGENTS.md`; how a large module is cut into steps, and the trade-offs between phases; the wording of model prompts; licence, security and business-model questions | Turns the backlog into task files; assigns tasks to the implementer and tracks progress; **the review of every PR**; docs and copy; day-to-day work with the owner | Writes code and tests for one task file; opens the PR; lists open questions in it |
+| Does not | Write routine task files, track progress, or review PRs (unless the coordinator escalates one) | Change hard rules; make structural decisions that have no design document behind them | Go beyond the task's scope; change the tech stack |
 | Writes to | `docs/design/`, `AGENTS.md`, the decision sections of `docs/tasks/backlog.md` | `docs/tasks/NNN-*.md`, PR comments, the work sections of `backlog.md` | Code, tests, PR descriptions |
 
 The **owner** decides product direction, approves designs, merges PRs, and is the only one who decides anything about money, licensing or what users are promised.
@@ -23,22 +23,24 @@ A task that adds tables, introduces a mechanism used by more than one module, or
 
 Small, self-contained tasks (an endpoint on existing tables, a UI screen, a bug fix, docs) need no design.
 
-### 2. Two levels of review
-The coordinator reviews **every** PR against its task file: scope, tests, the rules in `AGENTS.md`, CI on both databases.
+### 2. One review, by the coordinator
+The coordinator reviews **every** PR against its task file and is the only reviewer: scope, tests, the rules in `AGENTS.md`, CI on both databases. When the coordinator approves, the owner merges. There is no second round by the architect. (Until Task 010 there was one, for the foundations: accounts, isolation, credentials, metering. Those are built and guarded by tests.)
 
-A PR also goes to the architect for final review when it touches any of:
+For a PR that touches any of the following, the coordinator's review says explicitly, point by point, what was checked — these are the places where a mistake costs the most:
 - roles, permissions or the audit log
 - ownership scoping and data isolation
 - credentials, encryption or outbound URLs
 - metering, money or append-only tables
 - database migrations that change or drop existing columns
-- anything the implementer listed under **Open questions**
 
-Tasks 002, 003 and 004 all fall under this list.
+Findings that do not block the merge go into `backlog.md` or the next task file, not into another review round.
 
 ### 3. Escalate when unsure, and bring the material
+The architect is brought in for three things only: a new module that needs a design (rule 1), a change to `AGENTS.md`, and an escalation from the coordinator.
+
 The coordinator stops and escalates to the architect when:
 - a task file conflicts with `AGENTS.md`
+- a PR needs an exception to a rule in `AGENTS.md`, or the coordinator cannot tell whether one of the points listed in rule 2 holds
 - a task would force a decision that is expensive to change later (data shape, public API shape, a new dependency or service)
 - the same kind of problem has come up in two PRs, which usually means a rule is missing
 

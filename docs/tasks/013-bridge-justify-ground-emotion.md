@@ -4,7 +4,7 @@
 
 **Prerequisite:** Task 012 merged. Task 014 (`enrich_cast`) follows this task. Task 010 runs in parallel (no shared files beyond locales). **Read `docs/design/outline-and-assist.md` (D2, D3, §4 notes on `bridge` / `justify` / `ground_emotion`, §6, §13, §14, §15) and the Task 011–012 code (`app/services/assist/`, `app/prompts/`) first.**
 
-**Review:** coordinator review, then architect final review; the architect reviews the prompts.
+**Review:** coordinator review (`docs/workflow.md` rule 2). The prompts in §2 are the architect's wording; use them as written.
 
 > **Prompts: written by the architect in §2 (2026-12-06). Use the wording as given.** Two small changes to the scope came with them: `justify` takes an optional `purpose`, and §3 fixes what "here" contains for each anchor.
 
