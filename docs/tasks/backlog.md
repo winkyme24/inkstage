@@ -160,3 +160,7 @@ Later (coordinator):
 
 - **Test cleanup must not hit the wrong database:** the PostgreSQL cleanup fixture truncates every table with the append-only triggers disabled. Refuse to run unless the database name contains `test`.
 - **Keys that always answer 403** are tried first on every call and fail over each time. When the workbench makes many calls, remember a recent 403 per credential for a few minutes and try it last.
+
+## Follow-ups from the Task 013 review
+
+- **Undo of an adoption that changed the anchor:** deleting every node of an adoption allows adopting the item again, but an adoption that also fixed the anchor (`fix_anchor`) or removed an open gap leaves that change in place. A future "undo adoption" feature should restore the anchor's earlier state too (the anchor-change check then passes again).
