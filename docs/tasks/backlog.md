@@ -160,3 +160,11 @@ Later (coordinator):
 
 - **Test cleanup must not hit the wrong database:** the PostgreSQL cleanup fixture truncates every table with the append-only triggers disabled. Refuse to run unless the database name contains `test`.
 - **Keys that always answer 403** are tried first on every call and fail over each time. When the workbench makes many calls, remember a recent 403 per credential for a few minutes and try it last.
+
+## Follow-ups from the Task 013 review
+
+- **Undo of an adoption that changed the anchor:** deleting every node of an adoption allows adopting the item again, but an adoption that also fixed the anchor (`fix_anchor`) or removed an open gap leaves that change in place. A future "undo adoption" feature should restore the anchor's earlier state too (the anchor-change check then passes again). In particular, if the first adoption replaced an open gap node, that gap is deleted and adopting again answers `assist.anchor_changed`; the undo must bring the gap back before "undo, then adopt again" is complete.
+
+## To watch in the owner's trial (design §15)
+
+- **Two-ended `bridge` with the author's own nodes between the ends:** adoption puts every new node after the start and before the existing nodes. If the trial shows options that only hold when the new nodes are interleaved with the existing ones, an option must be able to say where each new node goes relative to the existing nodes.
