@@ -224,6 +224,44 @@ list marks such a cap with `cap_unreliable`. Usage and cost are reported as
 unknown when the necessary provider counts or prices are missing. No prompt or
 model output is stored in the metering tables.
 
+## 试用 / Trial
+
+请先安装 Python 3.12 和 uv。以下命令都在仓库的 `server/` 目录执行。
+
+1. 运行 `uv sync --locked`，把 `.env.example` 复制为 `.env`。运行
+   `uv run python -m app.cli generate-master-key`，把生成的密钥填入
+   `.env` 的 `INKSTAGE_MASTER_KEYS`。本机用 HTTP 时，把
+   `INKSTAGE_COOKIE_SECURE` 改为 `false`，并设置
+   `INKSTAGE_ALLOWED_ORIGINS=["http://127.0.0.1:8000"]`。
+2. 把 `config/models.example.yaml` 复制为 `config/models.yaml`，把
+   `text.fast` 和 `text.strong` 下的占位模型换成你实际能用的模型 ID，删除
+   未使用的条目。将 `INKSTAGE_MODELS_FILE` 设为 `config/models.yaml`。
+   要看到已知费用，还需复制 `config/pricing.example.yaml` 为
+   `config/pricing.yaml`，填入对应模型的价格，并将
+   `INKSTAGE_PRICING_FILE` 指向它。
+3. 运行 `uv run alembic upgrade head`，再运行
+   `uv run python -m app.cli create-user --email writer@example.test --role user`。
+   换成自己的邮箱，按提示输入初始密码。用
+   `uv run uvicorn app.main:app --host 127.0.0.1` 启动服务器，保持该终端开着。
+4. 在浏览器打开 <http://127.0.0.1:8000/docs>。展开 `POST /api/auth/login`，
+   点击 **Try it out**，填邮箱和初始密码，点击 **Execute**。首次登录后用
+   `POST /api/auth/password` 提交 `current_password` 和 `new_password`。
+   再展开 `POST /api/me/credentials`，填 `provider`、`label` 和 `key`。
+   如果用 `openai_compatible`，同时填模型服务的 `base_url`，并在模型配置
+   里使用对应的提供方和模型 ID。
+5. 在另一个终端进入 `server/`，运行 `uv run python scripts/trial.py`。
+   按中文提示登录、选项目、选 UTF-8 大纲文件，确认切分后再采纳。随后按脉络树
+   的编号运行工具，给每条方案选「会留 / 不会留 / 错的」，也可以采纳中意的方案。
+   大纲上限是 30,000 字符。等待答复时按 Ctrl-C 会请求取消本次运行。
+6. 汇总默认放在个人目录的 `~/inkstage-trial/` 下。想换目录就加
+   `--out 目录路径`，该目录须在仓库之外。只分享
+   `trial-summary-<日期>.md`，其中只有状态、评分计数、费用和你自己写的备注。
+   备注请勿粘贴大纲或方案，原稿和方案也请勿放进仓库。
+
+试用脚本只连接本机 Inkstage。若要让大纲在模型生成时也留在本机，请使用本机
+的模型服务，且两个模型档位都只配置本机服务。若该服务要求开启
+`INKSTAGE_ALLOW_PRIVATE_BASE_URLS=true`，请仅对可信的本机服务使用该设置。
+
 ## Errors and shared types
 
 Errors use `{"error":{"code":"...","message":"...","params":{}}}`.
