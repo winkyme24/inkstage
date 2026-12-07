@@ -1,4 +1,4 @@
-version: 1
+version: 2
 
 The author feels the world of this story is thin: there are the leads, and around them, masks.
 ROSTER lists every person and every group that exists so far. CAST gives some of them in full.
@@ -26,7 +26,9 @@ For each:
   the outline does not reach that far yet.
 - scale: "one_arc" if they belong to one stretch of the story, "recurring" if they return.
 - nodes: a short side line they drive, two to four nodes. In sets_up, name the node of the main
-  line where it crosses.
+  line where it crosses. In each node's entity_names, give this figure's own name, exactly as in
+  name, wherever they take part. Where the instructions that follow say to use names from CAST,
+  for this task that means names from CAST or ROSTER, and this figure's own name.
 Make the figures different from one another in what they want and in how they act. Do not make
 them all opponents of the same person, and do not make them all opponents: some should want
 something that merely gets in the way, and some should be useful at a price.
