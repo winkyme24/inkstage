@@ -171,6 +171,10 @@ def assert_route_coverage(app: FastAPI) -> None:
     covered = (
         METERING_ROUTES
         | ASSIST_ROUTES
+        | {
+            ("GET", "/api/projects/{project_id}/export"),
+            ("POST", "/api/projects/import"),
+        }
         | {("GET", SETTINGS_PATH), ("PUT", SETTINGS_PATH)}
     )
     for resource in REGISTRY.values():
