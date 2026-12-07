@@ -1,46 +1,102 @@
-"""Run the Inkstage outline trial against an API on this machine."""
+"""在本机交互式试用 Inkstage 的大纲辅助工具。"""
 
 import argparse
 import asyncio
 import json
 import os
-import re
 import sys
 from contextlib import suppress
 from dataclasses import dataclass, field
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from getpass import getpass
+from html import escape
 from ipaddress import ip_address
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import Any
+from typing import Any, Never
 from urllib.parse import urlsplit
 from uuid import UUID
 
 import httpx
 
-TRIAL_DIR = Path(__file__).resolve().parents[2] / "data" / "trial"
+REPOSITORY = Path(__file__).resolve().parents[2]
 DEFAULT_URL = "http://127.0.0.1:8000"
-COOKIE = "inkstage_session"
-TOOLS = ("bridge", "justify", "ground_emotion", "enrich_cast")
 ACTIVE = {"queued", "running"}
-RATINGS = ("keep", "no", "wrong")
-RATING_LINE = "Rating: [ ] keep  [ ] no  [ ] wrong"
-RATING_PATTERN = re.compile(
-    r"Rating: \[([ xX])\] keep  \[([ xX])\] no  \[([ xX])\] wrong"
-)
-RUN_FILENAME = re.compile(r"(\d+)-(bridge|justify|ground_emotion|enrich_cast)\.md")
-OPTION_HEADING = re.compile(r"### Option (\d+)")
+RATINGS = ("会留", "不会留", "错的", "未标记")
 OUTLINE_LIMIT = 30_000
+TOOLS = {
+    "bridge": "补足情节跨度",
+    "justify": "让情节成立",
+    "ground_emotion": "让情绪落地",
+    "enrich_cast": "丰富人物",
+}
+STATES = {"open": "空缺", "rough": "草案", "fixed": "确定"}
+STATUSES = {"succeeded": "成功", "partial": "部分成功", "failed": "失败"}
+FIELDS = {
+    "title": "标题",
+    "state": "状态",
+    "body": "正文",
+    "purpose": "作用",
+    "pinned": "置顶",
+    "children": "子节点",
+    "entity_ids": "关联人物或势力",
+    "entity_names": "未匹配的人名",
+    "nodes": "节点",
+    "flavour": "风格",
+    "holds_because": "为什么成立",
+    "draws_on": "沿用的设定",
+    "does": "实现的作用",
+    "sets_up": "后续铺垫",
+    "costs": "代价",
+    "conflicts_with": "冲突",
+    "why_it_happens": "为何发生",
+    "why_it_lasts": "为何持续",
+    "cause_kind": "原因类别",
+    "name": "名称",
+    "kind": "类别",
+    "who": "是谁",
+    "wants": "想要什么",
+    "own_logic": "自身逻辑",
+    "methods": "手段",
+    "line": "底线",
+    "not_a_mask": "独特之处",
+    "ties": "关系",
+    "how": "关系说明",
+    "enters_at": "登场节点",
+    "scale": "篇幅",
+    "cards": "拟创建的卡片",
+    "summary": "简介",
+    "text": "内容",
+}
+VALUES = {
+    **STATES,
+    "expected": "常规",
+    "surprise": "出人意料",
+    "character": "人物",
+    "faction": "势力",
+    "one_arc": "单一弧线",
+    "recurring": "反复登场",
+    "outside_constraint": "外在限制",
+    "own_choice": "主动选择",
+    "false_belief": "误信",
+    "changed_identity": "身份改变",
+    "duty": "责任",
+    "other": "其他",
+}
 
 
 class TrialError(Exception):
-    """An expected error that is safe to display without a traceback."""
+    """可以安全地显示给试用者的错误。"""
+
+    def __init__(self, message: str, code: str | None = None) -> None:
+        super().__init__(message)
+        self.code = code
 
 
 def local_url(value: object) -> str:
     if not isinstance(value, str):
-        raise TrialError("The local Inkstage URL must be a string.")
+        raise TrialError("请输入本机 Inkstage 的网址。")
     try:
         parsed = urlsplit(value)
         host = parsed.hostname
@@ -51,7 +107,7 @@ def local_url(value: object) -> str:
     except ValueError:
         loopback = False
     if not loopback:
-        raise TrialError("Use a local Inkstage URL on localhost or a loopback IP.")
+        raise TrialError("Inkstage 地址必须是 localhost 或本机环回地址。")
     if (
         parsed.scheme not in {"http", "https"}
         or parsed.path not in {"", "/"}
@@ -61,60 +117,29 @@ def local_url(value: object) -> str:
         or parsed.password is not None
         or port == 0
     ):
-        raise TrialError("Use a local HTTP(S) origin without credentials or a path.")
+        raise TrialError("请输入本机 HTTP 或 HTTPS 地址，不要带账号或路径。")
     return f"{parsed.scheme}://{parsed.netloc}"
 
 
 def uuid_text(value: Any) -> str:
     if not isinstance(value, str):
-        raise TrialError("Expected an Inkstage ID.")
+        raise TrialError("服务器返回了无效的编号。")
     try:
         return str(UUID(value))
     except ValueError:
-        raise TrialError("Expected an Inkstage ID.") from None
-
-
-def read_json(path: Path, *, default: dict[str, Any] | None = None) -> dict[str, Any]:
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        if default is not None:
-            return default
-        raise TrialError(
-            f"{path.name} is missing. Run the setup command first."
-        ) from None
-    except (UnicodeError, ValueError):
-        raise TrialError(f"{path.name} is not valid JSON.") from None
-    if not isinstance(data, dict):
-        raise TrialError(f"{path.name} must contain a JSON object.")
-    return data
-
-
-def replace_json(path: Path, value: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with NamedTemporaryFile(
-        mode="w", encoding="utf-8", dir=path.parent, delete=False
-    ) as stream:
-        temp = Path(stream.name)
-        try:
-            json.dump(value, stream, ensure_ascii=False, indent=2)
-            stream.write("\n")
-            stream.close()
-            temp.replace(path)
-        finally:
-            temp.unlink(missing_ok=True)
+        raise TrialError("服务器返回了无效的编号。") from None
 
 
 def read_outline(path: Path) -> str:
     try:
-        with path.open(encoding="utf-8-sig", newline="") as stream:
+        with path.expanduser().open(encoding="utf-8-sig", newline="") as stream:
             text = stream.read(OUTLINE_LIMIT + 1)
     except UnicodeError:
-        raise TrialError("The outline file must be UTF-8.") from None
+        raise TrialError("大纲文件必须使用 UTF-8 编码。") from None
     if len(text) > OUTLINE_LIMIT:
-        raise TrialError("The outline file exceeds 30,000 characters.")
+        raise TrialError("大纲超过 30,000 字符，请拆成较短的文件。")
     if not text.strip():
-        raise TrialError("The outline file is empty.")
+        raise TrialError("大纲文件为空。")
     return text
 
 
@@ -122,247 +147,296 @@ def quoted(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
-@dataclass(frozen=True)
-class RunFile:
-    tool: str
-    project_id: str
-    run_id: str
-    known_cost: Decimal
-    unknown_calls: int
-    ratings: list[str]
+def output_directory(path: Path) -> Path:
+    expanded = path.expanduser()
+    resolved = expanded.resolve()
+    if Path(os.path.abspath(expanded)).is_relative_to(
+        REPOSITORY
+    ) or resolved.is_relative_to(REPOSITORY):
+        raise TrialError("请选择仓库之外的输出目录。")
+    return resolved
 
-    @classmethod
-    def read(cls, path: Path) -> "RunFile":
-        lines = path.read_text(encoding="utf-8").split("\n")
-        if len(lines) < 7 or not lines[0].startswith("# "):
-            raise TrialError("The run file header is invalid.")
-        tool = lines[0][2:]
-        if tool not in TOOLS:
-            raise TrialError("The run file names an unknown tool.")
-        prefixes = ("Project: ", "Run: ", "Known cost (USD): ", "Unknown-cost calls: ")
-        if any(
-            not line.startswith(prefix)
-            for prefix, line in zip(prefixes, lines[1:5], strict=True)
-        ):
-            raise TrialError("The run file metadata is invalid.")
-        project, run, cost, unknown = (
-            line.removeprefix(prefix)
-            for prefix, line in zip(prefixes, lines[1:5], strict=True)
-        )
-        if not re.fullmatch(r"\d+(?:\.\d{1,9})?", cost) or not re.fullmatch(
-            r"\d+", unknown
-        ):
-            raise TrialError("The run file cost is invalid.")
-        ratings: list[str] = []
-        rating: str | None = None
-        for line in lines[5:]:
-            heading = OPTION_HEADING.fullmatch(line)
-            if heading and int(heading[1]) == len(ratings) + 1:
-                ratings.append("unrated")
-                rating = None
-            elif (
-                ratings and rating is None and (match := RATING_PATTERN.fullmatch(line))
-            ):
-                ticks = [
-                    label
-                    for label, mark in zip(RATINGS, match.groups(), strict=True)
-                    if mark.strip()
-                ]
-                ratings[-1] = ticks[0] if len(ticks) == 1 else "unrated"
-                rating = ratings[-1]
-        return cls(
-            tool,
-            uuid_text(project),
-            uuid_text(run),
-            Decimal(cost),
-            int(unknown),
-            ratings,
-        )
+
+def ask(prompt: str) -> str:
+    # Only this interactive CLI uses the event loop while waiting for input.
+    return input(prompt).strip()
+
+
+def choose(prompt: str, count: int, *, optional: bool = False) -> int | None:
+    while True:
+        value = input(prompt).strip()
+        if not value and optional:
+            return None
+        if value.isascii() and value.isdecimal() and len(value) <= len(str(count)):
+            number = int(value)
+            if 1 <= number <= count:
+                return number
+        print(f"请输入 1 到 {count} 之间的编号。")
+
+
+def confirm(prompt: str) -> bool:
+    while True:
+        answer = input(prompt).strip().lower()
+        if answer in {"y", "n"}:
+            return answer == "y"
+        print("请输入 y 或 n。")
 
 
 @dataclass
-class Totals:
-    runs: int = 0
-    known_cost: Decimal = Decimal(0)
-    unknown_calls: int = 0
-    ratings: dict[str, int] = field(
-        default_factory=lambda: dict.fromkeys((*RATINGS, "unrated"), 0)
-    )
+class RunSummary:
+    tool: str
+    status: str
+    error_code: str | None
+    count: int
+    cost: Decimal
+    unknown: int
+    ratings: list[int] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
 
-    def add(self, run: RunFile) -> None:
-        self.runs += 1
-        self.known_cost += run.known_cost
-        self.unknown_calls += run.unknown_calls
-        for rating in run.ratings:
-            self.ratings[rating] += 1
-
-
-def runs_dir(root: Path) -> Path:
-    directory = root / "runs"
-    if directory.resolve() != root.resolve() / "runs":
-        raise TrialError("The trial runs directory must be inside data/trial.")
-    return directory
-
-
-def report(root: Path) -> None:
-    totals: dict[str, Totals] = {}
-    for path in sorted(runs_dir(root).glob("*.md")):
-        if not RUN_FILENAME.fullmatch(path.name):
-            continue
-        if path.is_symlink():
-            raise TrialError("Run files must be stored inside the trial directory.")
-        run = RunFile.read(path)
-        totals.setdefault(run.tool, Totals()).add(run)
-    print(
-        "| Tool | Runs | Options | Keep | No | Wrong | Unrated |"
-        " Known cost (USD) | Unknown-cost calls |"
-    )
-    print("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
-    for tool, row in sorted(totals.items()):
-        cells = [
-            tool,
-            row.runs,
-            sum(row.ratings.values()),
-            *row.ratings.values(),
-            format(row.known_cost, "f"),
-            row.unknown_calls,
+    @property
+    def counts(self) -> list[int]:
+        return [self.ratings.count(index) for index in range(1, 4)] + [
+            self.count - len(self.ratings)
         ]
-        print("| " + " | ".join(map(str, cells)) + " |")
 
 
-def render_run(tool: str, run: dict[str, Any], titles: list[str]) -> str:
-    lines = [
-        f"# {tool}",
-        f"Project: {uuid_text(run['project_id'])}",
-        f"Run: {uuid_text(run['id'])}",
-        f"Known cost (USD): {Decimal(run['known_cost_usd']):f}",
-        f"Unknown-cost calls: {int(run['unknown_cost_calls'])}",
-        "",
-        f"Status: {run['status']}",
-        f"Partial: {str(run['partial']).lower()}",
-        f"Anchor: {', '.join(quoted(title) for title in titles) or 'Whole outline'}",
-        "",
-    ]
-    if run.get("error_code"):
-        lines.extend([f"Error code: {run['error_code']}", ""])
-    number = 0
-    for item in run["items"]:
-        option = item["kind"] == "option"
-        if option:
-            number += 1
-        lines.extend([f"### Option {number}" if option else f"### {item['kind']}", ""])
-        # Indent the JSON so model text cannot become a heading or a rating line.
-        lines.extend(
-            f"    {line}"
-            for line in json.dumps(item, indent=2, ensure_ascii=False).split("\n")
+def table_row(cells: list[object]) -> str:
+    return "| " + " | ".join(str(cell) for cell in cells) + " |"
+
+
+class Summary:
+    def __init__(self, directory: Path) -> None:
+        directory.mkdir(parents=True, exist_ok=True)
+        stamp = date.today().isoformat()
+        attempt = 1
+        while True:
+            suffix = "" if attempt == 1 else f"-{attempt:02d}"
+            self.path = directory / f"trial-summary-{stamp}{suffix}.md"
+            try:
+                with self.path.open("x", encoding="utf-8"):
+                    break
+            except FileExistsError:
+                attempt += 1
+        self.runs: list[RunSummary] = []
+
+    def record(self, tool: str, run: dict[str, Any], count: int) -> RunSummary:
+        status = run["status"]
+        row = RunSummary(
+            tool,
+            ("partial" if run["partial"] else "succeeded")
+            if status == "succeeded"
+            else "failed",
+            run.get("error_code") or (status if status != "succeeded" else None),
+            count,
+            Decimal(run["known_cost_usd"]),
+            run["unknown_cost_calls"],
         )
-        if option:
-            lines.extend(["", RATING_LINE, "Note:"])
-        lines.append("")
-    return "\n".join(lines) + "\n"
+        self.runs.append(row)
+        self.save()
+        return row
+
+    def save(self) -> None:
+        lines = [
+            "# Inkstage 试用汇总",
+            "",
+            table_row(
+                ["工具", "状态", "方案", *RATINGS, "已知费用（美元）", "费用未知次数"]
+            ),
+            table_row(["---"] * 9),
+        ]
+        for number, run in enumerate(self.runs, 1):
+            status = f"{STATUSES[run.status]}（{run.status}）"
+            if run.error_code:
+                status += f"（{run.error_code}）"
+            lines.append(
+                table_row(
+                    [
+                        f"{number}. {run.tool}",
+                        status,
+                        run.count,
+                        *run.counts,
+                        format(run.cost, "f"),
+                        run.unknown,
+                    ]
+                )
+            )
+        lines.extend(["", "## 试用者备注", ""])
+        for number, run in enumerate(self.runs, 1):
+            for note in run.notes:
+                lines.append(f"- 第 {number} 次（{run.tool}）{escape(note)}")
+        lines.extend(
+            [
+                "",
+                "## 按工具汇总",
+                "",
+                table_row(
+                    [
+                        "工具",
+                        "次数",
+                        "方案",
+                        *RATINGS,
+                        "已知费用（美元）",
+                        "费用未知次数",
+                    ]
+                ),
+                table_row(["---"] * 9),
+            ]
+        )
+        for tool in dict.fromkeys(run.tool for run in self.runs):
+            rows = [run for run in self.runs if run.tool == tool]
+            counts = [sum(run.counts[index] for run in rows) for index in range(4)]
+            lines.append(
+                table_row(
+                    [
+                        tool,
+                        len(rows),
+                        sum(run.count for run in rows),
+                        *counts,
+                        format(sum((run.cost for run in rows), Decimal(0)), "f"),
+                        sum(run.unknown for run in rows),
+                    ]
+                )
+            )
+        with NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=self.path.parent, delete=False
+        ) as stream:
+            temporary = Path(stream.name)
+            try:
+                stream.write("\n".join(lines) + "\n")
+                stream.close()
+                temporary.replace(self.path)
+            finally:
+                temporary.unlink(missing_ok=True)
 
 
-def write_run(root: Path, tool: str, text: str) -> Path:
-    directory = runs_dir(root)
-    directory.mkdir(parents=True, exist_ok=True)
-    number = 1 + max(
-        (
-            int(match[1])
-            for file in directory.iterdir()
-            if (match := RUN_FILENAME.fullmatch(file.name))
-        ),
-        default=0,
-    )
-    while True:
-        path = directory / f"{number:02d}-{tool}.md"
-        try:
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        except FileExistsError:
-            number += 1
-            continue
-        with os.fdopen(fd, "w", encoding="utf-8") as stream:
-            stream.write(text)
-        return path
+def show_tree(
+    nodes: list[dict[str, Any]], *, split: bool = False
+) -> list[dict[str, Any]]:
+    numbered: list[dict[str, Any]] = []
+
+    def show(node: dict[str, Any], depth: int) -> None:
+        numbered.append(node)
+        number = "" if split else f"[{len(numbered)}] "
+        marks = [STATES.get(node["state"], node["state"])]
+        if node.get("pinned"):
+            marks.append("★ 置顶")
+        if not split and node["position"] is None:
+            marks.append("未定位")
+        rest = ""
+        if split and (body := node.get("body")):
+            rest = f"　{quoted(body.splitlines()[0])}"
+        print(
+            f"{'  ' * depth}{number}{quoted(node['title'])}（{'，'.join(marks)}）{rest}"
+        )
+        for child in node.get("children", []):
+            show(child, depth + 1)
+
+    for node in nodes:
+        show(node, 0)
+    return numbered
+
+
+def show_fields(content: dict[str, Any], depth: int = 0) -> None:
+    for key, value in content.items():
+        label = FIELDS.get(key, key)
+        indent = "  " * depth
+        if key in {"nodes", "children", "ties", "cards"} and isinstance(value, list):
+            print(f"{indent}{label}：")
+            for index, item in enumerate(value, 1):
+                print(f"{indent}  [{index}]")
+                show_fields(item, depth + 2)
+        elif isinstance(value, str):
+            if key in {"state", "kind", "flavour", "scale", "cause_kind"}:
+                value = VALUES.get(value, value)
+            if "\n" in value:
+                print(f"{indent}{label}：")
+                for line in value.splitlines():
+                    print(f"{indent}  {line}")
+            else:
+                print(f"{indent}{label}：{value}")
+        else:
+            print(f"{indent}{label}：{quoted(value) if value is not None else '无'}")
 
 
 class Trial:
     def __init__(
-        self,
-        root: Path,
-        client: httpx.AsyncClient,
-        url: str,
-        config: dict[str, Any],
-        *,
-        poll_interval: float = 2,
+        self, client: httpx.AsyncClient, directory: Path, *, poll_interval: float = 2
     ) -> None:
-        self.root = root
         self.client = client
-        self.url = url
-        self.config = config
+        self.directory = directory
         self.poll_interval = poll_interval
+        self.summary: Summary
+        self.locale = "zh-CN"
+        self.translations: dict[str, str] = json.loads(
+            (REPOSITORY / "server/app/locales/zh-CN.json").read_text(encoding="utf-8")
+        )
 
     async def request(self, method: str, path: str, **kwargs: Any) -> Any:
-        response = await self.client.request(method, path, **kwargs)
-        if not response.is_success:
-            try:
-                error = response.json()["error"]
-                code, message = error["code"], error["message"]
-            except (ValueError, KeyError, TypeError):
-                raise TrialError(
-                    f"Inkstage returned HTTP {response.status_code}."
-                ) from None
-            raise TrialError(f"{code}: {message}")
-        return response.json() if response.content else None
+        response = await self.client.request(
+            method, path, headers={"Accept-Language": "zh-CN"}, **kwargs
+        )
+        if response.is_success:
+            return response.json() if response.content else None
+        try:
+            error = response.json()["error"]
+            code, message = error["code"], error["message"]
+        except (ValueError, KeyError, TypeError):
+            raise TrialError(f"服务器返回 HTTP {response.status_code}。") from None
+        if self.locale != "zh-CN" and (translated := self.translations.get(code)):
+            with suppress(KeyError, ValueError):
+                message = translated.format_map(error.get("params", {}))
+        raise TrialError(f"{message}（{code}）", code)
 
     async def login(self, email: str, password: str) -> None:
-        await self.request(
+        user = await self.request(
             "POST", "/api/auth/login", json={"email": email, "password": password}
         )
+        self.locale = user["locale"]
+        if user["must_change_password"]:
+            raise TrialError("请先在接口文档页面登录并修改初始密码，再运行试用脚本。")
         cookie = next(
-            (cookie for cookie in self.client.cookies.jar if cookie.name == COOKIE),
+            (
+                cookie
+                for cookie in self.client.cookies.jar
+                if cookie.name == "inkstage_session"
+            ),
             None,
         )
-        if cookie is None or cookie.value is None:
-            raise TrialError("Inkstage did not return a session cookie.")
-        if cookie.secure and urlsplit(self.url).scheme != "https":
+        if cookie is None:
+            raise TrialError("服务器没有返回登录会话。")
+        if cookie.secure and self.client.base_url.scheme != "https":
             raise TrialError(
-                "Use HTTPS or configure the local HTTP server with "
-                "INKSTAGE_COOKIE_SECURE=false."
+                "本机 HTTP 登录请设置 INKSTAGE_COOKIE_SECURE=false "
+                "后重启服务器，或使用 HTTPS。"
             )
-        if (self.config.get("url"), self.config.get("email")) != (self.url, email):
-            self.config.pop("project_id", None)
-        self.config.update(url=self.url, email=email)
-        replace_json(
-            self.root / "session",
-            {"url": self.url, "email": email, "cookie": cookie.value},
-        )
-        self.save_config()
 
-    def restore_session(self) -> None:
-        path = self.root / "session"
-        if not path.exists():
-            raise TrialError("Run login first.")
-        session = read_json(path)
-        cookie = session.get("cookie")
-        if (
-            session.get("url") != self.url
-            or session.get("email") != self.config.get("email")
-            or not isinstance(cookie, str)
-            or not re.fullmatch(r"[A-Za-z0-9_-]{43}", cookie)
-        ):
-            raise TrialError(
-                "The saved session belongs to a different server or account. "
-                "Run login again."
+    async def choose_project(self) -> str:
+        projects: list[dict[str, Any]] = []
+        while True:
+            page = await self.request(
+                "GET", "/api/projects", params={"limit": 100, "offset": len(projects)}
             )
-        self.client.cookies.set(COOKIE, cookie)
-
-    def save_config(self) -> None:
-        replace_json(self.root / "config.json", self.config)
-
-    def project_id(self) -> str:
-        if not self.config.get("project_id"):
-            raise TrialError("Import an outline first.")
-        return uuid_text(self.config["project_id"])
+            projects.extend(page)
+            if len(page) < 100:
+                break
+        print("请选择试用项目。")
+        for index, project in enumerate(projects, 1):
+            print(f"[{index}] {quoted(project['name'])}")
+        create = len(projects) + 1
+        print(f"[{create}] 新建项目")
+        number = choose("项目编号：", create)
+        if number == create:
+            while not (name := ask("新项目名称：")):
+                print("请输入项目名称。")
+            project = await self.request(
+                "POST",
+                "/api/projects",
+                json={"name": name, "writing_language": "zh-Hans"},
+            )
+        else:
+            assert number is not None
+            project = projects[number - 1]
+        return uuid_text(project["id"])
 
     async def run(
         self, project: str, tool: str, anchor: dict[str, Any], inputs: dict[str, Any]
@@ -380,10 +454,11 @@ class Trial:
             current = await asyncio.shield(start)
             path = f"{prefix}/{uuid_text(current['id'])}"
             while current["status"] in ACTIVE:
+                print("正在等待模型答复……", flush=True)
                 await asyncio.sleep(self.poll_interval)
                 current = await self.request("GET", path)
             if not isinstance(current, dict):
-                raise TrialError("Inkstage returned an invalid run.")
+                raise TrialError("服务器返回了无效的试用记录。")
             return current
         except asyncio.CancelledError:
             # The run may have been queued just as the interrupt arrived.
@@ -392,209 +467,295 @@ class Trial:
                     current = await start
                     path = f"{prefix}/{uuid_text(current['id'])}"
                 await self.request("POST", f"{path}/cancel")
+                print("已请求取消本次运行。")
+                if hasattr(self, "summary"):
+                    detail = await self.request("GET", path)
+                    count = sum(item["kind"] == "option" for item in detail["items"])
+                    self.summary.record(tool, detail, count)
             raise
 
-    async def adopt(self, project: str, run: dict[str, Any], option: int) -> None:
-        options = [item for item in run["items"] if item["kind"] == "option"]
-        if run["status"] != "succeeded" or not 1 <= option <= len(options):
-            raise TrialError("That option is unavailable for adoption.")
-        item = options[option - 1]
+    async def adopt(
+        self, project: str, run: dict[str, Any], item: dict[str, Any]
+    ) -> None:
+        path = (
+            f"/api/projects/{project}/assist/runs/{uuid_text(run['id'])}"
+            f"/items/{uuid_text(item['id'])}/adopt"
+        )
         content = item["content"]
-        await self.request(
-            "POST",
-            f"/api/projects/{project}/assist/runs/{uuid_text(run['id'])}/items/{uuid_text(item['id'])}/adopt",
-            json={
-                "nodes": content["nodes"],
-                **({"cards": content["cards"]} if "cards" in content else {}),
-            },
+        body = {"nodes": content["nodes"]}
+        if "cards" in content:
+            body["cards"] = content["cards"]
+        try:
+            await self.request("POST", path, json=body)
+        except TrialError as error:
+            if error.code != "assist.outline_changed":
+                raise
+            print(error)
+            if not confirm("接受周围节点的变化并重试采纳吗？(y/n) "):
+                return
+            await self.request("POST", path, json={**body, "accept_changes": True})
+        print("已采纳。")
+
+    async def tree(self, project: str) -> dict[str, Any]:
+        result: dict[str, Any] = await self.request(
+            "GET", f"/api/projects/{project}/outline/nodes", params={"bodies": True}
         )
+        return result
 
-    async def import_outline(self, path: Path, name: str | None, language: str) -> None:
-        text = read_outline(path)
-        project = await self.request(
-            "POST",
-            "/api/projects",
-            json={"name": name or path.stem, "writing_language": language},
-        )
-        identifier = uuid_text(project["id"])
-        run = await self.run(identifier, "import_outline", {}, {"text": text})
-        if run["status"] != "succeeded":
-            code = run.get("error_code") or run["status"]
-            raise TrialError(
-                f"Import {code}. Project {identifier}, run {uuid_text(run['id'])}."
-            )
-        await self.adopt(identifier, run, 1)
-        self.config["project_id"] = identifier
-        self.save_config()
-        print(identifier)
-
-    async def tree(self) -> None:
-        project = self.project_id()
-        tree = await self.request("GET", f"/api/projects/{project}/outline/nodes")
-        index: dict[str, Any] = {}
-
-        def show(node: dict[str, Any], depth: int = 0) -> None:
-            number = f"#{len(index) + 1}"
-            title = node["title"]
-            index[number] = {
-                "id": uuid_text(node["id"]),
-                "title": title,
-                "parent_id": node["parent_id"],
-            }
-            pin = ", pinned" if node["pinned"] else ""
-            state = node["state"]
-            placement = ", unplaced" if node["position"] is None else ""
-            print(f"{'  ' * depth}{number} [{state}{pin}{placement}] {quoted(title)}")
-            for child in node["children"]:
-                show(child, depth + 1)
-
-        for node in tree["tree"] + tree["unplaced"]:
-            show(node)
-        replace_json(self.root / "nodes.json", {"project_id": project, "nodes": index})
-
-    async def assist(self, args: argparse.Namespace) -> None:
-        project = self.project_id()
-        tool = args.command
-        anchor: dict[str, Any] = {}
-        titles = []
-        if tool != "enrich_cast":
-            index = read_json(self.root / "nodes.json", default={})
-            if index.get("project_id") != project:
-                raise TrialError("Run tree first to generate numbers for this project.")
-            nodes = index["nodes"]
-            numbers = [args.start, args.end] if tool == "bridge" else [args.node]
-            if any(number not in nodes for number in numbers):
-                raise TrialError(
-                    "Unknown node number. Run tree and quote numbers such as '#1'."
+    async def import_outline(self, project: str, *, can_skip: bool) -> None:
+        prompt = "大纲文本文件路径"
+        if can_skip:
+            prompt += "（直接回车跳过）"
+        while True:
+            path = ask(f"{prompt}：").strip('"')
+            if not path and can_skip:
+                return
+            if not path:
+                print("请输入文件路径。")
+                continue
+            try:
+                text = read_outline(Path(path))
+            except (TrialError, OSError) as error:
+                print(
+                    str(error)
+                    if isinstance(error, TrialError)
+                    else "无法读取大纲文件。"
                 )
-            selected = [nodes[number] for number in numbers]
-            titles = [node["title"] for node in selected]
-            if tool == "bridge":
-                left, right = selected
-                if left["parent_id"] != right["parent_id"]:
-                    raise TrialError("Choose two bridge ends under the same parent.")
-                anchor = {
-                    "parent_id": left["parent_id"],
-                    "after_id": left["id"],
-                    "before_id": right["id"],
-                }
-            else:
-                anchor = {"node_id": selected[0]["id"]}
-        if tool == "justify":
-            inputs = {"need": args.need}
-        else:
-            inputs = {"note": args.note} if args.note is not None else {}
-        run = await self.run(project, tool, anchor, inputs)
-        print(write_run(self.root, tool, render_run(tool, run, titles)))
+                continue
+            break
+        run = await self.run(project, "import_outline", {}, {"text": text})
+        options = [item for item in run["items"] if item["kind"] == "option"]
+        row = self.summary.record("import_outline", run, len(options))
+        self.show_status(row)
+        if row.status != "failed" and len(options) == 1:
+            print("大纲切分预览")
+            show_tree(options[0]["content"]["nodes"], split=True)
+            if confirm("采纳这个切分吗？(y/n) "):
+                await self.adopt(project, run, options[0])
 
-    async def adopt_file(self, path: Path, option: int) -> None:
-        directory = runs_dir(self.root).resolve()
-        if path.parent == Path("."):
-            path = directory / path.name
-        if (
-            path.is_symlink()
-            or path.resolve().parent != directory
-            or not RUN_FILENAME.fullmatch(path.name)
-        ):
-            raise TrialError("Choose a run file inside data/trial/runs.")
-        record = RunFile.read(path)
-        run = await self.request(
-            "GET", f"/api/projects/{record.project_id}/assist/runs/{record.run_id}"
-        )
-        if run["tool"] != record.tool:
-            raise TrialError("The run file does not match the Inkstage run.")
-        await self.adopt(record.project_id, run, option)
-        print(record.run_id)
+    def show_status(self, row: RunSummary) -> None:
+        partial = "是" if row.status == "partial" else "否"
+        print(f"运行状态：{STATUSES[row.status]}。部分返回：{partial}。")
+        if row.error_code:
+            message = self.translations.get(row.error_code, "运行未完成。")
+            print(f"错误：{message}（{row.error_code}）")
+
+    async def display_option(
+        self, project: str, item: dict[str, Any], titles: dict[str, str]
+    ) -> None:
+        content = item["content"]
+        names = {
+            f"new:{i}": card["name"] for i, card in enumerate(content.get("cards", []))
+        }
+        rendered_nodes = []
+        for node in content["nodes"]:
+            people = []
+            for ref in node.get("entity_ids", []):
+                if ref not in names:
+                    try:
+                        entity = await self.request(
+                            "GET", f"/api/projects/{project}/entities/{uuid_text(ref)}"
+                        )
+                    except TrialError as error:
+                        if error.code != "not_found":
+                            raise
+                        names[ref] = ref
+                    else:
+                        names[ref] = entity["name"]
+                people.append(names[ref])
+            rendered_nodes.append({**node, "entity_ids": people})
+        view = {**content, "nodes": rendered_nodes}
+        if (enters := view.get("enters_at")) in titles:
+            view["enters_at"] = titles[enters]
+        show_fields(view)
+
+    async def assist(
+        self, project: str, tool: str, nodes: list[dict[str, Any]]
+    ) -> None:
+        anchor, inputs = tool_inputs(tool, nodes)
+        run = await self.run(project, tool, anchor, inputs)
+        options = [item for item in run["items"] if item["kind"] == "option"]
+        row = self.summary.record(tool, run, len(options))
+        self.show_status(row)
+        if tool == "enrich_cast":
+            for item in run["items"]:
+                if item["kind"] == "answer":
+                    print(f"人物阵容的缺口：{item['content']['text']}")
+        titles = {node["id"]: node["title"] for node in nodes}
+        for index, item in enumerate(options, 1):
+            print(f"\n方案 [{index}]")
+            await self.display_option(project, item, titles)
+            rating = choose("评分（1 会留 / 2 不会留 / 3 错的）：", 3)
+            assert rating is not None
+            row.ratings.append(rating)
+            self.summary.save()
+            note = ask("本条备注（可留空，请勿摘录大纲或方案）：")
+            if note:
+                row.notes.append(f"方案 {index}：{note}")
+                self.summary.save()
+        if options and run["status"] == "succeeded":
+            accepted = choose(
+                "要采纳哪一个方案？输入编号，直接回车跳过：",
+                len(options),
+                optional=True,
+            )
+            if accepted is not None:
+                await self.adopt(project, run, options[accepted - 1])
+
+    async def session(self) -> None:
+        print("请把大纲和试用结果留在本机，勿放进代码仓库。")
+        print(f"输出目录：{self.directory}")
+        await self.login(*credentials())
+        project = await self.choose_project()
+        tree = await self.tree(project)
+        self.summary = Summary(self.directory)
+        self.summary.save()
+        try:
+            try:
+                await self.import_outline(
+                    project, can_skip=bool(tree["tree"] or tree["unplaced"])
+                )
+            except TrialError as error:
+                print(error)
+            await self.menu(project)
+        finally:
+            self.summary.save()
+            print(f"可分享的试用汇总：{self.summary.path}")
+
+    async def menu(self, project: str) -> None:
+        tree = await self.tree(project)
+        nodes = show_tree(tree["tree"] + tree["unplaced"])
+        while True:
+            for index, (tool, label) in enumerate(TOOLS.items(), 1):
+                print(f"[{index}] {label}（{tool}）")
+            print("[5] 重新显示脉络树\n[6] 结束试用")
+            number = choose("菜单编号：", 6)
+            if number == 6:
+                return
+            try:
+                if number == 5:
+                    tree = await self.tree(project)
+                    nodes = show_tree(tree["tree"] + tree["unplaced"])
+                else:
+                    assert number is not None
+                    await self.assist(project, tuple(TOOLS)[number - 1], nodes)
+            except (TrialError, httpx.HTTPError) as error:
+                print(
+                    error
+                    if isinstance(error, TrialError)
+                    else "连接服务器失败，请重试。"
+                )
+
+
+def credentials() -> tuple[str, str]:
+    while not (email := input("电子邮箱：").strip()):
+        print("请输入电子邮箱。")
+    return email, getpass("密码（输入时不会显示）：")
+
+
+def select_node(
+    nodes: list[dict[str, Any]], prompt: str, *, optional: bool = False
+) -> dict[str, Any] | None:
+    if not nodes:
+        if optional:
+            return None
+        raise TrialError("脉络树为空，请先导入大纲。")
+    number = choose(prompt, len(nodes), optional=optional)
+    return nodes[number - 1] if number is not None else None
+
+
+def select_span(nodes: list[dict[str, Any]], *, one_end: bool) -> dict[str, Any]:
+    suffix = "（可留空）" if one_end else ""
+    start = select_node(nodes, f"起点编号{suffix}：", optional=one_end)
+    end = select_node(nodes, f"终点编号{suffix}：", optional=one_end)
+    parent = start or end
+    if parent is None:
+        raise TrialError("请至少选择一个端点。")
+    if any(node is not None and node["position"] is None for node in (start, end)):
+        raise TrialError("跨度端点必须是已定位的节点。")
+    if start is not None and end is not None and start["parent_id"] != end["parent_id"]:
+        raise TrialError("跨度的两个端点必须同属一个父节点。")
+    return {
+        "parent_id": parent["parent_id"],
+        "after_id": start["id"] if start else None,
+        "before_id": end["id"] if end else None,
+    }
+
+
+def tool_inputs(
+    tool: str, nodes: list[dict[str, Any]]
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    if tool == "bridge":
+        anchor = select_span(nodes, one_end=True)
+    elif tool == "enrich_cast":
+        whole = choose("选择范围（1 整个大纲 / 2 指定跨度）：", 2) == 1
+        anchor = {} if whole else select_span(nodes, one_end=False)
+    else:
+        node = select_node(nodes, "节点编号：")
+        assert node is not None
+        anchor = {"node_id": node["id"]}
+        if tool == "justify":
+            while not (need := input("什么必须成立？").strip()):
+                print("请输入必须成立的情况。")
+            return anchor, {"need": need}
+        if not (node.get("purpose") or "").strip():
+            raise TrialError("该节点没有填写作用，无法运行让情绪落地。")
+    note = input("给模型的备注（可留空）：").strip()
+    return anchor, {"note": note} if note else {}
+
+
+class ChineseParser(argparse.ArgumentParser):
+    def format_help(self) -> str:
+        return super().format_help().replace("usage: ", "用法：", 1)
+
+    def error(self, message: str) -> Never:
+        raise TrialError("参数无效。请用 --help 查看用法。")
 
 
 def parser() -> argparse.ArgumentParser:
-    result = argparse.ArgumentParser(
+    result = ChineseParser(
         description=__doc__,
-        epilog=(
-            "Quote node numbers, for example '#1'. "
-            "For a trial that keeps manuscripts on this machine, "
-            "use a local model configured in Inkstage as well."
-        ),
+        usage="%(prog)s [--server 地址] [--out 目录] [--help]",
+        add_help=False,
     )
-    commands = result.add_subparsers(dest="command", required=True)
-    commands.add_parser("login").add_argument(
-        "--url", help=f"Local API origin (default {DEFAULT_URL})"
+    options = result.add_argument_group("可选参数")
+    options.add_argument("-h", "--help", action="help", help="显示用法并退出")
+    options.add_argument(
+        "--server", default=DEFAULT_URL, metavar="地址", help="本机 Inkstage 地址"
     )
-    imported = commands.add_parser("import")
-    imported.add_argument("file", type=Path)
-    imported.add_argument("--name")
-    imported.add_argument(
-        "--language", default="zh-Hans", help="Writing language (default zh-Hans)"
+    options.add_argument(
+        "--out",
+        type=Path,
+        default=Path("~/inkstage-trial"),
+        metavar="目录",
+        help="汇总文件目录，默认 ~/inkstage-trial",
     )
-    commands.add_parser("tree")
-    bridge = commands.add_parser("bridge")
-    bridge.add_argument("start")
-    bridge.add_argument("end")
-    bridge.add_argument("--note")
-    justify = commands.add_parser("justify")
-    justify.add_argument("node")
-    justify.add_argument("--need", required=True)
-    emotion = commands.add_parser("ground_emotion")
-    emotion.add_argument("node")
-    emotion.add_argument("--note")
-    commands.add_parser("enrich_cast").add_argument("--note")
-    commands.add_parser("report")
-    adopt = commands.add_parser("adopt")
-    adopt.add_argument("run_file", type=Path)
-    adopt.add_argument("option", type=int)
     return result
 
 
-def login_details(config: dict[str, Any]) -> tuple[str, str]:
-    email = input("Email: ").strip() or config.get("email")
-    if not isinstance(email, str) or not email:
-        raise TrialError("Email is required.")
-    return email, getpass("Password: ")
-
-
-async def dispatch(args: argparse.Namespace, trial: Trial) -> None:
-    if args.command == "login":
-        await trial.login(*login_details(trial.config))
-        return
-    trial.restore_session()
-    if args.command == "import":
-        await trial.import_outline(args.file, args.name, args.language)
-    elif args.command == "tree":
-        await trial.tree()
-    elif args.command == "adopt":
-        await trial.adopt_file(args.run_file, args.option)
-    else:
-        await trial.assist(args)
-
-
 async def execute(args: argparse.Namespace) -> None:
-    if args.command == "report":
-        report(TRIAL_DIR)
-        return
-    config = read_json(TRIAL_DIR / "config.json", default={})
-    url = local_url(getattr(args, "url", None) or config.get("url") or DEFAULT_URL)
+    directory = output_directory(args.out)
     async with httpx.AsyncClient(
-        base_url=url, trust_env=False, follow_redirects=False
+        base_url=local_url(args.server), trust_env=False, follow_redirects=False
     ) as client:
-        await dispatch(args, Trial(TRIAL_DIR, client, url, config))
+        await Trial(client, directory).session()
 
 
 def main() -> int:
     try:
         asyncio.run(execute(parser().parse_args()))
     except KeyboardInterrupt:
+        print("试用已中断。")
         return 130
-    except TrialError as exc:
-        print(exc, file=sys.stderr)
-    except (
-        OSError,
-        UnicodeError,
-        EOFError,
-        httpx.HTTPError,
-        ValueError,
-        InvalidOperation,
-    ) as exc:
-        print(f"Trial command failed ({type(exc).__name__}).", file=sys.stderr)
+    except EOFError:
+        print("输入已结束。")
+        return 1
+    except TrialError as error:
+        print(error, file=sys.stderr)
+    except httpx.HTTPError:
+        print("无法连接本机 Inkstage，请检查服务器地址和运行状态。", file=sys.stderr)
+    except (OSError, ValueError, InvalidOperation):
+        print("无法读取输入、处理服务器答复或保存汇总。", file=sys.stderr)
     else:
         return 0
     return 1
