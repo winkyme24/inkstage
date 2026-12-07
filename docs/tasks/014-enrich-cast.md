@@ -47,7 +47,7 @@ Server-side handling:
 
 ### 3. Prompt (architect's wording — use as written)
 
-`server/app/prompts/enrich_cast.md`, `version: 1`. The system prompt is `_frame.md` + this file + `_options.md`. The frame names the material blocks; add `ROSTER` to that list in `_frame.md` (bump its version).
+`server/app/prompts/enrich_cast.md`, `version: 2` (v2, 2026-12-07: side-line nodes name the new figure, and may name anyone in ROSTER; v1 let the shared options text exclude both, so the side line was not linked to the new card). The system prompt is `_frame.md` + this file + `_options.md`. The frame names the material blocks; add `ROSTER` to that list in `_frame.md` (bump its version).
 
 ```
 The author feels the world of this story is thin: there are the leads, and around them, masks.
@@ -76,7 +76,9 @@ For each:
   the outline does not reach that far yet.
 - scale: "one_arc" if they belong to one stretch of the story, "recurring" if they return.
 - nodes: a short side line they drive, two to four nodes. In sets_up, name the node of the main
-  line where it crosses.
+  line where it crosses. In each node's entity_names, give this figure's own name, exactly as in
+  name, wherever they take part. Where the instructions that follow say to use names from CAST,
+  for this task that means names from CAST or ROSTER, and this figure's own name.
 Make the figures different from one another in what they want and in how they act. Do not make
 them all opponents of the same person, and do not make them all opponents: some should want
 something that merely gets in the way, and some should be useful at a price.
