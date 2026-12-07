@@ -22,7 +22,7 @@ Project settings, character cards, world entries, idea pool, single-question hel
   - Step 4 → **Task 013** (`bridge`, `justify`, `ground_emotion`, plus §0 from the Task 012 review) and **Task 014** (`enrich_cast`, roster). Prompts written by the architect into the task files before dispatch. Then the owner's trial (design §15).
   - **Task 015**: Task 010 hardening from the PR #34 review (record limits, `created_at` range, lighter Markdown escaping). Coordinator review only.
   - Step 4 done (Tasks 013, 014; `enrich_cast` prompt v2 by the architect in PR #40, which lets side-line nodes name the new figure).
-  - **Owner's trial** (design §15) with **Task 016**, a small trial helper so the trial needs no hand-made API calls. `stress_test` is tried after step 5.
+  - **Owner's trial** (design §15) with **Task 016**, an interactive trial script (Chinese prompts, summary without manuscript text) so the trial needs no code. `stress_test` is tried after step 5.
   - Steps 5–8 follow the design's order.
 - Merging a bundle into an existing project, and importing cards from free text, are left for later.
 - Deferred to the scenes task: `ideas.placed_scene_id` and the `placed` status (no `scenes` table yet).
