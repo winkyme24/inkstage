@@ -133,7 +133,7 @@ async def list_nodes(
     origin_item_id: UUID | None = None,
 ) -> OutlineTree:
     nodes = await store.list_nodes(origin_item_id=origin_item_id)
-    tree, unplaced = outline_tree(nodes)
+    tree, unplaced = outline_tree(nodes, allow_orphans=origin_item_id is not None)
     entities = await store.resolve_entities(nodes)
     return OutlineTree(
         tree=[tree_node(branch, entities, bodies=bodies) for branch in tree],

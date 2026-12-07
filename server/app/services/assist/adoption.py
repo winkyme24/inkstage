@@ -1,8 +1,8 @@
 from dataclasses import dataclass
-from typing import Annotated
+from typing import Annotated, Self
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
@@ -15,7 +15,7 @@ from app.services.assist.context import (
     validate_anchor,
 )
 from app.services.assist.runs import project_runs, run_items
-from app.services.assist.tools import Fields
+from app.services.assist.tools import NODE_BEAT_TOOLS, Fields
 from app.services.entities import EntityStore
 from app.services.entity_data import EntityContent, invalid_field
 from app.services.outline import OutlineBranch, OutlineStore
@@ -64,6 +64,18 @@ class Adoption(Fields):
     accept_changes: bool = False
     fix_anchor: bool = False
 
+    @model_validator(mode="after")
+    def limit_nodes(self) -> Self:
+        pending = list(self.nodes)
+        count = 0
+        while pending:
+            node = pending.pop()
+            count += 1
+            if count > 500:
+                raise invalid_field("body.nodes", "assist_too_many_nodes")
+            pending.extend(node.children)
+        return self
+
 
 @dataclass(frozen=True)
 class AdoptionResult:
@@ -77,7 +89,10 @@ def check_context(
     nodes: list[OutlineNode],
     manifest: dict[str, object],
     accept_changes: bool,
+    *,
+    tool: str,
 ) -> list[OutlineNode]:
+    ordered = ordered_outline(nodes)
     try:
         validate_anchor(anchor, nodes)
     except AppError:
@@ -92,7 +107,7 @@ def check_context(
         or not isinstance(old_nearby, list)
     ):
         raise AppError("assist.not_adoptable", 409)
-    nearby = surroundings(anchor, ordered_outline(nodes), nodes)
+    nearby = surroundings(anchor, ordered, nodes, tool=tool)
     current = {str(node.id): node.revision for node in nodes}
     anchors = {
         str(identifier)
@@ -133,6 +148,8 @@ def landing(
     span: list[OutlineNode],
     nodes: list[OutlineNode],
     fix_anchor: bool,
+    *,
+    tool: str,
 ) -> tuple[Placement, OutlineNode | None]:
     anchored = next((node for node in nodes if node.id == anchor.node_id), None)
     candidate = anchored or (span[0] if len(span) == 1 else None)
@@ -143,6 +160,7 @@ def landing(
         and candidate.state == "open"
         and not candidate.pinned
         and not fix_anchor
+        and tool not in NODE_BEAT_TOOLS
         and all(node.parent_id != candidate.id for node in nodes)
         else None
     )
@@ -193,8 +211,10 @@ async def adopt_item(
     if await store.has_origin(item.id):
         raise AppError("assist.already_adopted", 409)
     nodes = await store.list_nodes()
-    span = check_context(anchor, nodes, run.manifest, data.accept_changes)
-    placement, replaced = landing(anchor, span, nodes, data.fix_anchor)
+    span = check_context(
+        anchor, nodes, run.manifest, data.accept_changes, tool=run.tool
+    )
+    placement, replaced = landing(anchor, span, nodes, data.fix_anchor, tool=run.tool)
 
     if data.fix_anchor:
         if anchor.node_id is None:

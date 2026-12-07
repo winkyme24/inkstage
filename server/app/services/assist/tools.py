@@ -14,6 +14,8 @@ from app.services.outline_data import Body, BulkNode, Purpose, State, Title
 
 type AnchorKind = Literal["outline", "node", "span"]
 type ExplanatoryText = Annotated[UserText, Field(min_length=1, max_length=4000)]
+type ShortNote = Annotated[UserText, Field(max_length=2000)]
+NODE_BEAT_TOOLS = frozenset({"justify", "ground_emotion"})
 
 
 class Fields(BaseModel):
@@ -27,6 +29,15 @@ class FreeQuestion(Fields):
 
 class ImportOutline(Fields):
     text: Annotated[UserText, Field(min_length=1, max_length=30000)]
+
+
+class BeatNote(Fields):
+    note: ShortNote | None = None
+
+
+class Justify(Fields):
+    need: Annotated[UserText, Field(min_length=1, max_length=2000)]
+    purpose: ShortNote | None = None
 
 
 class ImportMarker(Fields):
@@ -68,6 +79,19 @@ class Option(Fields):
     conflicts_with: list[ExplanatoryText]
 
 
+class JustifyOption(Option):
+    why_it_happens: ExplanatoryText
+    why_it_lasts: ExplanatoryText
+    cause_kind: Literal[
+        "outside_constraint",
+        "own_choice",
+        "false_belief",
+        "changed_identity",
+        "duty",
+        "other",
+    ]
+
+
 class AnswerItem(Fields):
     kind: Literal["answer"]
     content: Answer
@@ -80,6 +104,18 @@ class OptionItem(Fields):
 
 class FreeQuestionOutput(Fields):
     items: list[AnswerItem | OptionItem]
+
+
+class OptionsOutput(Fields):
+    items: list[OptionItem]
+
+
+class JustifyItem(OptionItem):
+    content: JustifyOption
+
+
+class JustifyOutput(Fields):
+    items: list[JustifyItem]
 
 
 @dataclass(frozen=True)
@@ -104,6 +140,7 @@ class Tool:
     prompt_file: str
     max_tokens: int
     rules: Literal["all"] | frozenset[str]
+    requires_surprise: bool = False
 
 
 TOOLS = {
@@ -131,6 +168,42 @@ TOOLS = {
         "free_question.md",
         12000,
         "all",
+    ),
+    "bridge": Tool(
+        frozenset({"span"}),
+        BeatNote,
+        {"option": ItemSpec(Option, expected=range(3, 6))},
+        OptionsOutput,
+        "assist",
+        "strong",
+        "bridge.md",
+        12000,
+        "all",
+        requires_surprise=True,
+    ),
+    "justify": Tool(
+        frozenset({"node"}),
+        Justify,
+        {"option": ItemSpec(JustifyOption, expected=range(3, 6))},
+        JustifyOutput,
+        "assist",
+        "strong",
+        "justify.md",
+        12000,
+        "all",
+        requires_surprise=True,
+    ),
+    "ground_emotion": Tool(
+        frozenset({"node"}),
+        BeatNote,
+        {"option": ItemSpec(Option, expected=range(3, 6))},
+        OptionsOutput,
+        "assist",
+        "strong",
+        "ground_emotion.md",
+        10000,
+        "all",
+        requires_surprise=True,
     ),
 }
 PROMPTS = Path(__file__).resolve().parents[2] / "prompts"
@@ -212,4 +285,16 @@ def parse_items(
         and counts[kind] not in spec.expected
         for kind, spec in tool.items.items()
     )
+    if tool.requires_surprise:
+        surprises = sum(
+            isinstance(content, Option) and content.flavour == "surprise"
+            for _, content in items
+        )
+        partial |= surprises != 1
+    kinds = [
+        content.cause_kind
+        for _, content in items
+        if isinstance(content, JustifyOption) and content.cause_kind != "other"
+    ]
+    partial |= len(kinds) != len(set(kinds))
     return items, partial

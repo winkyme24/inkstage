@@ -4,7 +4,6 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import true
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.errors import AppError
@@ -44,23 +43,27 @@ class OutlineBranch:
             yield from child.walk()
 
 
-def outline_branches(nodes: Iterable[OutlineNode]) -> dict[UUID, OutlineBranch]:
+def outline_branches(
+    nodes: Iterable[OutlineNode], *, allow_orphans: bool = False
+) -> dict[UUID, OutlineBranch]:
     branches = {node.id: OutlineBranch(node) for node in nodes}
     for branch in branches.values():
-        if (
-            branch.node.parent_id is not None
-            and (parent := branches.get(branch.node.parent_id)) is not None
-        ):
+        if branch.node.parent_id is None:
+            continue
+        parent = branches.get(branch.node.parent_id)
+        if parent is not None:
             parent.children.append(branch)
+        elif not allow_orphans:
+            raise RuntimeError("Live outline node has no live parent")
     return branches
 
 
 def outline_tree(
-    nodes: Iterable[OutlineNode],
+    nodes: Iterable[OutlineNode], *, allow_orphans: bool = False
 ) -> tuple[list[OutlineBranch], list[OutlineBranch]]:
     roots: list[OutlineBranch] = []
     unplaced: list[OutlineBranch] = []
-    branches = outline_branches(nodes)
+    branches = outline_branches(nodes, allow_orphans=allow_orphans)
     for branch in branches.values():
         node = branch.node
         if node.position is None:
@@ -77,7 +80,6 @@ class OutlineStore:
     def __init__(
         self, session: AsyncSession, project: Project, *, locked: bool = False
     ) -> None:
-        self._project = project
         self._nodes = ProjectChildRepository(
             session, OutlineNode, project, OutlineNode.deleted_at.is_(None)
         )
@@ -112,11 +114,10 @@ class OutlineStore:
         )
 
     async def has_origin(self, item_id: UUID) -> bool:
-        repo = ProjectChildRepository(
-            self._nodes.session, OutlineNode, self._project, true()
-        )
         return bool(
-            await repo.list(limit=1, extra=(OutlineNode.origin_item_id == item_id,))
+            await self._nodes.list(
+                limit=1, extra=(OutlineNode.origin_item_id == item_id,)
+            )
         )
 
     async def _find_entities(self, ids: set[UUID]) -> dict[str, Entity]:
