@@ -21,6 +21,8 @@ Project settings, character cards, world entries, idea pool, single-question hel
   - Step 3 → **Task 011** (runner, runs and items, context and manifest, `outline_nodes.revision`, the `origin_item_id` key, the `ideas.check` rename and index, `free_question`) and **Task 012** (adoption with the revision check, `import_outline`). Both carry questions for the architect at the top; dispatch after they are answered.
   - Step 4 → **Task 013** (`bridge`, `justify`, `ground_emotion`, plus §0 from the Task 012 review) and **Task 014** (`enrich_cast`, roster). Prompts written by the architect into the task files before dispatch. Then the owner's trial (design §15).
   - **Task 015**: Task 010 hardening from the PR #34 review (record limits, `created_at` range, lighter Markdown escaping). Coordinator review only.
+  - Step 4 done (Tasks 013, 014; `enrich_cast` prompt v2 by the architect in PR #40, which lets side-line nodes name the new figure).
+  - **Owner's trial** (design §15) with **Task 016**, an interactive trial script (Chinese prompts, summary without manuscript text) so the trial needs no code. `stress_test` is tried after step 5.
   - Steps 5–8 follow the design's order.
 - Merging a bundle into an existing project, and importing cards from free text, are left for later.
 - Deferred to the scenes task: `ideas.placed_scene_id` and the `placed` status (no `scenes` table yet).
@@ -168,3 +170,9 @@ Later (coordinator):
 ## To watch in the owner's trial (design §15)
 
 - **Two-ended `bridge` with the author's own nodes between the ends:** adoption puts every new node after the start and before the existing nodes. If the trial shows options that only hold when the new nodes are interleaved with the existing ones, an option must be able to say where each new node goes relative to the existing nodes.
+
+## Decisions after the Task 014 review (architect, 2026-12-07)
+
+- **Side-line nodes may name the new figure:** yes; done in `enrich_cast` prompt v2 (PR #40).
+- **Explicit order for unplaced nodes — goes into the `arrange` task (design step 5).** Add a nullable integer column to `outline_nodes` for the order of unplaced nodes (add-column-only migration, allocated with gaps like `position`); unplaced nodes are listed by it. Remove the two stopgaps it replaces: the microsecond `created_at` offsets in adoption (`_create_unplaced`) and the ordered ids in bundle import. The bundle format does not change. Because it has a migration, that task's Review line is "coordinator review, then architect final review".
+- **Roster order for large projects** (Task 014 open question 2): later, prefer cards relevant to the anchor's span over creation order when a project has more than 300 characters and factions.
