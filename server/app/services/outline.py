@@ -1,7 +1,7 @@
 from collections.abc import AsyncIterator, Iterable, Iterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -316,12 +316,36 @@ class OutlineStore:
         placement: Placement,
         *,
         origin_item_id: UUID | None = None,
+        unplaced: bool = False,
     ) -> list[OutlineBranch]:
         self._require_lock()
+        if unplaced:
+            return await self._create_unplaced(nodes, origin_item_id)
         depth = await self._parent_depth(placement.parent_id)
         return await self._create_group(
             nodes, placement, depth, "body.nodes", origin_item_id
         )
+
+    async def _create_unplaced(
+        self, nodes: list[BulkNode], origin_item_id: UUID | None
+    ) -> list[OutlineBranch]:
+        # Unplaced nodes are listed newest first. Keep the submitted order on reload.
+        now = utc_now()
+        created = []
+        for index, data in enumerate(nodes):
+            path = f"body.nodes.{index}"
+            if data.children:
+                raise invalid_field(f"{path}.children", "outline_has_children")
+            node = await self._create_at(
+                data,
+                None,
+                None,
+                path=path,
+                origin_item_id=origin_item_id,
+                created_at=now - timedelta(microseconds=index),
+            )
+            created.append(OutlineBranch(node))
+        return created
 
     async def _create_group(
         self,

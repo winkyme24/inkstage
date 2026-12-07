@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from app.ai.types import Tier
 from app.core.errors import AppError
@@ -15,6 +15,7 @@ from app.services.outline_data import Body, BulkNode, Purpose, State, Title
 type AnchorKind = Literal["outline", "node", "span"]
 type ExplanatoryText = Annotated[UserText, Field(min_length=1, max_length=4000)]
 type ShortNote = Annotated[UserText, Field(max_length=2000)]
+type FigureText = Annotated[UserText, Field(min_length=1, max_length=2000)]
 NODE_BEAT_TOOLS = frozenset({"justify", "ground_emotion"})
 
 
@@ -92,6 +93,43 @@ class JustifyOption(Option):
     ]
 
 
+class FigureTie(Fields):
+    name: Title
+    how: FigureText
+
+
+class Figure(Option):
+    name: Title
+    kind: Literal["character", "faction"]
+    who: FigureText
+    wants: FigureText
+    own_logic: FigureText
+    methods: FigureText
+    line: FigureText
+    not_a_mask: FigureText
+    ties: list[FigureTie]
+    enters_at: ShortNote | None
+    scale: Literal["one_arc", "recurring"]
+    nodes: list[ProposedNode] = Field(min_length=2, max_length=4)
+    holds_because: FigureText
+    draws_on: list[FigureText]
+    does: list[FigureText]
+    sets_up: list[FigureText]
+    costs: FigureText
+    conflicts_with: list[FigureText]
+
+    @field_validator("nodes")
+    @classmethod
+    def limit_node_text(cls, nodes: list[ProposedNode]) -> list[ProposedNode]:
+        if any(node.body is not None and len(node.body) > 2000 for node in nodes):
+            raise ValueError("Figure node bodies must have at most 2000 characters")
+        return nodes
+
+
+class GapReading(Answer):
+    text: FigureText
+
+
 class AnswerItem(Fields):
     kind: Literal["answer"]
     content: Answer
@@ -118,6 +156,18 @@ class JustifyOutput(Fields):
     items: list[JustifyItem]
 
 
+class GapItem(AnswerItem):
+    content: GapReading
+
+
+class FigureItem(OptionItem):
+    content: Figure
+
+
+class EnrichCastOutput(Fields):
+    items: list[GapItem | FigureItem]
+
+
 @dataclass(frozen=True)
 class ItemSpec:
     model: type[BaseModel]
@@ -141,6 +191,7 @@ class Tool:
     max_tokens: int
     rules: Literal["all"] | frozenset[str]
     requires_surprise: bool = False
+    roster: bool = False
 
 
 TOOLS = {
@@ -204,6 +255,22 @@ TOOLS = {
         10000,
         "all",
         requires_surprise=True,
+    ),
+    "enrich_cast": Tool(
+        frozenset({"span", "outline"}),
+        BeatNote,
+        {
+            "answer": ItemSpec(GapReading, expected=range(1, 2), keep_at_most=1),
+            "option": ItemSpec(Figure, expected=range(3, 6), keep_at_most=5),
+        },
+        EnrichCastOutput,
+        "assist",
+        "strong",
+        "enrich_cast.md",
+        16000,
+        "all",
+        requires_surprise=True,
+        roster=True,
     ),
 }
 PROMPTS = Path(__file__).resolve().parents[2] / "prompts"
