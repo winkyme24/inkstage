@@ -99,6 +99,8 @@
   "assist.outline_changed": "本次求助开始后，落点周围的大纲节点已发生变化。",
   "assist.not_adoptable": "此求助条目无法采纳。",
   "assist.already_adopted": "此求助条目已经采纳。",
+  "validation.assist_too_many_nodes": "一次采纳最多可包含 500 个脉络节点。",
+  "validation.assist_purpose_required": "使用此工具前，请填写脉络节点的用意。",
   "assist.output_truncated": "模型达到输出长度上限，未能完成。",
   "assist.unparseable_output": "模型没有返回可用的求助结果。"
 }
