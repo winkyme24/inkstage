@@ -4,7 +4,7 @@
 
 **Prerequisite:** Task 013 merged. **Read `docs/design/outline-and-assist.md` (§4 `enrich_cast`, §5 part 4 "roster", §6, §13 `enrich_cast`) and the Task 011–013 code first.**
 
-**Review:** coordinator review, then architect final review; the architect reviews the prompt.
+**Review:** coordinator review (`docs/workflow.md` rule 2). The prompt in §3 is the architect's wording; use it as written.
 
 > **Confirmed by the architect (2026-12-06):**
 > 1. The gap reading is an `answer` item (content `{text}`), first in the run, states `open` / `dismissed` — as proposed.
