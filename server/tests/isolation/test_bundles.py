@@ -340,6 +340,61 @@ async def test_subset_scopes_drop_external_references_and_localize_markdown(
             assert new_root["entity_ids"] == [created["entities"][0]["id"]]
 
 
+async def test_markdown_keeps_plain_punctuation_and_long_field_paragraphs(
+    configured, client
+):
+    _, project, _, _ = configured
+    path = project_path(project)
+    assert (
+        await client.put(
+            f"{path}/settings",
+            json={"schema_version": 2, "theme": "Theme start.\n\nTheme end."},
+        )
+    ).status_code == 200
+    await add(
+        client,
+        f"{path}/outline/nodes",
+        title="第1.章",
+        purpose="Purpose start.\n\nPurpose end.",
+        body="Body start.\n\n1. A numbered line\n2) Another numbered line",
+    )
+    await add(client, f"{path}/outline/nodes", title="# Heading\ncontinued")
+    await add(
+        client,
+        f"{path}/entities",
+        kind="character",
+        name="Sample (name)",
+        summary="Summary start.\n\nSummary end.",
+        data={
+            "persona": {"background": "Background start.\n\nBackground end."},
+            "true_self": {"motive": "Motive start.\n\nMotive end."},
+            "extra_fields": {"Note": "Extra start.\n\nExtra end."},
+        },
+    )
+    await add(
+        client,
+        f"{path}/ideas",
+        text="First paragraph (注).\n\n*star* [text]\n+ a plus\n> a quote",
+        tags=["Sample-tag"],
+    )
+
+    md = (await download(client, project, "markdown")).text
+    assert "### 第1.章\n" in md
+    assert "### \\# Heading continued\n" in md
+    assert "### Sample (name)\n" in md
+    assert "- **Theme** · Theme start.\n\n  Theme end.\n" in md
+    assert "- **Purpose** · Purpose start.\n\n  Purpose end.\n" in md
+    assert "- **Body** · Body start.\n\n  1\\. A numbered line\n  2\\) Another" in md
+    assert "- **Summary** · Summary start.\n\n  Summary end.\n" in md
+    assert "  - **Background** · Background start.\n\n    Background end.\n" in md
+    assert "  - **Motive** · Motive start.\n\n    Motive end.\n" in md
+    assert "- **Note** · Extra start.\n\n  Extra end.\n" in md
+    assert (
+        "- [Loose] First paragraph (注).\n\n  \\*star\\* \\[text]\n  \\+ a plus\n"
+        "  \\> a quote · **Tags** · Sample-tag\n" in md
+    )
+
+
 async def test_exports_omit_operational_data_and_enforce_scope_ownership(
     client,
     configured,
