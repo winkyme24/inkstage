@@ -1,7 +1,7 @@
 from collections.abc import AsyncIterator, Iterable, Iterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -70,10 +70,13 @@ def outline_tree(
             unplaced.append(branch)
         elif node.parent_id not in branches:
             roots.append(branch)
-    unplaced.sort(
-        key=lambda branch: (branch.node.created_at, branch.node.id), reverse=True
-    )
+    unplaced.sort(key=lambda branch: _unplaced_key(branch.node))
     return roots, unplaced
+
+
+def _unplaced_key(node: OutlineNode) -> tuple[int, UUID]:
+    order = node.unplaced_order
+    return (order if order is not None else MAX_POSITION + 1, node.id)
 
 
 class OutlineStore:
@@ -208,6 +211,23 @@ class OutlineStore:
             return (index + 1) * POSITION_GAP
         return index * POSITION_GAP + POSITION_GAP // 2
 
+    async def _next_unplaced_order(
+        self, *, count: int = 1, moving: UUID | None = None
+    ) -> int:
+        nodes = await self._nodes.list(
+            limit=None, extra=(OutlineNode.position.is_(None),)
+        )
+        nodes = sorted((node for node in nodes if node.id != moving), key=_unplaced_key)
+        last = _unplaced_key(nodes[-1])[0] if nodes else 0
+        if last <= MAX_POSITION - count * POSITION_GAP:
+            return last + POSITION_GAP
+
+        for index, node in enumerate(nodes, start=1):
+            order = index * POSITION_GAP
+            if node.unplaced_order != order:
+                await self._nodes.update(node.id, unplaced_order=order)
+        return (len(nodes) + 1) * POSITION_GAP
+
     async def _create_at(
         self,
         data: NodeFields,
@@ -217,11 +237,10 @@ class OutlineStore:
         path: str = "body",
         origin_item_id: UUID | None = None,
         created_at: datetime | None = None,
-        identifier: UUID | None = None,
+        unplaced_order: int | None = None,
     ) -> OutlineNode:
         await self._validate_entities(data.entity_ids, path=path)
         timestamps = {"created_at": created_at} if created_at is not None else {}
-        identity = {"id": identifier} if identifier is not None else {}
         return await self._nodes.create(
             title=data.title,
             body=data.body,
@@ -233,13 +252,15 @@ class OutlineStore:
             position=position,
             origin_item_id=origin_item_id,
             **timestamps,
-            **identity,
+            unplaced_order=unplaced_order,
         )
 
     async def create(self, data: OutlineCreate) -> OutlineNode:
         self._require_lock()
         if data.unplaced:
-            return await self._create_at(data, None, None)
+            return await self._create_at(
+                data, None, None, unplaced_order=await self._next_unplaced_order()
+            )
         if await self._parent_depth(data.parent_id) >= MAX_DEPTH:
             raise invalid_field("body.parent_id", "outline_too_deep")
         return await self._create_at(data, data.parent_id, await self._position(data))
@@ -251,7 +272,7 @@ class OutlineStore:
         position: int | None,
         created_at: datetime | None,
         *,
-        identifier: UUID | None = None,
+        unplaced_order: int | None = None,
     ) -> OutlineNode:
         """Insert into a fresh outline with a validated graph and order."""
         self._require_lock()
@@ -260,7 +281,7 @@ class OutlineStore:
             parent_id,
             position,
             created_at=created_at,
-            identifier=identifier,
+            unplaced_order=unplaced_order,
         )
 
     async def update(self, node_id: UUID, data: OutlinePatch) -> OutlineNode:
@@ -283,9 +304,11 @@ class OutlineStore:
         node = await self.get(node_id)
         subtree = await self._subtree(node)
         position = None
+        unplaced_order = None
         if data.unplace:
             if subtree.children:
                 raise invalid_field("body.unplace", "outline_has_children")
+            unplaced_order = await self._next_unplaced_order(moving=node_id)
         else:
             depth = await self._parent_depth(data.parent_id, node_id)
             height = subtree_height(subtree)
@@ -296,6 +319,7 @@ class OutlineStore:
             node_id,
             parent_id=data.parent_id,
             position=position,
+            unplaced_order=unplaced_order,
             updated_at=utc_now(),
             revision=node.revision + 1,
         )
@@ -329,8 +353,9 @@ class OutlineStore:
     async def _create_unplaced(
         self, nodes: list[BulkNode], origin_item_id: UUID | None
     ) -> list[OutlineBranch]:
-        # Unplaced nodes are listed newest first. Keep the submitted order on reload.
-        now = utc_now()
+        if not nodes:
+            return []
+        first = await self._next_unplaced_order(count=len(nodes))
         created = []
         for index, data in enumerate(nodes):
             path = f"body.nodes.{index}"
@@ -342,7 +367,7 @@ class OutlineStore:
                 None,
                 path=path,
                 origin_item_id=origin_item_id,
-                created_at=now - timedelta(microseconds=index),
+                unplaced_order=first + index * POSITION_GAP,
             )
             created.append(OutlineBranch(node))
         return created

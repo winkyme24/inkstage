@@ -1,4 +1,5 @@
 import asyncio
+from datetime import UTC, datetime
 from uuid import UUID
 
 from alembic import command
@@ -9,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.core.config import SERVER_DIR
 from app.db.models import Idea, OutlineNode
+from app.services.outline import POSITION_GAP
 from tests.accounts.conftest import AccountFactory
 from tests.accounts.test_auth import login
 from tests.isolation.test_assist import project
@@ -85,6 +87,52 @@ async def test_0010_preserves_existing_nodes_and_idea_verification(
                     select(old_ideas.c.check).where(old_ideas.c.id == idea_id)
                 )
             ) == saved
+    finally:
+        await engine.dispose()
+        await asyncio.to_thread(command.upgrade, config, "head")
+
+
+async def test_0011_backfills_legacy_unplaced_order(
+    client: AsyncClient, account_factory: AccountFactory, engine: AsyncEngine
+) -> None:
+    owner = await account_factory()
+    await login(client, owner.email)
+    project_id = await project(client)
+    ids = []
+    for title in ("Older", "Newer", "Same time"):
+        response = await client.post(
+            f"/api/projects/{project_id}/outline/nodes",
+            json={"title": title, "unplaced": True},
+        )
+        assert response.status_code == 201
+        ids.append(UUID(response.json()["id"]))
+
+    config = Config(str(SERVER_DIR / "alembic.ini"))
+    table = OutlineNode.__table__
+    await engine.dispose()
+    try:
+        await asyncio.to_thread(command.downgrade, config, "0010")
+        async with engine.begin() as conn:
+            for node_id, day in zip(ids, (1, 2, 2), strict=True):
+                await conn.execute(
+                    update(table)
+                    .where(table.c.id == node_id)
+                    .values(created_at=datetime(2026, 1, day, tzinfo=UTC))
+                )
+        await engine.dispose()
+        await asyncio.to_thread(command.upgrade, config, "0011")
+        async with engine.connect() as conn:
+            rows = (
+                await conn.execute(
+                    select(table.c.id, table.c.unplaced_order, table.c.revision)
+                    .where(table.c.project_id == project_id)
+                    .order_by(table.c.unplaced_order)
+                )
+            ).all()
+        assert rows == [
+            (node_id, index * POSITION_GAP, 1)
+            for index, node_id in enumerate([*sorted(ids[1:], reverse=True), ids[0]], 1)
+        ]
     finally:
         await engine.dispose()
         await asyncio.to_thread(command.upgrade, config, "head")

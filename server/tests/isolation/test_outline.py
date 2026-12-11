@@ -3,14 +3,14 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient, Response
-from sqlalchemy import event, insert, select
+from sqlalchemy import event, insert, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.db.base import utc_now
 from app.db.models import OutlineNode
 from app.db.session import make_session_factory
-from app.services.outline import POSITION_GAP, OutlineStore
+from app.services.outline import MAX_POSITION, POSITION_GAP, OutlineStore
 from app.services.outline_data import (
     OutlineBulk,
     OutlineCreate,
@@ -74,8 +74,8 @@ async def test_outline_tree_and_parked_nodes(
         end["id"],
     ]
     assert [row["id"] for row in result["unplaced"]] == [
-        second_parked["id"],
         first_parked["id"],
+        second_parked["id"],
     ]
     tree_root = result["tree"][1]
     assert tree_root["pinned"] and tree_root["state"] == "fixed"
@@ -98,6 +98,58 @@ async def test_outline_tree_and_parked_nodes(
     assert cleared.json()["pinned"] is False
     for value in (root["title"], root["body"], root["purpose"]):
         assert value not in caplog.text
+
+
+async def test_unplaced_append_and_renumber(
+    client: AsyncClient, outline: str, engine: AsyncEngine
+) -> None:
+    first = await create(client, outline, "First piece", unplaced=True)
+    second = await create(client, outline, "Second piece", unplaced=True)
+    placed = await create(client, outline, "Placed")
+    table = OutlineNode.__table__
+    project_id = UUID(outline.split("/")[3])
+
+    async with engine.begin() as conn:
+        await conn.execute(
+            update(table)
+            .where(table.c.id == UUID(second["id"]))
+            .values(unplaced_order=MAX_POSITION)
+        )
+    with pytest.raises(IntegrityError):
+        async with engine.begin() as conn:
+            await conn.execute(
+                update(table)
+                .where(table.c.id == UUID(placed["id"]))
+                .values(unplaced_order=POSITION_GAP)
+            )
+
+    response = await client.post(
+        f"{outline}/{placed['id']}/move", json={"unplace": True}
+    )
+    assert response.status_code == 200
+    rows = (await client.get(outline)).json()["unplaced"]
+    assert [row["id"] for row in rows] == [first["id"], second["id"], placed["id"]]
+    async with engine.connect() as conn:
+        assert (
+            await conn.execute(
+                select(table.c.unplaced_order, table.c.revision)
+                .where(table.c.project_id == project_id)
+                .order_by(table.c.unplaced_order)
+            )
+        ).all() == [(POSITION_GAP, 1), (2 * POSITION_GAP, 1), (3 * POSITION_GAP, 2)]
+
+    response = await client.post(
+        f"{outline}/{first['id']}/move", json={"parent_id": None}
+    )
+    assert response.status_code == 200
+    async with engine.connect() as conn:
+        assert (
+            await conn.execute(
+                select(table.c.position, table.c.unplaced_order).where(
+                    table.c.id == UUID(first["id"])
+                )
+            )
+        ).one() == (POSITION_GAP, None)
 
 
 async def test_outline_renumber_is_local_and_transactional(

@@ -286,7 +286,7 @@ async def import_outline(
         position: int | None,
         depth: int,
         *,
-        identifier: UUID | None = None,
+        unplaced_order: int | None = None,
     ) -> None:
         index = indexes[node.id]
         path = f"body.outline_nodes.{index}"
@@ -316,7 +316,7 @@ async def import_outline(
                 parent,
                 position,
                 node.created_at,
-                identifier=identifier,
+                unplaced_order=unplaced_order,
             )
         inserted.add(node.id)
         for order, child in enumerate(children.get(node.id, []), 1):
@@ -324,11 +324,8 @@ async def import_outline(
 
     for order, node in enumerate(children[None], 1):
         await add(node, None, order * POSITION_GAP, 1)
-    # Unplaced nodes sort newest first by (created_at, id). Preserve their
-    # file order even when two original timestamps are identical.
-    unplaced_ids = sorted((uuid4() for _ in unplaced), reverse=True)
-    for node, identifier in reversed(list(zip(unplaced, unplaced_ids, strict=True))):
-        await add(node, None, None, 1, identifier=identifier)
+    for order, node in enumerate(unplaced, 1):
+        await add(node, None, None, 1, unplaced_order=order * POSITION_GAP)
     for index, node in enumerate(nodes):
         if node.id not in inserted:
             raise invalid_field(
