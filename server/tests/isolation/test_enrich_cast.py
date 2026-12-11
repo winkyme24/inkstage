@@ -72,7 +72,7 @@ async def test_two_node_run_and_atomic_adoption(client, configured, caplog, whol
     assert run["status"] == "succeeded" and not run["partial"], run
     assert run["manifest"]["roster"] == {}
     assert run["manifest"]["prompts"] == {
-        "_frame": "2",
+        "_frame": "3",
         "enrich_cast": "2",
         "_options": "1",
     }
@@ -327,4 +327,4 @@ def test_architect_prompt_text():
     output = task.split("Output format, appended: `", 1)[1].split("`", 1)[0]
     assert read_prompt("enrich_cast.md") == ("2", f"{expected}\n\n{output}")
     version, frame = read_prompt("_frame.md")
-    assert version == "2" and "CAST, ROSTER, SURROUNDINGS" in frame
+    assert version == "3" and "CAST, ROSTER, SURROUNDINGS, IDEAS" in frame

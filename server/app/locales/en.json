@@ -100,6 +100,7 @@
   "assist.outline_changed": "The outline around the anchor changed after this run started.",
   "assist.not_adoptable": "This assist item cannot be adopted.",
   "assist.already_adopted": "This assist item has already been adopted.",
+  "validation.assist_nothing_to_arrange": "Add an unplaced outline node before asking for an ordering.",
   "validation.assist_too_many_nodes": "An adoption can contain at most 500 outline nodes.",
   "validation.assist_purpose_required": "The outline node needs a purpose for this tool.",
   "validation.assist_figure_card_required": "Adopting a figure requires exactly one card.",

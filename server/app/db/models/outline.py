@@ -38,6 +38,9 @@ class OutlineNode(ProjectChildMixin, Base):
         CheckConstraint("revision >= 1", name="revision"),
         CheckConstraint("state IN ('fixed', 'rough', 'open')", name="state"),
         CheckConstraint("position IS NOT NULL OR parent_id IS NULL", name="unplaced"),
+        CheckConstraint(
+            "unplaced_order IS NULL OR position IS NULL", name="unplaced_order"
+        ),
         CheckConstraint("length(title) BETWEEN 1 AND 200", name="title_length"),
         CheckConstraint("length(body) <= 4000", name="body_length"),
         CheckConstraint("length(purpose) <= 1000", name="purpose_length"),
@@ -46,6 +49,7 @@ class OutlineNode(ProjectChildMixin, Base):
 
     parent_id: Mapped[UUID | None]
     position: Mapped[int | None] = mapped_column(BigInteger)
+    unplaced_order: Mapped[int | None] = mapped_column(BigInteger)
     title: Mapped[str] = mapped_column(String(200))
     body: Mapped[str | None] = mapped_column(Text)
     purpose: Mapped[str | None] = mapped_column(Text)

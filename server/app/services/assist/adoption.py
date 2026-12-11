@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import AppError
 from app.db.base import utc_now
 from app.db.models import AssistItem, OutlineNode, Project
+from app.services.assist.arrange import ArrangeAdoption, apply_ordering
 from app.services.assist.context import (
     Anchor,
     ordered_outline,
@@ -185,7 +186,7 @@ async def adopt_item(
     project: Project,
     run_id: UUID,
     item_id: UUID,
-    data: Adoption,
+    data: Adoption | ArrangeAdoption,
 ) -> AdoptionResult:
     run = await project_runs(
         session, project.owner_id, project.id, include_erased=True
@@ -196,7 +197,10 @@ async def adopt_item(
     writable = (
         (anchor.kind == "node" and run.tool in NODE_TOOLS)
         or (anchor.kind == "span" and run.tool in SPAN_TOOLS)
-        or (anchor.kind == "outline" and run.tool in {"import_outline", "enrich_cast"})
+        or (
+            anchor.kind == "outline"
+            and run.tool in {"import_outline", "enrich_cast", "arrange"}
+        )
     )
     if (
         run.erased_at is not None
@@ -210,6 +214,17 @@ async def adopt_item(
     store = OutlineStore(session, project, locked=True)
     if await store.has_origin(item.id):
         raise AppError("assist.already_adopted", 409)
+    if run.tool == "arrange":
+        if not isinstance(data, ArrangeAdoption):
+            raise invalid_field("body.moves", "missing")
+        if item.state == "picked":
+            raise AppError("assist.already_adopted", 409)
+        arranged = await apply_ordering(store, item.id, run.manifest, data)
+        picked = await items.update(item.id, state="picked", updated_at=utc_now())
+        return AdoptionResult(picked, arranged, [])
+    if not isinstance(data, Adoption):
+        raise invalid_field("body.nodes", "missing")
+
     nodes = await store.list_nodes()
     span = check_context(
         anchor, nodes, run.manifest, data.accept_changes, tool=run.tool

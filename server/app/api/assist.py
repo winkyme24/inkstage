@@ -13,6 +13,7 @@ from app.core.auth import CurrentUser
 from app.db.models import AssistItem, AssistRun, ModelCall
 from app.db.session import SessionDependency
 from app.services.assist.adoption import Adoption, adopt_item
+from app.services.assist.arrange import ArrangeAdoption
 from app.services.assist.runs import (
     ACTIVE,
     AssistService,
@@ -204,7 +205,7 @@ async def adopt(
     project_id: UUID,
     run_id: UUID,
     item_id: UUID,
-    data: Adoption,
+    data: Adoption | ArrangeAdoption,
     request: Request,
     user: CurrentUser,
     session: SessionDependency,

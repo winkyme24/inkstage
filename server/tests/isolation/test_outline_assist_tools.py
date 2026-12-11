@@ -73,7 +73,7 @@ async def test_runs_and_adopts_on_two_nodes(client, configured, caplog, tool):
     path, run = await run_tool(client, configured, tool, anchor, options(tool))
 
     assert run["status"] == "succeeded" and not run["partial"], run
-    assert run["manifest"]["prompts"] == {"_frame": "2", tool: "1", "_options": "1"}
+    assert run["manifest"]["prompts"] == {"_frame": "3", tool: "1", "_options": "1"}
     assert len(run["items"]) == 3
     assert run["manifest"]["surroundings"] == (
         [left, right] if tool == "bridge" else [left]
