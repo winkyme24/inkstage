@@ -79,7 +79,10 @@ async def test_all_check_categories_and_severities(client, configured, caplog):
     assert run["options"]["second_review"] is True
     assert run["independence"] is None
     assert len(run["manifest"]["steps"]) == 1
-    assert run["manifest"]["prompts"] == {"_frame": "2", "stress_test": "1"}
+    assert run["manifest"]["prompts"] == {
+        "_frame": read_prompt("_frame.md")[0],
+        "stress_test": "1",
+    }
     assert set(run["manifest"]["rules"]) == rule_ids
     assert set(run["manifest"]["nodes"]) == {left, right}
     assert run["manifest"]["surroundings"] == [left, right]
