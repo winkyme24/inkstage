@@ -15,7 +15,7 @@ from app.core.errors import AppError
 from app.core.ownership import OwnedRepository
 from app.core.user_text import UserText
 from app.db.base import utc_now
-from app.db.models import AssistItem, AssistRun, Entity, ModelCall, User
+from app.db.models import AssistItem, AssistRun, Entity, ModelCall, OutlineNode, User
 from app.services.assist.arrange import Ordering, Snapshot, prepare_ordering
 from app.services.assist.context import (
     Anchor,
@@ -100,6 +100,39 @@ def run_items(session: AsyncSession, run: AssistRun) -> OwnedRepository[AssistIt
         run.owner_id,
         (AssistItem.project_id == run.project_id) & (AssistItem.run_id == run.id),
     )
+
+
+async def finding_anchors(
+    session: AsyncSession, run: AssistRun, items: list[AssistItem]
+) -> dict[UUID, list[str]]:
+    anchors: dict[UUID, list[str]] = {}
+    for item in items:
+        ids = item.content.get("node_ids")
+        if item.kind == "finding" and isinstance(ids, list):
+            anchors[item.id] = ids
+    if not anchors:
+        return {}
+    live = {
+        str(node.id)
+        for node in await OwnedRepository(
+            session,
+            OutlineNode,
+            run.owner_id,
+            (OutlineNode.project_id == run.project_id)
+            & OutlineNode.deleted_at.is_(None),
+        ).list(
+            limit=None,
+            extra=(
+                OutlineNode.id.in_(
+                    {UUID(ref) for refs in anchors.values() for ref in refs}
+                ),
+            ),
+        )
+    }
+    return {
+        identifier: [ref for ref in refs if ref in live]
+        for identifier, refs in anchors.items()
+    }
 
 
 async def create_run(
@@ -319,7 +352,9 @@ class AssistService:
                 outline, partial = import_nodes(result.result.text, text, depth)
                 parsed: list[tuple[str, BaseModel]] = [("option", outline)]
             else:
-                parsed, partial = parse_items(tool, result.result.text, run.input)
+                parsed, partial = parse_items(
+                    tool, result.result.text, run.input, node_map=manifest["nodes"]
+                )
             await self.finish(
                 owner, project_id, run_id, "succeeded", items=parsed, partial=partial
             )

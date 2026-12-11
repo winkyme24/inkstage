@@ -13,7 +13,7 @@ from app.services.assist.arrange import placed_parents
 from app.services.assist.tools import NODE_BEAT_TOOLS, TOOLS, AnchorKind, Fields
 from app.services.entity_data import character_brief, invalid_field
 from app.services.outline import OutlineBranch, OutlineStore, outline_tree
-from app.services.outline_data import MAX_DEPTH
+from app.services.outline_data import MAX_BULK_NODES, MAX_DEPTH
 from app.services.project_settings import ProjectSettings
 from app.services.projects import ProjectChildRepository
 
@@ -108,6 +108,15 @@ def surroundings(
             [], [branch.node for branch in unplaced], downstream, [], []
         )
     if anchor.kind == "outline":
+        if tool == "stress_test":
+            unplaced = sorted(
+                (node for node in nodes if node.position is None),
+                key=lambda node: (node.created_at, node.id),
+                reverse=True,
+            )
+            here = [node for node, _ in tree[:MAX_BULK_NODES]]
+            here.extend(unplaced[: MAX_BULK_NODES - len(here)])
+            return Surroundings([], here, [], [], [])
         return Surroundings([], [], [], [], [])
     indexed = {node.id: i for i, (node, _) in enumerate(tree)}
     live = {node.id: node for node in nodes}
@@ -131,6 +140,15 @@ def surroundings(
         if tool in NODE_BEAT_TOOLS:
             here.extend(child for child, _ in tree if child.parent_id == node.id)
         parent = node.parent_id
+    elif tool == "stress_test":
+        start = 0 if parent is None else indexed[parent] + 1
+        end = len(tree) if parent is None else end_of_subtree(indexed[parent])
+        if anchor.after_id is not None:
+            start = end_of_subtree(indexed[anchor.after_id])
+        if anchor.before_id is not None:
+            end = indexed[anchor.before_id]
+        here = [node for node, _ in tree[start:end]]
+        span = [node for node in here if node.parent_id == parent]
     else:
         start = end = len(tree)
         if anchor.after_id is not None:

@@ -8,7 +8,7 @@ from tests.isolation.test_adoption import item_path, make_node, outline_url
 from tests.isolation.test_assist import PREFIX, enqueue, option, terminal
 from tests.isolation.test_assist import configured as configured
 
-TOOLS = ["bridge", "justify", "ground_emotion"]
+TOOLS = ["bridge", "justify", "ground_emotion", "flesh_out"]
 PURPOSE = "An invented moment of recognition"
 BODY = "An invented scene with a missing receipt"
 NOTE = "An invented request to use a receipt"
@@ -30,6 +30,11 @@ def options(tool, count=3):
         strict=True,
     ):
         item["content"]["nodes"][0]["entity_names"] = []
+        if tool == "flesh_out":
+            original = item["content"]["nodes"][0]
+            item["content"]["nodes"] = [
+                {**original, "title": f"Sample beat {index}"} for index in range(3)
+            ]
         if tool == "justify":
             item["content"].update(JUSTIFY_FIELDS, cause_kind=cause)
     return items[:count]
@@ -79,8 +84,13 @@ async def test_runs_and_adopts_on_two_nodes(client, configured, caplog, tool):
         [left, right] if tool == "bridge" else [left]
     )
     assert fake.request.max_tokens == (10000 if tool == "ground_emotion" else 12000)
+    order = (
+        ("_frame", "_options", tool)
+        if tool == "flesh_out"
+        else ("_frame", tool, "_options")
+    )
     assert fake.request.system_block().content == "\n\n".join(
-        read_prompt(f"{name}.md")[1] for name in ("_frame", tool, "_options")
+        read_prompt(f"{name}.md")[1] for name in order
     )
     assert NOTE in fake.request.messages[-1].content
     assert fake.request.json_schema is not None
@@ -89,7 +99,7 @@ async def test_runs_and_adopts_on_two_nodes(client, configured, caplog, tool):
     expected = options(tool)[0]["content"]
     assert returned == {
         **expected,
-        "nodes": [{**expected["nodes"][0], "entity_ids": []}],
+        "nodes": [{**node, "entity_ids": []} for node in expected["nodes"]],
     }
     nearby = sent_surroundings(fake)
     if tool == "bridge":
@@ -156,7 +166,7 @@ async def test_bridge_shows_intermediate_siblings_in_order(client, configured):
     assert nearby["upstream"] == nearby["downstream"] == []
 
 
-@pytest.mark.parametrize("tool", ["justify", "ground_emotion"])
+@pytest.mark.parametrize("tool", ["justify", "ground_emotion", "flesh_out"])
 async def test_children_are_here_and_count_as_surroundings(client, configured, tool):
     _, project_id, fake, _ = configured
     anchor = await make_node(
@@ -319,7 +329,7 @@ async def test_only_other_cause_kind_can_repeat(client, configured):
         assert run["partial"] is (cause_kind != "other")
 
 
-@pytest.mark.parametrize("tool", TOOLS)
+@pytest.mark.parametrize("tool", ["bridge", "justify", "ground_emotion"])
 def test_architect_prompt_text(tool):
     task_path = (
         Path(__file__).resolve().parents[3]

@@ -29,7 +29,7 @@ from app.services.outline_data import (
 )
 
 type LocalCard = Annotated[str, Field(pattern=r"^new:(0|[1-9][0-9]*)$", max_length=6)]
-NODE_TOOLS = {"free_question", "justify", "flesh_out", "ground_emotion"}
+NODE_TOOLS = NODE_BEAT_TOOLS | {"free_question"}
 SPAN_TOOLS = {"free_question", "bridge", "enrich_cast", "import_outline"}
 
 
