@@ -27,6 +27,9 @@ Project settings, character cards, world entries, idea pool, single-question hel
 - Merging a bundle into an existing project, and importing cards from free text, are left for later.
 - Deferred to the scenes task: `ideas.placed_scene_id` and the `placed` status (no `scenes` table yet).
 
+### Extension points
+`docs/design/extension-points.md` is **approved** (2026-12-11). Step 1 (loader, routes, features endpoint, isolation registry) is cut together with the frontend shell; step 2 (`Payer`) when work on the hosted service starts. Both get an architect final review.
+
 ### Background runner for multi-call actions
 In-process asyncio tasks, status in the database, progress over SSE (`AGENTS.md` tech stack). Build it with the first feature that makes several model calls. Its minimal form (polling, no SSE) is specified in `docs/design/outline-and-assist.md` section 10.
 
@@ -43,6 +46,7 @@ In-process asyncio tasks, status in the database, progress over SSE (`AGENTS.md`
 For the "every feature has an API" promise. Add beside the cookie in `get_current_user`.
 
 ### Platform key pool and credits (hosted version)
+Built as a closed extension, outside this repository, attached through the `Payer` interface in `docs/design/extension-points.md` section 3. Its design lives with that code. The constraints below stay here because the core's side of the interface must honour them.
 - Credentials owned by the platform; routing weights and per-user assignments.
 - **The billing source of an action is fixed when the action starts.** No failover from a user's own key to the platform pool, or the reverse, in the middle of an action.
 - Credits are integers in an append-only ledger. Balance checks and reservations take a row lock on the user so concurrent actions cannot both spend the same balance.
