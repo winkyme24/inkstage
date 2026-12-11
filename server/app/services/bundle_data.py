@@ -1,8 +1,11 @@
+from datetime import UTC, datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, Field, StrictInt
+from pydantic import AwareDatetime, Field, StrictInt, ValidationInfo, field_validator
 
+from app.core.user_text import STORED_TEXT
+from app.db.base import utc_now
 from app.services.entity_data import EntityContent, Note, RevisionNumber, StrictFields
 from app.services.ideas import IdeaCreate, IdeaStatus
 from app.services.outline_data import NodeFields
@@ -12,12 +15,28 @@ from app.services.project_settings import ProjectSettings
 FORMAT: Literal["inkstage.bundle"] = "inkstage.bundle"
 FORMAT_VERSION = 1
 MAX_BUNDLE_BYTES = 20 * 1024 * 1024
+EARLIEST_CREATED_AT = datetime(1970, 1, 1, tzinfo=UTC)
 type ExportScope = Literal["project", "node", "entities"]
 
 
 class Record(StrictFields):
     id: UUID
     created_at: AwareDatetime | None = None
+
+    @field_validator("created_at")
+    @classmethod
+    def validate_created_at(
+        cls, value: datetime | None, info: ValidationInfo
+    ) -> datetime | None:
+        if value is None or info.context is STORED_TEXT:
+            return value
+        try:
+            instant = value.astimezone(UTC)
+        except OverflowError:
+            raise ValueError("created_at is outside the supported UTC range") from None
+        if not EARLIEST_CREATED_AT <= instant <= utc_now():
+            raise ValueError("created_at must be between the Unix epoch and now")
+        return value
 
 
 class BundleRule(Record, ProjectRuleCreate):
@@ -51,11 +70,13 @@ class Bundle(StrictFields):
     scope: ExportScope = "project"
     project: ProjectCreate
     settings: ProjectSettings | None = None
-    rules: list[BundleRule] = Field(default_factory=list)
-    entities: list[BundleEntity] = Field(default_factory=list)
-    entity_revisions: list[BundleRevision] | None = None
-    outline_nodes: list[BundleNode] = Field(default_factory=list)
-    ideas: list[BundleIdea] = Field(default_factory=list)
+    rules: list[BundleRule] = Field(default_factory=list, max_length=200)
+    entities: list[BundleEntity] = Field(default_factory=list, max_length=5_000)
+    entity_revisions: (
+        Annotated[list[BundleRevision], Field(max_length=20_000)] | None
+    ) = None
+    outline_nodes: list[BundleNode] = Field(default_factory=list, max_length=5_000)
+    ideas: list[BundleIdea] = Field(default_factory=list, max_length=5_000)
 
 
 class DroppedReference(StrictFields):

@@ -1,12 +1,15 @@
 import copy
 import json
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
+import pytest
 from fastapi import FastAPI
 
 from app.core.permissions import Role
 from app.db.models import Entity, EntityRevision, Idea, OutlineNode, ProjectRule
 from app.services.bundle_data import MAX_BUNDLE_BYTES
+from app.services.bundle_import import parse_bundle
 from app.services.projects import ProjectChildRepository, project_writer
 from tests.accounts.test_auth import login
 
@@ -337,6 +340,61 @@ async def test_subset_scopes_drop_external_references_and_localize_markdown(
             assert new_root["entity_ids"] == [created["entities"][0]["id"]]
 
 
+async def test_markdown_keeps_plain_punctuation_and_long_field_paragraphs(
+    configured, client
+):
+    _, project, _, _ = configured
+    path = project_path(project)
+    assert (
+        await client.put(
+            f"{path}/settings",
+            json={"schema_version": 2, "theme": "Theme start.\n\nTheme end."},
+        )
+    ).status_code == 200
+    await add(
+        client,
+        f"{path}/outline/nodes",
+        title="第1.章",
+        purpose="Purpose start.\n\nPurpose end.",
+        body="Body start.\n\n1. A numbered line\n2) Another numbered line",
+    )
+    await add(client, f"{path}/outline/nodes", title="# Heading\ncontinued")
+    await add(
+        client,
+        f"{path}/entities",
+        kind="character",
+        name="Sample (name)",
+        summary="Summary start.\n\nSummary end.",
+        data={
+            "persona": {"background": "Background start.\n\nBackground end."},
+            "true_self": {"motive": "Motive start.\n\nMotive end."},
+            "extra_fields": {"Note": "Extra start.\n\nExtra end."},
+        },
+    )
+    await add(
+        client,
+        f"{path}/ideas",
+        text="First paragraph (注).\n\n*star* [text]\n+ a plus\n> a quote",
+        tags=["Sample-tag"],
+    )
+
+    md = (await download(client, project, "markdown")).text
+    assert "### 第1.章\n" in md
+    assert "### \\# Heading continued\n" in md
+    assert "### Sample (name)\n" in md
+    assert "- **Theme** · Theme start.\n\n  Theme end.\n" in md
+    assert "- **Purpose** · Purpose start.\n\n  Purpose end.\n" in md
+    assert "- **Body** · Body start.\n\n  1\\. A numbered line\n  2\\) Another" in md
+    assert "- **Summary** · Summary start.\n\n  Summary end.\n" in md
+    assert "  - **Background** · Background start.\n\n    Background end.\n" in md
+    assert "  - **Motive** · Motive start.\n\n    Motive end.\n" in md
+    assert "- **Note** · Extra start.\n\n  Extra end.\n" in md
+    assert (
+        "- [Loose] First paragraph (注).\n\n  \\*star\\* \\[text]\n  \\+ a plus\n"
+        "  \\> a quote · **Tags** · Sample-tag\n" in md
+    )
+
+
 async def test_exports_omit_operational_data_and_enforce_scope_ownership(
     client,
     configured,
@@ -448,6 +506,51 @@ def node(identifier, parent=None, position=1):
     }
 
 
+@pytest.mark.parametrize(
+    ("group", "limit"),
+    [
+        ("rules", 200),
+        ("entities", 5_000),
+        ("entity_revisions", 20_000),
+        ("outline_nodes", 5_000),
+        ("ideas", 5_000),
+    ],
+)
+async def test_import_record_count_limits(configured, client, group, limit):
+    entity = {"kind": "lore", "name": "Sample card"}
+    entity_id = str(uuid4())
+    records = {
+        "rules": {"text": "Sample rule"},
+        "entities": entity,
+        "entity_revisions": {"entity_id": entity_id, "snapshot": entity},
+        "outline_nodes": {"title": "Sample node"},
+        "ideas": {"text": "Sample idea"},
+    }
+    payload = empty_bundle()
+    if group == "entity_revisions":
+        payload["entities"] = [{"id": entity_id, **entity}]
+    rows = []
+    for index in range(1, limit + 2):
+        row = {"id": str(UUID(int=index)), **records[group]}
+        if group == "entity_revisions":
+            row["revision"] = index
+        rows.append(row)
+
+    payload[group] = rows[:-1]
+    # Check the API's parser directly to keep the boundary test cheap.
+    parsed = parse_bundle(json.dumps(payload).encode())
+    assert len(getattr(parsed, group)) == limit
+
+    payload[group] = rows
+    before = (await client.get("/api/projects")).json()
+    response = await client.post(IMPORT, json=payload)
+    assert response.status_code == 422, response.text
+    error = response.json()["error"]
+    assert error["code"] == "validation_failed"
+    assert error["params"]["errors"] == [{"field": f"body.{group}", "type": "too_long"}]
+    assert (await client.get("/api/projects")).json() == before
+
+
 async def test_bundle_validation_and_transactional_rollback(configured, client):
     marker = "UNSAFE KEY MUST NOT ECHO"
     ids = [str(uuid4()) for _ in range(5)]
@@ -548,6 +651,53 @@ async def test_refuses_new_version_and_large_bodies_before_parse(
         response.status_code == 413
         and response.json()["error"]["code"] == "import.too_large"
     )
+
+
+async def test_import_rejects_creation_dates_outside_range(configured, client):
+    before = (await client.get("/api/projects")).json()
+    for value in (
+        "0001-01-01T00:00:00+14:00",
+        "9999-12-31T23:59:59-14:00",
+        "1970-01-01T00:59:59+01:00",
+        (datetime.now(UTC) + timedelta(days=1)).isoformat(),
+    ):
+        response = await client.post(
+            IMPORT,
+            json={
+                **empty_bundle(),
+                "ideas": [{"id": str(uuid4()), "text": "Sample", "created_at": value}],
+            },
+        )
+        assert response.status_code == 422, response.text
+        error = response.json()["error"]
+        assert error["code"] == "validation_failed"
+        assert error["params"]["errors"] == [
+            {"field": "body.ideas.0.created_at", "type": "value_error"}
+        ]
+        assert (await client.get("/api/projects")).json() == before
+
+
+async def test_import_accepts_epoch_and_past_creation_dates(configured, client):
+    dates = (
+        "1970-01-01T00:00:00Z",
+        "1969-12-31T23:00:00-01:00",
+        "2000-01-01T00:00:00Z",
+    )
+    reply = await add(
+        client,
+        IMPORT,
+        **empty_bundle(),
+        ideas=[
+            {"id": str(uuid4()), "text": f"Sample {index}", "created_at": value}
+            for index, value in enumerate(dates)
+        ],
+    )
+    data = (await download(client, reply["project_id"])).json()
+    assert {row["text"]: row["created_at"] for row in data["ideas"]} == {
+        "Sample 0": dates[0],
+        "Sample 1": dates[0],
+        "Sample 2": dates[2],
+    }
 
 
 async def test_unplaced_order_survives_equal_creation_dates(configured, client):

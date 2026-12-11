@@ -10,11 +10,36 @@ from app.services.bundle_export import Export
 from app.services.entities import references
 from app.services.entity_data import CharacterData
 
-INLINE_MARKDOWN = re.compile(r"([\\\x60*_{}\[\]()<>#+.!|~-])")
+INLINE_MARKDOWN = re.compile(r"([\x60*_\[<])")
+BLOCK_MARKER = re.compile(r"^([ \t]*)([#\-+>])")
+ORDERED_MARKER = re.compile(r"^([ \t]*[0-9]+)([.)])(?=[ \t]|$)")
+
+
+def escape_line(value: str) -> str:
+    value = INLINE_MARKDOWN.sub(r"\\\1", value)
+    value = BLOCK_MARKER.sub(r"\1\\\2", value)
+    return ORDERED_MARKER.sub(r"\1\\\2", value)
+
+
+def one_line(value: str) -> str:
+    return " ".join(value.splitlines())
 
 
 def inline(value: str) -> str:
-    return INLINE_MARKDOWN.sub(r"\\\1", " ".join(value.splitlines()))
+    return escape_line(one_line(value))
+
+
+def bullet(prefix: str, value: str, suffix: str = "") -> Iterator[str]:
+    # Normalize leading indentation so a paragraph cannot become a code block.
+    lines = [escape_line(line.lstrip(" \t")) for line in value.splitlines()] or [""]
+    lines[-1] += suffix
+    yield f"- {prefix}{lines[0]}"
+    yield from indent(iter(lines[1:]))
+
+
+def indent(lines: Iterator[str]) -> Iterator[str]:
+    for line in lines:
+        yield "  " + line if line else ""
 
 
 def markdown(export: Export, messages: dict[str, dict[str, str]], locale: str) -> str:
@@ -30,33 +55,32 @@ def markdown(export: Export, messages: dict[str, dict[str, str]], locale: str) -
         if isinstance(value, dict):
             if key == "extra_fields":
                 for name, item in value.items():
-                    yield f"- **{inline(name)}** · {inline(item)}"
+                    yield from bullet(f"**{inline(name)}** · ", item)
             else:
                 if key in {"persona", "true_self"} and all(
                     v is None for v in value.values()
                 ):
                     return
                 yield f"- **{label(key)}**"
-                yield from (
-                    "  " + line for k, v in value.items() for line in lines(k, v)
-                )
+                for field, text in value.items():
+                    yield from indent(lines(field, text))
         elif isinstance(value, list):
             yield f"- **{label(key)}**"
             for item in value:
                 if isinstance(item, dict):
                     fields = [
-                        f"{label(k)} · {inline(v)}"
+                        f"{label(k)} · {one_line(v) if k == 'title' else v}"
                         for k, v in item.items()
                         if v is not None
                     ]
-                    yield "  - " + " · ".join(fields)
+                    yield from indent(bullet("", " · ".join(fields)))
                 else:
                     yield f"  - {inline(item)}"
         elif isinstance(value, bool):
             if value:
                 yield f"- **{label(key)}**"
         else:
-            yield f"- {labelled(key, inline(str(value)))}"
+            yield from bullet(labelled(key, ""), str(value))
 
     def name(target: UUID) -> str:
         value = export.entity_names.get(target)
@@ -71,7 +95,8 @@ def markdown(export: Export, messages: dict[str, dict[str, str]], locale: str) -
     ]
     if settings := bundle.settings:
         if settings.theme:
-            output.extend([labelled("theme", inline(settings.theme)), ""])
+            output.extend(bullet(labelled("theme", ""), settings.theme))
+            output.append("")
         if settings.genres:
             genres = [
                 settings.genre_other
@@ -88,7 +113,7 @@ def markdown(export: Export, messages: dict[str, dict[str, str]], locale: str) -
         output.extend([f"## {label('rules')}", ""])
         for rule in bundle.rules:
             applies = f" ({label(rule.applies_to)})" if rule.applies_to else ""
-            output.append(f"- {inline(rule.text)}{applies}")
+            output.extend(bullet("", rule.text, applies))
         output.append("")
 
     children: dict[UUID | None, list[BundleNode]] = defaultdict(list)
@@ -106,9 +131,11 @@ def markdown(export: Export, messages: dict[str, dict[str, str]], locale: str) -
             markers.append(label("pinned"))
         output.extend([" · ".join(markers), ""])
         if node.purpose:
-            output.extend([labelled("purpose", inline(node.purpose)), ""])
+            output.extend(bullet(labelled("purpose", ""), node.purpose))
         if node.body:
-            output.extend([node.body, ""])
+            output.extend(bullet(labelled("body", ""), node.body))
+        if node.purpose or node.body:
+            output.append("")
         if node.entity_ids:
             output.extend(
                 [labelled("cards", ", ".join(map(name, node.entity_ids))), ""]
@@ -155,7 +182,7 @@ def markdown(export: Export, messages: dict[str, dict[str, str]], locale: str) -
                     relation_index = int(ref.field.split(".")[1])
                     relation = data.relations[relation_index]
                     relation_name = labelled("relations", name(ref.id))
-                    output.append(f"- {relation_name} · {inline(relation.label)}")
+                    output.extend(bullet(f"{relation_name} · ", relation.label))
                 else:
                     output.append(f"- {labelled(ref.field, name(ref.id))}")
             output.append("")
@@ -168,6 +195,6 @@ def markdown(export: Export, messages: dict[str, dict[str, str]], locale: str) -
                 if idea.tags
                 else ""
             )
-            output.append(f"- [{label(idea.status)}] {inline(idea.text)}{tags}")
+            output.extend(bullet(f"[{label(idea.status)}] ", idea.text, tags))
         output.append("")
     return "\n".join(output).rstrip() + "\n"
