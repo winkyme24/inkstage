@@ -22,6 +22,7 @@ from app.services.assist.runs import (
     RunStatus,
     create_run,
     erase,
+    finding_anchors,
     item_patch,
     project_runs,
     run_items,
@@ -46,6 +47,19 @@ class ItemOutput(BaseModel):
     unanchored: bool
     verification: dict[str, object] | None
     updated_at: datetime
+
+
+async def item_outputs(
+    session: AsyncSession, run: AssistRun, items: list[AssistItem]
+) -> list[ItemOutput]:
+    anchors = await finding_anchors(session, run, items)
+    outputs = []
+    for item in items:
+        output = ItemOutput.model_validate(item)
+        if item.id in anchors:
+            output.content["node_ids"] = anchors[item.id]
+        outputs.append(output)
+    return outputs
 
 
 class AdoptionOutput(BaseModel):
@@ -160,7 +174,7 @@ async def show(
         {
             **RunOutput.from_run(run).model_dump(),
             **summary_total(records),
-            "items": items,
+            "items": await item_outputs(session, run, items),
         }
     )
 
@@ -197,7 +211,7 @@ async def patch_item(
             run_id, for_update=True
         )
         item = await item_patch(writer, run, item_id, data)
-        return ItemOutput.model_validate(item)
+        return (await item_outputs(writer, run, [item]))[0]
 
 
 @router.post("/{run_id}/items/{item_id}/adopt", status_code=201)

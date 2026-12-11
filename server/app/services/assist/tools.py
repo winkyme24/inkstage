@@ -17,7 +17,7 @@ type AnchorKind = Literal["outline", "node", "span"]
 type ExplanatoryText = Annotated[UserText, Field(min_length=1, max_length=4000)]
 type ShortNote = Annotated[UserText, Field(max_length=2000)]
 type FigureText = Annotated[UserText, Field(min_length=1, max_length=2000)]
-NODE_BEAT_TOOLS = frozenset({"justify", "ground_emotion"})
+NODE_BEAT_TOOLS = frozenset({"justify", "ground_emotion", "flesh_out"})
 
 
 class Fields(BaseModel):
@@ -79,6 +79,20 @@ class Option(Fields):
     sets_up: list[ExplanatoryText]
     costs: ExplanatoryText
     conflicts_with: list[ExplanatoryText]
+
+
+class FleshOutOption(Option):
+    nodes: list[ProposedNode] = Field(min_length=3, max_length=7)
+
+
+class OutlineFinding(Fields):
+    check: Literal[
+        "logic", "motive", "knowledge", "setting", "providence", "thread", "earned"
+    ]
+    severity: Literal["hard", "soft", "minor"]
+    problem: Annotated[UserText, Field(min_length=1, max_length=2000)]
+    suggestion: ShortNote | None = None
+    node_ids: list[UserText] = Field(min_length=1, max_length=2)
 
 
 class JustifyOption(Option):
@@ -147,6 +161,23 @@ class FreeQuestionOutput(Fields):
 
 class OptionsOutput(Fields):
     items: list[OptionItem]
+
+
+class FleshOutItem(OptionItem):
+    content: FleshOutOption
+
+
+class FleshOutOutput(Fields):
+    items: list[FleshOutItem]
+
+
+class OutlineFindingItem(Fields):
+    kind: Literal["finding"]
+    content: OutlineFinding
+
+
+class StressTestOutput(Fields):
+    items: list[OutlineFindingItem]
 
 
 class JustifyItem(OptionItem):
@@ -286,6 +317,29 @@ TOOLS = {
         requires_surprise=True,
         roster=True,
     ),
+    "stress_test": Tool(
+        frozenset({"span", "outline"}),
+        BeatNote,
+        {"finding": ItemSpec(OutlineFinding, keep_at_most=12)},
+        StressTestOutput,
+        "review.logic",
+        "strong",
+        "stress_test.md",
+        10000,
+        "all",
+    ),
+    "flesh_out": Tool(
+        frozenset({"node"}),
+        BeatNote,
+        {"option": ItemSpec(FleshOutOption, expected=range(2, 4))},
+        FleshOutOutput,
+        "assist",
+        "strong",
+        "flesh_out.md",
+        12000,
+        "all",
+        requires_surprise=True,
+    ),
 }
 PROMPTS = Path(__file__).resolve().parents[2] / "prompts"
 ITEM_STATES = {
@@ -313,6 +367,8 @@ def prompt(
     option = tool.items.get("option")
     if tool.shared_options and option is not None and option.enabled(inputs):
         files["_options"] = "_options.md"
+    if tool_code == "flesh_out":
+        files[tool_code] = files.pop(tool_code)
     prompts = {key: read_prompt(filename) for key, filename in files.items()}
     return (
         {key: version for key, (version, _) in prompts.items()},
@@ -338,30 +394,54 @@ def json_items(text: str, key: str = "items") -> list[object]:
 
 
 def parse_items(
-    tool: Tool, text: str, inputs: Mapping[str, object]
+    tool: Tool, text: str, inputs: Mapping[str, object], *, node_map: object = None
 ) -> tuple[list[tuple[str, BaseModel]], bool]:
     items: list[tuple[str, BaseModel]] = []
     counts: Counter[str] = Counter()
     values = json_items(text)
+    seen_findings: set[tuple[str, frozenset[str], str]] = set()
+    duplicates = 0
+    saw_finding = False
+    partial = False
     for value in values:
         if not isinstance(value, dict) or set(value) != {"kind", "content"}:
             continue
         kind = value["kind"]
         if not isinstance(kind, str) or (spec := tool.items.get(kind)) is None:
             continue
-        if not spec.enabled(inputs) or (
-            spec.keep_at_most is not None and counts[kind] >= spec.keep_at_most
-        ):
+        if not spec.enabled(inputs):
             continue
         try:
             content = spec.model.model_validate(value["content"])
         except ValidationError:
             continue
+        if isinstance(content, OutlineFinding):
+            assert isinstance(node_map, dict)
+            saw_finding = True
+            anchors = [
+                identifier for identifier in content.node_ids if identifier in node_map
+            ]
+            partial |= len(anchors) != len(content.node_ids)
+            if not anchors:
+                continue
+            key = (content.check, frozenset(anchors), content.problem.casefold())
+            if key in seen_findings:
+                duplicates += 1
+                continue
+            seen_findings.add(key)
+            content.node_ids = list(dict.fromkeys(anchors))
+        if spec.keep_at_most is not None and counts[kind] >= spec.keep_at_most:
+            continue
         items.append((kind, content))
         counts[kind] += 1
-    if not items and tool.output_model is not ArrangeOutput:
+    accepts_empty = (
+        tool.output_model is ArrangeOutput
+        or saw_finding
+        or ("finding" in tool.items and not values)
+    )
+    if not items and not accepts_empty:
         raise AppError("assist.unparseable_output", 422)
-    partial = len(items) != len(values) or any(
+    partial |= len(items) + duplicates != len(values) or any(
         spec.expected is not None
         and spec.enabled(inputs)
         and counts[kind] not in spec.expected
