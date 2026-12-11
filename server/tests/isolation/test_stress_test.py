@@ -1,13 +1,16 @@
+import json
 from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
+from httpx import AsyncClient
 
 from app.ai.metering import calls
+from app.ai.router import AiRouter
 from app.db.models import ModelCall
 from app.services.assist.tools import read_prompt
 from tests.isolation.test_adoption import item_path, make_node, outline_url
-from tests.isolation.test_assist import PREFIX
+from tests.isolation.test_assist import PREFIX, Script
 from tests.isolation.test_assist import configured as configured
 from tests.isolation.test_outline_assist_tools import (
     options,
@@ -115,6 +118,46 @@ async def test_all_check_categories_and_severities(client, configured, caplog):
         "node_ids"
     ] == [left]
     assert all(text not in caplog.text for text in (body, PROBLEM, "Invented waiver"))
+
+
+@pytest.mark.parametrize("extra_roots", [0, 199])
+async def test_whole_outline_here_contains_only_placed_nodes_up_to_cap(
+    client: AsyncClient,
+    configured: tuple[UUID, UUID, Script, AiRouter],
+    extra_roots: int,
+) -> None:
+    _, project, fake, _ = configured
+    fragment = await make_node(
+        client, project, "Parked idea", body="An unplaced fragment.", unplaced=True
+    )
+    parent = await make_node(client, project, "Opening")
+    child = await make_node(client, project, "First beat", parent_id=parent)
+    placed = [parent, child]
+    if extra_roots:
+        response = await client.post(
+            f"{outline_url(project)}/bulk",
+            json={
+                "nodes": [{"title": f"Turn {index}"} for index in range(extra_roots)]
+            },
+        )
+        assert response.status_code == 201, response.text
+        placed.extend(node["id"] for node in response.json())
+
+    _, run = await run_tool(client, configured, "stress_test", {}, [])
+
+    assert run["status"] == "succeeded"
+    assert fake.request is not None
+    outline = json.loads(
+        next(
+            message.content.removeprefix("OUTLINE\n")
+            for message in fake.request.messages
+            if message.content.startswith("OUTLINE\n")
+        )
+    )
+    assert [line.split()[0] for line in outline["unplaced"]] == [fragment]
+    assert [line.split()[0] for line in outline["tree"]] == placed
+    assert [row["id"] for row in sent_surroundings(fake)["here"]] == placed[:200]
+    assert run["manifest"]["surroundings"] == placed[:200]
 
 
 async def test_empty_and_unanchorable_findings(client, configured):

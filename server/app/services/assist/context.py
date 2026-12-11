@@ -109,13 +109,7 @@ def surroundings(
         )
     if anchor.kind == "outline":
         if tool == "stress_test":
-            unplaced = sorted(
-                (node for node in nodes if node.position is None),
-                key=lambda node: (node.created_at, node.id),
-                reverse=True,
-            )
             here = [node for node, _ in tree[:MAX_BULK_NODES]]
-            here.extend(unplaced[: MAX_BULK_NODES - len(here)])
             return Surroundings([], here, [], [], [])
         return Surroundings([], [], [], [], [])
     indexed = {node.id: i for i, (node, _) in enumerate(tree)}
