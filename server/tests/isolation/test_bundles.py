@@ -1,5 +1,6 @@
 import copy
 import json
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
@@ -595,6 +596,53 @@ async def test_refuses_new_version_and_large_bodies_before_parse(
         response.status_code == 413
         and response.json()["error"]["code"] == "import.too_large"
     )
+
+
+async def test_import_rejects_creation_dates_outside_range(configured, client):
+    before = (await client.get("/api/projects")).json()
+    for value in (
+        "0001-01-01T00:00:00+14:00",
+        "9999-12-31T23:59:59-14:00",
+        "1970-01-01T00:59:59+01:00",
+        (datetime.now(UTC) + timedelta(days=1)).isoformat(),
+    ):
+        response = await client.post(
+            IMPORT,
+            json={
+                **empty_bundle(),
+                "ideas": [{"id": str(uuid4()), "text": "Sample", "created_at": value}],
+            },
+        )
+        assert response.status_code == 422, response.text
+        error = response.json()["error"]
+        assert error["code"] == "validation_failed"
+        assert error["params"]["errors"] == [
+            {"field": "body.ideas.0.created_at", "type": "value_error"}
+        ]
+        assert (await client.get("/api/projects")).json() == before
+
+
+async def test_import_accepts_epoch_and_past_creation_dates(configured, client):
+    dates = (
+        "1970-01-01T00:00:00Z",
+        "1969-12-31T23:00:00-01:00",
+        "2000-01-01T00:00:00Z",
+    )
+    reply = await add(
+        client,
+        IMPORT,
+        **empty_bundle(),
+        ideas=[
+            {"id": str(uuid4()), "text": f"Sample {index}", "created_at": value}
+            for index, value in enumerate(dates)
+        ],
+    )
+    data = (await download(client, reply["project_id"])).json()
+    assert {row["text"]: row["created_at"] for row in data["ideas"]} == {
+        "Sample 0": dates[0],
+        "Sample 1": dates[0],
+        "Sample 2": dates[2],
+    }
 
 
 async def test_unplaced_order_survives_equal_creation_dates(configured, client):
