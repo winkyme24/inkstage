@@ -177,7 +177,7 @@ Inkstage is at its very beginning, which makes it a good time to shape it. Open 
 
 If you want to read or work on the code: [`AGENTS.md`](AGENTS.md) holds the rules every change follows, [`docs/workflow.md`](docs/workflow.md) how work is designed, reviewed and merged, [`docs/design/`](docs/design/) the designs, and [`docs/tasks/`](docs/tasks/) the tasks done and planned. Full contribution guidelines will follow.
 
-The open-source edition of Inkstage will always be released under the AGPL. Before an outside contribution is merged, its author will be asked to sign a contributor license agreement: you keep the copyright to your work and grant the project the right to license it under other terms as well. The agreement text will be published with the contribution guidelines.
+The open-source edition of Inkstage will always be released under the AGPL. It is a complete product on its own: everything a writer needs to build a story with their own model keys on their own server is in this repository, and nothing in it will be locked behind a payment. The official hosted service, and work for business customers, will also use some closed modules kept outside this repository — prepaid model credits, team features, and production outputs such as storyboard, comic, audio and video. How they attach is described in [`docs/design/extension-points.md`](docs/design/extension-points.md). Before an outside contribution is merged, its author will be asked to sign a contributor license agreement: you keep the copyright to your work and grant the project the right to license it under other terms as well. The agreement text will be published with the contribution guidelines.
 
 ## License
 

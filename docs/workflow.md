@@ -55,7 +55,8 @@ Applied to the work that is planned today:
 | Frontend | frontend design (built around the outline) | **yes** for the shell: sign-in, API client, error and locale handling; no for screens |
 | Docker and deployment | — | **yes** — keys, exposure, rate limits |
 | Admin console API; API tokens | — | **yes** |
-| Platform key pool and credits (hosted) | design first | **yes** |
+| Extension points: loader and surface; `Payer` | `extension-points.md` (approved) | **yes** — both |
+| Closed extensions (credits, teams, media outputs) | designs in the private repository | **yes** for credits and for organisations; first media module yes, later ones no |
 | Output modules (novel, screenplay, storyboard …) | design first | first module yes, later ones no |
 
 **When the second level ends.** Final review is for building the foundations. When every row marked **yes** above is merged and every module has an approved design in `docs/design/`, the owner removes the architect column from this rule. After that the architect is brought in for new designs, changes to `AGENTS.md`, and escalations.
