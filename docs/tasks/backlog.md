@@ -24,6 +24,7 @@ Project settings, character cards, world entries, idea pool, single-question hel
   - Step 4 done (Tasks 013, 014; `enrich_cast` prompt v2 by the architect in PR #40, which lets side-line nodes name the new figure).
   - **Owner's trial** (design §15) with **Task 016**, an interactive trial script (Chinese prompts, summary without manuscript text) so the trial needs no code. `stress_test` is tried after step 5.
   - Step 5 → **Task 017** (`stress_test`, `flesh_out`) and **Task 018** (`arrange`, with the explicit order column for unplaced nodes). Prompts and decisions written in by the architect (2026-12-11); ready to dispatch. Task 017 is coordinator review only; Task 018 gets an architect final review.
+  - Step 5 done (Tasks 017, 018). **Task 019**: `arrange` context fixes from the PR #47 review. Coordinator review only.
   - Steps 6–8 follow the design's order.
 - Merging a bundle into an existing project, and importing cards from free text, are left for later.
 - Deferred to the scenes task: `ideas.placed_scene_id` and the `placed` status (no `scenes` table yet).
