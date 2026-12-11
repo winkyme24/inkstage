@@ -177,7 +177,8 @@ async def export_project(
             ).list(limit=None)
         ]
 
-    bundle = Bundle(
+    # Import limits bound write transactions. Exports still include all selected rows.
+    bundle = Bundle.model_construct(
         format=FORMAT,
         format_version=FORMAT_VERSION,
         exported_at=utc_now(),

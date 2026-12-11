@@ -2,11 +2,13 @@ import copy
 import json
 from uuid import UUID, uuid4
 
+import pytest
 from fastapi import FastAPI
 
 from app.core.permissions import Role
 from app.db.models import Entity, EntityRevision, Idea, OutlineNode, ProjectRule
 from app.services.bundle_data import MAX_BUNDLE_BYTES
+from app.services.bundle_import import parse_bundle
 from app.services.projects import ProjectChildRepository, project_writer
 from tests.accounts.test_auth import login
 
@@ -446,6 +448,51 @@ def node(identifier, parent=None, position=1):
         "position": position,
         "title": "Sample beat",
     }
+
+
+@pytest.mark.parametrize(
+    ("group", "limit"),
+    [
+        ("rules", 200),
+        ("entities", 5_000),
+        ("entity_revisions", 20_000),
+        ("outline_nodes", 5_000),
+        ("ideas", 5_000),
+    ],
+)
+async def test_import_record_count_limits(configured, client, group, limit):
+    entity = {"kind": "lore", "name": "Sample card"}
+    entity_id = str(uuid4())
+    records = {
+        "rules": {"text": "Sample rule"},
+        "entities": entity,
+        "entity_revisions": {"entity_id": entity_id, "snapshot": entity},
+        "outline_nodes": {"title": "Sample node"},
+        "ideas": {"text": "Sample idea"},
+    }
+    payload = empty_bundle()
+    if group == "entity_revisions":
+        payload["entities"] = [{"id": entity_id, **entity}]
+    rows = []
+    for index in range(1, limit + 2):
+        row = {"id": str(UUID(int=index)), **records[group]}
+        if group == "entity_revisions":
+            row["revision"] = index
+        rows.append(row)
+
+    payload[group] = rows[:-1]
+    # Check the API's parser directly to keep the boundary test cheap.
+    parsed = parse_bundle(json.dumps(payload).encode())
+    assert len(getattr(parsed, group)) == limit
+
+    payload[group] = rows
+    before = (await client.get("/api/projects")).json()
+    response = await client.post(IMPORT, json=payload)
+    assert response.status_code == 422, response.text
+    error = response.json()["error"]
+    assert error["code"] == "validation_failed"
+    assert error["params"]["errors"] == [{"field": f"body.{group}", "type": "too_long"}]
+    assert (await client.get("/api/projects")).json() == before
 
 
 async def test_bundle_validation_and_transactional_rollback(configured, client):

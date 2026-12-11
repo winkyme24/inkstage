@@ -51,11 +51,13 @@ class Bundle(StrictFields):
     scope: ExportScope = "project"
     project: ProjectCreate
     settings: ProjectSettings | None = None
-    rules: list[BundleRule] = Field(default_factory=list)
-    entities: list[BundleEntity] = Field(default_factory=list)
-    entity_revisions: list[BundleRevision] | None = None
-    outline_nodes: list[BundleNode] = Field(default_factory=list)
-    ideas: list[BundleIdea] = Field(default_factory=list)
+    rules: list[BundleRule] = Field(default_factory=list, max_length=200)
+    entities: list[BundleEntity] = Field(default_factory=list, max_length=5_000)
+    entity_revisions: (
+        Annotated[list[BundleRevision], Field(max_length=20_000)] | None
+    ) = None
+    outline_nodes: list[BundleNode] = Field(default_factory=list, max_length=5_000)
+    ideas: list[BundleIdea] = Field(default_factory=list, max_length=5_000)
 
 
 class DroppedReference(StrictFields):
