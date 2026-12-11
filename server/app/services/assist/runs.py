@@ -16,6 +16,7 @@ from app.core.ownership import OwnedRepository
 from app.core.user_text import UserText
 from app.db.base import utc_now
 from app.db.models import AssistItem, AssistRun, Entity, ModelCall, User
+from app.services.assist.arrange import Ordering, Snapshot, prepare_ordering
 from app.services.assist.context import (
     Anchor,
     assemble_context,
@@ -135,6 +136,8 @@ async def create_run(
         raise AppError("assist.too_many_runs", 429)
     nodes = await OutlineStore(session, project).list_nodes()
     validate_anchor(data.anchor, nodes)
+    if data.tool == "arrange" and all(node.position is not None for node in nodes):
+        raise invalid_field("body.anchor", "assist_nothing_to_arrange")
     if data.tool == "ground_emotion":
         anchored = next(node for node in nodes if node.id == data.anchor.node_id)
         if not (anchored.purpose or "").strip():
@@ -373,7 +376,23 @@ class AssistService:
                     owner,
                     (Entity.project_id == project_id) & Entity.deleted_at.is_(None),
                 ).list(limit=None)
-            if run.tool == "enrich_cast" and items:
+            if run.tool == "arrange" and items is not None:
+                snapshot = Snapshot.from_manifest(manifest)
+                prepared = []
+                for kind, ordering in items:
+                    assert isinstance(ordering, Ordering)
+                    try:
+                        ordering, filtered = prepare_ordering(ordering, snapshot)
+                    except AppError:
+                        partial = True
+                        continue
+                    partial |= filtered
+                    prepared.append((kind, ordering.model_dump(mode="json")))
+                    if len(prepared) == 3:
+                        break
+                if not prepared:
+                    status, error_code = "failed", "assist.unparseable_output"
+            elif run.tool == "enrich_cast" and items:
                 prepared, filtered = enrich_items(items, cards, manifest.get("nodes"))
                 partial |= filtered
                 if not prepared:

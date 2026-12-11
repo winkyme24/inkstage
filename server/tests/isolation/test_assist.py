@@ -210,7 +210,7 @@ async def test_free_question_and_erasure(
     assert data["cost_usd"] == data["known_cost_usd"] == "0.000000002"
     assert data["unknown_cost_calls"] == 0
     assert data["manifest"]["nodes"] == {node["id"]: 1 for node in nodes}
-    versions = {"_frame": "2", "free_question": "2"}
+    versions = {"_frame": "3", "free_question": "2"}
     if want_options:
         versions["_options"] = "1"
     assert data["manifest"]["prompts"] == versions

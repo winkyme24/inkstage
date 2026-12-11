@@ -8,7 +8,8 @@ from pydantic import model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.types import Message
-from app.db.models import AssistRun, Entity, OutlineNode, Project, ProjectRule
+from app.db.models import AssistRun, Entity, Idea, OutlineNode, Project, ProjectRule
+from app.services.assist.arrange import placed_parents
 from app.services.assist.tools import NODE_BEAT_TOOLS, TOOLS, AnchorKind, Fields
 from app.services.entity_data import character_brief, invalid_field
 from app.services.outline import OutlineBranch, OutlineStore, outline_tree
@@ -95,6 +96,17 @@ def surroundings(
     *,
     tool: str,
 ) -> Surroundings:
+    if tool == "arrange":
+        _, unplaced = outline_tree(nodes)
+        downstream = []
+        fixed = 0
+        for node, _ in tree:
+            if node.pinned or (node.state == "fixed" and fixed < 20):
+                downstream.append(node)
+            fixed += int(node.state == "fixed")
+        return Surroundings(
+            [], [branch.node for branch in unplaced], downstream, [], []
+        )
     if anchor.kind == "outline":
         return Surroundings([], [], [], [], [])
     indexed = {node.id: i for i, (node, _) in enumerate(tree)}
@@ -241,8 +253,20 @@ async def assemble_context(
     raw_selected = run.input.get("entity_ids", [])
     assert isinstance(raw_selected, list)
     identifiers = [UUID(identifier) for identifier in raw_selected]
+    auto_context = run.options.get("auto_context", True)
+    ideas = (
+        await ProjectChildRepository(
+            session, Idea, project, Idea.deleted_at.is_(None)
+        ).list(
+            limit=100,
+            extra=(Idea.status != "discarded",),
+            order_by=(Idea.created_at.desc(), Idea.id.desc()),
+        )
+        if run.tool == "arrange" and auto_context
+        else None
+    )
     pasted = ""
-    if run.options.get("auto_context", True):
+    if auto_context:
         identifiers.extend(
             UUID(identifier)
             for node in nearby.nodes()
@@ -359,6 +383,19 @@ async def assemble_context(
                 **place,
             },
         ),
+        *(
+            [
+                material(
+                    "IDEAS",
+                    [
+                        {"id": str(idea.id), "text": idea.text[:300], "tags": idea.tags}
+                        for idea in ideas
+                    ],
+                )
+            ]
+            if ideas is not None
+            else []
+        ),
         material(
             "AUTHOR TEXT",
             {key: value for key, value in run.input.items() if key != "entity_ids"},
@@ -366,6 +403,8 @@ async def assemble_context(
     ]
     return messages, {
         "nodes": {str(node.id): node.revision for node in nodes},
+        **({"placed": placed_parents(nodes)} if run.tool == "arrange" else {}),
+        **({"ideas": [str(idea.id) for idea in ideas]} if ideas is not None else {}),
         "surroundings": [str(node.id) for node in nearby.nodes()],
         "span": [str(node.id) for node in nearby.span],
         "entities": sent_entities,

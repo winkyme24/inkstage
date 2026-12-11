@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from app.ai.types import Tier
 from app.core.errors import AppError
 from app.core.user_text import UserText
+from app.services.assist.arrange import ArrangeOutput, Ordering
 from app.services.outline_data import Body, BulkNode, Purpose, State, Title
 
 type AnchorKind = Literal["outline", "node", "span"]
@@ -192,9 +193,22 @@ class Tool:
     rules: Literal["all"] | frozenset[str]
     requires_surprise: bool = False
     roster: bool = False
+    shared_options: bool = True
 
 
 TOOLS = {
+    "arrange": Tool(
+        frozenset({"outline"}),
+        BeatNote,
+        {"option": ItemSpec(Ordering, expected=range(1, 4))},
+        ArrangeOutput,
+        "assist",
+        "strong",
+        "arrange.md",
+        12000,
+        "all",
+        shared_options=False,
+    ),
     "import_outline": Tool(
         frozenset({"outline", "span"}),
         ImportOutline,
@@ -296,7 +310,8 @@ def prompt(
     tool_code: str, tool: Tool, inputs: Mapping[str, object]
 ) -> tuple[dict[str, str], str]:
     files = {"_frame": "_frame.md", tool_code: tool.prompt_file}
-    if (option := tool.items.get("option")) is not None and option.enabled(inputs):
+    option = tool.items.get("option")
+    if tool.shared_options and option is not None and option.enabled(inputs):
         files["_options"] = "_options.md"
     prompts = {key: read_prompt(filename) for key, filename in files.items()}
     return (
@@ -344,7 +359,7 @@ def parse_items(
             continue
         items.append((kind, content))
         counts[kind] += 1
-    if not items:
+    if not items and tool.output_model is not ArrangeOutput:
         raise AppError("assist.unparseable_output", 422)
     partial = len(items) != len(values) or any(
         spec.expected is not None

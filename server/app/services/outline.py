@@ -168,6 +168,22 @@ class OutlineStore:
             parent_id = parent.parent_id
         return depth
 
+    async def arrange_placement(
+        self, parent_id: UUID | None, after_id: UUID | None
+    ) -> Placement:
+        self._require_lock()
+        if after_id is not None:
+            return Placement(parent_id=parent_id, after_id=after_id)
+        first = await self._nodes.list(
+            limit=1,
+            extra=(
+                OutlineNode.parent_id == parent_id,
+                OutlineNode.position.is_not(None),
+            ),
+            order_by=(OutlineNode.position.asc(), OutlineNode.id.asc()),
+        )
+        return Placement(parent_id=parent_id, before_id=first[0].id if first else None)
+
     async def _position(self, placement: Placement, moving: UUID | None = None) -> int:
         criteria = [
             OutlineNode.parent_id == placement.parent_id,
