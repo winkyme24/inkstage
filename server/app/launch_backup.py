@@ -375,8 +375,10 @@ def prepare_database(
             report_backups(folder)
             if earlier_safety:
                 say("safety_available")
-            if not start_empty and (confirm_empty is None or not confirm_empty()):
-                raise LaunchError("choose_empty")
+            if not start_empty:
+                say("choose_empty")
+                if confirm_empty is None or not confirm_empty():
+                    raise LaunchError("empty_cancelled")
             deliberate = archive = True
     try:
         settings.prepare_data_dir()
