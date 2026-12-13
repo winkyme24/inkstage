@@ -6321,6 +6321,10 @@
         "title": "PasswordInput",
         "type": "object"
       },
+      "PendingCallStatus": {
+        "const": "pending",
+        "type": "string"
+      },
       "PendingUsageCall": {
         "properties": {
           "attempt": {
@@ -6354,9 +6358,7 @@
             "$ref": "#/components/schemas/Provider"
           },
           "status": {
-            "const": "pending",
-            "title": "Status",
-            "type": "string"
+            "$ref": "#/components/schemas/PendingCallStatus"
           }
         },
         "required": [

@@ -31,6 +31,7 @@ from app.db.types import nusd_to_usd_str
 router = APIRouter(prefix="/api/me/usage")
 type ActionStatus = Literal["running", "succeeded", "failed", "interrupted"]
 type CallStatus = Literal["ok", "error", "aborted"]
+type PendingCallStatus = Literal["pending"]
 
 
 class CostSummary(BaseModel):
@@ -86,7 +87,7 @@ class PendingUsageCall(BaseModel):
     credential_id: UUID
     credential_label: str
     attempt: int
-    status: Literal["pending"]
+    status: PendingCallStatus
     created_at: datetime
 
 

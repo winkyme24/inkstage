@@ -122,11 +122,18 @@ export function ActionDetails({ actionId }: { actionId: string }) {
           id: "status",
           label: t("usage:status"),
           cell: (call) =>
-            call.status === "pending"
-              ? t("usage:attemptStarted", {
-                  time: started.format(new Date(call.created_at)),
-                })
-              : t(`common:codes.CallStatus.${call.status}`),
+            call.status === "pending" ? (
+              <>
+                {t("common:codes.PendingCallStatus.pending")}
+                <div>
+                  {t("usage:attemptStarted", {
+                    time: started.format(new Date(call.created_at)),
+                  })}
+                </div>
+              </>
+            ) : (
+              t(`common:codes.CallStatus.${call.status}`)
+            ),
         },
         {
           id: "usage",

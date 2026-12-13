@@ -3241,6 +3241,8 @@ export interface components {
             /** New Password */
             new_password: string;
         };
+        /** @constant */
+        PendingCallStatus: "pending";
         /** PendingUsageCall */
         PendingUsageCall: {
             /** Attempt */
@@ -3265,11 +3267,7 @@ export interface components {
             /** Model */
             model: string;
             provider: components["schemas"]["Provider"];
-            /**
-             * Status
-             * @constant
-             */
-            status: "pending";
+            status: components["schemas"]["PendingCallStatus"];
         };
         /** PieceMove */
         PieceMove: {
