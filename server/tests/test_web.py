@@ -15,6 +15,7 @@ from app.main import create_app
 def assert_static_headers(response: Response, cache_control: str) -> None:
     assert response.headers["cache-control"] == cache_control
     assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["referrer-policy"] == "no-referrer"
     directives = {
         item.strip() for item in response.headers["content-security-policy"].split(";")
     }

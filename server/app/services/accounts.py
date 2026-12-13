@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, exists, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,6 +20,10 @@ from app.db.models.accounts import LoginSession, Status, User
 
 def normalize_email(email: str) -> str:
     return email.strip().lower()
+
+
+async def accounts_exist(session: AsyncSession) -> bool:
+    return bool(await session.scalar(select(exists().select_from(User))))
 
 
 async def find_user(session: AsyncSession, email: str) -> User:

@@ -2,11 +2,10 @@ import tomllib
 
 from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel
-from sqlalchemy import exists, select
 
 from app.core.config import SERVER_DIR, Settings
-from app.db.models.accounts import User
 from app.db.session import SessionDependency
+from app.services.accounts import accounts_exist
 
 router = APIRouter()
 
@@ -27,7 +26,7 @@ async def meta(
     request: Request, response: Response, session: SessionDependency
 ) -> MetaResponse:
     settings: Settings = request.app.state.settings
-    has_accounts = await session.scalar(select(exists().select_from(User)))
+    has_accounts = await accounts_exist(session)
     response.headers["Cache-Control"] = "no-store"
     return MetaResponse(
         version=VERSION,

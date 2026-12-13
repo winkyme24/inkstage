@@ -75,6 +75,7 @@
   "auth.authentication_required": "Authentication is required.",
   "auth.password_change_required": "Change your password before continuing.",
   "auth.origin_not_allowed": "This request origin is not allowed.",
+  "setup.token_expired": "This setup page is from an earlier start. Use the window the program just opened.",
   "auth.password_too_short": "The password must contain at least 10 characters.",
   "permission_denied": "Permission denied.",
   "accounts.admin_exists": "An administrator already exists.",
