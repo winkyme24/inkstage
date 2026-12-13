@@ -258,7 +258,7 @@ class WorkbenchSmokeAdapter(AdoptionSmokeAdapter):
             else "细雨落在院里，值夜人把灯往里挪了挪。"
         )
         yield TextDelta(text=opening)
-        await asyncio.sleep(4)
+        await asyncio.sleep(6 if unfinished else 4)
         paragraphs = [
             "木门的插销不太顺。他用袖子裹住手，一边听门外的动静，一边把它轻轻往上抬。门外有人踩过一张湿纸，脚步声在井边停了下来。",
             "她把竹篮搁在门槛上，见屋里没有凳子，便靠着墙等。灯芯短了，光只够照见半幅窗纸。盆里的雨逐渐满了，两人都没有去倒。",

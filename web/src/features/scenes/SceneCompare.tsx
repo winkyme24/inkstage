@@ -104,13 +104,14 @@ export function SceneCompare({
               <div
                 key={side}
                 className={styles.side}
-                data-current={side === active}
+                data-current={side === active || (!second && !live)}
               >
                 <Field
                   label={t("scenes:runCompareVersion")}
                   control={(props) => (
                     <select
                       {...props}
+                      disabled={Boolean(live)}
                       value={version.id}
                       onChange={(event) => select(event.currentTarget.value)}
                     >

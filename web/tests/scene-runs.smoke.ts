@@ -163,7 +163,9 @@ for (const locale of ["en", "zh-CN"] as const) {
       await capture(page, locale + "-01-preview");
       if (locale === "zh-CN") {
         const table = dialog.getByRole("table");
-        await expect(table.getByText(/截短 [1-9]/u)).toBeVisible();
+        const cut = table.getByText(/截短 [1-9]/u);
+        await cut.scrollIntoViewIfNeeded();
+        await expect(cut).toBeInViewport({ ratio: 1 });
         await capture(page, "zh-CN-07-cut-context");
       }
       const runApi = `${api}/assist/runs`;
@@ -219,11 +221,13 @@ for (const locale of ["en", "zh-CN"] as const) {
         timeout: 15_000,
       });
       await expect(
-        page.getByText(
-          locale === "zh-CN"
-            ? /截至目前已知费用.*1 次调用尚未结算/u
-            : /Known cost so far.*1 call not yet settled/u,
-        ),
+        page
+          .getByRole("article")
+          .getByText(
+            locale === "zh-CN"
+              ? /截至目前已知费用.*1 次调用尚未结算/u
+              : /Known cost so far.*1 call not yet settled/u,
+          ),
       ).toBeVisible();
       await expect(
         page.getByRole("button", {
@@ -231,6 +235,8 @@ for (const locale of ["en", "zh-CN"] as const) {
             locale === "zh-CN" ? "再查一次运行记录" : "Check for the run again",
         }),
       ).toBeHidden();
+      await expect(page.getByText(/细雨落在院里/u)).toBeVisible();
+      await expect(page.getByText(/屋角的灯还亮着/u)).toBeVisible();
       await capture(page, locale + "-04-second-version-arriving");
       await page.unrouteAll({ behavior: "wait" });
       await page.reload();
