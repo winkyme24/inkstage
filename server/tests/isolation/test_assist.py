@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlalchemy.pool import QueuePool
 
+from app.ai.catalogue import Candidate, Catalogue
 from app.ai.errors import OutcomeUnknown
 from app.ai.metering import actions, calls
 from app.ai.providers.fake import FakeAdapter
@@ -21,6 +22,8 @@ from app.db.base import utc_now
 from app.db.models import AssistAdoption, AssistItem, AssistRun, OutlineNode
 from app.services.assist.context import Anchor
 from app.services.assist.runs import interrupt_stale_runs, project_runs, run_items
+from app.services.assist.tools import TOOLS
+from app.services.credentials import CredentialRepository
 from tests.accounts.conftest import AccountFactory
 from tests.accounts.test_auth import login
 
@@ -28,6 +31,7 @@ PREFIX = "/api/projects/{project_id}/assist/runs"
 ADOPTIONS = "/api/projects/{project_id}/assist/adoptions"
 ASSIST_REGISTRY = {AssistRun, AssistItem, AssistAdoption}
 ASSIST_ROUTES = {
+    ("GET", "/api/assist/tools"),
     ("POST", PREFIX),
     ("GET", PREFIX),
     ("GET", PREFIX + "/{run_id}"),
@@ -513,11 +517,201 @@ async def test_output_truncation(configured, client):
     fake.response = "{"
     fake.truncated = True
     run = await enqueue(client, project_id)
-    detail = await terminal(
-        client, f"{PREFIX.format(project_id=project_id)}/{run['id']}"
-    )
+    assert run["error_code"] is None and run["error_message"] is None
+    listing = PREFIX.format(project_id=project_id)
+    path = f"{listing}/{run['id']}"
+    detail = await terminal(client, path)
     assert detail["status"] == "failed"
     assert detail["error_code"] == "assist.output_truncated"
+    messages = fake.app.state.messages
+    assert detail["error_message"] == messages["en"][detail["error_code"]]
+    assert (await client.patch("/api/me", json={"locale": "zh-CN"})).status_code == 200
+    headers = {"Accept-Language": "en"}
+    translated = {**detail, "error_message": messages["zh-CN"][detail["error_code"]]}
+    assert (await client.get(path, headers=headers)).json() == translated
+    del translated["items"]
+    assert (await client.get(listing, headers=headers)).json() == [
+        {**translated, "anchor_title": None}
+    ]
+    for field in ("cost_usd", "known_cost_usd", "unknown_cost_calls"):
+        del translated[field]
+    assert (await client.post(f"{path}/cancel", headers=headers)).json() == translated
+
+
+async def test_run_history_costs_and_live_anchor_titles(
+    configured: tuple[UUID, UUID, Script, AiRouter],
+    client: AsyncClient,
+    account_factory: AccountFactory,
+) -> None:
+    owner, project_id, _, ai = configured
+    outline = f"/api/projects/{project_id}/outline/nodes"
+    listing = PREFIX.format(project_id=project_id)
+
+    async def add_node(path: str, title: str) -> dict:
+        response = await client.post(path, json={"title": title})
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    first = await add_node(outline, "First sample node")
+    second = await add_node(outline, "Second sample node")
+
+    async def start(anchor: dict) -> dict:
+        run = await enqueue(client, project_id, anchor=anchor)
+        detail = await terminal(client, f"{listing}/{run['id']}")
+        assert detail["status"] == "succeeded"
+        return detail
+
+    node = await start({"node_id": first["id"]})
+    ai.meter.prices = {"anthropic": {"sample": {"token_in": "0.001"}}}
+    span = await start(
+        {"parent_id": None, "after_id": first["id"], "before_id": second["id"]}
+    )
+    ai.meter.prices = {"anthropic": {"sample": {"token_in": "0", "token_out": "0"}}}
+    whole = await start({})
+    changed = await client.patch(
+        f"{outline}/{first['id']}",
+        json={"title": "Renamed sample node", "revision": first["revision"]},
+    )
+    assert changed.status_code == 200, changed.text
+
+    async def history() -> dict[str, dict]:
+        response = await client.get(listing)
+        assert response.status_code == 200, response.text
+        return {row["id"]: row for row in response.json()}
+
+    rows = await history()
+    for detail, title, cost, known, unknown in (
+        (node, "Renamed sample node", "0.000000002", "0.000000002", 0),
+        (span, None, None, "0.000000001", 1),
+        (whole, None, "0", "0", 0),
+    ):
+        row = rows[detail["id"]]
+        assert row["anchor_title"] == title
+        assert (row["cost_usd"], row["known_cost_usd"], row["unknown_cost_calls"]) == (
+            cost,
+            known,
+            unknown,
+        )
+        for field in ("cost_usd", "known_cost_usd", "unknown_cost_calls"):
+            assert row[field] == detail[field]
+
+    deleted = await client.delete(
+        f"{outline}/{first['id']}", params={"revision": changed.json()["revision"]}
+    )
+    assert deleted.status_code == 204
+    assert (await history())[node["id"]]["anchor_title"] is None
+
+    sibling_project = await project(client)
+    sibling = await add_node(
+        f"/api/projects/{sibling_project}/outline/nodes", "Sample from another project"
+    )
+    other = await account_factory(Role.ADMIN)
+    original_cookies = dict(client.cookies)
+    client.cookies.clear()
+    await login(client, other.email)
+    foreign_project = await project(client)
+    foreign = await add_node(
+        f"/api/projects/{foreign_project}/outline/nodes", "Sample from another account"
+    )
+    assert (await client.get(listing)).status_code == 404
+    client.cookies.clear()
+    client.cookies.update(original_cookies)
+    async with ai.meter.write.begin() as session:
+        repository = project_runs(session, owner, project_id)
+        for run, target in ((whole, sibling), (span, foreign)):
+            await repository.update(UUID(run["id"]), anchor={"node_id": target["id"]})
+    rows = await history()
+    assert rows[whole["id"]]["anchor_title"] is None
+    assert rows[span["id"]]["anchor_title"] is None
+
+    assert (await client.delete(f"{listing}/{node['id']}")).status_code == 204
+    assert node["id"] not in await history()
+    report = await client.get(
+        "/api/me/usage/summary", params={"month": utc_now().strftime("%Y-%m")}
+    )
+    assert report.status_code == 200, report.text
+    assert report.json()["known_cost_usd"] == "0.000000003"
+    assert report.json()["unknown_cost_calls"] == 1
+    assert report.json()["credentials"][0]["call_count"] == 3
+
+
+async def test_tool_readiness_is_scoped_and_uses_router_rules(
+    app: FastAPI,
+    client: AsyncClient,
+    account_factory: AccountFactory,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    path = "/api/assist/tools"
+    assert (await client.get(path)).status_code == 401
+    owner = await account_factory()
+    await login(client, owner.email)
+    ai: AiRouter = app.state.ai
+    ai.catalogue = Catalogue(
+        tiers={"text.fast": (), "text.strong": ()},
+        roles={
+            "review.logic": {
+                "text.strong": (Candidate(provider="anthropic", model="sample"),)
+            }
+        },
+    )
+    fake = Script(app)
+    ai.adapters = {"anthropic": fake}
+
+    async def check(ready: set[str]) -> None:
+        response = await client.get(path)
+        assert response.status_code == 200
+        assert response.json() == [
+            {
+                "tool": code,
+                "anchors": sorted(tool.anchors),
+                "tier": tool.tier,
+                "ready": code in ready,
+            }
+            for code, tool in TOOLS.items()
+        ]
+
+    await check(set())
+    response = await client.post(
+        "/api/me/credentials",
+        json={
+            "provider": "anthropic",
+            "label": "Sample",
+            "key": "invented-key",
+            "tier_models": {"text.fast": "sample"},
+        },
+    )
+    assert response.status_code == 201
+    identifier = UUID(response.json()["id"])
+    expected = {"import_outline", "stress_test"}
+    await check(expected)
+    async with ai.meter.write.begin() as session:
+        repo = CredentialRepository(session, owner.id)
+        await repo.update(identifier, monthly_cap_nusd=0)
+    await check(set())
+    async with ai.meter.write.begin() as session:
+        repo = CredentialRepository(session, owner.id)
+        await repo.update(identifier, monthly_cap_nusd=None, status="disabled")
+    await check(set())
+    async with ai.meter.write.begin() as session:
+        repo = CredentialRepository(session, owner.id)
+        await repo.update(identifier, status="active", encrypted_key=b"unreadable")
+    with caplog.at_level("WARNING", logger="app.ai.router"):
+        await check(set())
+        await check(set())
+    assert not any(record.name == "app.ai.router" for record in caplog.records)
+    reply = await client.patch(
+        f"/api/me/credentials/{identifier}", json={"key": "replacement-sample"}
+    )
+    assert reply.status_code == 200
+    await check(expected)
+
+    other = await account_factory(Role.ADMIN)
+    client.cookies.clear()
+    await login(client, other.email)
+    await check(set())
+    assert not fake.started.is_set()
+    async with ai.meter.read() as session:
+        assert await actions(session, owner.id).list() == []
 
 
 async def test_shutdown_interrupts_run_and_action(configured, client):

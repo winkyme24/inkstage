@@ -85,6 +85,21 @@ describe("locale coverage rules", () => {
   const appFile = "app.ts";
   const itemKey = "common:items";
 
+  it("rejects an inline query enum instead of deriving its labels from the operation", () => {
+    expect(() =>
+      apiCodeKeys({
+        paths: {
+          "/sample": {
+            get: {
+              operationId: "list_sample",
+              parameters: [{ name: "status", schema: { enum: ["open"] } }],
+            },
+          },
+        },
+      }),
+    ).toThrow(/Expected a named OpenAPI enum/);
+  });
+
   it.each([
     't("nope")',
     't(":nope")',

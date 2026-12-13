@@ -69,6 +69,7 @@ def parser() -> argparse.ArgumentParser:
     listing.add_argument("--before", type=UUID)
     commands.add_parser("generate-master-key", allow_abbrev=False)
     commands.add_parser("rotate-master-keys", allow_abbrev=False)
+    commands.add_parser("openapi", allow_abbrev=False)
     return result
 
 
@@ -155,6 +156,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser().parse_args(argv)
     if args.command == "generate-master-key":
         print(generate_master_key())
+        return 0
+    if args.command == "openapi":
+        # Import the registered application without reading a local dotenv file.
+        env_file = Settings.model_config.get("env_file")
+        Settings.model_config["env_file"] = None
+        try:
+            from app.main import app
+        finally:
+            Settings.model_config["env_file"] = env_file
+        print(json.dumps(app.openapi(), indent=2, sort_keys=True))
         return 0
     password = None
     if args.command in {"create-admin", "create-user", "reset-password"}:

@@ -1,3 +1,4 @@
+import json
 from collections.abc import AsyncIterator
 from unittest.mock import AsyncMock
 
@@ -6,8 +7,10 @@ from fastapi import FastAPI
 from httpx import AsyncClient
 from sqlalchemy.exc import OperationalError
 
+from app.cli import main
 from app.core.errors import AppError
 from app.db.session import get_session
+from app.services.assist.tools import TOOLS
 
 
 async def test_health(client: AsyncClient) -> None:
@@ -148,3 +151,43 @@ async def test_openapi(client: AsyncClient) -> None:
     assert (await client.get("/docs")).status_code == 200
     schema = (await client.get("/openapi.json")).json()
     assert "/api/health" in schema["paths"]
+
+
+async def test_openapi_cli_exports_named_api_types(
+    client: AsyncClient, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["openapi"]) == 0
+    schema = json.loads(capsys.readouterr().out)
+    assert schema == (await client.get("/openapi.json")).json()
+    components = schema["components"]["schemas"]
+    assert set(components["ToolCode"]["enum"]) == set(TOOLS)
+    assert set(components["ResolvedProposal"]["required"]) >= {
+        "entity_ids",
+        "entity_names",
+    }
+    assert (
+        components["FindingContent"]["properties"]["node_ids"].get("minItems", 0) == 0
+    )
+    assert components["FigureContent"]["properties"]["cards"]["items"]["$ref"] == (
+        "#/components/schemas/EntitySnapshot"
+    )
+    assert {
+        "Answer",
+        "OptionContent",
+        "JustifyContent",
+        "GapReading",
+        "FigureContent",
+        "FindingContent",
+        "FleshOutContent",
+        "Ordering",
+        "ImportedOutlineContent",
+    } <= components.keys()
+    project = "/api/projects/{project_id}"
+    for path, parameter, model in [
+        (f"{project}/export", "format", "ExportFormat"),
+        (f"{project}/export", "scope", "ExportScope"),
+        (f"{project}/ideas", "status", "StatusFilter"),
+    ]:
+        parameters = schema["paths"][path]["get"]["parameters"]
+        field = next(entry for entry in parameters if entry["name"] == parameter)
+        assert field["schema"]["$ref"] == f"#/components/schemas/{model}"

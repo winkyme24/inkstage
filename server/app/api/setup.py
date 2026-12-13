@@ -1,12 +1,12 @@
 from secrets import compare_digest
-from typing import Annotated, Literal
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import Field
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.auth import LoginInput, Password, UserOutput, start_session
-from app.core.config import Settings
+from app.core.config import Locale, Settings
 from app.core.errors import AppError
 from app.core.permissions import Role
 from app.core.security import Passwords
@@ -20,7 +20,7 @@ class SetupInput(LoginInput):
     password: Password = Field(repr=False)
     token: str = Field(min_length=1, repr=False)
     display_name: Annotated[UserText, Field(max_length=120)]
-    locale: Literal["en", "zh-CN"]
+    locale: Locale
 
 
 async def require_setup_available(request: Request) -> None:
