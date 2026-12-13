@@ -1,3 +1,5 @@
+import { cacheConfirmedRecord } from "../../shared/record-cache";
+import { useQueryClient } from "@tanstack/react-query";
 import { PrimaryAction, QuietAction, QuietLink } from "../../shared/Actions";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -15,6 +17,7 @@ import { useApi } from "../../shell/api-context";
 import { useProject } from "../../shell/project-context";
 import { useSignedInUser } from "../../shell/user-context";
 import { visibleError } from "./editor-draft";
+import { settingsKeys } from "./keys";
 import {
   acceptedFields,
   applyEdits,
@@ -62,6 +65,7 @@ export function RuleEditor({
 }) {
   const { t, i18n } = useTranslation();
   const api = useApi();
+  const cache = useQueryClient();
   const { id, name, writing_language: language } = useProject();
   const { id: accountId } = useSignedInUser();
   const [pending, setPending] = useState(false);
@@ -134,6 +138,11 @@ export function RuleEditor({
         ...accepted.current,
         ...acceptedFields(draft.fields, confirmed),
       };
+      cacheConfirmedRecord(
+        cache,
+        settingsKeys.detail(id, created.current ?? ruleId),
+        confirmed,
+      );
       return confirmed;
     },
     describeError(error) {
