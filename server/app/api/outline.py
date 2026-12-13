@@ -92,7 +92,9 @@ class OutlineTree(BaseModel):
     unplaced: list[TreeNode]
 
 
-_TREE_FIELDS = tuple(name for name in NodeSummary.model_fields if name != "entities")
+_TREE_FIELDS = tuple(
+    name for name in NodeSummary.model_fields if name not in ("entities", "scene_ids")
+)
 
 
 def references(
@@ -150,6 +152,7 @@ def deleted_tree_node(
         {
             **values,
             "deleted_at": branch.node.deleted_at,
+            "scene_ids": [],
             "children": [
                 deleted_tree_node(child, entities, bodies=bodies)
                 for child in branch.children
