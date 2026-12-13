@@ -88,8 +88,13 @@
   --pattern-manuscript-stroke: 0.3px;
   --pattern-table-min: 28rem;
   --pattern-table-text: 15px;
+  --pattern-compact-table-title: 19px;
   --pattern-table-block: 12px;
   --pattern-table-inline: 14px;
+  --pattern-compact-page-top: var(--pattern-section-top);
+  --pattern-compact-heading-gap: var(--space-3);
+  --pattern-compact-table-body-block: var(--space-icon);
+  --pattern-compact-table-heading-block: var(--space-2);
   --pattern-disclosure-text: #513753;
   --pattern-disclosure-mark-width: 24px;
   --pattern-disclosure-row-height: 42px;
@@ -143,6 +148,10 @@
     --pattern-editor-gap: 20px;
     --pattern-table-text: 16px;
     --pattern-table-block: 17px;
+    --pattern-compact-page-top: var(--pattern-page-top);
+    --pattern-compact-heading-gap: var(--space-4);
+    --pattern-compact-table-body-block: var(--pattern-table-block);
+    --pattern-compact-table-heading-block: var(--pattern-table-block);
   }
 }
 
