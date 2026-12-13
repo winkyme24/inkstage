@@ -35,7 +35,10 @@ unfinished. For a focused run, use `pnpm exec vitest run tests/api.test.ts`.
 10. Tests: each main state (loading, empty, loaded, load failed, save failed) with scripted answers typed from the schema, plus the automated accessibility check. Invented sample text only.
 
 Register authenticated routes with `registerShellRoute` and navigation with
-`registerNavigation`. The app and locale suite load route modules automatically.
+`registerNavigation`. Use `registerProjectHeaderAction` from
+`shell/navigation.ts` to add an ordered component to the header of loaded
+project pages. Register it from the feature's route or a module imported by that
+route. The app and locale suite load route modules automatically.
 Use `useSignedInUser()` for the account and `useProject()` for the project.
 After saving its name, invalidate `keys.project(project.id)` to refresh the
 header and `keys.projects` to refresh the list. Use `keys.projectData(id, ...parts)`
@@ -116,8 +119,13 @@ Use a stable scope that includes the account, project, resource and record IDs.
   at the time of removal. Browsers that cannot prove ownership can still
   offer recovery. Their foreign drafts remain available.
 
+Existing `DraftDialog` editors ask whether to keep editing or discard on Cancel,
+Escape, or Close. Leaving the page retains their draft for recovery, and
+sign-out lists it for the author.
+
 The hook listens for store events. `written` reports a new local draft,
-`storage` reports a change in durability, and `failed` supplies the draft
+`storage` reports a change in durability, `rebased` preserves edits after
+a structure change, and `failed` supplies the draft
 that remains. `saved` reports the submitted snapshot and, when there is
 newer input, its previous version and the rebased current snapshot.
 `remote` supplies a revision hint. The hook reads the record and acknowledges

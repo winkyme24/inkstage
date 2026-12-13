@@ -447,6 +447,30 @@ it("resumes autosave after an open dialog closes without another edit", async ()
   }
 });
 
+it("waits for a structural revision change before flushing the edited record", async () => {
+  await initializeI18n("en");
+  const store = new DraftStore("current", backingStorage()().storage);
+  const move = deferred<RecordValue>();
+  const saved = { body: "Edited during move", revision: 3 };
+  const write = vi.fn(async (draft: Draft<Fields>) => {
+    expect(draft.revision).toBe(2);
+    expect(draft.fields.body).toBe(saved.body);
+    return saved;
+  });
+  const view = editor(store, async () => snapshot, write);
+  await act(async () => {
+    const moving = store.changeRevision(scope, 1, () => move.promise);
+    view.result.current.update("body", saved.body);
+    const saving = view.result.current.flushDraft();
+    expect(write).not.toHaveBeenCalled();
+    move.resolve({ ...snapshot, revision: 2 });
+    await moving;
+    expect(await saving).toEqual({ status: "confirmed", record: saved });
+  });
+  expect(write).toHaveBeenCalledTimes(1);
+  view.unmount();
+});
+
 it("keeps live or changed source drafts and removes an unchanged closed source after confirmation", async () => {
   await initializeI18n("en");
   const storage = backingStorage()().storage;

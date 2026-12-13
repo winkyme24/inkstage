@@ -992,9 +992,11 @@ export interface components {
             node_id?: string | null;
             /** Parent Id */
             parent_id?: string | null;
+            /** Scene Id */
+            scene_id?: string | null;
         };
         /** @enum {string} */
-        AnchorKind: "outline" | "node" | "span";
+        AnchorKind: "outline" | "node" | "span" | "scene";
         /** @enum {string} */
         AnchorOutcome: "restored" | "shared" | "kept" | "gone";
         /** Answer */
@@ -4153,6 +4155,7 @@ export interface operations {
                 node_id?: string | null;
                 entity_id?: string[] | null;
                 history?: boolean;
+                omit_unchosen_generated?: boolean;
             };
             header?: never;
             path: {

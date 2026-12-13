@@ -121,6 +121,8 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
   loadLatest.current = load;
   const mergeLatest = useRef(merge);
   mergeLatest.current = merge;
+  const revisionLatest = useRef(revision);
+  revisionLatest.current = revision;
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [timing, setTiming] = useState(0);
   const composing = useRef(false);
@@ -160,12 +162,19 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
     return () => observer.disconnect();
   }, [automatic, suspended]);
 
-  useEffect(() => {
-    if (!current.current && !pending.current) {
+  useLayoutEffect(() => {
+    const draftRevision = current.current?.revision;
+    const revisionOf = revisionLatest.current;
+    if (
+      (!current.current && !pending.current) ||
+      (versioned &&
+        revisionOf(record) === draftRevision &&
+        revisionOf(record) > revisionOf(confirmedRecord.current))
+    ) {
       confirmedRecord.current = record;
       setBase(record);
     }
-  }, [record]);
+  }, [record, versioned]);
   useEffect(
     () =>
       store.subscribe((event) => {
@@ -174,6 +183,14 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
         }
         if (event.draft.tabId !== store.tabId) return;
         const own = current.current;
+        if (event.kind === "rebased" && own?.version === event.draft.version) {
+          const next = event.draft as Draft<Fields>;
+          current.current = next;
+          setDraft(next);
+          setStored(store.isStored(next));
+          setTiming((value) => value + 1);
+          return;
+        }
         if (event.kind === "remote" && own?.version === event.draft.version) {
           remoteRevision.current = Math.max(
             remoteRevision.current,
@@ -326,9 +343,8 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
     resolution?: RecordType,
     customWrite?: (draft: Draft<Fields>) => Promise<RecordType | void>,
   ): Promise<DraftSaveResult<RecordType>> {
-    const snapshot = current.current;
     if (
-      !snapshot ||
+      !current.current ||
       composing.current ||
       (!manual &&
         (!automatic ||
@@ -342,6 +358,22 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
       showConflict("deleted");
       return { status: "unsaved", reason: "deleted" };
     }
+    const change = store.pendingRevisionChange(scope);
+    if (change) {
+      await change;
+      if (closed.current) {
+        const latest = store
+          .list(scope.accountId, scope)
+          .find(({ tabId }) => tabId === store.tabId) as
+          Draft<Fields> | undefined;
+        if (latest?.version !== current.current?.version)
+          return { status: "unsaved", reason: "blocked" };
+        current.current = latest;
+      }
+    }
+    const snapshot = current.current;
+    if (!snapshot || composing.current)
+      return { status: "unsaved", reason: "blocked" };
     setStatus({ state: "saving" });
     setErrors({});
     let followUp: Draft<Fields> | undefined;

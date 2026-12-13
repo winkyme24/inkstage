@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, fieldErrors } from "../../api/errors";
+import type { CardPickerSelection } from "../../shared/CardPicker";
+import { OutlinePicker } from "./OutlinePicker";
 import { QuietAction } from "../../shared/Actions";
 import { ConflictDialog } from "../../shared/ConflictDialog";
 import { Field, GrowingTextarea } from "../../shared/Fields";
@@ -30,7 +32,14 @@ const editableImmediate = ["state", "pinned"] as const;
 
 function editable(node: NodeDetail): Editable {
   const { title, body, purpose, state, pinned } = node;
-  return { title, body, purpose, state, pinned };
+  return {
+    title,
+    body,
+    purpose,
+    state,
+    pinned,
+    entity_ids: (node.entities ?? []).map(({ id }) => id),
+  };
 }
 
 export function NodeEditor({
@@ -42,6 +51,7 @@ export function NodeEditor({
   editIntent,
   select,
   deleted = false,
+  actions,
 }: {
   node: NodeDetail;
   scope: DraftScope;
@@ -51,11 +61,14 @@ export function NodeEditor({
   editIntent?: EditIntent;
   select: (id: string) => void;
   deleted?: boolean;
+  actions?: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
   const api = useApi();
   const cache = useQueryClient();
   const [removedControls, setRemovedControls] = useState(false);
+  const [picker, setPicker] = useState(false);
+  const [pickedCards, setPickedCards] = useState<CardPickerSelection[]>([]);
   const form = useRef<HTMLDivElement>(null);
   const nodeKey = outlineKeys.node(scope.projectId, scope.resourceId);
   const editor = useDraftedRecord({
@@ -65,9 +78,10 @@ export function NodeEditor({
     fields: editable,
     revision: (value) => value.revision,
     title: (values) => values.title || node.title,
-    merge: (value, fields, revision) => ({
+    merge: (value, { entity_ids, ...fields }, revision) => ({
       ...value,
       ...fields,
+      entities: entity_ids ? cardSelection(entity_ids) : value.entities,
       revision: revision ?? value.revision,
     }),
     load: async () => {
@@ -164,7 +178,27 @@ export function NodeEditor({
         mine: pin(values.pinned),
         current: pin(server.pinned),
       },
+      ...(values.entity_ids
+        ? [
+            {
+              label: t("outline:involved"),
+              mine: cardSelection(values.entity_ids)
+                .map((card) => card.name ?? card.id)
+                .join(" · "),
+              current: (server.entities ?? [])
+                .map((card) => ("name" in card ? card.name : card.id))
+                .join(" · "),
+            },
+          ]
+        : []),
     ].filter((field) => conflict === "deleted" || field.mine !== field.current);
+  }
+
+  function cardSelection(ids: string[]): CardPickerSelection[] {
+    const known = new Map(
+      [...(node.entities ?? []), ...pickedCards].map((card) => [card.id, card]),
+    );
+    return ids.map((id) => known.get(id) ?? { id, missing: true });
   }
 
   async function recoverDeleted() {
@@ -221,24 +255,44 @@ export function NodeEditor({
       }
       onSave={draft ? () => void editor.save() : undefined}
       actions={
-        draft &&
-        status.state !== "saving" && (
-          <QuietAction
-            ref={editor.discardButton}
-            onPointerDown={(event) => event.currentTarget.focus()}
-            onBlur={editor.resumeAfterDiscardFocus}
-            onClick={() => discard()}
-          >
-            {t("outline:discardDraft")}
-          </QuietAction>
-        )
+        <>
+          {actions}
+          {!deleted && (
+            <QuietAction
+              data-outline-editor-action
+              onClick={() => setPicker(true)}
+            >
+              {t("outline:editCards")}
+            </QuietAction>
+          )}
+          {draft && status.state !== "saving" && (
+            <QuietAction
+              ref={editor.discardButton}
+              onPointerDown={(event) => event.currentTarget.focus()}
+              onBlur={editor.resumeAfterDiscardFocus}
+              onClick={() => discard()}
+            >
+              {t("outline:discardDraft")}
+            </QuietAction>
+          )}
+        </>
       }
     >
       {!draft && <DraftRecovery {...editor.recovery} />}
       {removedControls && <Notice>{t("outline:controlsRemoved")}</Notice>}
       {errors.state && <Notice tone="warning">{errors.state}</Notice>}
       {errors.pinned && <Notice tone="warning">{errors.pinned}</Notice>}
-      <div className={styles.fields} ref={form} {...editor.fieldEvents}>
+      <div
+        className={styles.fields}
+        ref={form}
+        {...editor.fieldEvents}
+        onBlur={(event) => {
+          const target = event.relatedTarget;
+          // Let header actions receive their click before saving changes the layout.
+          if (!target?.closest("[data-outline-editor-action]"))
+            editor.fieldEvents.onBlur(event);
+        }}
+      >
         <Field
           label={t("outline:title")}
           variant="compact"
@@ -299,6 +353,22 @@ export function NodeEditor({
           )}
         />
       </div>
+      {picker && !deleted && (
+        <OutlinePicker
+          project={scope.projectId}
+          close={() => setPicker(false)}
+          selected={cardSelection(
+            values.entity_ids ?? (base.entities ?? []).map(({ id }) => id),
+          )}
+          change={(cards) => {
+            setPickedCards(cards);
+            update(
+              "entity_ids",
+              cards.map(({ id }) => id),
+            );
+          }}
+        />
+      )}
       {conflict && editor.conflict.open && (
         <ConflictDialog
           title={
