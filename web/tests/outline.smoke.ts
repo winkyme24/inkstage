@@ -26,6 +26,12 @@ const languages = {
     seedBody: "A small boat crosses the harbour just before sunrise.",
     seedPurpose: "Introduce the harbour and the ferryman.",
     card: "Sample harbour",
+    moreCards: ["Lantern ticket", "Harbour bell"],
+    gap: "An open question",
+    state: "Node state",
+    pin: "Pin",
+    hideCover: "Hide cover",
+    showCover: "Show cover",
   },
   "zh-CN": {
     project: "灯塔样例",
@@ -45,6 +51,12 @@ const languages = {
     seedBody: "天刚亮，小船穿过港口。渡船上的人听见远处传来的钟声。",
     seedPurpose: "交代渡口的环境，并引出船夫。",
     card: "示例渡口",
+    moreCards: ["渡船票", "港口钟"],
+    gap: "留待补写的问题",
+    state: "节点状态",
+    pin: "钉选",
+    hideCover: "隐藏封面",
+    showCover: "显示封面",
   },
 } as const;
 
@@ -116,28 +128,52 @@ for (const [locale, strings] of Object.entries(languages)) {
       throw new Error(
         "The first node was missing after the create dialog closed.",
       );
-    const cardResponse = await page.request.post(
-      `/api/projects/${project.id}/entities`,
-      {
-        data: { kind: "place", name: strings.card },
-      },
-    );
-    await expect(cardResponse).toBeOK();
-    const card =
-      (await cardResponse.json()) as components["schemas"]["EntityOutput"];
+    const entityIds: string[] = [];
+    for (const name of [strings.card, ...strings.moreCards]) {
+      const cardResponse = await page.request.post(
+        `/api/projects/${project.id}/entities`,
+        {
+          data: { kind: "place", name },
+        },
+      );
+      await expect(cardResponse).toBeOK();
+      const card =
+        (await cardResponse.json()) as components["schemas"]["EntityOutput"];
+      entityIds.push(card.id);
+    }
     const seed = await page.request.patch(`${endpoint}/${rootNode.id}`, {
       data: {
         revision: rootNode.revision,
         body: strings.seedBody,
         purpose: strings.seedPurpose,
-        entity_ids: [card.id],
+        entity_ids: entityIds,
       },
     });
     await expect(seed).toBeOK();
     const node = (await seed.json()) as Node;
+    const childResponse = await page.request.post(endpoint, {
+      data: {
+        title: strings.child,
+        parent_id: node.id,
+        pinned: true,
+        state: "fixed",
+      },
+    });
+    await expect(childResponse).toBeOK();
+    const child = (await childResponse.json()) as Node;
+    await expect(
+      await page.request.patch(`${endpoint}/${child.id}`, {
+        data: {
+          revision: child.revision,
+          body: strings.seedBody.repeat(4),
+          purpose: strings.seedPurpose,
+          entity_ids: entityIds,
+        },
+      }),
+    ).toBeOK();
     await expect(
       await page.request.post(endpoint, {
-        data: { title: strings.child, parent_id: node.id },
+        data: { title: strings.gap, parent_id: child.id, state: "open" },
       }),
     ).toBeOK();
     await expect(
@@ -149,6 +185,9 @@ for (const [locale, strings] of Object.entries(languages)) {
     const initial = page.getByRole("treeitem", {
       name: new RegExp(strings.title),
     });
+    await expect(
+      page.getByLabel(strings.field, { exact: true }),
+    ).not.toBeFocused();
     await initial.focus();
     await page.keyboard.press("ArrowRight");
     await expect(
@@ -162,6 +201,31 @@ for (const [locale, strings] of Object.entries(languages)) {
       page.getByRole("tree", { name: strings.unplaced }),
     ).toBeVisible();
     await expect(page.getByText(strings.card, { exact: true })).toBeVisible();
+    const childRow = page.getByRole("treeitem", {
+      name: new RegExp(strings.child),
+    });
+    await childRow.click();
+    await expect(page.getByLabel(strings.field, { exact: true })).toHaveValue(
+      strings.child,
+    );
+    await expect(
+      page.getByRole("main").getByText(strings.title, { exact: true }),
+    ).toHaveCount(2);
+    await expect(
+      page.getByRole("combobox", { name: strings.state }),
+    ).toHaveValue("fixed");
+    await expect(
+      page.getByRole("button", { name: strings.pin, exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await expect(
+      page.getByRole("treeitem", { name: new RegExp(strings.gap) }),
+    ).toHaveAttribute("aria-level", "3");
+    for (const name of strings.moreCards)
+      await expect(page.getByText(name, { exact: true })).toBeVisible();
+    await expect(page.getByLabel(strings.body, { exact: true })).toHaveCSS(
+      "background-image",
+      /repeating-linear-gradient/u,
+    );
     for (const width of widths) {
       await page.setViewportSize({
         width,
@@ -169,6 +233,13 @@ for (const [locale, strings] of Object.entries(languages)) {
       });
       await shot(page, `${locale}-${width}-loaded`);
     }
+    await page.getByRole("button", { name: strings.hideCover }).click();
+    await expect(page.getByRole("complementary").locator("img")).toHaveCount(0);
+    await page.getByRole("button", { name: strings.showCover }).click();
+    await initial.click();
+    await expect(page.getByLabel(strings.field, { exact: true })).toHaveValue(
+      strings.title,
+    );
 
     const body = page.getByLabel(strings.body, { exact: true });
     await body.dispatchEvent("compositionstart");

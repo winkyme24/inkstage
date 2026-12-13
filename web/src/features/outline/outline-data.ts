@@ -16,7 +16,6 @@ export const editableFields = [
   "state",
   "pinned",
 ] as const;
-export const states = ["fixed", "rough", "open"] as const;
 export const nodeResource = "outline-node";
 
 export function nodeScope(

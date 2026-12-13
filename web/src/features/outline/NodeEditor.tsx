@@ -1,11 +1,14 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, fieldErrors } from "../../api/errors";
+import { QuietAction } from "../../shared/Actions";
 import { ConflictDialog } from "../../shared/ConflictDialog";
 import { Field, GrowingTextarea } from "../../shared/Fields";
 import { Notice } from "../../shared/Notice";
 import { EditorFrame } from "../../shared/ScreenLayout";
+import { PinToggle, StateSelect } from "../../shared/VisualPieces";
 import { isConfirmedDraftRefusal } from "../../shared/draft-store";
 import type { Draft, DraftScope, DraftStore } from "../../shared/draft-store";
 import { useApi } from "../../shell/api-context";
@@ -15,7 +18,6 @@ import {
   editableFields,
   loadNode,
   patchNode,
-  states,
 } from "./outline-data";
 import type { Editable, NodeDetail } from "./outline-data";
 import type { EditTarget } from "./OutlineTree";
@@ -48,6 +50,7 @@ export function NodeEditor({
   scope,
   store,
   language,
+  path,
   editIntent,
   select,
   deleted = false,
@@ -56,6 +59,7 @@ export function NodeEditor({
   scope: DraftScope;
   store: DraftStore;
   language: string;
+  path?: ReactNode;
   editIntent?: EditIntent;
   select: (id: string) => void;
   deleted?: boolean;
@@ -382,19 +386,40 @@ export function NodeEditor({
 
   return (
     <EditorFrame
-      title={t("outline:node")}
+      title={values.title.trim() || base.title}
+      metadata={{
+        path,
+        state: (
+          <StateSelect
+            state={values.state}
+            onChange={(state) => update("state", state)}
+          />
+        ),
+        pin: (
+          <PinToggle
+            pinned={values.pinned}
+            onChange={(pinned) => update("pinned", pinned)}
+          />
+        ),
+      }}
       status={
         stored
-          ? status
+          ? status.state === "idle"
+            ? { state: "saved" }
+            : status
           : { state: "failed", reason: t("outline:storageFailed") }
       }
-      onSave={() => (conflict ? setConflict(conflict) : void save(true))}
+      onSave={
+        draft
+          ? () => (conflict ? setConflict(conflict) : void save(true))
+          : undefined
+      }
       actions={
         draft &&
         status.state !== "saving" && (
-          <button type="button" onClick={() => discard()}>
+          <QuietAction onClick={() => discard()}>
             {t("outline:discardDraft")}
-          </button>
+          </QuietAction>
         )
       }
     >
@@ -414,6 +439,8 @@ export function NodeEditor({
             </Notice>
           ))}
       {removedControls && <Notice>{t("outline:controlsRemoved")}</Notice>}
+      {errors.state && <Notice tone="warning">{errors.state}</Notice>}
+      {errors.pinned && <Notice tone="warning">{errors.pinned}</Notice>}
       <div
         className={styles.fields}
         ref={form}
@@ -428,7 +455,7 @@ export function NodeEditor({
       >
         <Field
           label={t("outline:title")}
-          manuscript
+          variant="compact"
           error={errors.title}
           hint={
             Array.from(values.title).length >= 180
@@ -439,23 +466,27 @@ export function NodeEditor({
               : undefined
           }
           control={(props) => (
-            <input
+            <GrowingTextarea
               {...props}
+              variant="title"
               name="title"
               lang={language}
               value={values.title}
-              onChange={(event) => update("title", event.target.value)}
+              onChange={(value) =>
+                update("title", value.replace(/[\r\n]+/gu, " "))
+              }
             />
           )}
         />
         <Field
           label={t("outline:body")}
-          manuscript
+          variant="ruled"
           error={errors.body}
           control={(props) => (
             <GrowingTextarea
               {...props}
-              className={styles.body}
+              variant="ruled"
+              rows={4}
               name="body"
               lang={language}
               limit={4000}
@@ -466,50 +497,18 @@ export function NodeEditor({
         />
         <Field
           label={t("outline:purpose")}
-          manuscript
+          variant="ruled"
           error={errors.purpose}
           control={(props) => (
             <GrowingTextarea
               {...props}
-              className={styles.purpose}
+              variant="ruled"
+              rows={3}
               name="purpose"
               lang={language}
               limit={1000}
               value={values.purpose ?? ""}
               onChange={(value) => update("purpose", value)}
-            />
-          )}
-        />
-        <Field
-          label={t("outline:state")}
-          error={errors.state}
-          control={(props) => (
-            <select
-              {...props}
-              name="state"
-              value={values.state}
-              onChange={(event) =>
-                update("state", event.target.value as Editable["state"])
-              }
-            >
-              {states.map((state) => (
-                <option key={state} value={state}>
-                  {t(`common:codes.State.${state}`)}
-                </option>
-              ))}
-            </select>
-          )}
-        />
-        <Field
-          label={t("outline:pin")}
-          error={errors.pinned}
-          control={(props) => (
-            <input
-              {...props}
-              type="checkbox"
-              name="pinned"
-              checked={values.pinned}
-              onChange={(event) => update("pinned", event.target.checked)}
             />
           )}
         />
