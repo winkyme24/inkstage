@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
+import { focusManager } from "@tanstack/react-query";
 import {
   act,
   fireEvent,
@@ -186,6 +187,64 @@ it("loads the project and saves identity and the complete settings document", as
   ).toBeVisible();
   await accessible();
 }, 30_000);
+
+it("keeps a confirmed settings save while an older refresh finishes and the next one fails", async () => {
+  mockSettings();
+  let release!: () => void;
+  let started!: () => void;
+  let returned!: () => void;
+  const late = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const start = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  const end = new Promise<void>((resolve) => {
+    returned = resolve;
+  });
+  let nextRead: "initial" | "hold" | "write" | "offline" = "initial";
+  const load = vi.fn(async () => {
+    if (nextRead === "hold") {
+      nextRead = "write";
+      started();
+      await late;
+      returned();
+    } else if (nextRead === "offline") {
+      return error(503, "unexpected", "Temporarily offline");
+    }
+    return HttpResponse.json(original);
+  });
+  server.use(
+    http.get(settingsUrl, load),
+    http.put(settingsUrl, async ({ request }) => {
+      nextRead = "offline";
+      return HttpResponse.json(await request.json());
+    }),
+  );
+  await renderWithProviders({ path });
+  const theme = await screen.findByRole("textbox", { name: "Theme" });
+  try {
+    nextRead = "hold";
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    await start;
+    fireEvent.change(theme, { target: { value: "Confirmed theme" } });
+    await userEvent.click(
+      screen.getByRole("button", { name: "Save settings" }),
+    );
+    await screen.findByText("Saved");
+    await act(async () => {
+      release();
+      await end;
+    });
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(4));
+    expect(theme).toHaveValue("Confirmed theme");
+    expect(screen.queryByText("Temporarily offline")).toBeNull();
+  } finally {
+    release();
+    focusManager.setFocused(undefined);
+  }
+});
 
 it("retains a rejected settings edit and compares the current value before overwriting", async () => {
   mockSettings();

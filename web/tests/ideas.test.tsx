@@ -436,9 +436,15 @@ it("discards and brings back an idea, then deletes and restores it", async () =>
 it("reopens with the saved text and recovers an unsaved tag after leaving the page", async () => {
   list();
   let current = idea;
+  let offline = false;
+  const detail = vi.fn(() =>
+    offline
+      ? error(503, "unexpected", "Temporarily offline")
+      : HttpResponse.json(current),
+  );
   const writes = vi.fn();
   server.use(
-    http.get(detailUrl, () => HttpResponse.json(current)),
+    http.get(detailUrl, detail),
     http.patch(detailUrl, async ({ request }) => {
       const body = (await request.json()) as components["schemas"]["IdeaPatch"];
       writes(body);
@@ -465,12 +471,17 @@ it("reopens with the saved text and recovers an unsaved tag after leaving the pa
   });
   await userEvent.click(first.dialog.getByRole("button", { name: "Save" }));
   await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  offline = true;
+  detail.mockClear();
   const second = await openEdit();
+  await vi.waitFor(() => expect(detail).toHaveBeenCalled());
   expect(second.input).toHaveValue(current.text);
   expect(second.dialog.getByRole("button", { name: "Save" })).toBeDisabled();
   fireEvent.change(second.dialog.getByRole("textbox", { name: "Tags" }), {
     target: { value: "tower" },
   });
+  expect(second.input).toBeVisible();
+  offline = false;
   page.unmount();
   await renderWithProviders({ path });
   const third = await openEdit();

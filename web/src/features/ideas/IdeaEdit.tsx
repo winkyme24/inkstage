@@ -1,5 +1,5 @@
 import { PrimaryAction, QuietAction } from "../../shared/Actions";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { fieldErrors } from "../../api/errors";
@@ -8,6 +8,7 @@ import type { Draft, DraftStore } from "../../shared/draft-store";
 import { Field, GrowingTextarea, TagInput } from "../../shared/Fields";
 import { Notice } from "../../shared/Notice";
 import { ErrorState, LoadingState } from "../../shared/RegionStates";
+import { cacheConfirmedRecord } from "../../shared/record-cache";
 import { useApi } from "../../shell/api-context";
 import { useProject } from "../../shell/project-context";
 import type { EditFields } from "./idea-drafts";
@@ -60,13 +61,18 @@ function EditForm({
     t("ideas:edit"),
   );
   const value = { ...initial, ...draft.draft?.fields };
+  const cache = useQueryClient();
   const input = useRef<HTMLTextAreaElement>(null);
   const submitting = useRef(false);
   const form = useId();
   const composition = useCompositionGuard();
   const save = useMutation({
     mutationFn: (snapshot: Draft<EditFields>) =>
-      draft.save(snapshot, () => sendEdit(api, id, idea.id, snapshot)),
+      draft.save(snapshot, async () => {
+        const confirmed = await sendEdit(api, id, idea.id, snapshot);
+        if (confirmed)
+          cacheConfirmedRecord(cache, ideasKey.detail(id, idea.id), confirmed);
+      }),
     async onSuccess() {
       saved();
       close();
@@ -209,7 +215,7 @@ export function IdeaEdit({
       ).data,
   });
   const failure = visibleFailure(query.error);
-  if (store && query.data && query.isFetchedAfterMount && !failure) {
+  if (store && query.data && failure?.status !== 404) {
     return (
       <EditForm
         key={ideaId}

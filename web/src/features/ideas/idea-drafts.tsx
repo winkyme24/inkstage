@@ -202,12 +202,16 @@ export async function sendEdit(
   if (nextTags.length > 20 || nextTags.some((tag) => !hasDraftText(tag, 50)))
     throw new Error("Invalid idea tags");
   if (text !== baseText || changedTags) {
-    await api.PATCH("/api/projects/{project_id}/ideas/{idea_id}", {
-      params: { path: { project_id: id, idea_id: ideaId } },
-      body: {
-        ...(text !== baseText ? { text } : {}),
-        ...(changedTags ? { tags: nextTags } : {}),
+    const { data } = await api.PATCH(
+      "/api/projects/{project_id}/ideas/{idea_id}",
+      {
+        params: { path: { project_id: id, idea_id: ideaId } },
+        body: {
+          ...(text !== baseText ? { text } : {}),
+          ...(changedTags ? { tags: nextTags } : {}),
+        },
       },
-    });
+    );
+    return data;
   }
 }

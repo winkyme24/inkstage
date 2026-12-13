@@ -152,7 +152,7 @@ function SelectedRule({
   const { id: accountId } = useSignedInUser();
   const query = useQuery({
     queryKey: settingsKeys.detail(id, ruleId),
-    queryFn: () => findRule(api, id, ruleId),
+    queryFn: ({ signal }) => findRule(api, id, ruleId, signal),
     enabled: ruleId !== newRuleId,
     refetchOnMount: "always",
   });
@@ -166,10 +166,8 @@ function SelectedRule({
   const initial =
     ruleId === newRuleId
       ? emptyRule
-      : query.isFetchedAfterMount
-        ? (query.data ??
-          (query.data === null && hasDraft ? emptyRule : undefined))
-        : undefined;
+      : (query.data ??
+        (query.data === null && hasDraft ? emptyRule : undefined));
   if (initial) {
     return (
       <RuleEditor
@@ -268,7 +266,7 @@ export function Rules({ store }: { store: DraftStore | undefined }) {
           )}
         </div>
       </div>
-      {failure ? (
+      {failure && !query.data ? (
         <ErrorState
           heading="h3"
           message={failure.message}
