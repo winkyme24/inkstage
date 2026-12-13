@@ -50,10 +50,8 @@ test("downloads Markdown from the GET address and points to both import screens"
   expect(
     screen.getByRole("link", { name: "Import an existing outline" }),
   ).toHaveAttribute("href", `/p/${project.id}`);
-  await user.selectOptions(
-    screen.getByRole("combobox", { name: "File format" }),
-    "markdown",
-  );
+  const format = screen.getByRole("combobox", { name: "File format" });
+  await user.selectOptions(format, "markdown");
   expect(screen.queryByRole("checkbox", { name: /history/ })).toBeNull();
   const link = nativeDownload();
   expect(link).toHaveAttribute(
@@ -61,7 +59,7 @@ test("downloads Markdown from the GET address and points to both import screens"
     `${exportPath}?format=markdown&scope=project`,
   );
   expect(link).toHaveAttribute("download");
-  expect(screen.getByText(/includes hidden card text/)).toBeVisible();
+  expect(format).toHaveAccessibleDescription(/includes hidden card text/);
   await user.click(screen.getByRole("button", { name: "Download Markdown" }));
   expect(await screen.findByText("Download requested.")).toBeVisible();
   expect(probe).toHaveBeenCalledTimes(1);

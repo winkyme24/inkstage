@@ -28,7 +28,7 @@
   "chooseNode": "请选择一个脉络节点，再下载文件。",
   "history": "包含卡片修订历史",
   "exclusions": "导出的文件不包含模型密钥、用量、求助记录及结果、采纳记录和最近删除的内容。",
-  "markdownExclusions": "Markdown 包含卡片的隐秘面，不能导入为项目。",
+  "markdownExclusions": "要导入整个项目，请使用项目包。",
   "checking": "正在检查能否下载……",
   "tooLarge": "这个项目包超过了墨台的导入上限。你仍然可以下载。",
   "limitBytes": "文件超过 20 MiB。",
