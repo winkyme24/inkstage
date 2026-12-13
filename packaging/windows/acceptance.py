@@ -26,6 +26,8 @@ from pathlib import Path
 from urllib.error import URLError
 from urllib.parse import urljoin, urlsplit
 
+from layout import BACKUP, BUILD, README_EN, README_ZH, RESET, RESTORE, START
+
 TIMEOUT = 180
 ROOT = Path(os.environ["SystemRoot"]) if os.name == "nt" else Path()
 CMD = ROOT / "System32/cmd.exe"
@@ -33,11 +35,16 @@ CMD = ROOT / "System32/cmd.exe"
 _BROWSER_RECORDER = """
 import hashlib
 import json
+import os
+import socket
 import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
 url = urlsplit(sys.argv[1])
+where = ("127.0.0.1", int(os.environ["INKSTAGE_TEST_HANDOFF_PORT"]))
+with socket.create_connection(where, timeout=5) as connection:
+    connection.sendall(sys.argv[1].encode("ascii"))
 record = [f"{url.scheme}://{url.netloc}", url.path,
           hashlib.sha256(url.fragment.encode()).hexdigest()]
 with Path(__file__).with_name("browser.jsonl").open("a", encoding="ascii") as output:
@@ -133,6 +140,10 @@ class Installation:
         self.browser = scratch / "browser.jsonl"
         self.recorder = scratch / "record_browser.py"
         self.outbound = scratch / "outbound-attempted"
+        self.handoff = socket.socket()
+        self.handoff.bind(("127.0.0.1", 0))
+        self.handoff.listen()
+        self.handoff.settimeout(5)
         self.recorder.write_text(_BROWSER_RECORDER, encoding="ascii")
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
@@ -153,6 +164,7 @@ class Installation:
             PATH=str(ROOT / "System32"),
             INKSTAGE_PORT=str(port),
             INKSTAGE_TEST_OUTBOUND=str(self.outbound),
+            INKSTAGE_TEST_HANDOFF_PORT=str(self.handoff.getsockname()[1]),
         )
         self.processes: list[subprocess.Popen[bytes]] = []
 
@@ -207,7 +219,7 @@ class Installation:
     def start(self, program: Path) -> tuple[subprocess.Popen[bytes], dict, float]:
         previous = len(self.browser_records())
         before = time.perf_counter()
-        process = self.entry(program, "Start Inkstage.cmd")
+        process = self.entry(program, START)
         deadline = before + TIMEOUT
         while time.perf_counter() < deadline and process.poll() is None:
             try:
@@ -227,17 +239,31 @@ class Installation:
         raise RuntimeError(f"Package startup timed out or exited: {output}")
 
     def signup(self, instance: dict) -> tuple[str, str]:
-        data = {
-            "token": instance["setup_token"],
-            "email": self.email,
-            "password": self.password,
-            "display_name": "Sample",
-            "locale": "en",
-        }
-        with self.request("/api/setup", data) as response:
-            assert response.status == 201
-            cookie = response.headers["Set-Cookie"].split(";")[0]
-            return json.load(response)["id"], cookie
+        connection, _ = self.handoff.accept()
+        with connection, connection.makefile("rb") as stream:
+            connection.settimeout(5)
+            url = stream.read(4096).decode("ascii")
+        parsed = urlsplit(url)
+        assert parsed.netloc == urlsplit(self.origin).netloc and parsed.path == "/setup"
+        digest = hashlib.sha256(parsed.fragment.encode("ascii")).hexdigest()
+        assert [self.origin, "/setup", digest] in self.browser_records()
+        assert parsed.fragment == "token=" + instance["setup_token"]
+        script = (
+            Path(__file__).resolve().parents[2]
+            / "web/scripts/windows-package-setup.mjs"
+        )
+        result = subprocess.run(
+            ["node", str(script)],
+            input=json.dumps(
+                {"url": url, "email": self.email, "password": self.password}
+            ),
+            encoding="utf-8",
+            stdout=subprocess.PIPE,
+            check=True,
+            timeout=TIMEOUT,
+        )
+        account = json.loads(result.stdout)
+        return account["id"], account["project"]
 
     def login(self) -> str:
         data = {"email": self.email, "password": self.password}
@@ -270,8 +296,10 @@ class Installation:
             return
         raise AssertionError("The server still answers after closing its window.")
 
-    def verify_error_pause(self, program: Path, name: str) -> None:
-        process = self.entry(program, name, "--invalid", pipe_input=True)
+    def verify_error_pause(
+        self, program: Path, name: str, args: str = "--invalid"
+    ) -> str:
+        process = self.entry(program, name, args, pipe_input=True)
         log = self.scratch / f"entry-{len(self.processes) - 1}.log"
         deadline = time.monotonic() + TIMEOUT
         while not log.stat().st_size and process.poll() is None:
@@ -286,8 +314,10 @@ class Installation:
             raise AssertionError(f"{name} closed after an error.")
         process.communicate(b"\r\n", timeout=10)
         assert process.returncode == 1
+        return log.read_text(encoding="utf-8", errors="replace")
 
     def cleanup(self) -> None:
+        self.handoff.close()
         for process in self.processes:
             if process.poll() is None:
                 subprocess.run(
@@ -326,10 +356,7 @@ def verify_setup_page(installation: Installation, instance: dict) -> None:
             assert response.status == 200 and response.read(1)
 
 
-def seed_running(installation: Installation, owner: str, cookie: str) -> str:
-    project = installation.json(
-        "/api/projects", {"name": "Sample", "writing_language": "en"}, cookie
-    )["id"]
+def seed_running(installation: Installation, owner: str, project: str) -> str:
     identifier, action = uuid.uuid4().hex, uuid.uuid4().hex
     owner, project = uuid.UUID(owner).hex, uuid.UUID(project).hex
     # Seed the same persisted state as an in-flight request, without any provider call.
@@ -375,11 +402,9 @@ def migration_fixture(program: Path) -> tuple[str, str]:
     old_revision, removed = previous[head]
     assert old_revision
     removed.unlink()
-    metadata = program / "server/pyproject.toml"
-    original = metadata.read_text(encoding="utf-8")
-    fixture = re.sub(r'(?m)^version = ".*"$', 'version = "0.0.0"', original, count=1)
-    assert fixture != original
-    metadata.write_text(fixture, encoding="utf-8")
+    build_file = program / BUILD
+    version = build_file.read_text(encoding="utf-8").splitlines()[0]
+    build_file.write_text(f"{version}\n{'0' * 40}\n", encoding="utf-8")
     return old_revision, head
 
 
@@ -388,6 +413,20 @@ def files(program: Path) -> set[Path]:
 
 
 def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) -> None:
+    for name in (START, BACKUP, RESTORE, RESET, README_EN, README_ZH, BUILD):
+        assert (current / name).is_file(), f"Explorer did not preserve {name}"
+    licences = current / "Licenses"
+    inventory = dict(
+        line.split(": ", 1)
+        for line in (licences / "Native files.txt").read_text("utf-8").splitlines()
+    )
+    assert inventory.keys() == {
+        path.as_posix()
+        for path in files(current)
+        if path.suffix.lower() in {".dll", ".pyd"}
+    }
+    for notices in inventory.values():
+        assert all((licences / notice).stat().st_size for notice in notices.split(", "))
     assert (current / "server/web/index.html").is_file()
     assert {
         "policy.yaml",
@@ -399,6 +438,12 @@ def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) ->
     fresh = Installation(scratch / "新用户 home")
     upgrade = Installation(scratch / "升级 home")
     try:
+        unextracted = scratch / "未解压 Zip entry"
+        unextracted.mkdir()
+        shutil.copyfile(current / START, unextracted / START)
+        warning = fresh.verify_error_pause(unextracted, START, "")
+        assert "请先把压缩包解压到一个文件夹，再双击启动" in warning
+        assert "Extract the ZIP to a folder first" in warning
         with offline([current, older], block_outbound):
             originals = {program: files(program) for program in (current, older)}
             primary, instance, elapsed = fresh.start(current)
@@ -407,7 +452,7 @@ def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) ->
                 flush=True,
             )
             verify_setup_page(fresh, instance)
-            duplicate = fresh.entry(current, "Start Inkstage.cmd")
+            duplicate = fresh.entry(current, START)
             assert duplicate.wait(timeout=TIMEOUT) == 0
             assert primary.poll() is None and len(fresh.browser_records()) == 2
             first, second = fresh.browser_records()
@@ -415,12 +460,13 @@ def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) ->
             assert json.loads(fresh.lock.read_bytes())["pid"] == instance["pid"]
             fresh.console(instance["pid"], "mode")
             assert fresh.json("/api/health")["status"] == "ok"
+            version = fresh.json("/api/meta")["version"]
 
             setup_marker = fresh.home / "config/setup-completed"
             assert not setup_marker.exists()
-            owner, cookie = fresh.signup(instance)
+            owner, project = fresh.signup(instance)
             assert setup_marker.is_file()
-            identifier = seed_running(fresh, owner, cookie)
+            identifier = seed_running(fresh, owner, project)
             fresh.stop(primary, instance["pid"])
             assert row(
                 fresh.database,
@@ -433,7 +479,7 @@ def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) ->
             assert fresh.json("/api/auth/me", cookie=fresh.login())["id"] == owner
             backup_dir = fresh.scratch / "备份 copies"
             assert (
-                fresh.entry(current, "Back up.cmd", f'--to "{backup_dir}"').wait(
+                fresh.entry(current, BACKUP, f'--to "{backup_dir}"').wait(
                     timeout=TIMEOUT
                 )
                 == 0
@@ -446,15 +492,10 @@ def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) ->
                 {"name": "Later", "writing_language": "en"},
                 cookie=fresh.login(),
             )
-            assert (
-                fresh.entry(current, "Reset password.cmd", "--help").wait(
-                    timeout=TIMEOUT
-                )
-                == 0
-            )
+            assert fresh.entry(current, RESET, "--help").wait(timeout=TIMEOUT) == 0
             fresh.stop(restarted, next_instance["pid"])
             assert (
-                fresh.entry(current, "Restore Inkstage.cmd", f'--from "{backup}"').wait(
+                fresh.entry(current, RESTORE, f'--from "{backup}"').wait(
                     timeout=TIMEOUT
                 )
                 == 0
@@ -464,16 +505,17 @@ def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) ->
                 "restore-safety-*/restore-safety-*/inkstage.db"
             )
             assert row(safety, "SELECT count(*) FROM projects") == (2,)
-            for name in (
-                "Start Inkstage.cmd",
-                "Back up.cmd",
-                "Restore Inkstage.cmd",
-                "Reset password.cmd",
-            ):
+            for name in (START, BACKUP, RESTORE, RESET):
                 fresh.verify_error_pause(current, name)
 
             old_process, old_instance, _ = upgrade.start(older)
-            assert upgrade.json("/api/meta")["version"] == "0.0.0"
+            assert upgrade.json("/api/meta")["version"] == version
+            assert instance["build_id"] != old_instance["build_id"]
+            warning = upgrade.verify_error_pause(current, START, "")
+            assert (
+                "older Inkstage build is open" in warning or "旧版墨台还开着" in warning
+            )
+            assert old_process.poll() is None and len(upgrade.browser_records()) == 1
             old_owner, _ = upgrade.signup(old_instance)
             upgrade.stop(old_process, old_instance["pid"])
             assert row(upgrade.database, "SELECT version_num FROM alembic_version") == (
@@ -520,7 +562,22 @@ def main() -> None:
         with zipfile.ZipFile(args.archive) as archive:
             current = scratch / "墨台 新版"
             older = scratch / "墨台 旧版"
-            archive.extractall(current)
+            members = [member for member in archive.infolist() if not member.is_dir()]
+            subprocess.run(
+                [
+                    str(ROOT / "System32/WindowsPowerShell/v1.0/powershell.exe"),
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-File",
+                    str(Path(__file__).with_name("extract-explorer.ps1").resolve()),
+                    str(args.archive.resolve()),
+                    str(current),
+                    str(len(members)),
+                    str(sum(member.file_size for member in members)),
+                ],
+                check=True,
+                timeout=TIMEOUT + 30,
+            )
             archive.extractall(older)
         exercise(current / "Inkstage", older / "Inkstage", scratch, args.block_outbound)
     print("Windows package acceptance passed.", flush=True)

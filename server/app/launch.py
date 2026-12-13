@@ -121,7 +121,7 @@ async def _reset(config: LaunchConfig) -> None:
     say("reset_ok")
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def main(argv: Sequence[str] | None = None, *, build_id: str | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv in (["--help"], ["-h"]) or (
         len(argv) == 2
@@ -143,7 +143,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args is not None and args.command == "start":
             from app.launch_server import start
 
-            return start(config, args.no_browser, empty=args.empty)
+            return start(config, args.no_browser, empty=args.empty, build_id=build_id)
         config.export()
         if args is None:
             from app import cli

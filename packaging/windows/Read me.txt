@@ -1,22 +1,22 @@
 Inkstage on Windows
 
 1. Extract the entire ZIP to a folder you can write to. Open that folder
-   and double-click “Start Inkstage”. Your browser opens on this computer.
+   and double-click “启动墨台 (Start Inkstage).cmd”. Your browser opens on this computer.
    On the first start, create an account. Keep the Inkstage window open
    while you work. Close it to stop. If you close the browser tab, double-click
-   “Start Inkstage” again to reopen it.
+   “启动墨台 (Start Inkstage).cmd” again to reopen it.
 
 2. Your work lives in %LOCALAPPDATA%\Inkstage\data. Paste that address
    into File Explorer to find it. Settings are under the same Inkstage
    folder in “config”. Keep the data folder on this computer.
 
-3. Double-click “Back up” and choose where to save a copy, such as a USB
+3. Double-click “备份作品 (Back up).cmd” and choose where to save a copy, such as a USB
    drive. You can do this while working. Automatic backups are made only
    when you start Inkstage. Each copy contains the whole database.
    The key file stays on this computer, so on a new computer enter your
-   model keys again. Double-click “Reset password” to set a new admin password.
+   model keys again. Double-click “重置密码 (Reset password).cmd” to set a new admin password.
 
-4. To restore, close Inkstage, double-click “Restore Inkstage”, and choose a
+4. To restore, close Inkstage, double-click “恢复墨台 (Restore Inkstage).cmd”, and choose a
    copy. If your copy is elsewhere, paste the address of its folder when
    asked. If the Start window says the database is missing, check whether
    you moved the folder or disconnected its drive before starting empty.
@@ -27,6 +27,7 @@ Inkstage on Windows
 5. To upgrade, close Inkstage, extract the new ZIP to a new folder, and
    start it there. Your work and settings stay in the same Inkstage folder.
    Keep a backup before upgrading.
+   “版本信息 (Build).txt” shows the build installed in each folder.
 
 Windows may warn that this ZIP or its programs are unsigned. Confirm that
 you obtained the ZIP from the Inkstage project and verify the published

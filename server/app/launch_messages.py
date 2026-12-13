@@ -2,14 +2,19 @@ import ctypes
 import locale
 import sys
 
+_START = "启动墨台 (Start Inkstage).cmd"
+_BACKUP = "备份作品 (Back up).cmd"
+_RESTORE = "恢复墨台 (Restore Inkstage).cmd"
+_RESET = "重置密码 (Reset password).cmd"
+
 MESSAGES = {
     "en": {
         "help": (
             "Start Inkstage or manage its local data.\n"
-            "  Start Inkstage [--no-browser] [--empty]\n"
-            "  Back up --to FOLDER [--include-key]\n"
-            "  Restore Inkstage [--from COPY | --folder FOLDER]\n"
-            "  Reset password"
+            f"  {_START} [--no-browser] [--empty]\n"
+            f"  {_BACKUP} --to FOLDER [--include-key]\n"
+            f"  {_RESTORE} [--from COPY | --folder FOLDER]\n"
+            f"  {_RESET}"
         ),
         "arguments": "Invalid command arguments. Use --help for usage.",
         "config": "Check the settings in {path} and any INKSTAGE environment settings.",
@@ -52,11 +57,14 @@ MESSAGES = {
         "boot": "Inkstage is starting. Keep this window open.",
         "starting": "Inkstage is already starting or stopping. Try again shortly.",
         "running": "Inkstage is already running at {url}.",
-        "running_other_version": "Close the running version, then start this version.",
+        "running_other_version": (
+            "An older Inkstage build is open. Close its window first."
+        ),
+        "build_missing": "Build information is missing. Extract the entire ZIP again.",
         "ready": (
             "Inkstage is open at {url} with data in {data}. "
             "Keep this window open or close it to stop. "
-            "Use Back up to save a copy elsewhere."
+            f"Use {_BACKUP} to save a copy elsewhere."
         ),
         "browser": "The browser could not open. Start Inkstage again to retry.",
         "startup": "Inkstage could not start. Keep the files in {path} and try again.",
@@ -76,19 +84,19 @@ MESSAGES = {
         ),
         "empty_database": "The database at {path} is empty.",
         "backup_date": "Backup date {date}.",
-        "recovery_copy": "In Restore Inkstage, select the verified copy at {path}.",
-        "safety_available": "Restore Inkstage also lists earlier safety folders.",
+        "recovery_copy": f"In {_RESTORE}, select the verified copy at {{path}}.",
+        "safety_available": f"{_RESTORE} also lists earlier safety folders.",
         "no_recovery_copy": "No verified copy in {path}. Check other backup folders.",
         "choose_empty": (
-            "Open Restore Inkstage to recover a copy or look in another folder. "
-            "To start empty, type EMPTY in the Start Inkstage window."
+            f"Open {_RESTORE} to recover a copy or look in another folder. "
+            f"To start empty, type EMPTY in the {_START} window."
         ),
         "empty_prompt": "Type EMPTY and press Enter to start with an empty database. ",
         "empty_word": "empty",
         "empty_cancelled": "Inkstage did not start and left your data as it was.",
-        "empty_refused": "Empty start cancelled. Open Restore Inkstage to find a copy.",
+        "empty_refused": f"Empty start cancelled. Open {_RESTORE} to find a copy.",
         "empty_confirmed": "Starting with an empty database as requested.",
-        "recover_damaged": "Use Restore Inkstage when you have a verified copy.",
+        "recover_damaged": f"Use {_RESTORE} when you have a verified copy.",
         "migration": "The data upgrade failed at {path}. Keep the file and retry.",
         "migration_copy": "The data upgrade failed. Keep the verified copy at {path}.",
         "backup_ok": "A verified database backup was written to {path}.",
@@ -98,7 +106,7 @@ MESSAGES = {
         ),
         "daily_failed": (
             "Today's backup could not be saved in {path}. Check space and access, "
-            "or use Back up to save a copy elsewhere."
+            f"or use {_BACKUP} to save a copy elsewhere."
         ),
         "backup_missing": "There is no SQLite database to back up.",
         "backup_postgres": "Use pg_dump to back up the PostgreSQL database.",
@@ -123,7 +131,8 @@ MESSAGES = {
         "restore_moved_copy": "Restore the database from this folder? [y/N] ",
         "restore_found_database": "Found a database at {path}.",
         "restore_cancelled": "Restore cancelled. You can start Inkstage normally.",
-        "restore_choice_invalid": "Run Restore again and enter a number from the list.",
+        "restore_choice_invalid": f"Open {_RESTORE} and enter a number from the list.",
+        "restore_folder_missing": "The folder {path} was not found.",
         "restore_invalid": "{path} failed verification. Choose another copy.",
         "restore_failed": (
             "Could not prepare a restore in {path}. Check free space and access."
@@ -144,10 +153,10 @@ MESSAGES = {
     "zh": {
         "help": (
             "启动墨台或管理本地数据。\n"
-            "  启动墨台 [--no-browser] [--empty]\n"
-            "  备份 --to 目录 [--include-key]\n"
-            "  恢复墨台 [--from 副本 | --folder 目录]\n"
-            "  重置密码"
+            f"  {_START} [--no-browser] [--empty]\n"
+            f"  {_BACKUP} --to 目录 [--include-key]\n"
+            f"  {_RESTORE} [--from 副本 | --folder 目录]\n"
+            f"  {_RESET}"
         ),
         "arguments": "命令参数无效。请使用 --help 查看用法。",
         "config": "请检查 {path} 和以 INKSTAGE 开头的环境设置，再启动墨台。",
@@ -183,11 +192,12 @@ MESSAGES = {
         "boot": "正在启动墨台，请保持窗口打开。",
         "starting": "墨台正在启动或退出。请稍后重试。",
         "running": "墨台已在 {url} 运行。",
-        "running_other_version": "当前窗口运行的是另一个版本，请关闭它再启动此版本。",
+        "running_other_version": "旧版墨台还开着，请先关闭它的窗口。",
+        "build_missing": "找不到版本信息，请重新解压整个压缩包。",
         "ready": (
             "墨台已启动，网址是 {url}。你的数据保存在 {data}。"
             "使用时请保持这个窗口打开，关闭窗口即可退出。"
-            "要把副本存到别处，请打开「备份」。"
+            f"要把副本存到别处，请打开「{_BACKUP}」。"
         ),
         "browser": "无法打开浏览器。请再次启动墨台以重试。",
         "startup": "墨台无法启动，请保留 {path} 中的文件并重试。",
@@ -203,26 +213,28 @@ MESSAGES = {
         ),
         "empty_database": "数据库 {path} 是空的。",
         "backup_date": "找到备份，日期为 {date}。",
-        "recovery_copy": "请使用「恢复墨台」选择最近校验通过的副本 {path}。",
-        "safety_available": "「恢复墨台」也会列出历次恢复前保存的数据。",
+        "recovery_copy": f"请使用「{_RESTORE}」选择最近校验通过的副本 {{path}}。",
+        "safety_available": f"「{_RESTORE}」也会列出历次恢复前保存的数据。",
         "no_recovery_copy": "在 {path} 找不到校验通过的副本，请检查其他备份位置。",
         "choose_empty": (
-            "请打开「恢复墨台」还原副本或到其他文件夹查找。"
-            "如果要从空白开始，请在启动窗口输入「空白」。"
+            f"请打开「{_RESTORE}」还原副本或到其他文件夹查找。"
+            f"如果要从空白开始，请在「{_START}」窗口输入「空白」。"
         ),
         "empty_prompt": "如要从空白开始，请输入「空白」并按回车。 ",
         "empty_word": "空白",
         "empty_cancelled": "墨台未启动，原有数据保持不变。",
-        "empty_refused": "已取消从空白开始。可以先打开「恢复墨台」查看可用的副本。",
+        "empty_refused": f"已取消从空白开始。可以打开「{_RESTORE}」查看可用的副本。",
         "empty_confirmed": "墨台将从空白开始。启动后，请在浏览器中完成设置。",
-        "recover_damaged": "如有校验通过的副本，请打开「恢复墨台」。",
+        "recover_damaged": f"如有校验通过的副本，请打开「{_RESTORE}」。",
         "migration": "升级 {path} 时出错，请保留文件并重试。",
         "migration_copy": "升级数据时出错，请保留校验通过的副本 {path}。",
         "backup_ok": "备份已保存至 {path}，并已验证可以读取。",
         "backup_failed": (
             "无法在 {path} 保存校验通过的副本，请检查空间、文件夹和源文件。"
         ),
-        "daily_failed": "无法在 {path} 保存今日备份，请检查空间或选用「备份」另存。",
+        "daily_failed": (
+            f"无法在 {{path}} 保存今日备份，请检查空间或选用「{_BACKUP}」另存。"
+        ),
         "backup_missing": "找不到可备份的数据库，请检查数据文件夹。",
         "backup_postgres": "请使用 pg_dump 备份 PostgreSQL 数据库。",
         "postgres_migration": (
@@ -243,7 +255,8 @@ MESSAGES = {
         "restore_moved_copy": "恢复这个文件夹里的数据库？输入 y 确认，或按回车取消。 ",
         "restore_found_database": "在 {path} 找到了数据库。",
         "restore_cancelled": "已取消恢复，可照常启动墨台。",
-        "restore_choice_invalid": "请重新打开「恢复墨台」并输入列表中的编号。",
+        "restore_choice_invalid": f"请重新打开「{_RESTORE}」并输入列表中的编号。",
+        "restore_folder_missing": "找不到文件夹 {path}。",
         "restore_invalid": "副本 {path} 校验未通过，请选择其他副本。",
         "restore_failed": "无法在 {path} 准备恢复，请检查空间及文件夹是否可写。",
         "restore_pending": "恢复尚未完成，文件在 {path}。请关闭占用数据的程序后重试。",

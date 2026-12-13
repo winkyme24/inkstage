@@ -120,7 +120,8 @@ def test_real_start_protects_backups_and_requires_empty_choice(
     assert stopped.returncode == 1
     assert ("is empty" if empty_file else "is missing") in stopped.stdout
     assert "Backup date" in stopped.stdout and good.name in stopped.stdout
-    assert "Start Inkstage window" in stopped.stdout and "python" not in stopped.stdout
+    assert "启动墨台 (Start Inkstage).cmd" in stopped.stdout
+    assert "python" not in stopped.stdout
     assert database.exists() == empty_file
     if empty_file:
         assert not database.stat().st_size
@@ -198,6 +199,10 @@ def test_completed_setup_guards_missing_database_even_without_a_copy(
     assert not data.exists() and marker.is_file()
 
     interactive = "import sys\nsys.stdin.isatty = lambda: True\n" + _MAIN
+    absent = tmp_path / "missing backup folder"
+    wrong_folder = _run("restore", script=interactive, answer=f"{absent}\n")
+    assert wrong_folder.returncode == 1
+    assert f"The folder {absent} was not found." in wrong_folder.stdout
     restored = _run("restore", script=interactive, answer=f"{moved}\ny\n")
     assert restored.returncode == 0 and "replacement is in place" in restored.stdout
     marker.unlink()  # A prior launcher did not write a setup record.
@@ -211,6 +216,9 @@ def test_completed_setup_guards_missing_database_even_without_a_copy(
         with httpx.Client(base_url=public, trust_env=False) as client:
             assert client.get("/api/meta").json()["setup_required"] is True
         assert marker.is_file()
+        assert "The replacement is in place" not in (home / "startup.log").read_text(
+            "utf-8"
+        )
 
 
 def test_real_start_keeps_unversioned_data_with_a_row(home: Path, public: str) -> None:

@@ -1,6 +1,7 @@
 """Assemble the offline Windows x64 archive from the repository and its locks."""
 
 import argparse
+import csv
 import hashlib
 import json
 import os
@@ -15,16 +16,19 @@ from email.parser import BytesParser
 from pathlib import Path
 from typing import Any
 
+from layout import BUILD, FILES
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 PYTHON_ASSET = (
     "cpython-3.12.16+20261211-x86_64-pc-windows-msvc-install_only_stripped.tar.gz"
 )
-PYTHON_URL = (
-    "https://github.com/astral-sh/python-build-standalone/releases/"
-    "download/20261211/" + PYTHON_ASSET.replace("+", "%2B")
+PYTHON_RELEASE = (
+    "https://github.com/astral-sh/python-build-standalone/releases/download/20261211/"
 )
 PYTHON_SHA256 = "7e10570ab4d0c7b21560f86ddf8b2214f4192a9ec4428c57b8250adab68755cd"
+NOTICE_ASSET = "cpython-3.12.16+20261211-x86_64-pc-windows-msvc-pgo-full.tar.zst"
+NOTICE_SHA256 = "613f47f3b8b8631f705b31381b27ddfa53edd9c9b744b0fa50dc1bd9dd285016"
 
 
 def run(*args: str, cwd: Path = ROOT, capture: bool = False) -> bytes:
@@ -36,21 +40,26 @@ def run(*args: str, cwd: Path = ROOT, capture: bool = False) -> bytes:
     )
 
 
-def unpack_python(cache: Path, destination: Path) -> None:
-    archive = cache / PYTHON_ASSET
+def verified_archive(cache: Path, asset: str, expected: str) -> Path:
+    archive = cache / asset
     if not archive.is_file():
         temporary = archive.with_suffix(".download")
-        with urllib.request.urlopen(PYTHON_URL, timeout=60) as response:
+        url = PYTHON_RELEASE + asset.replace("+", "%2B")
+        with urllib.request.urlopen(url, timeout=60) as response:
             with temporary.open("wb") as output:
                 shutil.copyfileobj(response, output)
         temporary.replace(archive)
     with archive.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
-        if digest != PYTHON_SHA256:
-            raise SystemExit("The pinned Python archive failed SHA-256 verification.")
-        stream.seek(0)
-        with tarfile.open(fileobj=stream, mode="r:gz") as bundle:
-            bundle.extractall(destination, filter="data")
+        if digest != expected:
+            raise SystemExit(f"The pinned archive {asset} failed SHA-256 verification.")
+    return archive
+
+
+def unpack_python(cache: Path, destination: Path) -> None:
+    archive = verified_archive(cache, PYTHON_ASSET, PYTHON_SHA256)
+    with tarfile.open(archive, mode="r:gz") as bundle:
+        bundle.extractall(destination, filter="data")
     if not (destination / "python/python.exe").is_file():
         raise SystemExit("Python archive is missing its Windows interpreter.")
 
@@ -63,7 +72,8 @@ def license_files(directory: Path) -> Iterator[Path]:
             yield path
 
 
-def python_licenses(site: Path, destination: Path) -> None:
+def python_licenses(site: Path, destination: Path) -> dict[Path, list[str]]:
+    natives = {}
     for distribution in sorted(site.glob("*.dist-info")):
         info = BytesParser().parsebytes((distribution / "METADATA").read_bytes())
         target = destination / distribution.name.removesuffix(".dist-info")
@@ -81,15 +91,62 @@ def python_licenses(site: Path, destination: Path) -> None:
             copies.add(source)
         if not copies:
             raise SystemExit(f"No licence file in {distribution.name}")
+        notices = []
         for source in sorted(copies):
             if not source.resolve().is_relative_to(distribution.resolve()):
                 raise SystemExit(f"Unsafe licence file in {distribution.name}")
             target_file = target / source.relative_to(distribution)
             target_file.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target_file)
+            notices.append(target_file.relative_to(destination.parent).as_posix())
+        with (distribution / "RECORD").open(encoding="utf-8", newline="") as record:
+            for name, *_ in csv.reader(record):
+                path = (site / name).resolve()
+                if path.suffix.lower() in {".dll", ".pyd"}:
+                    if path in natives:
+                        raise SystemExit(f"Multiple wheels claim {name}")
+                    natives[path] = notices
+    return natives
 
 
-def install_python_dependencies(package: Path, scratch: Path) -> None:
+def native_licenses(package: Path, cache: Path, wheels: dict[Path, list[str]]) -> None:
+    archive = verified_archive(cache, NOTICE_ASSET, NOTICE_SHA256)
+    runtime: dict[str, list[str]] = json.loads(
+        (HERE / "runtime-licenses.json").read_bytes()
+    )
+    root = package / "Licenses/Python runtime"
+    root.mkdir(parents=True)
+    for name in sorted({name for notices in runtime.values() for name in notices}):
+        if name == "LICENSE.runtime.txt":
+            content = (package / "python/LICENSE.txt").read_bytes()
+        else:
+            content = run(
+                "tar.exe", "-xOf", str(archive), f"python/licenses/{name}", capture=True
+            )
+        if not content.strip():
+            raise SystemExit(f"Empty Python runtime licence {name}")
+        (root / name).write_bytes(content)
+
+    inventory = {}
+    for path in sorted(package.rglob("*")):
+        if not path.is_file() or path.suffix.lower() not in {".dll", ".pyd"}:
+            continue
+        relative = path.relative_to(package).as_posix()
+        if wheel := wheels.get(path.resolve()):
+            inventory[relative] = ", ".join(wheel)
+        elif notices := runtime.get(relative):
+            inventory[relative] = ", ".join(
+                f"Python runtime/{name}" for name in notices
+            )
+        else:
+            raise SystemExit(f"Shipped native file has no named licence: {relative}")
+    (package / "Licenses/Native files.txt").write_text(
+        "".join(f"{binary}: {notices}\n" for binary, notices in inventory.items()),
+        encoding="utf-8",
+    )
+
+
+def install_python_dependencies(package: Path, scratch: Path) -> dict[Path, list[str]]:
     python = package / "python/python.exe"
     site = package / "python/Lib/site-packages"
     requirements = scratch / "requirements.txt"
@@ -118,9 +175,9 @@ def install_python_dependencies(package: Path, scratch: Path) -> None:
         "-r",
         str(requirements),
     )
-    python_licenses(site, package / "Licenses/Python packages")
     # CPython's site module interprets this relative to site-packages after relocation.
     (site / "inkstage.pth").write_text("../../../server\n", encoding="ascii")
+    return python_licenses(site, package / "Licenses/Python packages")
 
 
 def web_dependencies(tree: dict[str, Any]) -> Iterator[tuple[str, dict[str, Any]]]:
@@ -201,31 +258,28 @@ def build(output: Path, cache: Path) -> Path:
     version = tomllib.loads(
         (ROOT / "server/pyproject.toml").read_text(encoding="utf-8")
     )["project"]["version"]
+    revision = run("git", "rev-parse", "HEAD", capture=True).decode("ascii").strip()
     with tempfile.TemporaryDirectory(prefix="inkstage-build-") as scratch_path:
         scratch = Path(scratch_path)
         package = scratch / "Inkstage"
         package.mkdir()
         unpack_python(cache, package)
-        install_python_dependencies(package, scratch)
+        wheels = install_python_dependencies(package, scratch)
         copy_tracked_server(package)
         build_web(package)
-        for name in (
-            "Start Inkstage.cmd",
-            "Back up.cmd",
-            "Restore Inkstage.cmd",
-            "Reset password.cmd",
-            "Read me.txt",
-            "Read me.zh-CN.txt",
-            "entry.py",
-        ):
-            shutil.copyfile(HERE / name, package / name)
+        for source, name in FILES.items():
+            shutil.copyfile(HERE / source, package / name)
+        (package / BUILD).write_text(
+            f"Inkstage {version}\n{revision}\n", encoding="utf-8"
+        )
+        native_licenses(package, cache, wheels)
         shutil.copyfile(ROOT / "LICENSE", package / "LICENSE")
         print(
             "Runtime Python SHA-256:",
             PYTHON_SHA256,
             flush=True,
         )
-        archive = output / f"Inkstage-{version}-Windows-x64.zip"
+        archive = output / f"Inkstage-{version}+{revision[:12]}-Windows-x64.zip"
         with tempfile.TemporaryDirectory(
             prefix=".inkstage-zip-", dir=output
         ) as staging:

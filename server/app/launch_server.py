@@ -4,6 +4,7 @@ import errno
 import hmac
 import ipaddress
 import json
+import logging
 import os
 import secrets
 import signal
@@ -14,8 +15,10 @@ import webbrowser
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import asdict, dataclass, field, replace
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from threading import Event, Thread
+from typing import Any
 from urllib.parse import quote
 
 import httpx
@@ -48,6 +51,7 @@ class Instance:
     public_url: str
     proof_key: str = field(repr=False)
     setup_token: str | None = field(repr=False)
+    build_id: str | None = None
 
     @property
     def probe_url(self) -> str:
@@ -122,7 +126,9 @@ def _clear_browser_secrets() -> None:
     os.environ.pop("INKSTAGE_SETUP_TOKEN", None)
 
 
-def _reopen(path: Path, no_browser: bool, client: httpx.Client) -> bool:
+def _reopen(
+    path: Path, no_browser: bool, client: httpx.Client, build_id: str | None = None
+) -> bool:
     instance = _read_instance(path)
     if instance is None:
         return False
@@ -136,8 +142,8 @@ def _reopen(path: Path, no_browser: bool, client: httpx.Client) -> bool:
     setup_required = _setup_required(response, instance.proof_key, challenge)
     if setup_required is None:
         return False
-    if response.json().get("version") != VERSION:
-        say("running_other_version")
+    if instance.build_id != build_id or response.json().get("version") != VERSION:
+        raise LaunchError("running_other_version")
     say("running", url=instance.public_url)
     _clear_browser_secrets()
     _open_browser(instance, setup_required, no_browser)
@@ -318,8 +324,44 @@ async def _serve(
             timeout_graceful_shutdown=2,
         )
     )
-    with _console_shutdown(server):
+    with _console_shutdown(server), _log_disconnects(config.directory):
         await _run_server(server, settings, sock, path, instance, no_browser)
+
+
+@contextmanager
+def _log_disconnects(directory: Path) -> Iterator[None]:
+    loop = asyncio.get_running_loop()
+    previous = loop.get_exception_handler()
+    logger = logging.Logger("inkstage.launcher.disconnect")
+    output = _DisconnectLog(
+        directory / "launcher.log",
+        maxBytes=65536,
+        backupCount=1,
+        encoding="utf-8",
+        delay=True,
+    )
+    logger.addHandler(output)
+
+    def handle(loop: asyncio.AbstractEventLoop, context: dict[str, Any]) -> None:
+        if isinstance(context.get("exception"), ConnectionResetError):
+            logger.warning("Browser connection closed (ConnectionResetError)")
+        elif previous is None:
+            loop.default_exception_handler(context)
+        else:
+            previous(loop, context)
+
+    loop.set_exception_handler(handle)
+    try:
+        yield
+    finally:
+        loop.set_exception_handler(previous)
+        output.close()
+
+
+class _DisconnectLog(RotatingFileHandler):
+    def handleError(self, record: logging.LogRecord) -> None:
+        # A full disk cannot make a transport error spill to the console.
+        pass
 
 
 async def _run_server(
@@ -413,7 +455,13 @@ def _confirm_empty() -> bool:
         return False
 
 
-def start(config: LaunchConfig, no_browser: bool, *, empty: bool = False) -> int:
+def start(
+    config: LaunchConfig,
+    no_browser: bool,
+    *,
+    empty: bool = False,
+    build_id: str | None = None,
+) -> int:
     path = config.directory / "launch.lock"
     guard_path = config.directory / "launch.guard"
     try:
@@ -426,7 +474,7 @@ def start(config: LaunchConfig, no_browser: bool, *, empty: bool = False) -> int
             while not try_lock(guard):
                 if empty:
                     raise LaunchError("restore_running")
-                if _reopen(path, no_browser, client):
+                if _reopen(path, no_browser, client, build_id):
                     return 0
                 if time.monotonic() >= deadline:
                     raise LaunchError("starting")
@@ -483,6 +531,7 @@ def start(config: LaunchConfig, no_browser: bool, *, empty: bool = False) -> int
                 public,
                 secrets.token_urlsafe(),
                 token,
+                build_id,
             )
             with suppress(KeyboardInterrupt):
                 asyncio.run(_serve(config, listener, path, instance, no_browser))

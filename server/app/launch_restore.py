@@ -87,9 +87,11 @@ def finish_restore(database: Path) -> None:
         # remains available even if shutdown happens immediately after this.
         pending.rename(destination)
         sync_directory(database.parent)
+        restored_data = database.stat().st_size > 0
     except (OSError, ValueError):
         raise LaunchError("restore_pending", path=pending) from None
-    say("restore_ok", path=destination / archive.name)
+    if restored_data:
+        say("restore_ok", path=destination / archive.name)
 
 
 def _source_set(source: Path) -> dict[Path, tuple[int, int, int, int]]:
@@ -216,6 +218,8 @@ def _choose_other_folder(database: Path) -> Path | None:
     if not folder:
         return None
     path = Path(folder)
+    if not path.is_dir():
+        raise LaunchError("restore_folder_missing", path=path)
     database_copy = path / database.name
     if _regular(database_copy):
         # A moved data folder can hold the original database rather than a named copy.
