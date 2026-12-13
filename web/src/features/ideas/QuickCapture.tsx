@@ -2,8 +2,11 @@ import { useMutation } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { fieldErrors } from "../../api/errors";
+import { PrimaryAction, QuietAction } from "../../shared/Actions";
 import { Dialog } from "../../shared/Dialog";
+import { GrowingTextarea } from "../../shared/Fields";
 import { Notice } from "../../shared/Notice";
+import { SavedReceipt, useSavedReceipt } from "../../shared/SavedReceipt";
 import type { Draft, DraftStore } from "../../shared/draft-store";
 import { useApi } from "../../shell/api-context";
 import { useProject } from "../../shell/project-context";
@@ -53,7 +56,7 @@ function CaptureForm({
   const inputId = useId();
   const hintId = useId();
   const [open, setOpen] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const receipt = useSavedReceipt();
   const submitting = useRef(false);
   const draft = useIdeaDraft<{ text: string }>(
     store,
@@ -63,15 +66,17 @@ function CaptureForm({
   );
   const text = draft.draft?.fields.text ?? "";
   const composition = useCompositionGuard();
+  const visibleView = useRef(visible);
   useEffect(() => {
-    if (!visible) setSaved(false);
-  }, [visible]);
+    if (visibleView.current && !visible) receipt.clear();
+    visibleView.current = visible;
+  }, [receipt, visible]);
   const save = useMutation({
     mutationFn: (snapshot: Draft<{ text: string }>) =>
       draft.save(snapshot, () => sendCapture(api, id, snapshot)),
     async onSuccess() {
       setOpen(false);
-      setSaved(true);
+      if (visibleView.current) receipt.saved();
       await refresh();
     },
     onError(error) {
@@ -96,19 +101,14 @@ function CaptureForm({
     )
       return;
     submitting.current = true;
-    setSaved(false);
+    receipt.clear();
     save.mutate(snapshot);
   }
 
   const saveButton = (
-    <button
-      type="submit"
-      form={formId}
-      className={styles.primary}
-      disabled={!ready}
-    >
+    <PrimaryAction type="submit" form={formId} disabled={!ready}>
       {save.isPending ? t("patterns:saving") : t("patterns:save")}
-    </button>
+    </PrimaryAction>
   );
   const message =
     failure && !textError
@@ -132,21 +132,20 @@ function CaptureForm({
         {t("ideas:captureField")}
       </label>
       <div className={styles.captureControls}>
-        <textarea
+        <GrowingTextarea
           id={inputId}
           ref={input}
           name="text"
-          rows={1}
+          variant="compact"
           lang={language}
           value={text}
           readOnly={save.isPending}
           aria-describedby={hintId}
           aria-invalid={textError ? true : undefined}
-          onChange={(event) => {
-            const next = event.target.value;
+          onChange={(next) => {
             if (next) draft.write({ text: next });
             else draft.clear();
-            setSaved(false);
+            receipt.clear();
             if (save.isError) save.reset();
           }}
           onKeyDown={(event) => {
@@ -184,20 +183,22 @@ function CaptureForm({
             {t("ideas:pendingCaptureFailed")} {failure.message}
           </Notice>
         )}
-        {visible && saved && (
+        {visible && filtered && receipt.revision !== undefined ? (
           <p className={styles.receipt} role="status">
-            {filtered ? t("ideas:capturedFiltered") : t("ideas:captured")}
+            {t("ideas:capturedFiltered")}
           </p>
+        ) : (
+          <SavedReceipt revision={visible ? receipt.revision : undefined} />
         )}
       </>
     );
   return (
     <div className={styles.headerCapture}>
       <Dialog
-        title={t("ideas:quickCapture")}
+        title={t("ideas:captureTitle")}
         open={open}
         onOpenChange={(next) => {
-          if (next) setSaved(false);
+          if (next) receipt.clear();
           setOpen(next);
         }}
         busy={save.isPending}
@@ -210,25 +211,19 @@ function CaptureForm({
         }
         actions={
           <>
-            <button
-              type="button"
-              className={styles.quiet}
+            <QuietAction
               disabled={save.isPending}
               onClick={() => setOpen(false)}
             >
               {t("patterns:cancel")}
-            </button>
+            </QuietAction>
             {saveButton}
           </>
         }
       >
         {form}
       </Dialog>
-      {saved && !open && (
-        <span className={styles.headerReceipt} role="status">
-          {t("ideas:captured")}
-        </span>
-      )}
+      <SavedReceipt revision={open ? undefined : receipt.revision} onHeader />
     </div>
   );
 }

@@ -83,7 +83,7 @@ it("keeps the screen frame while loading, offers retry, and shows the empty stat
   );
   list([]);
   await userEvent.click(screen.getByRole("button", { name: "Try again" }));
-  expect(await screen.findByText("No matching ideas")).toBeVisible();
+  expect(await screen.findByText("No kept ideas")).toBeVisible();
   await accessible();
 });
 
@@ -221,7 +221,7 @@ it("retries just the idea update after an unplaced node has been created", async
         : HttpResponse.json<Idea>({ ...idea, status: "discarded" });
     }),
   );
-  await renderWithProviders({ path });
+  const page = await renderWithProviders({ path });
   await userEvent.click(
     await screen.findByRole("button", { name: "Turn into an unplaced node" }),
   );
@@ -249,7 +249,17 @@ it("retries just the idea update after an unplaced node has been created", async
   await userEvent.keyboard("{Escape}");
   expect(screen.queryByRole("dialog")).toBeNull();
   await userEvent.click(
-    screen.getByRole("button", { name: "Finish updating the idea" }),
+    screen.getByRole("button", { name: "Review conversion" }),
+  );
+  expect(
+    await within(screen.getByRole("dialog")).findByRole("button", {
+      name: "Retry idea update",
+    }),
+  ).toBeVisible();
+  page.unmount();
+  await renderWithProviders({ path });
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Turn into an unplaced node" }),
   );
   await userEvent.click(
     within(await screen.findByRole("dialog")).getByRole("button", {
@@ -301,13 +311,13 @@ it("discards and brings back an idea, then deletes and restores it", async () =>
   );
   await renderWithProviders({ path });
   await userEvent.click(await screen.findByRole("button", { name: "Discard" }));
-  await screen.findByText("No matching ideas");
+  await screen.findByText("No kept ideas");
   await userEvent.click(screen.getByRole("button", { name: "Discarded" }));
   await userEvent.click(
     await screen.findByRole("button", { name: "Bring back" }),
   );
   await screen.findByText("No matching ideas");
-  await userEvent.click(screen.getByRole("button", { name: "Loose" }));
+  await userEvent.click(screen.getByRole("button", { name: "Kept" }));
   await userEvent.click(
     await screen.findByRole("button", { name: "Delete idea" }),
   );
@@ -315,13 +325,13 @@ it("discards and brings back an idea, then deletes and restores it", async () =>
   await userEvent.click(
     within(confirm).getByRole("button", { name: "Delete idea" }),
   );
-  await screen.findByText("No matching ideas");
+  await screen.findByText("No kept ideas");
   await userEvent.click(screen.getByRole("link", { name: "Recently deleted" }));
   await userEvent.click(
     await screen.findByRole("button", { name: "Restore idea" }),
   );
   expect(await screen.findByText("No recently deleted ideas")).toBeVisible();
-  await userEvent.click(screen.getByRole("button", { name: "Loose" }));
+  await userEvent.click(screen.getByRole("button", { name: "Kept" }));
   expect(await screen.findByText(idea.text)).toBeVisible();
 });
 
@@ -396,7 +406,7 @@ it("keeps capture text across views and remounts and reports a save that fails i
     target: { value: "The observatory reopens at dawn." },
   });
   await userEvent.click(screen.getByRole("link", { name: "Recently deleted" }));
-  await userEvent.click(screen.getByRole("button", { name: "Loose" }));
+  await userEvent.click(screen.getByRole("button", { name: "Kept" }));
   expect(await screen.findByRole("textbox", { name: "New idea" })).toHaveValue(
     "The observatory reopens at dawn.",
   );
@@ -412,7 +422,7 @@ it("keeps capture text across views and remounts and reports a save that fails i
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "The server refused this idea.",
   );
-  await userEvent.click(screen.getByRole("button", { name: "Loose" }));
+  await userEvent.click(screen.getByRole("button", { name: "Kept" }));
   const recovered = await screen.findByRole("textbox", { name: "New idea" });
   expect(recovered).toHaveValue("The observatory reopens at dawn.");
   fireEvent.change(recovered, { target: { value: "" } });
@@ -449,6 +459,12 @@ it("ignores a repeated click when another idea moves under the pointer", async (
     ...mouse,
     detail: 2,
   });
-  expect(patch.mock.calls).toEqual([[idea.id]]);
-  expect(screen.getByText(second.text)).toBeVisible();
+  const remaining = screen.getByText(second.text);
+  expect(remaining).toBeVisible();
+  const lastRemoved = waitForElementToBeRemoved(remaining);
+  fireEvent.click(screen.getByRole("button", { name: "Discard" }), {
+    detail: 0,
+  });
+  await lastRemoved;
+  expect(patch.mock.calls).toEqual([[idea.id], [second.id]]);
 });

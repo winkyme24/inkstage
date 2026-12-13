@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import type { KeyboardEvent } from "react";
 import { ApiError } from "../../api/errors";
 import type { components } from "../../api/schema";
@@ -46,16 +46,6 @@ export function outcomeUnknown(error: unknown) {
     error instanceof ApiError &&
     (error.code === "network" || error.code === "unexpected")
   );
-}
-
-export function useDraftReloadVeto(dirty: boolean) {
-  useEffect(() => {
-    if (!dirty) return;
-    const protect = (event: Event) => event.preventDefault();
-    window.addEventListener("inkstage:before-asset-reload", protect);
-    return () =>
-      window.removeEventListener("inkstage:before-asset-reload", protect);
-  }, [dirty]);
 }
 
 export function useCompositionGuard() {

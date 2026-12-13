@@ -1,3 +1,4 @@
+import { QuietAction } from "../../shared/Actions";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Api } from "../../api/client";
@@ -7,7 +8,6 @@ import type { Draft, DraftFields, DraftStore } from "../../shared/draft-store";
 import { useProject } from "../../shell/project-context";
 import { useSignedInUser } from "../../shell/user-context";
 import { hasDraftText, ideaTextLimit } from "./idea-helpers";
-import styles from "./Ideas.module.css";
 
 export const captureResource = "idea-capture";
 export const editResource = "idea-edit";
@@ -126,13 +126,12 @@ export function IdeaDraftFeedback<T extends DraftFields>({
       <Notice
         key={other.version}
         action={
-          <button
+          <QuietAction
             type="button"
-            className={styles.quiet}
             onClick={() => draft.open(other, fallback)}
           >
             {t("ideas:openDraft")}
-          </button>
+          </QuietAction>
         }
       >
         {t("ideas:earlierDraft")}

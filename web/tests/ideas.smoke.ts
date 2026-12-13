@@ -8,12 +8,27 @@ import { test } from "./support/smoke";
 const labels = {
   en: {
     heading: "Idea pool",
-    empty: "No matching ideas",
+    empty: "No kept ideas",
     capture: "Capture an idea",
     draft: "New idea",
     text: "A paper kite lands on the glass roof.",
     convert: "Turn into an unplaced node",
     create: "Create unplaced node",
+    typed: "The caretaker keeps a notebook of every bird that visits.",
+    samples: [
+      {
+        text: "A sparrow steals the brass key from a flowerpot.",
+        tags: ["birds", "keys"],
+      },
+      {
+        text: "The rain gauge fills before the garden paths get wet.",
+        tags: ["weather"],
+      },
+      {
+        text: "A sunflower turns toward the stairwell light.",
+        tags: ["garden", "light"],
+      },
+    ],
     delete: "Delete idea",
     trash: "Recently deleted",
     restore: "Restore idea",
@@ -21,12 +36,18 @@ const labels = {
   },
   "zh-CN": {
     heading: "点子池",
-    empty: "没有符合筛选的点子",
+    empty: "还没有保留的点子",
     capture: "记点子",
     draft: "记个点子",
     text: "一只纸风筝落在玻璃顶上。",
     convert: "转为未安放节点",
     create: "创建未安放节点",
+    typed: "园丁有一本旧笔记，记着每只来过屋顶的小鸟。",
+    samples: [
+      { text: "一只麻雀从花盆里叼走了铜钥匙。", tags: ["小鸟", "钥匙"] },
+      { text: "花园小路还干着，雨量筒已经满了。", tags: ["天气"] },
+      { text: "有一株向日葵朝楼梯口的灯转了过去。", tags: ["花园", "灯光"] },
+    ],
     delete: "删除点子",
     trash: "最近删除",
     restore: "恢复点子",
@@ -93,6 +114,12 @@ for (const locale of ["en", "zh-CN"] as const) {
         ).toBeVisible();
         await expect(page.getByText(text.empty, { exact: true })).toBeVisible();
         await captureState(page, name, "empty");
+        for (const sample of text.samples) {
+          await expect(
+            await page.request.post(`${api}/ideas`, { data: sample }),
+          ).toBeOK();
+        }
+        await page.goto(`/p/${id}`);
         const open = page
           .getByRole("banner")
           .getByRole("button", { name: text.capture });
@@ -110,9 +137,21 @@ for (const locale of ["en", "zh-CN"] as const) {
         await draft.press("Enter");
         await expect(dialog).toBeHidden();
         await expect(open).toBeFocused();
+        await page.goto(path);
         await expect(page.getByText(text.text, { exact: true })).toBeVisible();
+        for (const sample of text.samples) {
+          await expect(
+            page.getByText(sample.text, { exact: true }),
+          ).toBeVisible();
+        }
+        await page.getByRole("textbox", { name: text.draft }).fill(text.typed);
+        await page.reload();
+        await expect(
+          page.getByRole("textbox", { name: text.draft }),
+        ).toHaveValue(text.typed);
         await captureState(page, name, "loaded");
-        await page.getByRole("button", { name: text.convert }).press("Enter");
+        const row = page.getByRole("listitem").filter({ hasText: text.text });
+        await row.getByRole("button", { name: text.convert }).press("Enter");
         await expect(dialog).toBeVisible();
         await captureState(page, name, "conversion");
         await dialog.getByRole("button", { name: text.create }).click();
@@ -122,9 +161,11 @@ for (const locale of ["en", "zh-CN"] as const) {
         const { unplaced } =
           (await outline.json()) as components["schemas"]["OutlineTree"];
         expect(unplaced.map((node) => node.title)).toEqual([text.text]);
-        await page.getByRole("button", { name: text.delete }).click();
+        await row.getByRole("button", { name: text.delete }).click();
+        await expect(dialog).toBeVisible();
+        await captureState(page, name, "delete");
         await dialog.getByRole("button", { name: text.delete }).press("Enter");
-        await expect(page.getByText(text.empty, { exact: true })).toBeVisible();
+        await expect(row).toHaveCount(0);
         await page.getByRole("link", { name: text.trash }).click();
         const restore = page.getByRole("button", { name: text.restore });
         await expect(restore).toBeVisible();

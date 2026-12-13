@@ -13,11 +13,20 @@
 3. Search and page the idea list by status, tag and text. Show tag counts and existing verification notes. Allow editing, discarding, bringing back and deleting ideas. Show a paged Recently Deleted view with restoration. This task brings forward the idea-only trash view described for F16 in the design.
 4. Convert an idea to an unplaced outline node after confirming its title, body and what should happen to the idea. If the node is created and the idea update fails, report both outcomes and allow a retry of only the idea update. Do not automatically replay an uncertain write.
 5. Define query keys in `features/ideas/keys.ts`: `ideasKey.list(projectId, filters, offset)` under `keys.projectData(projectId, "ideas", "list", ...)`, `ideasKey.detail(projectId, ideaId)` under `"ideas", "detail"`, `ideasKey.tags(projectId)` under `"ideas", "tags"`, and `ideasKey.trash(projectId, offset)` under `"trash", "ideas"`. Invalidate the relevant idea and trash keys after a change. Conversion invalidates the project’s `"outline"` and `"ideas"` resource keys.
+6. Use the shared draft store for capture, edits, and conversion progress. Fetch idea detail on each opening and save only changed fields, including any pending tag. Idea writes have no server revision, so concurrent changes to the same field can still overwrite each other.
+7. Follow the shared full-height project layout, quiet actions, and inline save receipt. Keep the sidebar available in Recently Deleted and keep earlier results visible while a new search loads.
 
 ## Tests required
 
 - Exercise loading, empty, loaded, load failure and retry, save failure with retained text, and keyboard and accessibility behavior.
 - Cover project-wide capture, Chinese composition, edit and status transitions, deletion and restoration, and a successful node creation followed by a failed idea update, including a retry that does not create another node.
+- Reopen a saved edit and save again, close and recover a pending tag, keep a capture draft across views and reloads, surface a late save failure, and reject a second click if another idea moves under the pointer.
+
+## Follow-ups
+
+- Status totals need an API count beyond the current page. Tag counts cover both statuses.
+- Render verification records as readable fields once their supported shapes are defined.
+- Carry keyboard focus to the next available action when a row is removed, and restore filter selection and sidebar scroll across project navigation.
 - Run frozen install, lint, type checks, tests, build and smoke on Windows. Use the real app and server with temporary data at 1366 × 768 and 1920 × 1080, in both locales and using mouse and keyboard. Keep screenshots outside the repository.
 
 ## Out of scope

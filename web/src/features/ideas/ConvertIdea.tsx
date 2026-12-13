@@ -1,12 +1,12 @@
+import { PrimaryAction, QuietAction, QuietLink } from "../../shared/Actions";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router";
 import { fieldErrors } from "../../api/errors";
 import { keys } from "../../api/keys";
 import { Dialog } from "../../shared/Dialog";
 import type { DraftStore } from "../../shared/draft-store";
-import { Field } from "../../shared/Fields";
+import { Field, GrowingTextarea } from "../../shared/Fields";
 import { Notice } from "../../shared/Notice";
 import { useApi } from "../../shell/api-context";
 import { useProject } from "../../shell/project-context";
@@ -148,36 +148,29 @@ function ConversionForm({
       busy={convert.isPending}
       actions={
         <>
-          <button
+          <QuietAction
             type="button"
-            className={styles.quiet}
             disabled={convert.isPending}
             onClick={() => close(step !== "create")}
           >
             {step === "create" ? t("patterns:cancel") : t("patterns:close")}
-          </button>
+          </QuietAction>
           {step === "unknown" && !convert.isPending ? (
-            <button
+            <QuietAction
               type="button"
-              className={styles.quiet}
               onClick={() => {
                 draft.write({ ...value, step: "create" });
                 convert.reset();
               }}
             >
               {t("ideas:confirmedNoNode")}
-            </button>
+            </QuietAction>
           ) : (
-            <button
-              type="submit"
-              form={form}
-              disabled={!ready}
-              className={styles.primary}
-            >
+            <PrimaryAction type="submit" form={form} disabled={!ready}>
               {step === "update"
                 ? t("ideas:retryIdeaUpdate")
                 : t("ideas:createNode")}
-            </button>
+            </PrimaryAction>
           )}
         </>
       }
@@ -236,16 +229,13 @@ function ConversionForm({
               : undefined
           }
           control={(props) => (
-            <textarea
+            <GrowingTextarea
               {...props}
-              className={styles.compactText}
-              rows={1}
+              variant="compact"
               lang={language}
               value={body}
               readOnly={step !== "create" || convert.isPending}
-              onChange={(event) =>
-                draft.write({ ...value, body: event.target.value })
-              }
+              onChange={(body) => draft.write({ ...value, body })}
             />
           )}
         />
@@ -279,12 +269,10 @@ function ConversionForm({
           <Notice
             tone="warning"
             action={
-              <Link className={styles.quiet} to={`/p/${id}`}>
-                {t("ideas:checkOutline")}
-              </Link>
+              <QuietLink to={`/p/${id}`}>{t("ideas:checkOutline")}</QuietLink>
             }
           >
-            {t("ideas:unknownNode", { title })}
+            {t("ideas:unknownNode")}
           </Notice>
         )}
         {step === "create" && failure && !Object.keys(fields).length && (

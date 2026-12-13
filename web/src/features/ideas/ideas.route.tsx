@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import type { components } from "../../api/schema";
 import { Pagination, SelectionList } from "../../shared/Collection";
-import { SearchField } from "../../shared/Fields";
+import { QuietAction } from "../../shared/Actions";
 import {
   EmptyState,
   ErrorState,
@@ -78,10 +78,12 @@ function IdeaFiltersPanel({
           onCompositionStart={() => setComposing(true)}
           onCompositionEnd={() => setComposing(false)}
         >
-          <SearchField
-            label={t("ideas:search")}
+          <input
+            type="search"
+            aria-label={t("ideas:search")}
+            placeholder={t("ideas:search")}
             value={search}
-            onChange={setSearch}
+            onChange={(event) => setSearch(event.target.value)}
           />
         </div>
       )}
@@ -96,7 +98,11 @@ function IdeaFiltersPanel({
               if (trashed) void navigate(path);
             }}
           >
-            {t(`common:codes.StatusFilter.${status}`)}
+            {status === "loose"
+              ? t("ideas:keptStatus")
+              : status === "discarded"
+                ? t("ideas:discardedStatus")
+                : t("ideas:allStatus")}
           </button>
         ))}
         <Link
@@ -108,14 +114,11 @@ function IdeaFiltersPanel({
       </nav>
       {!trashed && (
         <>
-          <h2>{t("ideas:tags")}</h2>
+          <h2 className={styles.tagHeading}>{t("ideas:tags")}</h2>
           {filters.tag && (
-            <button
-              type="button"
-              onClick={() => change({ ...filters, tag: "" })}
-            >
+            <QuietAction onClick={() => change({ ...filters, tag: "" })}>
               {t("ideas:clearTag")}
-            </button>
+            </QuietAction>
           )}
           <p className={styles.note}>{t("ideas:tagCounts")}</p>
         </>
@@ -129,6 +132,8 @@ function IdeaFiltersPanel({
       ) : (
         <SelectionList
           label={t("ideas:tags")}
+          layout="project"
+          density="compact"
           state={
             tags.isPending
               ? "loading"
@@ -233,6 +238,8 @@ function IdeaCollection({
   );
   if (!data) return error || <LoadingState />;
   const entries = data.slice(0, pageSize);
+  const unfiltered =
+    !trashed && filters.status === "loose" && !filters.tag && !filters.q;
   const deleted = entries.filter(
     (idea): idea is components["schemas"]["DeletedIdeaOutput"] =>
       "deleted_at" in idea,
@@ -268,9 +275,19 @@ function IdeaCollection({
       ) : (
         <EmptyState
           heading="h2"
-          title={trashed ? t("ideas:trashEmpty") : t("ideas:listEmpty")}
+          title={
+            trashed
+              ? t("ideas:trashEmpty")
+              : unfiltered
+                ? t("ideas:poolEmpty")
+                : t("ideas:listEmpty")
+          }
           description={
-            trashed ? t("ideas:trashEmptyHelp") : t("ideas:listEmptyHelp")
+            trashed
+              ? t("ideas:trashEmptyHelp")
+              : unfiltered
+                ? t("ideas:poolEmptyHelp")
+                : t("ideas:listEmptyHelp")
           }
         />
       )}
@@ -310,7 +327,7 @@ function IdeasPage() {
   const path = ideaPath(id);
   return (
     <ProjectPage
-      title={t(trashed ? "ideas:recentlyDeleted" : "ideas:quickCapture")}
+      title={t(trashed ? "ideas:recentlyDeleted" : "ideas:captureTitle")}
       sidebar={
         <IdeaFiltersPanel
           filters={filters}

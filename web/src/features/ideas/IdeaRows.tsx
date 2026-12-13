@@ -2,8 +2,8 @@ import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import type { MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router";
 import type { components } from "../../api/schema";
+import { QuietAction, QuietLink } from "../../shared/Actions";
 import { ConfirmDialog } from "../../shared/Dialog";
 import { Notice } from "../../shared/Notice";
 import { useApi } from "../../shell/api-context";
@@ -106,9 +106,8 @@ export function IdeaRow({
           ))}
         </ul>
         <div className={styles.actions}>
-          <Link to={ideaPath(id, idea.id)}>{t("ideas:edit")}</Link>
-          <button
-            type="button"
+          <QuietLink to={ideaPath(id, idea.id)}>{t("ideas:edit")}</QuietLink>
+          <QuietAction
             disabled={status.isPending}
             onClick={(event) => {
               if (allowAction(idea.status, event)) status.mutate();
@@ -117,10 +116,10 @@ export function IdeaRow({
             {idea.status === "loose"
               ? t("ideas:discard")
               : t("ideas:bringBack")}
-          </button>
-          <button type="button" onClick={convert}>
-            {resuming ? t("ideas:finishConversion") : t("ideas:convert")}
-          </button>
+          </QuietAction>
+          <QuietAction onClick={convert}>
+            {resuming ? t("ideas:resumeConversion") : t("ideas:convert")}
+          </QuietAction>
           <ConfirmDialog
             open={deleting}
             onOpenChange={(next) => {
@@ -128,14 +127,9 @@ export function IdeaRow({
               setDeleting(next);
             }}
             title={t("ideas:deleteTitle")}
-            description={t("ideas:deleteDescription")}
             confirmLabel={t("ideas:delete")}
             destructive
-            trigger={
-              <button type="button" className={styles.deleteAction}>
-                {t("ideas:delete")}
-              </button>
-            }
+            trigger={<QuietAction destructive>{t("ideas:delete")}</QuietAction>}
             onConfirm={async () => {
               try {
                 await remove.mutateAsync();
@@ -144,6 +138,9 @@ export function IdeaRow({
               }
             }}
           >
+            <Notice tone="warning" density="compact">
+              {t("ideas:deleteDescription")}
+            </Notice>
             {deleteFailure && (
               <Notice tone="warning">{deleteFailure.message}</Notice>
             )}
@@ -189,15 +186,14 @@ export function DeletedIdeaRow({
       <IdeaText idea={idea} />
       <div className={styles.rowFooter}>
         <span className={styles.note}>{t("ideas:deletedAt", { time })}</span>
-        <button
-          type="button"
+        <QuietAction
           disabled={restore.isPending}
           onClick={(event) => {
             if (allowAction("restore", event)) restore.mutate();
           }}
         >
           {t("ideas:restore")}
-        </button>
+        </QuietAction>
       </div>
       {failure && <Notice tone="warning">{failure.message}</Notice>}
     </li>

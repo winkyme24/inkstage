@@ -1,3 +1,4 @@
+import { PrimaryAction, QuietAction } from "../../shared/Actions";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useId, useRef } from "react";
 import { useTranslation } from "react-i18next";
@@ -108,31 +109,20 @@ function EditForm({
       actions={
         <>
           {draft.draft && (
-            <button
+            <QuietAction
               type="button"
-              className={styles.quiet}
               disabled={save.isPending}
               onClick={draft.clear}
             >
               {t("ideas:discardDraft")}
-            </button>
+            </QuietAction>
           )}
-          <button
-            type="button"
-            className={styles.quiet}
-            onClick={close}
-            disabled={save.isPending}
-          >
+          <QuietAction type="button" onClick={close} disabled={save.isPending}>
             {t("patterns:cancel")}
-          </button>
-          <button
-            type="submit"
-            form={form}
-            className={styles.primary}
-            disabled={!ready}
-          >
+          </QuietAction>
+          <PrimaryAction type="submit" form={form} disabled={!ready}>
             {save.isPending ? t("patterns:saving") : t("patterns:save")}
-          </button>
+          </PrimaryAction>
         </>
       }
     >
@@ -244,16 +234,15 @@ export function IdeaEdit({
         <Notice
           tone="warning"
           action={
-            <button
+            <QuietAction
               type="button"
-              className={styles.quiet}
               onClick={() => {
                 void refresh();
                 close();
               }}
             >
               {t("ideas:refreshPool")}
-            </button>
+            </QuietAction>
           }
         >
           {t("ideas:ideaGone")}
