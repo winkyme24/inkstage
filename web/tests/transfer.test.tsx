@@ -236,7 +236,16 @@ test("keeps chosen cards across searches and repeats each card ID in both export
   const mapId = "00000000-0000-4000-8000-000000000008";
   const stationId = "00000000-0000-4000-8000-000000000009";
   const map = card(mapId, "Harbor Map", "item");
-  const station = card(stationId, "Old Station", "place");
+  const station = {
+    ...card(stationId, "Old Station", "place"),
+    aliases: ["Dock Stop"],
+    summary: "Near the harbor",
+  };
+  const otherStation = {
+    ...card("00000000-0000-4000-8000-00000000000a", "Old Station", "place"),
+    aliases: ["Dock Line"],
+    summary: "Beyond the hills",
+  };
   const load = vi.fn(({ request }: { request: Request }) => {
     const query = new URL(request.url).searchParams;
     expect(query.get("limit")).toBe("21");
@@ -244,10 +253,13 @@ test("keeps chosen cards across searches and repeats each card ID in both export
     const kind = query.get("kind");
     const search = query.get("q");
     return HttpResponse.json(
-      [map, station].filter(
+      [map, station, otherStation].filter(
         (result) =>
           (!kind || result.kind === kind) &&
-          (!search || result.name.toLowerCase().includes(search.toLowerCase())),
+          (!search ||
+            [result.name, ...result.aliases].some((value) =>
+              value.toLowerCase().includes(search.toLowerCase()),
+            )),
       ),
     );
   });
@@ -270,9 +282,18 @@ test("keeps chosen cards across searches and repeats each card ID in both export
   );
   await user.type(
     screen.getByRole("searchbox", { name: "Search cards" }),
-    "station",
+    "dock",
   );
-  await user.click(await screen.findByRole("button", { name: "Old Station" }));
+  expect(
+    await screen.findByRole("button", {
+      name: /Old Station Also called Dock Line · Beyond the hills/u,
+    }),
+  ).toBeVisible();
+  await user.click(
+    screen.getByRole("button", {
+      name: /Old Station Also called Dock Stop · Near the harbor/u,
+    }),
+  );
   const selected = within(screen.getByRole("list", { name: "Selected cards" }));
   expect(selected.getByText("Harbor Map")).toBeVisible();
   expect(selected.getByText("Old Station")).toBeVisible();
@@ -288,7 +309,7 @@ test("keeps chosen cards across searches and repeats each card ID in both export
     expect(
       load.mock.calls.some(
         ([{ request }]) =>
-          new URL(request.url).searchParams.get("q") === "station",
+          new URL(request.url).searchParams.get("q") === "dock",
       ),
     ).toBe(true),
   );

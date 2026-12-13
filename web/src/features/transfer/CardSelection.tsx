@@ -64,10 +64,30 @@ export function CardSelection({
           retry: () => void cards.refetch(),
         }
       : undefined;
-  const results =
-    cards.data
-      ?.slice(0, pageSize)
-      .map(({ id, name, kind }) => ({ id, name, kind })) ?? [];
+  const page = cards.data?.slice(0, pageSize) ?? [];
+  const searchText = query.toLowerCase();
+  const results = page.map(({ id, name, kind, aliases, summary }) => {
+    const matchedAlias =
+      searchText && !name.toLowerCase().includes(searchText)
+        ? aliases.find((alias) => alias.toLowerCase().includes(searchText))
+        : undefined;
+    const summaryCharacters = Array.from(summary?.trim() ?? "");
+    const excerpt =
+      summaryCharacters.length > 80
+        ? summaryCharacters.slice(0, 80).join("") + "…"
+        : summaryCharacters.join("");
+    const sharesName = page.some(
+      (other) => other.id !== id && other.kind === kind && other.name === name,
+    );
+    const description = [
+      matchedAlias && t("transfer:cardAlias", { alias: matchedAlias }),
+      excerpt,
+      sharesName && t("transfer:cardReference", { id: id.slice(-8) }),
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    return { id, name, kind, description: description || undefined };
+  });
   const hasNext = (cards.data?.length ?? 0) > pageSize;
   return (
     <div className={styles.picker}>

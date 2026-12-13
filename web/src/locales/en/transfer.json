@@ -10,6 +10,8 @@
   "chosenCards": "Chosen cards",
   "cardSearch": "Cards to export",
   "cardKind": "Card type",
+  "cardAlias": "Also called {{alias}}",
+  "cardReference": "Card reference {{id}}",
   "allCardKinds": "All card types",
   "chooseCards": "Choose at least one card to download this file.",
   "nodeHelp": "The export includes the selected node and everything below it.",

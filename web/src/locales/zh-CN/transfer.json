@@ -10,6 +10,8 @@
   "chosenCards": "选中的卡片",
   "cardSearch": "要导出的卡片",
   "cardKind": "卡片类型",
+  "cardAlias": "别名 {{alias}}",
+  "cardReference": "卡片编号 {{id}}",
   "allCardKinds": "全部类型",
   "chooseCards": "请至少选择一张卡片，再下载文件。",
   "nodeHelp": "导出所选节点及其所有下级。",
