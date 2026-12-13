@@ -14,10 +14,11 @@ type SceneTool = Literal[
 ]
 type EstimateSource = Literal["scene_calls", "outline_runs"]
 
-# The remaining scene tools can be previewed but do not enqueue runs yet.
 SCENE_RUN_TOOLS: dict[str, tuple[Tier, str]] = {
     "scene_approaches": ("fast", "scene.approaches"),
     "scene_write": ("strong", "scene.writer"),
+    "scene_revise": ("strong", "scene.writer"),
+    "scene_continue": ("strong", "scene.writer"),
 }
 
 
@@ -54,7 +55,7 @@ class ContextRequest(StrictFields):
                 )
                 if self.tool == "scene_revise":
                     valid = valid and self.instruction is not None
-        if not valid:
+        if not valid or (self.instruction is not None and not self.instruction.strip()):
             raise ValueError("Context inputs do not match the scene tool")
         if len(set(self.approach_item_ids)) != len(self.approach_item_ids):
             raise ValueError("Approach ids must be unique")

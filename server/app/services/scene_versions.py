@@ -87,6 +87,11 @@ class SceneVersions:
         await (self.store.trash if deleted else self.store.live).get(scene_id)
         return await self._versions(scene_id).get(version_id)
 
+    async def generation_base(self, scene_id: UUID, version_id: UUID) -> SceneVersion:
+        # The run already validated the live base. Its tombstone retains the
+        # parent link even if the author erases that version during the call.
+        return await self._versions(scene_id, erased=True).get(version_id)
+
     async def history(
         self, scene_id: UUID, *, deleted: bool = False, include_content: bool = True
     ) -> list[SceneVersion]:

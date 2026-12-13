@@ -20,8 +20,8 @@ from app.ai.types import (
     Tier,
 )
 from app.core.errors import AppError
-from app.core.user_text import UserText
-from app.db.models import AssistItem, AssistRun
+from app.core.user_text import STORED_TEXT, UserText
+from app.db.models import AssistItem, AssistRun, SceneVersion
 from app.services.assist.measurements import CallMeasurement, measured_call
 from app.services.assist.runs import (
     ACTIVE,
@@ -41,9 +41,10 @@ from app.services.scene_context import (
     prepare_context,
     select_context,
 )
-from app.services.scene_context_data import SCENE_RUN_TOOLS, ContextRequest
+from app.services.scene_context_data import SCENE_RUN_TOOLS, ContextRequest, SceneTool
 from app.services.scene_context_limits import wire
 from app.services.scene_data import (
+    PROSE_LIMIT,
     Flavour,
     SceneManifest,
     SceneTitle,
@@ -55,7 +56,6 @@ from app.services.scene_versions import SceneVersions
 from app.services.scenes import SceneStore
 
 logger = logging.getLogger(__name__)
-PROSE_LIMIT = 30_000
 PARTIAL_MINIMUM = 200
 REMARKS_LINE = "===REMARKS==="
 REMARKS = re.compile(r"^[ \t]*===REMARKS===[ \t]*\r?$", re.MULTILINE)
@@ -185,10 +185,11 @@ class SceneGeneration:
     run_id: UUID
     scene_id: UUID
     action_id: UUID
-    tool: Literal["scene_approaches", "scene_write"]
+    tool: SceneTool
     prepared: PreparedScene = field(repr=False)
     cleanup_remark: str = field(repr=False)
     delimiter_remark: str = field(repr=False)
+    erased_base_remark: str = field(repr=False)
 
     def request(self, index: int) -> TextRequest:
         system, *blocks = self.prepared.blocks_for_call(index)
@@ -249,9 +250,11 @@ class SceneGeneration:
                     return chunk
         raise AppError("ai.outcome_unknown", 502)
 
-    async def save(self, index: int, pending: DraftingCall, stop: Stop | None) -> bool:
+    async def save(
+        self, index: int, pending: DraftingCall, stop: Stop | None
+    ) -> SceneVersion | None:
         if pending.call_id is None:
-            return False
+            return None
         text, cut = unpack_version(
             pending.text, self.cleanup_remark, self.delimiter_remark
         )
@@ -260,7 +263,7 @@ class SceneGeneration:
             and len(text.text) < PARTIAL_MINIMUM
         )
         if not keep_prose and not text.remarks:
-            return False
+            return None
         if stop is None and cut:
             stop = "max_tokens"
         factory = self.assist.ai.meter.write
@@ -275,10 +278,10 @@ class SceneGeneration:
                 run = await repo.get(self.run_id, for_update=True)
             except AppError as exc:
                 if exc.code == "not_found":
-                    return False
+                    return None
                 raise
             if run.status not in ACTIVE and run.status != "interrupted":
-                return False
+                return None
             if not keep_prose:
                 assert text.remarks is not None
                 items = run_items(session, run)
@@ -296,7 +299,7 @@ class SceneGeneration:
                             position=position, text=text.remarks
                         ).model_dump(),
                     )
-                return False
+                return None
             call = await calls(session, self.owner).get(pending.call_id)
             trace = self.prepared.manifest_for_call(index)
             manifest = SceneManifest(
@@ -306,27 +309,50 @@ class SceneGeneration:
                 call_id=call.id,
             )
             block = self.prepared.calls[index]
-            await SceneVersions(SceneStore(session, project)).add_generated(
+            versions = SceneVersions(SceneStore(session, project))
+            parent_ids = []
+            if block.base_version_id is not None:
+                base = await versions.generation_base(
+                    self.scene_id, block.base_version_id
+                )
+                parent_ids.append(base.id)
+                if base.erased_at is not None:
+                    text.remarks = "\n".join(
+                        filter(None, (text.remarks, self.erased_base_remark))
+                    )
+                    if self.tool == "scene_continue" and stop is None:
+                        stop = "failed"
+                elif self.tool == "scene_continue":
+                    original = VersionText.model_validate(
+                        base.content, context=STORED_TEXT
+                    )
+                    joined = original.text + text.text
+                    text.text = joined[:PROSE_LIMIT]
+                    if len(joined) > PROSE_LIMIT and stop is None:
+                        stop = "max_tokens"
+            version = await versions.add_generated(
                 self.scene_id,
                 self.run_id,
                 text,
                 manifest,
-                parent_ids=[],
+                parent_ids=parent_ids,
                 title=block.title,
                 flavour=block.flavour,
                 stop=stop,
                 identifier=pending.version_id,
             )
             await record_scene_measurement(repo, run, pending.measurement)
-        return True
+        return version
 
     async def save_interrupted(
         self, index: int, pending: DraftingCall, stop: Stop
     ) -> bool:
         try:
-            return await self.save(
-                index, pending, pending.stop if pending.complete else stop
-            )
+            return (
+                await self.save(
+                    index, pending, pending.stop if pending.complete else stop
+                )
+            ) is not None
         except Exception as exc:
             logger.error(
                 "Scene run %s could not store partial text: %s",
@@ -404,9 +430,9 @@ class SceneGeneration:
                 refused = current.stop == "failed"
                 refusals += refused
                 with runner.saving(self.run_id):
-                    saved = await self.save(index, current, current.stop)
-                    written += saved
-                    skipped += refused or not saved
+                    version = await self.save(index, current, current.stop)
+                    written += version is not None
+                    skipped += refused or version is None or version.stop == "failed"
                     current = DraftingCall()
                     runner.clear_progress(self.run_id)
             if not self.can_start():
@@ -485,11 +511,11 @@ async def prepare_scene_generation(
     prompts: dict[str, Prompt],
     cleanup_remark: str,
     delimiter_remark: str,
+    erased_base_remark: str,
     budget_confirmation: str | None = None,
 ) -> SceneGeneration:
     project = await project_repository(session, run.owner_id).get(run.project_id)
     request = ContextRequest.model_validate({**run.input, "tool": run.tool})
-    assert request.tool in ("scene_approaches", "scene_write")
     scene_id = UUID(str(run.anchor["scene_id"]))
     store = SceneStore(session, project)
     source, prepared = await prepare_context(
@@ -515,4 +541,5 @@ async def prepare_scene_generation(
         context,
         cleanup_remark,
         delimiter_remark,
+        erased_base_remark,
     )

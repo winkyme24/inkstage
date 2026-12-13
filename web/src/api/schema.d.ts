@@ -2130,7 +2130,7 @@ export interface components {
             agreement: string | null;
             /**
              * Content
-             * @description See Answer or OptionContent for free_question, OptionContent for bridge and ground_emotion, JustifyContent for justify, GapReading or FigureContent for enrich_cast, FindingContent for stress_test, FleshOutContent for flesh_out, Ordering for arrange, and ImportedOutlineContent for import_outline, and SceneApproach for scene_approaches and SceneWriteRemarks for scene_write. Erased items can contain an empty object.
+             * @description See Answer or OptionContent for free_question, OptionContent for bridge and ground_emotion, JustifyContent for justify, GapReading or FigureContent for enrich_cast, FindingContent for stress_test, FleshOutContent for flesh_out, Ordering for arrange, and ImportedOutlineContent for import_outline, and SceneApproach for scene_approaches and SceneWriteRemarks for scene writer runs. Erased items can contain an empty object.
              */
             content: {
                 [key: string]: unknown;
@@ -3272,7 +3272,7 @@ export interface components {
         Tier: "fast" | "strong";
         Title: string;
         /** @enum {string} */
-        ToolCode: "arrange" | "import_outline" | "free_question" | "bridge" | "justify" | "ground_emotion" | "enrich_cast" | "stress_test" | "flesh_out" | "scene_approaches" | "scene_write";
+        ToolCode: "arrange" | "import_outline" | "free_question" | "bridge" | "justify" | "ground_emotion" | "enrich_cast" | "stress_test" | "flesh_out" | "scene_approaches" | "scene_write" | "scene_revise" | "scene_continue";
         /** ToolOutput */
         ToolOutput: {
             /** Anchors */

@@ -59,6 +59,7 @@ from app.services.scene_context_limits import (
     wire,
 )
 from app.services.scene_data import (
+    PROSE_LIMIT,
     ContextCut,
     EarlierText,
     Flavour,
@@ -106,6 +107,7 @@ class CallBlock:
     base_version_id: UUID | None = None
     title: str | None = field(default=None, repr=False)
     flavour: Flavour | None = None
+    output_characters: int | None = None
 
 
 @dataclass(frozen=True)
@@ -460,8 +462,6 @@ async def call_blocks(
     *,
     save_draft_base: bool = False,
 ) -> tuple[CallBlock, ...]:
-    instruction = prompt.text.replace("<target_length>", str(target))
-
     def rendered(
         parts: dict[str, object],
         *,
@@ -470,7 +470,11 @@ async def call_blocks(
         base_version_id: UUID | None = None,
         title: str | None = None,
         flavour: Flavour | None = None,
+        output_characters: int | None = None,
     ) -> CallBlock:
+        instruction = prompt.text.replace(
+            "<target_length>", str(output_characters or target)
+        )
         content = f"{instruction}\n{block('CALL INPUT', parts)}"
         return CallBlock(
             ContextBlock(9, content),
@@ -479,6 +483,7 @@ async def call_blocks(
             base_version_id,
             title,
             flavour,
+            output_characters,
         )
 
     if request.tool == "scene_approaches":
@@ -568,14 +573,27 @@ async def call_blocks(
         if draft is None:
             raise AppError("not_found", 404)
         text = draft.text
+        if not text:
+            raise invalid_field("body.text", "scene_empty_draft")
+    output_characters = target
+    if request.tool == "scene_continue":
+        room = PROSE_LIMIT - len(text)
+        if room <= 0:
+            raise AppError("scenes.continuation_no_room", 409, {"limit": PROSE_LIMIT})
+        output_characters = min(target, room)
     label = "BASE TEXT" if request.tool == "scene_revise" else "TEXT SO FAR"
     return (
         rendered(
-            {label: text, "INSTRUCTION": request.instruction, "target_length": target},
+            {
+                label: text,
+                "INSTRUCTION": request.instruction,
+                "target_length": output_characters,
+            },
             base_version_id=base_id,
             instruction_hash=hash_text(request.instruction)
             if request.instruction
             else None,
+            output_characters=output_characters,
         ),
     )
 
@@ -850,7 +868,8 @@ async def context_preview(
     rates = await rates_for_scene(ai, store, request.tool, len(context.calls))
     cap = OUTPUT_CAPS[request.tool]
     target = (
-        request.target_length
+        context.calls[0].output_characters
+        or request.target_length
         or source.brief.target_length
         or source.writing.scene_length
     )

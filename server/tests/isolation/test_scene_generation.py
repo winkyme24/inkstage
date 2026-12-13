@@ -153,7 +153,14 @@ def test_runtime_prompts_match_the_appendix():
     design = (SERVER_DIR.parent / "docs/design/scene-workbench.md").read_text(
         encoding="utf-8"
     )
-    for file in ("_writer.md", "_planner.md", "scene_approaches.md", "scene_write.md"):
+    for file in (
+        "_writer.md",
+        "_planner.md",
+        "scene_approaches.md",
+        "scene_write.md",
+        "scene_revise.md",
+        "scene_continue.md",
+    ):
         found = re.search(
             rf"\*\*`{re.escape(file)}`\*\*[^\n]*\n```\n(.*?)\n```", design, re.S
         )

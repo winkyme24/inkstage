@@ -3374,7 +3374,7 @@
           },
           "content": {
             "additionalProperties": true,
-            "description": "See Answer or OptionContent for free_question, OptionContent for bridge and ground_emotion, JustifyContent for justify, GapReading or FigureContent for enrich_cast, FindingContent for stress_test, FleshOutContent for flesh_out, Ordering for arrange, and ImportedOutlineContent for import_outline, and SceneApproach for scene_approaches and SceneWriteRemarks for scene_write. Erased items can contain an empty object.",
+            "description": "See Answer or OptionContent for free_question, OptionContent for bridge and ground_emotion, JustifyContent for justify, GapReading or FigureContent for enrich_cast, FindingContent for stress_test, FleshOutContent for flesh_out, Ordering for arrange, and ImportedOutlineContent for import_outline, and SceneApproach for scene_approaches and SceneWriteRemarks for scene writer runs. Erased items can contain an empty object.",
             "title": "Content",
             "type": "object"
           },
@@ -7035,7 +7035,9 @@
           "stress_test",
           "flesh_out",
           "scene_approaches",
-          "scene_write"
+          "scene_write",
+          "scene_revise",
+          "scene_continue"
         ],
         "type": "string"
       },

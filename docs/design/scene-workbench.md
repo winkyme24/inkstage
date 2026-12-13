@@ -263,6 +263,7 @@ Both roles are catalogue roles, so an operator can map either to another model i
 - **Shorter than the target** needs nothing: the writer is told the target is a guide and that a scene ends where it ends.
 - **Cut off at the output cap.** Unlike an outline tool, the text is kept: the version is stored with `stop = max_tokens` and shown as "not finished". `scene_continue` on it produces a complete version.
 - **Longer than one answer by plan.** The author writes to the target and continues, or splits the scene in two. A version and its working draft each hold at most 30 000 characters, so an accepted draft can always be saved as a version. The same `scene_continue` serves an author who wrote the first half by hand and wants a suggestion for the rest; their half is in the new version word for word.
+- A continuation appends the new text directly to the base. Its target is limited by the space left in the version, and only the new text can be cut at the version limit. A base already at the limit refuses preview and enqueue with `409 scenes.continuation_no_room`.
 
 ### The writer's remarks
 The writer may end its answer with a delimiter line and up to five short remarks: things it had to assume or invent because the material did not say, anything it took as revealed without a reveal line, and anything about a secret it could not settle. The server cuts them off the text and stores them with the version. They are shown beside the version as "the writer added these on its own", so that an invented name or a guessed fact does not pass unnoticed into the book.
@@ -283,6 +284,7 @@ If the model emitted unsupported control characters, the server replaces them be
 - Nothing is retried automatically (rule 2).
 - **The scene changed while the run was going** (the author edited notes or cast): the version is stored anyway, with the manifest of what was actually sent. A version is a candidate text, not a write into the author's work, so there is nothing to refuse.
 - **The scene was deleted while the run was going:** the version is stored with the deleted scene and comes back if the scene is restored.
+- **The base was erased while the run was going:** the new model text remains available with the erased parent marked in its remarks. A continuation keeps only the model's new text and is shown as unfinished. The server does not copy the erased base back into it.
 
 ### Choosing, mixing, editing, history, undo
 - **Choose**: any version, or the working draft (which is first saved as a version). The previous choice is replaced; nothing is deleted. A version with `stop` set can be chosen; the scene is then marked "the chosen text is not finished" wherever its status is shown, and in the export.

@@ -47,7 +47,7 @@ class EstimateRates:
 async def rates_for_scene(
     ai: AiRouter, store: SceneStore, tool: SceneTool, call_count: int
 ) -> EstimateRates | None:
-    tier, role = SCENE_RUN_TOOLS.get(tool, ("strong", "scene.writer"))
+    tier, role = SCENE_RUN_TOOLS[tool]
     project = store.project
     pair = await ai.estimate_pair(store.session, project.owner_id, tier, role)
     if pair is None:

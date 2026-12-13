@@ -304,6 +304,8 @@
     "ToolCode": {
       "scene_approaches": "拟定写法",
       "scene_write": "撰写场景",
+      "scene_revise": "改写场景",
+      "scene_continue": "续写场景",
       "import_outline": "导入大纲",
       "free_question": "自由提问",
       "bridge": "接续",

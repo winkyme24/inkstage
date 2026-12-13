@@ -304,6 +304,8 @@
     "ToolCode": {
       "scene_approaches": "Plan approaches",
       "scene_write": "Write scene",
+      "scene_revise": "Revise scene",
+      "scene_continue": "Continue scene",
       "import_outline": "Import outline",
       "free_question": "Free question",
       "bridge": "Bridge",
