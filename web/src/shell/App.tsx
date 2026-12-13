@@ -563,7 +563,7 @@ function Shell({
           projectLabel={title}
           projectMissing={projectMissing}
           signOut={<SignOut perform={signOut} />}
-          accountHint={setup && <setup.AccountHint />}
+          accountHint={setup?.AccountHint}
           savedRevision={
             notices.find((notice) => notice.savedOn === noticeScreen(location))
               ?.id
@@ -578,7 +578,7 @@ function Shell({
         >
           {setup &&
             dismissedSetupFor !== user?.id &&
-            pathname !== "/password" && (
+            pathname === "/projects" && (
               <setup.Offer dismiss={() => setDismissedSetupFor(user?.id)} />
             )}
           <Main pattern={pattern} flush={pathname === "/password"}>

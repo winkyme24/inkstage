@@ -188,6 +188,12 @@ test("starts in an empty installation and creates the first outline node", async
   const project =
     (await createdResponse.json()) as components["schemas"]["ProjectOutput"];
   await expect(page).toHaveURL(origin + "/p/" + project.id);
+  await expect(
+    page.getByRole("link", { name: "还没有模型密钥" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "模型密钥", exact: true }),
+  ).toHaveCount(0);
   await page.getByRole("button", { name: "添加第一个节点" }).press("Enter");
   const newNode = page.getByRole("dialog");
   const title = "桥灯熄灭之前";

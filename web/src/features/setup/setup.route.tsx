@@ -47,13 +47,11 @@ function Progress({ step, skippedKey }: { step?: Step; skippedKey: boolean }) {
   );
 }
 
-function AccountHint() {
+function AccountHint({ fallback }: { fallback: string }) {
   const { t } = useTranslation();
   const user = useSignedInUser();
   const keysAvailable = useModelsAvailable(user.id);
-  return keysAvailable.data === false ? (
-    <Link to="/me/keys">{t("setup:noModelKey")}</Link>
-  ) : null;
+  return keysAvailable.data === false ? t("setup:noModelKey") : fallback;
 }
 
 function SetupOffer({ dismiss }: { dismiss: () => void }) {

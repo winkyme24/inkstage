@@ -23,7 +23,7 @@ let setup:
       path: "/setup";
       Screen: ComponentType<SetupScreenProps>;
       Offer: ComponentType<{ dismiss: () => void }>;
-      AccountHint: ComponentType;
+      AccountHint: ComponentType<{ fallback: string }>;
     }
   | undefined;
 
