@@ -15,6 +15,7 @@
   "latency": "Latency",
   "quantities": "Usage",
   "actions": "Action history",
+  "backToActions": "Back to action history",
   "allMonths": "All months",
   "localTime": "Local time",
   "selectedAction": "Selected action",

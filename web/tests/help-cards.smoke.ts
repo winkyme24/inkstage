@@ -256,6 +256,10 @@ test("reuses a matched figure, writes a hidden field and follows a finding", asy
     page.getByRole("button", { name: labels.makeFindingGap }),
   ).toBeDisabled();
   await page.getByRole("button", { name: labels.findingRule }).click();
+  const savedRuleDraft = "停航前先交代哪一班船还能靠岸。";
+  await dialog
+    .getByRole("textbox", { name: labels.findingRuleText })
+    .fill(savedRuleDraft);
   await capture("finding-rule");
   await page.route(
     "**/assist/runs/*/items/*",
@@ -272,9 +276,14 @@ test("reuses a matched figure, writes a hidden field and follows a finding", asy
   await expect(page.getByText(labels.findingRuleSaved)).toBeVisible();
   await page.reload();
   await expect(page.getByText(labels.findingRuleSaved)).toBeVisible();
+  await page.getByRole("button", { name: labels.editFindingRuleDraft }).click();
   await expect(
-    page.getByRole("button", { name: labels.findingRule }),
+    dialog.getByRole("textbox", { name: labels.findingRuleText }),
+  ).toHaveValue(savedRuleDraft);
+  await expect(
+    dialog.getByRole("button", { name: patterns.save, exact: true }),
   ).toBeDisabled();
+  await page.keyboard.press("Escape");
   const rules = await page.request.get(base + "/rules");
   expect(await rules.json()).toHaveLength(1);
   await page.getByRole("button", { name: labels.markFindingResolved }).click();

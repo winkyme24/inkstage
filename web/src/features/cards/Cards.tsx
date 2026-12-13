@@ -6,6 +6,7 @@ import { QuietAction } from "../../shared/Actions";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useActionFocus } from "../../shared/useActionFocus";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import { ApiError } from "../../api/errors";
 import { useApi } from "../../shell/api-context";
@@ -192,6 +193,7 @@ export function Cards() {
   const [navigationError, setNavigationError] = useState(false);
   const [hasNewDraft, setHasNewDraft] = useState(false);
   const workspace = useRef<HTMLDivElement>(null);
+  const actionFocus = useActionFocus();
   const restoreButton = useRef<HTMLButtonElement>(null);
   const deletedSuccessfully = useRef(false);
   const scroller = useRef<HTMLDivElement>(null);
@@ -390,7 +392,8 @@ export function Cards() {
       );
     }
     workspace.current.scrollIntoView?.({ block: "start" });
-    workspace.current.focus({ preventScroll: true });
+    if (!workspace.current.contains(document.activeElement))
+      workspace.current.focus({ preventScroll: true });
   }, [visibleCard, history]);
   const revision = Number(params.get("revision")) || undefined;
   const date = dates(i18n.language);
@@ -579,8 +582,14 @@ export function Cards() {
               language={project.writing_language}
               scope={scope}
               onSaved={(saved) => {
-                if (selected.id === newCard && openedCard.current === newCard)
+                if (selected.id === newCard && openedCard.current === newCard) {
+                  actionFocus.request(() =>
+                    workspace.current?.querySelector<HTMLElement>(
+                      `[data-card-heading="${saved.id}"]`,
+                    ),
+                  );
                   void navigate(`${base}/${saved.id}`, { replace: true });
+                }
               }}
               onHistory={() => {
                 if (safe()) setParams({ view: "history" });

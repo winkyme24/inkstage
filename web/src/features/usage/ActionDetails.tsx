@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { ApiError } from "../../api/errors";
 import type { components } from "../../api/schema";
+import { QuietLink } from "../../shared/Actions";
 import { DataTable } from "../../shared/Collection";
 import { ErrorState, LoadingState } from "../../shared/RegionStates";
 import { useApi } from "../../shell/api-context";
@@ -15,13 +17,13 @@ function Quantities({ call }: { call: Call }) {
   if (!call.usage_reported) return t("usage:notReported");
   if (!call.usage.length) return t("usage:noQuantities");
   const number = new Intl.NumberFormat(i18n.language);
-  const paired =
-    call.usage.length === 2 &&
-    call.usage[0]?.unit === "token_in" &&
-    call.usage[1]?.unit === "token_out";
+  const input = call.usage.find(({ unit }) => unit === "token_in");
+  const output = call.usage.find(({ unit }) => unit === "token_out");
+  const pair =
+    call.usage.length === 2 && input && output ? [input, output] : undefined;
   return (
-    <div className={paired ? styles.pairedQuantities : undefined}>
-      {call.usage.map((line) => (
+    <div className={pair ? styles.pairedQuantities : undefined}>
+      {(pair ?? call.usage).map((line) => (
         <div key={line.unit}>
           {t("usage:quantity", {
             unit: t(`common:codes.Unit.${line.unit}`),
@@ -73,12 +75,18 @@ export function ActionDetails({ actionId }: { actionId: string }) {
       ).data,
   });
   if (query.error) {
+    const missing =
+      query.error instanceof ApiError && query.error.status === 404;
     return (
       <ErrorState
         heading="h3"
         message={query.error.message}
-        retry={() => void query.refetch()}
-      />
+        retry={missing ? undefined : () => void query.refetch()}
+      >
+        {missing && (
+          <QuietLink to="/me/usage">{t("usage:backToActions")}</QuietLink>
+        )}
+      </ErrorState>
     );
   }
   if (!query.data) return <LoadingState />;

@@ -40,7 +40,7 @@ const languages = {
     addFirst: "添加第一个节点",
     add: "添加节点",
     field: "标题",
-    body: "正文",
+    body: "内容",
     child: "黎明前的渡船",
     parked: "值更人吞掉的半句话",
     unplaced: "未安放",
@@ -178,6 +178,10 @@ test("keeps the longer source after its saved copy, reload, and close", async ({
     await expect(copy).toHaveValue(longer);
     await page
       .getByRole("button", { name: "Discard draft", exact: true })
+      .click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Discard draft" })
       .click();
     const saved = (await (await page.request.get(nodeEndpoint)).json()) as Node;
     await expect(
