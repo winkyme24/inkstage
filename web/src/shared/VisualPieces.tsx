@@ -1,19 +1,15 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { WarningMark } from "./WarningMark";
 import styles from "./VisualPieces.module.css";
 
 export function StateMark({ state }: { state: "fixed" | "rough" | "open" }) {
   const { t } = useTranslation();
-  const label = {
-    fixed: t("visual:fixed"),
-    rough: t("visual:rough"),
-    open: t("visual:open"),
-  };
   return (
     <span className={styles.state} data-state={state}>
       <span className={styles.mark} aria-hidden="true" />
-      {label[state]}
+      {t(`common:codes.State.${state}`)}
     </span>
   );
 }
@@ -57,16 +53,16 @@ export function OptionCard({
         <strong className={styles.optionTitle} id={id + "-title"}>
           {title}
         </strong>
-        <span className={styles.optionMeta}>
-          <span
-            className={surprising ? styles.surprise : styles.tag}
-            id={id + "-surprise"}
-          >
+        <span
+          className={`${styles.optionMeta} ${surprising ? styles.surprise : ""}`}
+        >
+          <span id={id + "-surprise"}>
             {surprising && <span aria-hidden="true">✦ </span>}
             {surprising ? t("visual:surprising") : t("visual:expected")}
           </span>
-          <span className={styles.tag} id={id + "-count"}>
-            {t("visual:nodeCount", { count })}
+          <span className={styles.optionCount}>
+            <span aria-hidden="true">· </span>
+            <span id={id + "-count"}>{t("visual:nodeCount", { count })}</span>
           </span>
         </span>
       </span>
@@ -82,7 +78,7 @@ export function ConflictNotice({ children }: { children: ReactNode }) {
   return (
     <div className={styles.conflict}>
       <strong>
-        <span aria-hidden="true">⚠ </span>
+        <WarningMark />
         {t("visual:conflict")}
       </strong>
       <div>{children}</div>
@@ -103,16 +99,22 @@ export function FoldingDetails({
   const id = useId();
   const [expanded, setExpanded] = useState(false);
   const panel = useRef<HTMLElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     const details = panel.current;
-    if (
-      expanded &&
-      details &&
-      details.getBoundingClientRect().top >= window.innerHeight
-    ) {
-      details.scrollIntoView({ block: "start" });
-    }
+    const button = toggle.current;
+    if (!expanded || !details || !button) return;
+
+    const control = button.getBoundingClientRect();
+    if (control.height === 0) return;
+    const overflow =
+      details.getBoundingClientRect().bottom - window.innerHeight;
+    const focusSpace =
+      parseFloat(getComputedStyle(button).scrollMarginBlockStart) || 0;
+    // Reveal as much of the column as possible while keeping the toggle in view.
+    const distance = Math.min(overflow, control.top - focusSpace);
+    if (distance > 0) window.scrollBy({ top: distance, behavior: "instant" });
   }, [expanded]);
   return (
     <div className={styles.columns}>
@@ -120,11 +122,12 @@ export function FoldingDetails({
         {children}
         <div className={styles.detailsActions}>
           <button
+            ref={toggle}
             className={styles.toggle}
             type="button"
             aria-expanded={expanded}
             aria-controls={id}
-            onClick={() => setExpanded(!expanded)}
+            onClick={() => setExpanded((previous) => !previous)}
           >
             {expanded ? t("visual:collapseDetails") : t("visual:expandDetails")}
           </button>

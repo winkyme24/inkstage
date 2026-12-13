@@ -17,7 +17,7 @@
   inline-size: var(--size-loading-mark);
   block-size: var(--size-loading-mark);
   border: var(--border-width) solid var(--color-run-status);
-  border-radius: var(--clip-hidden);
+  border-radius: var(--radius-round-marker);
 }
 
 .panel [role="alert"] {

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, fieldErrors } from "../api/errors";
+import { WarningMark } from "../shared/WarningMark";
 import styles from "./AuthScreen.module.css";
 
 const loginFields = ["email", "password"] as const;
@@ -114,6 +115,7 @@ export function AuthScreen({ mode, submit, signOut }: AuthScreenProps) {
           />
           {fields[first] && (
             <p id={first + "-error"} role="alert">
+              <WarningMark />
               {fields[first]}
             </p>
           )}
@@ -131,14 +133,19 @@ export function AuthScreen({ mode, submit, signOut }: AuthScreenProps) {
           />
           {fields[second] && (
             <p id={second + "-error"} role="alert">
+              <WarningMark />
               {fields[second]}
             </p>
           )}
           {error && Object.keys(fields).length === 0 && (
-            <p role="alert">{error.message}</p>
+            <p role="alert">
+              <WarningMark />
+              {error.message}
+            </p>
           )}
           {failures >= 2 && <p>{t("auth:lockHint")}</p>}
           <div className={styles.actions}>
+            {signOut}
             <button type="submit" aria-disabled={pending}>
               {pending
                 ? t("auth:submitting")
@@ -146,7 +153,6 @@ export function AuthScreen({ mode, submit, signOut }: AuthScreenProps) {
                   ? t("auth:signIn")
                   : t("auth:changePassword")}
             </button>
-            {signOut}
           </div>
         </form>
       </section>

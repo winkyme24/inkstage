@@ -30,6 +30,10 @@ h3 {
   line-height: var(--leading-heading);
 }
 
+:is(h1, h2, h3):lang(en) {
+  font-family: var(--font-heading-latin);
+}
+
 button,
 input,
 textarea {
@@ -97,9 +101,9 @@ button {
 [data-asset-recovery] {
   padding: var(--space-3) var(--space-header);
   border-inline-start: var(--border-result-marker) solid
-    var(--color-notice-border);
-  background: var(--color-notice-surface);
-  color: var(--color-notice-text);
+    var(--color-upgrade-border);
+  background: var(--color-upgrade-surface);
+  color: var(--color-upgrade-text);
 }
 
 [data-asset-recovery] p:last-child {

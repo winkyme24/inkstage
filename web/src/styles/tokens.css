@@ -1,3 +1,5 @@
+/* Keep roles defined for future outline, continuation, and setup screens in
+   this file even before their components consume the tokens. */
 :root {
   --color-background: #fcfaf5;
   --color-surface: #fffdf8;
@@ -28,6 +30,9 @@
   --color-range-line: #99542f;
   --color-range-end: #f8e6cf;
   --color-range-middle: #f6d4ae;
+  --color-range-gap-fill: #fff4e2;
+  --color-range-gap-border: #85350e;
+  --color-tree-divider: #d6ccc4;
   --color-field-marker: #ab5330;
   --color-manuscript-rule: #e5ded4;
   --color-run-status: #684262;
@@ -75,12 +80,16 @@
   --color-notice-text: var(--color-error-text);
   --color-notice-surface: var(--color-error-surface);
   --color-notice-border: var(--color-error-marker);
+  --color-upgrade-text: var(--color-text);
+  --color-upgrade-surface: var(--color-tree-surface);
+  --color-upgrade-border: var(--color-control-border);
   --color-setup-background: var(--color-tree-surface);
   --color-setup-step: var(--color-nav);
   --color-setup-step-current: var(--color-nav-current);
   --color-setup-step-line: #ae99a8;
 
   --font-body: "Microsoft YaHei", sans-serif;
+  --font-heading-latin: Georgia, Cambria, serif;
   --font-story: SimSun, "Songti SC", serif;
   --font-quotation: KaiTi, SimSun, serif;
   --weight-normal: 400;
@@ -112,6 +121,8 @@
   --text-tree-section: 16px;
   --text-tree-node: 15px;
   --text-tree-status: 13px;
+  --text-edited-status: 13px;
+  --text-adoption-target: 14px;
   --text-result: var(--text-small);
   --leading-proposal: 1.7;
   --leading-edited-proposal: 1.55;
@@ -142,7 +153,11 @@
   --size-form: 30rem;
   --size-control: 40px;
   --size-header: 66px;
+  --size-header-row: var(--size-header);
+  --size-header-project-max: min(24ch, 30vw);
   --size-icon: 17px;
+  --size-icon-clock: 21px;
+  --size-icon-help-chevron: 15px;
   --size-tree-toggle: 14px;
   --size-tree-status: 10px;
   --size-tree-row: clamp(40px, 5.45vh, 58px);
@@ -154,10 +169,16 @@
   --size-card-mark: 39px;
   --size-hidden: 1px;
   --clip-hidden: 50%;
+  --radius-round-marker: 50%;
   --duration-motion: 0s;
   --space-main: var(--space-3);
   --space-nav: 1.8vw;
   --space-tree-indent: 34px;
+  --space-tree-heading-inline: 10px;
+  --space-tree-heading-after: 14px;
+  --space-tree-volume-after: 5px;
+  --space-tree-divider-block: 2vh;
+  --space-setup-steps: 24px;
   --space-column: 3vw;
   --space-form-field: 12px;
   --space-form-result: 6px;
@@ -167,6 +188,8 @@
   --border-control-invalid: var(--border-emphasis);
   --border-tree-line: var(--border-width);
   --border-range-line: var(--border-emphasis);
+  --border-tree-current: 4px;
+  --border-tree-current-in-range: 3px;
   --border-field-marker: 4px;
   --border-option-selected: 3px;
   --border-edit-marker: 4px;
@@ -176,7 +199,7 @@
   --size-tree-panel-min: 308px;
   --size-tree-panel-max: 402px;
   --size-workspace-main: 30rem;
-  --size-adoption-label: 96px;
+  --size-reason-label: 96px;
   --size-proposal-editor: 4.5em;
   --size-form-label: 90px;
   --size-setup-step-line: 58px;
@@ -215,6 +238,7 @@
   --size-loading-mark: 10px;
   --size-card-mark-block: 43px;
   --radius-gap: 2px;
+  --radius-range-gap: 1px;
   --border-gap: 1.5px;
   --text-setup-heading: 30px;
   --text-pin: 17px;
@@ -247,6 +271,8 @@
 /* Media queries own the responsive token values. Custom properties cannot
    be substituted into media query conditions. */
 @media (min-width: 1600px) {
+  /* Keep roles defined for future outline, continuation, and setup screens in
+   this file even before their components consume the tokens. */
   :root {
     --text-option: 20px;
     --text-option-tag: 16px;
@@ -254,12 +280,16 @@
 }
 
 @media (min-width: 1600px) and (min-height: 920px) {
+  /* Keep roles defined for future outline, continuation, and setup screens in
+   this file even before their components consume the tokens. */
   :root {
     --text-body: 17px;
     --text-small: 16px;
     --text-tree-section: 18px;
     --text-tree-node: 18px;
     --text-tree-status: 16px;
+    --text-edited-status: 16px;
+    --text-adoption-target: 16px;
     --text-quotation: 21px;
     --text-option-summary: 16px;
     --text-proposal: 18px;
@@ -267,14 +297,17 @@
     --text-reason: 18px;
     --text-reason-label: 16px;
     --leading-reason: 1.85;
-    --size-adoption-label: 119px;
+    --size-reason-label: 119px;
     --size-cover: 24vh;
     --space-option-block: 22px;
   }
 }
 
 @media (width < 1300px) {
+  /* Keep roles defined for future outline, continuation, and setup screens in
+   this file even before their components consume the tokens. */
   :root {
+    --size-header-row: 48px;
     --layout-details-columns: minmax(var(--space-0), 1fr);
     --space-details-gap: var(--space-0);
     --display-details-toggle: inline-flex;
@@ -287,6 +320,8 @@
 }
 
 @media (max-width: 1050px) {
+  /* Keep roles defined for future outline, continuation, and setup screens in
+   this file even before their components consume the tokens. */
   :root {
     --layout-auth-columns: minmax(var(--space-0), 1fr);
     --layout-option-columns: var(--layout-auth-columns);
@@ -298,6 +333,8 @@
 }
 
 @media (max-width: 520px) {
+  /* Keep roles defined for future outline, continuation, and setup screens in
+   this file even before their components consume the tokens. */
   :root {
     --layout-form-columns: var(--layout-auth-columns);
     --layout-form-message-column: 1;

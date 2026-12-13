@@ -42,8 +42,10 @@ test("signs in and out with the SQLite-backed server", async ({ page }) => {
   await expect(page).toHaveURL(/\/login$/u);
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Sign in" }).press("Enter");
   await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
+  await expect(page.getByRole("main")).toBeFocused();
+  await expect(page.getByRole("main")).toHaveCSS("outline-style", "none");
   await expect(await page.request.get("/api/auth/me")).toBeOK();
 
   await page.getByRole("button", { name: "Sign out" }).click();

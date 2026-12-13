@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { WarningMark } from "./WarningMark";
 import styles from "./RegionStates.module.css";
 
 export function LoadingState() {
@@ -42,7 +43,10 @@ export function ErrorState({
   return (
     <section className={styles.panel}>
       <h1>{t("common:problem")}</h1>
-      <p role="alert">{message}</p>
+      <p role="alert">
+        <WarningMark />
+        {message}
+      </p>
       {retry && (
         <button type="button" onClick={retry}>
           {t("common:retry")}

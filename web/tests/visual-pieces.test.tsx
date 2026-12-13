@@ -13,6 +13,7 @@ import {
   PinMark,
   StateMark,
 } from "../src/shared/VisualPieces";
+import { ErrorState } from "../src/shared/RegionStates";
 
 afterEach(cleanup);
 
@@ -41,6 +42,26 @@ it("pairs each of the three distinct state shapes with a visible Chinese label",
   }
 });
 
+it("uses the shared English state labels", async () => {
+  await show(
+    <>
+      <StateMark state="fixed" />
+      <StateMark state="rough" />
+      <StateMark state="open" />
+    </>,
+  );
+  expect(screen.getByText("Fixed")).toBeVisible();
+  expect(screen.getByText("Rough")).toBeVisible();
+  expect(screen.getByText("Open")).toBeVisible();
+});
+
+it("shows a decorative warning in a region error", async () => {
+  await show(<ErrorState message="Could not load the page." />);
+  const alert = screen.getByRole("alert");
+  expect(alert).toHaveTextContent("Could not load the page.");
+  expect(alert.querySelector("[aria-hidden=true]")).toHaveTextContent("⚠");
+});
+
 it("names the star independently of any node state", async () => {
   await show(<PinMark />);
   expect(screen.getByRole("img", { name: "Pinned" })).toHaveTextContent("★");
@@ -65,6 +86,7 @@ it("exposes selection, the full summary and metadata, and activates by keyboard"
   expect(card).toHaveAccessibleDescription(
     "Unexpected 3 nodes It keeps the existing sequence intact.",
   );
+  expect(card).toHaveTextContent("·");
   await userEvent.tab();
   expect(card).toHaveFocus();
   await userEvent.keyboard("{Enter}");
@@ -94,12 +116,21 @@ it("keeps focus on the folding control and updates its label and relationship", 
   const details = screen.getByRole("complementary", { name: "Related cards" });
   expect(toggle).toHaveAttribute("aria-controls", details.id);
   expect(details).toHaveAttribute("data-expanded", "false");
+  const scroll = vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+  vi.spyOn(toggle, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 30, 120, 40),
+  );
+  vi.spyOn(details, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 70, 120, window.innerHeight),
+  );
   await userEvent.tab();
   await userEvent.keyboard(" ");
   expect(
     screen.getByRole("button", { name: "Hide related cards", expanded: true }),
   ).toHaveFocus();
   expect(details).toHaveAttribute("data-expanded", "true");
+  expect(scroll).toHaveBeenCalledWith({ top: 30, behavior: "instant" });
+  scroll.mockRestore();
   await userEvent.keyboard("{Enter}");
   expect(
     screen.getByRole("button", { name: "Show related cards", expanded: false }),

@@ -6,6 +6,11 @@
   padding: var(--space-0);
 }
 
+.main:focus-visible,
+.accountMain:focus-visible {
+  outline: none;
+}
+
 .toast {
   margin: var(--space-3) var(--space-main);
   padding: var(--space-3);

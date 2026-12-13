@@ -10,7 +10,7 @@
 .account,
 .nav {
   flex-wrap: wrap;
-  gap: var(--space-nav);
+  column-gap: var(--space-nav);
 }
 
 .header {
@@ -35,6 +35,10 @@
   line-height: var(--leading-brand);
 }
 
+.brand:lang(en) {
+  font-family: var(--font-heading-latin);
+}
+
 .brand svg {
   flex: none;
   inline-size: var(--size-brand-mark);
@@ -47,6 +51,7 @@
 }
 
 .project {
+  max-inline-size: var(--size-header-project-max);
   padding-inline-start: var(--space-nav-project);
   border-inline-start: var(--border-width) solid var(--color-header-divider);
   color: var(--color-project-title);
@@ -71,7 +76,7 @@
   position: relative;
   display: inline-flex;
   align-items: center;
-  min-block-size: var(--size-header);
+  min-block-size: var(--size-header-row);
   color: var(--color-nav);
   text-decoration: none;
 }
