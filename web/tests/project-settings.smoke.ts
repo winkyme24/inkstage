@@ -109,6 +109,7 @@ for (const locale of ["en", "zh-CN"] as const) {
       await expect(
         await page.request.patch("/api/me", { data: { locale } }),
       ).toBeOK();
+      let projectId: string | undefined;
       try {
         const created = await page.request.post("/api/projects", {
           data: { name: words.project, writing_language: locale },
@@ -116,6 +117,7 @@ for (const locale of ["en", "zh-CN"] as const) {
         await expect(created).toBeOK();
         const { id } =
           (await created.json()) as components["schemas"]["ProjectOutput"];
+        projectId = id;
         const api = `/api/projects/${id}`;
         const settings: components["schemas"]["ProjectSettings"] = {
           schema_version: 2,
@@ -220,6 +222,11 @@ for (const locale of ["en", "zh-CN"] as const) {
         await expect(restore).toBeHidden();
       } finally {
         await page.request.patch("/api/me", { data: { locale: "en" } });
+        if (projectId) {
+          await expect(
+            await page.request.delete(`/api/projects/${projectId}`),
+          ).toBeOK();
+        }
       }
     });
   }
