@@ -84,7 +84,7 @@
   display: block;
   inline-size: var(--size-range-endpoint);
   block-size: var(--size-range-endpoint);
-  border-radius: 50%;
+  border-radius: var(--radius-round-marker);
   background: var(--color-range-line);
 }
 
