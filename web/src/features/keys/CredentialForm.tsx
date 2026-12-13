@@ -5,6 +5,7 @@ import { ApiError, fieldErrors } from "../../api/errors";
 import { Field } from "../../shared/Fields";
 import { PrimaryAction, QuietAction } from "../../shared/Actions";
 import { Notice } from "../../shared/Notice";
+import { UnsettledCalls } from "../../shared/UnsettledCalls";
 import { WarningMark } from "../../shared/WarningMark";
 import { apiMessage, providers, tiers } from "./model";
 import type {
@@ -821,6 +822,11 @@ export function CredentialForm({
                     </p>
                   )}
                   {saved?.cap_unreliable && <p>{t("keys:unreliableCap")}</p>}
+                  {saved && saved.unsettled_calls > 0 && (
+                    <p>
+                      <UnsettledCalls count={saved.unsettled_calls} />
+                    </p>
+                  )}
                   {cap && <p>{t("keys:capInFlight")}</p>}
                 </div>
                 {saved && (

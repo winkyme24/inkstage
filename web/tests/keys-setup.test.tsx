@@ -80,6 +80,7 @@ it("uses an opt-in first-run layout and keeps the secret out of the result", asy
     masked_key: "…demo",
     unreadable: false,
     cap_unreliable: false,
+    unsettled_calls: 0,
     monthly_cap_usd: null,
     priced: {},
   } satisfies components["schemas"]["CredentialOutput"];

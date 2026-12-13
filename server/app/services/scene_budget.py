@@ -5,13 +5,16 @@ from decimal import Decimal
 from secrets import token_bytes
 from uuid import UUID
 
+from sqlalchemy import Select, false, select, true
 from sqlalchemy.orm import load_only
+from sqlalchemy.sql.selectable import Subquery
 
-from app.ai.metering import calls
+from app.ai.metering import calls, pending_calls
 from app.ai.usage_totals import CostTotals, action_cost_totals, call_cost_total
 from app.core.errors import AppError
+from app.core.ownership import read_from_visible
 from app.db.base import utc_now
-from app.db.models import AssistRun, ModelCall, Scene
+from app.db.models import AssistRun, ModelCall, ModelCallPending, Scene
 from app.db.types import nusd_to_usd_str, usd_to_nusd
 from app.services.assist.context import run_scene_filter
 from app.services.assist.runs import (
@@ -39,6 +42,7 @@ class SceneSpend:
         return {
             "known_cost_usd": nusd_to_usd_str(self.totals.known_nusd),
             "unknown_cost_calls": self.totals.unknown_cost_calls,
+            "unsettled_calls": self.totals.unsettled_calls,
             "active_runs": self.active_runs,
             "budget_unreliable": pricing_status != "priced"
             or bool(self.totals.unknown_cost_calls),
@@ -69,7 +73,6 @@ async def scene_spend(
                 AssistRun.action_id,
                 AssistRun.anchor,
                 AssistRun.status,
-                AssistRun.manifest,
                 raiseload=True,
             ),
         ),
@@ -79,47 +82,49 @@ async def scene_spend(
     solo = [row.action_id for row in relevant if "scene_ids" not in row.anchor]
     totals = await action_cost_totals(store.session, owner, solo)
     batch = {row.action_id: row for row in relevant if "scene_ids" in row.anchor}
-    batch_calls = (
-        await calls(store.session, owner).list(
-            limit=None,
-            extra=(ModelCall.action_id.in_(batch),),
-            options=(
-                load_only(
-                    ModelCall.id, ModelCall.action_id, ModelCall.attempt, raiseload=True
-                ),
+    call_ids: list[UUID] = []
+    unsettled_calls = 0
+    if batch:
+
+        def attempts(
+            finished: Subquery, pending: Subquery
+        ) -> Select[UUID, UUID, int, bool]:
+            # Observe each attempt on only one side of its atomic settlement.
+            rows = (
+                select(
+                    finished.c.id,
+                    finished.c.action_id,
+                    finished.c.attempt,
+                    false().label("pending"),
+                )
+                .union_all(
+                    select(pending.c.id, pending.c.action_id, pending.c.attempt, true())
+                )
+                .subquery()
+            )
+            return select(rows.c.id, rows.c.action_id, rows.c.attempt, rows.c.pending)
+
+        batch_attempts = await read_from_visible(
+            store.session,
+            attempts,
+            calls(store.session, owner).visible_rows(ModelCall.action_id.in_(batch)),
+            pending_calls(store.session, owner).visible_rows(
+                ModelCallPending.action_id.in_(batch)
             ),
         )
-        if batch
-        else []
-    )
-    attempts_recorded = {(call.action_id, call.attempt) for call in batch_calls}
-    call_ids = []
-    for call in batch_calls:
-        mapping = batch[call.action_id].anchor.get("attempt_scenes")
-        if isinstance(mapping, dict) and mapping.get(str(call.attempt)) == str(
-            scene_id
-        ):
-            call_ids.append(call.id)
+        for call_id, action_id, attempt, pending in batch_attempts:
+            mapping = batch[action_id].anchor.get("attempt_scenes")
+            if isinstance(mapping, dict) and mapping.get(str(attempt)) == str(scene_id):
+                if pending:
+                    unsettled_calls += 1
+                else:
+                    call_ids.append(call_id)
     spend = sum(totals.values(), CostTotals()) + await call_cost_total(
         store.session, owner, call_ids
     )
     active = [row for row in relevant if row.status in ACTIVE]
-    unknown_pending = 0
-    for row in active:
-        pending = row.manifest.get("pending_attempt")
-        previous = totals.get(row.action_id, CostTotals()).call_count
-        if isinstance(pending, dict) and type(number := pending.get("number")) is int:
-            if row.action_id in batch:
-                mapping = row.anchor.get("attempt_scenes")
-                unknown_pending += (
-                    isinstance(mapping, dict)
-                    and mapping.get(str(number)) == str(scene_id)
-                    and (row.action_id, number) not in attempts_recorded
-                )
-            else:
-                unknown_pending += number > previous
     return SceneSpend(
-        spend + CostTotals(unknown_cost_calls=unknown_pending),
+        spend + CostTotals(call_count=unsettled_calls, unsettled_calls=unsettled_calls),
         len(active),
         tuple(sorted(str(row.id) for row in relevant)),
     )
@@ -147,10 +152,10 @@ async def confirm_screenplay_budget(
     limits: dict[UUID, int | None] = {}
     questions = []
     snapshots = []
-    unknown_cost_calls = 0
+    totals = CostTotals()
     for scene, context_digest in scenes:
         spend = await scene_spend(store, scene.id, excluding=run.id)
-        unknown_cost_calls += spend.totals.unknown_cost_calls
+        totals += spend.totals
         limit = budget_limit(scene, writing)
         fields = {
             "scene_id": str(scene.id),
@@ -219,7 +224,7 @@ async def confirm_screenplay_budget(
         suffixes.append(budget_code)
     if not increment and questions:
         suffixes.append("scenes.budget_every_run")
-    if unknown_cost_calls:
+    if totals.unknown_cost_calls:
         suffixes.append("scenes.budget_unknown_calls")
     if pricing_status == "missing_price":
         suffixes.append("scenes.budget_no_price")
@@ -233,7 +238,8 @@ async def confirm_screenplay_budget(
             "no_room": no_room,
             "confirmation": signature(now, snapshot),
             "budget_every_run": not increment,
-            "unknown_cost_calls": unknown_cost_calls,
+            "unknown_cost_calls": totals.unknown_cost_calls,
+            "unsettled_calls": totals.unsettled_calls,
         },
         message_suffixes=tuple(suffixes),
     )

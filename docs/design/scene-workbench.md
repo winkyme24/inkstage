@@ -287,7 +287,7 @@ A continuation sometimes repeats what it was told to keep. Before the texts are 
 - **The program dies.** Nothing in memory survives; the run becomes `interrupted` as today. Complete versions were already stored.
 - **A refusal** from the provider (`ai.content_refused`) keeps the current text as a version with `stop = failed` if at least 200 characters arrived, and the run continues with the next approach.
 - **An empty or remarks-only answer** skips that version and leaves the run partial. Any remarks are readable with the run, and the next approach still runs.
-- **A project deleted during a call** keeps the version already in progress for when the project is restored. The deletion still prevents further calls.
+- **A project deleted during a call** stops further calls and interrupts the current call. A completed prose version is kept. An interrupted stream saves a version with `stop = interrupted` when at least 200 prose characters or usable remarks survive cleanup. With less prose and no remarks, it drops the partial version. Planning approaches received before the stop are saved after their usage is recorded and are available when the project is restored.
 - Nothing is retried automatically (rule 2).
 - **The scene changed while the run was going** (the author edited notes or cast): the version is stored anyway, with the manifest of what was actually sent. A version is a candidate text, not a write into the author's work, so there is nothing to refuse.
 - **The scene was deleted while the run was going:** the version is stored with the deleted scene and comes back if the scene is restored.

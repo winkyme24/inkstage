@@ -145,6 +145,7 @@ async def test_monthly_usage_exact_totals_and_revoked_labels(
             "cost_usd": None,
             "known_cost_usd": "36893488147.419102649",
             "unknown_cost_calls": 2,
+            "unsettled_calls": 0,
         },
         {
             "credential_id": str(active),
@@ -153,6 +154,7 @@ async def test_monthly_usage_exact_totals_and_revoked_labels(
             "cost_usd": None,
             "known_cost_usd": "9223372036.854775908",
             "unknown_cost_calls": 1,
+            "unsettled_calls": 0,
         },
     ]
     by_model = {row["model"]: row for row in report["models"]}
@@ -164,6 +166,7 @@ async def test_monthly_usage_exact_totals_and_revoked_labels(
         "cost_usd": None,
         "known_cost_usd": "36893488147.419103206",
         "unknown_cost_calls": 1,
+        "unsettled_calls": 0,
     }
     assert by_model["zero"] == {
         "provider": "anthropic",
@@ -172,6 +175,7 @@ async def test_monthly_usage_exact_totals_and_revoked_labels(
         "cost_usd": "0",
         "known_cost_usd": "0",
         "unknown_cost_calls": 0,
+        "unsettled_calls": 0,
     }
     for model, known in (("partial", "9223372036.854775351"), ("unreported", "0")):
         assert by_model[model]["cost_usd"] is None

@@ -27,6 +27,7 @@ from app.db.models import (
     EntityRevision,
     Idea,
     ManuscriptReceipt,
+    ModelCallPending,
     OutlineNode,
     OutputLayout,
     Project,
@@ -310,6 +311,9 @@ def test_isolation_registry_covers_all_owned_models() -> None:
         | set(HISTORY_REGISTRY)
         | ASSIST_REGISTRY
         | SCENE_STORE_REGISTRY
+        | {
+            ModelCallPending
+        }  # Internal queue exercised by the metering isolation tests.
     )
     owned_tables = {model.__tablename__ for model in owned}
     assert not owned_tables & INFRASTRUCTURE_TABLES

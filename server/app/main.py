@@ -10,7 +10,7 @@ from sqlalchemy import inspect
 from starlette.responses import HTMLResponse, JSONResponse
 
 from app.ai.catalogue import load_catalogue, load_pricing
-from app.ai.metering import Metering, interrupt_stale_actions
+from app.ai.metering import Metering, interrupt_stale_actions, recover_pending_calls
 from app.ai.presets import load_presets
 from app.ai.providers.claude import ClaudeAdapter
 from app.ai.providers.compatible import CompatibleAdapter
@@ -111,12 +111,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         has_runs = False
         try:
             async with engine.connect() as connection:
-                has_runs = await connection.run_sync(
-                    lambda conn: inspect(conn).has_table("assist_runs")
+                has_runs, has_pending = await connection.run_sync(
+                    lambda conn: (
+                        inspect(conn).has_table("assist_runs"),
+                        inspect(conn).has_table("model_call_pending"),
+                    )
                 )
-            if has_runs:
+            if has_runs or has_pending:
                 async with write.begin() as session:
-                    await interrupt_stale_runs(session)
+                    if has_pending:
+                        await recover_pending_calls(session)
+                    if has_runs:
+                        await interrupt_stale_runs(session)
             await interrupt_stale_actions(
                 engine, write, configured.action_stale_minutes
             )

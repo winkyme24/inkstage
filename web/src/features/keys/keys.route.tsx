@@ -23,6 +23,7 @@ import { Notice } from "../../shared/Notice";
 import { PricingBasis } from "../../shared/PricingBasis";
 import { EmptyState, ErrorState } from "../../shared/RegionStates";
 import { WarningMark } from "../../shared/WarningMark";
+import { UnsettledCalls } from "../../shared/UnsettledCalls";
 import { CredentialForm } from "./CredentialForm";
 import { credentialKeys } from "./keys";
 import { apiMessage } from "./model";
@@ -334,6 +335,11 @@ function KeysScreen() {
                       <small className={styles.warning}>
                         <WarningMark />
                         {t("keys:unreliableCap")}
+                      </small>
+                    )}
+                    {row.unsettled_calls > 0 && (
+                      <small className={styles.block}>
+                        <UnsettledCalls count={row.unsettled_calls} />
                       </small>
                     )}
                     {row.unreadable && (

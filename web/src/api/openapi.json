@@ -1009,6 +1009,10 @@
           "unknown_cost_calls": {
             "title": "Unknown Cost Calls",
             "type": "integer"
+          },
+          "unsettled_calls": {
+            "title": "Unsettled Calls",
+            "type": "integer"
           }
         },
         "required": [
@@ -1018,6 +1022,7 @@
           "output_cap_tokens",
           "known_cost_usd",
           "unknown_cost_calls",
+          "unsettled_calls",
           "active_runs",
           "budget_unreliable",
           "price_unavailable",
@@ -1373,6 +1378,10 @@
           "unreadable": {
             "title": "Unreadable",
             "type": "boolean"
+          },
+          "unsettled_calls": {
+            "title": "Unsettled Calls",
+            "type": "integer"
           }
         },
         "required": [
@@ -1386,6 +1395,7 @@
           "monthly_cap_usd",
           "status",
           "created_at",
+          "unsettled_calls",
           "unreadable",
           "priced"
         ],
@@ -1524,6 +1534,10 @@
           "unknown_cost_calls": {
             "title": "Unknown Cost Calls",
             "type": "integer"
+          },
+          "unsettled_calls": {
+            "title": "Unsettled Calls",
+            "type": "integer"
           }
         },
         "required": [
@@ -1531,6 +1545,7 @@
           "cost_usd",
           "known_cost_usd",
           "unknown_cost_calls",
+          "unsettled_calls",
           "credential_id",
           "label"
         ],
@@ -5254,6 +5269,10 @@
           "unknown_cost_calls": {
             "title": "Unknown Cost Calls",
             "type": "integer"
+          },
+          "unsettled_calls": {
+            "title": "Unsettled Calls",
+            "type": "integer"
           }
         },
         "required": [
@@ -5261,6 +5280,7 @@
           "cost_usd",
           "known_cost_usd",
           "unknown_cost_calls",
+          "unsettled_calls",
           "provider",
           "model"
         ],
@@ -5294,12 +5314,17 @@
           "unknown_cost_calls": {
             "title": "Unknown Cost Calls",
             "type": "integer"
+          },
+          "unsettled_calls": {
+            "title": "Unsettled Calls",
+            "type": "integer"
           }
         },
         "required": [
           "month",
           "known_cost_usd",
           "unknown_cost_calls",
+          "unsettled_calls",
           "credentials",
           "models"
         ],
@@ -6305,6 +6330,59 @@
           "new_password"
         ],
         "title": "PasswordInput",
+        "type": "object"
+      },
+      "PendingCallStatus": {
+        "const": "pending",
+        "type": "string"
+      },
+      "PendingUsageCall": {
+        "properties": {
+          "attempt": {
+            "title": "Attempt",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "credential_id": {
+            "format": "uuid",
+            "title": "Credential Id",
+            "type": "string"
+          },
+          "credential_label": {
+            "title": "Credential Label",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/Provider"
+          },
+          "status": {
+            "$ref": "#/components/schemas/PendingCallStatus"
+          }
+        },
+        "required": [
+          "id",
+          "provider",
+          "model",
+          "credential_id",
+          "credential_label",
+          "attempt",
+          "status",
+          "created_at"
+        ],
+        "title": "PendingUsageCall",
         "type": "object"
       },
       "PieceMove": {
@@ -7497,7 +7575,6 @@
             "type": "integer"
           },
           "unsettled_calls": {
-            "default": 0,
             "title": "Unsettled Calls",
             "type": "integer"
           },
@@ -7540,6 +7617,7 @@
           "cost_usd",
           "known_cost_usd",
           "unknown_cost_calls",
+          "unsettled_calls",
           "items"
         ],
         "title": "RunDetail",
@@ -7703,6 +7781,10 @@
             "title": "Unknown Cost Calls",
             "type": "integer"
           },
+          "unsettled_calls": {
+            "title": "Unsettled Calls",
+            "type": "integer"
+          },
           "updated_at": {
             "format": "date-time",
             "title": "Updated At",
@@ -7732,6 +7814,7 @@
           "cost_usd",
           "known_cost_usd",
           "unknown_cost_calls",
+          "unsettled_calls",
           "anchor_title"
         ],
         "title": "RunListEntry",
@@ -9237,6 +9320,10 @@
           "unknown_cost_calls": {
             "title": "Unknown Cost Calls",
             "type": "integer"
+          },
+          "unsettled_calls": {
+            "title": "Unsettled Calls",
+            "type": "integer"
           }
         },
         "required": [
@@ -9247,6 +9334,7 @@
           "estimate",
           "known_cost_usd",
           "unknown_cost_calls",
+          "unsettled_calls",
           "active_runs",
           "budget_usd",
           "budget_reached"
@@ -10142,6 +10230,10 @@
           "unknown_cost_calls": {
             "title": "Unknown Cost Calls",
             "type": "integer"
+          },
+          "unsettled_calls": {
+            "title": "Unsettled Calls",
+            "type": "integer"
           }
         },
         "required": [
@@ -10149,6 +10241,7 @@
           "cost_usd",
           "known_cost_usd",
           "unknown_cost_calls",
+          "unsettled_calls",
           "id",
           "project_id",
           "type",
@@ -10167,7 +10260,14 @@
           },
           "calls": {
             "items": {
-              "$ref": "#/components/schemas/UsageCall"
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/UsageCall"
+                },
+                {
+                  "$ref": "#/components/schemas/PendingUsageCall"
+                }
+              ]
             },
             "title": "Calls",
             "type": "array"
@@ -10231,6 +10331,10 @@
           "unknown_cost_calls": {
             "title": "Unknown Cost Calls",
             "type": "integer"
+          },
+          "unsettled_calls": {
+            "title": "Unsettled Calls",
+            "type": "integer"
           }
         },
         "required": [
@@ -10238,6 +10342,7 @@
           "cost_usd",
           "known_cost_usd",
           "unknown_cost_calls",
+          "unsettled_calls",
           "id",
           "project_id",
           "type",
@@ -10683,6 +10788,17 @@
             ],
             "title": "Unknown Cost Calls"
           },
+          "unsettled_calls": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unsettled Calls"
+          },
           "version_number": {
             "title": "Version Number",
             "type": "integer"
@@ -10853,6 +10969,17 @@
               }
             ],
             "title": "Unknown Cost Calls"
+          },
+          "unsettled_calls": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unsettled Calls"
           },
           "version_number": {
             "title": "Version Number",

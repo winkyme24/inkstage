@@ -35,6 +35,7 @@ const key = {
   unreadable: false,
   priced: { "text.fast": true, "text.strong": false },
   cap_unreliable: false,
+  unsettled_calls: 0,
 } satisfies Schema["CredentialOutput"];
 
 const preset = {
