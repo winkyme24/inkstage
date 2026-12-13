@@ -132,12 +132,13 @@ it("loads, groups, pages and searches cards with accessible controls", async () 
 it("shows the public and hidden side together and saves only the changed fields", async () => {
   mockProject();
   let current = pilot;
+  let payload: unknown;
   const write = vi.fn(async ({ request }: { request: Request }) => {
-    const data = await request.json();
+    payload = await request.json();
     current = {
       ...pilot,
       revision: 5,
-      summary: data.summary,
+      summary: "Keeps a light in the pilot house.",
     };
     return HttpResponse.json(current);
   });
@@ -161,7 +162,9 @@ it("shows the public and hidden side together and saves only the changed fields"
   fireEvent.change(field, {
     target: { value: "Keeps a light in the pilot house." },
   });
-  fireEvent.blur(field);
+  await act(async () => {
+    fireEvent.blur(field);
+  });
   fireEvent.change(screen.getByLabelText("Note for this revision (optional)"), {
     target: { value: "Updated after checking the route." },
   });
@@ -172,24 +175,13 @@ it("shows the public and hidden side together and saves only the changed fields"
     keyCode: 229,
   });
   expect(write).not.toHaveBeenCalled();
-  const payload = new Promise<unknown>((resolve) =>
-    write.mockImplementationOnce(async ({ request }) => {
-      resolve(await request.json());
-      current = {
-        ...pilot,
-        revision: 5,
-        summary: "Keeps a light in the pilot house.",
-      };
-      return HttpResponse.json(current);
-    }),
-  );
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
-  expect(await payload).toEqual({
+  expect(await screen.findByText("Revision 5")).toBeVisible();
+  expect(payload).toEqual({
     revision: 4,
     summary: "Keeps a light in the pilot house.",
     note: "Updated after checking the route.",
   });
-  expect(await screen.findByText("Revision 5")).toBeVisible();
 });
 
 it("keeps failed text when switching cards", async () => {
