@@ -30,39 +30,64 @@ type VersionActions = {
   erase: (version: SceneVersion) => void;
 };
 
+export function versionNumbers(versions: SceneVersion[]) {
+  return new Map(
+    versions.map(({ id }, index) => [id, versions.length - index]),
+  );
+}
+
+export function ChosenMark({ children }: { children: string }) {
+  return (
+    <span className={styles.chosenMark}>
+      <svg aria-hidden="true" viewBox="0 0 24 24">
+        <path d="M6 3h12v18l-6-4-6 4zM9 9l2 2 4-4" />
+      </svg>
+      {children}
+    </span>
+  );
+}
+
+export function ErasureWarning() {
+  const { t } = useTranslation();
+  return (
+    <>
+      <p className={styles.erasureWarning}>{t("scenes:irreversible")}</p>
+      <p>{t("scenes:olderCopies")}</p>
+    </>
+  );
+}
+
 export function VersionHistory({
   scene,
   store,
   onDialog,
   clear,
-  initialVersion,
   ...actions
 }: VersionActions & {
   scene: Scene;
   store: DraftStore;
   onDialog: (open: boolean) => void;
   clear: () => void;
-  initialVersion?: string;
 }) {
   const { t, i18n } = useTranslation();
   const api = useApi();
   const project = useProject();
-  const [openId, setOpenId] = useState(initialVersion);
+  const [openId, setOpenId] = useState<string>();
   const query = useQuery({
     queryKey: sceneKeys.versions(project.id, scene.id),
     queryFn: ({ signal }) => listVersions(api, project.id, scene.id, signal),
   });
   const versions = query.data ?? [];
   const open = versions.find(({ id }) => id === openId);
-  const numbers = new Map(
-    versions.map(({ id }, index) => [id, versions.length - index]),
-  );
+  const numbers = versionNumbers(versions);
 
   function title(version: SceneVersion) {
-    return (
-      version.title ??
-      t("scenes:versionNumber", { number: numbers.get(version.id) })
-    );
+    const number = t("scenes:versionNumber", {
+      number: numbers.get(version.id),
+    });
+    return version.title
+      ? t("scenes:numberAndTitle", { number, title: version.title })
+      : number;
   }
   function close() {
     setOpenId(undefined);
@@ -99,10 +124,12 @@ export function VersionHistory({
               cell: (version) => (
                 <>
                   <strong>{title(version)}</strong>
-                  <div>{t(`common:codes.Origin.${version.origin}`)}</div>
                   {version.id === scene.chosen_version_id && (
-                    <div>{t("scenes:chosen")}</div>
+                    <ChosenMark>{t("scenes:chosen")}</ChosenMark>
                   )}
+                  <div className={styles.versionOrigin}>
+                    {t(`common:codes.Origin.${version.origin}`)}
+                  </div>
                   {version.stop && <div>{t("scenes:unfinished")}</div>}
                 </>
               ),
@@ -146,26 +173,34 @@ export function VersionHistory({
               label: t("scenes:actions"),
               kind: "actions",
               cell: (version) => (
-                <QuietAction
-                  aria-label={t("scenes:readVersionNamed", {
-                    title: title(version),
-                  })}
-                  onClick={() => {
-                    setOpenId(version.id);
-                    onDialog(true);
-                  }}
-                >
-                  {t("scenes:readVersion")}
-                </QuietAction>
+                <div className={styles.historyActions}>
+                  <QuietAction
+                    aria-label={
+                      version.id === scene.chosen_version_id
+                        ? undefined
+                        : t("scenes:readVersionNamed", {
+                            title: title(version),
+                          })
+                    }
+                    onClick={() => {
+                      setOpenId(version.id);
+                      onDialog(true);
+                    }}
+                  >
+                    {version.id === scene.chosen_version_id
+                      ? t("scenes:readChosen")
+                      : t("scenes:readVersion")}
+                  </QuietAction>
+                  {version.id === scene.chosen_version_id && (
+                    <QuietAction onClick={clear}>
+                      {t("scenes:clearChoice")}
+                    </QuietAction>
+                  )}
+                </div>
               ),
             },
           ]}
         />
-      )}
-      {scene.chosen_version_id && (
-        <div className={styles.historyFooter}>
-          <QuietAction onClick={clear}>{t("scenes:clearChoice")}</QuietAction>
-        </div>
       )}
       {open && (
         <ReadVersion
