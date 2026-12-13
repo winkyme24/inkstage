@@ -185,6 +185,7 @@ async def test_children_are_here_and_count_as_surroundings(client, configured, t
     assert [node["id"] for node in nearby["here"]] == [anchor, first, second]
     assert nearby["here"][-1]["body"] == BODY
     assert nearby["upstream"] == nearby["downstream"] == []
+    assert "placed" not in nearby
     assert run["manifest"]["span"] == []
     assert run["manifest"]["surroundings"] == [anchor, first, second]
     assert (

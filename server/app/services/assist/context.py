@@ -1,6 +1,7 @@
 import json
 from collections.abc import Iterator
 from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 from typing import Self
 from uuid import UUID
 
@@ -18,6 +19,8 @@ from app.services.project_settings import ProjectSettings
 from app.services.projects import ProjectChildRepository
 
 SPAN_FIELDS = {"parent_id", "after_id", "before_id"}
+MAX_ARRANGE_HERE = 200
+MAX_ARRANGE_FIXED = 20
 
 
 class Anchor(Fields):
@@ -81,12 +84,31 @@ class Surroundings:
     downstream: list[OutlineNode]
     ancestors: list[OutlineNode]
     span: list[OutlineNode]
+    placed: list[OutlineNode] = dataclass_field(default_factory=list)
 
     def nodes(self) -> Iterator[OutlineNode]:
         yield from self.upstream
         yield from self.here
         yield from self.downstream
         yield from self.ancestors
+        yield from self.placed
+
+
+def arrange_surroundings(
+    tree: list[tuple[OutlineNode, int]], unplaced: list[OutlineBranch]
+) -> Surroundings:
+    fixed = [node for node, _ in tree if node.state == "fixed" and not node.pinned]
+    if len(fixed) > MAX_ARRANGE_FIXED:
+        # Sample the full range, including the first and last fixed nodes.
+        last = len(fixed) - 1
+        fixed = [
+            fixed[index * last // (MAX_ARRANGE_FIXED - 1)]
+            for index in range(MAX_ARRANGE_FIXED)
+        ]
+    fixed_ids = {node.id for node in fixed}
+    placed = [node for node, _ in tree if node.pinned or node.id in fixed_ids]
+    here = [branch.node for branch in unplaced[:MAX_ARRANGE_HERE]]
+    return Surroundings([], here, [], [], [], placed=placed)
 
 
 def surroundings(
@@ -96,17 +118,6 @@ def surroundings(
     *,
     tool: str,
 ) -> Surroundings:
-    if tool == "arrange":
-        _, unplaced = outline_tree(nodes)
-        downstream = []
-        fixed = 0
-        for node, _ in tree:
-            if node.pinned or (node.state == "fixed" and fixed < 20):
-                downstream.append(node)
-            fixed += int(node.state == "fixed")
-        return Surroundings(
-            [], [branch.node for branch in unplaced], downstream, [], []
-        )
     if anchor.kind == "outline":
         if tool == "stress_test":
             here = [node for node, _ in tree[:MAX_BULK_NODES]]
@@ -260,7 +271,16 @@ async def assemble_context(
     roots, unplaced = outline_tree(nodes)
     validate_anchor(anchor, nodes)
     ordered = [entry for root in roots for entry in walk(root)]
-    nearby = surroundings(anchor, ordered, nodes, tool=run.tool)
+    nearby = (
+        arrange_surroundings(ordered, unplaced)
+        if run.tool == "arrange"
+        else surroundings(anchor, ordered, nodes, tool=run.tool)
+    )
+    placed_context = (
+        {"placed": [full_node(node) for node in nearby.placed]}
+        if run.tool == "arrange"
+        else {"downstream": [full_node(node) for node in nearby.downstream]}
+    )
     depth = import_depth(anchor, ordered) if run.tool == "import_outline" else None
     raw_selected = run.input.get("entity_ids", [])
     assert isinstance(raw_selected, list)
@@ -390,7 +410,7 @@ async def assemble_context(
             {
                 "upstream": [full_node(node) for node in nearby.upstream],
                 "here": [full_node(node) for node in nearby.here],
-                "downstream": [full_node(node) for node in nearby.downstream],
+                **placed_context,
                 "ancestors": [full_node(node) for node in nearby.ancestors],
                 **place,
             },
