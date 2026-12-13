@@ -81,7 +81,9 @@ it("hides actions while loading and after a project is found to be missing", asy
   );
   await renderWithProviders({ path: screenPath });
   const banner = within(await screen.findByRole("banner"));
-  expect(screen.getByRole("status")).toHaveTextContent("Loading");
+  expect(
+    within(screen.getByRole("main")).getByRole("status"),
+  ).toHaveTextContent("Loading");
   expect(banner.queryByRole("button", { name: /action/ })).toBeNull();
   release();
   expect(await screen.findByRole("alert")).toHaveTextContent(

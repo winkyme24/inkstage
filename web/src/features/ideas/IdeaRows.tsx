@@ -67,7 +67,7 @@ export function IdeaRow({
       }),
     async onSuccess() {
       receipt(
-        t(idea.status === "loose" ? "ideas:discarded" : "ideas:broughtBack"),
+        idea.status === "loose" ? t("ideas:discarded") : t("ideas:broughtBack"),
       );
       await refresh();
     },

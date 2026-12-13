@@ -340,7 +340,7 @@ function IdeasPage() {
   const path = ideaPath(id);
   return (
     <ProjectPage
-      title={t(trashed ? "ideas:recentlyDeleted" : "ideas:captureTitle")}
+      title={trashed ? t("ideas:recentlyDeleted") : t("ideas:captureTitle")}
       sidebar={
         <IdeaFiltersPanel
           filters={filters}
