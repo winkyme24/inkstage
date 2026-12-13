@@ -123,7 +123,6 @@
   inline-size: min(100%, var(--scene-notes-measure));
   min-block-size: 100%;
   margin-inline: auto;
-  padding-block-end: var(--space-3);
   display: flex;
   flex-direction: column;
 }
@@ -142,8 +141,7 @@
   font-weight: var(--weight-strong);
 }
 
-.manuscript,
-.proseMirror,
+.proseGrowth,
 .versionText {
   color: var(--color-manuscript);
   font-family: var(--font-story);
@@ -153,6 +151,7 @@
 }
 
 .proseGrowth {
+  position: relative;
   display: grid;
   flex: 1;
 }
@@ -160,6 +159,12 @@
 .proseMirror {
   visibility: hidden;
   white-space: pre-wrap;
+}
+
+.caretMeasure {
+  position: absolute;
+  inset-inline: var(--space-0);
+  inset-block-start: var(--space-0);
 }
 
 .manuscript,
@@ -171,6 +176,8 @@
   padding: var(--space-0);
   border: var(--space-0);
   border-radius: var(--space-0);
+  color: inherit;
+  font: inherit;
 }
 
 .manuscript {
@@ -183,14 +190,14 @@
 
 @supports (field-sizing: content) {
   .proseGrowth {
-    display: block;
+    display: flex;
+    flex-direction: column;
     contain: inline-size;
-    background: var(--pattern-ruled-background);
   }
 
   .manuscript {
     contain: inline-size;
-    min-block-size: 100%;
+    flex: 1 0 auto;
   }
 }
 

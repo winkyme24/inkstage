@@ -23,7 +23,8 @@ from app.db.models import (
     SceneDraft,
     SceneVersion,
 )
-from app.services.assist.runs import complete, erase, project_runs
+from app.services.assist.context import anchored_scene_ids, run_scene_filter
+from app.services.assist.runs import complete, erase, project_runs, run_items
 from app.services.entity_data import invalid_field
 from app.services.output_layouts import OutputLayouts
 from app.services.projects import ProjectChildRepository
@@ -479,7 +480,11 @@ class SceneVersions:
         run = await project_runs(
             self.store.session, scene.owner_id, scene.project_id
         ).get(run_id, for_update=True)
-        if run.anchor != {"scene_id": str(scene_id)}:
+        if str(scene_id) not in anchored_scene_ids(run.anchor):
+            raise AppError("not_found", 404)
+        if run.tool == "screenplay_adapt" and (
+            self.format != "screenplay" or source_version_id is None
+        ):
             raise AppError("not_found", 404)
         if identifier is not None:
             # A retry with the same version id must also respect an intervening erase.
@@ -530,17 +535,27 @@ class SceneVersions:
                 await earlier.get(entry.version_id)
         if manifest.base_version_id is not None:
             await self._versions(scene.id, erased=True).get(manifest.base_version_id)
+        if manifest.screenplay_before is not None:
+            await ProjectChildRepository(
+                session, SceneVersion, project, SceneVersion.format == "screenplay"
+            ).get(manifest.screenplay_before.version_id)
         if manifest.approach_item_id is not None:
             await ProjectChildRepository(session, AssistItem, project, true()).get(
                 manifest.approach_item_id
             )
-        await OwnedRepository(
+        receipt = await OwnedRepository(
             session,
             ModelCall,
             scene.owner_id,
             (ModelCall.project_id == scene.project_id)
             & (ModelCall.action_id == run.action_id),
         ).get(manifest.call_id)
+        if run.tool == "screenplay_adapt":
+            attempts = run.anchor.get("attempt_scenes")
+            if not isinstance(attempts, dict) or attempts.get(
+                str(receipt.attempt)
+            ) != str(scene.id):
+                raise AppError("not_found", 404)
 
     async def import_version(
         self,
@@ -718,9 +733,36 @@ class SceneVersions:
         repo = project_runs(self.store.session, scene.owner_id, scene.project_id)
         for run in await repo.list(
             limit=None,
-            extra=(AssistRun.anchor["scene_id"].as_string() == str(scene_id),),
+            extra=(run_scene_filter(scene_id),),
         ):
             run = await repo.get(run.id, for_update=True)
+            if run.tool == "screenplay_adapt":
+                erased = run.anchor.get("erased_scene_ids")
+                await repo.update(
+                    run.id,
+                    anchor={
+                        **run.anchor,
+                        "erased_scene_ids": list(
+                            dict.fromkeys(
+                                [
+                                    *(erased if isinstance(erased, list) else []),
+                                    str(scene_id),
+                                ]
+                            )
+                        ),
+                    },
+                )
+                items = run_items(self.store.session, run)
+                for item in await items.list(
+                    limit=None,
+                    extra=(
+                        AssistItem.content["scene_id"].as_string() == str(scene_id),
+                    ),
+                ):
+                    await items.update(
+                        item.id, content={}, note=None, verification=None
+                    )
+                continue
             if run.status in {"queued", "running"}:
                 await complete(repo, run, "interrupted")
             await erase(repo, run)

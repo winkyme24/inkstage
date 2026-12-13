@@ -345,6 +345,13 @@ async def test_scene_routes_are_all_isolated(client, configured, account_factory
             return {"json": {"node_id": missing_parent}}
         if template.endswith("/context-preview"):
             return {"json": {"tool": "scene_approaches"}}
+        if template.endswith("/checked"):
+            return {
+                "json": {
+                    "prose_version_id": version["id"],
+                    "screenplay_version_id": version["id"],
+                }
+            }
         if template.endswith("/move"):
             return {"json": {"revision": 1, "placed": False}}
         if template.endswith("/draft"):
@@ -364,7 +371,10 @@ async def test_scene_routes_are_all_isolated(client, configured, account_factory
     async def deny_in(target, same_owner):
         for method, template in sorted(SCENE_ROUTES):
             endpoint = template.format(
-                project_id=target, scene_id=scene["id"], version_id=version["id"]
+                project_id=target,
+                scene_id=scene["id"],
+                version_id=version["id"],
+                form="screenplay",
             )
             if same_owner and (method, template) == ("GET", SCENES_PATH):
                 assert await send(client, method, endpoint) == []

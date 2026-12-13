@@ -42,6 +42,7 @@ from app.services.scene_context_data import (
     ContextPreview,
     ContextRequest,
     ContextSizePreview,
+    SceneRunTool,
     SceneTool,
 )
 from app.services.scene_context_limits import (
@@ -79,7 +80,7 @@ from app.services.scene_estimate import (
 from app.services.scene_versions import SceneVersions
 from app.services.scenes import SceneStore, check_revision
 
-OUTPUT_CAPS: dict[SceneTool, int] = {
+OUTPUT_CAPS: dict[SceneRunTool, int] = {
     "scene_approaches": 2048,
     "scene_write": 8192,
     "scene_revise": 8192,
@@ -96,7 +97,7 @@ class Prompt:
 
 
 def load_scene_prompts() -> dict[str, Prompt]:
-    names = ["_planner", "_writer", *OUTPUT_CAPS]
+    names = ["_planner", "_writer", "_screenwriter", "screenplay_adapt", *OUTPUT_CAPS]
     result = {}
     for name in names:
         version, text = read_prompt(f"{name}.md")
@@ -113,6 +114,13 @@ class CallBlock:
     title: str | None = field(default=None, repr=False)
     flavour: Flavour | None = None
     output_characters: int | None = None
+    output_cap_tokens: int | None = None
+    scene_id: UUID | None = None
+    source_version_id: UUID | None = None
+    screenplay: bool = False
+    blocks: tuple[ContextBlock, ...] = field(default=(), repr=False)
+    trace: SceneContextManifest | None = None
+    base_text: str | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -123,11 +131,13 @@ class PreparedScene:
     trace: SceneContextManifest
 
     def blocks_for_call(self, index: int) -> tuple[ContextBlock, ...]:
-        return (*self.common, self.calls[index].block)
+        call = self.calls[index]
+        return call.blocks or (*self.common, call.block)
 
     def manifest_for_call(self, index: int) -> SceneContextManifest:
         call = self.calls[index]
-        return self.trace.model_copy(
+        trace = call.trace or self.trace
+        return trace.model_copy(
             update={
                 "approach_item_id": call.approach_item_id,
                 "instruction_hash": call.instruction_hash,
@@ -479,6 +489,7 @@ async def call_blocks(
         title: str | None = None,
         flavour: Flavour | None = None,
         output_characters: int | None = None,
+        base_text: str | None = None,
     ) -> CallBlock:
         instruction = prompt.text.replace(
             "<target_length>", str(output_characters or target)
@@ -492,6 +503,8 @@ async def call_blocks(
             title,
             flavour,
             output_characters or (target if request.tool == "scene_write" else None),
+            screenplay=request.format == "screenplay",
+            base_text=base_text,
         )
 
     if request.tool == "scene_approaches":
@@ -559,7 +572,7 @@ async def call_blocks(
                 instruction_hash=hash_text(request.direction),
             ),
         )
-    versions = SceneVersions(store, "prose")
+    versions = SceneVersions(store, request.format)
     base_id = request.base_version_id
     if base_id is not None or save_draft_base:
         if base_id is not None:
@@ -604,6 +617,7 @@ async def call_blocks(
             if request.instruction
             else None,
             output_characters=expected_output,
+            base_text=text if request.format == "screenplay" else None,
         ),
     )
 
@@ -832,6 +846,24 @@ async def prepare_context(
     calls = await call_blocks(
         store, source.scene, request, prompt, target, save_draft_base=save_draft_base
     )
+    if request.format == "screenplay":
+        from app.services.screenplay_runs import prepare_screenplay_calls
+
+        result, _ = await prepare_screenplay_calls(
+            store, [scene_id], (prompts["_screenwriter"], prompt), revision=calls[0]
+        )
+        [item] = result
+        trace = item.call.trace
+        assert trace is not None
+        return source, {
+            size: PreparedScene(
+                (),
+                (item.call,),
+                item.preview.model_copy(update={"context_size": size}),
+                trace.model_copy(update={"context_size": size}),
+            )
+            for size in LIMITS
+        }
     return source, {
         size: build_context(source, size, request.tool, target, system, prompt, calls)
         for size in LIMITS
@@ -878,11 +910,16 @@ async def context_preview(
     # The approaches estimate uses observed output lengths. Other prompts
     # prepare the expected output length along with the call block.
     target = context.calls[0].output_characters or 0
+    screenplay = request.format == "screenplay"
     if request.tool == "scene_revise":
-        cap, rates, pricing_status = await revise_quote(ai, store, target)
+        cap, rates, pricing_status = await revise_quote(
+            ai, store, target, screenplay=screenplay
+        )
     else:
         cap = OUTPUT_CAPS[request.tool]
-        pricing, pricing_status = await scene_pricing(ai, store, request.tool)
+        pricing, pricing_status = await scene_pricing(
+            ai, store, request.tool, screenplay=screenplay
+        )
         rates = await rates_for_scene(store, pricing) if pricing is not None else None
     sizes = [
         item.preview.model_copy(
