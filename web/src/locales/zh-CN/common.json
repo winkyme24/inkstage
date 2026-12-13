@@ -257,6 +257,84 @@
       "volume_moved": "本卷随章节移动",
       "volume_transferred": "卷的起点已移动"
     },
+    "DoubtfulHeadings": {
+      "auto": "自动判断",
+      "heading": "将疑似行设为标题",
+      "text": "将疑似行保留为正文"
+    },
+    "HeadingCandidateStatus": {
+      "heading": "标题",
+      "doubtful": "疑似标题",
+      "text": "正文"
+    },
+    "HeadingSourcePart": {
+      "text": "文本行",
+      "word/document.xml": "Word 段落"
+    },
+    "ManuscriptKind": {
+      "text": "纯文本",
+      "markdown": "Markdown",
+      "word": "Word"
+    },
+    "ManuscriptEncoding": {
+      "utf-8": "UTF-8",
+      "utf-16": "UTF-16",
+      "utf-16-le": "UTF-16 小端",
+      "utf-16-be": "UTF-16 大端",
+      "gb18030": "GB18030",
+      "big5": "Big5"
+    },
+    "ManuscriptEntryKind": {
+      "chapter": "章",
+      "front": "第一章之前",
+      "volume_head": "卷首"
+    },
+    "EntryPlacement": {
+      "scene": "新建场景",
+      "front_matter": "卷首资料",
+      "prepend": "放到第一章开头",
+      "omit": "不导入"
+    },
+    "ManuscriptFinding": {
+      "chapter_number_gap": "章号跳号",
+      "chapter_number_repeated": "章号重复",
+      "chapter_number_out_of_order": "章号顺序颠倒",
+      "encoding_mark": "编码标记",
+      "encoding_unreadable": "无法解码的字符",
+      "encoding_replacement": "旧编码字符转换",
+      "markdown_marker": "Markdown 标题标记",
+      "doubtful_heading": "疑似标题",
+      "alternate_content": "Word 备用内容中的额外文字",
+      "heading_break": "标题内的换行",
+      "heading_separator": "标题后的分隔空行",
+      "undefined_symbol": "无法转换的 Word 符号",
+      "contents": "疑似目录",
+      "undefined_number": "无法识别的自动编号",
+      "added_number": "已写出的自动编号",
+      "emphasis": "强调格式",
+      "footnote": "脚注",
+      "endnote": "尾注",
+      "comment": "批注",
+      "table": "表格",
+      "object": "图形或对象",
+      "text_box": "文本框",
+      "ruby": "注音",
+      "tracked_change": "修订",
+      "deleted_text": "删除或移走的文字",
+      "hidden_text": "隐藏文字",
+      "manual_break": "手动换行",
+      "link": "链接",
+      "field_instruction": "域指令",
+      "empty_field": "无已存结果的域",
+      "header_footer": "页眉或页脚",
+      "control_break": "改为换行的控制字符",
+      "control_removed": "移除的控制字符",
+      "unknown_element": "未识别的元素",
+      "paragraph_cut": "长段落分段",
+      "corrected_heading": "原标题",
+      "excluded": "选择不导入",
+      "sections": "保留在章内的节"
+    },
     "ChapterWord": {
       "章": "章",
       "回": "回",

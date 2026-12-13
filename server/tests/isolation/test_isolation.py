@@ -188,6 +188,13 @@ ROUTE_ALLOW_LIST = {
 }
 
 SCENES_PATH = "/api/projects/{project_id}/scenes"
+IMPORT_PATH = "/api/projects/{project_id}/manuscript-import"
+MANUSCRIPT_ROUTES = {
+    ("GET", IMPORT_PATH),
+    ("POST", IMPORT_PATH + "/preview"),
+    ("POST", IMPORT_PATH),
+    ("DELETE", IMPORT_PATH + "/{import_id}"),
+}
 OUTPUTS_PATH = "/api/projects/{project_id}/outputs/{form}"
 OUTPUT_ROUTES = {
     ("GET", OUTPUTS_PATH + "/layout"),
@@ -237,6 +244,7 @@ def assert_route_coverage(app: FastAPI) -> None:
         METERING_ROUTES
         | ASSIST_ROUTES
         | SCENE_ROUTES
+        | MANUSCRIPT_ROUTES
         | OUTPUT_ROUTES
         | {
             ("GET", "/api/projects/{project_id}/export"),

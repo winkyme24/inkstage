@@ -269,7 +269,11 @@ def version_detail(row: SceneVersion, costs: dict[UUID, CostTotals]) -> VersionD
     return VersionDetail(
         **version_summary(row, costs).model_dump(),
         content=VersionText.model_validate(row.content, context=STORED_TEXT),
-        manifest=SceneManifest.from_storage(row.manifest) if row.manifest else None,
+        manifest=(
+            SceneManifest.from_storage(row.manifest)
+            if row.manifest and row.origin != "imported"
+            else None
+        ),
     )
 
 

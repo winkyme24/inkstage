@@ -700,6 +700,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/manuscript-import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Imports */
+        get: operations["list_imports_api_projects__project_id__manuscript_import_get"];
+        put?: never;
+        /** Confirm */
+        post: operations["confirm_api_projects__project_id__manuscript_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/manuscript-import/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview */
+        post: operations["preview_api_projects__project_id__manuscript_import_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/manuscript-import/{import_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove */
+        delete: operations["remove_api_projects__project_id__manuscript_import__import_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/outline/nodes": {
         parameters: {
             query?: never;
@@ -1857,6 +1909,8 @@ export interface components {
             updated_at: string;
         };
         Digest: string;
+        /** @enum {string} */
+        DoubtfulHeadings: "auto" | "heading" | "text";
         /** DraftResponse */
         DraftResponse: {
             /** Parent Ids */
@@ -2072,6 +2126,38 @@ export interface components {
             /** Summary */
             summary: string | null;
         };
+        /** EntryChoice */
+        EntryChoice: {
+            /** Heading */
+            heading?: string | null;
+            /** Id */
+            id: number;
+            /**
+             * Merge
+             * @default false
+             */
+            merge: boolean;
+            /** @default scene */
+            placement: components["schemas"]["EntryPlacement"];
+            /** Volume Heading */
+            volume_heading?: string | null;
+        };
+        /** @enum {string} */
+        EntryPlacement: "scene" | "front_matter" | "prepend" | "omit";
+        /** EntryPreview */
+        EntryPreview: {
+            figures: components["schemas"]["Figures"];
+            /** First Line */
+            first_line: string;
+            /** Heading */
+            heading: string | null;
+            /** Id */
+            id: number;
+            kind: components["schemas"]["ManuscriptEntryKind"];
+            place: components["schemas"]["SourcePlace"];
+            /** Volume Heading */
+            volume_heading: string | null;
+        };
         /** @enum {string} */
         EpisodeWord: "集" | "none";
         /** @enum {string} */
@@ -2133,8 +2219,57 @@ export interface components {
              */
             written: boolean;
         };
+        /** Figures */
+        Figures: {
+            /**
+             * Added
+             * @default 0
+             */
+            added: number;
+            /**
+             * Difference
+             * @default 0
+             */
+            difference: number;
+            /**
+             * Kept
+             * @default 0
+             */
+            kept: number;
+            /**
+             * Reported
+             * @default 0
+             */
+            reported: number;
+            /**
+             * Source
+             * @default 0
+             */
+            source: number;
+        };
         /** @enum {string} */
         FileFormat: "txt" | "markdown" | "docx" | "epub";
+        /** Finding */
+        Finding: {
+            /**
+             * Characters
+             * @default 0
+             */
+            characters: number;
+            /** Detail */
+            detail?: string | null;
+            /** Entry Id */
+            entry_id?: number | null;
+            kind: components["schemas"]["ManuscriptFinding"];
+            /**
+             * Occurrences
+             * @default 1
+             */
+            occurrences: number;
+            place: components["schemas"]["SourcePlace"];
+            /** Text */
+            text?: string | null;
+        };
         /** @enum {string} */
         FindingCheck: "logic" | "motive" | "knowledge" | "setting" | "providence" | "thread" | "earned";
         /** FindingContent */
@@ -2256,12 +2391,33 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** HeadingCandidate */
+        HeadingCandidate: {
+            place: components["schemas"]["SourcePlace"];
+            status: components["schemas"]["HeadingCandidateStatus"];
+            /** Text */
+            text: string;
+        };
+        /** @enum {string} */
+        HeadingCandidateStatus: "heading" | "doubtful" | "text";
+        /** HeadingChoice */
+        HeadingChoice: {
+            /** Heading */
+            heading: boolean;
+            /** Line */
+            line?: number | null;
+            /** Paragraph */
+            paragraph?: number | null;
+            part: components["schemas"]["HeadingSourcePart"];
+        };
         /** @enum {string} */
         HeadingKind: "chapter" | "volume";
         /** @enum {string} */
         HeadingNumberIssue: "repeated" | "skipped" | "unreadable";
         /** @enum {string} */
         HeadingNumerals: "chinese" | "arabic";
+        /** @enum {string} */
+        HeadingSourcePart: "text" | "word/document.xml";
         /** IdeaCreate */
         IdeaCreate: {
             tags?: components["schemas"]["TagList"];
@@ -2318,6 +2474,43 @@ export interface components {
         /** @enum {string} */
         IdeaStatus: "loose" | "discarded";
         IdeaText: string;
+        /** ImportChoices */
+        ImportChoices: {
+            /** After Scene Id */
+            after_scene_id?: string | null;
+            /** @default auto */
+            doubtful_headings: components["schemas"]["DoubtfulHeadings"];
+            /** Entries */
+            entries?: components["schemas"]["EntryChoice"][];
+            /** Headings */
+            headings?: components["schemas"]["HeadingChoice"][];
+            /** Marker */
+            marker?: string | null;
+            /**
+             * One Chapter
+             * @default false
+             */
+            one_chapter: boolean;
+            /**
+             * Sections As Chapters
+             * @default false
+             */
+            sections_as_chapters: boolean;
+        };
+        /** ImportReport */
+        ImportReport: {
+            /** Difference Outside Entries */
+            difference_outside_entries: number;
+            /** Entries */
+            entries: components["schemas"]["EntryPreview"][];
+            /** Entries With Difference */
+            entries_with_difference: number[];
+            figures: components["schemas"]["Figures"];
+            /** Findings */
+            findings: components["schemas"]["Finding"][];
+            /** Sections Inside Chapters */
+            sections_inside_chapters: number;
+        };
         /** ImportResult */
         ImportResult: {
             /** Counts */
@@ -2331,6 +2524,21 @@ export interface components {
              * Format: uuid
              */
             project_id: string;
+        };
+        /** ImportedManuscript */
+        ImportedManuscript: {
+            /**
+             * Import Id
+             * Format: uuid
+             */
+            import_id: string;
+            /** Layout Changes */
+            layout_changes: components["schemas"]["LayoutChange"][];
+            /** Remaining Scene Ids */
+            remaining_scene_ids: string[];
+            report: components["schemas"]["ImportReport"];
+            /** Scene Ids */
+            scene_ids: string[];
         };
         /** ImportedNode */
         ImportedNode: {
@@ -2552,6 +2760,61 @@ export interface components {
             email: string;
             /** Password */
             password: string;
+        };
+        /** @enum {string} */
+        ManuscriptEncoding: "utf-8" | "utf-16" | "utf-16-le" | "utf-16-be" | "gb18030" | "big5";
+        /** @enum {string} */
+        ManuscriptEntryKind: "chapter" | "front" | "volume_head";
+        /** @enum {string} */
+        ManuscriptFinding: "chapter_number_gap" | "chapter_number_repeated" | "chapter_number_out_of_order" | "contents" | "encoding_mark" | "encoding_unreadable" | "encoding_replacement" | "markdown_marker" | "doubtful_heading" | "heading_break" | "heading_separator" | "undefined_symbol" | "undefined_number" | "added_number" | "emphasis" | "footnote" | "endnote" | "comment" | "table" | "object" | "text_box" | "ruby" | "tracked_change" | "deleted_text" | "hidden_text" | "manual_break" | "link" | "field_instruction" | "empty_field" | "header_footer" | "control_break" | "control_removed" | "unknown_element" | "alternate_content" | "paragraph_cut" | "corrected_heading" | "excluded" | "sections";
+        /** ManuscriptImportSummary */
+        ManuscriptImportSummary: {
+            /** Chapter Count */
+            chapter_count: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Import Id
+             * Format: uuid
+             */
+            import_id: string;
+            /** Remaining Chapter Count */
+            remaining_chapter_count: number;
+            /** Remaining Scene Count */
+            remaining_scene_count: number;
+            /** Removed */
+            removed: boolean;
+            /** Scene Count */
+            scene_count: number;
+        };
+        /** @enum {string} */
+        ManuscriptKind: "text" | "markdown" | "word";
+        /** ManuscriptPreview */
+        ManuscriptPreview: {
+            choices: components["schemas"]["ImportChoices"];
+            encoding: components["schemas"]["ManuscriptEncoding"] | null;
+            /** Entries */
+            entries: components["schemas"]["EntryPreview"][];
+            /** File Hash */
+            file_hash: string;
+            /** Heading Candidates */
+            heading_candidates: components["schemas"]["HeadingCandidate"][];
+            /**
+             * Import Id
+             * Format: uuid
+             */
+            import_id: string;
+            kind: components["schemas"]["ManuscriptKind"];
+            report: components["schemas"]["ImportReport"];
+            /** Sample */
+            sample: string[];
+            /** Scenes */
+            scenes: components["schemas"]["PlannedScene"][];
+            /** Token */
+            token: string;
         };
         /** Message */
         Message: {
@@ -2974,6 +3237,20 @@ export interface components {
              */
             placed: boolean;
         };
+        /** PlannedScene */
+        PlannedScene: {
+            /** Entry Id */
+            entry_id: number;
+            /** Part */
+            part: number;
+            /** Parts */
+            parts: number;
+            place: components["schemas"]["SourcePlace"];
+            /** Position */
+            position: number;
+            /** Title */
+            title: string;
+        };
         /** PlaygroundInput */
         PlaygroundInput: {
             /** Credential Id */
@@ -3151,6 +3428,15 @@ export interface components {
             field: string;
             /** Scene Id */
             scene_id?: string | null;
+        };
+        /** RemovedManuscript */
+        RemovedManuscript: {
+            /** Kept Scene Ids */
+            kept_scene_ids: string[];
+            /** Layout Changes */
+            layout_changes: components["schemas"]["LayoutChange"][];
+            /** Removed Scene Ids */
+            removed_scene_ids: string[];
         };
         /** ResolvedEntity */
         ResolvedEntity: {
@@ -3937,6 +4223,19 @@ export interface components {
         /** @enum {string} */
         Size: "standard" | "wide";
         SourceList: components["schemas"]["Citation"][];
+        /** SourcePlace */
+        SourcePlace: {
+            /** Column */
+            column?: number | null;
+            /** End */
+            end?: number | null;
+            /** Line */
+            line?: number | null;
+            /** Paragraph */
+            paragraph?: number | null;
+            /** Part */
+            part: string;
+        };
         /** @enum {string} */
         State: "fixed" | "rough" | "open";
         /** @enum {string} */
@@ -6058,6 +6357,151 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IdeaOutput"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_imports_api_projects__project_id__manuscript_import_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManuscriptImportSummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    confirm_api_projects__project_id__manuscript_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    accepted_difference?: number;
+                    choices?: string;
+                    encoding?: components["schemas"]["ManuscriptEncoding"];
+                    /** Format: binary */
+                    file: string;
+                    token: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportedManuscript"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_api_projects__project_id__manuscript_import_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    choices?: string;
+                    encoding?: components["schemas"]["ManuscriptEncoding"];
+                    /** Format: binary */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManuscriptPreview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_api_projects__project_id__manuscript_import__import_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                import_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RemovedManuscript"];
                 };
             };
             /** @description Validation Error */
