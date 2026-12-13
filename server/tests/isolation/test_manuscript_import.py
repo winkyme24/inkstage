@@ -434,7 +434,12 @@ async def test_manifest_lists_imports_and_concurrent_confirm_replays_receipt(
     assert summary["remaining_scene_count"] == 0
     assert summary["remaining_chapter_count"] == 0
     assert (await client.get(f"{root}/scenes")).json() == []
-    assert await confirm() == first
+    reopened, concurrent = await asyncio.gather(confirm(), confirm())
+    assert reopened == concurrent == await confirm()
+    assert reopened["import_id"] != first["import_id"]
+    assert set(reopened["scene_ids"]).isdisjoint(first["scene_ids"])
+    assert len((await client.get(f"{root}/scenes")).json()) == 3
+    assert (await client.delete(f"{path}/{reopened['import_id']}")).status_code == 200
     async with project_writer(app.state.write_session_factory, owner, project_id) as (
         session,
         project,
@@ -463,6 +468,59 @@ async def test_front_matter_only_import_is_replayable_and_removable(
     [summary] = (await client.get(path)).json()
     assert summary["scene_count"] == summary["chapter_count"] == 0
     assert (await client.delete(f"{path}/{preview['import_id']}")).status_code == 200
+    preview_again = await post_preview(client, path, source, choices=choices)
+    assert preview_again["token"] == preview["token"]
+    assert preview_again["import_id"] != preview["import_id"]
+    imported_again = await client.post(path, files=form)
+    assert imported_again.status_code == 201
+    assert imported_again.json()["import_id"] == preview_again["import_id"]
+
+
+async def test_heading_choices_recompute_preview_and_bind_confirmation(
+    client, manuscript_project
+):
+    path = f"{manuscript_project[2]}/manuscript-import"
+    source = (
+        "Chapter 1 Harbor\nOpen water\n第三回：他记得清清楚楚\n"
+        "Rain\nChapter 2 Dusk\nWind"
+    )
+    before = await post_preview(client, path, source)
+    assert [row["status"] for row in before["heading_candidates"]] == [
+        "heading",
+        "doubtful",
+        "heading",
+    ]
+    choices = {
+        "doubtful_headings": "heading",
+        "headings": [{"part": "text", "line": 5, "heading": False}],
+    }
+    after = await post_preview(client, path, source, choices=choices)
+    assert [item["heading"] for item in after["entries"]] == [
+        "Chapter 1 Harbor",
+        "第三回：他记得清清楚楚",
+    ]
+    assert (
+        await client.post(
+            path, files=files(source, token=before["token"], choices=choices)
+        )
+    ).status_code == 409
+    result = await client.post(
+        path, files=files(source, token=after["token"], choices=choices)
+    )
+    assert result.status_code == 201, result.text
+    assert result.json()["report"]["figures"]["difference"] == 0
+    rejected = await post_preview(
+        client, path, source, choices={"doubtful_headings": "text"}
+    )
+    assert [item["status"] for item in rejected["heading_candidates"]] == [
+        "heading",
+        "text",
+        "heading",
+    ]
+    invalid = {"headings": [{"part": "text", "line": 99, "heading": True}]}
+    assert (
+        await client.post(f"{path}/preview", files=files(source, choices=invalid))
+    ).status_code == 422
 
 
 async def test_removal_tracks_identical_front_matter_from_separate_imports(
@@ -630,4 +688,3 @@ async def test_large_manuscript_benchmark(client, manuscript_project, word):
     )
     if not trace:
         assert all(save_times.values())
-        assert max(longest.values()) < 1

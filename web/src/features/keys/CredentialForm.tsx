@@ -104,6 +104,7 @@ export function CredentialForm({
     "text.fast": credential?.tier_models?.["text.fast"] ?? "",
     "text.strong": credential?.tier_models?.["text.strong"] ?? "",
   });
+  const editedModels = useRef(new Set<Tier>());
   const [priority, setPriority] = useState(String(credential?.priority ?? 0));
   const [cap, setCap] = useState(credential?.monthly_cap_usd ?? "");
   const [enabled, setEnabled] = useState(credential?.status !== "disabled");
@@ -146,6 +147,28 @@ export function CredentialForm({
     presetIndex === "" || presetIndex === "manual"
       ? undefined
       : presets[Number(presetIndex)];
+  const incomingPresetIndex =
+    setup && !saved && setupService && setupService !== "openai_compatible"
+      ? presets.findIndex((preset) => preset.provider === setupService)
+      : -1;
+  const incomingPreset = presets[incomingPresetIndex];
+
+  useEffect(() => {
+    if (!incomingPreset) return;
+    const index = String(incomingPresetIndex);
+    const edited = editedModels.current;
+    setPresetIndex(index);
+    setSetupService("preset:" + index);
+    setLabel(incomingPreset.name);
+    setModels((current) => ({
+      "text.fast": edited.has("text.fast")
+        ? current["text.fast"]
+        : (incomingPreset.tier_models["text.fast"] ?? ""),
+      "text.strong": edited.has("text.strong")
+        ? current["text.strong"]
+        : (incomingPreset.tier_models["text.strong"] ?? ""),
+    }));
+  }, [incomingPreset, incomingPresetIndex]);
 
   useEffect(() => {
     function vetoReload(event: Event) {
@@ -200,6 +223,7 @@ export function CredentialForm({
   }
 
   function chooseSetupService(value: string) {
+    editedModels.current = new Set();
     setSetupService(value);
     if (value.startsWith("preset:")) {
       choosePreset(value.slice("preset:".length));
@@ -277,7 +301,11 @@ export function CredentialForm({
         passed = true;
         setResults((current) => ({
           ...current,
-          [tier]: { state: "passed", cost: result.cost_usd },
+          [tier]: {
+            state: "passed",
+            cost: result.cost_usd,
+            proxyReached: result.proxy_reached,
+          },
         }));
       } catch (error) {
         if (
@@ -293,6 +321,11 @@ export function CredentialForm({
             state: "failed",
             reason: failure.reason,
             rejected: failure.rejected,
+            proxyFailure: failure.proxyFailure,
+            proxyReached:
+              typeof error.params.proxy_reached === "boolean"
+                ? error.params.proxy_reached
+                : undefined,
           },
         }));
         if (failure.rejected) resultRow = { ...row, status: "invalid" };
@@ -669,6 +702,7 @@ export function CredentialForm({
               const failed =
                 result?.state === "failed" &&
                 !result.rejected &&
+                !result.proxyFailure &&
                 models[tier].trim() === testModels[tier];
               const resultId = id + tier;
               return (
@@ -707,6 +741,7 @@ export function CredentialForm({
                           .join(" ") || undefined
                       }
                       onChange={(event) => {
+                        editedModels.current.add(tier);
                         if (tier !== rejectedTier)
                           setResults((current) => ({
                             ...current,

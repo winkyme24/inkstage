@@ -1,12 +1,16 @@
 import asyncio
+import gc
+import inspect
 import json
+from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
-from sqlalchemy import insert, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import event, insert, select
+from sqlalchemy import text as sql_text
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlalchemy.pool import QueuePool
 
@@ -21,9 +25,17 @@ from app.core.permissions import Role
 from app.db.base import utc_now
 from app.db.models import AssistAdoption, AssistItem, AssistRun, OutlineNode
 from app.services.assist.context import Anchor
-from app.services.assist.runs import interrupt_stale_runs, project_runs, run_items
+from app.services.assist.runs import (
+    AssistService,
+    RunCreate,
+    create_run,
+    interrupt_stale_runs,
+    project_runs,
+    run_items,
+)
 from app.services.assist.tools import TOOLS
 from app.services.credentials import CredentialRepository
+from app.services.projects import project_writer
 from app.services.scene_context_data import SCENE_RUN_TOOLS
 from tests.accounts.conftest import AccountFactory
 from tests.accounts.test_auth import login
@@ -134,14 +146,174 @@ async def enqueue(client: AsyncClient, project_id: UUID, **values: object) -> di
 
 
 async def terminal(client: AsyncClient, path: str) -> dict:
-    async with asyncio.timeout(10):
-        while True:
-            reply = await client.get(path)
-            assert reply.status_code == 200, reply.text
-            data = reply.json()
-            if data["status"] not in {"queued", "running"}:
-                return data
-            await asyncio.sleep(0.01)
+    loop = asyncio.get_running_loop()
+    last_reply_at = loop.time()
+    polls = 0
+    last_status = None
+    try:
+        async with asyncio.timeout(10):
+            while True:
+                reply = await client.get(path)
+                assert reply.status_code == 200, reply.text
+                data = reply.json()
+                last_reply_at = loop.time()
+                polls += 1
+                last_status = data["status"]
+                if last_status not in {"queued", "running"}:
+                    return data
+                await asyncio.sleep(0.01)
+    except TimeoutError as exc:
+        exc.add_note(
+            f"Completed polls: {polls}, last state: {last_status}, "
+            f"seconds since last response: {loop.time() - last_reply_at:.3f}"
+        )
+        exc.add_note(await run_timeout_details(client, path))
+        raise
+
+
+def task_frames(task: asyncio.Task) -> list[str]:
+    frames = task.get_stack()
+    current = task.get_coro()
+    seen: set[int] = set()
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if inspect.iscoroutine(current):
+            frame, current = current.cr_frame, current.cr_await
+        elif inspect.isasyncgen(current):
+            frame, current = current.ag_frame, current.ag_await
+        elif inspect.isgenerator(current):
+            frame, current = current.gi_frame, current.gi_yieldfrom
+        elif type(current).__name__ in {
+            "async_generator_asend",
+            "async_generator_athrow",
+        }:
+            # CPython's iterator wrappers expose the generator through GC only.
+            current = next(filter(inspect.isasyncgen, gc.get_referents(current)), None)
+            continue
+        else:
+            break
+        if frame is not None and frame not in frames:
+            frames.append(frame)
+    return [
+        f"{Path(frame.f_code.co_filename).name}:{frame.f_lineno}" for frame in frames
+    ]
+
+
+async def test_timeout_frames_include_the_suspended_stream():
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def stream():
+        entered.set()
+        await release.wait()
+        yield None
+
+    async def consume():
+        async for _ in stream():
+            pass
+
+    task = asyncio.create_task(consume())
+    try:
+        await entered.wait()
+        assert (
+            sum(frame.startswith("test_assist.py:") for frame in task_frames(task)) == 2
+        )
+    finally:
+        release.set()
+        await task
+
+
+async def run_timeout_details(client: AsyncClient, path: str) -> str:
+    app = client._transport.app
+    run_id = UUID(path.rsplit("/", 1)[-1])
+    task = app.state.runner._tasks.get(run_id)
+    stack = task_frames(task) if task is not None else []
+    metering = [
+        task_frames(other)
+        for other in asyncio.all_tasks()
+        if getattr(other.get_coro(), "__qualname__", None) == "Metering.record"
+    ]
+    engine = app.state.session_factory.kw["bind"]
+    task_state = "absent" if task is None else f"active, cancelling={task.cancelling()}"
+    details = (
+        f"Run {run_id} task {task_state}, stack: {stack}\n"
+        f"Metering task stacks: {metering}\n"
+        f"Connection pool: {engine.pool.status()}"
+    )
+    if engine.dialect.name != "postgresql":
+        return details
+    try:
+        async with asyncio.timeout(3), engine.connect() as connection:
+            rows = await connection.execute(
+                sql_text(
+                    """SELECT activity.pid, activity.state, activity.wait_event_type,
+                              activity.wait_event, locks.mode, locks.granted,
+                              locks.relation::regclass::text AS relation,
+                              pg_blocking_pids(activity.pid) AS blockers,
+                              clock_timestamp() - activity.state_change AS state_age,
+                              clock_timestamp() - activity.xact_start AS transaction_age
+                       FROM pg_stat_activity AS activity
+                       LEFT JOIN pg_locks AS locks ON locks.pid = activity.pid
+                       WHERE activity.datname = current_database()
+                         AND activity.pid <> pg_backend_pid()
+                         AND (activity.state = 'active' OR
+                              activity.state LIKE 'idle in transaction%')
+                       ORDER BY activity.pid, locks.granted, locks.mode"""
+                )
+            )
+            states = rows.all()
+        latest = app.state.runner._tasks.get(run_id)
+        after_snapshot = task_frames(latest) if latest is not None else []
+        return (
+            f"{details}\nPostgreSQL active or idle in transaction: {states}\n"
+            f"Run stack after PostgreSQL snapshot: {after_snapshot}"
+        )
+    except (TimeoutError, SQLAlchemyError) as exc:
+        return (
+            f"{details}\nPostgreSQL lock diagnostics unavailable: {type(exc).__name__}"
+        )
+
+
+async def test_finish_waits_for_project_before_locking_run(app, configured):
+    owner, project_id, _, ai = configured
+    engine = app.state.session_factory.kw["bind"]
+    if engine.dialect.name != "postgresql":
+        pytest.skip("PostgreSQL row locking")
+    async with ai.meter.write.begin() as session:
+        run = await create_run(
+            session, owner, project_id, RunCreate.model_validate(BODY)
+        )
+        run_id = run.id
+
+    finishing = asyncio.Event()
+
+    def observe(_conn, _cursor, statement, _params, _context, _executemany):
+        if "FOR UPDATE" in statement and "FROM projects" in statement:
+            finishing.set()
+
+    service = AssistService(ai, app.state.runner)
+    async with asyncio.TaskGroup() as tasks:
+        async with project_writer(ai.meter.write, owner, project_id) as (session, _):
+            event.listen(engine.sync_engine, "before_cursor_execute", observe)
+            try:
+                task = tasks.create_task(
+                    service.finish(owner, project_id, run_id, "failed")
+                )
+                async with asyncio.timeout(10):
+                    await finishing.wait()
+                assert not task.done()
+                # The held project transaction can still lock its run immediately.
+                async with asyncio.timeout(3):
+                    locked = await project_runs(session, owner, project_id).get(
+                        run_id, for_update=True
+                    )
+                assert locked.status == "queued"
+            finally:
+                event.remove(engine.sync_engine, "before_cursor_execute", observe)
+
+    async with ai.meter.read() as session:
+        finished = await project_runs(session, owner, project_id).get(run_id)
+        assert finished.status == "failed"
 
 
 async def test_assist_rejects_surrogate_in_free_input_key(
@@ -191,7 +363,7 @@ async def test_free_question_and_erasure(
     engine: AsyncEngine,
     want_options: bool,
 ) -> None:
-    _, project_id, fake, _ = configured
+    _, project_id, fake, ai = configured
     caplog.set_level("DEBUG")
     outline = f"/api/projects/{project_id}/outline/nodes"
     nodes = []
@@ -203,6 +375,9 @@ async def test_free_question_and_erasure(
         nodes.append(reply.json())
     fake.supports_json_schema = want_options
     if want_options:
+        ai.catalogue = ai.catalogue.model_copy(
+            update={"output_limits": {"anthropic": {"sample": 32_000}}}
+        )
         fake.response = (
             "Here is the JSON:\n```json\n"
             + json.dumps(
@@ -242,7 +417,7 @@ async def test_free_question_and_erasure(
     assert (fake.request.json_schema is not None) is want_options
     system = fake.request.system_block()
     assert system is not None and system.cache
-    assert fake.request.max_tokens == 12000
+    assert fake.request.max_tokens == (12000 if want_options else 8192)
     assert [message.cache for message in fake.request.messages] == [
         False,
         True,

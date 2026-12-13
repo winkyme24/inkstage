@@ -1,6 +1,7 @@
 import json
 import logging
 import re
+import ssl
 from collections.abc import AsyncIterator, Iterator
 from contextlib import contextmanager
 from typing import Any
@@ -20,16 +21,18 @@ from app.ai.errors import (
     OutcomeUnknown,
     ProviderError,
     ProviderUnavailable,
+    ProxyConnectionFailed,
+    ProxyTunnelRefused,
     RateLimited,
     Timeout,
 )
 from app.ai.types import ProviderCredential, Usage
 from app.core.config import Settings
 from app.core.errors import AppError
-from app.core.net import validate_outbound_url
+from app.core.net import validate_outbound_url, validate_outbound_url_offline
 
-# SDK debug logging can contain entire prompts and request options.
-for name in ("anthropic", "openai"):
+# SDK and network debug logging can contain prompts or proxy authorization.
+for name in ("anthropic", "openai", "httpcore", "httpcore2"):
     logging.getLogger(name).setLevel(logging.CRITICAL + 1)
 
 
@@ -77,19 +80,26 @@ async def http_client(
 ) -> httpx.AsyncClient:
     if base_url is not None:
         try:
-            addresses = await validate_outbound_url(
-                base_url,
-                allow_private=settings.allow_private_base_urls,
-                dns_timeout=settings.dns_timeout_seconds,
-            )
-            origin = httpx.URL(base_url)
+            if settings.outbound_proxy is not None:
+                validate_outbound_url_offline(base_url)
+            else:
+                addresses = await validate_outbound_url(
+                    base_url,
+                    allow_private=settings.allow_private_base_urls,
+                    dns_timeout=settings.dns_timeout_seconds,
+                )
+                transport = PinnedTransport(
+                    httpx.URL(base_url),
+                    addresses,
+                    transport or httpx.AsyncHTTPTransport(trust_env=False),
+                )
         except (AppError, httpx.InvalidURL):
             raise InvalidRequest() from None
-        transport = PinnedTransport(
-            origin, addresses, transport or httpx.AsyncHTTPTransport(trust_env=False)
-        )
     return httpx.AsyncClient(
         transport=transport,
+        proxy=str(settings.outbound_proxy)
+        if settings.outbound_proxy is not None and transport is None
+        else None,
         timeout=settings.ai_timeout_seconds,
         follow_redirects=False,
         trust_env=False,
@@ -126,6 +136,27 @@ def transport_failure(
         else exc
     )
     if not credential.response_started:
+        if credential.proxy_reached is not None:
+            if isinstance(cause, (httpx.ProxyError, httpx2.ProxyError)):
+                credential.proxy_reached = True
+                return ProxyTunnelRefused()
+            tls_cause = cause
+            while tls_cause is not None:
+                if isinstance(tls_cause, ssl.SSLError):
+                    credential.proxy_reached = True
+                    return ProviderUnavailable()
+                # httpcore re-raises from None after closing the failed connection.
+                tls_cause = tls_cause.__cause__ or tls_cause.__context__
+            if isinstance(
+                cause,
+                (
+                    httpx.ConnectError,
+                    httpx.ConnectTimeout,
+                    httpx2.ConnectError,
+                    httpx2.ConnectTimeout,
+                ),
+            ):
+                return ProxyConnectionFailed()
         if isinstance(cause, (httpx.ConnectError, httpx2.ConnectError)):
             return ProviderUnavailable()
         if isinstance(
@@ -146,6 +177,8 @@ def sdk_failures(credential: ProviderCredential) -> Iterator[None]:
     try:
         yield
     except (openai.APIStatusError, anthropic.APIStatusError) as exc:
+        if credential.proxy_reached is not None:
+            credential.proxy_reached = True
         credential.request_id = request_id(exc.response.headers)
         status = exc.status_code
         if status == 429:
@@ -176,7 +209,11 @@ def sdk_failures(credential: ProviderCredential) -> Iterator[None]:
 
 
 @contextmanager
-def map_sdk_failures(credential: ProviderCredential) -> Iterator[None]:
+def map_sdk_failures(
+    credential: ProviderCredential, *, through_proxy: bool = False
+) -> Iterator[None]:
+    if through_proxy:
+        credential.proxy_reached = False
     try:
         with sdk_failures(credential):
             yield
@@ -190,6 +227,9 @@ def map_sdk_failures(credential: ProviderCredential) -> Iterator[None]:
     except (ValueError, KeyError, TypeError, AttributeError, IndexError):
         # Parser failures must not send a potentially billable call again.
         raise MalformedResponse() from None
+    finally:
+        if through_proxy and credential.response_started:
+            credential.proxy_reached = True
 
 
 def mapping(value: object) -> dict[str, Any]:

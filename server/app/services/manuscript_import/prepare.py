@@ -43,6 +43,11 @@ def prepare(
     if len(front) > 20 or any(len(entry) > 30_000 for entry in front):
         raise AppError("import.front_matter_limit", 422)
     checksum = hashlib.sha256(upload.file).hexdigest()
+    choices = upload.choices.model_dump(mode="json")
+    if not upload.choices.headings:
+        choices.pop("headings")
+    if upload.choices.doubtful_headings == "auto":
+        choices.pop("doubtful_headings")
     claims = json.dumps(
         {
             "version": 1,
@@ -52,7 +57,7 @@ def prepare(
             "kind": decoded.kind,
             "encoding": decoded.encoding,
             "requested_encoding": upload.encoding,
-            "choices": upload.choices.model_dump(mode="json"),
+            "choices": choices,
             "difference": report.figures.difference,
             "discrepancies": [
                 (entry.id, entry.figures.difference)
@@ -81,10 +86,6 @@ def prepare(
             report.figures.difference,
             len(report.entries_with_difference),
         )
-    if confirming and matching_token:
-        check_acceptance(report, upload)
-        if not chapters and not front:
-            raise AppError("import.no_selection", 422)
     parts = Counter(chapter.entry_id for chapter in chapters)
     seen: Counter[int] = Counter()
     scenes: list[PlannedScene] = []
@@ -116,6 +117,7 @@ def prepare(
         file_hash=checksum,
         token=token,
         entries=entries,
+        heading_candidates=decoded.heading_candidates,
         report=report,
         choices=upload.choices,
     )
@@ -138,7 +140,7 @@ def prepare(
             numbered=chapter.numbered,
         )
         marks.append(mark)
-        if confirming and matching_token:
+        if confirming:
             version = VersionText.model_validate(
                 {"text": chapter.text}, context=STORED_TEXT
             )

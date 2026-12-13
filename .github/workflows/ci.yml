@@ -45,6 +45,13 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy app
+      - name: Enable PostgreSQL lock wait logging
+        if: matrix.database == 'postgresql'
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec "$POSTGRES_CONTAINER" psql -U inkstage -d inkstage_test -v ON_ERROR_STOP=1 \
+            -c 'ALTER SYSTEM SET log_lock_waits = on' -c 'SELECT pg_reload_conf()'
       - run: uv run pytest
       - run: uv run alembic upgrade head
       - run: uv run alembic check
@@ -63,6 +70,37 @@ jobs:
           done
           curl --fail --silent http://127.0.0.1:8765/api/health
           curl --fail --silent http://127.0.0.1:8765/docs > /dev/null
+
+  novel-publication:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - run: uv sync --locked
+      - name: Generate the three Word and EPUB samples
+        run: uv run python -m tests.novel_review_samples "$RUNNER_TEMP/novel-review"
+      - name: Validate EPUBs with EPUBCheck 5.4.0
+        run: |
+          release="$RUNNER_TEMP/epubcheck-5.4.0.zip"
+          curl --fail --silent --show-error --location \
+            https://github.com/w3c/epubcheck/releases/download/v5.4.0/epubcheck-5.4.0.zip \
+            --output "$release"
+          echo "33350c61038e71dfb3d45a76aed04bf5481e6d5500cb780f6e98db8bbd15a28c  $release" | sha256sum --check
+          unzip -q "$release" -d "$RUNNER_TEMP"
+          for book in "$RUNNER_TEMP"/novel-review/*.epub; do
+            java -jar "$RUNNER_TEMP/epubcheck-5.4.0/epubcheck.jar" "$book" --failonwarnings
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: novel-publication-samples
+          path: ${{ runner.temp }}/novel-review
+          if-no-files-found: error
 
   launcher-windows:
     runs-on: windows-latest

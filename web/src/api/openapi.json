@@ -477,6 +477,7 @@
               "$ref": "#/components/schemas/Move"
             },
             "maxItems": 500,
+            "minItems": 1,
             "title": "Moves",
             "type": "array"
           }
@@ -889,6 +890,9 @@
             "title": "Price Unavailable",
             "type": "boolean"
           },
+          "pricing_status": {
+            "$ref": "#/components/schemas/ScenePricingStatus"
+          },
           "selected_size": {
             "$ref": "#/components/schemas/Size"
           },
@@ -914,6 +918,7 @@
           "active_runs",
           "budget_unreliable",
           "price_unavailable",
+          "pricing_status",
           "budget_every_run",
           "budget_usd",
           "includes_earlier_reveals"
@@ -1423,23 +1428,6 @@
       },
       "DeletedEntityOutput": {
         "properties": {
-          "aliases": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Aliases",
-            "type": "array"
-          },
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "data": {
-            "additionalProperties": true,
-            "title": "Data",
-            "type": "object"
-          },
           "deleted_at": {
             "format": "date-time",
             "title": "Deleted At",
@@ -1462,62 +1450,17 @@
             "title": "Project Id",
             "type": "string"
           },
-          "provenance": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Provenance"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "revision": {
             "title": "Revision",
             "type": "integer"
-          },
-          "secret": {
-            "title": "Secret",
-            "type": "boolean"
-          },
-          "sources": {
-            "items": {
-              "$ref": "#/components/schemas/CitationOutput"
-            },
-            "title": "Sources",
-            "type": "array"
-          },
-          "summary": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Summary"
-          },
-          "updated_at": {
-            "format": "date-time",
-            "title": "Updated At",
-            "type": "string"
           }
         },
         "required": [
-          "kind",
-          "name",
-          "aliases",
-          "summary",
-          "data",
-          "provenance",
-          "sources",
-          "secret",
           "id",
           "project_id",
+          "kind",
+          "name",
           "revision",
-          "created_at",
-          "updated_at",
           "deleted_at"
         ],
         "title": "DeletedEntityOutput",
@@ -1711,6 +1654,17 @@
             "title": "Deleted At",
             "type": "string"
           },
+          "effective_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective Revision"
+          },
           "entities": {
             "items": {
               "anyOf": [
@@ -1824,6 +1778,14 @@
       },
       "Digest": {
         "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+      },
+      "DoubtfulHeadings": {
+        "enum": [
+          "auto",
+          "heading",
+          "text"
+        ],
         "type": "string"
       },
       "DraftResponse": {
@@ -2864,7 +2826,9 @@
       "FileFormat": {
         "enum": [
           "txt",
-          "markdown"
+          "markdown",
+          "docx",
+          "epub"
         ],
         "type": "string"
       },
@@ -3340,6 +3304,81 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "HeadingCandidate": {
+        "additionalProperties": false,
+        "properties": {
+          "place": {
+            "$ref": "#/components/schemas/SourcePlace"
+          },
+          "status": {
+            "enum": [
+              "heading",
+              "doubtful",
+              "text"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "place",
+          "text",
+          "status"
+        ],
+        "title": "HeadingCandidate",
+        "type": "object"
+      },
+      "HeadingChoice": {
+        "additionalProperties": false,
+        "properties": {
+          "heading": {
+            "title": "Heading",
+            "type": "boolean"
+          },
+          "line": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line"
+          },
+          "paragraph": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paragraph"
+          },
+          "part": {
+            "enum": [
+              "text",
+              "word/document.xml"
+            ],
+            "title": "Part",
+            "type": "string"
+          }
+        },
+        "required": [
+          "part",
+          "heading"
+        ],
+        "title": "HeadingChoice",
+        "type": "object"
+      },
       "HeadingKind": {
         "enum": [
           "chapter",
@@ -3534,12 +3573,24 @@
             ],
             "title": "After Scene Id"
           },
+          "doubtful_headings": {
+            "$ref": "#/components/schemas/DoubtfulHeadings",
+            "default": "auto"
+          },
           "entries": {
             "items": {
               "$ref": "#/components/schemas/EntryChoice"
             },
             "maxItems": 2000,
             "title": "Entries",
+            "type": "array"
+          },
+          "headings": {
+            "items": {
+              "$ref": "#/components/schemas/HeadingChoice"
+            },
+            "maxItems": 2000,
+            "title": "Headings",
             "type": "array"
           },
           "marker": {
@@ -3797,7 +3848,7 @@
           },
           "content": {
             "additionalProperties": true,
-            "description": "See Answer or OptionContent for free_question, OptionContent for bridge and ground_emotion, JustifyContent for justify, GapReading or FigureContent for enrich_cast, FindingContent for stress_test, FleshOutContent for flesh_out, Ordering for arrange, and ImportedOutlineContent for import_outline, and SceneApproach for scene_approaches and SceneWriteRemarks for scene_write. Erased items can contain an empty object.",
+            "description": "See Answer or OptionContent for free_question, OptionContent for bridge and ground_emotion, JustifyContent for justify, GapReading or FigureContent for enrich_cast, FindingContent for stress_test, FleshOutContent for flesh_out, Ordering for arrange, and ImportedOutlineContent for import_outline, and SceneApproach for scene_approaches and SceneWriteRemarks for scene writer runs. Erased items can contain an empty object.",
             "title": "Content",
             "type": "object"
           },
@@ -4448,6 +4499,7 @@
           "control_break",
           "control_removed",
           "unknown_element",
+          "alternate_content",
           "paragraph_cut",
           "corrected_heading",
           "excluded",
@@ -4531,6 +4583,13 @@
             "title": "File Hash",
             "type": "string"
           },
+          "heading_candidates": {
+            "items": {
+              "$ref": "#/components/schemas/HeadingCandidate"
+            },
+            "title": "Heading Candidates",
+            "type": "array"
+          },
           "import_id": {
             "format": "uuid",
             "title": "Import Id",
@@ -4570,6 +4629,7 @@
           "file_hash",
           "token",
           "entries",
+          "heading_candidates",
           "choices",
           "report"
         ],
@@ -4611,6 +4671,18 @@
         "properties": {
           "default_locale": {
             "$ref": "#/components/schemas/Locale"
+          },
+          "official_prices_as_of": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Official Prices As Of"
           },
           "public_url": {
             "anyOf": [
@@ -5127,6 +5199,11 @@
           "volume_word": {
             "$ref": "#/components/schemas/VolumeWord",
             "default": "\u5377"
+          },
+          "word_chapter_page_break": {
+            "default": true,
+            "title": "Word Chapter Page Break",
+            "type": "boolean"
           }
         },
         "title": "NovelLayoutSettings",
@@ -5608,9 +5685,6 @@
       "OutputInfo": {
         "properties": {
           "capabilities": {
-            "default": [
-              "text"
-            ],
             "items": {
               "$ref": "#/components/schemas/OutputCapability"
             },
@@ -5640,19 +5714,31 @@
             "$ref": "#/components/schemas/OutputForm"
           },
           "inputs": {
-            "default": [],
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/OutputInput"
             },
             "title": "Inputs",
             "type": "array"
+          },
+          "text_format": {
+            "$ref": "#/components/schemas/VersionFormat"
           }
         },
         "required": [
-          "id"
+          "id",
+          "inputs",
+          "text_format",
+          "capabilities"
         ],
         "title": "OutputInfo",
         "type": "object"
+      },
+      "OutputInput": {
+        "enum": [
+          "scenes",
+          "layout"
+        ],
+        "type": "string"
       },
       "OutputReport": {
         "properties": {
@@ -5988,6 +6074,17 @@
               }
             ],
             "title": "Cost Usd"
+          },
+          "proxy_reached": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proxy Reached"
           },
           "stop_reason": {
             "$ref": "#/components/schemas/StopReason"
@@ -8039,6 +8136,14 @@
         "title": "ScenePatch",
         "type": "object"
       },
+      "ScenePricingStatus": {
+        "enum": [
+          "priced",
+          "missing_price",
+          "no_usable_key"
+        ],
+        "type": "string"
+      },
       "SceneRevision": {
         "additionalProperties": false,
         "properties": {
@@ -8569,7 +8674,9 @@
           "stress_test",
           "flesh_out",
           "scene_approaches",
-          "scene_write"
+          "scene_write",
+          "scene_revise",
+          "scene_continue"
         ],
         "type": "string"
       },
@@ -8626,6 +8733,17 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "effective_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective Revision"
           },
           "entities": {
             "items": {
@@ -13471,6 +13589,18 @@
         "responses": {
           "200": {
             "content": {
+              "application/epub+zip": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
               "application/zip": {
                 "schema": {
                   "format": "binary",

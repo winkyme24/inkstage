@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field
+from difflib import SequenceMatcher
 from xml.etree.ElementTree import Element
 
 from app.core.errors import AppError
@@ -23,6 +24,7 @@ from app.services.manuscript_import.word_numbering import (
 
 R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
 MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
+ALTERNATE_TEXT = "{urn:inkstage:word-reader}alternate-text"
 TEXT = {"t", "delText", "instrText", "delInstrText"}
 NOTES: dict[str, ManuscriptFinding] = {
     "footnote": "footnote",
@@ -56,17 +58,6 @@ def _symbol_text(node: Element) -> str | None:
     return symbol(attribute(node, "font"), int(raw, 16))
 
 
-def _children_of(node: Element) -> list[Element] | Element:
-    if node.tag != MC + "AlternateContent":
-        return node
-    # The Choice and Fallback encode one representation of the same item.
-    # Prefer the portable representation when present.
-    branch = node.find(MC + "Fallback")
-    if branch is None:
-        branch = node.find(MC + "Choice")
-    return list(branch) if branch is not None else []
-
-
 def extra_text(node: Element) -> list[str]:
     if node.tag == W + "noBreakHyphen":
         return ["‑"]
@@ -95,12 +86,117 @@ def literal_text(element: Element) -> str:
     def walk(node: Element) -> None:
         pieces.append(own_text(node))
         pieces.extend(extra_text(node))
-        for child in _children_of(node):
+        for child in node:
             walk(child)
             pieces.append(tail_text(child))
 
     walk(element)
     return "".join(pieces)
+
+
+def _distinct_text(source: str, shown: str) -> str:
+    """Return the characters of a supersequence that its displayed variant lacks."""
+    index = 0
+    extra: list[str] = []
+    for char in source:
+        if index < len(shown) and char == shown[index]:
+            index += 1
+        else:
+            extra.append(char)
+    return "".join(extra)
+
+
+def _merge_alternatives(left: str, right: str) -> str:
+    if left in right:
+        return right
+    if right in left:
+        return left
+    # Bound the alignment work for large or adversarial alternative branches.
+    if len(left) * len(right) <= 1_000_000:
+        pieces = []
+        for op, a, b, c, d in SequenceMatcher(
+            None, left, right, autojunk=False
+        ).get_opcodes():
+            pieces.append(left[a:b])
+            if op != "equal":
+                pieces.append(right[c:d])
+        return "".join(pieces)
+    prefix = 0
+    while prefix < min(len(left), len(right)) and left[prefix] == right[prefix]:
+        prefix += 1
+    suffix = 0
+    while (
+        suffix < min(len(left), len(right)) - prefix
+        and left[-suffix - 1] == right[-suffix - 1]
+    ):
+        suffix += 1
+    stop = len(right) - suffix
+    return left[:prefix] + right[prefix:stop] + left[prefix:]
+
+
+def _known_branch(branch: Element) -> bool:
+    return any(
+        element.tag.startswith(W)
+        and (
+            (tag_name(element) in TEXT and bool(element.text))
+            or tag_name(element)
+            in {"noBreakHyphen", "sym", "tab", "br", "cr", "fldSimple"}
+        )
+        for element in branch.iter()
+    )
+
+
+def _read_alternatives(node: Element) -> int:
+    variants = [(branch, literal_text(branch)) for branch in node]
+    # Count distinct text across all variants in document order before choosing
+    # the representation to display. A missing discard finding then leaves a
+    # visible difference in the independently counted source.
+    source = ""
+    for text in dict.fromkeys(text for _, text in variants):
+        source = _merge_alternatives(source, text)
+    preferred = next(
+        (
+            (branch, text)
+            for branch, text in variants
+            if branch.tag == MC + "Choice" and _known_branch(branch)
+        ),
+        None,
+    )
+    if preferred is None:
+        preferred = next(
+            (
+                (branch, text)
+                for branch, text in variants
+                if branch.tag == MC + "Fallback"
+            ),
+            None,
+        )
+    tails = "".join(tail_text(branch) for branch, _ in variants)
+    if preferred is None:
+        node[:] = []
+        omitted = source
+    else:
+        branch, shown = preferred
+        node[:] = list(branch)
+        omitted = own_text(branch) + _distinct_text(source, shown)
+    if omitted or tails:
+        finding = Element(ALTERNATE_TEXT)
+        finding.text = omitted + tails
+        node.append(finding)
+    return characters(own_text(node)) + characters(source) + characters(tails)
+
+
+def _count_source(node: Element) -> int:
+    count = sum(map(characters, extra_text(node)))
+    if text := own_text(node):
+        count += characters(text)
+    for child in node:
+        count += _count_source(child)
+        if tail := tail_text(child):
+            count += characters(tail)
+    if node.tag == MC + "AlternateContent":
+        return _read_alternatives(node)
+    return count
 
 
 def note_text(note: Element) -> str:
@@ -259,7 +355,7 @@ class WordReader:
                 paragraph.omit("text_box", literal_text(element))
                 return
             ordinary.extend([own_text(element), *extra_text(element)])
-            for child in _children_of(element):
+            for child in element:
                 collect(child)
                 ordinary.append(tail_text(child))
 
@@ -269,7 +365,7 @@ class WordReader:
     def _children(self, paragraph: Paragraph, node: Element) -> None:
         if text := own_text(node):
             paragraph.omit("unknown_element", text, tag_name(node))
-        for child in _children_of(node):
+        for child in node:
             self.inline(paragraph, child)
             if text := tail_text(child):
                 paragraph.omit("unknown_element", text, tag_name(node))
@@ -278,6 +374,9 @@ class WordReader:
         tag = tag_name(node)
         if node.tag == MC + "AlternateContent":
             self._children(paragraph, node)
+            return
+        if node.tag == ALTERNATE_TEXT:
+            paragraph.omit("alternate_content", literal_text(node))
             return
         if not node.tag.startswith(W):
             paragraph.omit("unknown_element", literal_text(node), tag)
@@ -340,7 +439,7 @@ class WordReader:
                     paragraph.added += 1
             case "ruby":
                 base = node.find(W + "rubyBase")
-                for child in _children_of(node):
+                for child in node:
                     if child is base:
                         self._children(paragraph, child)
                     elif tag_name(child) == "rt":
@@ -403,7 +502,7 @@ class WordReader:
                 cells.append(current)
             if current is not None:
                 current.extend([own_text(element), *extra_text(element)])
-            for child in _children_of(element):
+            for child in element:
                 read_cells(child, current)
                 if current is not None:
                     current.append(tail_text(child))
@@ -474,7 +573,7 @@ class WordReader:
             paragraph = Paragraph(self._place())
             paragraph.omit("unknown_element", text, tag_name(node))
             self._outside(paragraph)
-        for child in _children_of(node):
+        for child in node:
             if child.tag == W + "p":
                 self._paragraph(child)
             elif child.tag in {W + "sdt", W + "sdtContent", MC + "AlternateContent"}:
@@ -511,23 +610,13 @@ def read_word(data: bytes) -> Decoded:
         raise AppError("import.word_invalid", 422)
     styles, numbers = archive.read(PARTS[1]), archive.read(PARTS[2])
 
-    # Count independently from rendering, without building a second manuscript string.
-    def count_text(node: Element) -> int:
-        count = sum(map(characters, extra_text(node)))
-        if text := own_text(node):
-            count += characters(text)
-        for child in _children_of(node):
-            count += count_text(child)
-            if tail := tail_text(child):
-                count += characters(tail)
-        return count
-
-    source = count_text(document)
+    source = _count_source(document)
     findings: list[Finding] = []
     notes = {}
     for part, node in zip(PARTS[1:3], (styles, numbers), strict=True):
+        if node is not None:
+            source += _count_source(node)
         if node is not None and (text := literal_text(node)):
-            source += characters(text)
             findings.append(
                 Finding(
                     kind="unknown_element",
@@ -540,7 +629,7 @@ def read_word(data: bytes) -> Decoded:
     for kind, part in zip(NOTES, PARTS[3:], strict=True):
         if (root := archive.read(part)) is None:
             continue
-        source += characters(literal_text(root))
+        source += _count_source(root)
         other = [own_text(root)]
         for index, child in enumerate(root, 1):
             identifier = attribute(child, "id")

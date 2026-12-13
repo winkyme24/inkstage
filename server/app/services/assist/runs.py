@@ -62,7 +62,7 @@ from app.services.assist.tools import (
 from app.services.entity_data import entity_validation_error, invalid_field
 from app.services.outline import OutlineStore
 from app.services.outline_data import EntityIds
-from app.services.projects import project_repository
+from app.services.projects import project_repository, project_writer
 from app.services.runner import Runner
 from app.services.scene_context_data import SCENE_RUN_TOOLS, ContextRequest
 
@@ -582,7 +582,9 @@ class AssistService:
         measurement: CallMeasurement | None = None,
         preserve_interrupted: bool = False,
     ) -> None:
-        async with self.ai.meter.write.begin() as session:
+        async with project_writer(
+            self.ai.meter.write, owner, project_id, include_deleted=True
+        ) as (session, _):
             repo = project_runs(session, owner, project_id)
             try:
                 run = await repo.get(run_id, for_update=True)

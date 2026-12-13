@@ -4,6 +4,7 @@
   "retry": "重试",
   "dismiss": "关闭",
   "title": "墨台",
+  "officialPricingBasis": "默认估算按 {{date}} 的官方定价计算。超长提示词、在服务商项目中选用 Fast 模式或使用区域端点，可能产生更高费用。以服务商账单为准。",
   "codes": {
     "EstimateSource": {
       "scene_calls": "以往的场景调用",
@@ -278,7 +279,8 @@
       "encoding_unreadable": "无法解码的字符",
       "encoding_replacement": "旧编码字符转换",
       "markdown_marker": "Markdown 标题标记",
-      "doubtful_heading": "可能误分章",
+      "doubtful_heading": "疑似标题",
+      "alternate_content": "Word 备用内容中的额外文字",
       "heading_break": "标题内的换行",
       "undefined_symbol": "无法转换的 Word 符号",
       "contents": "疑似目录",
@@ -326,7 +328,9 @@
     },
     "FileFormat": {
       "txt": "纯文本",
-      "markdown": "Markdown"
+      "markdown": "Markdown",
+      "docx": "Word",
+      "epub": "EPUB"
     },
     "HeadingKind": {
       "chapter": "章",
@@ -353,6 +357,10 @@
     },
     "OutputCapability": {
       "text": "文字"
+    },
+    "OutputInput": {
+      "scenes": "场景",
+      "layout": "排版"
     },
     "ScreenplayKind": {
       "film": "电影",
@@ -395,6 +403,11 @@
       "style_notes": "风格说明",
       "style_samples": "风格样本",
       "surroundings": "相关大纲"
+    },
+    "ScenePricingStatus": {
+      "priced": "已有价格",
+      "missing_price": "模型价格未知",
+      "no_usable_key": "没有可用密钥"
     },
     "SceneTool": {
       "scene_approaches": "拟定写法",
@@ -455,6 +468,8 @@
     "ToolCode": {
       "scene_approaches": "拟定写法",
       "scene_write": "撰写场景",
+      "scene_revise": "改写场景",
+      "scene_continue": "续写场景",
       "import_outline": "导入大纲",
       "free_question": "自由提问",
       "bridge": "接续",

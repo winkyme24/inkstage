@@ -1493,6 +1493,7 @@ export interface components {
             output_cap_tokens: number;
             /** Price Unavailable */
             price_unavailable: boolean;
+            pricing_status: components["schemas"]["ScenePricingStatus"];
             selected_size: components["schemas"]["Size"];
             /** Sizes */
             sizes: components["schemas"]["ContextSizePreview"][];
@@ -1641,17 +1642,6 @@ export interface components {
         };
         /** DeletedEntityOutput */
         DeletedEntityOutput: {
-            /** Aliases */
-            aliases: string[];
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /** Data */
-            data: {
-                [key: string]: unknown;
-            };
             /**
              * Deleted At
              * Format: date-time
@@ -1670,20 +1660,8 @@ export interface components {
              * Format: uuid
              */
             project_id: string;
-            provenance: components["schemas"]["Provenance"] | null;
             /** Revision */
             revision: number;
-            /** Secret */
-            secret: boolean;
-            /** Sources */
-            sources: components["schemas"]["CitationOutput"][];
-            /** Summary */
-            summary: string | null;
-            /**
-             * Updated At
-             * Format: date-time
-             */
-            updated_at: string;
         };
         /** DeletedIdeaOutput */
         DeletedIdeaOutput: {
@@ -1791,6 +1769,8 @@ export interface components {
              * Format: date-time
              */
             deleted_at: string;
+            /** Effective Revision */
+            effective_revision?: number | null;
             /** Entities */
             entities?: (components["schemas"]["ResolvedEntity"] | components["schemas"]["MissingEntity"])[];
             /**
@@ -1822,6 +1802,8 @@ export interface components {
             updated_at: string;
         };
         Digest: string;
+        /** @enum {string} */
+        DoubtfulHeadings: "auto" | "heading" | "text";
         /** DraftResponse */
         DraftResponse: {
             /** Parent Ids */
@@ -2148,7 +2130,7 @@ export interface components {
             source: number;
         };
         /** @enum {string} */
-        FileFormat: "txt" | "markdown";
+        FileFormat: "txt" | "markdown" | "docx" | "epub";
         /** Finding */
         Finding: {
             /**
@@ -2258,6 +2240,31 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** HeadingCandidate */
+        HeadingCandidate: {
+            place: components["schemas"]["SourcePlace"];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "heading" | "doubtful" | "text";
+            /** Text */
+            text: string;
+        };
+        /** HeadingChoice */
+        HeadingChoice: {
+            /** Heading */
+            heading: boolean;
+            /** Line */
+            line?: number | null;
+            /** Paragraph */
+            paragraph?: number | null;
+            /**
+             * Part
+             * @enum {string}
+             */
+            part: "text" | "word/document.xml";
+        };
         /** @enum {string} */
         HeadingKind: "chapter" | "volume";
         /** @enum {string} */
@@ -2324,8 +2331,12 @@ export interface components {
         ImportChoices: {
             /** After Scene Id */
             after_scene_id?: string | null;
+            /** @default auto */
+            doubtful_headings: components["schemas"]["DoubtfulHeadings"];
             /** Entries */
             entries?: components["schemas"]["EntryChoice"][];
+            /** Headings */
+            headings?: components["schemas"]["HeadingChoice"][];
             /** Marker */
             marker?: string | null;
             /**
@@ -2408,7 +2419,7 @@ export interface components {
             agreement: string | null;
             /**
              * Content
-             * @description See Answer or OptionContent for free_question, OptionContent for bridge and ground_emotion, JustifyContent for justify, GapReading or FigureContent for enrich_cast, FindingContent for stress_test, FleshOutContent for flesh_out, Ordering for arrange, and ImportedOutlineContent for import_outline, and SceneApproach for scene_approaches and SceneWriteRemarks for scene_write. Erased items can contain an empty object.
+             * @description See Answer or OptionContent for free_question, OptionContent for bridge and ground_emotion, JustifyContent for justify, GapReading or FigureContent for enrich_cast, FindingContent for stress_test, FleshOutContent for flesh_out, Ordering for arrange, and ImportedOutlineContent for import_outline, and SceneApproach for scene_approaches and SceneWriteRemarks for scene writer runs. Erased items can contain an empty object.
              */
             content: {
                 [key: string]: unknown;
@@ -2586,7 +2597,7 @@ export interface components {
         /** @enum {string} */
         ManuscriptEntryKind: "chapter" | "front" | "volume_head";
         /** @enum {string} */
-        ManuscriptFinding: "contents" | "encoding_mark" | "encoding_unreadable" | "encoding_replacement" | "markdown_marker" | "doubtful_heading" | "heading_break" | "undefined_symbol" | "undefined_number" | "added_number" | "emphasis" | "footnote" | "endnote" | "comment" | "table" | "object" | "text_box" | "ruby" | "tracked_change" | "deleted_text" | "hidden_text" | "manual_break" | "link" | "field_instruction" | "empty_field" | "header_footer" | "control_break" | "control_removed" | "unknown_element" | "paragraph_cut" | "corrected_heading" | "excluded" | "sections";
+        ManuscriptFinding: "contents" | "encoding_mark" | "encoding_unreadable" | "encoding_replacement" | "markdown_marker" | "doubtful_heading" | "heading_break" | "undefined_symbol" | "undefined_number" | "added_number" | "emphasis" | "footnote" | "endnote" | "comment" | "table" | "object" | "text_box" | "ruby" | "tracked_change" | "deleted_text" | "hidden_text" | "manual_break" | "link" | "field_instruction" | "empty_field" | "header_footer" | "control_break" | "control_removed" | "unknown_element" | "alternate_content" | "paragraph_cut" | "corrected_heading" | "excluded" | "sections";
         /** ManuscriptImportSummary */
         ManuscriptImportSummary: {
             /** Chapter Count */
@@ -2618,6 +2629,8 @@ export interface components {
             entries: components["schemas"]["EntryPreview"][];
             /** File Hash */
             file_hash: string;
+            /** Heading Candidates */
+            heading_candidates: components["schemas"]["HeadingCandidate"][];
             /**
              * Import Id
              * Format: uuid
@@ -2648,6 +2661,8 @@ export interface components {
         /** MetaResponse */
         MetaResponse: {
             default_locale: components["schemas"]["Locale"];
+            /** Official Prices As Of */
+            official_prices_as_of?: string | null;
             /** Public Url */
             public_url: string | null;
             /** Setup Required */
@@ -2833,6 +2848,11 @@ export interface components {
             title?: string | null;
             /** @default 卷 */
             volume_word: components["schemas"]["VolumeWord"];
+            /**
+             * Word Chapter Page Break
+             * @default true
+             */
+            word_chapter_page_break: boolean;
         };
         /** NumberNotice */
         NumberNotice: {
@@ -2956,12 +2976,7 @@ export interface components {
         OutputForm: "novel" | "screenplay";
         /** OutputInfo */
         OutputInfo: {
-            /**
-             * Capabilities
-             * @default [
-             *       "text"
-             *     ]
-             */
+            /** Capabilities */
             capabilities: components["schemas"]["OutputCapability"][];
             /** Feature */
             feature?: string | null;
@@ -2971,12 +2986,12 @@ export interface components {
              */
             formats: components["schemas"]["FileFormat"][];
             id: components["schemas"]["OutputForm"];
-            /**
-             * Inputs
-             * @default []
-             */
-            inputs: string[];
+            /** Inputs */
+            inputs: components["schemas"]["OutputInput"][];
+            text_format: components["schemas"]["VersionFormat"];
         };
+        /** @enum {string} */
+        OutputInput: "scenes" | "layout";
         /** OutputReport */
         OutputReport: {
             /** Chapters */
@@ -3085,6 +3100,8 @@ export interface components {
             call_id: string;
             /** Cost Usd */
             cost_usd: string | null;
+            /** Proxy Reached */
+            proxy_reached?: boolean | null;
             stop_reason: components["schemas"]["StopReason"];
             /** Text */
             text: string;
@@ -3750,6 +3767,8 @@ export interface components {
             revision: components["schemas"]["RevisionNumber"];
             title?: components["schemas"]["SceneTitle"] | null;
         };
+        /** @enum {string} */
+        ScenePricingStatus: "priced" | "missing_price" | "no_usable_key";
         /** SceneRevision */
         SceneRevision: {
             revision: components["schemas"]["RevisionNumber"];
@@ -3943,7 +3962,7 @@ export interface components {
         Tier: "fast" | "strong";
         Title: string;
         /** @enum {string} */
-        ToolCode: "arrange" | "import_outline" | "free_question" | "bridge" | "justify" | "ground_emotion" | "enrich_cast" | "stress_test" | "flesh_out" | "scene_approaches" | "scene_write";
+        ToolCode: "arrange" | "import_outline" | "free_question" | "bridge" | "justify" | "ground_emotion" | "enrich_cast" | "stress_test" | "flesh_out" | "scene_approaches" | "scene_write" | "scene_revise" | "scene_continue";
         /** ToolOutput */
         ToolOutput: {
             /** Anchors */
@@ -3964,6 +3983,8 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Effective Revision */
+            effective_revision?: number | null;
             /** Entities */
             entities?: (components["schemas"]["ResolvedEntity"] | components["schemas"]["MissingEntity"])[];
             /**
@@ -6446,6 +6467,8 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/epub+zip": string;
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": string;
                     "application/zip": string;
                     "text/markdown": string;
                     "text/plain": string;

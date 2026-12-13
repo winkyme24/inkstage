@@ -716,6 +716,169 @@ def test_contents_with_only_first_heading_repeated(marker):
     ]
 
 
+@pytest.mark.parametrize("punctuation_first", [False, True])
+@pytest.mark.parametrize("dialogue_before", [False, True])
+def test_book_sequence_recovers_300_headings_in_each_style(
+    punctuation_first, dialogue_before
+):
+    from app.outputs.headings import chinese_number
+
+    lines, expected, false_lines = [], [], []
+    for volume, punctuation in enumerate((punctuation_first, not punctuation_first), 1):
+        lines.append(f"第{volume}卷")
+        for number in range(1, 301):
+            label = str(number) if dialogue_before else chinese_number(number)
+            title = f"第{label}章"
+            title += (
+                (" 船在哪儿？", " 快开灯！", " 风停了。")[number % 3]
+                if punctuation
+                else "渡船"
+            )
+            lines.extend((title, "船靠了岸。"))
+            expected.append(title)
+            if number in {10, 11, 12, 13, 14, 15, 16, 17}:
+                false_lines.append(
+                    (
+                        "第三回他来的时候，天已经黑了。",
+                        "第二回合，木剑更快……",
+                        "后记得把门关上……",
+                        "番外的客人不多。",
+                        "引子弹的人走了。",
+                        "第一卷、第三卷都不见了",
+                        "第三回：他记得清清楚楚",
+                        "尾声 渐渐听不见了",
+                    )[number - 10]
+                )
+                lines.insert(len(lines) - int(dialogue_before), false_lines[-1])
+    _, _, report, chapters, _ = plan("\n".join(lines))
+    assert [chapter.heading for chapter in chapters] == expected
+    assert [
+        chapter.volume_heading for chapter in chapters if chapter.volume_heading
+    ] == ["第1卷", "第2卷"]
+    assert [
+        line
+        for chapter in chapters
+        for line in chapter.text.splitlines()
+        if line != "船靠了岸。"
+    ] == false_lines
+    assert not any(finding.kind == "contents" for finding in report.findings)
+    assert report.figures.difference == 0
+
+
+def test_chapter_restarts_and_empty_chapters_have_their_own_headings():
+    source = "\n".join(
+        f"第{volume}卷\n楔子\nOpening\n第一章\nFirst\n第二章\n第三章\nLast"
+        for volume in range(1, 4)
+    )
+    _, _, report, chapters, _ = plan(source)
+    assert [chapter.heading for chapter in chapters] == [
+        "楔子",
+        "第一章",
+        "第二章",
+        "第三章",
+    ] * 3
+    assert not any(item.kind == "contents" for item in report.findings)
+
+
+def test_numbering_can_continue_across_volumes_with_a_single_heading():
+    source = "第一卷\n第三十六章 Wind\nFirst\n第二卷\n第三十七章渡船？\nLast"
+    _, _, report, chapters, _ = plan(source)
+    assert [chapter.heading for chapter in chapters] == [
+        "第三十六章 Wind",
+        "第三十七章渡船？",
+    ]
+    assert report.figures.difference == 0
+
+
+def test_doubtful_punctuation_does_not_break_the_numbering_evidence():
+    source = (
+        "第十三章开门？\nBody\n第十四章渡船！\nBody\n"
+        "第十五章 雨夜，灯灭。\nBody\n第十六章回家。\nBody\n第十七章起风了。\nBody"
+    )
+    _, _, report, chapters, _ = plan(source)
+    assert [chapter.heading for chapter in chapters] == [
+        "第十三章开门？",
+        "第十四章渡船！",
+        "第十六章回家。",
+        "第十七章起风了。",
+    ]
+    assert [(item.kind, item.place.line) for item in report.findings] == [
+        ("doubtful_heading", 5)
+    ]
+    assert "第十五章 雨夜，灯灭。" in chapters[1].text
+
+
+def test_word_paragraph_can_be_promoted_and_a_doubtful_line_overridden():
+    source = document(
+        paragraph("Opening") + paragraph("第三回，雨停了。") + paragraph("End")
+    )
+    _, _, _, chapters, _ = plan(
+        source,
+        "sample.docx",
+        doubtful_headings="heading",
+        headings=[
+            {"part": "word/document.xml", "paragraph": 1, "heading": True},
+            {"part": "word/document.xml", "paragraph": 2, "heading": False},
+        ],
+    )
+    assert [(item.heading, item.text) for item in chapters] == [
+        ("Opening", "第三回，雨停了。\nEnd")
+    ]
+
+
+def test_word_alternatives_prefer_known_choice_and_report_other_words(monkeypatch):
+    from app.services.manuscript_import import word_reader
+
+    markup = (
+        f'<w:p><w:r><mc:AlternateContent xmlns:mc="{word_reader.MC[1:-1]}">'
+        "<mc:Choice><w:t>New branch</w:t></mc:Choice>"
+        "<mc:Fallback><w:t>New branch plus old words</w:t></mc:Fallback>"
+        "</mc:AlternateContent></w:r></w:p>"
+    )
+    payload = document(markup)
+    _, _, report, chapters, _ = plan(payload, "sample.docx")
+    assert chapters[0].text == "New branch"
+    assert [(item.kind, item.text) for item in report.findings] == [
+        ("alternate_content", " plus old words")
+    ]
+    assert report.figures.source == len("New branch plus old words")
+    assert report.figures.difference == 0
+
+    original = word_reader.WordReader.inline
+
+    def ignore_report(self, context, node):
+        if node.tag != word_reader.ALTERNATE_TEXT:
+            original(self, context, node)
+
+    monkeypatch.setattr(word_reader.WordReader, "inline", ignore_report)
+    _, report, _, _ = plan_chapters(
+        read_manuscript(payload, "sample.docx", None), ImportChoices()
+    )
+    assert report.figures.difference == len(" plus old words")
+
+
+def test_word_alternatives_fallback_and_newer_only_text_box():
+    from app.services.manuscript_import.word_reader import MC
+
+    markup = (
+        f'<w:p><w:r><mc:AlternateContent xmlns:mc="{MC[1:-1]}">'
+        "<mc:Choice><w:drawing/></mc:Choice>"
+        "<mc:Fallback><w:t>Fallback words</w:t></mc:Fallback>"
+        "</mc:AlternateContent></w:r></w:p>"
+        f'<w:p><w:r><mc:AlternateContent xmlns:mc="{MC[1:-1]}">'
+        f"<mc:Choice><w:drawing><w:txbxContent>{paragraph('New box')}"
+        "</w:txbxContent></w:drawing></mc:Choice>"
+        "<mc:Fallback><w:pict/></mc:Fallback>"
+        "</mc:AlternateContent></w:r></w:p>"
+    )
+    _, _, report, chapters, _ = plan(document(markup), "sample.docx")
+    assert chapters[0].text == "Fallback words\n"
+    assert [item.text for item in report.findings if item.kind == "text_box"] == [
+        "New box"
+    ]
+    assert report.figures.difference == 0
+
+
 def test_page_break_preceding_styled_heading_is_reported():
     markup = (
         '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr>'

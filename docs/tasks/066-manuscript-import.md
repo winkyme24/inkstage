@@ -15,9 +15,14 @@ T4 and sections 5, 6, 11, and 14.
 - Preview the decoded sample, chapter choices and character report. Bind the
   confirmation token to the file, project and choices. Require explicit
   acceptance of the exact difference when the character figures disagree.
+- Show candidate headings with their source lines or Word paragraphs. An
+  individual line decision overrides the choice applied to all doubtful lines.
+  Recompute the preview and bind confirmation to those decisions.
 - Confirm in one transaction. Create ordered scenes with chosen imported
   versions and preserve the novel headings, front matter, and continuation
   marks. Remove only untouched scenes and the marks installed by that import.
+  Replaying a confirmation returns its current receipt. After removal the
+  same file and choices produce a new import with fresh scene IDs.
 
 ## Verification
 
@@ -31,8 +36,9 @@ through the HTTP API. The Word fixture has 25,000 short body paragraphs with
 three formatted runs each. Run from `server/` with
 `INKSTAGE_MANUSCRIPT_BENCHMARK=1` and
 `uv run pytest tests/isolation/test_manuscript_import.py -k benchmark -q -s`.
-Set `INKSTAGE_MANUSCRIPT_TRACE=1` to measure Python allocation peaks separately
-from the draft-save latency check.
+The benchmark verifies successful draft saves and reports their latency.
+Set `INKSTAGE_MANUSCRIPT_TRACE=1` to measure Python allocation peaks in a
+separate run.
 
 ## Open questions
 

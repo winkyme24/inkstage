@@ -2,7 +2,7 @@ import hmac
 import json
 from collections import defaultdict
 from datetime import datetime
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from app.core.errors import AppError
 from app.core.user_text import STORED_TEXT
@@ -15,6 +15,8 @@ from app.services.manuscript_import.data import (
     Prepared,
     RemovedManuscript,
 )
+from app.services.manuscript_import.prepare import check_acceptance
+from app.services.manuscript_import.upload import Upload
 from app.services.output_data import (
     LayoutChange,
     LayoutMark,
@@ -84,6 +86,7 @@ class Receipt(StrictFields):
     chapter_count: int
     changes: list[LayoutChange]
     claims_hash: str | None = None
+    removed: bool = False
     front_hash: str | None = None
     front_count: int = 0
     front_end: int | None = None
@@ -126,20 +129,17 @@ def _receipt(
     )
 
 
-async def replay_manuscript(
-    store: SceneStore, import_id: UUID, prepared: Prepared
-) -> ImportedManuscript:
-    data = (
-        await OutputLayouts(store.session, store.project).manuscript_receipts()
-    ).get(str(import_id))
-    if data is not None:
-        receipt = Receipt.model_validate(data)
-        if receipt.claims_hash is not None and hmac.compare_digest(
-            receipt.claims_hash, prepared.claims_hash
-        ):
-            records = await SceneVersions(store).manuscript_records(import_id)
-            return _receipt(import_id, receipt, records, prepared)
-    raise AppError("import.preview_changed", 409)
+def _active_id(receipts: dict[str, object], import_id: UUID) -> UUID:
+    while (data := receipts.get(str(import_id))) is not None:
+        if not Receipt.model_validate(data).removed:
+            break
+        import_id = uuid5(import_id, "reimport")
+    return import_id
+
+
+async def next_manuscript_id(store: SceneStore, token_id: UUID) -> UUID:
+    receipts = await OutputLayouts(store.session, store.project).manuscript_receipts()
+    return _active_id(receipts, token_id)
 
 
 async def list_manuscripts(store: SceneStore) -> list[ManuscriptImportSummary]:
@@ -177,12 +177,18 @@ async def list_manuscripts(store: SceneStore) -> list[ManuscriptImportSummary]:
 
 
 async def confirm_manuscript(
-    store: SceneStore, prepared: Prepared
+    store: SceneStore, token_id: UUID, prepared: Prepared, upload: Upload
 ) -> ImportedManuscript:
-    import_id = prepared.preview.import_id
     layouts = OutputLayouts(store.session, store.project)
     versions = SceneVersions(store)
     receipts = await layouts.manuscript_receipts()
+    if not prepared.matching_token:
+        raw = receipts.get(str(token_id))
+        claims = Receipt.model_validate(raw).claims_hash if raw is not None else None
+        if claims is None or not hmac.compare_digest(claims, prepared.claims_hash):
+            raise AppError("import.preview_changed", 409)
+    check_acceptance(prepared.preview.report, upload)
+    import_id = _active_id(receipts, token_id)
     if (previous_receipt := receipts.get(str(import_id))) is not None:
         return _receipt(
             import_id,
@@ -190,6 +196,23 @@ async def confirm_manuscript(
             await versions.manuscript_records(import_id),
             prepared,
         )
+    if not prepared.chapters and not prepared.front_matter:
+        raise AppError("import.no_selection", 422)
+    if import_id != prepared.preview.import_id:
+        for item, mark, row in zip(
+            prepared.preview.scenes, prepared.marks, prepared.versions, strict=True
+        ):
+            mark.scene_id = uuid5(import_id, str(item.position))
+            row.update(
+                scene_id=mark.scene_id,
+                import_id=import_id,
+                manifest={
+                    "import_mark_hash": mark_digest(mark),
+                    "import_chapter": item.entry_id
+                    if item.entry_id in prepared.numbered_entries
+                    else None,
+                },
+            )
     previous = await layouts.get("novel")
     settings = previous.settings
     assert isinstance(settings, NovelLayoutSettings)
@@ -308,8 +331,11 @@ async def remove_manuscript(store: SceneStore, import_id: UUID) -> RemovedManusc
     settings = previous.settings
     assert isinstance(settings, NovelLayoutSettings)
     new_settings = settings
+    receipt_changed = False
     if raw_receipt is not None:
         receipt = Receipt.model_validate(raw_receipt)
+        receipt_changed = not receipt.removed
+        receipt = receipt.model_copy(update={"removed": True})
         front = settings.imported_front_matter
         if (start := _front_start(receipt, front)) is not None:
             end = start + receipt.front_count
@@ -333,15 +359,16 @@ async def remove_manuscript(store: SceneStore, import_id: UUID) -> RemovedManusc
                             ),
                         }
                     ).model_dump(mode="json")
-            receipts[str(import_id)] = receipt.model_copy(
+            receipt = receipt.model_copy(
                 update={
                     "front_hash": None,
                     "front_count": 0,
                     "front_end": None,
                     "front_prefix_hash": None,
                 },
-            ).model_dump(mode="json")
-    if removed or new_settings != settings:
+            )
+        receipts[str(import_id)] = receipt.model_dump(mode="json")
+    if removed or new_settings != settings or receipt_changed:
         removed_ids = set(removed)
         now = utc_now()
         await store.live.update_many(

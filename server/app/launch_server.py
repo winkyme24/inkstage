@@ -124,6 +124,7 @@ def _open_browser(instance: Instance, setup_required: bool, no_browser: bool) ->
 def _clear_browser_secrets() -> None:
     os.environ.pop("INKSTAGE_MASTER_KEYS", None)
     os.environ.pop("INKSTAGE_SETUP_TOKEN", None)
+    os.environ.pop("INKSTAGE_OUTBOUND_PROXY", None)
 
 
 def _reopen(
