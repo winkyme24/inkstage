@@ -280,7 +280,11 @@ export function CardEditor({
       }}
     >
       <header className={styles.heading}>
-        <h1 lang={creating ? undefined : language}>
+        <h1
+          data-card-heading={card.id}
+          tabIndex={-1}
+          lang={creating ? undefined : language}
+        >
           {creating ? t("cards:newCard") : base.name}
         </h1>
         <div className={styles.meta}>

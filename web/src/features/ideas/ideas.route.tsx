@@ -1,5 +1,9 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState } from "react";
+import {
+  keepPreviousData,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
@@ -194,6 +198,12 @@ function IdeaCollection({
   const { t } = useTranslation();
   const api = useApi();
   const { id } = useProject();
+  const region = useRef<HTMLElement>(null);
+  const [afterRemoval, setAfterRemoval] = useState<{
+    id: string;
+    index: number;
+    updatedAt: number;
+  }>();
   const lastClick = useRef<{
     action: string;
     x: number;
@@ -245,6 +255,29 @@ function IdeaCollection({
     if (query.data) lastData.current = query.data;
   }, [query.data]);
   const data = query.data ?? lastData.current;
+  useLayoutEffect(() => {
+    if (
+      !afterRemoval ||
+      query.isFetching ||
+      !data ||
+      query.dataUpdatedAt <= afterRemoval.updatedAt
+    )
+      return;
+    setAfterRemoval(undefined);
+    if (data.slice(0, pageSize).some(({ id }) => id === afterRemoval.id))
+      return;
+    if (
+      document.activeElement !== document.body &&
+      !region.current?.contains(document.activeElement)
+    )
+      return;
+    const rows = region.current?.querySelectorAll("[data-idea-row]");
+    const row = rows?.[Math.min(afterRemoval.index, rows.length - 1)];
+    (
+      row?.querySelector<HTMLElement>("a[href], button:enabled") ??
+      region.current
+    )?.focus();
+  }, [afterRemoval, data, query.dataUpdatedAt, query.isFetching]);
   const failure = visibleFailure(query.error);
   const error = failure && (
     <ErrorState
@@ -261,8 +294,16 @@ function IdeaCollection({
     (idea): idea is components["schemas"]["DeletedIdeaOutput"] =>
       "deleted_at" in idea,
   );
+  function announceChange(message: string, changedId: string) {
+    const index = entries.findIndex(({ id }) => id === changedId);
+    if (index >= 0)
+      setAfterRemoval({ id: changedId, index, updatedAt: query.dataUpdatedAt });
+    receipt(message);
+  }
   return (
     <section
+      ref={region}
+      tabIndex={-1}
       aria-label={trashed ? t("ideas:recentlyDeleted") : t("ideas:results")}
       aria-busy={query.isFetching || undefined}
     >
@@ -274,7 +315,7 @@ function IdeaCollection({
                 <DeletedIdeaRow
                   key={idea.id}
                   idea={idea}
-                  receipt={receipt}
+                  receipt={announceChange}
                   allowAction={allowAction}
                 />
               ))
@@ -284,7 +325,7 @@ function IdeaCollection({
                   idea={idea}
                   convert={() => convert(idea)}
                   resuming={conversions.has(idea.id)}
-                  receipt={receipt}
+                  receipt={announceChange}
                   allowAction={allowAction}
                 />
               ))}
@@ -326,15 +367,43 @@ function IdeaCollection({
 }
 
 function IdeasPage() {
+  const { id } = useProject();
+  return <IdeaWorkspace key={id} />;
+}
+
+type IdeaView = {
+  filters: IdeaFilters;
+  ideasOffset: number;
+  trashOffset: number;
+};
+
+function IdeaWorkspace() {
   const { t } = useTranslation();
   const { id } = useProject();
+  const cache = useQueryClient();
+  const [previousView] = useState(() =>
+    cache.getQueryData<IdeaView>(ideasKey.view(id)),
+  );
   const [search] = useSearchParams();
   const { idea } = useParams();
   const navigate = useNavigate();
   const trashed = search.get("view") === "trash";
-  const [filters, setFilters] = useState(defaultFilters);
-  const [ideasOffset, setIdeasOffset] = useState(0);
-  const [trashOffset, setTrashOffset] = useState(0);
+  const [filters, setFilters] = useState(
+    previousView?.filters ?? defaultFilters,
+  );
+  const [ideasOffset, setIdeasOffset] = useState(
+    previousView?.ideasOffset ?? 0,
+  );
+  const [trashOffset, setTrashOffset] = useState(
+    previousView?.trashOffset ?? 0,
+  );
+  useEffect(() => {
+    cache.setQueryData<IdeaView>(ideasKey.view(id), {
+      filters,
+      ideasOffset,
+      trashOffset,
+    });
+  }, [cache, filters, id, ideasOffset, trashOffset]);
   const [conversions, setConversions] = useState(() => new Map<string, Idea>());
   const [openConversion, setOpenConversion] = useState<string>();
   const [receipt, setReceipt] = useState<{

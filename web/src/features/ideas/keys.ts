@@ -8,6 +8,7 @@ export type IdeaFilters = {
 };
 
 export const ideasKey = {
+  view: (projectId: string) => keys.projectData(projectId, "idea-pool-view"),
   resource: (projectId: string) => keys.projectData(projectId, "ideas"),
   list: (projectId: string, filters: IdeaFilters, offset: number) =>
     keys.projectData(projectId, "ideas", "list", filters, offset),

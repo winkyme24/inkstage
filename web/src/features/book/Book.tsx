@@ -1,6 +1,6 @@
 import { describeLayoutMark } from "./layout-description";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
 import { ApiError } from "../../api/errors";
@@ -12,6 +12,8 @@ import { Field } from "../../shared/Fields";
 import { Notice } from "../../shared/Notice";
 import { ErrorState, LoadingState } from "../../shared/RegionStates";
 import { ProjectPage } from "../../shared/ScreenLayout";
+import { isSaveKey } from "../../shared/save-shortcut";
+import { useActionFocus } from "../../shared/useActionFocus";
 import { getDraftStore } from "../../shared/draft-store";
 import type { DraftStore, DraftValue } from "../../shared/draft-store";
 import { useDraftedRecord } from "../../shared/useDraftedRecord";
@@ -173,6 +175,7 @@ function BookEditor({
   const [rangeNeedsReview, setRangeNeedsReview] = useState(false);
   const [split, setSplit] = useState(false);
   const [savingLayout, setSavingLayout] = useState(false);
+  const actionFocus = useActionFocus();
   const [exportFailure, setExportFailure] = useState("");
   const [checking, setChecking] = useState(false);
   const [review, setReview] = useState<Report>();
@@ -415,13 +418,14 @@ function BookEditor({
     setRangeOpen(true);
   }
 
-  async function saveLayout(button: HTMLButtonElement) {
+  async function saveLayout(button?: HTMLButtonElement) {
     setSavingLayout(true);
     try {
       if (await editor.save()) {
         if (
-          document.activeElement === button ||
-          document.activeElement === document.body
+          button &&
+          (document.activeElement === button ||
+            document.activeElement === document.body)
         )
           document
             .getElementById("book-contents-title")
@@ -431,6 +435,20 @@ function BookEditor({
       setSavingLayout(false);
     }
   }
+
+  const saveFromKeyboard = useEffectEvent((event: KeyboardEvent) => {
+    if (event.defaultPrevented || !isSaveKey(event)) return;
+    if (!selection && document.querySelector('[aria-modal="true"]')) return;
+    event.preventDefault();
+    if (event.repeat || !valid || savingLayout || conflict) return;
+    if (selection) {
+      if (!blankHeading && saveMark() !== false) void saveLayout();
+    } else if (pendingDraft) void saveLayout();
+  });
+  useEffect(() => {
+    document.addEventListener("keydown", saveFromKeyboard);
+    return () => document.removeEventListener("keydown", saveFromKeyboard);
+  }, []);
 
   async function exportBook() {
     if (!format || pendingDraft || !review || rangeChanged) return false;
@@ -506,6 +524,7 @@ function BookEditor({
       <aside
         className={styles.readingTools}
         id="book-reading-tools"
+        aria-label={t("book:export.review")}
         tabIndex={-1}
       >
         {(pendingDraft || editor.status.state === "saved") && (
@@ -621,7 +640,11 @@ function BookEditor({
           <Notice tone="warning">{t("book:editor.storageFailed")}</Notice>
         )}
         {editor.status.state === "failed" && (
-          <Notice tone="warning">{editor.status.reason}</Notice>
+          <Notice tone="warning">
+            {editor.status.reason === t("drafts:actionFailed")
+              ? t("book:editor.resumeSave")
+              : editor.status.reason}
+          </Notice>
         )}
         {!editor.draft && <DraftRecovery {...editor.recovery} />}
         {conflict && !editor.conflict.open && (
@@ -696,7 +719,22 @@ function BookEditor({
                     })
                   : t("book:editor.start", { scene: selection.scene.title })}
               </p>
-              <MarkFields mark={markDraft} change={setMarkDraft} />
+              <div
+                onKeyDown={(event) => {
+                  if (
+                    event.key === "Enter" &&
+                    !event.nativeEvent.isComposing &&
+                    event.keyCode !== 229 &&
+                    event.target instanceof HTMLInputElement &&
+                    event.target.type === "text"
+                  ) {
+                    event.preventDefault();
+                    if (!blankHeading) saveMark();
+                  }
+                }}
+              >
+                <MarkFields mark={markDraft} change={setMarkDraft} />
+              </div>
               {blankHeading && <p>{t("book:editor.requiredHeading")}</p>}
             </>
           )}
@@ -851,11 +889,15 @@ function BookEditor({
           destructive
           title={t("drafts:discardChangesTitle")}
           confirmLabel={t("drafts:discardChanges")}
+          restoreFocus={actionFocus.restoreFocus}
           onOpenChange={(open) => {
             if (!open) editor.cancel.close();
           }}
           onConfirm={() => {
             if (!editor.cancel.discard()) return false;
+            actionFocus.afterDialog(() =>
+              document.getElementById("book-contents-title"),
+            );
           }}
         />
       )}

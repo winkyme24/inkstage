@@ -152,6 +152,9 @@ for (const { locale, width, height, messages, byKeyboard } of layouts) {
     if (byKeyboard) await format.press("End");
     else await format.selectOption("markdown");
     await expect(format).toHaveValue("markdown");
+    await expect(format).toHaveAccessibleDescription(
+      messages.markdownIncludesHidden,
+    );
     await expectInitialView(markdownDownload);
     const mdEvent = page.waitForEvent("download");
     await activate(markdownDownload);

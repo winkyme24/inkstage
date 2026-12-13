@@ -210,9 +210,7 @@ function ToolMenu({
             }}
           >
             <span id={descriptionId + tool.tool + "-name"}>
-              {tool.tool === "import_outline"
-                ? t("assist:pasteOutline")
-                : t(`common:codes.ToolCode.${tool.tool}`)}
+              {t(`common:codes.ToolCode.${tool.tool}`)}
             </span>
             <small id={descriptionId + tool.tool}>
               {reason ?? summaries[tool.tool]}

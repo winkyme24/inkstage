@@ -60,6 +60,8 @@
   "deletedNotice_one": "Deleted “{{title}}” and its {{count}} child node.",
   "deletedNotice_other": "Deleted “{{title}}” and the {{count}} nodes below it.",
   "navigation": "Outline",
+  "openHelpTree": "Show the outline",
+  "closeHelpTree": "Hide the outline",
   "tree": "Placed nodes",
   "unplaced": "Unplaced",
   "title": "Title",

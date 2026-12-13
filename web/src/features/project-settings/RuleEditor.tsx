@@ -164,7 +164,7 @@ export function RuleEditor({
   const conflict =
     editor.conflict.current === "deleted" ? undefined : editor.conflict.current;
   const unknownCreate =
-    ruleId === newRuleId && Boolean(editor.draft?.retryRequired);
+    ruleId === newRuleId && !pending && Boolean(editor.draft?.retryRequired);
   const ready =
     !removed && !pending && Boolean(editor.draft) && hasText(value.text, 500);
   const errors = editor.errors;
