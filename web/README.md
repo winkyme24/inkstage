@@ -65,8 +65,9 @@ The build expands these into standard media queries.
 Import `getDraftStore` and `registerDraftWriter` from `src/shared/draft-store.ts`.
 Follow these rules for every editor.
 
-- **A.** Await `getDraftStore()` before accepting input. Register the writer in
-  the route module so sign-out can call it when the editor is closed.
+- **A.** Await `getDraftStore()` before accepting input. Register a writer only
+  for an editor that already saves automatically. Sign-out lists manual-save
+  drafts and asks whether to keep them for the next sign-in.
 - **B.** Pass only fields the author changed to
   `store.write(scope, revision, title, changedFields)`, on every keystroke.
   Use the signed-in account ID, project ID, resource and resource ID in scope.
@@ -87,6 +88,10 @@ Follow these rules for every editor.
   saves or discards an entire edited field.
 - **H.** Show a local-storage failure if `store.write()` returns `stored: false`.
   Keep accepting changes in memory while the store vetoes reload.
+- **I.** Use `DraftDialog` when a dialog edits text. Cancel, Escape and the close
+  button ask whether to keep editing or discard unsaved changes. Discard
+  removes this dialog's draft. Leaving or reloading the page keeps it for
+  recovery, and sign-out lists it for the author to decide.
 
 List candidates with `store.list(accountId, scope)`. Restore drafts from this
 tab as unsaved input, using the store's order. Opening another window's draft
