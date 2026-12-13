@@ -1,5 +1,6 @@
 from datetime import UTC, datetime
-from typing import Annotated, Literal
+from itertools import chain
+from typing import Annotated, Literal, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Query
@@ -37,6 +38,7 @@ class CostSummary(BaseModel):
     cost_usd: str | None
     known_cost_usd: str
     unknown_cost_calls: int
+    unsettled_calls: int
 
 
 class UsageAction(CostSummary):
@@ -77,8 +79,19 @@ class UsageCall(BaseModel):
     usage: list[UsageLine]
 
 
+class PendingUsageCall(BaseModel):
+    id: UUID
+    provider: Provider
+    model: str
+    credential_id: UUID
+    credential_label: str
+    attempt: int
+    status: Literal["pending"]
+    created_at: datetime
+
+
 class UsageActionDetail(UsageAction):
-    calls: list[UsageCall]
+    calls: list[UsageCall | PendingUsageCall]
 
 
 class CredentialUsage(CostSummary):
@@ -95,6 +108,7 @@ class MonthlyUsage(BaseModel):
     month: str
     known_cost_usd: str
     unknown_cost_calls: int
+    unsettled_calls: int
     credentials: list[CredentialUsage]
     models: list[ModelUsage]
 
@@ -168,7 +182,6 @@ async def action_detail(
     await begin_read_snapshot(session)
     row = await actions(session, user.id).get(identifier)
     records = await load_usage(session, user.id, ModelCall.action_id == row.id)
-    records.sort(key=lambda record: (record.call.created_at, record.call.attempt))
     total = await call_cost_total(
         session, user.id, [record.call.id for record in records]
     )
@@ -176,14 +189,44 @@ async def action_detail(
         limit=None,
         extra=(ModelCallPending.action_id == row.id,),
     )
-    total += CostTotals(call_count=len(pending), unknown_cost_calls=len(pending))
+    total += CostTotals(call_count=len(pending), unsettled_calls=len(pending))
     labels = await usage_credential_labels(
-        session, user.id, (record.call.credential_id for record in records)
+        session,
+        user.id,
+        chain(
+            (record.call.credential_id for record in records),
+            (attempt.credential_id for attempt in pending),
+        ),
+    )
+    attempts = [
+        (
+            record.call.created_at,
+            record.call.attempt,
+            call_output(record, labels[record.call.credential_id]),
+        )
+        for record in records
+    ]
+    attempts.extend(
+        (
+            attempt.created_at,
+            attempt.attempt,
+            PendingUsageCall(
+                id=attempt.id,
+                provider=cast(Provider, attempt.provider),
+                model=attempt.model,
+                credential_id=attempt.credential_id,
+                credential_label=labels[attempt.credential_id],
+                attempt=attempt.attempt,
+                status="pending",
+                created_at=attempt.created_at,
+            ).model_dump(),
+        )
+        for attempt in pending
     )
     return {
         **action_output(row, total),
         "calls": [
-            call_output(record, labels[record.call.credential_id]) for record in records
+            output for _, _, output in sorted(attempts, key=lambda item: item[:2])
         ],
     }
 
@@ -210,6 +253,7 @@ async def summary(
         "month": month,
         "known_cost_usd": nusd_to_usd_str(totals.total.known_nusd),
         "unknown_cost_calls": totals.total.unknown_cost_calls,
+        "unsettled_calls": totals.total.unsettled_calls,
         "credentials": [
             {
                 "credential_id": identifier,

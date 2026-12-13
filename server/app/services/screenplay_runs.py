@@ -77,6 +77,7 @@ class ScreenplayScenePreview(StrictFields):
     estimate: SceneCostEstimate | None
     known_cost_usd: str
     unknown_cost_calls: int
+    unsettled_calls: int
     active_runs: int
     budget_usd: str
     budget_reached: bool
@@ -385,6 +386,7 @@ async def screenplay_preview(
                 else None,
                 known_cost_usd=nusd_to_usd_str(spend.totals.known_nusd),
                 unknown_cost_calls=spend.totals.unknown_cost_calls,
+                unsettled_calls=spend.totals.unsettled_calls,
                 active_runs=spend.active_runs,
                 budget_usd=nusd_to_usd_str(limit),
                 budget_reached=every_run or spend.totals.known_nusd >= limit,

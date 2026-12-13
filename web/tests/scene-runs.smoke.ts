@@ -243,8 +243,8 @@ for (const locale of ["en", "zh-CN"] as const) {
           .getByRole("article")
           .getByText(
             locale === "zh-CN"
-              ? /截至目前已知费用.*1 次调用尚未结算/u
-              : /Known cost so far.*1 call not yet settled/u,
+              ? /截至目前已知费用.*进行中 1 次，费用待结算/u
+              : /Known cost so far.*1 call in progress, cost pending/u,
           ),
       ).toBeVisible();
       await expect(

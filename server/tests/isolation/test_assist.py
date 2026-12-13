@@ -615,6 +615,10 @@ async def test_cancel_and_limit_between_projects(
     path = f"{PREFIX.format(project_id=first)}/{first_run['id']}"
     running = (await client.get(path)).json()
     assert (running["status"], running["step"]) == ("running", "generate")
+    [entry] = (await client.get(PREFIX.format(project_id=first))).json()
+    for report in (running, entry):
+        assert report["known_cost_usd"] == "0"
+        assert (report["unknown_cost_calls"], report["unsettled_calls"]) == (0, 1)
     second_run = await enqueue(client, second)
     limited = await client.post(PREFIX.format(project_id=second), json=BODY)
     assert limited.status_code == 429
@@ -622,6 +626,8 @@ async def test_cancel_and_limit_between_projects(
 
     cancelled = await client.post(path + "/cancel")
     assert cancelled.status_code == 200 and cancelled.json()["status"] == "cancelled"
+    settled = (await client.get(path)).json()
+    assert (settled["unknown_cost_calls"], settled["unsettled_calls"]) == (1, 0)
     async with ai.meter.read() as session:
         action_id = UUID(first_run["action_id"])
         assert (await actions(session, owner).get(action_id)).status == "interrupted"
@@ -792,11 +798,16 @@ async def test_output_truncation(configured, client):
     assert (await client.get(path, headers=headers)).json() == translated
     del translated["items"]
     del translated["writing"]
-    assert translated.pop("unsettled_calls") == 0
+    assert translated["unsettled_calls"] == 0
     assert (await client.get(listing, headers=headers)).json() == [
         {**translated, "anchor_title": None}
     ]
-    for field in ("cost_usd", "known_cost_usd", "unknown_cost_calls"):
+    for field in (
+        "cost_usd",
+        "known_cost_usd",
+        "unknown_cost_calls",
+        "unsettled_calls",
+    ):
         del translated[field]
     assert (await client.post(f"{path}/cancel", headers=headers)).json() == translated
 

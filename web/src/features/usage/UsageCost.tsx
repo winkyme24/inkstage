@@ -1,10 +1,11 @@
 import { useTranslation } from "react-i18next";
 import type { components } from "../../api/schema";
+import { UnsettledCalls } from "../../shared/UnsettledCalls";
 import styles from "./Usage.module.css";
 
 type Totals = Pick<
   components["schemas"]["MonthlyUsage"],
-  "known_cost_usd" | "unknown_cost_calls"
+  "known_cost_usd" | "unknown_cost_calls" | "unsettled_calls"
 >;
 
 export function Money({ amount }: { amount: string }) {
@@ -24,6 +25,12 @@ export function UsageCost({ totals }: { totals: Totals }) {
         : /^0(?:\.0+)?$/u.test(known)
           ? t("usage:unknownCalls", { count, calls })
           : t("usage:mixedCost", { count, calls, amount })}
+      {totals.unsettled_calls > 0 && (
+        <>
+          {" · "}
+          <UnsettledCalls count={totals.unsettled_calls} />
+        </>
+      )}
     </span>
   );
 }

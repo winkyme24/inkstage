@@ -4,6 +4,8 @@
   "retry": "Try again",
   "dismiss": "Dismiss",
   "title": "Inkstage",
+  "unsettledCalls_one": "{{calls}} call in progress, cost pending",
+  "unsettledCalls_other": "{{calls}} calls in progress, cost pending",
   "officialPricingBasis": "Estimates use official prices as of {{date}}. Very long prompts, Fast mode selected in your provider’s project, and regional endpoints can cost more. The provider’s bill is final.",
   "codes": {
     "AdaptationStatus": {

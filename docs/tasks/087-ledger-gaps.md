@@ -8,6 +8,7 @@
 
 - Use one metering path in `app/ai/` for every attempt, including scene tools, outline tools, playground calls, and credential tests. Commit the attempt in a short transaction before sending the request, release the connection for the call, and finish the attempt afterwards. Recover unfinished attempts as unknown on startup. Recovery and database waits never send a provider request again.
 - Keep provider-reported usage in memory through the database wait and save it once writes resume, including after three minutes. Preserve append-only call and usage history and exact totals.
+- Show open attempts alongside known costs and completed calls with unknown cost. Identify open attempts in usage details and keep them out of the credential cap reliability warning. On startup, interrupt orphaned playground and key-test actions even if the crash left no open attempt.
 - Reject raw engine access through session factories in API and service code, and reject nested request write sessions. Enforce read-only read transactions on PostgreSQL as well as SQLite.
 - Save paid planning approaches received before project deletion, including when metering is waiting on the database. Describe the disposition of an in-progress prose version in the scene workbench design.
 

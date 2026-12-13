@@ -6,6 +6,7 @@ import { ConfirmDialog } from "../../shared/Dialog";
 import { Notice } from "../../shared/Notice";
 import { RenderBoundary } from "../../shell/RenderBoundary";
 import { ErrorState, LoadingState } from "../../shared/RegionStates";
+import { UnsettledCalls } from "../../shared/UnsettledCalls";
 import { isActiveRun } from "../../shared/useRunPoller";
 import { useApi } from "../../shell/api-context";
 import type { TreeNode } from "../outline/outline-data";
@@ -18,13 +19,15 @@ import styles from "./Help.module.css";
 
 export function RunCost({ run }: { run: Run | RunEntry }) {
   const { t } = useTranslation();
+  if (!("unknown_cost_calls" in run)) return <>{t("assist:costPending")}</>;
+  const { unsettled_calls: pending } = run;
   if (
-    !("unknown_cost_calls" in run) ||
-    (isActiveRun(run) &&
-      run.unknown_cost_calls === 0 &&
-      /^0(?:\.0+)?$/u.test(run.known_cost_usd))
-  )
-    return <>{t("assist:costPending")}</>;
+    run.unknown_cost_calls === 0 &&
+    /^0(?:\.0+)?$/u.test(run.known_cost_usd)
+  ) {
+    if (pending > 0) return <UnsettledCalls count={pending} />;
+    if (isActiveRun(run)) return <>{t("assist:costPending")}</>;
+  }
   return (
     <>
       {run.unknown_cost_calls > 0
@@ -35,6 +38,12 @@ export function RunCost({ run }: { run: Run | RunEntry }) {
               count: run.unknown_cost_calls,
             })
         : t("assist:knownCost", { amount: run.known_cost_usd })}
+      {pending > 0 && (
+        <>
+          {" · "}
+          <UnsettledCalls count={pending} />
+        </>
+      )}
     </>
   );
 }

@@ -94,7 +94,7 @@ async def test_playground_attempt_is_committed_before_provider_and_settled_once(
 ) -> None:
     owner = await account_factory()
     await login(client, owner.email)
-    credential_id = await add_credential(client)
+    credential_id = await add_credential(client, cap="1")
     observed: list[UUID] = []
 
     class ObserveDispatch(FakeAdapter):
@@ -105,6 +105,8 @@ async def test_playground_attempt_is_committed_before_provider_and_settled_once(
                 assert attempt.streamed is streamed
                 assert await calls(session, owner.id).list(limit=None) == []
                 observed.append(attempt.id)
+            [key] = (await client.get("/api/me/credentials")).json()
+            assert key["unsettled_calls"] == 1 and key["cap_unreliable"] is False
 
         async def generate_text(
             self, request: TextRequest, credential: ProviderCredential
@@ -142,6 +144,8 @@ async def test_playground_attempt_is_committed_before_provider_and_settled_once(
             "token_in": 3,
             "token_out": 5,
         }
+    [key] = (await client.get("/api/me/credentials")).json()
+    assert key["unsettled_calls"] == 0
 
 
 async def test_startup_settles_only_unfinished_attempts_and_never_replays(
@@ -153,6 +157,10 @@ async def test_startup_settles_only_unfinished_attempts_and_never_replays(
     stranger = await account_factory()
     meter = app.state.ai.meter
     async with meter.write.begin() as session:
+        # The provider usage committed, but the process died before closing the action.
+        await actions(session, owner).update(
+            complete_action, status="running", finished_at=None
+        )
         run = await actions(session, owner).create(type="playground", status="running")
         attempt = await pending_calls(session, owner).create(
             action_id=run.id,
@@ -164,8 +172,28 @@ async def test_startup_settles_only_unfinished_attempts_and_never_replays(
         )
         assert await pending_calls(session, stranger.id).list(limit=None) == []
     page = (await client.get(f"/api/me/usage/actions/{run.id}")).json()
-    assert page["call_count"] == page["unknown_cost_calls"] == 1
-    assert page["calls"] == []
+    assert page["call_count"] == page["unsettled_calls"] == 1
+    assert page["unknown_cost_calls"] == 0 and page["cost_usd"] is None
+    [open_call] = page["calls"]
+    assert (open_call["id"], open_call["status"]) == (str(attempt.id), "pending")
+    assert (
+        open_call["provider"],
+        open_call["model"],
+        open_call["credential_label"],
+    ) == (
+        "anthropic",
+        "sample",
+        "anthropic",
+    )
+    [active, _] = (await client.get("/api/me/usage/actions")).json()
+    assert active["id"] == str(run.id)
+    assert (active["unknown_cost_calls"], active["unsettled_calls"]) == (0, 1)
+    summary = "/api/me/usage/summary"
+    month = {"month": utc_now().strftime("%Y-%m")}
+    monthly = (await client.get(summary, params=month)).json()
+    for total in (monthly, *monthly["credentials"], *monthly["models"]):
+        assert total["known_cost_usd"] == "0.000013"
+        assert (total["unknown_cost_calls"], total["unsettled_calls"]) == (0, 1)
 
     for _ in range(2):
         restarted = create_app(app.state.settings)
@@ -189,7 +217,11 @@ async def test_startup_settles_only_unfinished_attempts_and_never_replays(
                 assert (await calls(session, owner).get(complete_call)).status == "ok"
                 assert (
                     await actions(session, owner).get(complete_action)
-                ).status == "succeeded"
+                ).status == "interrupted"
+    monthly = (await client.get(summary, params=month)).json()
+    for total in (monthly, *monthly["credentials"], *monthly["models"]):
+        assert total["known_cost_usd"] == "0.000013"
+        assert (total["unknown_cost_calls"], total["unsettled_calls"]) == (1, 0)
 
 
 async def test_usage_action_pages_start_with_the_newest_actions(
@@ -259,6 +291,7 @@ async def test_usage_routes_do_not_expose_another_owner(
         "month": month,
         "known_cost_usd": "0",
         "unknown_cost_calls": 0,
+        "unsettled_calls": 0,
         "credentials": [],
         "models": [],
     }

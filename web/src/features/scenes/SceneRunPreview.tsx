@@ -6,6 +6,7 @@ import { PrimaryAction, QuietAction } from "../../shared/Actions";
 import { Dialog } from "../../shared/Dialog";
 import { Notice } from "../../shared/Notice";
 import { ErrorState, LoadingState } from "../../shared/RegionStates";
+import { UnsettledCalls } from "../../shared/UnsettledCalls";
 import { useApi } from "../../shell/api-context";
 import { useProject } from "../../shell/project-context";
 import { proseLimit } from "./draft-data";
@@ -24,6 +25,7 @@ export type BudgetQuestion = {
   token: string;
   known: string;
   unknown: number;
+  unsettled: number;
   limit: string;
   next: string | null;
 };
@@ -44,21 +46,18 @@ export function SceneRunCost({
   cost_usd,
   known_cost_usd,
   unknown_cost_calls,
-  unsettled_calls,
+  unsettled_calls = 0,
   active,
 }: {
   cost_usd?: string | null;
   known_cost_usd?: string | null;
   unknown_cost_calls?: number | null;
-  unsettled_calls?: number;
+  unsettled_calls?: number | null;
   active?: boolean;
 }) {
   const { t } = useTranslation();
-  const settledUnknown = Math.max(
-    0,
-    (unknown_cost_calls ?? 0) - (unsettled_calls ?? 0),
-  );
-  if (active)
+  const pending = unsettled_calls ?? 0;
+  if (active || pending > 0)
     return (
       <>
         {t("scenes:runCostSoFar", {
@@ -66,12 +65,17 @@ export function SceneRunCost({
             known_cost_usd && known_cost_usd !== "0"
               ? t("scenes:runBudgetDollars", { amount: known_cost_usd })
               : t("scenes:runNoKnownSpend"),
-          count: unsettled_calls ?? 0,
         })}
-        {settledUnknown > 0 && (
+        {(unknown_cost_calls ?? 0) > 0 && (
           <>
             {" · "}
-            {t("scenes:runCostUnknownCount", { count: settledUnknown })}
+            {t("scenes:runCostUnknownCount", { count: unknown_cost_calls })}
+          </>
+        )}
+        {pending > 0 && (
+          <>
+            {" · "}
+            <UnsettledCalls count={pending} />
           </>
         )}
       </>
@@ -349,6 +353,11 @@ export function SceneRunPreview({
             </div>
           )}
         </dl>
+        {budgetQuestion.unsettled > 0 && (
+          <p>
+            <UnsettledCalls count={budgetQuestion.unsettled} />
+          </p>
+        )}
         {budgetQuestion.next === null && (
           <Notice tone="warning">{t("scenes:runBudgetEveryTime")}</Notice>
         )}
@@ -445,6 +454,11 @@ export function SceneRunPreview({
               count: preview.unknown_cost_calls,
             })}
           </p>
+          {preview.unsettled_calls > 0 && (
+            <p>
+              <UnsettledCalls count={preview.unsettled_calls} />
+            </p>
+          )}
           {preview.budget_unreliable && (
             <Notice tone="warning">{t("scenes:runBudgetUnreliable")}</Notice>
           )}

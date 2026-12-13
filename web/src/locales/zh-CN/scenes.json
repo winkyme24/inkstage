@@ -275,7 +275,7 @@
   "runFastPaid": "快档已付 {{amount}} 美元",
   "runCost": "费用 {{amount}} 美元",
   "runCostUnknown": "费用未知",
-  "runCostSoFar_other": "截至目前已知费用 · {{amount}} · {{count}} 次调用尚未结算",
+  "runCostSoFar": "截至目前已知费用 · {{amount}}",
   "runNoKnownSpend": "暂无已知收费",
   "runCostUnknownCount_other": "{{count}} 次费用未知",
   "runCostLowerBound_other": "已知费用 {{amount}} 美元，另有 {{count}} 次费用未知",

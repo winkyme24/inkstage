@@ -27,12 +27,14 @@ const complete = {
   cost_usd: "0.000000001",
   known_cost_usd: "0.000000001",
   unknown_cost_calls: 0,
+  unsettled_calls: 0,
   call_count: 1,
 };
 const mixed = {
   cost_usd: null,
   known_cost_usd: "123456789.000000001",
   unknown_cost_calls: 2,
+  unsettled_calls: 0,
   call_count: 3,
 };
 const action = {
@@ -94,6 +96,7 @@ function monthly(month: string, withCalls: boolean): Schemas["MonthlyUsage"] {
         month,
         known_cost_usd: mixed.known_cost_usd,
         unknown_cost_calls: mixed.unknown_cost_calls,
+        unsettled_calls: mixed.unsettled_calls,
         credentials: [
           {
             ...mixed,
@@ -116,6 +119,7 @@ function monthly(month: string, withCalls: boolean): Schemas["MonthlyUsage"] {
         month,
         known_cost_usd: "0",
         unknown_cost_calls: 0,
+        unsettled_calls: 0,
         credentials: [],
         models: [],
       };
@@ -140,6 +144,56 @@ useTestServer();
 afterEach(() => vi.useRealTimers());
 
 describe("usage", () => {
+  it.each(["en", "zh-CN"] as const)(
+    "shows an open call in history and details in %s",
+    async (locale) => {
+      mockSignedIn({ ...account, locale });
+      const running: Schemas["UsageAction"] = {
+        ...action,
+        status: "running",
+        finished_at: null,
+        call_count: 1,
+        known_cost_usd: "0",
+        unknown_cost_calls: 0,
+        unsettled_calls: 1,
+      };
+      server.use(
+        report(),
+        history([running]),
+        http.get(url(base + "/actions/" + running.id), () =>
+          HttpResponse.json<Schemas["UsageActionDetail"]>({
+            ...running,
+            calls: [
+              {
+                id: partial.id,
+                status: "pending",
+                attempt: 1,
+                provider: "anthropic",
+                model: "sample-model",
+                credential_id: partial.credential_id,
+                credential_label: "Sample key",
+                created_at: created,
+              },
+            ],
+          }),
+        ),
+      );
+      await renderWithProviders({ path });
+      const phrase =
+        locale === "en"
+          ? "1 call in progress, cost pending"
+          : "进行中 1 次，费用待结算";
+      const row = await screen.findByText(phrase, { exact: false });
+      await userEvent.click(row.closest("summary")!);
+      const attempts = await screen.findByRole("table", {
+        name: locale === "en" ? "Call attempts" : "调用明细",
+      });
+      expect(within(attempts).getByText("sample-model")).toBeVisible();
+      expect(within(attempts).getByText("Sample key")).toBeVisible();
+      expect(within(attempts).getByText(phrase)).toBeVisible();
+    },
+  );
+
   it("shows the official price date in Chinese", async () => {
     mockSignedIn({ ...account, locale: "zh-CN" });
     server.use(

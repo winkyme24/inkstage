@@ -254,6 +254,7 @@ class RunWithCost(RunOutput):
     cost_usd: str | None
     known_cost_usd: str
     unknown_cost_calls: int
+    unsettled_calls: int
 
 
 class SceneWriteProgress(BaseModel):
@@ -266,7 +267,6 @@ class SceneWriteProgress(BaseModel):
 class RunDetail(RunWithCost):
     items: list[ItemOutput]
     writing: SceneWriteProgress | None = None
-    unsettled_calls: int = 0
     scene_outcomes: list[ScreenplaySceneOutcome] = Field(
         default_factory=list, exclude_if=lambda value: not value
     )
@@ -492,7 +492,6 @@ async def show(
         {
             **RunOutput.from_run(run, request).model_dump(),
             **totals.fields(),
-            "unsettled_calls": totals.unsettled_calls if run.status in ACTIVE else 0,
             "items": await item_outputs(session, run, items),
             "scene_outcomes": await screenplay_scene_outcomes(session, run),
             "writing": (

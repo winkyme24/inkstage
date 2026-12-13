@@ -42,6 +42,7 @@ class SceneSpend:
         return {
             "known_cost_usd": nusd_to_usd_str(self.totals.known_nusd),
             "unknown_cost_calls": self.totals.unknown_cost_calls,
+            "unsettled_calls": self.totals.unsettled_calls,
             "active_runs": self.active_runs,
             "budget_unreliable": pricing_status != "priced"
             or bool(self.totals.unknown_cost_calls),
@@ -82,7 +83,7 @@ async def scene_spend(
     totals = await action_cost_totals(store.session, owner, solo)
     batch = {row.action_id: row for row in relevant if "scene_ids" in row.anchor}
     call_ids: list[UUID] = []
-    unknown_pending = 0
+    unsettled_calls = 0
     if batch:
 
         def attempts(
@@ -115,7 +116,7 @@ async def scene_spend(
             mapping = batch[action_id].anchor.get("attempt_scenes")
             if isinstance(mapping, dict) and mapping.get(str(attempt)) == str(scene_id):
                 if pending:
-                    unknown_pending += 1
+                    unsettled_calls += 1
                 else:
                     call_ids.append(call_id)
     spend = sum(totals.values(), CostTotals()) + await call_cost_total(
@@ -123,7 +124,7 @@ async def scene_spend(
     )
     active = [row for row in relevant if row.status in ACTIVE]
     return SceneSpend(
-        spend + CostTotals(unknown_cost_calls=unknown_pending),
+        spend + CostTotals(call_count=unsettled_calls, unsettled_calls=unsettled_calls),
         len(active),
         tuple(sorted(str(row.id) for row in relevant)),
     )
@@ -151,10 +152,10 @@ async def confirm_screenplay_budget(
     limits: dict[UUID, int | None] = {}
     questions = []
     snapshots = []
-    unknown_cost_calls = 0
+    totals = CostTotals()
     for scene, context_digest in scenes:
         spend = await scene_spend(store, scene.id, excluding=run.id)
-        unknown_cost_calls += spend.totals.unknown_cost_calls
+        totals += spend.totals
         limit = budget_limit(scene, writing)
         fields = {
             "scene_id": str(scene.id),
@@ -223,7 +224,7 @@ async def confirm_screenplay_budget(
         suffixes.append(budget_code)
     if not increment and questions:
         suffixes.append("scenes.budget_every_run")
-    if unknown_cost_calls:
+    if totals.unknown_cost_calls:
         suffixes.append("scenes.budget_unknown_calls")
     if pricing_status == "missing_price":
         suffixes.append("scenes.budget_no_price")
@@ -237,7 +238,8 @@ async def confirm_screenplay_budget(
             "no_room": no_room,
             "confirmation": signature(now, snapshot),
             "budget_every_run": not increment,
-            "unknown_cost_calls": unknown_cost_calls,
+            "unknown_cost_calls": totals.unknown_cost_calls,
+            "unsettled_calls": totals.unsettled_calls,
         },
         message_suffixes=tuple(suffixes),
     )

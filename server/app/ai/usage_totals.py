@@ -30,6 +30,7 @@ class CostFields(TypedDict):
     cost_usd: str | None
     known_cost_usd: str
     unknown_cost_calls: int
+    unsettled_calls: int
 
 
 @dataclass(frozen=True)
@@ -50,9 +51,12 @@ class CostTotals:
     def fields(self) -> CostFields:
         known = nusd_to_usd_str(self.known_nusd)
         return {
-            "cost_usd": known if self.unknown_cost_calls == 0 else None,
+            "cost_usd": known
+            if not (self.unknown_cost_calls or self.unsettled_calls)
+            else None,
             "known_cost_usd": known,
             "unknown_cost_calls": self.unknown_cost_calls,
+            "unsettled_calls": self.unsettled_calls,
         }
 
 
@@ -163,7 +167,9 @@ async def _group_totals(
                 func.count(literal(1)).label("calls"),
                 func.sum(call.high).label("high"),
                 func.sum(call.low).label("low"),
-                func.sum(case((call.known, 0), else_=1)).label("unknown"),
+                func.sum(case((call.known | call.unsettled, 0), else_=1)).label(
+                    "unknown"
+                ),
                 func.sum(case((call.unsettled, 1), else_=0)).label("unsettled"),
             )
             .select_from(costs)

@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 
 from anyio import CancelScope
 from pydantic import BaseModel
-from sqlalchemy import inspect, select, true, update
+from sqlalchemy import inspect, or_, select, true, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -390,7 +390,11 @@ async def interrupt_stale_actions(
                     update(Action)
                     .where(
                         Action.status == "running",
-                        Action.created_at <= now - timedelta(minutes=minutes),
+                        or_(
+                            # Playground and key tests are local to the old process.
+                            Action.type == "playground",
+                            Action.created_at <= now - timedelta(minutes=minutes),
+                        ),
                     )
                     .values(status="interrupted", finished_at=now)
                 )

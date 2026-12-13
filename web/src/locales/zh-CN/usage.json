@@ -1,4 +1,5 @@
 {
+  "attemptStarted": "开始于 {{time}}",
   "title": "用量",
   "month": "月份（UTC）",
   "previousMonth": "上个月",

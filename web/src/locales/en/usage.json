@@ -1,4 +1,5 @@
 {
+  "attemptStarted": "Started {{time}}",
   "title": "Usage",
   "month": "Month (UTC)",
   "previousMonth": "Previous month",
