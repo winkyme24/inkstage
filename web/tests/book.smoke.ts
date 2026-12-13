@@ -37,12 +37,14 @@ test("reviews and exports a book, and keeps layout edits when a scene moves", as
   const { id } = (await created.json()) as Schema["ProjectOutput"];
   const project = "/p/" + id;
   const api = "/api/projects/" + id;
+  const sceneIds = new Map<string, string>();
   for (const title of ["灯塔换灯", "木筏靠岸", "天色转晴"]) {
     const added = await page.request.post(api + "/scenes", {
       data: { title, placement: { placed: true } },
     });
     await expect(added).toBeOK();
     const scene = (await added.json()) as Schema["SceneDetail"];
+    sceneIds.set(title, scene.id);
     if (title === "木筏靠岸") continue;
     const draft = await page.request.put(`${api}/scenes/${scene.id}/draft`, {
       data: { revision: 0, text: "水边吹来一阵暖风，船灯一盏盏亮了。" },
@@ -107,6 +109,12 @@ test("reviews and exports a book, and keeps layout edits when a scene moves", as
     .getByRole("textbox", { name: labels.editor.volumeHeading })
     .fill("入海");
   await modal.getByRole("button", { name: labels.editor.apply }).click();
+  await expect(
+    page.getByRole("heading", { name: "入海", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText(labels.contents.unsaved, { exact: true }).first(),
+  ).toBeVisible();
   await save.click();
   await expect(page.getByRole("heading", { name: /入海/u })).toBeVisible();
   await page.getByRole("button", { name: "木筏靠岸", exact: true }).click();
@@ -124,21 +132,50 @@ test("reviews and exports a book, and keeps layout edits when a scene moves", as
   await page.getByRole("button", { name: /^范围 · 全书/u }).click();
   await modal
     .getByRole("combobox", { name: labels.export.first })
-    .selectOption("2");
+    .selectOption(sceneIds.get("天色转晴")!);
   await modal
     .getByRole("combobox", { name: labels.export.last })
-    .selectOption("2");
+    .selectOption(sceneIds.get("天色转晴")!);
   await modal.getByRole("button", { name: labels.editor.apply }).click();
-  await page.getByRole("button", { name: /^Markdown .*第 2 章/u }).click();
+  const requestedRange = page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    return (
+      url.pathname === `${api}/outputs/novel/report` &&
+      url.searchParams.get("format") === "markdown"
+    );
+  });
+  await page
+    .getByRole("button", { name: /^Markdown .*第二章.*天色转晴/u })
+    .click();
+  const { searchParams } = new URL((await requestedRange).url());
+  expect(searchParams.get("first_scene")).toBe(sceneIds.get("天色转晴"));
+  expect(searchParams.get("last_scene")).toBe(sceneIds.get("天色转晴"));
   await expect(
-    modal.getByRole("heading", { name: /^Markdown · 第 2 章/u }),
+    modal.getByRole("heading", { name: /^Markdown · 第二章.*天色转晴/u }),
   ).toBeVisible();
   await expect(
     modal.getByRole("button", { name: labels.export.download }),
   ).toBeEnabled();
   await expect(modal.getByText(/木筏靠岸/u)).toHaveCount(0);
   await modal.getByRole("button", { name: "关闭", exact: true }).click();
-  await page.getByRole("button", { name: /^范围 · 第 2 章/u }).click();
+  await page.getByRole("button", { name: "天色转晴", exact: true }).click();
+  await page
+    .getByRole("button", { name: labels.contents.joinChapter, exact: true })
+    .click();
+  await modal.getByRole("button", { name: labels.editor.apply }).click();
+  await save.click();
+  await expect(page.getByRole("alert")).toContainText(
+    labels.export.rangeChanged,
+  );
+  await expect(
+    page.getByRole("button", { name: /^Markdown .*重新选择范围/u }),
+  ).toBeDisabled();
+  await page
+    .getByRole("button", { name: labels.contents.startChapter, exact: true })
+    .click();
+  await modal.getByRole("button", { name: labels.editor.apply }).click();
+  await save.click();
+  await page.getByRole("button", { name: /^范围 · 第二章.*天色转晴/u }).click();
   await modal
     .getByRole("combobox", { name: labels.export.first })
     .selectOption("");
@@ -316,8 +353,16 @@ async function captureLargeBook(
     (url) => url.pathname === `${output}/report`,
     async (route) => {
       const query = new URL(route.request().url()).searchParams;
-      const from = Number(query.get("from") ?? 1);
-      const to = Number(query.get("to") ?? chapters.length);
+      const from = query.has("first_scene")
+        ? chapters.findIndex(
+            ({ scene_id }) => scene_id === query.get("first_scene"),
+          ) + 1
+        : 1;
+      const to = query.has("last_scene")
+        ? chapters.findIndex(
+            ({ scene_id }) => scene_id === query.get("last_scene"),
+          ) + 1
+        : chapters.length;
       const selected = chapters.slice(from - 1, to);
       const report: Schema["OutputReport"] = {
         missing_text: "placeholder",
@@ -392,13 +437,13 @@ async function captureLargeBook(
     await page.getByRole("button", { name: /^范围 · 全书/u }).click();
     await modal
       .getByRole("combobox", { name: labels.export.first })
-      .selectOption("124");
+      .selectOption(sceneId(124));
     await modal
       .getByRole("combobox", { name: labels.export.last })
-      .selectOption("128");
+      .selectOption(sceneId(128));
     await modal.getByRole("button", { name: labels.editor.apply }).click();
     await page
-      .getByRole("button", { name: /^纯文本 .*第 124–128 章/u })
+      .getByRole("button", { name: /^纯文本 .*第124章.* 至 第128章/u })
       .click();
     await expect(modal.getByText(/【此处缺：鼓楼后的渡口】/u)).toBeVisible();
     await expect(modal.getByText(/传错名字的信札/u)).toBeVisible();

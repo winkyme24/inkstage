@@ -2,13 +2,20 @@ import { useRef } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { QuietAction, QuietLink } from "../../shared/Actions";
-import type { BookReport, BookScene, Chapter, Mark } from "./book-data";
+import type {
+  BookReport,
+  BookScene,
+  Chapter,
+  Mark,
+  PreviewChapter,
+} from "./book-data";
 import styles from "./Book.module.css";
 
 export function BookContents({
   projectId,
   scenes,
   report,
+  contents,
   marks,
   selected,
   select,
@@ -20,6 +27,7 @@ export function BookContents({
   projectId: string;
   scenes: BookScene[];
   report: BookReport;
+  contents: PreviewChapter[];
   marks: ReadonlyMap<string, Mark>;
   selected?: string;
   select: (id: string) => void;
@@ -31,7 +39,7 @@ export function BookContents({
   const { t } = useTranslation();
   const buttons = useRef(new Map<string, HTMLButtonElement>());
   const chapters = new Map(
-    (report.contents ?? []).flatMap((chapter) =>
+    contents.flatMap((chapter) =>
       chapter.scenes.map((id) => [id, chapter] as const),
     ),
   );
@@ -45,7 +53,7 @@ export function BookContents({
   const unfinished = new Set(report.unfinished);
   const differs = new Set(report.draft_differs);
   const volumes = new Map(
-    (report.contents ?? []).flatMap(({ volume_id, volume_heading }) =>
+    contents.flatMap(({ volume_id, volume_heading }) =>
       volume_id && volume_heading ? [[volume_id, volume_heading] as const] : [],
     ),
   );
@@ -193,8 +201,10 @@ export function BookContents({
   return (
     <section aria-labelledby="book-contents-title" className={styles.contents}>
       <header className={styles.contentsHeader}>
-        <h1 id="book-contents-title">{t("book:navigation")}</h1>
-        {report.contents.length > 0 && (
+        <h1 id="book-contents-title" tabIndex={-1}>
+          {t("book:navigation")}
+        </h1>
+        {contents.length > 0 && (
           <div className={styles.contentsJumps}>
             {volumes.size > 0 && (
               <select
@@ -220,7 +230,7 @@ export function BookContents({
               <option value="" disabled>
                 {t("book:contents.jumpChapter")}
               </option>
-              {report.contents.map(({ scene_id, heading }) => (
+              {contents.map(({ scene_id, heading }) => (
                 <option key={scene_id} value={scene_id}>
                   {heading}
                 </option>
@@ -263,11 +273,13 @@ export function BookContents({
                   <div className={styles.chapterHeading}>
                     <h3>{chapter.heading}</h3>
                     <span>
-                      {marks.get(scene.id)?.heading
-                        ? t("book:contents.ownHeading")
-                        : marks.get(scene.id)?.numbered === false
-                          ? t("book:contents.unnumbered")
-                          : t("book:contents.automaticNumber")}
+                      {chapter.unsaved
+                        ? t("book:contents.unsaved")
+                        : marks.get(scene.id)?.heading
+                          ? t("book:contents.ownHeading")
+                          : marks.get(scene.id)?.numbered === false
+                            ? t("book:contents.unnumbered")
+                            : t("book:contents.automaticNumber")}
                     </span>
                     <QuietAction
                       onClick={() => chapterSettings(scene)}

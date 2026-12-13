@@ -31,6 +31,7 @@ import {
   loadBookScenes,
   loadLayout,
   markKey,
+  previewContents,
   settingKey,
   trackLayout,
   writeLayout,
@@ -168,6 +169,7 @@ function BookEditor({
   const [rangeOpen, setRangeOpen] = useState(false);
   const [range, setRange] = useState({ first: "", last: "" });
   const [rangeDraft, setRangeDraft] = useState(range);
+  const [rangeNeedsReview, setRangeNeedsReview] = useState(false);
   const [split, setSplit] = useState(false);
   const [exportFailure, setExportFailure] = useState("");
   const [checking, setChecking] = useState(false);
@@ -205,6 +207,15 @@ function BookEditor({
   const marks = new Map(layout.marks.map((mark) => [mark.scene_id, mark]));
   const changes = editor.base.layout_changes ?? [];
   const chapters = report.contents ?? [];
+  const editedMarks = new Set(
+    Object.keys(editor.draft?.fields ?? {}).flatMap((key) =>
+      key.startsWith("mark:") ? [key.slice(5)] : [],
+    ),
+  );
+  const draftContents = previewContents(chapters, scenes, marks, editedMarks);
+  const numberingChanged = (
+    ["numerals", "starting_number", "chapter_word", "volume_word"] as const
+  ).some((field) => editor.draft?.fields[settingKey(field)] !== undefined);
   const conflict = editor.conflict.current;
   const number = settings.starting_number;
   const valid =
@@ -213,33 +224,54 @@ function BookEditor({
     number >= 1 &&
     number <= 9999;
   const { first, last } = range;
-  const isValidRange = ({ first, last }: typeof range) =>
-    (!first && !last) ||
-    (Boolean(first && last) &&
-      Number(first) <= Number(last) &&
-      Number(last) <= chapters.length);
+  const chapterIndex = new Map(
+    chapters.map(({ scene_id }, i) => [scene_id, i]),
+  );
+  function isValidRange({ first, last }: typeof range) {
+    if (!first && !last) return true;
+    const from = chapterIndex.get(first);
+    const to = chapterIndex.get(last);
+    return from !== undefined && to !== undefined && from <= to;
+  }
   const rangeValid = isValidRange(range);
-  const exportRange: ExportRange =
-    first && last ? { from: Number(first), to: Number(last) } : {};
-  const rangeName =
-    first && last
-      ? first === last
-        ? t("book:export.singleChapter", { chapter: first })
-        : t("book:export.selectedRange", { first, last })
-      : t("book:export.whole");
+  const ranged = Boolean(first && last);
+  const exportRange: ExportRange = ranged
+    ? { first_scene: first, last_scene: last }
+    : {};
   const rightFormat = formats[0];
   const scopedReport = useQuery({
     queryKey: bookKeys.exportReport(projectId, exportRange, rightFormat),
-    enabled: rangeValid && Boolean(first && last && rightFormat),
+    enabled: rangeValid && ranged && Boolean(rightFormat),
     queryFn: ({ signal }) =>
       loadBookReport(api, projectId, signal, {
         ...exportRange,
         format: rightFormat,
       }),
   });
-  const sideReport = rangeValid
-    ? (scopedReport.data ?? (!first && !last ? report : undefined))
+  const rangeChanged =
+    !rangeValid ||
+    (scopedReport.error instanceof ApiError &&
+      scopedReport.error.code === "export.range_changed");
+  const sideReport = !rangeChanged
+    ? (scopedReport.data ?? (!ranged ? report : undefined))
     : undefined;
+  function rangeLabel(checked?: Report) {
+    if (!ranged) return t("book:export.whole");
+    if (rangeChanged) return t("book:export.chooseAgain");
+    const firstHeading =
+      checked?.contents[0]?.heading ??
+      chapters[chapterIndex.get(first)!]?.heading;
+    const lastHeading =
+      checked?.contents.at(-1)?.heading ??
+      chapters[chapterIndex.get(last)!]?.heading;
+    return first === last
+      ? firstHeading
+      : t("book:export.selectedRange", {
+          first: firstHeading,
+          last: lastHeading,
+        });
+  }
+  const rangeName = rangeLabel(sideReport);
   const needsReview = sideReport
     ? new Set([
         ...sideReport.not_chosen,
@@ -357,16 +389,44 @@ function BookEditor({
         }),
       );
     } catch (error) {
-      setExportFailure(
-        error instanceof ApiError ? error.message : t("errors:unexpected"),
-      );
+      exportError(error);
     } finally {
       setChecking(false);
     }
   }
 
+  function exportError(error: unknown) {
+    if (error instanceof ApiError && error.code === "export.range_changed") {
+      setFormat(undefined);
+      chooseRange(true);
+      void cache.invalidateQueries({ queryKey: bookKeys.report(projectId) });
+      return;
+    }
+    setExportFailure(
+      error instanceof ApiError ? error.message : t("errors:unexpected"),
+    );
+  }
+
+  function chooseRange(changed: boolean) {
+    setRangeDraft(changed ? { first: "", last: "" } : range);
+    setRangeNeedsReview(changed);
+    setRangeOpen(true);
+  }
+
+  async function saveLayout(button: HTMLButtonElement) {
+    if (await editor.save()) {
+      if (
+        document.activeElement === button ||
+        document.activeElement === document.body
+      )
+        document
+          .getElementById("book-contents-title")
+          ?.focus({ preventScroll: true });
+    }
+  }
+
   async function exportBook() {
-    if (!format || pendingDraft || !review || !rangeValid) return false;
+    if (!format || pendingDraft || !review || rangeChanged) return false;
     try {
       await downloadBook(api, projectId, format, {
         ...exportRange,
@@ -374,9 +434,7 @@ function BookEditor({
       });
       setFormat(undefined);
     } catch (error) {
-      setExportFailure(
-        error instanceof ApiError ? error.message : t("errors:unexpected"),
-      );
+      exportError(error);
       return false;
     }
   }
@@ -444,6 +502,7 @@ function BookEditor({
           projectId={projectId}
           scenes={scenes}
           report={report}
+          contents={draftContents}
           marks={marks}
           selected={selected}
           select={select}
@@ -462,6 +521,38 @@ function BookEditor({
         id="book-reading-tools"
         tabIndex={-1}
       >
+        {(pendingDraft || editor.status.state === "saved") && (
+          <div
+            className={styles.draftActions}
+            data-pending={pendingDraft || undefined}
+          >
+            {pendingDraft && (
+              <>
+                <button
+                  type="button"
+                  className={styles.saveLayout}
+                  disabled={
+                    !valid ||
+                    editor.status.state === "saving" ||
+                    Boolean(conflict)
+                  }
+                  onClick={(event) => void saveLayout(event.currentTarget)}
+                >
+                  {t("book:editor.save")}
+                </button>
+                <QuietAction onClick={editor.cancel.request}>
+                  {t("drafts:discardChanges")}
+                </QuietAction>
+                {(editedMarks.size > 0 || numberingChanged) && (
+                  <span>{t("book:editor.pendingHeadings")}</span>
+                )}
+              </>
+            )}
+            {editor.status.state === "saved" && (
+              <span role="status">{t("book:editor.saved")}</span>
+            )}
+          </div>
+        )}
         {sideReport && (
           <BookReport
             report={
@@ -476,10 +567,8 @@ function BookEditor({
             writingLanguage={project.writing_language}
           />
         )}
-        {first && last && rangeValid && scopedReport.isPending && (
-          <LoadingState />
-        )}
-        {first && last && scopedReport.isError && (
+        {ranged && !rangeChanged && scopedReport.isPending && <LoadingState />}
+        {ranged && !rangeChanged && scopedReport.isError && (
           <ErrorState
             message={scopedReport.error.message}
             retry={() => void scopedReport.refetch()}
@@ -494,22 +583,21 @@ function BookEditor({
         <section className={styles.export}>
           <h2 className={styles.sectionTitle}>{t("book:export.title")}</h2>
           <div className={styles.exportOptions}>
-            <QuietAction
-              onClick={() => {
-                setRangeDraft(range);
-                setRangeOpen(true);
-              }}
-            >
-              {t("book:export.rangeButton", {
-                range: rangeName,
-                characters: characters(sideReport?.characters),
-              })}
+            <QuietAction onClick={() => chooseRange(rangeChanged)}>
+              {rangeChanged
+                ? t("book:export.chooseAgain")
+                : t("book:export.rangeButton", {
+                    range: rangeName,
+                    characters: characters(sideReport?.characters),
+                  })}
             </QuietAction>
-            {!rangeValid && <p>{t("book:export.invalidRange")}</p>}
+            {rangeChanged && (
+              <Notice tone="warning">{t("book:export.rangeChanged")}</Notice>
+            )}
           </div>
           <BookSettings
             settings={settings}
-            heading={chapters[0]?.heading}
+            heading={draftContents[0]?.heading}
             projectName={project.name}
             onChange={(key, value) =>
               editor.stage({ [settingKey(key)]: value })
@@ -521,13 +609,14 @@ function BookEditor({
                 className={styles.format}
                 type="button"
                 key={entry}
-                disabled={pendingDraft || !rangeValid || !sideReport}
+                disabled={pendingDraft || rangeChanged || !sideReport}
                 onClick={() => void openExport(entry)}
               >
                 <strong>{formatName(entry)}</strong>
                 <span>{entry === "markdown" ? ".md" : `.${entry}`}</span>
                 <span className={styles.formatScope}>
-                  {rangeName} · {characters(sideReport?.characters)}
+                  {rangeName}
+                  {!rangeChanged && ` · ${characters(sideReport?.characters)}`}
                 </span>
               </button>
             ))}
@@ -537,26 +626,6 @@ function BookEditor({
           )}
           {pendingDraft && <p>{t("book:export.saveFirst")}</p>}
         </section>
-        <div className={styles.draftActions}>
-          {pendingDraft && (
-            <QuietAction
-              disabled={
-                !valid || editor.status.state === "saving" || Boolean(conflict)
-              }
-              onClick={() => void editor.save()}
-            >
-              {t("book:editor.save")}
-            </QuietAction>
-          )}
-          {pendingDraft && (
-            <QuietAction onClick={editor.cancel.request}>
-              {t("drafts:discardChanges")}
-            </QuietAction>
-          )}
-          {editor.status.state === "saved" && (
-            <span role="status">{t("book:editor.saved")}</span>
-          )}
-        </div>
         {!valid && (
           <Notice tone="warning">{t("book:settings.numberRequired")}</Notice>
         )}
@@ -566,7 +635,7 @@ function BookEditor({
         {editor.status.state === "failed" && (
           <Notice tone="warning">{editor.status.reason}</Notice>
         )}
-        <DraftRecovery {...editor.recovery} />
+        {!editor.draft && <DraftRecovery {...editor.recovery} />}
         {conflict && !editor.conflict.open && (
           <QuietAction onClick={() => void editor.save()}>
             {t("book:editor.reviewConflict")}
@@ -632,7 +701,13 @@ function BookEditor({
             </>
           ) : (
             <>
-              <p>{t("book:editor.start", { scene: selection.scene.title })}</p>
+              <p>
+                {selection.kind === "settings"
+                  ? t("book:editor.settingsFor", {
+                      scene: selection.scene.title,
+                    })
+                  : t("book:editor.start", { scene: selection.scene.title })}
+              </p>
               <MarkFields mark={markDraft} change={setMarkDraft} />
               {blankHeading && <p>{t("book:editor.requiredHeading")}</p>}
             </>
@@ -651,6 +726,9 @@ function BookEditor({
             setRangeOpen(false);
           }}
         >
+          {rangeNeedsReview && (
+            <Notice tone="warning">{t("book:export.rangeChanged")}</Notice>
+          )}
           <Field
             label={t("book:export.first")}
             control={(props) => (
@@ -663,8 +741,8 @@ function BookEditor({
                 }}
               >
                 <option value="">{t("book:export.whole")}</option>
-                {chapters.map(({ heading, scene_id }, index) => (
-                  <option key={scene_id} value={index + 1}>
+                {chapters.map(({ heading, scene_id }) => (
+                  <option key={scene_id} value={scene_id}>
                     {heading}
                   </option>
                 ))}
@@ -683,8 +761,8 @@ function BookEditor({
                 }}
               >
                 <option value="">{t("book:export.whole")}</option>
-                {chapters.map(({ heading, scene_id }, index) => (
-                  <option key={scene_id} value={index + 1}>
+                {chapters.map(({ heading, scene_id }) => (
+                  <option key={scene_id} value={scene_id}>
                     {heading}
                   </option>
                 ))}
@@ -700,7 +778,7 @@ function BookEditor({
           wide
           title={t("book:export.heading", {
             format: formatName(format),
-            range: rangeName,
+            range: rangeLabel(review ?? sideReport),
             characters: characters(
               review?.characters ?? sideReport?.characters,
             ),
@@ -714,7 +792,7 @@ function BookEditor({
               : undefined
           }
           busy={checking}
-          confirmDisabled={!review || pendingDraft || !rangeValid}
+          confirmDisabled={!review || pendingDraft || rangeChanged}
           confirmLabel={t("book:export.download")}
           onConfirm={exportBook}
           onOpenChange={(open) => {
@@ -735,6 +813,23 @@ function BookEditor({
               writingLanguage={project.writing_language}
               expanded
             />
+          )}
+          {rangeChanged && (
+            <Notice
+              tone="warning"
+              action={
+                <QuietAction
+                  onClick={() => {
+                    setFormat(undefined);
+                    chooseRange(true);
+                  }}
+                >
+                  {t("book:export.chooseAgain")}
+                </QuietAction>
+              }
+            >
+              {t("book:export.rangeChanged")}
+            </Notice>
           )}
           {format === "txt" && (
             <label>
@@ -780,6 +875,7 @@ function BookEditor({
         <ConflictDialog
           variant="settings"
           title={t("book:editor.conflict")}
+          note={t("book:editor.conflictHelp")}
           fields={Object.entries(editor.draft?.fields ?? {}).map(
             ([key, value]) => ({
               label: key.startsWith("mark:")
@@ -830,8 +926,8 @@ function MarkFields({
         <Field
           label={
             volume
-              ? t("book:settings.volumeWord")
-              : t("book:settings.chapterWord")
+              ? t("book:editor.volumeNumbering")
+              : t("book:editor.chapterNumbering")
           }
           control={(props) => (
             <select

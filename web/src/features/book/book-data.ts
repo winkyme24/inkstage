@@ -13,7 +13,8 @@ export type BookReport = Required<Schema["OutputReport"]>;
 export type BookScene = Schema["SceneSummary"];
 export type OutputFormat = Schema["FileFormat"];
 export type Chapter = Schema["ContentsChapter"];
-export type ExportRange = { from?: number; to?: number };
+export type PreviewChapter = Chapter & { unsaved?: boolean };
+export type ExportRange = { first_scene?: string; last_scene?: string };
 export const layoutResource = "book-layout";
 export type EditedSetting = Exclude<
   keyof Settings,
@@ -73,6 +74,63 @@ export function editLayout(
     }
   }
   return { ...layout, settings, revision, marks: [...marks.values()] };
+}
+
+export function previewContents(
+  saved: Chapter[],
+  scenes: BookScene[],
+  marks: ReadonlyMap<string, Mark>,
+  edited: ReadonlySet<string>,
+): PreviewChapter[] {
+  if (!edited.size) return saved;
+  const savedChapters = new Map(
+    saved.map((chapter) => [chapter.scene_id, chapter]),
+  );
+  const result: PreviewChapter[] = [];
+  let volume: { id: string; heading: string } | undefined;
+  let chapter: PreviewChapter | undefined;
+  for (const scene of scenes) {
+    const mark = marks.get(scene.id);
+    if (scene.narrative_pos === null || mark?.left_out) continue;
+    const prior = savedChapters.get(scene.id);
+    const changed = edited.has(scene.id);
+    if (mark?.start === "volume") {
+      volume = {
+        id: scene.id,
+        heading: changed
+          ? (mark.volume_heading ?? mark.volume_title ?? scene.title)
+          : (prior?.volume_heading ?? scene.title),
+      };
+    }
+    if (
+      !chapter ||
+      mark?.start === "chapter" ||
+      mark?.start === "volume" ||
+      !mark?.start
+    ) {
+      chapter = {
+        scene_id: scene.id,
+        heading: changed
+          ? (mark?.heading ?? mark?.title ?? scene.title)
+          : (prior?.heading ?? scene.title),
+        volume_id: volume?.id ?? null,
+        volume_heading: volume?.heading ?? null,
+        scenes: [],
+        unsaved: changed || !prior || prior.volume_id !== (volume?.id ?? null),
+      };
+      result.push(chapter);
+    }
+    chapter.scenes.push(scene.id);
+  }
+  for (const chapter of result) {
+    const before = savedChapters.get(chapter.scene_id)?.scenes;
+    if (
+      before?.length !== chapter.scenes.length ||
+      chapter.scenes.some((id, i) => id !== before?.[i])
+    )
+      chapter.unsaved = true;
+  }
+  return result;
 }
 
 export async function loadLayout(

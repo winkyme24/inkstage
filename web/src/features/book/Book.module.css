@@ -97,7 +97,7 @@
   display: grid;
   grid-template-columns:
     max(var(--space-range-row), 4ch) minmax(0, 1fr)
-    fit-content(14em) auto;
+    fit-content(40%) fit-content(14em);
   align-items: center;
   gap: var(--space-1) var(--space-icon);
   min-block-size: var(--size-book-row);
@@ -125,9 +125,17 @@
   color: var(--color-node-gap);
 }
 
+.sceneFlags {
+  grid-column: 4;
+  grid-row: 1;
+  text-align: end;
+}
+
 .sceneActions {
   display: flex;
   flex-wrap: wrap;
+  grid-column: 3;
+  grid-row: 1;
   visibility: hidden;
   gap: var(--space-1) var(--space-2);
 }
@@ -256,6 +264,25 @@
   margin-block-end: var(--space-2);
 }
 
+.draftActions[data-pending] {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  margin-block-start: var(--space-0);
+  padding-block: var(--space-2);
+  background: var(--color-book-report);
+  border-block-end: var(--border-width) solid var(--color-border);
+}
+
+.saveLayout {
+  min-block-size: var(--size-header-action);
+  padding-inline: var(--space-3);
+  background: var(--color-control-surface);
+  color: var(--color-action);
+  border: var(--border-width) solid var(--color-control-border);
+  font-weight: var(--weight-strong);
+}
+
 .settingsFields {
   margin-block-start: var(--space-2);
 }
@@ -330,5 +357,10 @@
 
   .sceneActions {
     grid-column: 2 / -1;
+    grid-row: 2;
+  }
+
+  .sceneFlags {
+    grid-column: 3;
   }
 }

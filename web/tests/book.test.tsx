@@ -152,6 +152,7 @@ it("saves draft marks and settings together using the layout revision", async ()
   await user.click(first);
   await user.click(screen.getByRole("button", { name: "Leave out" }));
   expect(read().revision).toBe(0);
+  expect(screen.queryByRole("button", { name: "Open draft" })).toBeNull();
   await user.click(screen.getByText("Layout", { exact: true }));
   await user.type(
     screen.getByRole("textbox", { name: "Book title" }),
@@ -164,4 +165,23 @@ it("saves draft marks and settings together using the layout revision", async ()
     marks: [{ scene_id: "scene-1", left_out: true }],
     settings: { title: "Ferry lights" },
   });
+});
+
+it("shows an applied heading as unsaved before it is written", async () => {
+  const read = fixture(2);
+  const user = userEvent.setup();
+  await renderWithProviders({ path: route });
+  const book = await screen.findByRole("region", { name: "Book" });
+  await user.click(
+    within(book).getByRole("button", { name: /settings.*Chapter 1/iu }),
+  );
+  await user.type(
+    screen.getByRole("textbox", { name: "Chapter title or original heading" }),
+    "Ferry lights",
+  );
+  await user.click(screen.getByRole("button", { name: "Apply" }));
+  const heading = within(book).getByRole("heading", { name: "Ferry lights" });
+  expect(heading.parentElement).toHaveTextContent("Unsaved");
+  expect(screen.getByRole("button", { name: "Save layout" })).toBeEnabled();
+  expect(read().revision).toBe(0);
 });

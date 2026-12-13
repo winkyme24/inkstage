@@ -17,6 +17,11 @@ export function GroupingNotice({
   const { t } = useTranslation();
   const novel = `/p/${projectId}/book`;
   return changes.map((change, index) => {
+    if (
+      change.code === "start_retained" &&
+      change.other_scene_id === change.scene_id
+    )
+      return null;
     const title = (id?: string | null) =>
       (id ? names.get(id) : undefined) ?? t("book:notice.scene");
     const subject = change.scene_title ?? title(change.scene_id);
