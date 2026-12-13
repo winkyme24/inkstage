@@ -3,6 +3,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { ApiError } from "../../api/errors";
+import { ManuscriptImport } from "../manuscript-import/public";
+import { ActionMenu } from "../../shared/ActionMenu";
 import { PrimaryAction, QuietAction, QuietLink } from "../../shared/Actions";
 import { DataTable, SelectionList } from "../../shared/Collection";
 import { ConfirmDialog } from "../../shared/Dialog";
@@ -53,6 +55,7 @@ export function Scenes() {
   const [mode, setMode] = useState<"plan" | "order" | "deleted">(
     search.get("view") === "deleted" ? "deleted" : "plan",
   );
+  const [importing, setImporting] = useState(false);
   const [dialog, setDialog] = useState<"create" | SceneSummary>();
   const [store, setStore] = useState<DraftStore>();
   const [movement, setMovement] = useState<string>();
@@ -67,6 +70,7 @@ export function Scenes() {
   const [undoBusy, setUndoBusy] = useState(false);
   const [undoError, setUndoError] = useState<string>();
   const readingOrder = useRef<HTMLElement>(null);
+  const restoreImportFocus = useRef(false);
   useEffect(() => {
     void getDraftStore().then(setStore);
   }, []);
@@ -267,6 +271,41 @@ export function Scenes() {
           : undefined,
     }));
   }
+  useLayoutEffect(() => {
+    if (!importing && restoreImportFocus.current) {
+      restoreImportFocus.current = false;
+      document
+        .querySelector<HTMLElement>(
+          "[data-manuscript-trigger], [data-manuscript-trigger-wrap] button",
+        )
+        ?.focus();
+    }
+  }, [importing]);
+
+  if (importing) {
+    return (
+      <ManuscriptImport
+        key={project.id}
+        project={project.id}
+        writingLanguage={project.writing_language}
+        scenes={scenes}
+        scenesLoading={list.isFetching}
+        refreshScenes={() =>
+          cache.invalidateQueries({
+            queryKey: sceneKeys.list(project.id),
+          })
+        }
+        onClose={() => {
+          restoreImportFocus.current = true;
+          setImporting(false);
+        }}
+        openScene={(id) => {
+          setImporting(false);
+          void navigate(`${scenePath(project.id, id)}?view=write`);
+        }}
+      />
+    );
+  }
   return (
     <ProjectPage
       layout={writing ? undefined : "scenes"}
@@ -291,6 +330,21 @@ export function Scenes() {
               <div className={styles.titleLine}>
                 <h2 id="scene-reading-order">{t("scenes:readingOrder")}</h2>
                 <div className={styles.actions}>
+                  {scenes.length > 0 && (
+                    <div data-manuscript-trigger-wrap="">
+                      <ActionMenu
+                        label={t("manuscript-import:sceneMenu")}
+                        align="end"
+                        actions={[
+                          {
+                            id: "manuscript-import",
+                            label: t("manuscript-import:title"),
+                            onSelect: () => setImporting(true),
+                          },
+                        ]}
+                      />
+                    </div>
+                  )}
                   {scenes.length > 0 && (
                     <QuietAction
                       onClick={() => {
@@ -400,12 +454,20 @@ export function Scenes() {
             description={t("scenes:firstHelp")}
             illustrated
             actions={
-              <PrimaryAction
-                disabled={!store}
-                onClick={() => setDialog("create")}
-              >
-                {t("scenes:newScene")}
-              </PrimaryAction>
+              <>
+                <PrimaryAction
+                  disabled={!store}
+                  onClick={() => setDialog("create")}
+                >
+                  {t("scenes:newScene")}
+                </PrimaryAction>
+                <QuietAction
+                  data-manuscript-trigger=""
+                  onClick={() => setImporting(true)}
+                >
+                  {t("manuscript-import:title")}
+                </QuietAction>
+              </>
             }
           />
         ) : mode === "order" ? (
