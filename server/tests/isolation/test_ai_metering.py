@@ -1,5 +1,6 @@
 import asyncio
 import json
+from collections.abc import AsyncGenerator
 from contextlib import aclosing
 from datetime import UTC, datetime, timedelta, timezone
 from uuid import UUID, uuid4
@@ -17,6 +18,7 @@ from app.ai.errors import (
     AuthFailed,
     ContentRefused,
     InvalidRequest,
+    OutcomeUnknown,
     ProviderUnavailable,
     RateLimited,
     Timeout,
@@ -42,6 +44,7 @@ from app.ai.types import (
     Usage,
 )
 from app.core.config import Settings
+from app.core.crypto import generate_master_key, master_keyring
 from app.core.errors import AppError
 from app.db.base import Base, utc_now
 from app.db.models import Credential, ModelCall
@@ -621,8 +624,16 @@ async def test_no_usable_credential_reasons(
     assert response.status_code == 422
     error = response.json()["error"]
     assert error["code"] == "ai.no_usable_credentials"
+    assert error["message"] == (
+        "No usable credential is available. Check credential status, monthly caps,"
+        " and whether the stored keys can be read."
+    )
     assert error["params"] == dict(
-        zip(("disabled", "invalid", "over_cap"), expected, strict=True)
+        zip(
+            ("disabled", "invalid", "over_cap", "unreadable"),
+            (*expected, 0),
+            strict=True,
+        )
     )
 
     streamed = await client.post(
@@ -632,3 +643,187 @@ async def test_no_usable_credential_reasons(
     event, data = streamed.text.strip().splitlines()
     assert event == "event: error"
     assert json.loads(data.removeprefix("data: "))["error"] == error
+
+
+@pytest.mark.parametrize(("stream", "locale"), [(False, "en"), (True, "zh-CN")])
+async def test_skip_unreadable_credential(
+    app: FastAPI,
+    fake: AiRouter,
+    client: AsyncClient,
+    account_factory: AccountFactory,
+    caplog: pytest.LogCaptureFixture,
+    stream: bool,
+    locale: str,
+) -> None:
+    user = await account_factory(locale=locale)
+    await login(client, user.email)
+    path = "/api/me/credentials"
+    first = await add_credential(client)
+    new_keyring = master_keyring(generate_master_key())
+    app.state.keyring = fake.keyring = new_keyring
+    fake.adapters = {
+        "anthropic": FakeAdapter(error=InvalidRequest),
+        "openai": FakeAdapter("fallback", OBSERVED),
+    }
+    body = {"tier": "fast", "prompt": "Sample", "max_tokens": 16, "stream": stream}
+    response = await client.post("/api/playground/generate", json=body)
+    if stream:
+        assert response.status_code == 200
+        assert response.text.startswith("event: error")
+        error = json.loads(response.text.strip().splitlines()[1].removeprefix("data: "))
+    else:
+        assert response.status_code == 422
+        error = response.json()
+    assert error["error"]["code"] == "ai.no_usable_credentials"
+    assert error["error"]["message"] == (
+        "没有可用的凭据。请检查凭据状态、月度额度以及已保存的密钥能否读取。"
+        if stream
+        else "No usable credential is available. Check credential status, monthly caps,"
+        " and whether the stored keys can be read."
+    )
+    assert error["error"]["params"] == {
+        "disabled": 0,
+        "invalid": 0,
+        "over_cap": 0,
+        "unreadable": 1,
+    }
+    assert (await client.get("/api/me/usage/actions")).json()[0]["call_count"] == 0
+
+    second = await add_credential(client, "openai")
+    listed = await client.get(path)
+    assert {item["id"]: item["unreadable"] for item in listed.json()} == {
+        str(first): True,
+        str(second): False,
+    }
+    renamed = await client.patch(f"{path}/{first}", json={"label": "Unreadable sample"})
+    assert renamed.status_code == 200
+    assert renamed.json()["unreadable"] is True
+    assert renamed.json()["priced"] == {"text.fast": True, "text.strong": False}
+    recovered = await client.post("/api/playground/generate", json=body)
+    assert recovered.status_code == 200
+    if stream:
+        assert "event: done" in recovered.text
+    else:
+        assert recovered.json()["text"] == "fallback"
+    async with fake.meter.read() as session:
+        attempts = await load_usage(session, user.id)
+        assert [(row.call.credential_id, row.call.attempt) for row in attempts] == [
+            (second, 1)
+        ]
+
+    key = "invented-new-key-marker"
+    replacement = await client.patch(f"{path}/{first}", json={"key": key})
+    assert replacement.status_code == 200
+    assert replacement.json()["unreadable"] is False
+    assert replacement.json()["priced"] == renamed.json()["priced"]
+    repaired = await client.get(path)
+    assert all(not item["unreadable"] for item in repaired.json())
+    assert [
+        (record.levelname, record.getMessage())
+        for record in caplog.records
+        if record.name == "app.ai.router"
+    ] == [("WARNING", f"Skipping unreadable credential {first}")] * 2
+    for secret in ("invented-api-key", key):
+        for output in (response, listed, renamed, recovered, replacement, repaired):
+            assert secret not in output.text
+        assert secret not in caplog.text
+
+
+@pytest.mark.parametrize("stream", [False, True])
+async def test_skipping_unreadable_key_does_not_retry_unknown_outcome(
+    fake: AiRouter,
+    client: AsyncClient,
+    account_factory: AccountFactory,
+    stream: bool,
+) -> None:
+    user = await account_factory()
+    await login(client, user.email)
+    unreadable = await add_credential(client)
+    first_readable = await add_credential(client, "openai")
+    response = await client.post(
+        "/api/me/credentials",
+        json={
+            "provider": "anthropic",
+            "label": "Last",
+            "key": "invented-last-marker",
+            "tier_models": {"text.fast": "sample"},
+            "priority": 10,
+        },
+    )
+    assert response.status_code == 201
+    async with fake.meter.write.begin() as session:
+        await CredentialRepository(session, user.id).update(
+            unreadable, encrypted_key=b"unreadable"
+        )
+    fake.adapters = {
+        "openai": FakeAdapter(error=OutcomeUnknown),
+        "anthropic": FakeAdapter(error=InvalidRequest),
+    }
+    response = await client.post(
+        "/api/playground/generate",
+        json={"tier": "fast", "prompt": "Sample", "max_tokens": 16, "stream": stream},
+    )
+    assert "ai.outcome_unknown" in response.text
+    async with fake.meter.read() as session:
+        attempts = await load_usage(session, user.id)
+        assert [(row.call.credential_id, row.call.error_class) for row in attempts] == [
+            (first_readable, "OutcomeUnknown")
+        ]
+
+
+@pytest.mark.parametrize("stream", [False, True])
+async def test_auth_failure_for_old_key_does_not_invalidate_replacement(
+    fake: AiRouter,
+    client: AsyncClient,
+    account_factory: AccountFactory,
+    stream: bool,
+) -> None:
+    user = await account_factory()
+    await login(client, user.email)
+    credential_id = await add_credential(client)
+    path = f"/api/me/credentials/{credential_id}"
+    new_key = "invented-new-marker"
+
+    class RejectOldKey(FakeAdapter):
+        async def reject_if_old(self, credential: ProviderCredential) -> None:
+            if credential.key != new_key:
+                reply = await client.patch(path, json={"key": new_key})
+                assert reply.status_code == 200
+                raise AuthFailed()
+
+        async def generate_text(
+            self, request: TextRequest, credential: ProviderCredential
+        ) -> TextResult:
+            await self.reject_if_old(credential)
+            return await super().generate_text(request, credential)
+
+        async def stream_text(
+            self, request: TextRequest, credential: ProviderCredential
+        ) -> AsyncGenerator[TextDelta | TextResult, None]:
+            await self.reject_if_old(credential)
+            async with aclosing(super().stream_text(request, credential)) as events:
+                async for event in events:
+                    yield event
+
+    fake.adapters = {"anthropic": RejectOldKey()}
+    body = {
+        "credential_id": str(credential_id),
+        "model": "sample",
+        "prompt": "Sample",
+        "max_tokens": 16,
+        "stream": stream,
+    }
+    response = await client.post("/api/playground/generate", json=body)
+    if stream:
+        assert response.status_code == 200
+        event, data = response.text.strip().splitlines()
+        assert event == "event: error"
+        error = json.loads(data.removeprefix("data: "))["error"]
+    else:
+        assert response.status_code == 502
+        error = response.json()["error"]
+    assert error["params"] == {"errors": ["AuthFailed"]}
+    recovered = await client.post("/api/playground/generate", json=body)
+    assert recovered.status_code == 200
+    if stream:
+        assert "event: done" in recovered.text

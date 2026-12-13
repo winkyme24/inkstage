@@ -13,6 +13,7 @@ from app.ai.providers.compatible import CompatibleAdapter
 from app.ai.providers.openai_text import OpenAIAdapter
 from app.ai.router import AiRouter
 from app.api.assist import router as assist_router
+from app.api.assist_adoptions import router as assist_adoptions_router
 from app.api.auth import router as auth_router
 from app.api.bundles import router as bundles_router
 from app.api.credentials import router as credentials_router
@@ -109,6 +110,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(meta_router)
     application.include_router(auth_router)
     application.include_router(assist_router)
+    application.include_router(assist_adoptions_router)
     application.include_router(projects_router)
     application.include_router(bundles_router)
     application.include_router(entities_router)

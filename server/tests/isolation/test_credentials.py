@@ -2,6 +2,7 @@ import asyncio
 from uuid import UUID
 
 import pytest
+from fastapi import FastAPI
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -15,7 +16,7 @@ from app.core.errors import AppError
 from app.core.ownership import unscoped
 from app.db.models import AuditLog, Credential
 from app.db.session import make_session_factory
-from app.services.credentials import CredentialRepository, reveal_for_call
+from app.services.credentials import CredentialRepository, decrypt_key
 from tests.accounts.conftest import AccountFactory
 from tests.accounts.test_auth import login
 
@@ -56,17 +57,13 @@ async def test_credential_lifecycle(
         assert row.encrypted_key.decode() not in (await client.get(collection)).text
         assert row.monthly_cap_nusd == 2**63 - 1
         assert (
-            await reveal_for_call(
-                repo, identifier, master_keyring(settings.master_keys)
-            )
-            == key
+            decrypt_key(row.encrypted_key, master_keyring(settings.master_keys)) == key
         )
 
     conflict = await client.post(collection, json=data)
     assert conflict.status_code == 409
     assert conflict.json()["error"]["code"] == "credentials.duplicate_label"
     path = f"{collection}/{identifier}"
-    assert (await client.patch(path, json={"key": key})).status_code == 422
     assert (
         await client.patch(path, json={"base_url": "https://unused.example.test"})
     ).status_code == 422
@@ -97,6 +94,139 @@ async def test_credential_lifecycle(
     assert replacement.status_code == 201
     assert replacement.json()["masked_key"] == "…"
     assert "short" not in replacement.text
+
+
+async def test_replace_key(
+    client: AsyncClient,
+    settings: Settings,
+    engine: AsyncEngine,
+    account_factory: AccountFactory,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    owner, other = await account_factory(), await account_factory()
+    await login(client, owner.email)
+    collection = "/api/me/credentials"
+    original_key = "invented-original-marker"
+    new_key = "invented-replacement-efgh"
+    base_url = "https://example.test/v1"
+    async with make_session_factory(engine).begin() as session:
+        ring = master_keyring(settings.master_keys)
+        ciphertext = ring.encrypt(original_key.encode())
+        row = await CredentialRepository(session, owner.id).add(
+            "Sample",
+            provider="openai_compatible",
+            base_url=base_url,
+            status="invalid",
+            encrypted_key=ciphertext,
+            key_last4=original_key[-4:],
+        )
+        identifier = row.id
+    path = f"{collection}/{identifier}"
+
+    await login(client, other.email)
+    assert (await client.get(collection)).json() == []
+    forbidden = await client.patch(path, json={"key": new_key})
+    assert forbidden.status_code == 404
+    assert new_key not in forbidden.text
+    await login(client, owner.email)
+
+    for invalid_key in (None, " \t\n", f"{new_key}\0", new_key * 1000):
+        rejected = await client.patch(path, json={"key": invalid_key})
+        assert rejected.status_code == 422
+        assert new_key not in rejected.text
+    redirected = await client.patch(
+        path, json={"key": new_key, "base_url": "https://different.example.test"}
+    )
+    assert redirected.status_code == 422
+    async with make_session_factory(engine)() as session:
+        row = await CredentialRepository(session, owner.id).get(identifier)
+        assert row.encrypted_key == ciphertext and row.status == "invalid"
+
+    repaired = await client.patch(
+        path, json={"key": f" \t{new_key}\r\n", "label": "Renamed sample"}
+    )
+    assert repaired.status_code == 200
+    assert repaired.json()["label"] == "Renamed sample"
+    assert repaired.json()["status"] == "active"
+    assert repaired.json()["base_url"] == base_url
+    assert repaired.json()["masked_key"] == "…efgh"
+    assert {"key", "encrypted_key"}.isdisjoint(repaired.json())
+    assert original_key not in repaired.text and new_key not in repaired.text
+    async with make_session_factory(engine)() as session:
+        row = await CredentialRepository(session, owner.id).get(identifier)
+        assert row.label == "Renamed sample"
+        assert row.encrypted_key != ciphertext
+        assert decrypt_key(row.encrypted_key, ring) == new_key
+
+    disabled = await client.patch(path, json={"key": "short", "status": "disabled"})
+    assert disabled.json()["status"] == "disabled"
+    assert disabled.json()["masked_key"] == "…"
+    still_disabled = await client.patch(path, json={"key": new_key})
+    assert still_disabled.json()["status"] == "disabled"
+    assert new_key not in still_disabled.text
+    enabled = await client.patch(path, json={"key": new_key, "status": "active"})
+    assert enabled.json()["status"] == "active"
+
+    assert (await client.delete(path)).status_code == 204
+    assert (await client.patch(path, json={"key": new_key})).status_code == 404
+    with unscoped("test retained credential tombstone"):
+        async with make_session_factory(engine)() as session:
+            row = await session.get(Credential, identifier)
+            assert row is not None and row.encrypted_key is None
+            entries = repr(
+                [
+                    entry.details
+                    for entry in (await session.scalars(select(AuditLog))).all()
+                ]
+            )
+    for secret in (original_key, new_key):
+        assert secret not in caplog.text
+        assert secret not in entries
+
+
+async def test_credential_response_pricing(
+    app: FastAPI, client: AsyncClient, account_factory: AccountFactory
+) -> None:
+    user = await account_factory()
+    await login(client, user.email)
+    app.state.ai.meter.prices = {
+        "openai": {
+            "zero": {"token_in": "0", "token_out": "0"},
+            "empty": {},
+            "input-only": {"token_in": "1", "token_cache_write": "1"},
+            "output-only": {"token_out": "1"},
+        },
+        "anthropic": {"other-provider": {"token_in": "1", "token_out": "1"}},
+    }
+    collection = "/api/me/credentials"
+    configurations = {
+        "first": ({"text.fast": "zero", "text.strong": "input-only"}, (True, False)),
+        "second": ({"text.fast": "empty", "text.strong": "zero"}, (False, True)),
+        "third": (
+            {"text.fast": "other-provider", "text.strong": "output-only"},
+            (False, False),
+        ),
+        "fourth": (None, (False, False)),
+    }
+    for label, (models, (fast, strong)) in configurations.items():
+        response = await client.post(
+            collection,
+            json={
+                "provider": "openai",
+                "label": label,
+                "key": "invented-price-test-marker",
+                "tier_models": models,
+            },
+        )
+        assert response.status_code == 201
+        created = response.json()
+        assert created["unreadable"] is False
+        assert created["priced"] == {"text.fast": fast, "text.strong": strong}
+    result = (await client.get(collection)).json()
+    assert {item["label"]: item["priced"] for item in result} == {
+        label: {"text.fast": expected[0], "text.strong": expected[1]}
+        for label, (_, expected) in configurations.items()
+    }
 
 
 @pytest.mark.parametrize(
@@ -150,9 +280,9 @@ async def test_rotate_reencrypts_all_and_rolls_back_on_unknown_key(
     settings.master_keys = f"{primary},{old}"
     async with make_session_factory(engine)() as session:
         repo = CredentialRepository(session, owner.id)
-        assert (
-            await reveal_for_call(repo, ids[0], master_keyring(settings.master_keys))
-            == "invented-old"
+        row = await repo.get(ids[0])
+        assert decrypt_key(row.encrypted_key, master_keyring(settings.master_keys)) == (
+            "invented-old"
         )
     with pytest.raises(AppError, match="credentials.unreadable"):
         await execute(command, settings)
@@ -175,14 +305,10 @@ async def test_rotate_reencrypts_all_and_rolls_back_on_unknown_key(
             strict=True,
         ):
             repo = CredentialRepository(session, account.id)
-            assert (await repo.get(identifier)).encrypted_key != original
-            assert (
-                await reveal_for_call(
-                    repo,
-                    identifier,
-                    master_keyring(primary),
-                )
-            ).startswith("invented-")
+            row = await repo.get(identifier)
+            assert row.encrypted_key != original
+            key = decrypt_key(row.encrypted_key, master_keyring(primary))
+            assert key is not None and key.startswith("invented-")
 
 
 async def test_compatible_credential_respects_private_url_setting(

@@ -286,6 +286,8 @@ lists the exceeded limits as comma-separated names. `bytes` measures the
 encoded JSON body. The record counts use `rules`, `entities`,
 `entity_revisions`, `outline_nodes` and `ideas`. Downloads within those limits
 and Markdown exports omit the header.
+The header reports only size and record limits, so import may still reject a
+bundle with invalid content even if the header is absent.
 
 ## Errors and shared types
 

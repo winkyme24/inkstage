@@ -1,4 +1,6 @@
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
+from datetime import UTC, datetime, timedelta
+from itertools import count
 from pathlib import Path
 
 import pytest
@@ -6,12 +8,28 @@ from alembic import command
 from alembic.config import Config
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import Column
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.core.config import SERVER_DIR, Settings
 from app.core.crypto import generate_master_key
 from app.db.session import make_engine
 from app.main import create_app
+
+
+@pytest.fixture
+def increasing_created_at(
+    monkeypatch: pytest.MonkeyPatch,
+) -> Callable[[Column[datetime]], None]:
+    def set_default(column: Column[datetime]) -> None:
+        start = datetime(2026, 1, 1, tzinfo=UTC)
+        seconds = count()
+        # SQLAlchemy passes its execution context to callable defaults.
+        monkeypatch.setattr(
+            column.default, "arg", lambda _: start + timedelta(seconds=next(seconds))
+        )
+
+    return set_default
 
 
 def migrate(database_url: str, data_dir: Path, *, upgrade: bool) -> None:
