@@ -1,6 +1,9 @@
+from collections.abc import Callable
+from datetime import datetime
 from uuid import UUID
 
 from httpx import AsyncClient
+from sqlalchemy import Column
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.core.ownership import unscoped
@@ -16,7 +19,9 @@ async def test_project_crud_and_pagination(
     client: AsyncClient,
     engine: AsyncEngine,
     account_factory: AccountFactory,
+    increasing_created_at: Callable[[Column[datetime]], None],
 ) -> None:
+    increasing_created_at(Project.__table__.c.created_at)
     user = await account_factory()
     await login(client, user.email)
     ids = [str(await create_project(client)) for _ in range(3)]

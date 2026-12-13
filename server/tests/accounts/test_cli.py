@@ -2,11 +2,13 @@ import asyncio
 import json
 import os
 import sys
+from collections.abc import Callable
+from datetime import datetime
 from uuid import UUID
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import Column, select
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.cli import execute, parser
@@ -26,7 +28,12 @@ async def invoke(
     return await execute(parser().parse_args(arguments), settings, password)
 
 
-async def test_cli_lifecycle_and_audit(settings: Settings, engine: AsyncEngine) -> None:
+async def test_cli_lifecycle_and_audit(
+    settings: Settings,
+    engine: AsyncEngine,
+    increasing_created_at: Callable[[Column[datetime]], None],
+) -> None:
+    increasing_created_at(AuditLog.__table__.c.created_at)
     admin = (
         await invoke(
             settings,
