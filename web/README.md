@@ -35,13 +35,19 @@ unfinished. For a focused run, use `pnpm exec vitest run tests/api.test.ts`.
 10. Tests: each main state (loading, empty, loaded, load failed, save failed) with scripted answers typed from the schema, plus the automated accessibility check. Invented sample text only.
 
 Register authenticated routes with `registerShellRoute` and navigation with
-`registerNavigation`. The app and locale suite load route modules automatically.
+`registerNavigation`. Use `registerProjectHeaderAction` from
+`shell/navigation.ts` to add an ordered component to the header of loaded
+project pages. Register it from the feature's route or a module imported by that
+route. The app and locale suite load route modules automatically.
 Use `useSignedInUser()` for the account and `useProject()` for the project.
 After saving its name, invalidate `keys.project(project.id)` to refresh the
 header and `keys.projects` to refresh the list. Use `keys.projectData(id, ...parts)`
 for reads within a project and `keys.projectScope(id)` to invalidate them as a
 group. Register the list and its
 selected-card view under one pattern if they share an editor.
+
+A feature can import another feature's `public.ts`, which names each export intended for reuse.
+Import another feature's `keys.ts` only to pass a query key to `invalidateQueries`.
 
 After deleting a project, call `forgetProject(user.id, project.id)` to clear
 that account's remembered project. Project headers refresh on invalidation
@@ -62,8 +68,9 @@ The build expands these into standard media queries.
 Import `getDraftStore` and `registerDraftWriter` from `src/shared/draft-store.ts`.
 Follow these rules for every editor.
 
-- **A.** Await `getDraftStore()` before accepting input. Register the writer in
-  the route module so sign-out can call it when the editor is closed.
+- **A.** Await `getDraftStore()` before accepting input. Register a writer only
+  for an editor that already saves automatically. Sign-out lists manual-save
+  drafts and asks whether to keep them for the next sign-in.
 - **B.** Pass only fields the author changed to
   `store.write(scope, revision, title, changedFields)`, on every keystroke.
   Use the signed-in account ID, project ID, resource and resource ID in scope.
@@ -84,6 +91,10 @@ Follow these rules for every editor.
   saves or discards an entire edited field.
 - **H.** Show a local-storage failure if `store.write()` returns `stored: false`.
   Keep accepting changes in memory while the store vetoes reload.
+- **I.** Use `DraftDialog` when a dialog edits text. Cancel, Escape and the close
+  button ask whether to keep editing or discard unsaved changes. Discard
+  removes this dialog's draft. Leaving or reloading the page keeps it for
+  recovery, and sign-out lists it for the author to decide.
 
 List candidates with `store.list(accountId, scope)`. Restore drafts from this
 tab as unsaved input, using the store's order. Opening another window's draft

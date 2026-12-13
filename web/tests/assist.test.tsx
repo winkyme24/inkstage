@@ -94,7 +94,7 @@ it("shows blocked tools with reasons and starts an explicitly requested tool", a
   expect(
     within(menu).getByRole("button", {
       name: "Ground emotion",
-      description: /usable model key/i,
+      description: /give this node a purpose/i,
     }),
   ).toHaveAttribute("aria-disabled", "true");
   expect(
@@ -139,6 +139,85 @@ it("retains typed input after an uncertain start and never repeats it automatica
   await user.click(screen.getByRole("button", { name: "Back to the outline" }));
   await user.click(await screen.findByRole("button", { name: /^Help$/ }));
   expect(start).toHaveBeenCalledTimes(1);
+});
+
+it("keeps a refused request in the draft without calling it uncertain", async () => {
+  mount();
+  const start = vi.fn(() =>
+    error(429, "assist.too_many_runs", "Two help runs are already active."),
+  );
+  server.use(http.post(runsPath, start));
+  const user = userEvent.setup();
+  await renderWithProviders({ path: root + "?help=start&tool=free_question" });
+  const input = await screen.findByLabelText("Your question");
+  await waitFor(() => expect(input).toBeEnabled());
+  fireEvent.change(input, { target: { value: "Who rang the bell?" } });
+  await user.click(screen.getByRole("button", { name: /^Start$/u }));
+  expect(
+    await screen.findByText("Two help runs are already active."),
+  ).toBeVisible();
+  expect(screen.queryByText(/request may have started a run/i)).toBeNull();
+  expect(input).toHaveValue("Who rang the bell?");
+});
+
+it("explains a disappeared stretch when starting again", async () => {
+  mount();
+  const run = runDetail(project.id, {
+    tool: "bridge",
+    anchor: { after_id: node.id, before_id: "missing" },
+    input: { note: "Keep the bell in the fog." },
+    items: [],
+  });
+  server.use(http.get(runsPath + "/" + run.id, () => HttpResponse.json(run)));
+  const user = userEvent.setup();
+  await renderWithProviders({ path: root + "?run=" + run.id });
+  await user.click(
+    await screen.findByRole("button", { name: "Set up another run" }),
+  );
+  expect(await screen.findByText(/choose its ends again/i)).toBeVisible();
+  expect(screen.queryByRole("button", { name: /^Start$/u })).toBeNull();
+});
+
+it("carries the previous question to a new request", async () => {
+  mount();
+  const run = runDetail(project.id, {
+    input: { question: "Who knows the tide?", want_options: true },
+    items: [],
+  });
+  server.use(http.get(runsPath + "/" + run.id, () => HttpResponse.json(run)));
+  const user = userEvent.setup();
+  await renderWithProviders({ path: root + "?run=" + run.id });
+  await user.click(
+    await screen.findByRole("button", { name: "Set up another run" }),
+  );
+  expect(
+    await screen.findByRole("textbox", { name: "Your question" }),
+  ).toHaveValue("Who knows the tide?");
+  expect(
+    screen.getByRole("checkbox", { name: "Also suggest options" }),
+  ).toBeChecked();
+});
+
+it("shows the server's place validation reason instead of a generic error", async () => {
+  mount();
+  server.use(
+    http.post(runsPath, () =>
+      error(422, "validation_failed", "Invalid request.", {
+        errors: [{ field: "body.anchor.node_id", type: "reference_missing" }],
+      }),
+    ),
+  );
+  const user = userEvent.setup();
+  await renderWithProviders({
+    path: root + `?node=${node.id}&help=start&tool=flesh_out`,
+  });
+  const start = await screen.findByRole("button", { name: /^Start$/u });
+  await waitFor(() => expect(start).toBeEnabled());
+  await user.click(start);
+  expect(
+    await screen.findByText(/no longer belongs in this place/u),
+  ).toBeVisible();
+  expect(screen.queryByText("Invalid request.")).toBeNull();
 });
 
 it("loads an open run, shows all reasons, and leaves the note when its save fails", async () => {
@@ -330,7 +409,7 @@ it("uses one interval policy for queued, running, hidden and terminal runs", () 
   expect(
     runPollInterval({ ...run, status: "running" }, false, now + 30_001),
   ).toBe(4000);
-  expect(runPollInterval(run, true, now)).toBe(12000);
+  expect(runPollInterval(run, true, now)).toBe(false);
   for (const status of ["succeeded", "failed", "cancelled", "interrupted"]) {
     expect(runPollInterval({ ...run, status }, false, now)).toBe(false);
   }
@@ -384,9 +463,16 @@ it("sends a selected option to the idea pool and requires confirmation to erase 
     return HttpResponse.json({ id: "idea" }, { status: 201 });
   });
   const erase = vi.fn(() => new HttpResponse(null, { status: 204 }));
+  const dismiss = vi.fn(async ({ request }: { request: Request }) => {
+    expect(await request.json()).toEqual({ state: "dismissed" });
+    const changed = { ...run.items[0]!, state: "dismissed" as const };
+    run.items[0] = changed;
+    return HttpResponse.json(changed);
+  });
   server.use(
     http.get(runsPath + "/" + run.id, () => HttpResponse.json(run)),
     http.post(url("/api/projects/" + project.id + "/ideas"), send),
+    http.patch(runsPath + "/" + run.id + "/items/:itemId", dismiss),
     http.get(runsPath, ({ request }) =>
       HttpResponse.json(
         new URL(request.url).searchParams.has("status")
@@ -411,6 +497,13 @@ it("sends a selected option to the idea pool and requires confirmation to erase 
   );
   await waitFor(() => expect(dialog).not.toBeInTheDocument());
   expect(send).toHaveBeenCalledTimes(1);
+  expect(dismiss).toHaveBeenCalledTimes(1);
+  expect(
+    screen.getByRole("link", { name: "Open idea in the pool" }),
+  ).toHaveAttribute("href", root + "/ideas/idea");
+  expect(
+    screen.queryByRole("button", { name: "Send to the idea pool" }),
+  ).toBeNull();
   await user.click(screen.getByRole("button", { name: "Run history" }));
   expect(
     await screen.findByText(

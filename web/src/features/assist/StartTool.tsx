@@ -105,6 +105,7 @@ export function StartTool({
   selection,
   reason,
   projectId,
+  previous,
   onStart,
   onCancel,
   onHistory,
@@ -113,6 +114,7 @@ export function StartTool({
   selection: OutlineSelection;
   reason?: string;
   projectId: string;
+  previous?: RunCreate["input"];
   onStart: (id: string) => void;
   onCancel: () => void;
   onHistory: () => void;
@@ -151,8 +153,20 @@ export function StartTool({
         "purpose",
         "note",
         "entity_ids",
+        "anchor",
+        "anchor.node_id",
+        "anchor.parent_id",
+        "anchor.after_id",
+        "anchor.before_id",
       ])
     : {};
+  const placeErrors = Object.entries(errors)
+    .filter(([field]) => field.startsWith("anchor"))
+    .map(([, message]) => message);
+  const priorText = (name: string) =>
+    typeof previous?.[name] === "string" ? previous[name] : "";
+  const value = (name: "question" | "need" | "purpose" | "note" | "text") =>
+    draft.fields[name] ?? priorText(name);
   const unknown =
     error?.code === "network" ||
     error?.code === "unexpected" ||
@@ -160,7 +174,7 @@ export function StartTool({
   const question = tool.tool === "free_question";
   const justify = tool.tool === "justify";
   const importing = tool.tool === "import_outline";
-  const textLength = Array.from(draft.fields.text ?? "").length;
+  const textLength = Array.from(value("text")).length;
   const keyNeeded =
     !tool.ready ||
     error?.code === "ai.no_credential_for_tier" ||
@@ -169,9 +183,9 @@ export function StartTool({
   async function start() {
     if (pending.current || !draft.ready || reason) return;
     if (
-      (question && !draft.fields.question?.trim()) ||
-      (justify && !draft.fields.need?.trim()) ||
-      (importing && (!draft.fields.text?.trim() || textLength > 30_000))
+      (question && !value("question").trim()) ||
+      (justify && !value("need").trim()) ||
+      (importing && (!value("text").trim() || textLength > 30_000))
     ) {
       setMissing(true);
       return;
@@ -181,17 +195,30 @@ export function StartTool({
     setBusy(true);
     let id: string | undefined;
     try {
+      if (!draft.changed)
+        draft.change({
+          question: value("question"),
+          need: value("need"),
+          purpose: value("purpose"),
+          note: value("note"),
+          text: value("text"),
+          wantOptions: previous?.want_options === true,
+        });
       await draft.save(async (fields) => {
         const input: RunCreate["input"] = question
           ? {
-              question: fields.question,
-              want_options: fields.wantOptions ?? false,
+              question: fields.question ?? priorText("question"),
+              want_options:
+                fields.wantOptions ?? previous?.want_options === true,
             }
           : justify
-            ? { need: fields.need, purpose: fields.purpose || null }
+            ? {
+                need: fields.need ?? priorText("need"),
+                purpose: (fields.purpose ?? priorText("purpose")) || null,
+              }
             : importing
-              ? { text: fields.text }
-              : { note: fields.note || null };
+              ? { text: fields.text ?? priorText("text") }
+              : { note: (fields.note ?? priorText("note")) || null };
         const { data } = await api.POST(
           "/api/projects/{project_id}/assist/runs",
           {
@@ -256,7 +283,7 @@ export function StartTool({
             required={required}
             rows={name === "question" ? 5 : 2}
             maxLength={length}
-            value={draft.fields[name] ?? ""}
+            value={value(name)}
             onChange={(event) => {
               draft.change({ [name]: event.target.value });
               setMissing(false);
@@ -283,7 +310,9 @@ export function StartTool({
             <label>
               <input
                 type="checkbox"
-                checked={draft.fields.wantOptions ?? false}
+                checked={
+                  draft.fields.wantOptions ?? previous?.want_options === true
+                }
                 onChange={(event) =>
                   draft.change({ wantOptions: event.target.checked })
                 }
@@ -312,7 +341,7 @@ export function StartTool({
                 {...props}
                 required
                 rows={8}
-                value={draft.fields.text ?? ""}
+                value={value("text")}
                 onChange={(event) => {
                   draft.change({ text: event.target.value });
                   setMissing(false);
@@ -377,6 +406,9 @@ export function StartTool({
       )}
       {error && !Object.values(errors).some(Boolean) && (
         <Notice tone="warning">{error.message}</Notice>
+      )}
+      {placeErrors.length > 0 && (
+        <Notice tone="warning">{[...new Set(placeErrors)].join(" ")}</Notice>
       )}
       {keyNeeded && <Link to="/me/keys">{t("assist:keys")}</Link>}
       {unknown && (

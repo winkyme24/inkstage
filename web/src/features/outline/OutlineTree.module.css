@@ -129,6 +129,75 @@
   flex: none;
 }
 
+.row[data-range],
+.row[data-range]:hover {
+  position: relative;
+  box-shadow: inset var(--border-tree-current-in-range) var(--space-0)
+    var(--color-range-line);
+  border-radius: 0;
+  background: var(--color-range-end);
+}
+
+.row[data-range="between"][data-state="open"] {
+  background: var(--color-range-middle);
+}
+
+.row[data-range][aria-selected="true"] {
+  background: var(--color-tree-selected);
+}
+
+.rangeLine {
+  position: absolute;
+  inset-inline-start: var(--space-outline-tree-stem);
+  inset-block: 0;
+  inline-size: var(--border-range-line);
+  background: var(--color-range-line);
+}
+
+.row[aria-level="3"] .rangeLine {
+  inset-inline-start: var(--space-tree-indent);
+}
+
+.row[aria-level="4"] .rangeLine {
+  inset-inline-start: calc(
+    var(--space-tree-indent) + var(--space-outline-tree-stem)
+  );
+}
+
+.row[data-range="start"] .rangeLine {
+  inset-block-start: 50%;
+}
+
+.row[data-range="end"] .rangeLine {
+  inset-block-end: 50%;
+}
+
+.rangeLine::after {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 50%;
+  transform: translate(-50%, -50%);
+  inline-size: var(--size-range-endpoint);
+  block-size: var(--size-range-endpoint);
+  border-radius: var(--radius-round-marker);
+  background: var(--color-range-line);
+  content: "";
+}
+
+.row[data-range="start"] .rangeLine::after {
+  inset-block-start: 0;
+}
+
+.row[data-range="end"] .rangeLine::after {
+  inset-block-start: 100%;
+}
+
+.row[data-range="between"][data-state="open"] .rangeLine::after {
+  border: var(--border-gap) dashed var(--color-range-gap-border);
+  border-radius: var(--radius-range-gap);
+  background: var(--color-range-gap-fill);
+}
+
 .title {
   overflow-wrap: anywhere;
 }

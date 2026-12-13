@@ -813,6 +813,218 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/scenes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Scenes */
+        get: operations["list_scenes_api_projects__project_id__scenes_get"];
+        put?: never;
+        /** Create Scene */
+        post: operations["create_scene_api_projects__project_id__scenes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/scenes/assembly": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Assembly Report */
+        get: operations["assembly_report_api_projects__project_id__scenes_assembly_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/scenes/{scene_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Scene */
+        get: operations["get_scene_api_projects__project_id__scenes__scene_id__get"];
+        put?: never;
+        post?: never;
+        /** Delete Scene */
+        delete: operations["delete_scene_api_projects__project_id__scenes__scene_id__delete"];
+        options?: never;
+        head?: never;
+        /** Patch Scene */
+        patch: operations["patch_scene_api_projects__project_id__scenes__scene_id__patch"];
+        trace?: never;
+    };
+    "/api/projects/{project_id}/scenes/{scene_id}/chosen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Choose Version */
+        put: operations["choose_version_api_projects__project_id__scenes__scene_id__chosen_put"];
+        post?: never;
+        /** Clear Choice */
+        delete: operations["clear_choice_api_projects__project_id__scenes__scene_id__chosen_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/scenes/{scene_id}/context-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Scene Context */
+        post: operations["preview_scene_context_api_projects__project_id__scenes__scene_id__context_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/scenes/{scene_id}/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Draft */
+        get: operations["get_draft_api_projects__project_id__scenes__scene_id__draft_get"];
+        /** Save Draft */
+        put: operations["save_draft_api_projects__project_id__scenes__scene_id__draft_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/scenes/{scene_id}/draft/replace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Replace Draft */
+        post: operations["replace_draft_api_projects__project_id__scenes__scene_id__draft_replace_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/scenes/{scene_id}/erase": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Erase Scene */
+        post: operations["erase_scene_api_projects__project_id__scenes__scene_id__erase_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/scenes/{scene_id}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Move Scene */
+        post: operations["move_scene_api_projects__project_id__scenes__scene_id__move_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/scenes/{scene_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore Scene */
+        post: operations["restore_scene_api_projects__project_id__scenes__scene_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/scenes/{scene_id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Versions */
+        get: operations["list_versions_api_projects__project_id__scenes__scene_id__versions_get"];
+        put?: never;
+        /** Keep Version */
+        post: operations["keep_version_api_projects__project_id__scenes__scene_id__versions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/scenes/{scene_id}/versions/{version_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Version */
+        get: operations["get_version_api_projects__project_id__scenes__scene_id__versions__version_id__get"];
+        put?: never;
+        post?: never;
+        /** Erase Version */
+        delete: operations["erase_version_api_projects__project_id__scenes__scene_id__versions__version_id__delete"];
+        options?: never;
+        head?: never;
+        /** Patch Version Note */
+        patch: operations["patch_version_note_api_projects__project_id__scenes__scene_id__versions__version_id__patch"];
+        trace?: never;
+    };
     "/api/projects/{project_id}/settings": {
         parameters: {
             query?: never;
@@ -824,6 +1036,24 @@ export interface paths {
         get: operations["get_project_settings_api_projects__project_id__settings_get"];
         /** Replace Project Settings */
         put: operations["replace_project_settings_api_projects__project_id__settings_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/writing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Writing */
+        get: operations["get_writing_api_projects__project_id__writing_get"];
+        /** Put Writing */
+        put: operations["put_writing_api_projects__project_id__writing_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -992,9 +1222,11 @@ export interface components {
             node_id?: string | null;
             /** Parent Id */
             parent_id?: string | null;
+            /** Scene Id */
+            scene_id?: string | null;
         };
         /** @enum {string} */
-        AnchorKind: "outline" | "node" | "span";
+        AnchorKind: "outline" | "node" | "span" | "scene";
         /** @enum {string} */
         AnchorOutcome: "restored" | "shared" | "kept" | "gone";
         /** Answer */
@@ -1010,6 +1242,17 @@ export interface components {
             accept_changes: boolean;
             /** Moves */
             moves: components["schemas"]["Move"][];
+        };
+        /** AssemblyReport */
+        AssemblyReport: {
+            /** Draft Differs */
+            draft_differs?: string[];
+            /** Not Chosen */
+            not_chosen?: string[];
+            /** Unfinished */
+            unfinished?: string[];
+            /** Unplaced */
+            unplaced?: string[];
         };
         Body: string;
         /** BulkNode */
@@ -1031,6 +1274,16 @@ export interface components {
         /** @enum {string} */
         CallStatus: "ok" | "error" | "aborted";
         CardText: string;
+        /** CastEntry */
+        CastEntry: {
+            /**
+             * Character Id
+             * Format: uuid
+             */
+            character_id: string;
+            /** Note */
+            note?: string | null;
+        };
         /** @enum {string} */
         CauseKind: "outside_constraint" | "own_choice" | "false_belief" | "changed_identity" | "duty" | "other";
         /** Citation */
@@ -1048,6 +1301,99 @@ export interface components {
             title: string;
             /** Url */
             url: string | null;
+        };
+        /** ConflictReplacement */
+        ConflictReplacement: {
+            /** Archived Version Id */
+            archived_version_id: string | null;
+            /** Parent Ids */
+            parent_ids?: string[];
+            revision: components["schemas"]["DraftRevision"];
+            text: components["schemas"]["ProseText"];
+            /** Updated At */
+            updated_at: string | null;
+        };
+        /** ContextBlockSize */
+        ContextBlockSize: {
+            /** Block */
+            block: number;
+            /** Cache */
+            cache: boolean;
+            /** Characters */
+            characters: number;
+        };
+        /** ContextCut */
+        ContextCut: {
+            /** Ids */
+            ids?: string[];
+            kind: components["schemas"]["ContextCutKind"];
+            /**
+             * Omitted
+             * @default 0
+             */
+            omitted: number;
+            /**
+             * Shortened
+             * @default 0
+             */
+            shortened: number;
+        };
+        /** @enum {string} */
+        ContextCutKind: "style_notes" | "style_samples" | "outline" | "cast" | "earlier_text" | "picked_text" | "surroundings" | "next_text" | "reveal_lines";
+        /** ContextPreview */
+        ContextPreview: {
+            /** Budget Usd */
+            budget_usd: string;
+            /** Calls */
+            calls: number;
+            /** Includes Earlier Reveals */
+            includes_earlier_reveals: boolean;
+            /** Known Cost Usd */
+            known_cost_usd: string;
+            /** Output Cap Tokens */
+            output_cap_tokens: number;
+            selected_size: components["schemas"]["Size"];
+            /** Sizes */
+            sizes: components["schemas"]["ContextSizePreview"][];
+            /** Unknown Cost Calls */
+            unknown_cost_calls: number;
+        };
+        /** ContextRequest */
+        ContextRequest: {
+            /** Approach Item Ids */
+            approach_item_ids?: string[];
+            /** Author Note */
+            author_note?: string | null;
+            /** Base Version Id */
+            base_version_id?: string | null;
+            context_size?: components["schemas"]["Size"] | null;
+            /** Direction */
+            direction?: string | null;
+            draft_revision?: components["schemas"]["DraftRevision"] | null;
+            /** Earlier Scene Ids */
+            earlier_scene_ids?: string[];
+            /** Instruction */
+            instruction?: string | null;
+            target_length?: components["schemas"]["SceneLength"] | null;
+            tool: components["schemas"]["SceneTool"];
+        };
+        /** ContextSizePreview */
+        ContextSizePreview: {
+            /** Available */
+            available: boolean;
+            /** Common Blocks */
+            common_blocks: components["schemas"]["ContextBlockSize"][];
+            /** Common Characters */
+            common_characters: number;
+            context_size: components["schemas"]["Size"];
+            /** Cut Details */
+            cut_details: components["schemas"]["ContextCut"][];
+            /** Limit */
+            limit: number;
+            /** Per Call Characters */
+            per_call_characters: number[];
+            /** Pov Shortened */
+            pov_shortened: boolean;
         };
         /** CredentialCreate */
         CredentialCreate: {
@@ -1322,6 +1668,8 @@ export interface components {
             purpose?: string | null;
             /** Revision */
             revision: number;
+            /** Scene Ids */
+            scene_ids?: string[];
             state: components["schemas"]["State"];
             /** Title */
             title: string;
@@ -1330,6 +1678,42 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        Digest: string;
+        /** DraftResponse */
+        DraftResponse: {
+            /** Parent Ids */
+            parent_ids?: string[];
+            revision: components["schemas"]["DraftRevision"];
+            text: components["schemas"]["ProseText"];
+            /** Updated At */
+            updated_at: string | null;
+        };
+        DraftRevision: number;
+        /** DraftRevisionRequest */
+        DraftRevisionRequest: {
+            draft_revision: components["schemas"]["DraftRevision"];
+        };
+        /** DraftTextSource */
+        DraftTextSource: {
+            /** Parent Ids */
+            parent_ids?: string[];
+            /**
+             * Resolve Conflict
+             * @default false
+             */
+            resolve_conflict: boolean;
+            revision: components["schemas"]["DraftRevision"];
+            text: components["schemas"]["ProseText"];
+        };
+        /** DraftVersionSource */
+        DraftVersionSource: {
+            revision: components["schemas"]["DraftRevision"];
+            /**
+             * Version Id
+             * Format: uuid
+             */
+            version_id: string;
         };
         /** DroppedReference */
         DroppedReference: {
@@ -1345,6 +1729,16 @@ export interface components {
              * Format: uuid
              */
             target: string;
+        };
+        /** EarlierText */
+        EarlierText: {
+            /** Characters */
+            characters: number;
+            /**
+             * Version Id
+             * Format: uuid
+             */
+            version_id: string;
         };
         /** EffectIds */
         EffectIds: {
@@ -1370,6 +1764,11 @@ export interface components {
         };
         /** @enum {string} */
         EffectStatus: "untouched" | "changed" | "gone";
+        /** EmptyConflictArchive */
+        EmptyConflictArchive: {
+            /** Archived Version Id */
+            archived_version_id?: null;
+        };
         /** EntityContent */
         EntityContent: {
             aliases?: components["schemas"]["AliasList"];
@@ -1496,7 +1895,7 @@ export interface components {
         /** @enum {string} */
         ExportFormat: "markdown" | "bundle";
         /** @enum {string} */
-        ExportScope: "project" | "node" | "entities";
+        ExportScope: "project" | "node" | "entities" | "scenes";
         /** FigureContent */
         FigureContent: {
             /** Cards */
@@ -1553,6 +1952,8 @@ export interface components {
         };
         /** @enum {string} */
         FindingSeverity: "hard" | "soft" | "minor";
+        /** @enum {string} */
+        Flavour: "expected" | "surprise";
         /** FleshOutContent */
         FleshOutContent: {
             /** Conflicts With */
@@ -1783,6 +2184,13 @@ export interface components {
             why_it_happens: components["schemas"]["ExplanatoryText"];
             why_it_lasts: components["schemas"]["ExplanatoryText"];
         };
+        /** KeepConflictText */
+        KeepConflictText: {
+            draft_revision: components["schemas"]["DraftRevision"];
+            /** Parent Ids */
+            parent_ids?: string[];
+            text: components["schemas"]["ProseText"];
+        };
         /** KeptEffect */
         KeptEffect: {
             /**
@@ -1852,6 +2260,17 @@ export interface components {
              * @constant
              */
             missing: true;
+        };
+        /** MissingSceneCards */
+        MissingSceneCards: {
+            /** Cast */
+            cast: string[];
+            /** Extra Card Ids */
+            extra_card_ids: string[];
+            /** Place Id */
+            place_id: string | null;
+            /** Pov Id */
+            pov_id: string | null;
         };
         /** ModelPreset */
         ModelPreset: {
@@ -1923,6 +2342,8 @@ export interface components {
             purpose: string | null;
             /** Revision */
             revision: number;
+            /** Scene Ids */
+            scene_ids?: string[];
             state: components["schemas"]["State"];
             /** Title */
             title: string;
@@ -1933,6 +2354,12 @@ export interface components {
             updated_at: string;
         };
         Note: string;
+        /** NotePatch */
+        NotePatch: {
+            /** Expected Note */
+            expected_note: string | null;
+            note: components["schemas"]["SceneNote"] | null;
+        };
         /** OptionContent */
         OptionContent: {
             /** Conflicts With */
@@ -1964,6 +2391,8 @@ export interface components {
             moves: components["schemas"]["Move"][];
             title: components["schemas"]["Title"];
         };
+        /** @enum {string} */
+        Origin: "generated" | "author" | "edited" | "mixed";
         /** OutlineBulk */
         OutlineBulk: {
             /** After Id */
@@ -2051,6 +2480,16 @@ export interface components {
             /** Parent Id */
             parent_id: string | null;
             reason: components["schemas"]["Reason"];
+        };
+        /** Placement */
+        Placement: {
+            /** Before Id */
+            before_id?: string | null;
+            /**
+             * Placed
+             * @default false
+             */
+            placed: boolean;
         };
         /** PlaygroundInput */
         PlaygroundInput: {
@@ -2196,6 +2635,7 @@ export interface components {
             /** Theme */
             theme?: string | null;
         };
+        ProseText: string;
         /** @enum {string} */
         Provenance: "historical" | "extrapolated" | "invented" | "artistic_licence";
         /** @enum {string} */
@@ -2481,6 +2921,261 @@ export interface components {
         };
         /** @enum {string} */
         RunStatus: "queued" | "running" | "succeeded" | "failed" | "interrupted" | "cancelled";
+        /** SaveDraft */
+        SaveDraft: {
+            /** Parent Ids */
+            parent_ids?: string[];
+            revision: components["schemas"]["DraftRevision"];
+            text: components["schemas"]["ProseText"];
+        };
+        /** @enum {string} */
+        SavedAs: "generated" | "kept" | "chosen" | "before_replace" | "conflict" | "base";
+        /** SceneBrief */
+        "SceneBrief-Input": {
+            /** Extra Card Ids */
+            extra_card_ids?: string[];
+            /**
+             * Notes
+             * @default
+             */
+            notes: string;
+            /** Pov Id */
+            pov_id?: string | null;
+            /**
+             * Reveals
+             * @default
+             */
+            reveals: string;
+            /**
+             * Schema Version
+             * @default 1
+             * @constant
+             */
+            schema_version: 1;
+            target_length?: components["schemas"]["SceneLength"] | null;
+        };
+        /** SceneBrief */
+        "SceneBrief-Output": {
+            /** Extra Card Ids */
+            extra_card_ids?: string[];
+            /**
+             * Notes
+             * @default
+             */
+            notes: string;
+            /** Pov Id */
+            pov_id?: string | null;
+            /**
+             * Reveals
+             * @default
+             */
+            reveals: string;
+            /**
+             * Schema Version
+             * @default 1
+             * @constant
+             */
+            schema_version: 1;
+            target_length?: components["schemas"]["SceneLength"] | null;
+        };
+        /** SceneCreate */
+        SceneCreate: {
+            brief?: components["schemas"]["SceneBrief-Input"];
+            /** Cast */
+            cast?: components["schemas"]["CastEntry"][];
+            /** Outline Node Ids */
+            outline_node_ids?: string[];
+            /** Place Id */
+            place_id?: string | null;
+            placement?: components["schemas"]["Placement"];
+            title: components["schemas"]["SceneTitle"];
+        };
+        /** SceneDetail */
+        SceneDetail: {
+            brief: components["schemas"]["SceneBrief-Output"];
+            /** Budget Usd */
+            budget_usd: string | null;
+            /** Cast */
+            cast: components["schemas"]["CastEntry"][];
+            /**
+             * Chosen Unfinished
+             * @default false
+             */
+            chosen_unfinished: boolean;
+            /** Chosen Version Id */
+            chosen_version_id: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Deleted At */
+            deleted_at: string | null;
+            /**
+             * Draft Differs
+             * @default false
+             */
+            draft_differs: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            missing_cards: components["schemas"]["MissingSceneCards"];
+            /** Narrative Pos */
+            narrative_pos: number | null;
+            /** Outline Node Ids */
+            outline_node_ids?: string[];
+            /** Place Id */
+            place_id: string | null;
+            /** Revision */
+            revision: number;
+            status: components["schemas"]["SceneStatus"];
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** SceneFromNode */
+        SceneFromNode: {
+            /**
+             * Node Id
+             * Format: uuid
+             */
+            node_id: string;
+        };
+        SceneLength: number;
+        /** SceneManifest */
+        SceneManifest: {
+            /** Approach Item Id */
+            approach_item_id?: string | null;
+            /** Base Version Id */
+            base_version_id?: string | null;
+            /**
+             * Call Id
+             * Format: uuid
+             */
+            call_id: string;
+            context_size: components["schemas"]["Size"];
+            /** Cut Details */
+            cut_details?: components["schemas"]["ContextCut"][];
+            /** Earlier Text */
+            earlier_text?: components["schemas"]["EarlierText"][];
+            /** Entity Revisions */
+            entity_revisions?: {
+                [key: string]: number;
+            };
+            instruction_hash?: components["schemas"]["Digest"] | null;
+            /** Model */
+            model: string;
+            next_text?: components["schemas"]["EarlierText"] | null;
+            /** Node Revisions */
+            node_revisions?: {
+                [key: string]: number;
+            };
+            outline_map?: components["schemas"]["SceneOutlineMap"] | null;
+            /** Prompt Versions */
+            prompt_versions?: number[];
+            /** Provider */
+            provider: string;
+            /** Reveal Scene Ids */
+            reveal_scene_ids?: string[];
+            /** Rule Ids */
+            rule_ids?: string[];
+            /** Scene Revision */
+            scene_revision: number;
+            /**
+             * Schema Version
+             * @default 1
+             * @constant
+             */
+            schema_version: 1;
+            style_hash?: components["schemas"]["Digest"] | null;
+            /** Style Lengths */
+            style_lengths?: number[];
+        };
+        /** SceneMove */
+        SceneMove: {
+            /** Before Id */
+            before_id?: string | null;
+            /** Placed */
+            placed: boolean;
+            revision: components["schemas"]["RevisionNumber"];
+        };
+        SceneNote: string;
+        /** SceneOutlineMap */
+        SceneOutlineMap: {
+            /** Count */
+            count: number;
+            /** Depth */
+            depth: number | null;
+            hash: components["schemas"]["Digest"];
+        };
+        /** ScenePatch */
+        ScenePatch: {
+            brief?: components["schemas"]["SceneBrief-Input"] | null;
+            /** Cast */
+            cast?: components["schemas"]["CastEntry"][] | null;
+            /** Outline Node Ids */
+            outline_node_ids?: string[] | null;
+            /** Place Id */
+            place_id?: string | null;
+            revision: components["schemas"]["RevisionNumber"];
+            title?: components["schemas"]["SceneTitle"] | null;
+        };
+        /** SceneRevision */
+        SceneRevision: {
+            revision: components["schemas"]["RevisionNumber"];
+        };
+        /** @enum {string} */
+        SceneStatus: "idea" | "draft";
+        /** SceneSummary */
+        SceneSummary: {
+            /**
+             * Chosen Unfinished
+             * @default false
+             */
+            chosen_unfinished: boolean;
+            /** Chosen Version Id */
+            chosen_version_id: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Deleted At */
+            deleted_at: string | null;
+            /**
+             * Draft Differs
+             * @default false
+             */
+            draft_differs: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Narrative Pos */
+            narrative_pos: number | null;
+            /** Outline Node Ids */
+            outline_node_ids?: string[];
+            /** Revision */
+            revision: number;
+            status: components["schemas"]["SceneStatus"];
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        SceneTitle: string;
+        /** @enum {string} */
+        SceneTool: "scene_approaches" | "scene_write" | "scene_revise" | "scene_continue";
         /** SetupInput */
         SetupInput: {
             /** Display Name */
@@ -2495,13 +3190,24 @@ export interface components {
         };
         ShortNote: string;
         ShortText: string;
+        /** @enum {string} */
+        Size: "standard" | "wide";
         SourceList: components["schemas"]["Citation"][];
         /** @enum {string} */
         State: "fixed" | "rough" | "open";
         /** @enum {string} */
         StatusFilter: "loose" | "discarded" | "all";
         /** @enum {string} */
+        Stop: "max_tokens" | "cancelled" | "failed" | "interrupted";
+        /** @enum {string} */
         StopReason: "end" | "max_tokens" | "stop" | "refusal";
+        /** StyleSample */
+        StyleSample: {
+            /** Label */
+            label: string;
+            /** Text */
+            text: string;
+        };
         Tag: string;
         /** TagCount */
         TagCount: {
@@ -2559,6 +3265,8 @@ export interface components {
             purpose?: string | null;
             /** Revision */
             revision: number;
+            /** Scene Ids */
+            scene_ids?: string[];
             state: components["schemas"]["State"];
             /** Title */
             title: string;
@@ -2714,6 +3422,8 @@ export interface components {
              * Format: uuid
              */
             credential_id: string;
+            /** Credential Label */
+            credential_label: string;
             /** Error Class */
             error_class: string | null;
             /**
@@ -2780,6 +3490,115 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /** VersionChoice */
+        VersionChoice: {
+            /**
+             * Version Id
+             * Format: uuid
+             */
+            version_id: string;
+        };
+        /** VersionDetail */
+        VersionDetail: {
+            /** Char Count */
+            char_count: number;
+            content: components["schemas"]["VersionText"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            flavour: components["schemas"]["Flavour"] | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            manifest: components["schemas"]["SceneManifest"] | null;
+            /** Note */
+            note: string | null;
+            origin: components["schemas"]["Origin"];
+            /** Parent Ids */
+            parent_ids: string[];
+            /** Run Id */
+            run_id: string | null;
+            saved_as: components["schemas"]["SavedAs"];
+            /**
+             * Scene Id
+             * Format: uuid
+             */
+            scene_id: string;
+            stop: components["schemas"]["Stop"] | null;
+            /** Title */
+            title: string | null;
+        };
+        /** VersionSummary */
+        VersionSummary: {
+            /** Char Count */
+            char_count: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            flavour: components["schemas"]["Flavour"] | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Note */
+            note: string | null;
+            origin: components["schemas"]["Origin"];
+            /** Parent Ids */
+            parent_ids: string[];
+            /** Run Id */
+            run_id: string | null;
+            saved_as: components["schemas"]["SavedAs"];
+            /**
+             * Scene Id
+             * Format: uuid
+             */
+            scene_id: string;
+            stop: components["schemas"]["Stop"] | null;
+            /** Title */
+            title: string | null;
+        };
+        /** VersionText */
+        VersionText: {
+            /** Remarks */
+            remarks?: string | null;
+            text: components["schemas"]["ProseText"];
+        };
+        /** Writing */
+        Writing: {
+            /** @default standard */
+            context_size: components["schemas"]["Size"];
+            /**
+             * Revealed Before
+             * @default
+             */
+            revealed_before: string;
+            /**
+             * Revision
+             * @default 1
+             */
+            revision: number;
+            /**
+             * Scene Budget Usd
+             * @default 2
+             */
+            scene_budget_usd: string;
+            /** @default 2500 */
+            scene_length: components["schemas"]["SceneLength"];
+            /**
+             * Style Notes
+             * @default
+             */
+            style_notes: string;
+            /** Style Samples */
+            style_samples?: components["schemas"]["StyleSample"][];
         };
     };
     responses: never;
@@ -3270,6 +4089,7 @@ export interface operations {
                 offset?: number;
                 limit?: number;
                 deleted?: boolean;
+                newest_first?: boolean;
             };
             header?: never;
             path?: never;
@@ -4149,7 +4969,9 @@ export interface operations {
                 scope?: components["schemas"]["ExportScope"];
                 node_id?: string | null;
                 entity_id?: string[] | null;
+                scene_id?: string[] | null;
                 history?: boolean;
+                omit_unchosen_generated?: boolean;
             };
             header?: never;
             path: {
@@ -4857,6 +5679,709 @@ export interface operations {
             };
         };
     };
+    list_scenes_api_projects__project_id__scenes_get: {
+        parameters: {
+            query?: {
+                deleted?: boolean;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneSummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_scene_api_projects__project_id__scenes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SceneCreate"] | components["schemas"]["SceneFromNode"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    assembly_report_api_projects__project_id__scenes_assembly_get: {
+        parameters: {
+            query?: {
+                scene_id?: string[] | null;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssemblyReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_scene_api_projects__project_id__scenes__scene_id__get: {
+        parameters: {
+            query?: {
+                deleted?: boolean;
+            };
+            header?: never;
+            path: {
+                scene_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_scene_api_projects__project_id__scenes__scene_id__delete: {
+        parameters: {
+            query: {
+                revision: number;
+            };
+            header?: never;
+            path: {
+                scene_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_scene_api_projects__project_id__scenes__scene_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScenePatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    choose_version_api_projects__project_id__scenes__scene_id__chosen_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VersionChoice"] | components["schemas"]["DraftRevisionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    clear_choice_api_projects__project_id__scenes__scene_id__chosen_delete: {
+        parameters: {
+            query?: {
+                deleted?: boolean;
+            };
+            header?: never;
+            path: {
+                scene_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_scene_context_api_projects__project_id__scenes__scene_id__context_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContextRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContextPreview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_draft_api_projects__project_id__scenes__scene_id__draft_get: {
+        parameters: {
+            query?: {
+                deleted?: boolean;
+            };
+            header?: never;
+            path: {
+                scene_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_draft_api_projects__project_id__scenes__scene_id__draft_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveDraft"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    replace_draft_api_projects__project_id__scenes__scene_id__draft_replace_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftVersionSource"] | components["schemas"]["DraftTextSource"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConflictReplacement"] | components["schemas"]["DraftResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    erase_scene_api_projects__project_id__scenes__scene_id__erase_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SceneRevision"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    move_scene_api_projects__project_id__scenes__scene_id__move_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SceneMove"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_scene_api_projects__project_id__scenes__scene_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SceneRevision"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SceneDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_versions_api_projects__project_id__scenes__scene_id__versions_get: {
+        parameters: {
+            query?: {
+                deleted?: boolean;
+            };
+            header?: never;
+            path: {
+                scene_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VersionSummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    keep_version_api_projects__project_id__scenes__scene_id__versions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftRevisionRequest"] | components["schemas"]["KeepConflictText"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmptyConflictArchive"];
+                };
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VersionSummary"] | components["schemas"]["EmptyConflictArchive"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_version_api_projects__project_id__scenes__scene_id__versions__version_id__get: {
+        parameters: {
+            query?: {
+                deleted?: boolean;
+            };
+            header?: never;
+            path: {
+                scene_id: string;
+                version_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VersionDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    erase_version_api_projects__project_id__scenes__scene_id__versions__version_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+                version_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_version_note_api_projects__project_id__scenes__scene_id__versions__version_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                scene_id: string;
+                version_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotePatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VersionSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_project_settings_api_projects__project_id__settings_get: {
         parameters: {
             query?: never;
@@ -4910,6 +6435,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectSettings"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_writing_api_projects__project_id__writing_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Writing"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_writing_api_projects__project_id__writing_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Writing"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Writing"];
                 };
             };
             /** @description Validation Error */

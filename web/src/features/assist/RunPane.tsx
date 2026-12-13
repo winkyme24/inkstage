@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { ApiError } from "../../api/errors";
 import { ConfirmDialog } from "../../shared/Dialog";
 import { Notice } from "../../shared/Notice";
+import { RenderBoundary } from "../../shell/RenderBoundary";
 import { ErrorState, LoadingState } from "../../shared/RegionStates";
 import { isActiveRun } from "../../shared/useRunPoller";
 import { useApi } from "../../shell/api-context";
@@ -17,7 +18,13 @@ import styles from "./Help.module.css";
 
 export function RunCost({ run }: { run: Run | RunEntry }) {
   const { t } = useTranslation();
-  if (!("unknown_cost_calls" in run)) return <>{t("assist:costPending")}</>;
+  if (
+    !("unknown_cost_calls" in run) ||
+    (isActiveRun(run) &&
+      run.unknown_cost_calls === 0 &&
+      /^0(?:\.0+)?$/u.test(run.known_cost_usd))
+  )
+    return <>{t("assist:costPending")}</>;
   return (
     <>
       {run.unknown_cost_calls > 0
@@ -61,7 +68,7 @@ export function RunPane({
   language: string;
   back: () => void;
   outline: () => void;
-  start: (tool: string, anchor: OutlineSelection) => void;
+  start: (run: Run, anchor: OutlineSelection) => void;
   selectNode: (id: string) => void;
   openAdoption: (id: string) => void;
   adoptions: () => void;
@@ -233,23 +240,29 @@ export function RunPane({
           )}
           {cancelError && <Notice tone="warning">{cancelError}</Notice>}
           {"items" in run && (
-            <RunResults
-              run={run}
-              items={run.items}
-              projectId={projectId}
-              index={index}
-              language={language}
-              selectNode={selectNode}
-              openAdoption={openAdoption}
-              anchorText={anchorText}
-            />
+            <RenderBoundary
+              fallback={
+                <Notice tone="warning">{t("assist:unreadableResult")}</Notice>
+              }
+            >
+              <RunResults
+                run={run}
+                items={run.items}
+                projectId={projectId}
+                index={index}
+                language={language}
+                selectNode={selectNode}
+                openAdoption={openAdoption}
+                anchorText={anchorText}
+              />
+            </RenderBoundary>
           )}
           {!active && selection && (
             <div className={styles.actions}>
               <button
                 type="button"
                 className={styles.quiet}
-                onClick={() => start(run.tool, selection)}
+                onClick={() => start(run, selection)}
               >
                 {t("assist:startAgain")}
               </button>

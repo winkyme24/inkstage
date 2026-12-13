@@ -2,11 +2,14 @@ import { expect, type Page } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { components } from "../src/api/schema";
+import outlineEn from "../src/locales/en/outline.json" with { type: "json" };
+import outlineZh from "../src/locales/zh-CN/outline.json" with { type: "json" };
 import { item, option, runDetail, tools } from "./support/assist";
 import { test } from "./support/smoke";
 
 type Schema = components["schemas"];
 const screenshots = process.env.INKSTAGE_HELP_SCREENSHOTS;
+let fixtureProject: string | undefined;
 const sample = {
   en: {
     project: "The tide bells",
@@ -27,6 +30,7 @@ const sample = {
     running: "Running",
     proposals: "1 node to write into the outline",
     bridge: "Bridge",
+    body: "Body",
     findings: "The watch changes before the ferryman has time to cross.",
     chapter: "The midnight passage",
     unplaced: "The lantern keeper’s route",
@@ -63,6 +67,7 @@ const sample = {
     running: "进行中",
     proposals: "将写入脉络的节点 · 1 个",
     bridge: "接续",
+    body: "正文",
     findings: "午夜交班来得太早，渡船还没有足够时间横过港口。",
     chapter: "第二卷 · 北栈桥",
     unplaced: "守灯人绕行的路线",
@@ -126,6 +131,11 @@ async function shots(page: Page, locale: string, state: string) {
 }
 
 test.afterEach(async ({ page }) => {
+  if (fixtureProject) {
+    const path = `/api/projects/${fixtureProject}`;
+    fixtureProject = undefined;
+    await expect(await page.request.delete(path)).toBeOK();
+  }
   const reset = await page.request.patch("/api/me", { data: { locale: "en" } });
   if (reset.status() !== 401) await expect(reset).toBeOK();
 });
@@ -136,6 +146,7 @@ for (const locale of ["en", "zh-CN"] as const) {
   }) => {
     test.setTimeout(180_000);
     const labels = sample[locale];
+    const outline = locale === "en" ? outlineEn : outlineZh;
     const violations: string[] = [];
     page.on("console", (message) => {
       if (
@@ -161,13 +172,18 @@ for (const locale of ["en", "zh-CN"] as const) {
     });
     await expect(created).toBeOK();
     const project = (await created.json()) as Schema["ProjectOutput"];
+    fixtureProject = project.id;
     const url = "/p/" + project.id;
     const nodes = "/api/projects/" + project.id + "/outline/nodes";
     async function node(
       title: string,
       body: string | null,
       state: "fixed" | "open" | "rough",
-      placement: { parent_id?: string; unplaced?: boolean } = {},
+      placement: {
+        parent_id?: string;
+        unplaced?: boolean;
+        purpose?: string;
+      } = {},
     ) {
       const response = await page.request.post(nodes, {
         data: { title, body, state, ...placement },
@@ -177,25 +193,16 @@ for (const locale of ["en", "zh-CN"] as const) {
     }
     const chapter = await node(labels.chapter, null, "rough");
     const placement = { parent_id: chapter.id };
-    const first = await node(
-      labels.first,
-      labels.firstBody,
-      "fixed",
-      placement,
-    );
+    const first = await node(labels.first, labels.firstBody, "fixed", {
+      ...placement,
+      purpose: labels.instruction,
+    });
     const gap = await node(labels.gap, null, "open", placement);
     const last = await node(labels.last, labels.lastBody, "fixed", placement);
     await node(labels.unplaced, null, "rough", { unplaced: true });
     const runPath = "/api/projects/" + project.id + "/assist/runs";
     const realCatalogue = await page.request.get("/api/assist/tools");
     await expect(realCatalogue).toBeOK();
-    const span = new URLSearchParams({
-      node: first.id,
-      parent: chapter.id,
-      after: first.id,
-      before: last.id,
-      help: "tools",
-    });
     const runId = "00000000-0000-4000-8000-000000000049";
     const findingId = "00000000-0000-4000-8000-000000000050";
     const primary = locale === "zh-CN" ? translatedOption : option;
@@ -321,19 +328,39 @@ for (const locale of ["en", "zh-CN"] as const) {
       } else await route.abort();
     });
 
-    await page.goto(url + "?" + span);
+    await page.goto(url + "?node=" + first.id);
+    const row = (name: string) =>
+      page.getByRole("treeitem", { name: new RegExp(name) });
+    const choose = async (label: string) => {
+      await page
+        .getByRole("button", { name: outline.nodeActions, exact: true })
+        .click();
+      await page.getByRole("menuitem", { name: label }).click();
+    };
+    await choose(outline.stretchStart);
+    await row(labels.last).click();
+    await choose(outline.stretchEnd);
+    const lastEdit = labels.lastBody + " · " + labels.first;
+    await page
+      .getByRole("textbox", { name: labels.body, exact: true })
+      .fill(lastEdit);
+    await page.getByRole("button", { name: labels.help, exact: true }).click();
     const menu = page.getByRole("group", { name: labels.tools });
     await expect(menu).toBeVisible();
+    const savedNode = await page.request.get(nodes + "/" + last.id);
+    expect(((await savedNode.json()) as Schema["NodeDetail"]).body).toBe(
+      lastEdit,
+    );
     await expect(page.getByText(labels.firstBody)).toBeVisible();
     await expect(
       page.getByRole("treeitem", { name: new RegExp(labels.first) }),
-    ).toHaveAttribute("data-help-range", "start");
+    ).toHaveAttribute("data-range", "start");
     await expect(
       page.getByRole("treeitem", { name: new RegExp(labels.gap) }),
-    ).toHaveAttribute("data-help-range", "between");
+    ).toHaveAttribute("data-range", "between");
     await expect(
       page.getByRole("treeitem", { name: new RegExp(labels.last) }),
-    ).toHaveAttribute("data-help-range", "end");
+    ).toHaveAttribute("data-range", "end");
     await shots(page, locale, "menu");
     await page.setViewportSize({ width: 1366, height: 768 });
     const bridge = menu.getByRole("button", {

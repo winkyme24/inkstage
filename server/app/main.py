@@ -2,7 +2,7 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
 from sqlalchemy import inspect
 from starlette.responses import HTMLResponse, JSONResponse
@@ -30,8 +30,10 @@ from app.api.model_presets import router as model_presets_router
 from app.api.outline import router as outline_router
 from app.api.playground import router as playground_router
 from app.api.projects import router as projects_router
+from app.api.scenes import router as scenes_router
 from app.api.setup import router as setup_router
 from app.api.usage import router as usage_router
+from app.api.writing import router as writing_router
 from app.core.auth import enforce_request
 from app.core.config import Settings
 from app.core.crypto import master_keyring
@@ -152,6 +154,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(entities_router)
     application.include_router(ideas_router)
     application.include_router(outline_router)
+    application.include_router(scenes_router)
+    application.include_router(writing_router)
     application.include_router(playground_router)
     application.include_router(usage_router)
     application.include_router(credentials_router)
@@ -173,13 +177,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def openapi() -> JSONResponse:
         return JSONResponse(application.openapi())
 
-    @application.get("/docs", include_in_schema=False)
     async def docs() -> HTMLResponse:
+        if not configured.docs_enabled:
+            raise HTTPException(404)
         return get_swagger_ui_html(openapi_url="/openapi.json", title=application.title)
 
-    @application.get("/redoc", include_in_schema=False)
     async def redoc() -> HTMLResponse:
+        if not configured.docs_enabled:
+            raise HTTPException(404)
         return get_redoc_html(openapi_url="/openapi.json", title=application.title)
+
+    application.add_api_route("/docs", docs, include_in_schema=False)
+    application.add_api_route("/redoc", redoc, include_in_schema=False)
 
     if web_dir is not None and web_build_available:
         application.router.routes.append(

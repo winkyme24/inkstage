@@ -34,6 +34,7 @@ from app.services.assist.context import (
     import_depth,
     ordered_outline,
     validate_anchor,
+    validate_scene_anchor,
 )
 from app.services.assist.figures import figure_card, match_card
 from app.services.assist.import_outline import import_nodes
@@ -178,7 +179,10 @@ async def create_run(
     ):
         raise AppError("assist.too_many_runs", 429)
     nodes = await OutlineStore(session, project).list_nodes()
-    validate_anchor(data.anchor, nodes)
+    if data.anchor.scene_id is not None:
+        await validate_scene_anchor(session, project, data.anchor.scene_id)
+    else:
+        validate_anchor(data.anchor, nodes)
     if data.tool == "arrange" and all(node.position is not None for node in nodes):
         raise invalid_field("body.anchor", "assist_nothing_to_arrange")
     if data.tool == "ground_emotion":
@@ -289,8 +293,21 @@ async def erase(repo: OwnedRepository[AssistRun], run: AssistRun) -> None:
             item.id, content={}, note=None, verification=None, updated_at=utc_now()
         )
     now = utc_now()
+    scene_id = run.anchor.get("scene_id")
+    anchor: dict[str, str] = {}
+    if isinstance(scene_id, str):
+        try:
+            anchor = {"scene_id": str(UUID(scene_id))}
+        except ValueError:
+            pass
     await repo.update(
-        run.id, anchor={}, input={}, manifest={}, erased_at=now, updated_at=now
+        run.id,
+        anchor=anchor,
+        input={},
+        manifest={},
+        erased_at=now,
+        updated_at=now,
+        **({"options": {}} if anchor else {}),
     )
 
 

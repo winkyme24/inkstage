@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, fieldErrors } from "../../api/errors";
@@ -12,6 +12,8 @@ import { PinToggle, StateSelect } from "../../shared/VisualPieces";
 import { isConfirmedDraftRefusal } from "../../shared/draft-store";
 import type { Draft, DraftScope, DraftStore } from "../../shared/draft-store";
 import { useApi } from "../../shell/api-context";
+import type { CardPickerSelection } from "../../shared/CardPicker";
+import { OutlinePicker } from "./OutlinePicker";
 import {
   addNode,
   cleanText,
@@ -36,11 +38,15 @@ function editable(node: NodeDetail): Editable {
 
 function remainingFields(
   changes: Partial<Editable>,
-  saved: Editable,
+  saved: NodeDetail,
 ): Partial<Editable> {
+  const scalar = editable(saved);
+  const cards = (saved.entities ?? []).map(({ id }) => id);
   return Object.fromEntries(
-    Object.entries(changes).filter(
-      ([field, value]) => saved[field as keyof Editable] !== value,
+    Object.entries(changes).filter(([field, value]) =>
+      field === "entity_ids"
+        ? JSON.stringify(cards) !== JSON.stringify(value)
+        : scalar[field as keyof Editable] !== value,
     ),
   );
 }
@@ -52,9 +58,9 @@ export function NodeEditor({
   language,
   path,
   editIntent,
-  helpAction,
   select,
   deleted = false,
+  actions,
 }: {
   node: NodeDetail;
   scope: DraftScope;
@@ -62,9 +68,9 @@ export function NodeEditor({
   language: string;
   path?: ReactNode;
   editIntent?: EditIntent;
-  helpAction?: ReactNode;
   select: (id: string) => void;
   deleted?: boolean;
+  actions?: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
   const api = useApi();
@@ -90,9 +96,13 @@ export function NodeEditor({
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [removedControls, setRemovedControls] = useState(false);
+  const [picker, setPicker] = useState(false);
+  const [pickedCards, setPickedCards] = useState<CardPickerSelection[]>([]);
   const [timing, setTiming] = useState(0);
   const composing = useRef(false);
   const pending = useRef(false);
+  const closed = useRef(false);
+  const closingVersion = useRef<string | undefined>(undefined);
   const remoteRevision = useRef(0);
   const discardButton = useRef<HTMLButtonElement>(null);
   const autoBlocked = useRef(
@@ -103,7 +113,7 @@ export function NodeEditor({
   const values = { ...editable(base), ...draft?.fields };
   const nodeKey = outlineKeys.node(scope.projectId, scope.resourceId);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!current.current && !pending.current) setBase(node);
   }, [node]);
   useEffect(
@@ -111,6 +121,17 @@ export function NodeEditor({
       store.subscribe((event) => {
         if (event.draft.tabId !== store.tabId) return;
         const own = current.current;
+        if (event.kind === "rebased" && own?.version === event.draft.version) {
+          const next = event.draft as Draft<Editable>;
+          const confirmed = cache.getQueryData<NodeDetail>(
+            outlineKeys.node(scope.projectId, scope.resourceId),
+          );
+          if (confirmed?.revision === next.revision) setBase(confirmed);
+          current.current = next;
+          setDraft(next);
+          setStored(store.isStored(next));
+          return;
+        }
         if (event.kind === "remote" && own?.version === event.draft.version) {
           remoteRevision.current = Math.max(
             remoteRevision.current,
@@ -182,7 +203,7 @@ export function NodeEditor({
       (snapshot.retryRequired || remotelySaved) &&
       !deleted &&
       node.revision > snapshot.revision &&
-      Object.keys(remainingFields(snapshot.fields, editable(node))).length === 0
+      Object.keys(remainingFields(snapshot.fields, node)).length === 0
     )
       store.acknowledge(snapshot, node.revision);
     if (remotelySaved) remoteRevision.current = 0;
@@ -257,6 +278,18 @@ export function NodeEditor({
   }
 
   async function save(manual: boolean, revision?: number) {
+    const change = store.pendingRevisionChange(scope);
+    if (change && current.current) {
+      await change;
+      if (closed.current) {
+        const latest = store
+          .list(scope.accountId, scope)
+          .find((draft) => draft.tabId === store.tabId) as
+          Draft<Editable> | undefined;
+        if (latest?.version !== current.current?.version) return;
+        current.current = latest;
+      }
+    }
     const snapshot = current.current;
     if (
       !snapshot ||
@@ -276,6 +309,7 @@ export function NodeEditor({
     pending.current = true;
     setStatus({ state: "saving" });
     setErrors({});
+    let followUp: Draft<Editable> | undefined;
     try {
       await store.save(snapshot, async () => {
         const next = await patchNode(api, snapshot, revision);
@@ -284,7 +318,26 @@ export function NodeEditor({
         );
         return next.revision;
       });
+      if (closed.current) {
+        void cache.invalidateQueries({
+          queryKey: outlineKeys.tree(scope.projectId),
+          exact: true,
+        });
+        // The first confirmation may have rebased typing that was still waiting
+        // when the editor closed. Only send the draft this editor left behind.
+        if (closingVersion.current !== snapshot.version)
+          followUp = (
+            store.list(scope.accountId, scope) as Draft<Editable>[]
+          ).find(
+            (entry) =>
+              entry.version === closingVersion.current &&
+              entry.tabId === store.tabId &&
+              !entry.failed &&
+              !entry.retryRequired,
+          );
+      }
     } catch (failure) {
+      if (closed.current) return;
       autoBlocked.current = true;
       resumeOnEdit.current = isConfirmedDraftRefusal(failure);
       if (failure instanceof DOMException && failure.name === "AbortError")
@@ -320,8 +373,8 @@ export function NodeEditor({
             const remote = await latestNode();
             if (
               remote &&
-              Object.keys(remainingFields(snapshot.fields, editable(remote)))
-                .length === 0 &&
+              Object.keys(remainingFields(snapshot.fields, remote)).length ===
+                0 &&
               store.acknowledge(snapshot, remote.revision)
             )
               return;
@@ -355,13 +408,26 @@ export function NodeEditor({
     } finally {
       pending.current = false;
     }
+    if (followUp) {
+      current.current = followUp;
+      await save(false);
+    }
   }
 
   const saveAutomatically = useRef(() => void save(false));
   saveAutomatically.current = () => void save(false);
 
+  useLayoutEffect(() => {
+    closed.current = false;
+    return () => {
+      closed.current = true;
+      closingVersion.current = current.current?.version;
+      saveAutomatically.current();
+    };
+  }, []);
+
   useEffect(() => {
-    if (timing === 0) return;
+    if (!current.current || autoBlocked.current) return;
     const timeout = window.setTimeout(
       () => saveAutomatically.current(),
       autosaveDelay,
@@ -431,7 +497,27 @@ export function NodeEditor({
         mine: pin(values.pinned),
         current: pin(server.pinned),
       },
+      ...(values.entity_ids
+        ? [
+            {
+              label: t("outline:involved"),
+              mine: cardSelection(values.entity_ids)
+                .map((card) => card.name ?? card.id)
+                .join(" · "),
+              current: (server.entities ?? [])
+                .map((card) => ("name" in card ? card.name : card.id))
+                .join(" · "),
+            },
+          ]
+        : []),
     ].filter((field) => conflict === "deleted" || field.mine !== field.current);
+  }
+
+  function cardSelection(ids: string[]): CardPickerSelection[] {
+    const known = new Map(
+      [...(node.entities ?? []), ...pickedCards].map((card) => [card.id, card]),
+    );
+    return ids.map((id) => known.get(id) ?? { id, missing: true });
   }
 
   async function recoverDeleted() {
@@ -495,7 +581,15 @@ export function NodeEditor({
       }
       actions={
         <>
-          {helpAction}
+          {actions}
+          {!deleted && (
+            <QuietAction
+              data-outline-editor-action
+              onClick={() => setPicker(true)}
+            >
+              {t("outline:editCards")}
+            </QuietAction>
+          )}
           {draft && status.state !== "saving" && (
             <QuietAction
               ref={discardButton}
@@ -528,6 +622,16 @@ export function NodeEditor({
       <div
         className={styles.fields}
         ref={form}
+        onBlur={(event) => {
+          const target = event.relatedTarget;
+          // Let the header action receive its click before a save changes its layout.
+          if (
+            !target ||
+            (target !== discardButton.current &&
+              !target.closest("[data-outline-editor-action]"))
+          )
+            saveAutomatically.current();
+        }}
         onCompositionStart={() => {
           composing.current = true;
         }}
@@ -596,6 +700,22 @@ export function NodeEditor({
           )}
         />
       </div>
+      {picker && !deleted && (
+        <OutlinePicker
+          project={scope.projectId}
+          close={() => setPicker(false)}
+          selected={cardSelection(
+            values.entity_ids ?? (base.entities ?? []).map(({ id }) => id),
+          )}
+          change={(cards) => {
+            setPickedCards(cards);
+            update(
+              "entity_ids",
+              cards.map(({ id }) => id),
+            );
+          }}
+        />
+      )}
       {conflict && (
         <ConflictDialog
           title={

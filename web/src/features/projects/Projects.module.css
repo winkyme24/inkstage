@@ -1,0 +1,73 @@
+@import "../../styles/breakpoints.css";
+
+.list {
+  inline-size: min(var(--pattern-project-list-width), 88vw, 100%);
+  margin-inline: auto;
+}
+
+@media (--breakpoint-wide-inline) and (--breakpoint-wide-block) {
+  .list {
+    inline-size: min(var(--pattern-project-list-wide-width), 88vw, 100%);
+  }
+}
+
+.rowActions,
+.languageActions,
+.listFooter,
+.importCounts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-form-field);
+}
+
+.account {
+  max-inline-size: var(--size-form);
+  display: grid;
+  gap: var(--space-4);
+}
+
+.languageActions > :first-child {
+  flex: 1 1 auto;
+}
+
+.dialogForm {
+  display: grid;
+  gap: var(--space-3);
+  margin-block-start: var(--space-3);
+}
+
+.loadRegion {
+  margin-block-end: var(--space-4);
+}
+
+.listFooter {
+  justify-content: space-between;
+  margin-block-start: var(--space-3);
+}
+
+.receipt {
+  color: var(--color-success-text);
+}
+
+.exportNote {
+  color: var(--color-text-muted);
+  font-size: var(--text-result);
+}
+
+.importCounts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.importReceipt > div {
+  border-inline-start: var(--border-option-selected) solid
+    var(--pattern-import-receipt-marker);
+}
+
+.importReceipt [role="status"] {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
