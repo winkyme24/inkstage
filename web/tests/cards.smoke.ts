@@ -237,10 +237,27 @@ for (const [locale, labels] of Object.entries(texts)) {
     await expect(page.getByLabel(labels.name, { exact: true })).toHaveValue(
       "盐纹灯匣",
     );
-    await page.getByRole("button", { name: labels.save, exact: true }).click();
+    const editor = locale === "en" ? await page.context().newPage() : page;
+    if (editor !== page) {
+      await editor.goto(page.url());
+      await editor.getByRole("button", { name: "Open draft" }).click();
+      await expect(editor.getByLabel(labels.name, { exact: true })).toHaveValue(
+        "盐纹灯匣",
+      );
+    }
+    await editor
+      .getByRole("button", { name: labels.save, exact: true })
+      .click();
     await expect(
-      page.getByRole("heading", { name: "盐纹灯匣", exact: true }),
+      editor.getByRole("heading", { name: "盐纹灯匣", exact: true }),
     ).toBeVisible();
+    if (editor !== page) {
+      await editor.close();
+      await page.reload();
+      await expect(page.getByLabel(labels.name, { exact: true })).toHaveValue(
+        "盐纹灯匣",
+      );
+    }
     if (artifacts) {
       for (let i = 0; i < 197; i += 1)
         await add("character", `渡口访客 ${i + 1}`);
