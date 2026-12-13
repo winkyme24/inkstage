@@ -5,7 +5,7 @@ import { I18nextProvider, useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useNavigate } from "react-router";
 import { createApi } from "../api/client";
 import { ApiError } from "../api/errors";
-import type { Meta } from "../api/untyped";
+import type { components } from "../api/schema";
 import { EmptyState, ErrorState, LoadingState } from "../shared/RegionStates";
 import { AccountHeader, AppFrame } from "./AppFrame";
 import { AuthScreen } from "./AuthScreen";
@@ -153,7 +153,7 @@ function Shell({
     }),
   );
 
-  const [meta, setMeta] = useState<Meta>();
+  const [meta, setMeta] = useState<components["schemas"]["MetaResponse"]>();
 
   useEffect(() => {
     const controller = new AbortController();

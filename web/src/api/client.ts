@@ -1,7 +1,6 @@
 import createClient from "openapi-fetch";
 import type { i18n } from "i18next";
 import type { paths } from "./schema";
-import type { MetaPath } from "./untyped";
 import { ApiError, responseError } from "./errors";
 
 export function createApi(
@@ -10,7 +9,7 @@ export function createApi(
   origin = window.location.origin,
 ) {
   // Request requires an absolute URL. The browser's own origin is the only base.
-  const api = createClient<paths & MetaPath>({
+  const api = createClient<paths>({
     baseUrl: origin,
     credentials: "include",
   });

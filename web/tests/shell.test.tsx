@@ -27,7 +27,6 @@ import {
 import { axe } from "vitest-axe";
 import type { Api } from "../src/api/client";
 import type { components } from "../src/api/schema";
-import type { Meta } from "../src/api/untyped";
 import { initializeI18n } from "../src/locales/i18n";
 import { App } from "../src/shell/App";
 import { useApi } from "../src/shell/api-context";
@@ -50,7 +49,7 @@ const meta = {
   public_url: "http://127.0.0.1:8765",
   supported_locales: ["en", "zh-CN"],
   default_locale: "en",
-} satisfies Meta;
+} satisfies components["schemas"]["MetaResponse"];
 
 const url = (path: string) => window.location.origin + path;
 type ErrorBody = {
