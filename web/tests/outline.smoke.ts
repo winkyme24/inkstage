@@ -11,7 +11,6 @@ const languages = {
   en: {
     project: "Sample lighthouse",
     title: "Sample arrival",
-    empty: "Start your outline",
     addFirst: "Add the first node",
     add: "Add node",
     field: "Title",
@@ -36,7 +35,6 @@ const languages = {
   "zh-CN": {
     project: "回水镇的夜信",
     title: "第一部 · 封航令",
-    empty: "开始写脉络",
     addFirst: "添加第一个节点",
     add: "添加节点",
     field: "标题",
@@ -114,7 +112,7 @@ for (const [locale, strings] of Object.entries(languages)) {
     await page.setViewportSize({ width: 1366, height: 768 });
     await page.goto(`/p/${project.id}`);
     await expect(
-      page.getByRole("heading", { name: strings.empty }),
+      page.getByRole("heading", { name: project.name, level: 1 }),
     ).toBeVisible();
     for (const width of widths) {
       await page.setViewportSize({
