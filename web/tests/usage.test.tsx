@@ -3,7 +3,7 @@ import "@testing-library/jest-dom/vitest";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { components } from "../src/api/schema";
 import "../src/features/usage/usage.route";
 import {
@@ -21,6 +21,7 @@ type Schemas = components["schemas"];
 const base = "/api/me/usage";
 const path = "/me/usage";
 const created = "2026-02-04T11:30:00Z";
+const longModel = "workspace/long-context-extended-release-2026-02-04-preview";
 const complete = {
   cost_usd: "0.000000001",
   known_cost_usd: "0.000000001",
@@ -105,9 +106,9 @@ function monthly(month: string, withCalls: boolean): Schemas["MonthlyUsage"] {
             cost_usd: null,
             known_cost_usd: "0",
             provider: "anthropic",
-            model: "same-name",
+            model: longModel,
           },
-          { ...complete, provider: "openai", model: "same-name" },
+          { ...complete, provider: "openai", model: longModel },
         ],
       }
     : {
@@ -135,6 +136,7 @@ function history(rows: Schemas["UsageAction"][]) {
 }
 
 useTestServer();
+afterEach(() => vi.useRealTimers());
 
 describe("usage", () => {
   it("shows loading and then empty states", async () => {
@@ -206,13 +208,26 @@ describe("usage", () => {
         within(model)
           .getAllByRole("rowheader")
           .map((cell) => cell.textContent),
-      ).toEqual(["Anthropic · same-name", "OpenAI · same-name"]);
+      ).toEqual([`Anthropic · ${longModel}`, `OpenAI · ${longModel}`]);
       expect(
         within(model).getByText(
           en ? "Cost unknown for 2 calls" : "2 次调用费用未知",
         ),
       ).toBeVisible();
       expect(within(model).queryByText("$0")).toBeNull();
+      expect(
+        within(model).getByText(
+          en ? "Known cost $0.000000001" : "已知费用 $0.000000001",
+          { exact: true },
+        ),
+      ).toBeVisible();
+      expect(
+        screen.getByText(
+          en
+            ? "UTC months start at 08:00 on the first in China."
+            : "按 UTC 计月，每月 1 日北京时间 08:00 起算。",
+        ),
+      ).toBeVisible();
       expect(screen.getAllByText(/\$123456789\.000000001/)).toHaveLength(3);
       const toggle = screen
         .getByText(en ? "Bridge" : "接续")
@@ -239,6 +254,11 @@ describe("usage", () => {
         within(attempts).getByText(en ? "Cost unknown" : "费用未知"),
       ).toBeVisible();
       expect(within(attempts).getByText("$0.000000001")).toBeVisible();
+      expect(
+        within(attempts).getByText(
+          en ? "No price for Output tokens" : "输出词元未定价",
+        ),
+      ).toBeVisible();
       await accessible();
       await user.click(toggle);
       expect(
@@ -250,10 +270,11 @@ describe("usage", () => {
   );
 
   it("changes month without moving the action list and pages in server order", async () => {
+    vi.setSystemTime(new Date("2026-01-15T12:00:00Z"));
     mockSignedIn();
     const offsets: string[] = [];
     server.use(
-      report("2025-03"),
+      report("2025-12"),
       http.get(url(base + "/actions"), ({ request }) => {
         const offset = new URL(request.url).searchParams.get("offset")!;
         offsets.push(offset);
@@ -269,14 +290,13 @@ describe("usage", () => {
     );
     const user = userEvent.setup();
     await renderWithProviders({ path });
-    const year = await screen.findByRole("spinbutton", { name: "Year" });
-    await user.clear(year);
-    await user.type(year, "2025");
-    await user.tab();
-    await user.selectOptions(
-      screen.getByRole("combobox", { name: "Month" }),
-      "03",
-    );
+    expect(await screen.findByText("January 2026")).toBeVisible();
+    expect(await screen.findByText("Known cost $0")).toBeVisible();
+    expect(screen.queryByRole("spinbutton")).toBeNull();
+    screen.getByRole("button", { name: "Previous month" }).focus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByText("December 2025")).toBeVisible();
+    expect(screen.queryByText("Known cost $0")).toBeNull();
     expect(await screen.findByText("Retired sample")).toBeVisible();
     expect(screen.getAllByText("Bridge")).toHaveLength(25);
     expect(offsets).toEqual(["0"]);
@@ -287,6 +307,11 @@ describe("usage", () => {
     expect(screen.getByText("Page 2")).toHaveFocus();
     await user.click(screen.getByRole("button", { name: "Previous page" }));
     expect(await screen.findAllByText("Bridge")).toHaveLength(25);
+    await user.click(screen.getByRole("button", { name: "Next month" }));
+    expect(screen.getByText("January 2026")).toBeVisible();
+    expect(await screen.findByText("Known cost $0")).toBeVisible();
+    expect(screen.queryByText("Retired sample")).toBeNull();
+    expect(screen.getAllByText("Bridge")).toHaveLength(25);
   });
 
   it("retries failed regions while keeping a deep-linked action outside the page", async () => {

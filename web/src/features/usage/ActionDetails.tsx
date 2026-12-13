@@ -36,18 +36,25 @@ function Quantities({ call }: { call: Call }) {
 function AttemptCost({ call }: { call: Call }) {
   const { t } = useTranslation();
   if (call.cost_usd !== null) return <Money amount={call.cost_usd} />;
-  const known = call.usage.flatMap(({ unit, cost_usd }) =>
-    cost_usd === null ? [] : [{ unit, amount: cost_usd }],
-  );
-  if (!known.length) return t("usage:unknownCost");
+  if (call.usage.every((line) => line.cost_usd === null))
+    return t("usage:unknownCost");
   return (
     <div>
       {t("usage:partlyKnown")}
-      {known.map(({ unit, amount }) => (
-        <div key={unit}>
-          {t(`common:codes.Unit.${unit}`)} <Money amount={amount} />
-        </div>
-      ))}
+      {call.usage.map((line) => {
+        const unit = t(`common:codes.Unit.${line.unit}`);
+        return (
+          <div key={line.unit}>
+            {line.cost_usd === null ? (
+              t("usage:unpricedUnit", { unit })
+            ) : (
+              <>
+                {unit} <Money amount={line.cost_usd} />
+              </>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -93,9 +100,10 @@ export function ActionDetails({ actionId }: { actionId: string }) {
           id: "model",
           label: t("usage:model"),
           kind: "rowHeader",
+          widthPercent: 29,
           cell: (call) => (
             <>
-              {t(`common:codes.Provider.${call.provider}`)} ·{" "}
+              {t(`common:codes.Provider.${call.provider}`)} · <wbr />
               <span className={styles.modelIdentifier}>{call.model}</span>
             </>
           ),

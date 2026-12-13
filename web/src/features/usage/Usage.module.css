@@ -1,4 +1,4 @@
-.month,
+.monthControls,
 .actionFacts {
   display: inline-flex;
   align-items: baseline;
@@ -26,18 +26,27 @@
   content: "/";
 }
 
-.year {
-  inline-size: var(--pattern-field-size);
+.month {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--pattern-heading-gap);
 }
 
-.month select {
-  max-inline-size: 100%;
-  border: var(--border-width) solid var(--color-control-border);
-  border-radius: var(--radius-control);
-  padding: var(--space-2) var(--space-form-field);
-  background: var(--color-control-surface);
-  color: inherit;
-  font: inherit;
+.monthControls {
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.monthStep {
+  min-inline-size: var(--size-control);
+  padding: var(--space-1);
+}
+
+.monthBoundary {
+  color: var(--color-text-muted);
+  font-size: var(--text-result);
 }
 
 .monthHeader {
@@ -118,10 +127,6 @@
 }
 
 @media (--breakpoint-stacked) {
-  .month {
-    flex-wrap: wrap;
-  }
-
   .monthHeader {
     justify-content: flex-start;
   }

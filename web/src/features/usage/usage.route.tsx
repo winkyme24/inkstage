@@ -78,10 +78,10 @@ function MonthlyTables({
             id: "model",
             label: t("usage:model"),
             kind: "rowHeader",
-            widthPercent: chinese ? 42 : 38,
+            widthPercent: 48,
             cell: (row) => (
               <>
-                {t(`common:codes.Provider.${row.provider}`)} ·{" "}
+                {t(`common:codes.Provider.${row.provider}`)} · <wbr />
                 <span className={styles.modelIdentifier}>{row.model}</span>
               </>
             ),

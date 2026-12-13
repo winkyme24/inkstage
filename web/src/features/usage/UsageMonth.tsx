@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import styles from "./Usage.module.css";
 
@@ -10,46 +9,45 @@ export function UsageMonth({
   onChange: (month: string) => void;
 }) {
   const { t, i18n } = useTranslation();
-  const [year, month] = value.split("-");
-  const [yearInput, setYearInput] = useState(year);
-  const monthName = new Intl.DateTimeFormat(i18n.language, {
+  const date = new Date(`${value}-01T00:00:00Z`);
+  const label = new Intl.DateTimeFormat(i18n.language, {
     month: "long",
+    year: "numeric",
     timeZone: "UTC",
-  });
+  }).format(date);
+
+  function step(direction: -1 | 1) {
+    const next = new Date(date);
+    next.setUTCMonth(next.getUTCMonth() + direction);
+    onChange(next.toISOString().slice(0, 7));
+  }
 
   return (
     <div className={styles.month} role="group" aria-label={t("usage:month")}>
-      <span aria-hidden="true">{t("usage:month")}</span>
-      <input
-        className={styles.year}
-        aria-label={t("usage:year")}
-        type="number"
-        min={1}
-        max={9999}
-        value={yearInput}
-        onChange={(event) => setYearInput(event.currentTarget.value)}
-        onBlur={(event) => {
-          const next = event.currentTarget.valueAsNumber;
-          const valid = Number.isInteger(next) && next >= 1 && next <= 9999;
-          const selected = valid ? String(next).padStart(4, "0") : year;
-          setYearInput(selected);
-          if (valid) onChange(`${selected}-${month}`);
-        }}
-      />
-      <select
-        aria-label={t("usage:monthName")}
-        value={month}
-        onChange={(event) => onChange(`${year}-${event.currentTarget.value}`)}
-      >
-        {Array.from({ length: 12 }, (_, index) => {
-          const code = String(index + 1).padStart(2, "0");
-          return (
-            <option key={code} value={code}>
-              {monthName.format(Date.UTC(2000, index))}
-            </option>
-          );
-        })}
-      </select>
+      <div className={styles.monthControls}>
+        <button
+          className={styles.monthStep}
+          type="button"
+          aria-label={t("usage:previousMonth")}
+          disabled={value === "0001-01"}
+          onClick={() => step(-1)}
+        >
+          <span aria-hidden="true">‹</span>
+        </button>
+        <time dateTime={value} aria-live="polite">
+          {label}
+        </time>
+        <button
+          className={styles.monthStep}
+          type="button"
+          aria-label={t("usage:nextMonth")}
+          disabled={value === "9999-11"}
+          onClick={() => step(1)}
+        >
+          <span aria-hidden="true">›</span>
+        </button>
+      </div>
+      <span className={styles.monthBoundary}>{t("usage:monthBoundary")}</span>
     </div>
   );
 }
