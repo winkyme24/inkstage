@@ -5,7 +5,9 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import Session
 
 from app.core.auth import CurrentUser
 from app.db.base import utc_now
@@ -26,6 +28,7 @@ from app.services.projects import (
     project_children,
     project_repository,
 )
+from app.services.runner import Runner
 
 router = APIRouter(prefix="/api/projects")
 Limit = Annotated[int, Query(ge=1, le=100)]
@@ -115,6 +118,7 @@ async def update_project(
 @router.delete("/{identifier}", status_code=204)
 async def delete_project(
     identifier: UUID,
+    request: Request,
     user: CurrentUser,
     session: ProjectWriteSession,
 ) -> None:
@@ -124,7 +128,14 @@ async def delete_project(
         deleted_at=now,
         updated_at=now,
     )
-    await interrupt_project_runs(session, user.id, identifier)
+    interrupted = await interrupt_project_runs(session, user.id, identifier)
+    runner: Runner = request.app.state.runner
+
+    def stop_new_attempts(_: Session) -> None:
+        runner.interrupt_after_attempt(interrupted)
+
+    # A rolled-back deletion must leave the running tasks alone.
+    event.listen(session.sync_session, "after_commit", stop_new_attempts, once=True)
 
 
 @router.post("/{identifier}/restore")

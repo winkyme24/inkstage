@@ -3,15 +3,17 @@ import asyncio
 import pytest
 from httpx import AsyncClient
 
+from app.ai.errors import RateLimited
+from app.ai.types import ProviderCredential, TextRequest, TextResult
 from app.db.models import Entity, Idea, Project, ProjectRule
-from app.services.assist.runs import AssistService
+from app.services.assist.runs import AssistService, RunCreate, create_run
 from tests.accounts.conftest import AccountFactory
 from tests.accounts.test_auth import login
 
 from .test_adoption import item_path, make_node, outline_url
 from .test_adoption_records import Configured
 from .test_adoption_undo import assert_refused, detail_url, post_adoption, undo
-from .test_assist import PREFIX, enqueue
+from .test_assist import BODY, PREFIX, enqueue
 from .test_assist import configured as configured
 from .test_assist import project as project
 from .test_enrich_cast import GAP, figure
@@ -145,10 +147,35 @@ async def test_project_restore_only_reveals_previously_live_children(
     assert (await client.get(f"{outline_url(project_id)}/{node_id}")).status_code == 200
 
 
+@pytest.mark.parametrize("retryable_failure", [False, True])
 async def test_project_restore_does_not_revive_a_pending_assist_run(
-    client: AsyncClient, configured: Configured, monkeypatch: pytest.MonkeyPatch
+    client: AsyncClient,
+    configured: Configured,
+    monkeypatch: pytest.MonkeyPatch,
+    retryable_failure: bool,
 ) -> None:
-    _, project_id, fake, _ = configured
+    owner, project_id, fake, ai = configured
+    await post(
+        client,
+        "/api/me/credentials",
+        provider="anthropic",
+        label="Fallback sample",
+        key="invented-fallback",
+        tier_models={"text.strong": "sample", "text.fast": "sample"},
+        priority=5,
+    )
+    original_generate = fake.generate_text
+
+    async def generate(
+        request: TextRequest, credential: ProviderCredential
+    ) -> TextResult:
+        result = await original_generate(request, credential)
+        if retryable_failure:
+            credential.usage = result.usage
+            raise RateLimited()
+        return result
+
+    monkeypatch.setattr(fake, "generate_text", generate)
     finished = asyncio.Event()
     original_finish = AssistService.finish
 
@@ -160,6 +187,10 @@ async def test_project_restore_does_not_revive_a_pending_assist_run(
     fake.release.clear()
     run = await enqueue(client, project_id)
     await asyncio.wait_for(fake.started.wait(), timeout=10)
+    async with ai.meter.write.begin() as session:
+        queued = await create_run(
+            session, owner, project_id, RunCreate.model_validate(BODY)
+        )
     project_path = f"/api/projects/{project_id}"
     run_path = f"{PREFIX.format(project_id=project_id)}/{run['id']}"
     try:
@@ -173,6 +204,16 @@ async def test_project_restore_does_not_revive_a_pending_assist_run(
     assert reply.status_code == 200
     assert reply.json()["status"] == "interrupted"
     assert reply.json()["items"] == []
+    detail = await client.get(f"/api/me/usage/actions/{run['action_id']}")
+    [call] = detail.json()["calls"]
+    assert call["status"] == ("error" if retryable_failure else "ok")
+    assert call["cost_usd"] is not None and call["usage_reported"]
+
+    await AssistService(ai, fake.app.state.runner).execute(owner, project_id, queued.id)
+    pending = await client.get(f"{PREFIX.format(project_id=project_id)}/{queued.id}")
+    assert pending.json()["status"] == "interrupted"
+    pending_usage = await client.get(f"/api/me/usage/actions/{queued.action_id}")
+    assert pending_usage.json()["calls"] == []
 
 
 async def test_place_restore_checks_cycle_and_keeps_history_and_missing_links(
