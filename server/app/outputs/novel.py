@@ -271,7 +271,9 @@ def analyse(ctx: OutputContext) -> NovelPlan:
             scene_id=chapter.id,
             heading=file_text(chapter.heading),
             volume_id=chapter.volume[0] if chapter.volume else None,
-            volume_heading=file_text(chapter.volume[1]) if chapter.volume else None,
+            volume_heading=file_text(chapter.volume[1])
+            if chapter.volume is not None and chapter.volume[1] is not None
+            else None,
             scenes=[scene.id for scene in chapter.scenes],
         )
         for chapter in by_id.values()
