@@ -130,3 +130,43 @@ fixed API code group can interpolate one code because the test checks all
 published labels for the group. For plurals, use the base key with i18next's
 `count` option and supply the language's plural forms. English uses `_one` and
 `_other`, and Simplified Chinese uses `_other`.
+
+## Approved shared layouts (Task 055)
+
+- `ProjectPage` fills the available shell space. Remove page-level
+  compensation for the former main padding. Use `layout="outline"` for the
+  narrower tree inset and manage vertical spacing inside the work area.
+- Omit `title` on `ProjectPage` or `AccountPage` when its content already
+  provides an `h1`. The account frame supplies its own top padding.
+- Keep project shortcuts registered through `registerProjectHeaderAction`.
+  Use `HeaderAction` for their trigger and include the plus sign in the
+  translated idea-capture label. Keep account navigation in the right group.
+- Use `Field variant="compact"` with `GrowingTextarea variant="compact"` for
+  quick entry. The label stays available to assistive technology. Use
+  `variant="ruled"` on both for outline manuscript fields, with `rows={4}` for
+  body and `rows={3}` for purpose.
+- Set `EditorFrame metadata={{ path, state, pin }}` for an outline editor.
+  Pass the current title as `title` for the page heading and render its
+  editable control as a compact field with a `variant="title"` textarea.
+  Use `StateSelect` and `PinToggle` for the two independent controls.
+- Use `QuietAction` and `QuietLink` for row commands, with `destructive` for a
+  delete command. Place dialog commands in `actions` and use `PrimaryAction`
+  or `PrimaryLink` for the primary command. `ConfirmDialog beforeConfirm`
+  inserts a secondary command such as export between Cancel and Confirm.
+- Place `SavedReceipt` by the saved field or trigger. `useSavedReceipt()`
+  supplies `revision`, `saved()` and `clear()`. Clear local receipts on edit,
+  view changes and dialog open. The existing `notify.saved()` shows an inline
+  header receipt.
+- For project lists choose `SelectionList layout="project"`, optionally
+  `density="compact"`. Supply `description`, `time` and `actions` separately.
+  For a project landing with no rows, use `EmptyState illustrated standalone`
+  and its `afterActions` slot for the aligned recently deleted disclosure.
+- Choose `FoldingDetails layout="outline"` for the flush dividing rule and
+  manuscript inset. Use `CoverSwitch` and `CardStamp` for the cover control
+  and involved-card marks.
+- For usage tables choose `DataTable captionStyle="section"`; choose
+  `"hidden"` for a detail table with a screen-reader-only caption.
+  `rowHeaderWeight="normal"` and `verticalAlign="middle"` preserve table
+  semantics. Reserve number columns for values that should never wrap.
+- Use `CollapsibleSection emphasis` for a whole-row summary and
+  `Notice density="compact"` for consecutive test results.

@@ -49,6 +49,83 @@
   font-size: var(--text-pin);
 }
 
+.stateSelect {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.stateSelect :is(.mark, .gapMark) {
+  box-sizing: border-box;
+  inline-size: var(--size-tree-status);
+  block-size: var(--size-tree-status);
+}
+
+.stateSelect select {
+  position: absolute;
+  inset: var(--space-0);
+  inline-size: 100%;
+  opacity: 0;
+}
+
+.stateSelect:has(select:focus-visible) {
+  outline: var(--width-focus) solid var(--color-focus);
+  outline-offset: var(--offset-focus);
+}
+
+.pinToggle,
+.pinToggle:hover {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-status-mark);
+  padding: var(--space-0);
+  border: none;
+  background: var(--fill-transparent);
+  color: var(--color-text-muted);
+  font-size: var(--text-result);
+  font-weight: var(--weight-normal);
+}
+
+.pinToggle:hover {
+  text-decoration: underline;
+}
+
+.stamp {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: var(--size-card-mark);
+  block-size: var(--size-card-mark-block);
+  border: var(--border-width) solid var(--color-card-border);
+  border-radius: var(--radius-card-mark);
+  background: var(--color-card-surface);
+  color: var(--color-card-text);
+  font-family: var(--font-quotation);
+  font-size: var(--text-card-mark);
+}
+
+.stamp[data-compact="true"] {
+  inline-size: var(--pattern-stamp-compact-width);
+  block-size: var(--pattern-stamp-compact-height);
+}
+
+.coverSwitch,
+.coverSwitch:hover {
+  min-block-size: var(--space-0);
+  padding: var(--pattern-cover-toggle-block) var(--pattern-cover-toggle-inline);
+  border: none;
+  background: var(--fill-transparent);
+  color: var(--color-cover-control);
+  font-size: var(--text-cover-control);
+  font-weight: var(--weight-normal);
+  text-decoration: underline;
+  text-underline-offset: var(--pattern-cover-toggle-offset);
+}
+
+.coverSwitch:hover {
+  background: var(--pattern-list-hover);
+}
+
 .option {
   display: flex;
   flex-direction: column;
@@ -143,6 +220,11 @@
   column-gap: var(--space-details-gap);
 }
 
+.columns[data-layout="outline"] .detailsMain {
+  padding-block: var(--pattern-editor-text-top)
+    var(--pattern-editor-text-bottom);
+}
+
 .detailsActions {
   display: flex;
   flex-wrap: wrap;
@@ -183,5 +265,5 @@
   );
   block-size: auto;
   border-radius: var(--radius-option);
-  margin-block-end: var(--space-3);
+  margin-block-end: var(--pattern-cover-after);
 }
