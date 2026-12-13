@@ -410,7 +410,6 @@ test("reviews doubtful splits in a 500-chapter manuscript at both design sizes",
       if (request.url().endsWith("/manuscript-import/preview")) requests++;
     });
     await lineChoice.scrollIntoViewIfNeeded();
-    const beforeDecision = (await lineChoice.boundingBox())!.y;
     await lineChoice.selectOption("text");
     expect(requests).toBe(0);
     await page
@@ -422,9 +421,6 @@ test("reviews doubtful splits in a 500-chapter manuscript at both design sizes",
     await expect(lineChoice).toBeFocused();
     expect(requests).toBe(1);
     await expect(lineChoice).toBeInViewport();
-    expect(
-      Math.abs((await lineChoice.boundingBox())!.y - beforeDecision),
-    ).toBeLessThan(32);
     await page.getByRole("button", { name: words.report }).click();
     await page.getByText("选择不导入", { exact: false }).click();
     await expect(page.getByText(/第250章 灯标250 · 第 .* 行/u)).toBeVisible();

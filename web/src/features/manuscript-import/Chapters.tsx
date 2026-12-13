@@ -267,10 +267,33 @@ export function Chapters({
     setLineAnchor(lineIndex);
     control.focus({ preventScroll: true });
     if (!control.getClientRects().length) return;
+    control.scrollIntoView({ block: "nearest" });
     const toolbarBottom = toolbar.current?.getBoundingClientRect().bottom ?? 0;
-    const top = Math.max(saved.top, toolbarBottom + 8);
+    const top = Math.min(
+      window.innerHeight - control.offsetHeight - 8,
+      Math.max(saved.top, toolbarBottom + 8),
+    );
     const delta = control.getBoundingClientRect().top - top;
-    if (Math.abs(delta) > 1) window.scrollBy(0, delta);
+    if (Math.abs(delta) <= 1) return;
+    let scroller: HTMLElement | null = null;
+    for (
+      let parent = control.parentElement;
+      parent;
+      parent = parent.parentElement
+    ) {
+      if (
+        parent.scrollHeight <= parent.clientHeight ||
+        !/auto|scroll/u.test(getComputedStyle(parent).overflowY)
+      )
+        continue;
+      scroller = parent;
+      break;
+    }
+    if (scroller) scroller.scrollTop += delta;
+    else window.scrollBy(0, delta);
+    const rect = control.getBoundingClientRect();
+    if (rect.bottom <= 0 || rect.top >= window.innerHeight)
+      control.scrollIntoView({ block: "center" });
   }, [refreshingSplit, lineIndex, linePage, currentPage, setPage]);
   const review = preview.entries.flatMap(({ id }, index) =>
     doubtful.has(id) || contents.has(id) ? [index] : [],
