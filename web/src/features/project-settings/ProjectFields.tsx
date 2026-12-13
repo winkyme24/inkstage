@@ -1,5 +1,5 @@
 import { QuietAction } from "../../shared/Actions";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Field } from "../../shared/Fields";
 import type {
@@ -26,6 +26,7 @@ export function ProjectFields({
     value.target_forms.some((item) => targetForms.indexOf(item) >= 3),
   );
   const [genreChoice, setGenreChoice] = useState<Genre | "">("");
+  const genrePicker = useRef<HTMLSelectElement>(null);
   const [editingLanguageTag, setEditingLanguageTag] = useState(false);
   const customLanguage =
     editingLanguageTag || !languages.includes(value.writing_language);
@@ -142,6 +143,7 @@ export function ProjectFields({
               <div className={styles.genrePicker}>
                 <select
                   {...props}
+                  ref={genrePicker}
                   value={genreChoice}
                   onChange={(event) =>
                     setGenreChoice(
@@ -167,6 +169,7 @@ export function ProjectFields({
                       return;
                     update("genres", [...value.genres, genreChoice]);
                     setGenreChoice("");
+                    genrePicker.current?.focus();
                   }}
                 >
                   {t("project-settings:addGenre")}
@@ -186,12 +189,13 @@ export function ProjectFields({
                           aria-label={t("project-settings:removeGenre", {
                             genre,
                           })}
-                          onClick={() =>
+                          onClick={() => {
                             update(
                               "genres",
                               value.genres.filter((entry) => entry !== code),
-                            )
-                          }
+                            );
+                            genrePicker.current?.focus();
+                          }}
                         >
                           {genre} <span aria-hidden="true">×</span>
                         </QuietAction>

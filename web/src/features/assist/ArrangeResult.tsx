@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../api/errors";
@@ -112,6 +112,7 @@ export function ArrangeResult({
     counts?: ReturnType<typeof orderingCounts>;
   }>();
   const [confirm, setConfirm] = useState(false);
+  const receiptAction = useRef<HTMLButtonElement>(null);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<ApiError>();
   const [latest, setLatest] = useState<NodeIndex>();
@@ -284,7 +285,7 @@ export function ArrangeResult({
         <Notice
           tone="success"
           action={
-            <QuietAction onClick={() => openAdoption(id)}>
+            <QuietAction ref={receiptAction} onClick={() => openAdoption(id)}>
               {t("assist:undoReview")}
             </QuietAction>
           }
@@ -521,6 +522,7 @@ export function ArrangeResult({
           }
           onOpenChange={setConfirm}
           onConfirm={adopt}
+          restoreFocus={() => receiptAction.current}
           busy={checking}
           confirmDisabled={
             preview.refused.size > 0 ||

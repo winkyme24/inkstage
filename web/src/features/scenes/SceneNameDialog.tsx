@@ -176,6 +176,7 @@ export function SceneNameDialog({
             form.composition.onCompositionEnd();
           }}
           onKeyDown={(event) => {
+            form.composition.onKeyDown(event);
             if (
               event.key === "Enter" &&
               (composing.current ||

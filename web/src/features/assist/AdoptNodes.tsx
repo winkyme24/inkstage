@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -129,6 +129,8 @@ export function AdoptNodes({
     node: DraftNode;
     position: number;
   }>();
+  const restore = useRef<HTMLButtonElement>(null);
+  const removedInDialog = useRef(false);
   function move(position: number, to: number) {
     const updated = [...nodes];
     const item = updated[position];
@@ -185,7 +187,10 @@ export function AdoptNodes({
                     )}
                     <QuietAction
                       destructive
-                      onClick={() => setRemoving({ node, position })}
+                      onClick={() => {
+                        removedInDialog.current = false;
+                        setRemoving({ node, position });
+                      }}
                     >
                       {t("assist:removeDraftNode")}
                     </QuietAction>
@@ -208,6 +213,7 @@ export function AdoptNodes({
       </ol>
       {removed && (
         <QuietAction
+          ref={restore}
           onClick={() => {
             const next = [...nodes];
             next.splice(removed.position, 0, removed.node);
@@ -228,10 +234,14 @@ export function AdoptNodes({
             count: nodeCount([removing.node]),
           })}
           confirmLabel={t("assist:removeDraftNode")}
+          restoreFocus={() =>
+            removedInDialog.current ? restore.current : undefined
+          }
           onOpenChange={(open) => {
             if (!open) setRemoving(undefined);
           }}
           onConfirm={() => {
+            removedInDialog.current = true;
             change(nodes.filter(({ key }) => key !== removing.node.key));
             setRemoved(removing);
             setRemoving(undefined);

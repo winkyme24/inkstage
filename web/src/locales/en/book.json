@@ -111,6 +111,7 @@
     "pageBreak": "Start each chapter on a new page"
   },
   "editor": {
+    "resumeSave": "Your layout draft is still here. Choose Save layout to try saving it again.",
     "save": "Save layout",
     "saved": "Layout saved.",
     "apply": "Apply",

@@ -4,7 +4,9 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { components } from "../src/api/schema";
 import en from "../src/locales/en/assist.json" with { type: "json" };
+import enCommon from "../src/locales/en/common.json" with { type: "json" };
 import zh from "../src/locales/zh-CN/assist.json" with { type: "json" };
+import zhCommon from "../src/locales/zh-CN/common.json" with { type: "json" };
 import { test } from "./support/smoke";
 
 type Schema = components["schemas"];
@@ -58,6 +60,7 @@ for (const locale of ["zh-CN", "en"] as const) {
   }) => {
     test.setTimeout(180_000);
     const labels = locale === "en" ? en : zh;
+    const common = locale === "en" ? enCommon : zhCommon;
     const activate = (control: Locator) =>
       locale === "en" ? control.press("Enter") : control.click();
     const email = process.env.INKSTAGE_SMOKE_EMAIL;
@@ -104,9 +107,12 @@ for (const locale of ["zh-CN", "en"] as const) {
     const api = `/api/projects/${project.id}`;
     await page.setViewportSize({ width: 1366, height: 768 });
     await page.goto(route);
-    await activate(
-      page.getByRole("button", { name: labels.pasteOutline, exact: true }),
-    );
+    const importOutline = page.getByRole("button", {
+      name: common.codes.ToolCode.import_outline,
+      exact: true,
+    });
+    await expect(importOutline).toBeVisible();
+    await activate(importOutline);
     await page.getByRole("textbox", { name: labels.pasteOutline }).fill(pasted);
     await capture(page, locale, "paste");
     await activate(
@@ -160,7 +166,7 @@ for (const locale of ["zh-CN", "en"] as const) {
     if (!first) throw new Error("No node was adopted");
     const id = first.id;
     await page.goto(`${route}?node=${id}`);
-    const body = page.getByLabel(locale === "en" ? "Body" : "正文", {
+    const body = page.getByLabel(locale === "en" ? "Body" : "内容", {
       exact: true,
     });
     await expect(body).toHaveValue(/小满收到一封湿透的信/u);
