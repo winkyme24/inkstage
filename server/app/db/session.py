@@ -2,7 +2,7 @@ import asyncio
 import logging
 import sqlite3
 from collections.abc import AsyncIterator
-from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager
 from typing import Annotated, Any, Protocol, cast
 
 from fastapi import Depends, Request
@@ -21,6 +21,8 @@ from sqlalchemy.pool import ConnectionPoolEntry
 from app.core.errors import AppError
 
 SQLITE_BUSY_MS = 5_000
+SQLITE_REQUEST_SECONDS = 20
+SQLITE_METER_SECONDS = 180
 
 
 class WriteSessions(Protocol):
@@ -113,26 +115,73 @@ class SQLiteWriteSessions:
 
     @asynccontextmanager
     async def begin(self) -> AsyncIterator[AsyncSession]:
+        async with self._begin(
+            asyncio.get_running_loop().time() + SQLITE_REQUEST_SECONDS
+        ) as session:
+            yield session
+
+    @asynccontextmanager
+    async def _begin(self, deadline: float | None) -> AsyncIterator[AsyncSession]:
         # Queue before checking out a connection so waiting writers leave room
         # for WAL readers. SQLite still arbitrates with writers in other processes.
         loop = asyncio.get_running_loop()
-        deadline = loop.time() + SQLITE_BUSY_MS / 1_000
         try:
             async with asyncio.timeout_at(deadline):
                 await self._turn.acquire()
         except TimeoutError:
             raise AppError("database_busy", 503) from None
         try:
+            lock_deadline = loop.time() + SQLITE_BUSY_MS / 1_000
+            if deadline is not None:
+                lock_deadline = min(lock_deadline, deadline)
             async with self._factory.begin() as session:
                 try:
-                    await session.connection(
-                        execution_options={"sqlite_write_deadline": deadline}
-                    )
-                except PoolTimeout:
+                    async with asyncio.timeout_at(lock_deadline):
+                        await session.connection(
+                            execution_options={"sqlite_write_deadline": lock_deadline}
+                        )
+                except (TimeoutError, PoolTimeout):
                     raise AppError("database_busy", 503) from None
                 yield session
         finally:
             self._turn.release()
+
+
+class SQLiteCompletionSessions:
+    def __init__(self, writer: SQLiteWriteSessions, limit: float | None) -> None:
+        self.writer = writer
+        self.limit = limit
+
+    @asynccontextmanager
+    async def begin(self) -> AsyncIterator[AsyncSession]:
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + self.limit if self.limit is not None else None
+        # Retry only acquiring a transaction. Never repeat a body or a commit.
+        async with AsyncExitStack() as stack:
+            while True:
+                try:
+                    session = await stack.enter_async_context(
+                        self.writer._begin(deadline)
+                    )
+                except AppError as exc:
+                    if exc.code != "database_busy" or (
+                        deadline is not None and loop.time() >= deadline
+                    ):
+                        raise
+                    await asyncio.sleep(0.05)
+                else:
+                    break
+            yield session
+
+
+def completion_sessions(
+    writer: WriteSessions, *, metering: bool = False
+) -> WriteSessions:
+    if isinstance(writer, SQLiteWriteSessions):
+        return SQLiteCompletionSessions(
+            writer, SQLITE_METER_SECONDS if metering else None
+        )
+    return writer
 
 
 def make_write_session_factory(engine: AsyncEngine) -> WriteSessions:

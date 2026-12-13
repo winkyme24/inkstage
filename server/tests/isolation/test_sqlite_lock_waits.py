@@ -1,6 +1,9 @@
+import ast
 import asyncio
+import json
 import sqlite3
 from collections import Counter
+from collections.abc import AsyncIterator
 from time import perf_counter
 from uuid import UUID, uuid4
 
@@ -11,7 +14,8 @@ from sqlalchemy import event, update
 from sqlalchemy.engine import ExceptionContext
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from app.ai.types import ProviderCredential, TextRequest, TextResult
+from app.ai.types import ProviderCredential, TextDelta, TextRequest, TextResult
+from app.core.config import SERVER_DIR
 from app.core.errors import AppError
 from app.db import session as database
 from app.db.models import User
@@ -19,10 +23,62 @@ from app.db.session import SessionDependency, make_session_factory
 from app.services.projects import project_repository
 from tests.accounts.conftest import SAMPLE_PASSWORD, AccountFactory
 from tests.isolation.test_adoption import item_path, make_node, proposal
-from tests.isolation.test_assist import ADOPTIONS, BODY, PREFIX
+from tests.isolation.test_assist import ADOPTIONS, BODY, PREFIX, enqueue, terminal
 from tests.isolation.test_assist import configured as configured
 from tests.isolation.test_bundles import IMPORT, empty_bundle
 from tests.isolation.test_restore_records import Configured
+
+
+def session_factory_calls(source: str) -> list[int]:
+    forbidden = {
+        "make_session_factory",
+        "make_write_session_factory",
+        "make_engine",
+        "async_sessionmaker",
+        "sessionmaker",
+        "AsyncSession",
+        "Session",
+        "create_async_engine",
+        "create_engine",
+    }
+    tree = ast.parse(source)
+    aliases = {
+        imported.asname or imported.name: imported.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom)
+        for imported in node.names
+    }
+    calls = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        target = node.func
+        if (
+            isinstance(target, ast.Name)
+            and aliases.get(target.id, target.id) in forbidden
+        ) or (isinstance(target, ast.Attribute) and target.attr in forbidden):
+            calls.append(node.lineno)
+    return calls
+
+
+def test_routes_and_services_use_the_app_session_factories() -> None:
+    root = SERVER_DIR / "app"
+    offenders = [
+        f"{path.relative_to(root).as_posix()}:{line}"
+        for package in ("api", "services")
+        for path in (root / package).rglob("*.py")
+        for line in session_factory_calls(path.read_text(encoding="utf-8"))
+    ]
+    assert not offenders
+
+
+def test_session_factory_guard_finds_aliased_and_qualified_calls() -> None:
+    assert session_factory_calls(
+        "from app.db.session import make_session_factory as build\n"
+        "from sqlalchemy.ext import asyncio as db\n"
+        "factory = build(engine)\n"
+        "other = db.async_sessionmaker(engine)\n"
+    ) == [3, 4]
 
 
 async def test_forty_writers_share_one_sqlite_file(
@@ -164,6 +220,7 @@ async def test_lock_wait_expires_with_localized_error_and_clean_retry(
     owner, project, _, _ = configured
     assert (await client.patch("/api/me", json={"locale": "zh-CN"})).status_code == 200
     monkeypatch.setattr(database, "SQLITE_BUSY_MS", 80)
+    monkeypatch.setattr(database, "SQLITE_REQUEST_SECONDS", 0.25)
     factory = (
         make_session_factory(engine, immediate=True)
         if external_writer
@@ -188,6 +245,30 @@ async def test_lock_wait_expires_with_localized_error_and_clean_retry(
     assert [row["id"] for row in (await client.get(path)).json()] == [
         saved.json()["id"]
     ]
+
+
+async def test_queue_time_does_not_spend_the_sqlite_lock_budget(
+    app: FastAPI,
+    client: AsyncClient,
+    configured: Configured,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if app.state.session_factory.kw["bind"].dialect.name != "sqlite":
+        pytest.skip("SQLite write queue")
+    owner, project, _, _ = configured
+    monkeypatch.setattr(database, "SQLITE_BUSY_MS", 80)
+    monkeypatch.setattr(database, "SQLITE_REQUEST_SECONDS", 2)
+    async with asyncio.TaskGroup() as tasks:
+        async with app.state.write_session_factory.begin() as writer:
+            await project_repository(writer, owner).update(project, name="Queued edit")
+            request = tasks.create_task(
+                client.post(
+                    f"/api/projects/{project}/ideas", json={"text": "Queued sample"}
+                )
+            )
+            await asyncio.sleep(0.25)
+            assert not request.done()
+    assert request.result().status_code == 201
 
 
 async def test_sqlite_rejects_a_route_writing_with_the_read_dependency(
@@ -247,16 +328,19 @@ async def test_deferred_snapshot_cannot_upgrade_after_another_commit(
         event.remove(engine.sync_engine, "handle_error", observe_error)
 
 
+@pytest.mark.parametrize("stream", [False, True])
 async def test_metering_waits_for_write_lock_without_repeating_provider(
     app: FastAPI,
     client: AsyncClient,
     configured: Configured,
     engine: AsyncEngine,
     monkeypatch: pytest.MonkeyPatch,
+    stream: bool,
 ) -> None:
     if engine.dialect.name != "sqlite":
         pytest.skip("SQLite metering lock wait")
     owner, project, provider, _ = configured
+    monkeypatch.setattr(database, "SQLITE_BUSY_MS", 80)
     original = provider.generate_text
     provider.release.clear()
     calls = 0
@@ -268,7 +352,15 @@ async def test_metering_waits_for_write_lock_without_repeating_provider(
         calls += 1
         return await original(request, credential)
 
+    async def stream_call(
+        request: TextRequest, credential: ProviderCredential
+    ) -> AsyncIterator[TextDelta | TextResult]:
+        result = await count_call(request, credential)
+        yield TextDelta(text=result.text)
+        yield result
+
     monkeypatch.setattr(provider, "generate_text", count_call)
+    monkeypatch.setattr(provider, "stream_text", stream_call)
     waiting = asyncio.Event()
     writer_engine = app.state.write_session_factory.kw["bind"]
 
@@ -284,6 +376,7 @@ async def test_metering_waits_for_write_lock_without_repeating_provider(
                     "tier": "fast",
                     "prompt": "Invented test prompt",
                     "max_tokens": 32,
+                    "stream": stream,
                 },
             )
         )
@@ -296,6 +389,7 @@ async def test_metering_waits_for_write_lock_without_repeating_provider(
             try:
                 provider.release.set()
                 await waiting.wait()
+                await asyncio.sleep(0.25)
                 assert not pending.done()
             finally:
                 event.remove(
@@ -303,9 +397,81 @@ async def test_metering_waits_for_write_lock_without_repeating_provider(
                 )
     assert pending.result().status_code == 200
     assert calls == 1
-    action_id = pending.result().json()["action_id"]
+    if stream:
+        events = pending.result().text.strip().split("\n\n")
+        assert [event.splitlines()[0] for event in events] == [
+            "event: delta",
+            "event: done",
+        ]
+        action_id = json.loads(events[-1].splitlines()[1].removeprefix("data: "))[
+            "action_id"
+        ]
+    else:
+        action_id = pending.result().json()["action_id"]
     report = await client.get(f"/api/me/usage/actions/{action_id}")
     assert report.json()["call_count"] == 1
+
+
+@pytest.mark.parametrize("exhausted", [False, True])
+async def test_paid_run_is_saved_during_orderly_shutdown(
+    app: FastAPI,
+    client: AsyncClient,
+    configured: Configured,
+    engine: AsyncEngine,
+    monkeypatch: pytest.MonkeyPatch,
+    exhausted: bool,
+) -> None:
+    if engine.dialect.name != "sqlite":
+        pytest.skip("SQLite completion writes")
+    owner, project, provider, ai = configured
+    provider.release.clear()
+    monkeypatch.setattr(database, "SQLITE_BUSY_MS", 80)
+    if exhausted:
+        monkeypatch.setattr(ai.meter.metering, "limit", 0.15)
+    waiting = asyncio.Event()
+    calls = 0
+    original = provider.generate_text
+
+    async def count_call(
+        request: TextRequest, credential: ProviderCredential
+    ) -> TextResult:
+        nonlocal calls
+        calls += 1
+        return await original(request, credential)
+
+    monkeypatch.setattr(provider, "generate_text", count_call)
+    writer_engine = app.state.write_session_factory.kw["bind"]
+
+    def observe_begin(*args: object) -> None:
+        if args[2] == "BEGIN IMMEDIATE":
+            waiting.set()
+
+    run = await enqueue(client, project)
+    path = f"{PREFIX.format(project_id=project)}/{run['id']}"
+    async with asyncio.timeout(10), asyncio.TaskGroup() as tasks:
+        await provider.started.wait()
+        async with make_session_factory(engine, immediate=True).begin() as holder:
+            await project_repository(holder, owner).update(project, name="Held edit")
+            event.listen(
+                writer_engine.sync_engine, "before_cursor_execute", observe_begin
+            )
+            try:
+                provider.release.set()
+                await waiting.wait()
+                shutdown = tasks.create_task(app.state.runner.shutdown())
+                await asyncio.sleep(0.3)
+                assert not shutdown.done()
+                assert (await client.get(path)).json()["status"] == "running"
+            finally:
+                event.remove(
+                    writer_engine.sync_engine, "before_cursor_execute", observe_begin
+                )
+    result = await terminal(client, path)
+    assert result["status"] == "succeeded", result
+    assert result["items"][0]["content"]["text"] == "Invented assist answer"
+    assert result["known_cost_usd"] == ("0" if exhausted else "0.000000002")
+    assert result["unknown_cost_calls"] == int(exhausted)
+    assert calls == 1
 
 
 async def test_adoption_preview_reads_while_a_writer_holds_the_project(

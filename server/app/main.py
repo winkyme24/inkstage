@@ -101,6 +101,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         application.state.write_session_factory = write
         runner = Runner()
         application.state.runner = runner
+        meter = Metering(read, write, pricing.prices)
         has_runs = False
         try:
             async with engine.connect() as connection:
@@ -114,7 +115,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 engine, write, configured.action_stale_minutes
             )
             application.state.ai = AiRouter(
-                Metering(read, write, pricing.prices),
+                meter,
                 catalogue,
                 keyring,
                 {
@@ -127,8 +128,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         finally:
             try:
                 await runner.shutdown()
+                await meter.drain()
                 if has_runs:
-                    async with write.begin() as session:
+                    async with meter.completion.begin() as session:
                         await interrupt_stale_runs(session)
             finally:
                 await engine.dispose()

@@ -11,6 +11,7 @@
   "copyKeepCurrent": "Copy my draft and keep the current version",
   "copy": "Copy my draft",
   "autosavePaused": "Automatic saving is paused. Choose Save to save now.",
+  "busyRetry": "Inkstage is busy and will try saving again shortly.",
   "copyFailed": "Could not copy the draft. Your draft is still here.",
   "actionFailed": "Could not finish. Your draft is still here.",
   "resolveConflict": "Choose which version to keep.",

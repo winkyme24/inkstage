@@ -304,6 +304,7 @@ class SceneGeneration:
                 can_start=self.can_start,
                 on_record=pending.recorded,
                 before_attempt=before_attempt,
+                recording=lambda: runner.saving(self.run_id),
             )
         ) as chunks:
             async for chunk in chunks:
@@ -334,7 +335,7 @@ class SceneGeneration:
             return None
         block = self.prepared.calls[index]
         scene_id = block.scene_id or self.scene_id
-        factory = self.assist.ai.meter.write
+        factory = self.assist.ai.meter.completion
         async with project_writer(
             factory, self.owner, self.project, include_deleted=True
         ) as (
@@ -494,6 +495,7 @@ class SceneGeneration:
                     request,
                     can_start=self.can_start,
                     before_attempt=self.before_attempt,
+                    recording=lambda: runner.saving(self.run_id),
                 )
                 options, partial, shortened = approach_options(result)
                 with runner.saving(self.run_id):

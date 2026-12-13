@@ -15,9 +15,11 @@
 
 A deferred SQLite transaction that reads before writing can lose its snapshot to another commit. SQLite rejects the upgrade with `SQLITE_BUSY_SNAPSHOT` because waiting cannot make that snapshot current. `BEGIN IMMEDIATE` acquires the write lock before the transaction reads. [SQLite transaction isolation](https://www.sqlite.org/isolation.html)
 
-The reported routes already used immediate transactions. Under load, each still checked out a connection before competing for SQLite's single write lock. SQLite's busy handler belongs to each connection. The app now queues local writers before they borrow a connection and gives SQLite the remaining lock-wait budget for contention with other processes. WAL readers continue using committed snapshots. [SQLite busy handlers](https://www.sqlite.org/c3ref/busy_handler.html)
+The reported routes already used immediate transactions. Under load, each still checked out a connection before competing for SQLite's single write lock. SQLite's busy handler belongs to each connection. The app now queues local writers before they borrow a connection. A request has up to 20 seconds to acquire the transaction, including up to five seconds once it reaches the head of the queue. WAL readers continue using committed snapshots. [SQLite busy handlers](https://www.sqlite.org/c3ref/busy_handler.html)
 
-The bundle endpoint parses the upload before starting its transaction. Persisting the bundle remains atomic. When lock acquisition runs out of time, the API returns translated HTTP 503 with code `database_busy`.
+When lock acquisition runs out of time before an author write, the API returns translated HTTP 503 with code `database_busy`. The draft remains local and automatic saves retry after a pause. Model results use a separate completion path. Metering retries lock acquisition for up to three minutes with the response still in memory. If that window expires, it records the attempt with unknown usage when SQLite next accepts writes, then completes the result. Orderly shutdown waits for those writes and run finalization.
+
+The bundle endpoint parses the upload before starting its transaction. Persisting the bundle remains atomic. Moving more preparation outside the lock and batching scene version inserts remain follow-ups. The current import resolves version ancestry and inserts versions individually within the transaction.
 
 ## 40-writer comparison
 

@@ -1,11 +1,20 @@
 import type { Api } from "../api/client";
 import { ApiError } from "../api/errors";
 
-export function isConfirmedDraftRefusal(error: unknown) {
+export function isDatabaseBusy(error: unknown) {
   return (
     error instanceof ApiError &&
-    ((error.status >= 400 && error.status < 500 && error.status !== 408) ||
-      error.code === "revision_conflict")
+    error.status === 503 &&
+    error.code === "database_busy"
+  );
+}
+
+export function isConfirmedDraftRefusal(error: unknown) {
+  return (
+    isDatabaseBusy(error) ||
+    (error instanceof ApiError &&
+      ((error.status >= 400 && error.status < 500 && error.status !== 408) ||
+        error.code === "revision_conflict"))
   );
 }
 
