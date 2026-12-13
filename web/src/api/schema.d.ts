@@ -210,6 +210,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/model-presets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Model Presets */
+        get: operations["list_model_presets_api_model_presets_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/playground/generate": {
         parameters: {
             query?: never;
@@ -1451,6 +1468,20 @@ export interface components {
              */
             missing: true;
         };
+        /** ModelPreset */
+        ModelPreset: {
+            /** Base Url */
+            base_url?: string | null;
+            /**
+             * Gaps
+             * @default []
+             */
+            gaps: string[];
+            /** Name */
+            name: string;
+            provider: components["schemas"]["Provider"];
+            tier_models: components["schemas"]["PresetTierModels"];
+        };
         /** ModelUsage */
         ModelUsage: {
             /** Call Count */
@@ -1669,6 +1700,13 @@ export interface components {
             /** Text */
             text: string;
             usage: components["schemas"]["Usage"] | null;
+        };
+        /** PresetTierModels */
+        PresetTierModels: {
+            /** Text.Fast */
+            "text.fast"?: string | null;
+            /** Text.Strong */
+            "text.strong"?: string | null;
         };
         /** ProfileInput */
         ProfileInput: {
@@ -2623,6 +2661,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_model_presets_api_model_presets_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelPreset"][];
                 };
             };
         };
