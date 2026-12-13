@@ -228,6 +228,31 @@ function BookEditor({
       scene_id === requestedHeading && original_mark,
   )?.original_mark;
   const draftContents = previewContents(chapters, scenes, marks, editedMarks);
+  const offeredScene = offeredHeading && index.get(offeredHeading.scene_id);
+  const offeredTitle =
+    offeredHeading &&
+    [
+      offeredHeading.volume_heading ?? offeredHeading.volume_title,
+      offeredHeading.heading ?? offeredHeading.title,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  const followingScenes = offeredHeading
+    ? previewContents(
+        chapters,
+        scenes,
+        new Map(marks).set(offeredHeading.scene_id, offeredHeading),
+        new Set(editedMarks).add(offeredHeading.scene_id),
+      )
+        .filter((chapter) =>
+          offeredHeading.start === "volume"
+            ? chapter.volume_id === offeredHeading.scene_id
+            : chapter.scene_id === offeredHeading.scene_id,
+        )
+        .flatMap(({ scenes: ids }) =>
+          ids.filter((id) => id !== offeredHeading.scene_id),
+        )
+    : [];
   const numberingChanged = (
     ["numerals", "starting_number", "chapter_word", "volume_word"] as const
   ).some((field) => editor.draft?.fields[settingKey(field)] !== undefined);
@@ -693,11 +718,20 @@ function BookEditor({
           </Notice>
         )}
       </aside>
-      {offeredHeading && (
+      {offeredHeading && offeredScene && (
         <ConfirmDialog
           open
           title={t("book:notice.restoreImportHeading")}
-          description={t("book:editor.restoreImportHeading")}
+          description={
+            offeredTitle
+              ? t("book:editor.restoreImportHeading", {
+                  scene: offeredScene.title,
+                  heading: offeredTitle,
+                })
+              : t("book:editor.restoreImportUnheaded", {
+                  scene: offeredScene.title,
+                })
+          }
           confirmLabel={t("book:editor.apply")}
           onOpenChange={(open) => {
             if (!open) closeHeadingOffer();
@@ -708,7 +742,23 @@ function BookEditor({
             });
             closeHeadingOffer();
           }}
-        />
+        >
+          {followingScenes.length ? (
+            <>
+              <p>{t("book:editor.restoreImportFollowing")}</p>
+              <ul>
+                {followingScenes.map((id) => (
+                  <li key={id}>
+                    {index.get(id)?.title ?? t("book:notice.scene")}
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <p>{t("book:editor.restoreImportOnlyScene")}</p>
+          )}
+          <p>{t("book:editor.restoreImportSave")}</p>
+        </ConfirmDialog>
       )}
       {selection && markDraft && (
         <ConfirmDialog

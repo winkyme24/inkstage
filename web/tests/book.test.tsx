@@ -21,7 +21,11 @@ const root = `/api/projects/${project.id}`;
 const output = root + "/outputs/novel";
 const route = `/p/${project.id}/book`;
 
-function fixture(count: number, changes: Schema["LayoutChange"][] = []) {
+function fixture(
+  count: number,
+  changes: Schema["LayoutChange"][] = [],
+  marks: Schema["LayoutMark"][] = [],
+) {
   const chapters = Array.from(
     { length: count },
     (_, index) =>
@@ -57,7 +61,7 @@ function fixture(count: number, changes: Schema["LayoutChange"][] = []) {
       scene_break: "empty_line",
       text_encoding: "utf-8",
     },
-    marks: [],
+    marks,
     revision: 0,
     layout_changes: changes,
   };
@@ -107,26 +111,43 @@ function fixture(count: number, changes: Schema["LayoutChange"][] = []) {
 
 useTestServer();
 
-it.each([false, true])(
-  "offers the imported heading as a layout draft (from scene notice: %s)",
-  async (fromScene) => {
+it.each([
+  { start: "chapter", fromScene: false, count: 6, following: [3] },
+  { start: "volume", fromScene: true, count: 6, following: [3, 4] },
+  { start: "chapter", fromScene: false, count: 2, following: [] },
+] as const)(
+  "offers the original $start and shows following scenes $following",
+  async ({ start, fromScene, count, following }) => {
     const original = {
       scene_id: "scene-2",
-      start: "volume",
+      start,
       heading: "Chapter 2 Lanterns",
-      volume_heading: "Volume 1 Harbour",
+      volume_heading: start === "volume" ? "Volume 1 Harbour" : null,
       numbered: true,
       left_out: false,
     } satisfies Schema["LayoutMark"];
-    const read = fixture(2, [
-      {
-        form: "novel",
-        code: "import_start_available",
-        scene_id: original.scene_id,
-        chapter: original.heading,
-        original_mark: original,
-      },
-    ]);
+    const marks =
+      count > 2
+        ? ([
+            { scene_id: "scene-3", start: "continue" },
+            { scene_id: "scene-4", start: "chapter" },
+            { scene_id: "scene-5", left_out: true },
+            { scene_id: "scene-6", start: "volume" },
+          ] satisfies Schema["LayoutMark"][])
+        : [];
+    const read = fixture(
+      count,
+      [
+        {
+          form: "novel",
+          code: "import_start_available",
+          scene_id: original.scene_id,
+          chapter: original.heading,
+          original_mark: original,
+        },
+      ],
+      marks,
+    );
     const user = userEvent.setup();
     await renderWithProviders({
       path: fromScene ? `${route}?scene=scene-2&restoreHeading=1` : route,
@@ -139,11 +160,28 @@ it.each([false, true])(
     const dialog = await screen.findByRole("dialog", {
       name: "Restore original heading",
     });
+    expect(dialog).toHaveAccessibleDescription(
+      start === "volume"
+        ? "Restore “Volume 1 Harbour · Chapter 2 Lanterns” at “Harbour scene 2”?"
+        : "Restore “Chapter 2 Lanterns” at “Harbour scene 2”?",
+    );
+    expect(
+      within(dialog)
+        .queryAllByRole("listitem")
+        .map((row) => row.textContent),
+    ).toEqual(following.map((number) => `Harbour scene ${number}`));
+    if (!following.length) {
+      expect(
+        within(dialog).getByText(
+          "The restored start will apply to this scene alone.",
+        ),
+      ).toBeVisible();
+    }
     await user.click(within(dialog).getByRole("button", { name: "Apply" }));
-    expect(read().marks).toEqual([]);
+    expect(read().marks).toEqual(marks);
     await user.click(screen.getByRole("button", { name: "Save layout" }));
     expect(await screen.findByText("Layout saved.")).toBeVisible();
-    expect(read().marks).toEqual([original]);
+    expect(read().marks).toEqual([...marks, original]);
     expect(
       screen.queryByRole("button", { name: "Restore original heading" }),
     ).toBeNull();

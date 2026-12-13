@@ -135,7 +135,11 @@
     "volumeHeading": "卷名或原题",
     "requiredHeading": "请输入原题，或选择编号方式。",
     "giveStart": "把章首从『{{leader}}』还给『{{scene}}』。",
-    "restoreImportHeading": "将原标题应用到这一场。这可能会改变章首或卷首的位置。保存排版后，改动才会生效。"
+    "restoreImportHeading": "将『{{heading}}』恢复到『{{scene}}』吗？",
+    "restoreImportUnheaded": "将『{{scene}}』恢复为原来的无标题开篇吗？",
+    "restoreImportFollowing": "以下后续场景将随原标题一并归入。",
+    "restoreImportOnlyScene": "恢复后的开篇只包含这一场。",
+    "restoreImportSave": "保存排版后，改动才会生效。"
   },
   "notice": {
     "chapter": "章",
