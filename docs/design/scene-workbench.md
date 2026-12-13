@@ -16,7 +16,7 @@
 >
 > **这一版不做的：**事实、知情、伏笔、吃书分析、"定稿进正史"，都要等抽取实验之后。场次、版本、和节点的关联从第一天起跟着项目包一起导出导入。
 
-Status: **proposed**; approved when this PR is merged. Author: architect. Nothing here is implemented; tasks are cut from section 14 once it is merged.
+Status: **proposed**; approved when this PR is merged. Author: architect. Nothing here is implemented; tasks are cut from section 14 once it is merged. Amended by `text-outputs.md` section 9: the origin `imported`, a working draft per format, and `source_version_id` on a version.
 
 All examples are invented (`AGENTS.md` rule 1).
 
