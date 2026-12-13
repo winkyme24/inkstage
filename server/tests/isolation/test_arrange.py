@@ -309,14 +309,14 @@ async def test_arrange_refuses_changed_piece(client, configured, change):
     url = f"{outline_url(project_id)}/{second}"
     if change == "edited":
         assert (
-            await client.patch(url, json={"purpose": "New purpose"})
+            await client.patch(url, json={"purpose": "New purpose", "revision": 1})
         ).status_code == 200
     elif change == "placed":
         assert (
-            await client.post(f"{url}/move", json={"parent_id": None})
+            await client.post(f"{url}/move", json={"parent_id": None, "revision": 1})
         ).status_code == 200
     else:
-        assert (await client.delete(url)).status_code == 204
+        assert (await client.delete(url, params={"revision": 1})).status_code == 204
     response = await client.post(
         item_path(path, run["items"][0]), json={"moves": moves, "accept_changes": True}
     )
@@ -337,14 +337,16 @@ async def test_arrange_rechecks_placed_reference(client, configured, change):
     path, run = await run_arrange(client, configured, [ordering(moves)])
     url = f"{outline_url(project_id)}/{ref}"
     if change == "deleted":
-        assert (await client.delete(url)).status_code == 204
+        assert (await client.delete(url, params={"revision": 1})).status_code == 204
     elif change == "edited":
         assert (
-            await client.patch(url, json={"title": "A revised reference"})
+            await client.patch(
+                url, json={"title": "A revised reference", "revision": 1}
+            )
         ).status_code == 200
     else:
         assert (
-            await client.post(f"{url}/move", json={"parent_id": parent})
+            await client.post(f"{url}/move", json={"parent_id": parent, "revision": 1})
         ).status_code == 200
     await make_node(client, project_id, "New unplaced", unplaced=True)
     await make_node(client, project_id, "New placed")

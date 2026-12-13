@@ -189,7 +189,8 @@ async def test_children_are_here_and_count_as_surroundings(client, configured, t
     assert run["manifest"]["surroundings"] == [anchor, first, second]
     assert (
         await client.patch(
-            f"{outline_url(project_id)}/{second}", json={"body": "Changed"}
+            f"{outline_url(project_id)}/{second}",
+            json={"body": "Changed", "revision": 1},
         )
     ).status_code == 200
     body = {"nodes": [{"title": "A beat"}]}
@@ -250,12 +251,14 @@ async def test_enqueue_checks_anchor_and_inputs(client, configured, tool):
     else:
         await rejects("body.input.note", input={"note": "x" * 2001})
     if tool == "ground_emotion":
+        revision = 1
         for purpose in (None, "", " "):
-            assert (
-                await client.patch(
-                    f"{outline_url(project_id)}/{second}", json={"purpose": purpose}
-                )
-            ).status_code == 200
+            changed = await client.patch(
+                f"{outline_url(project_id)}/{second}",
+                json={"purpose": purpose, "revision": revision},
+            )
+            assert changed.status_code == 200
+            revision = changed.json()["revision"]
             await rejects(
                 "body.anchor.node_id",
                 "assist_purpose_required",

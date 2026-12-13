@@ -142,12 +142,13 @@ async def test_active_adoption_survives_manual_deletion_of_all_its_nodes(
     assert adopted.status_code == 201, adopted.text
     first, second = adopted.json()["nodes"]
     outline = outline_url(project_id)
-    assert (await client.delete(f"{outline}/{first['id']}")).status_code == 204
     expected = {"adoption_id": adopted.json()["adoption"]["id"]}
-    assert await conflict(client, endpoint, "assist.already_adopted") == expected
-    assert (await client.delete(f"{outline}/{second['id']}")).status_code == 204
-
-    assert await conflict(client, endpoint, "assist.already_adopted") == expected
+    for node in (first, second):
+        deleted = await client.delete(
+            f"{outline}/{node['id']}", params={"revision": node["revision"]}
+        )
+        assert deleted.status_code == 204
+        assert await conflict(client, endpoint, "assist.already_adopted") == expected
 
 
 async def test_nodes_cap_counts_nested_nodes(client, configured):
@@ -209,14 +210,20 @@ async def test_anchor_drift_is_never_overridden(client, configured, what, how):
     key = {"node": inside, "left": left, "parent": parent, "span": inside}[what]
     if how == "edit":
         assert (
-            await client.patch(f"{outline}/{key}", json={"title": "Changed"})
+            await client.patch(
+                f"{outline}/{key}", json={"title": "Changed", "revision": 1}
+            )
         ).status_code == 200
     elif how == "move":
         assert (
-            await client.post(f"{outline}/{key}/move", json={"parent_id": None})
+            await client.post(
+                f"{outline}/{key}/move", json={"parent_id": None, "revision": 1}
+            )
         ).status_code == 200
     elif how == "delete":
-        assert (await client.delete(f"{outline}/{key}")).status_code == 204
+        assert (
+            await client.delete(f"{outline}/{key}", params={"revision": 1})
+        ).status_code == 204
     else:
         await make_node(
             client, project_id, "New inside", parent_id=parent, after_id=left
@@ -240,13 +247,18 @@ async def test_surroundings_report_changed_added_removed(client, configured):
     path, items = await proposal(client, configured, {"node_id": anchor})
     endpoint = item_path(path, items[1])
     assert (
-        await client.patch(f"{outline}/{upstream}", json={"title": "Edited"})
+        await client.patch(
+            f"{outline}/{upstream}", json={"title": "Edited", "revision": 1}
+        )
     ).status_code == 200
-    assert (await client.delete(f"{outline}/{removed}")).status_code == 204
+    assert (
+        await client.delete(f"{outline}/{removed}", params={"revision": 1})
+    ).status_code == 204
     new = await make_node(client, project_id, "New upstream", before_id=anchor)
     assert (
         await client.post(
-            f"{outline}/{moved}/move", json={"parent_id": None, "before_id": anchor}
+            f"{outline}/{moved}/move",
+            json={"parent_id": None, "before_id": anchor, "revision": 1},
         )
     ).status_code == 200
     assert await conflict(client, endpoint, "assist.outline_changed") == {
@@ -306,7 +318,8 @@ async def test_only_revisions_and_surroundings_matter(client, configured):
         ).update(UUID(anchor), position=8)
     assert (
         await client.patch(
-            f"{outline_url(project_id)}/{outside}", json={"title": "Changed outside"}
+            f"{outline_url(project_id)}/{outside}",
+            json={"title": "Changed outside", "revision": 1},
         )
     ).status_code == 200
     response = await client.post(

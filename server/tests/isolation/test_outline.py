@@ -91,7 +91,13 @@ async def test_outline_tree_and_parked_nodes(
     assert with_bodies["purpose"] == detail["purpose"] == root["purpose"]
     assert with_bodies["children"][0]["body"] is None
     cleared = await client.patch(
-        f"{outline}/{root['id']}", json={"body": None, "purpose": None, "pinned": False}
+        f"{outline}/{root['id']}",
+        json={
+            "revision": root["revision"],
+            "body": None,
+            "purpose": None,
+            "pinned": False,
+        },
     )
     assert cleared.status_code == 200
     assert cleared.json()["body"] is None and cleared.json()["purpose"] is None
@@ -124,7 +130,8 @@ async def test_unplaced_append_and_renumber(
             )
 
     response = await client.post(
-        f"{outline}/{placed['id']}/move", json={"unplace": True}
+        f"{outline}/{placed['id']}/move",
+        json={"unplace": True, "revision": placed["revision"]},
     )
     assert response.status_code == 200
     rows = (await client.get(outline)).json()["unplaced"]
@@ -139,7 +146,8 @@ async def test_unplaced_append_and_renumber(
         ).all() == [(POSITION_GAP, 1), (2 * POSITION_GAP, 1), (3 * POSITION_GAP, 2)]
 
     response = await client.post(
-        f"{outline}/{first['id']}/move", json={"parent_id": None}
+        f"{outline}/{first['id']}/move",
+        json={"parent_id": None, "revision": first["revision"]},
     )
     assert response.status_code == 200
     async with engine.connect() as conn:
@@ -206,7 +214,13 @@ async def test_outline_moves_cycles_depth_and_unplacing(
     client: AsyncClient, outline: str
 ) -> None:
     async def move(node: dict, **fields: object) -> Response:
-        return await client.post(f"{outline}/{node['id']}/move", json=fields)
+        response = await client.post(
+            f"{outline}/{node['id']}/move",
+            json={"revision": node["revision"], **fields},
+        )
+        if response.status_code == 200:
+            node["revision"] = response.json()["revision"]
+        return response
 
     first = await create(client, outline, "First")
     second = await create(client, outline, "Second")
@@ -310,7 +324,17 @@ async def test_outline_bulk_and_subtree_delete(
     )
     assert (await client.get(outline)).json() == before
 
-    assert (await client.delete(f"{outline}/{made['id']}")).status_code == 204
+    assert (
+        await client.patch(
+            f"{outline}/{leaf['id']}",
+            json={"revision": leaf["revision"], "title": "Updated leaf"},
+        )
+    ).status_code == 200
+    assert (
+        await client.delete(
+            f"{outline}/{made['id']}", params={"revision": made["revision"]}
+        )
+    ).status_code == 204
     deleted = {UUID(row["id"]) for row in (made, nested, leaf)}
     for identifier in deleted:
         assert (await client.get(f"{outline}/{identifier}")).status_code == 404
@@ -387,11 +411,14 @@ async def test_outline_entity_references(
     entity_path = f"/api/projects/{project}/entities/{live}"
     assert (await client.delete(entity_path)).status_code == 204
     item_path = f"{outline}/{row['id']}"
-    changed = await client.patch(item_path, json={"title": "Sample changed"})
+    changed = await client.patch(
+        item_path, json={"title": "Sample changed", "revision": row["revision"]}
+    )
     assert changed.json()["entities"] == [{"id": live, "missing": True}]
-    assert (await client.patch(item_path, json={"entity_ids": [live]})).json()[
-        "entities"
-    ] == changed.json()["entities"]
+    revision = changed.json()["revision"]
+    assert (
+        await client.patch(item_path, json={"entity_ids": [live], "revision": revision})
+    ).json()["entities"] == changed.json()["entities"]
     errors = []
     for identifier in (foreign, cross_project, live, str(uuid4())):
         response = await client.post(
@@ -421,7 +448,10 @@ async def test_outline_entity_references(
         "value_error",
     )
     invalid(
-        await client.patch(item_path, json={"entity_ids": [live, live]}), "value_error"
+        await client.patch(
+            item_path, json={"entity_ids": [live, live], "revision": revision}
+        ),
+        "value_error",
     )
 
 
@@ -436,16 +466,29 @@ async def test_outline_validation_and_deleted_project(
         ),
         "extra_forbidden",
     )
-    invalid(await client.patch(path, json={"origin_item_id": None}), "extra_forbidden")
-    invalid(await client.patch(path, json={"parent_id": None}), "extra_forbidden")
+    revision = row["revision"]
+    invalid(
+        await client.patch(path, json={"revision": revision, "origin_item_id": None}),
+        "extra_forbidden",
+    )
+    invalid(
+        await client.patch(path, json={"revision": revision, "parent_id": None}),
+        "extra_forbidden",
+    )
     for key in ("title", "pinned", "state", "entity_ids"):
-        invalid(await client.patch(path, json={key: None}), "null_not_allowed")
+        invalid(
+            await client.patch(path, json={"revision": revision, key: None}),
+            "null_not_allowed",
+        )
     for key in ("title", "body", "purpose"):
         for char in ("\x00", "\x1f"):
             changed = {key: f"a{char}b"}
             node = {"title": "Sample", **changed}
             invalid(await client.post(outline, json=node), "value_error")
-            invalid(await client.patch(path, json=changed), "value_error")
+            invalid(
+                await client.patch(path, json={"revision": revision, **changed}),
+                "value_error",
+            )
             invalid(
                 await client.post(f"{outline}/bulk", json={"nodes": [node]}),
                 "value_error",
@@ -457,10 +500,13 @@ async def test_outline_validation_and_deleted_project(
         "outline_placement_conflict",
     )
     invalid(
-        await client.post(f"{path}/move", json={"parent_id": None, "unplace": True}),
+        await client.post(
+            f"{path}/move",
+            json={"revision": revision, "parent_id": None, "unplace": True},
+        ),
         "outline_placement_conflict",
     )
-    invalid(await client.post(f"{path}/move", json={}), "missing")
+    invalid(await client.post(f"{path}/move", json={"revision": revision}), "missing")
     invalid(
         await client.post(
             outline,
@@ -475,12 +521,15 @@ async def test_outline_validation_and_deleted_project(
         ("GET", outline, None),
         ("POST", outline, {"title": "Sample"}),
         ("GET", path, None),
-        ("PATCH", path, {"title": "Sample"}),
+        ("PATCH", path, {"revision": revision, "title": "Sample"}),
         ("DELETE", path, None),
-        ("POST", f"{path}/move", {"parent_id": None}),
+        ("POST", f"{path}/move", {"revision": revision, "parent_id": None}),
         ("POST", f"{outline}/bulk", {"nodes": [{"title": "Sample"}]}),
     ):
-        assert (await client.request(method, url, json=data)).status_code == 404
+        params = {"revision": revision} if method == "DELETE" else None
+        assert (
+            await client.request(method, url, json=data, params=params)
+        ).status_code == 404
 
 
 async def test_outline_db_constraints_and_writer(
@@ -543,10 +592,16 @@ async def test_revision_tracks_author_edits_only(
     second = await create(client, outline, "Second revision sample")
     assert first["revision"] == second["revision"] == 1
     path = f"{outline}/{first['id']}"
-    changed = (await client.patch(path, json={"body": "Invented change"})).json()
+    changed = (
+        await client.patch(
+            path, json={"revision": first["revision"], "body": "Invented change"}
+        )
+    ).json()
     assert changed["revision"] == 2
     for data in ({}, {"body": "Invented change"}):
-        unchanged = (await client.patch(path, json=data)).json()
+        unchanged = (
+            await client.patch(path, json={"revision": changed["revision"], **data})
+        ).json()
         assert unchanged["revision"] == 2
         assert unchanged["updated_at"] == changed["updated_at"]
     for revision, placement in enumerate(
@@ -557,7 +612,9 @@ async def test_revision_tracks_author_edits_only(
         ),
         start=3,
     ):
-        response = await client.post(f"{path}/move", json=placement)
+        response = await client.post(
+            f"{path}/move", json={"revision": revision - 1, **placement}
+        )
         assert response.status_code == 200 and response.json()["revision"] == revision
     assert (await client.get(f"{outline}/{second['id']}")).json()["revision"] == 1
     bulk = await client.post(
@@ -569,7 +626,7 @@ async def test_revision_tracks_author_edits_only(
     assert bulk.status_code == 201
     inserted = bulk.json()[0]
     assert inserted["revision"] == inserted["children"][0]["revision"] == 1
-    assert (await client.delete(path)).status_code == 204
+    assert (await client.delete(path, params={"revision": revision})).status_code == 204
     table = OutlineNode.__table__
     async with engine.connect() as connection:
         assert (
@@ -578,3 +635,42 @@ async def test_revision_tracks_author_edits_only(
             )
             == 5
         )
+
+
+async def test_outline_edits_reject_missing_and_stale_revisions(
+    client: AsyncClient, outline: str, account_factory: AccountFactory
+) -> None:
+    node = await create(client, outline, "Original title")
+    path = f"{outline}/{node['id']}"
+    base_revision = node["revision"]
+    first = await client.patch(
+        path, json={"revision": base_revision, "title": "First edit"}
+    )
+    assert first.status_code == 200
+    edited = first.json()
+
+    async def edit(method: str, revision: int | None) -> Response:
+        fields = {} if revision is None else {"revision": revision}
+        if method == "DELETE":
+            return await client.delete(path, params=fields)
+        if method == "POST":
+            return await client.post(f"{path}/move", json={"unplace": True, **fields})
+        return await client.patch(path, json={"title": "Second edit", **fields})
+
+    for method in ("PATCH", "POST", "DELETE"):
+        invalid(await edit(method, None), "missing")
+        conflict = await edit(method, base_revision)
+        assert conflict.status_code == 409
+        error = conflict.json()["error"]
+        assert error["code"] == "revision_conflict"
+        assert error["params"] == {"current_revision": edited["revision"]}
+        assert (await client.get(path)).json() == edited
+
+    foreign = await account_factory()
+    client.cookies.clear()
+    await login(client, foreign.email)
+    for method in ("PATCH", "POST", "DELETE"):
+        for revision in (base_revision, edited["revision"]):
+            denied = await edit(method, revision)
+            assert denied.status_code == 404
+            assert denied.json()["error"]["code"] == "not_found"

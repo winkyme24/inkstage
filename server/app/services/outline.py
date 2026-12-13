@@ -105,6 +105,15 @@ class OutlineStore:
     async def get(self, node_id: UUID) -> OutlineNode:
         return await self._nodes.get(node_id)
 
+    async def _for_edit(self, node_id: UUID, revision: int | None) -> OutlineNode:
+        self._require_lock()
+        node = await self.get(node_id)
+        if revision is not None and revision != node.revision:
+            raise AppError(
+                "revision_conflict", 409, {"current_revision": node.revision}
+            )
+        return node
+
     async def list_nodes(
         self, *, origin_item_id: UUID | None = None
     ) -> list[OutlineNode]:
@@ -300,10 +309,11 @@ class OutlineStore:
             unplaced_order=unplaced_order,
         )
 
-    async def update(self, node_id: UUID, data: OutlinePatch) -> OutlineNode:
-        self._require_lock()
-        node = await self.get(node_id)
-        changes = data.model_dump(mode="json", exclude_unset=True)
+    async def update(
+        self, node_id: UUID, data: OutlinePatch, *, revision: int | None = None
+    ) -> OutlineNode:
+        node = await self._for_edit(node_id, revision)
+        changes = data.model_dump(mode="json", exclude_unset=True, exclude={"revision"})
         if data.entity_ids is not None:
             await self._validate_entities(data.entity_ids, node.entity_ids)
         if not any(getattr(node, field) != value for field, value in changes.items()):
@@ -315,9 +325,10 @@ class OutlineStore:
     async def _subtree(self, node: OutlineNode) -> OutlineBranch:
         return outline_branches(await self.list_nodes())[node.id]
 
-    async def move(self, node_id: UUID, data: OutlineMove) -> OutlineNode:
-        self._require_lock()
-        node = await self.get(node_id)
+    async def move(
+        self, node_id: UUID, data: OutlineMove, *, revision: int | None = None
+    ) -> OutlineNode:
+        node = await self._for_edit(node_id, revision)
         subtree = await self._subtree(node)
         position = None
         unplaced_order = None
@@ -340,9 +351,8 @@ class OutlineStore:
             revision=node.revision + 1,
         )
 
-    async def delete(self, node_id: UUID) -> None:
-        self._require_lock()
-        subtree = await self._subtree(await self.get(node_id))
+    async def delete(self, node_id: UUID, *, revision: int | None = None) -> None:
+        subtree = await self._subtree(await self._for_edit(node_id, revision))
         now = utc_now()
         for node in subtree.walk():
             await self._nodes.soft_delete(node.id, deleted_at=now, updated_at=now)

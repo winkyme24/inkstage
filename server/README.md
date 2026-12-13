@@ -262,6 +262,16 @@ model output is stored in the metering tables.
 的模型服务，且两个模型档位都只配置本机服务。若该服务要求开启
 `INKSTAGE_ALLOW_PRIVATE_BASE_URLS=true`，请仅对可信的本机服务使用该设置。
 
+## Bundle export and import limits (Task 020)
+
+`GET /api/projects/{project_id}/export?format=bundle` includes the complete
+download even when it exceeds the size or record limits of
+`POST /api/projects/import`. For those downloads, `Inkstage-Import-Exceeds`
+lists the exceeded limits as comma-separated names. `bytes` measures the
+encoded JSON body. The record counts use `rules`, `entities`,
+`entity_revisions`, `outline_nodes` and `ideas`. Downloads within those limits
+and Markdown exports omit the header.
+
 ## Errors and shared types
 
 Errors use `{"error":{"code":"...","message":"...","params":{}}}`.
