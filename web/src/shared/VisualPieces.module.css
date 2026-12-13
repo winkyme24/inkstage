@@ -78,6 +78,10 @@
   gap: var(--space-1) var(--space-2);
 }
 
+.optionMeta {
+  margin-inline-start: auto;
+}
+
 .optionTitle {
   font-size: var(--text-option);
   letter-spacing: var(--tracking-option);
