@@ -9,13 +9,30 @@ const scope = {
   resourceId: "sample-node",
 };
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-  window.localStorage.clear();
-  window.sessionStorage.clear();
-});
+afterEach(() => vi.unstubAllGlobals());
+
+function memoryStorage(): Storage {
+  const values = new Map<string, string>();
+  return {
+    get length() {
+      return values.size;
+    },
+    key: (index) => [...values.keys()][index] ?? null,
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => {
+      values.set(key, value);
+    },
+    removeItem: (key) => {
+      values.delete(key);
+    },
+    clear: () => values.clear(),
+  };
+}
 
 it("checks closed ownership concurrently and retries confirmed cleanup after reopening", async () => {
+  const storage = memoryStorage();
+  vi.stubGlobal("localStorage", storage);
+  vi.stubGlobal("sessionStorage", memoryStorage());
   const live = new Set(["inkstage:draft-tab:source"]);
   const shared = new Map<string, number>();
   vi.stubGlobal("navigator", {
@@ -40,7 +57,6 @@ it("checks closed ownership concurrently and retries confirmed cleanup after reo
       },
     },
   });
-  const storage = window.localStorage;
   const withClosedOwner = async <T>(id: string, action: () => T) =>
     live.has(`inkstage:draft-tab:${id}`) ? undefined : action();
   const source = new DraftStore("source", storage, undefined, withClosedOwner);

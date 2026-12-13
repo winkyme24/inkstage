@@ -242,9 +242,7 @@ it("offers only edited fields when a newer version also changed other fields", a
   fireEvent.change(await screen.findByRole("textbox", { name: "Body" }), {
     target: { value: "My body" },
   });
-  await userEvent.click(
-    screen.getByRole("button", { name: "Save", exact: true }),
-  );
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
   const dialog = await screen.findByRole("dialog", { name: /Two versions of/ });
   expect(within(dialog).getByText("My body")).toBeVisible();
   expect(within(dialog).getByText("Other body")).toBeVisible();
@@ -296,9 +294,7 @@ it("rebases a draft with an unknown save outcome after a confirmed move", async 
     revision: 2,
     retryRequired: true,
   });
-  await userEvent.click(
-    screen.getByRole("button", { name: "Save", exact: true }),
-  );
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(store.list(account.id, scope)).toEqual([]));
   expect(write).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
