@@ -329,7 +329,7 @@ it("keeps live or changed source drafts and removes an unchanged closed source a
     revision: 2,
   });
   const view = editor(current, load, write);
-  let source = first.write(scope, 1, "Sample", { body: "First version" }).draft;
+  const source = first.write(scope, 1, "Sample", { body: "First version" }).draft;
   expect(await current.owner(source)).toBe("open");
   expect(await current.discardClosed(scope, source)).toBe(false);
   act(() => view.result.current.openDraft(source));
@@ -341,9 +341,8 @@ it("keeps live or changed source drafts and removes an unchanged closed source a
   expect(await current.owner(newer)).toBe("closed");
   await act(async () => expect(await view.result.current.save()).toBe(true));
   expect(first.has(newer)).toBe(true);
-  source = newer;
-  act(() => view.result.current.openDraft(source));
+  act(() => view.result.current.openDraft(newer));
   await act(async () => expect(await view.result.current.save()).toBe(true));
-  expect(first.has(source)).toBe(false);
+  expect(first.has(newer)).toBe(false);
   view.unmount();
 });
