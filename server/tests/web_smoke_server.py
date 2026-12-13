@@ -5,6 +5,7 @@ import os
 import socket
 import sys
 from importlib import import_module
+from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import uvicorn
@@ -14,7 +15,7 @@ from alembic.config import Config
 from app.cli import execute, parser
 from app.core.config import SERVER_DIR, Settings
 from app.core.crypto import generate_master_key
-from tests.adoption_smoke_fixture import AdoptionSmokeAdapter
+from tests.adoption_smoke_fixture import WorkbenchSmokeAdapter
 
 
 class SmokeServer(uvicorn.Server):
@@ -23,7 +24,7 @@ class SmokeServer(uvicorn.Server):
         if self.started:
             if "--setup" not in sys.argv:
                 import_module("app.main").app.state.ai.adapters = {
-                    "anthropic": AdoptionSmokeAdapter(),
+                    "anthropic": WorkbenchSmokeAdapter(),
                 }
             label = (
                 "Inkstage setup smoke" if "--setup" in sys.argv else "Inkstage smoke"
@@ -70,6 +71,13 @@ def main() -> None:
             INKSTAGE_ARGON2_MEMORY_COST="8",
             INKSTAGE_ARGON2_PARALLELISM="1",
         )
+        pricing = Path(data_dir) / "smoke-pricing.yaml"
+        pricing.write_text(
+            "anthropic:\n  sample:\n    token_in: '2'\n    token_out: '4'\n"
+            "    token_cache_write: '3'\n    token_cache_read: '0.5'\n",
+            encoding="utf-8",
+        )
+        os.environ["INKSTAGE_PRICING_FILE"] = str(pricing)
         if setup:
             os.environ["INKSTAGE_SETUP_TOKEN"] = token
             # Chromium mocks the compatible service at a loopback address.
@@ -79,17 +87,20 @@ def main() -> None:
             args = parser().parse_args(["create-admin", "--email", email])
             asyncio.run(execute(args, Settings(), password))
             local, domain = email.split("@", 1)
-            for suffix in ("adoption-en", "adoption-zh-cn", "arrange", "book"):
-                adoption_email = f"{local}+{suffix}@{domain}"
-                adoption_args = parser().parse_args(
-                    ["create-user", "--email", adoption_email, "--role", "user"]
+            for suffix in (
+                "adoption-en",
+                "adoption-zh-cn",
+                "arrange",
+                "book",
+                "help-cards",
+                "scene-runs-en",
+                "scene-runs-zh-cn",
+            ):
+                fixture_email = f"{local}+{suffix}@{domain}"
+                fixture_args = parser().parse_args(
+                    ["create-user", "--email", fixture_email, "--role", "user"]
                 )
-                asyncio.run(execute(adoption_args, Settings(), password))
-            cast_email = f"{local}+help-cards@{domain}"
-            cast_args = parser().parse_args(
-                ["create-user", "--email", cast_email, "--role", "user"]
-            )
-            asyncio.run(execute(cast_args, Settings(), password))
+                asyncio.run(execute(fixture_args, Settings(), password))
         SmokeServer(uvicorn.Config("app.main:app", access_log=False)).run(
             sockets=[listener]
         )

@@ -168,7 +168,10 @@ test("reaches the author screens by keyboard and keeps focus through editing", a
     ["/me/keys", /^Add a model key/u],
   ] as const) {
     if (url.endsWith("/transfer") && !(await link(url).isVisible())) {
-      await enter(page, page.getByRole("button", { name: "More", exact: true }));
+      await enter(
+        page,
+        page.getByRole("button", { name: "More", exact: true }),
+      );
     }
     await enter(page, link(url));
     const control = page

@@ -1162,6 +1162,9 @@
             "title": "Common Characters",
             "type": "integer"
           },
+          "context_digest": {
+            "$ref": "#/components/schemas/Digest"
+          },
           "context_size": {
             "$ref": "#/components/schemas/Size"
           },
@@ -1200,6 +1203,7 @@
         },
         "required": [
           "context_size",
+          "context_digest",
           "available",
           "common_characters",
           "limit",
@@ -6456,6 +6460,16 @@
           "options": {
             "$ref": "#/components/schemas/RunOptions"
           },
+          "scene_submission": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SceneSubmission"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "session_id": {
             "anyOf": [
               {
@@ -6655,6 +6669,11 @@
           },
           "unknown_cost_calls": {
             "title": "Unknown Cost Calls",
+            "type": "integer"
+          },
+          "unsettled_calls": {
+            "default": 0,
+            "title": "Unsettled Calls",
             "type": "integer"
           },
           "updated_at": {
@@ -7873,6 +7892,32 @@
           "draft"
         ],
         "type": "string"
+      },
+      "SceneSubmission": {
+        "additionalProperties": false,
+        "properties": {
+          "context_digest": {
+            "$ref": "#/components/schemas/Digest"
+          },
+          "previous_run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Run Id"
+          }
+        },
+        "required": [
+          "previous_run_id",
+          "context_digest"
+        ],
+        "title": "SceneSubmission",
+        "type": "object"
       },
       "SceneSummary": {
         "properties": {
@@ -11204,6 +11249,33 @@
                 }
               ],
               "title": "Session Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scene_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Scene Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "has_options",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Has Options",
+              "type": "boolean"
             }
           },
           {

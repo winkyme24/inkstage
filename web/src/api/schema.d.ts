@@ -1581,6 +1581,7 @@ export interface components {
             common_blocks: components["schemas"]["ContextBlockSize"][];
             /** Common Characters */
             common_characters: number;
+            context_digest: components["schemas"]["Digest"];
             context_size: components["schemas"]["Size"];
             /** Cut Details */
             cut_details: components["schemas"]["ContextCut"][];
@@ -3210,6 +3211,7 @@ export interface components {
                 [key: string]: unknown;
             };
             options?: components["schemas"]["RunOptions"];
+            scene_submission?: components["schemas"]["SceneSubmission"] | null;
             /** Session Id */
             session_id?: string | null;
             /** Skip No Room */
@@ -3283,6 +3285,11 @@ export interface components {
             tool: components["schemas"]["ToolCode"];
             /** Unknown Cost Calls */
             unknown_cost_calls: number;
+            /**
+             * Unsettled Calls
+             * @default 0
+             */
+            unsettled_calls: number;
             /**
              * Updated At
              * Format: date-time
@@ -3679,6 +3686,12 @@ export interface components {
         };
         /** @enum {string} */
         SceneStatus: "idea" | "draft";
+        /** SceneSubmission */
+        SceneSubmission: {
+            context_digest: components["schemas"]["Digest"];
+            /** Previous Run Id */
+            previous_run_id: string | null;
+        };
         /** SceneSummary */
         SceneSummary: {
             /** Chosen Char Count */
@@ -5203,6 +5216,8 @@ export interface operations {
                 tool?: components["schemas"]["ToolCode"] | string | null;
                 status?: components["schemas"]["RunStatus"] | null;
                 session_id?: string | null;
+                scene_id?: string | null;
+                has_options?: boolean;
                 offset?: number;
                 limit?: number;
             };
