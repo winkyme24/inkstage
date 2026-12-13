@@ -96,8 +96,8 @@ export function useIdeaDraft<T extends DraftFields>(
     };
   }, [accountId, projectId, resource, resourceId, store]);
 
-  function write(fields: T) {
-    const result = store.write<T>(scope, 0, title, fields);
+  function write(fields: T, requireRetry = false) {
+    const result = store.write<T>(scope, 0, title, fields, requireRetry);
     current.current = result.draft;
     setDraft(result.draft);
     setStored(result.stored);
@@ -133,7 +133,7 @@ export function useIdeaDraft<T extends DraftFields>(
     clear,
     save,
     open(other: Draft<T>, fallback: T) {
-      write({ ...fallback, ...other.fields });
+      write({ ...fallback, ...other.fields }, other.retryRequired);
     },
   };
 }

@@ -42,22 +42,37 @@ function Candidate<Entry extends Draft>({
   const [ownership, setOwnership] = useState<"open" | "closed" | "unknown">(
     "unknown",
   );
+  const [checking, setChecking] = useState(!own && !!entry.lockedOwner);
   const [confirm, setConfirm] = useState(false);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let active = true;
-    function refresh() {
-      void owner(entry).then((result) => {
-        if (active) setOwnership(result);
-      });
+    let running = false;
+    let timer: number | undefined;
+    async function refresh() {
+      if (running) return;
+      window.clearTimeout(timer);
+      running = true;
+      const result = await owner(entry).catch(() => "unknown" as const);
+      running = false;
+      if (!active) return;
+      setOwnership(result);
+      setChecking(false);
+      if (!own && result === "open" && !document.hidden)
+        timer = window.setTimeout(() => void refresh(), 1000);
     }
-    refresh();
+    void refresh();
     window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
     return () => {
       active = false;
+      window.clearTimeout(timer);
       window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
     };
-  }, [entry, owner]);
+  }, [entry, own, owner]);
+
+  if (checking) return null;
 
   return (
     <>

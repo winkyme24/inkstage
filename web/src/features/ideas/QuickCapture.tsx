@@ -2,7 +2,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { fieldErrors } from "../../api/errors";
-import { PrimaryAction } from "../../shared/Actions";
+import { PrimaryAction, QuietAction, QuietLink } from "../../shared/Actions";
 import { DraftDialog } from "../../shared/Dialog";
 import { GrowingTextarea } from "../../shared/Fields";
 import { Notice } from "../../shared/Notice";
@@ -12,6 +12,7 @@ import { useApi } from "../../shell/api-context";
 import { useProject } from "../../shell/project-context";
 import {
   hasDraftText,
+  ideaPath,
   ideaTextLimit,
   outcomeUnknown,
   useCompositionGuard,
@@ -56,6 +57,7 @@ function CaptureForm({
   const inputId = useId();
   const hintId = useId();
   const [open, setOpen] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
   const receipt = useSavedReceipt();
   const submitting = useRef(false);
   const draft = useIdeaDraft<{ text: string }>(
@@ -91,11 +93,13 @@ function CaptureForm({
     ? fieldErrors(failure, i18n, ["text"]).text
     : undefined;
   const ready = !save.isPending && hasDraftText(text, ideaTextLimit);
-  function submit() {
+  const uncertainCreation = Boolean(draft.draft?.retryRequired);
+  function submit(retryCreation = false) {
     const snapshot = draft.current.current;
     if (
       !snapshot ||
       !ready ||
+      (snapshot.retryRequired && !retryCreation) ||
       composition.composing.current ||
       submitting.current
     )
@@ -105,15 +109,18 @@ function CaptureForm({
     save.mutate(snapshot);
   }
 
-  const saveButton = (
+  const saveButton = uncertainCreation ? (
+    <QuietAction type="button" disabled={!ready} onClick={() => submit(true)}>
+      {t("ideas:createAnyway")}
+    </QuietAction>
+  ) : (
     <PrimaryAction type="submit" form={formId} disabled={!ready}>
       {save.isPending ? t("patterns:saving") : t("patterns:save")}
     </PrimaryAction>
   );
   let message = failure && !textError ? failure.message : undefined;
   if (!save.isPending && !save.isError) {
-    if (draft.draft?.retryRequired) message = t("ideas:checkLastSave");
-    else if (draft.draft?.failed) message = t("drafts:autosavePaused");
+    if (draft.draft?.failed) message = t("drafts:actionFailed");
   }
   const count = Array.from(text).length;
   const form = (
@@ -142,8 +149,10 @@ function CaptureForm({
           aria-describedby={hintId}
           aria-invalid={textError ? true : undefined}
           onChange={(next) => {
-            if (next) draft.write({ text: next });
+            if (next || draft.current.current?.retryRequired)
+              draft.write({ text: next });
             else draft.clear();
+            setCopyFailed(false);
             receipt.clear();
             if (save.isError) save.reset();
           }}
@@ -169,7 +178,36 @@ function CaptureForm({
         )}
         {textError && <p role="alert">{textError}</p>}
       </div>
-      {message && <Notice tone="warning">{message}</Notice>}
+      {uncertainCreation ? (
+        <Notice
+          tone="warning"
+          action={
+            <>
+              <QuietLink to={ideaPath(id)} target="_blank" rel="noopener">
+                {t("ideas:checkIdeaList")}
+              </QuietLink>
+              <QuietAction
+                type="button"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(text);
+                    setCopyFailed(false);
+                  } catch {
+                    setCopyFailed(true);
+                  }
+                }}
+              >
+                {t("drafts:copy")}
+              </QuietAction>
+            </>
+          }
+        >
+          {t("ideas:checkLastSave")}
+        </Notice>
+      ) : (
+        message && <Notice tone="warning">{message}</Notice>
+      )}
+      {copyFailed && <Notice tone="warning">{t("drafts:copyFailed")}</Notice>}
     </form>
   );
 

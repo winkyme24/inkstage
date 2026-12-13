@@ -350,12 +350,12 @@
       "scene_write": "Write scene"
     },
     "SceneStatus": {
-      "draft": "Draft",
-      "idea": "Idea"
+      "draft": "Writing",
+      "idea": "Not started"
     },
     "Size": {
       "standard": "Standard",
-      "wide": "Wide"
+      "wide": "More context"
     },
     "State": {
       "fixed": "Fixed",

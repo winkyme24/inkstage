@@ -34,6 +34,7 @@ from app.services.entity_data import (
 
 router = APIRouter(prefix="/api/projects/{project_id}/entities")
 RevisionPath = Annotated[int, Path(ge=1, le=2**31 - 1)]
+RevisionQuery = Annotated[int | None, Query(ge=1, le=2**31 - 1)]
 
 
 class CitationOutput(BaseModel):
@@ -163,13 +164,17 @@ async def change_entity(
 
 
 @router.delete("/{entity_id}", status_code=204)
-async def delete_entity(entity_id: UUID, store: WriteStore) -> None:
-    await store.delete(entity_id)
+async def delete_entity(
+    entity_id: UUID, store: WriteStore, revision: RevisionQuery = None
+) -> None:
+    await store.delete(entity_id, revision=revision)
 
 
 @router.post("/{entity_id}/restore", response_model=EntityOutput)
-async def restore_entity(entity_id: UUID, store: WriteStore) -> dict[str, object]:
-    return await store.output(await store.restore_deleted(entity_id))
+async def restore_entity(
+    entity_id: UUID, store: WriteStore, revision: RevisionQuery = None
+) -> dict[str, object]:
+    return await store.output(await store.restore_deleted(entity_id, revision=revision))
 
 
 def revision_metadata(row: EntityRevision) -> dict[str, object]:

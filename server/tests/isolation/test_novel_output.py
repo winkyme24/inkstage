@@ -58,6 +58,7 @@ async def test_registry_layout_export_and_isolation(
     )
     layout = await send(client, "GET", f"{endpoint}/layout")
     assert layout["revision"] == 0
+    assert layout["marks"] == layout["layout_changes"] == []
     assert layout["settings"]["form"] == "novel"
     assert "act_records" not in layout and "act_records" not in layout["settings"]
     layout["settings"]["paragraph_indent"] = False
@@ -294,6 +295,33 @@ async def test_context_only_delivers_declared_inputs_and_omits_excluded_scenes(
     for module in (ScenesOnly(), LayoutOnly()):
         monkeypatch.setitem(registry._FILE_OUTPUTS, "novel", module)
         await send(client, "GET", f"{endpoint}/report")
+
+
+async def test_save_layout_returns_the_grouping_notices_for_the_write(
+    client, configured
+):
+    project = configured[1]
+    endpoint = novel_path(project) + "/layout"
+    first = await make_scene(client, project, "Opening", placed=True)
+    second = await make_scene(client, project, "Following", placed=True)
+    initial = await send(client, "GET", endpoint)
+    marks = [
+        {"scene_id": first["id"], "start": "chapter", "heading": "Own heading"},
+        {"scene_id": second["id"], "start": "join"},
+    ]
+    data = {"settings": initial["settings"], "marks": marks, "revision": 0}
+    first_save = await send(client, "PUT", endpoint, json=data)
+    assert first_save["revision"] == 1
+    marks[0]["left_out"] = True
+    second_save = await send(client, "PUT", endpoint, json={**data, "revision": 1})
+    assert second_save["revision"] == 2
+    assert any(
+        change["code"] == "chapter_transferred"
+        and change["scene_id"] == first["id"]
+        and change["other_scene_id"] == second["id"]
+        for change in second_save["layout_changes"]
+    )
+    assert (await send(client, "GET", endpoint))["layout_changes"] == []
 
 
 async def test_export_labels_follow_project_language(client, configured):
