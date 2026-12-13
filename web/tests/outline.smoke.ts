@@ -91,6 +91,89 @@ test.afterEach(async ({ page }) => {
   if (reset.status() !== 401) await expect(reset).toBeOK();
 });
 
+test("keeps the longer source after its saved copy, reload, and close", async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(120_000);
+  const login = await page.request.post("/api/auth/login", {
+    data: {
+      email: process.env.INKSTAGE_SMOKE_EMAIL,
+      password: process.env.INKSTAGE_SMOKE_PASSWORD,
+    },
+  });
+  await expect(login).toBeOK();
+  await expect(
+    await page.request.patch("/api/me", { data: { locale: "en" } }),
+  ).toBeOK();
+  const projectResponse = await page.request.post("/api/projects", {
+    data: {
+      name: "Draft recovery sample",
+      writing_language: "en",
+    },
+  });
+  await expect(projectResponse).toBeOK();
+  const project =
+    (await projectResponse.json()) as components["schemas"]["ProjectOutput"];
+  const endpoint = `/api/projects/${project.id}/outline/nodes`;
+  const created = await page.request.post(endpoint, {
+    data: { title: "Sample passage" },
+  });
+  await expect(created).toBeOK();
+  const node = (await created.json()) as Node;
+  const nodeEndpoint = `${endpoint}/${node.id}`;
+  const location = new URL(`/p/${project.id}?node=${node.id}`, baseURL).href;
+  const shorter = "The first paragraph stays.";
+  const longer = `${shorter}\n\nThe second paragraph stays too.`;
+
+  const source = await page.context().newPage();
+  await source.route(`**${nodeEndpoint}`, async (route) => {
+    if (route.request().method() === "PATCH") {
+      await route.fulfill({
+        status: 422,
+        json: {
+          error: {
+            code: "validation_failed",
+            message: "Sample save was refused",
+            params: {},
+          },
+        },
+      });
+    } else await route.continue();
+  });
+  await source.goto(location);
+  const sourceBody = source.getByRole("textbox", { name: "Body", exact: true });
+  await sourceBody.fill(longer);
+  await sourceBody.press("Control+s");
+  await expect(
+    source.getByText("Sample save was refused", { exact: false }),
+  ).toBeVisible();
+
+  await page.goto(location);
+  const offer = page.getByRole("button", { name: "Open draft", exact: true });
+  await offer.click();
+  const copy = page.getByRole("textbox", { name: "Body", exact: true });
+  await expect(copy).toHaveValue(longer);
+  await copy.fill(shorter);
+  await copy.press("Control+s");
+  await expect
+    .poll(
+      async () =>
+        ((await (await page.request.get(nodeEndpoint)).json()) as Node).body,
+    )
+    .toBe(shorter);
+
+  await source.reload();
+  await expect(sourceBody).toHaveValue(longer);
+  await source.close();
+  await page.reload();
+  await expect(
+    page.getByText("A closed window left unsaved text."),
+  ).toBeVisible();
+  await offer.click();
+  await expect(copy).toHaveValue(longer);
+});
+
 for (const [locale, strings] of Object.entries(languages)) {
   test(`edits the outline against SQLite in ${locale}`, async ({ page }) => {
     test.setTimeout(120_000);

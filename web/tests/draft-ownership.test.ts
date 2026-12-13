@@ -29,7 +29,7 @@ function memoryStorage(): Storage {
   };
 }
 
-it("checks closed ownership concurrently and retries confirmed cleanup after reopening", async () => {
+it("checks ownership concurrently without deleting a saved copy?s longer source during reload or closure", async () => {
   const storage = memoryStorage();
   vi.stubGlobal("localStorage", storage);
   vi.stubGlobal("sessionStorage", memoryStorage());
@@ -61,43 +61,35 @@ it("checks closed ownership concurrently and retries confirmed cleanup after reo
     live.has(`inkstage:draft-tab:${id}`) ? undefined : action();
   const source = new DraftStore("source", storage, undefined, withClosedOwner);
   const current = await getDraftStore();
-  const original = source.write(scope, 1, "Node", {
-    body: "Recoverable text",
-  }).draft;
+  const longer = "The first paragraph.\n\nThe second paragraph.";
+  const original = source.write(scope, 1, "Node", { body: longer }).draft;
   const copy = current.write(
     scope,
     1,
     "Node",
-    original.fields,
+    { body: "The first paragraph." },
     false,
     original,
   ).draft;
   await current.save(copy, async () => 2);
   expect(await current.owner(original)).toBe("open");
-  expect(source.has(original)).toBe(true);
 
+  // The source's lock can be free between documents during a reload.
   live.delete("inkstage:draft-tab:source");
-  // Two observers must both see the closure, even if one is doing cleanup.
   expect(
     await Promise.all([current.owner(original), current.owner(original)]),
   ).toEqual(["closed", "closed"]);
-  expect(source.has(original)).toBe(false);
-
   live.add("inkstage:draft-tab:source");
-  const another = source.write(scope, 2, "Node", {
-    body: "Saved before closing",
-  }).draft;
-  await current.save(
-    current.write(scope, 2, "Node", another.fields, false, another).draft,
-    async () => 3,
-  );
-  live.delete("inkstage:draft-tab:source");
-  const reopened = new DraftStore(
-    "reopened",
+  const reloaded = new DraftStore(
+    "source",
     storage,
     undefined,
     withClosedOwner,
   );
-  expect(await reopened.owner(another)).toBe("closed");
-  expect(reopened.list(scope.accountId, scope)).toEqual([]);
+  expect(reloaded.list(scope.accountId, scope)[0]?.fields.body).toBe(longer);
+  expect(await current.owner(original)).toBe("open");
+
+  live.delete("inkstage:draft-tab:source");
+  expect(await current.owner(original)).toBe("closed");
+  expect(current.list(scope.accountId, scope)[0]?.fields.body).toBe(longer);
 });

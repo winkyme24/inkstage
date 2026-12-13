@@ -116,8 +116,10 @@ Use a stable scope that includes the account, project, resource and record IDs.
 - Spread `recovery` into `DraftRecovery`.
   Opening another window's draft makes a copy. Discarding a closed source
   requires confirmation and repeats the ownership and exact-version checks
-  at the time of removal. Browsers that cannot prove ownership can still
-  offer recovery. Their foreign drafts remain available.
+  at the time of removal. A recovery copy can remove its unchanged source
+  during save confirmation if it is closed then. Later ownership checks
+  only update the offer. A draft matching the saved fields exactly is hidden
+  from recovery while its stored text remains intact.
 
 Existing `DraftDialog` editors ask whether to keep editing or discard on Cancel,
 Escape, or Close. Leaving the page retains their draft for recovery, and
