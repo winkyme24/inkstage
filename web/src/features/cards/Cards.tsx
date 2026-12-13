@@ -392,7 +392,8 @@ export function Cards() {
       );
     }
     workspace.current.scrollIntoView?.({ block: "start" });
-    workspace.current.focus({ preventScroll: true });
+    if (!workspace.current.contains(document.activeElement))
+      workspace.current.focus({ preventScroll: true });
   }, [visibleCard, history]);
   const revision = Number(params.get("revision")) || undefined;
   const date = dates(i18n.language);

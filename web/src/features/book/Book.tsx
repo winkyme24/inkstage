@@ -914,7 +914,7 @@ function BookEditor({
           }}
           onConfirm={() => {
             if (!editor.cancel.discard()) return false;
-            actionFocus.request(() =>
+            actionFocus.afterDialog(() =>
               document.getElementById("book-contents-title"),
             );
           }}

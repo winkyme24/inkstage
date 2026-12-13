@@ -405,7 +405,7 @@ function DraftEditor({
           break;
         case "clear":
           onSceneSaved(await setChoice(api, project.id, scene.id));
-          actionFocus.request(
+          actionFocus.afterDialog(
             () => textarea.current ?? document.getElementById(titleId),
           );
           break;
@@ -417,7 +417,7 @@ function DraftEditor({
           });
           remember(next);
           setHistory(false);
-          actionFocus.request(
+          actionFocus.afterDialog(
             () => textarea.current ?? document.getElementById(titleId),
           );
           if (comparing) onWrite?.();
@@ -425,7 +425,7 @@ function DraftEditor({
         }
         case "erase":
           await eraseVersion(api, project.id, scene.id, action.version.id);
-          actionFocus.request(() => versionToggle.current);
+          actionFocus.afterDialog(() => versionToggle.current);
           break;
       }
       refresh();
@@ -773,7 +773,7 @@ function DraftEditor({
               <div className={styles.proseGrowth}>
                 <textarea
                   ref={textarea}
-                  data-scene-draft
+                  data-scene-draft={scene.id}
                   id={countId + "-draft"}
                   className={styles.manuscript}
                   lang={project.writing_language}

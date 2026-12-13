@@ -394,7 +394,7 @@ export function NodeEditor({
           onConfirm={() => {
             if (!editor.cancel.discard()) return false;
             setRemovedControls(false);
-            focus.request(
+            focus.afterDialog(
               () =>
                 form.current?.querySelector<HTMLElement>(
                   `[name="${lastField.current ?? "title"}"]`,

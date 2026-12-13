@@ -378,7 +378,12 @@ export function ScenePlan({
     <div className={styles.planColumns} data-expanded={expanded || undefined}>
       <section className={styles.plan} aria-labelledby="scene-title">
         <div className={styles.titleLine}>
-          <h1 id="scene-title" lang={project.writing_language} tabIndex={-1}>
+          <h1
+            id="scene-title"
+            data-scene-plan-title={scene.id}
+            lang={project.writing_language}
+            tabIndex={-1}
+          >
             {scene.title}
           </h1>
           <div className={styles.actions}>
@@ -740,7 +745,7 @@ export function ScenePlan({
               setDiscardFailed(true);
               return false;
             }
-            discardFocus.request(
+            discardFocus.afterDialog(
               () =>
                 formElement.current?.querySelector<HTMLElement>(
                   `[data-scene-field="brief.${field}"]`,

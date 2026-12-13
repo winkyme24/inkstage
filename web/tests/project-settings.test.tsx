@@ -442,6 +442,13 @@ it("creates and edits a scoped rule, keeps the server order, and deletes and res
   dialog = within(await screen.findByRole("dialog"));
   await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
   await vi.waitFor(() => expect(updated).not.toBeInTheDocument());
+  await vi.waitFor(() =>
+    expect(
+      within(screen.getByText(first.text).closest("li")!).getByRole("link", {
+        name: "Edit",
+      }),
+    ).toHaveFocus(),
+  );
   cache.setQueryData(settingsKeys.detail(project.id, nextId), null);
   (await getDraftStore()).write(
     {
@@ -460,6 +467,9 @@ it("creates and edits a scoped rule, keeps the server order, and deletes and res
   await userEvent.click(screen.getByRole("link", { name: "Recently deleted" }));
   await userEvent.click(await screen.findByRole("button", { name: "Restore" }));
   expect(await screen.findByText("No recently deleted rules")).toBeVisible();
+  expect(
+    screen.getByRole("heading", { name: "Recently deleted", exact: true }),
+  ).toHaveFocus();
   await userEvent.click(screen.getByRole("link", { name: "Back to rules" }));
   try {
     const restoredRow = await screen.findByText(

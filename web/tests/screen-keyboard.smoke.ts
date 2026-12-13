@@ -119,6 +119,10 @@ test("reaches the author screens by keyboard and keeps focus through editing", a
   await expect(
     page.getByRole("status").filter({ hasText: "Saved" }).first(),
   ).toBeVisible();
+  const chooseDraft = { name: "Choose the working draft", exact: true };
+  await enter(page, page.getByRole("button", chooseDraft));
+  await enter(page, page.getByRole("dialog").getByRole("button", chooseDraft));
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await enter(
     page,
     page.getByRole("button", { name: "Version history", exact: true }),
@@ -126,6 +130,12 @@ test("reaches the author screens by keyboard and keeps focus through editing", a
   await expect(
     page.getByRole("heading", { name: "Version history", exact: true }),
   ).toBeVisible();
+  const clearChoice = { name: "Clear the choice", exact: true };
+  await enter(page, page.getByRole("button", clearChoice));
+  await enter(page, page.getByRole("dialog").getByRole("button", clearChoice));
+  await expect(
+    page.getByRole("heading", { name: "The light arrives", exact: true }),
+  ).toBeFocused();
   await enter(page, page.getByRole("button", { name: /Back to plan/u }));
   await expect(
     page.getByRole("heading", { name: "The light arrives", exact: true }),
@@ -144,6 +154,19 @@ test("reaches the author screens by keyboard and keeps focus through editing", a
       .getByRole("button", { name: "Discard changes", exact: true }),
   );
   await expect(notes).toBeFocused();
+
+  const deleteScene = { name: "Delete scene", exact: true };
+  await enter(page, page.getByRole("button", deleteScene));
+  await enter(page, page.getByRole("dialog").getByRole("button", deleteScene));
+  const putBack = page.getByRole("button", {
+    name: "Put it back",
+    exact: true,
+  });
+  await expect(putBack).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("heading", { name: "The light arrives", exact: true }),
+  ).toBeFocused();
 
   const credential = await page.request.post("/api/me/credentials", {
     data: {
@@ -218,6 +241,21 @@ test("reaches the author screens by keyboard and keeps focus through editing", a
       .getByRole("button", { name: entry })
       .or(page.getByRole("textbox", { name: entry }));
     await tabTo(page, control.first());
+    if (url.endsWith("/cards")) {
+      await page.keyboard.press("Enter");
+      await tabTo(
+        page,
+        page.getByRole("textbox", { name: "Name", exact: true }),
+      );
+      await page.keyboard.type("A visitor with a lantern");
+      await page.keyboard.press("Control+s");
+      await expect(
+        page.getByRole("heading", {
+          name: "A visitor with a lantern",
+          exact: true,
+        }),
+      ).toBeFocused();
+    }
     if (url.endsWith("/ideas")) {
       await page.keyboard.type("The bell rings twice.");
       await page.keyboard.press("Enter");

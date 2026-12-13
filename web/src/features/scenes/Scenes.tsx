@@ -119,9 +119,15 @@ export function Scenes() {
 
   function openDraft(id: string) {
     actionFocus.request(() =>
-      document.querySelector<HTMLElement>("[data-scene-draft]"),
+      document.querySelector<HTMLElement>(`[data-scene-draft="${id}"]`),
     );
     void navigate(scenePath(project.id, id) + "?view=write");
+  }
+
+  function focusPlan(id: string) {
+    actionFocus.request(() =>
+      document.querySelector<HTMLElement>(`[data-scene-plan-title="${id}"]`),
+    );
   }
 
   function update(scene: Scene, refreshList = true) {
@@ -153,7 +159,7 @@ export function Scenes() {
     );
     setJustDeleted(undefined);
     update(scene, false);
-    actionFocus.request(() => document.getElementById("scene-title"));
+    focusPlan(scene.id);
     show(scene.id);
     await refreshStructure();
     setGrouping(scene.layout_changes ?? []);
@@ -189,7 +195,7 @@ export function Scenes() {
         queryKey: sceneKeys.detail(project.id, deleting.id),
       });
       setJustDeleted({ ...deleting, revision: deleting.revision + 1 });
-      actionFocus.request(() =>
+      actionFocus.afterDialog(() =>
         document.querySelector<HTMLElement>("[data-restore-deleted-scene]"),
       );
       setUndoError(undefined);
@@ -337,7 +343,7 @@ export function Scenes() {
         }}
         openScene={(id) => {
           setImporting(false);
-          void navigate(`${scenePath(project.id, id)}?view=write`);
+          openDraft(id);
         }}
       />
     );
@@ -638,7 +644,7 @@ export function Scenes() {
             scene={detail.data}
             store={store}
             onPlan={() => {
-              actionFocus.request(() => document.getElementById("scene-title"));
+              focusPlan(detail.data!.id);
               show(detail.data!.id);
             }}
             onSceneSaved={update}

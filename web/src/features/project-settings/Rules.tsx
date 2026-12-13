@@ -304,7 +304,10 @@ export function Rules({ store }: { store: DraftStore | undefined }) {
               saved={(changed) => {
                 const current = rows.findIndex(({ id }) => id === changed);
                 const next = rows[current + 1] ?? rows[current - 1];
-                actionFocus.request(
+                const moveFocus = deleted
+                  ? actionFocus.request
+                  : actionFocus.afterDialog;
+                moveFocus(
                   () =>
                     section.current?.querySelector<HTMLElement>(
                       `[data-rule-row="${next?.id}"] :is(a[href], button:enabled)`,
