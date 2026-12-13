@@ -11,7 +11,7 @@ function namespaces(locale: string) {
     Object.entries(files)
       .filter(([path]) => path.startsWith(`./${locale}/`))
       .map(([path, messages]) => [
-        path.split("/").at(-1)!.slice(0, -5),
+        path.slice(path.lastIndexOf("/") + 1, -5),
         messages,
       ]),
   );
@@ -28,6 +28,7 @@ export async function initializeI18n(browserLanguage: string) {
     resources,
     defaultNS: "common",
     interpolation: { escapeValue: false },
+    showSupportNotice: false,
   });
   return i18n;
 }

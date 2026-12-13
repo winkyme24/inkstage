@@ -76,6 +76,12 @@ docs/_build/
 .pybuilder/
 target/
 
+# These Python build directory names are valid in frontend source.
+!/web/src/**/build/
+!/web/src/**/lib/
+!/web/src/**/parts/
+!/web/src/**/target/
+
 # Jupyter Notebook
 .ipynb_checkpoints
 

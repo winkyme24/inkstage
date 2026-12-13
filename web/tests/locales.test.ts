@@ -1,67 +1,20 @@
-import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import openapi from "../src/api/openapi.json";
 import { initializeI18n, resources } from "../src/locales/i18n";
+import {
+  apiCodeKeys,
+  localeKeys,
+  sortedKeys,
+  sourceKeys,
+} from "./locale-coverage";
 
-function messageKeys(messages: unknown, prefix: string): string[] {
-  if (typeof messages === "string" && messages.trim()) return [prefix];
-  if (!messages || typeof messages !== "object" || Array.isArray(messages)) {
-    throw new Error(`Expected a translation or nested messages at ${prefix}`);
-  }
-  return Object.entries(messages).flatMap(([key, value]) =>
-    messageKeys(value, `${prefix}${prefix.endsWith(":") ? "" : "."}${key}`),
-  );
-}
-
-function apiCodeKeys(value: unknown): string[] {
-  if (Array.isArray(value)) return value.flatMap(apiCodeKeys);
-  if (!value || typeof value !== "object") return [];
-
-  const schema = value as Record<string, unknown>;
-  const literals = Array.isArray(schema.enum) ? schema.enum : [schema.const];
-  const keys = literals
-    .filter((literal): literal is string => typeof literal === "string")
-    .map((code) => `common:codes.${code}`);
-  return keys.concat(Object.values(schema).flatMap(apiCodeKeys));
-}
-
-function sourceKeys(): string[] {
-  const source = import.meta.glob<string>("../src/**/*.{ts,tsx}", {
-    eager: true,
-    query: "?raw",
-    import: "default",
-  });
-  const keys: string[] = [];
-
-  for (const [filename, contents] of Object.entries(source)) {
-    const file = ts.createSourceFile(
-      filename,
-      contents,
-      ts.ScriptTarget.Latest,
-    );
-    function visit(node: ts.Node) {
-      if (ts.isCallExpression(node)) {
-        const callee = node.expression;
-        const name = ts.isPropertyAccessExpression(callee)
-          ? callee.name
-          : callee;
-        if (ts.isIdentifier(name) && name.text === "t") {
-          const key = node.arguments[0];
-          if (key && ts.isStringLiteralLike(key) && key.text.includes(":")) {
-            keys.push(key.text);
-          }
-        }
-      }
-      ts.forEachChild(node, visit);
-    }
-    visit(file);
-  }
-  return keys;
-}
-
-function sortedKeys(keys: string[]) {
-  return [...new Set(keys)].sort();
-}
+const apiKeys = apiCodeKeys(openapi);
+const source = import.meta.glob<string>("../src/**/*.{ts,tsx}", {
+  eager: true,
+  query: "?raw",
+  import: "default",
+});
+const expected = sortedKeys([...sourceKeys(source, apiKeys), ...apiKeys]);
 
 describe("locale coverage", () => {
   it("includes every namespace in both locales", () => {
@@ -71,15 +24,10 @@ describe("locale coverage", () => {
     expect(Object.keys(resources.en)).toContain("common");
   });
 
-  const expected = sortedKeys([...sourceKeys(), ...apiCodeKeys(openapi)]);
-
   it.each(Object.entries(resources))(
     "%s has exactly the keys used in the source and API",
-    (_locale, namespaces) => {
-      const actual = Object.entries(namespaces).flatMap(
-        ([namespace, messages]) => messageKeys(messages, `${namespace}:`),
-      );
-      expect(sortedKeys(actual)).toEqual(expected);
+    (locale, namespaces) => {
+      expect(localeKeys(namespaces, locale, expected)).toEqual(expected);
     },
   );
 
@@ -97,4 +45,87 @@ describe("locale coverage", () => {
       expect(i18n.t("common:title")).not.toBe("title");
     },
   );
+
+  it("uses separate Chinese labels for similarly named API states", async () => {
+    const i18n = await initializeI18n("zh-CN");
+    expect(i18n.t("common:codes.State.fixed")).toBe("已定");
+    expect(i18n.t("common:codes.State.open")).toBe("空缺");
+    expect(i18n.t("common:codes.ItemState.fixed")).toBe("已处理");
+    expect(i18n.t("common:codes.ItemState.open")).toBe("待决定");
+    expect(i18n.t("common:codes.ItemState.picked")).toBe("已选");
+  });
+
+  it.each([
+    ["en", "Fast text tier", "Strong text tier"],
+    ["zh-CN", "文本快档", "文本强档"],
+  ])(
+    "resolves dotted text-tier codes in %s",
+    async (language, fast, strong) => {
+      const i18n = await initializeI18n(language);
+      expect(i18n.t("common:codes.TextTier.text.fast")).toBe(fast);
+      expect(i18n.t("common:codes.TextTier.text.strong")).toBe(strong);
+    },
+  );
+});
+
+describe("locale coverage rules", () => {
+  const appFile = "app.ts";
+  const itemKey = "common:items";
+
+  it.each([
+    't("nope")',
+    't(":nope")',
+    't("common:")',
+    "i18n.t(key)",
+    't("common:prefix." + code)',
+    "t(`common:nope.${code}`)",
+    "t(`common:codes.Unknown.${code}`)",
+  ])("rejects an unsupported key expression in %s", (code) => {
+    expect(() => sourceKeys({ [appFile]: code }, apiKeys)).toThrow(
+      /app\.ts:1: t\(\) needs/,
+    );
+  });
+
+  it("allows a computed key only in a covered API code group", () => {
+    const code = "t(`common:codes.State.${state}`)";
+    expect(sourceKeys({ [appFile]: code }, apiKeys)).toEqual([
+      "common:codes.State.fixed",
+      "common:codes.State.open",
+      "common:codes.State.rough",
+    ]);
+  });
+
+  it("reports literal missing and unused keys through the locale comparison", () => {
+    const used = sourceKeys({
+      [appFile]: 't("common:items"); t("common:missing");',
+    });
+    const labels = { common: { items: "Items", unused: "Unused" } };
+    const actual = localeKeys(labels, "en", used);
+    expect(used.filter((key) => !actual.includes(key))).toEqual([
+      "common:missing",
+    ]);
+    expect(actual.filter((key) => !used.includes(key))).toEqual([
+      "common:unused",
+    ]);
+  });
+
+  it("compares plurals by their base key using each language's forms", () => {
+    const used = sourceKeys({ [appFile]: 't("common:items", { count });' });
+    expect(
+      localeKeys(
+        { common: { items_one: "One item", items_other: "Items" } },
+        "en",
+        used,
+      ),
+    ).toEqual([itemKey]);
+    expect(
+      localeKeys({ common: { items_other: "物品" } }, "zh-CN", used),
+    ).toEqual([itemKey]);
+  });
+
+  it("rejects an incomplete English plural", () => {
+    expect(() =>
+      localeKeys({ common: { items_other: "Items" } }, "en", [itemKey]),
+    ).toThrow("en: wrong plural forms for common:items");
+  });
 });

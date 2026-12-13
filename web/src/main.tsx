@@ -14,8 +14,14 @@ function Placeholder() {
 }
 
 const i18n = await initializeI18n(navigator.language);
-document.documentElement.lang = i18n.language;
-document.title = i18n.t("common:title");
+
+function updateDocumentLanguage(language: string) {
+  document.documentElement.lang = language;
+  document.title = i18n.t("common:title");
+}
+
+i18n.on("languageChanged", updateDocumentLanguage);
+updateDocumentLanguage(i18n.language);
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

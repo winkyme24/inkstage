@@ -37,6 +37,174 @@
         "title": "Adoption",
         "type": "object"
       },
+      "AdoptionDetail": {
+        "properties": {
+          "anchor_fixed": {
+            "title": "Anchor Fixed",
+            "type": "integer"
+          },
+          "cards_created": {
+            "title": "Cards Created",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "effects": {
+            "$ref": "#/components/schemas/EffectIds"
+          },
+          "gap_replaced": {
+            "title": "Gap Replaced",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "nodes_created": {
+            "title": "Nodes Created",
+            "type": "integer"
+          },
+          "pieces_placed": {
+            "title": "Pieces Placed",
+            "type": "integer"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          },
+          "undone_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undone At"
+          }
+        },
+        "required": [
+          "id",
+          "item_id",
+          "run_id",
+          "tool",
+          "created_at",
+          "undone_at",
+          "nodes_created",
+          "cards_created",
+          "pieces_placed",
+          "anchor_fixed",
+          "gap_replaced",
+          "effects"
+        ],
+        "title": "AdoptionDetail",
+        "type": "object"
+      },
+      "AdoptionEntry": {
+        "properties": {
+          "anchor_fixed": {
+            "title": "Anchor Fixed",
+            "type": "integer"
+          },
+          "cards_created": {
+            "title": "Cards Created",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "gap_replaced": {
+            "title": "Gap Replaced",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "nodes_created": {
+            "title": "Nodes Created",
+            "type": "integer"
+          },
+          "pieces_placed": {
+            "title": "Pieces Placed",
+            "type": "integer"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          },
+          "undone_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undone At"
+          }
+        },
+        "required": [
+          "id",
+          "item_id",
+          "run_id",
+          "tool",
+          "created_at",
+          "undone_at",
+          "nodes_created",
+          "cards_created",
+          "pieces_placed",
+          "anchor_fixed",
+          "gap_replaced"
+        ],
+        "title": "AdoptionEntry",
+        "type": "object"
+      },
       "AdoptionNode": {
         "additionalProperties": false,
         "properties": {
@@ -111,6 +279,9 @@
       },
       "AdoptionOutput": {
         "properties": {
+          "adoption": {
+            "$ref": "#/components/schemas/AdoptionSummary"
+          },
           "entity_ids": {
             "items": {
               "format": "uuid",
@@ -133,9 +304,30 @@
         "required": [
           "item",
           "nodes",
-          "entity_ids"
+          "entity_ids",
+          "adoption"
         ],
         "title": "AdoptionOutput",
+        "type": "object"
+      },
+      "AdoptionSummary": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "created_at"
+        ],
+        "title": "AdoptionSummary",
         "type": "object"
       },
       "AliasList": {
@@ -367,13 +559,7 @@
             "type": "integer"
           },
           "provider": {
-            "enum": [
-              "anthropic",
-              "openai",
-              "openai_compatible"
-            ],
-            "title": "Provider",
-            "type": "string"
+            "$ref": "#/components/schemas/Provider"
           },
           "tier_models": {
             "anyOf": [
@@ -445,6 +631,16 @@
             ],
             "title": "Monthly Cap Usd"
           },
+          "priced": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/TextTier"
+            },
+            "title": "Priced",
+            "type": "object"
+          },
           "priority": {
             "title": "Priority",
             "type": "integer"
@@ -470,6 +666,10 @@
               }
             ],
             "title": "Tier Models"
+          },
+          "unreadable": {
+            "title": "Unreadable",
+            "type": "boolean"
           }
         },
         "required": [
@@ -482,7 +682,9 @@
           "priority",
           "monthly_cap_usd",
           "status",
-          "created_at"
+          "created_at",
+          "unreadable",
+          "priced"
         ],
         "title": "CredentialOutput",
         "type": "object"
@@ -490,6 +692,21 @@
       "CredentialPatch": {
         "additionalProperties": false,
         "properties": {
+          "key": {
+            "anyOf": [
+              {
+                "format": "password",
+                "maxLength": 16384,
+                "minLength": 1,
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key"
+          },
           "label": {
             "anyOf": [
               {
@@ -585,6 +802,65 @@
           "target"
         ],
         "title": "DroppedReference",
+        "type": "object"
+      },
+      "EffectIds": {
+        "properties": {
+          "anchor_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anchor Id"
+          },
+          "cards_created": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Cards Created",
+            "type": "array"
+          },
+          "gap_replaced": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GapReplaced"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "nodes_created": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Nodes Created",
+            "type": "array"
+          },
+          "pieces_placed": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Pieces Placed",
+            "type": "array"
+          }
+        },
+        "required": [
+          "nodes_created",
+          "cards_created",
+          "pieces_placed",
+          "anchor_id",
+          "gap_replaced"
+        ],
+        "title": "EffectIds",
         "type": "object"
       },
       "EntityContent": {
@@ -807,6 +1083,60 @@
         "title": "GapMove",
         "type": "object"
       },
+      "GapReplaced": {
+        "additionalProperties": false,
+        "properties": {
+          "next_sibling_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Sibling Id"
+          },
+          "node_id": {
+            "format": "uuid",
+            "title": "Node Id",
+            "type": "string"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "previous_sibling_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Sibling Id"
+          }
+        },
+        "required": [
+          "node_id",
+          "parent_id",
+          "previous_sibling_id",
+          "next_sibling_id"
+        ],
+        "title": "GapReplaced",
+        "type": "object"
+      },
       "Genre": {
         "enum": [
           "wuxia",
@@ -1024,6 +1354,18 @@
       },
       "ItemOutput": {
         "properties": {
+          "adoption_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Adoption Id"
+          },
           "agreement": {
             "anyOf": [
               {
@@ -2103,6 +2445,14 @@
         ],
         "type": "string"
       },
+      "Provider": {
+        "enum": [
+          "anthropic",
+          "openai",
+          "openai_compatible"
+        ],
+        "type": "string"
+      },
       "Purpose": {
         "maxLength": 1000,
         "type": "string"
@@ -2630,6 +2980,13 @@
           "animation",
           "comic",
           "audio_drama"
+        ],
+        "type": "string"
+      },
+      "TextTier": {
+        "enum": [
+          "text.fast",
+          "text.strong"
         ],
         "type": "string"
       },
@@ -3640,6 +3997,156 @@
           }
         },
         "summary": "Update Project"
+      }
+    },
+    "/api/projects/{project_id}/assist/adoptions": {
+      "get": {
+        "operationId": "list_adoptions_api_projects__project_id__assist_adoptions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "active",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Active"
+            }
+          },
+          {
+            "in": "query",
+            "name": "item_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Item Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AdoptionEntry"
+                  },
+                  "title": "Response List Adoptions Api Projects  Project Id  Assist Adoptions Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Adoptions"
+      }
+    },
+    "/api/projects/{project_id}/assist/adoptions/{adoption_id}": {
+      "get": {
+        "operationId": "show_adoption_api_projects__project_id__assist_adoptions__adoption_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "adoption_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Adoption Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdoptionDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show Adoption"
       }
     },
     "/api/projects/{project_id}/assist/runs": {

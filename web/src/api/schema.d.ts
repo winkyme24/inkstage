@@ -264,6 +264,40 @@ export interface paths {
         patch: operations["update_project_api_projects__identifier__patch"];
         trace?: never;
     };
+    "/api/projects/{project_id}/assist/adoptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Adoptions */
+        get: operations["list_adoptions_api_projects__project_id__assist_adoptions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/assist/adoptions/{adoption_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Show Adoption */
+        get: operations["show_adoption_api_projects__project_id__assist_adoptions__adoption_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/assist/runs": {
         parameters: {
             query?: never;
@@ -656,6 +690,75 @@ export interface components {
             /** Nodes */
             nodes: components["schemas"]["AdoptionNode"][];
         };
+        /** AdoptionDetail */
+        AdoptionDetail: {
+            /** Anchor Fixed */
+            anchor_fixed: number;
+            /** Cards Created */
+            cards_created: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            effects: components["schemas"]["EffectIds"];
+            /** Gap Replaced */
+            gap_replaced: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Item Id
+             * Format: uuid
+             */
+            item_id: string;
+            /** Nodes Created */
+            nodes_created: number;
+            /** Pieces Placed */
+            pieces_placed: number;
+            /** Run Id */
+            run_id: string | null;
+            /** Tool */
+            tool: string;
+            /** Undone At */
+            undone_at: string | null;
+        };
+        /** AdoptionEntry */
+        AdoptionEntry: {
+            /** Anchor Fixed */
+            anchor_fixed: number;
+            /** Cards Created */
+            cards_created: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Gap Replaced */
+            gap_replaced: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Item Id
+             * Format: uuid
+             */
+            item_id: string;
+            /** Nodes Created */
+            nodes_created: number;
+            /** Pieces Placed */
+            pieces_placed: number;
+            /** Run Id */
+            run_id: string | null;
+            /** Tool */
+            tool: string;
+            /** Undone At */
+            undone_at: string | null;
+        };
         /** AdoptionNode */
         AdoptionNode: {
             body?: components["schemas"]["Body"] | null;
@@ -677,11 +780,25 @@ export interface components {
         };
         /** AdoptionOutput */
         AdoptionOutput: {
+            adoption: components["schemas"]["AdoptionSummary"];
             /** Entity Ids */
             entity_ids: string[];
             item: components["schemas"]["ItemOutput"];
             /** Nodes */
             nodes: components["schemas"]["TreeNode"][];
+        };
+        /** AdoptionSummary */
+        AdoptionSummary: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
         };
         AliasList: components["schemas"]["ShortText"][];
         /** Anchor */
@@ -748,11 +865,7 @@ export interface components {
              * @default 0
              */
             priority: number;
-            /**
-             * Provider
-             * @enum {string}
-             */
-            provider: "anthropic" | "openai" | "openai_compatible";
+            provider: components["schemas"]["Provider"];
             /** Tier Models */
             tier_models?: {
                 [key: string]: string;
@@ -783,6 +896,10 @@ export interface components {
             masked_key: string;
             /** Monthly Cap Usd */
             monthly_cap_usd: string | null;
+            /** Priced */
+            priced: {
+                [key: string]: boolean;
+            };
             /** Priority */
             priority: number;
             /** Provider */
@@ -793,9 +910,13 @@ export interface components {
             tier_models: {
                 [key: string]: string;
             } | null;
+            /** Unreadable */
+            unreadable: boolean;
         };
         /** CredentialPatch */
         CredentialPatch: {
+            /** Key */
+            key?: string | null;
             /** Label */
             label?: string | null;
             /** Monthly Cap Usd */
@@ -823,6 +944,18 @@ export interface components {
              * Format: uuid
              */
             target: string;
+        };
+        /** EffectIds */
+        EffectIds: {
+            /** Anchor Id */
+            anchor_id: string | null;
+            /** Cards Created */
+            cards_created: string[];
+            gap_replaced: components["schemas"]["GapReplaced"] | null;
+            /** Nodes Created */
+            nodes_created: string[];
+            /** Pieces Placed */
+            pieces_placed: string[];
         };
         /** EntityContent */
         EntityContent: {
@@ -871,6 +1004,20 @@ export interface components {
             /** Purpose */
             purpose: string;
             title: components["schemas"]["Title"];
+        };
+        /** GapReplaced */
+        GapReplaced: {
+            /** Next Sibling Id */
+            next_sibling_id: string | null;
+            /**
+             * Node Id
+             * Format: uuid
+             */
+            node_id: string;
+            /** Parent Id */
+            parent_id: string | null;
+            /** Previous Sibling Id */
+            previous_sibling_id: string | null;
         };
         /** @enum {string} */
         Genre: "wuxia" | "xianxia" | "xuanhuan" | "fantasy" | "scifi" | "apocalypse" | "infinite_flow" | "system" | "suspense" | "mystery" | "thriller" | "horror" | "supernatural" | "crime" | "history" | "alt_history" | "intrigue" | "palace" | "military" | "espionage" | "urban" | "workplace" | "business" | "family" | "youth" | "literary" | "biography" | "romance" | "sweet_romance" | "angst" | "lgbtq" | "comedy" | "time_travel" | "rebirth" | "esports" | "sports" | "light_novel" | "children" | "other";
@@ -941,6 +1088,8 @@ export interface components {
         };
         /** ItemOutput */
         ItemOutput: {
+            /** Adoption Id */
+            adoption_id?: string | null;
             /** Agreement */
             agreement: string | null;
             /** Content */
@@ -1270,6 +1419,8 @@ export interface components {
         };
         /** @enum {string} */
         Provenance: "historical" | "extrapolated" | "invented" | "artistic_licence";
+        /** @enum {string} */
+        Provider: "anthropic" | "openai" | "openai_compatible";
         Purpose: string;
         Reason: string;
         /** ResolvedEntity */
@@ -1467,6 +1618,8 @@ export interface components {
         TagList: components["schemas"]["Tag"][];
         /** @enum {string} */
         TargetForm: "web_serial" | "novel" | "short_drama" | "film" | "series" | "animation" | "comic" | "audio_drama";
+        /** @enum {string} */
+        TextTier: "text.fast" | "text.strong";
         /** @enum {string} */
         Tier: "fast" | "strong";
         Title: string;
@@ -2150,6 +2303,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectOutput"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_adoptions_api_projects__project_id__assist_adoptions_get: {
+        parameters: {
+            query?: {
+                active?: boolean | null;
+                item_id?: string | null;
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdoptionEntry"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    show_adoption_api_projects__project_id__assist_adoptions__adoption_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                adoption_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdoptionDetail"];
                 };
             };
             /** @description Validation Error */

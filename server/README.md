@@ -6,6 +6,8 @@ project settings and rules, and characters and world entries with version histor
 There is no frontend yet. The sections below were written task by task; the API
 reference is the OpenAPI page at `/docs` of a running server.
 
+After changing the API contract, follow the [API file regeneration instructions](../web/README.md#after-changing-the-backend-api).
+
 ## Setup and run
 
 Install Python 3.12 and uv. Run all commands below from `server/`:
