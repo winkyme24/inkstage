@@ -110,6 +110,12 @@
       "running": "Running",
       "succeeded": "Succeeded"
     },
+    "SetupInput": {
+      "locale": {
+        "en": "English",
+        "zh-CN": "Simplified Chinese"
+      }
+    },
     "State": {
       "fixed": "Fixed",
       "open": "Open",
