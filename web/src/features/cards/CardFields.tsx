@@ -272,7 +272,7 @@ function Details({ project, kind, get, change, errors }: Editor) {
               </QuietAction>
             </div>
           ) : (
-            <>
+            <div className={styles.sourceFields}>
               <Field
                 label={fields.provenance}
                 error={errors.provenance}
@@ -330,7 +330,7 @@ function Details({ project, kind, get, change, errors }: Editor) {
                   )
                 }
               />
-            </>
+            </div>
           )}
         </CollapsibleSection>
       )}

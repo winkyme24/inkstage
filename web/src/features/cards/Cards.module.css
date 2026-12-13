@@ -205,6 +205,10 @@
   margin-block: var(--space-field-label);
 }
 
+.layout .sourceFields .field {
+  grid-template-columns: var(--pattern-field-columns);
+}
+
 .field input,
 .field select,
 .footer input {
@@ -285,7 +289,8 @@
 @media (--breakpoint-stacked) {
   .sides,
   .names,
-  .layout .field {
+  .layout .field,
+  .layout .sourceFields .field {
     grid-template-columns: minmax(0, 1fr);
   }
 

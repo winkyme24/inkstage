@@ -258,7 +258,7 @@ for (const [locale, labels] of Object.entries(texts)) {
     for (const [width, height] of [
       [1366, 768],
       [1920, 1080],
-    ]) {
+    ] as const) {
       await page.setViewportSize({ width, height });
       await screenshot(page, `${locale}-${width}-trash`);
     }
