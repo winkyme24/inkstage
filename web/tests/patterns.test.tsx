@@ -104,10 +104,7 @@ it.each(["Cancel", "Escape", "Close"])(
     await show("en", <Example />);
     async function attemptClose() {
       if (close === "Escape") await userEvent.keyboard("{Escape}");
-      else
-        await userEvent.click(
-          screen.getByRole("button", { name: close, exact: true }),
-        );
+      else await userEvent.click(screen.getByRole("button", { name: close }));
       return within(
         await screen.findByRole("dialog", { name: "Discard these changes?" }),
       );
