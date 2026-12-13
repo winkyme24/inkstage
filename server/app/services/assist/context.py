@@ -434,7 +434,7 @@ async def assemble_context(
         ),
     ]
     return messages, {
-        "nodes": {str(node.id): node.revision for node in nodes},
+        "nodes": {str(node.id): node.effective_revision for node in nodes},
         **({"placed": placed_parents(nodes)} if run.tool == "arrange" else {}),
         **({"ideas": [str(idea.id) for idea in ideas]} if ideas is not None else {}),
         "surroundings": [str(node.id) for node in nearby.nodes()],
