@@ -276,6 +276,7 @@ export function GrowingTextarea({
         className={styles.growingField}
         data-variant={variant}
         data-rows={rows}
+        lang={props.lang}
       >
         <textarea
           {...props}
