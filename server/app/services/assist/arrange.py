@@ -14,12 +14,11 @@ from app.services.assist.adoption_records import (
     PiecePlaced,
 )
 from app.services.entity_data import invalid_field
-from app.services.outline import OutlineBranch, OutlineStore
+from app.services.outline import NewOutlineNode, OutlineBranch, OutlineStore
 from app.services.outline_data import (
     MAX_DEPTH,
     BulkNode,
     OutlineInput,
-    OutlineMove,
     Title,
 )
 
@@ -228,43 +227,46 @@ async def apply_ordering(
     validate_moves(data.moves, set(live) - placed.keys(), placed)
 
     ids = {key: live[key].id for key in placed}
-    applied: list[OutlineBranch] = []
-    effects = AdoptionEffects(schema_version=2)
-    for move in data.moves:
+    placements: dict[UUID, tuple[UUID | None, UUID | None]] = {}
+    before: dict[UUID, tuple[int, int | None]] = {}
+    gaps = []
+    for index, move in enumerate(data.moves):
         after = ids[move.after_id] if move.after_id is not None else None
-        placement = await store.arrange_placement(move.parent_id, after)
         if isinstance(move, PieceMove):
             piece = live[str(move.node_id)]
-            revision_before = piece.effective_revision
-            order_before = piece.unplaced_order
-            node = await store.move(move.node_id, OutlineMove(**placement.model_dump()))
-            ids[str(node.id)] = node.id
-            applied.append(OutlineBranch(node))
+            identifier = piece.id
+            before[identifier] = (piece.effective_revision, piece.unplaced_order)
+            ids[str(identifier)] = identifier
+        else:
+            gap = NewOutlineNode(
+                BulkNode(title=move.title, purpose=move.purpose, state="open"),
+                move.parent_id,
+                None,
+                f"body.moves.{index}",
+            )
+            gaps.append(gap)
+            identifier = gap.id
+            ids[move.gap] = identifier
+        placements[identifier] = (move.parent_id, after)
+
+    applied = await store.apply_arranged(live_nodes, placements, gaps, item_id)
+    effects = AdoptionEffects(schema_version=2)
+    for branch in applied:
+        node = branch.node
+        location = Location(parent_id=node.parent_id, position=node.position)
+        if node.id in before:
+            revision_before, order_before = before[node.id]
             effects.pieces_placed.append(
                 PiecePlaced(
                     node_id=node.id,
                     effective_revision_before=revision_before,
                     revision_after=node.revision,
                     unplaced_order_before=order_before,
+                    location=location,
                 )
             )
         else:
-            branches = await store.create_tree(
-                [BulkNode(title=move.title, purpose=move.purpose, state="open")],
-                placement,
-                origin_item_id=item_id,
+            effects.nodes_created.append(
+                NodeCreated(id=node.id, revision=node.revision, location=location)
             )
-            gap = branches[0].node
-            ids[move.gap] = gap.id
-            effects.nodes_created.append(NodeCreated(id=gap.id, revision=gap.revision))
-            applied.extend(branches)
-    locations = {
-        node.id: Location(parent_id=node.parent_id, position=node.position)
-        for branch in applied
-        for node in branch.walk()
-    }
-    for created in effects.nodes_created:
-        created.location = locations[created.id]
-    for placed_piece in effects.pieces_placed:
-        placed_piece.location = locations[placed_piece.node_id]
     return applied, effects
