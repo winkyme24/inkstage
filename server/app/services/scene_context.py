@@ -35,7 +35,7 @@ from app.services.entity_data import (
 from app.services.outline import OutlineStore, outline_tree
 from app.services.project_settings import ProjectSettings
 from app.services.projects import ProjectChildRepository
-from app.services.scene_budget import budget_limit, scene_spend
+from app.services.scene_budget import budget_limit, project_budget, scene_spend
 from app.services.scene_context_data import (
     ContextBlock,
     ContextBlockSize,
@@ -59,6 +59,7 @@ from app.services.scene_context_limits import (
     wire,
 )
 from app.services.scene_data import (
+    PROSE_LIMIT,
     ContextCut,
     EarlierText,
     Flavour,
@@ -69,7 +70,7 @@ from app.services.scene_data import (
     Writing,
     hash_text,
 )
-from app.services.scene_estimate import estimate_cost, rates_for_scene
+from app.services.scene_estimate import estimate_cost, rates_for_scene, scene_pricing
 from app.services.scene_versions import SceneVersions
 from app.services.scenes import SceneStore, check_revision
 
@@ -106,6 +107,7 @@ class CallBlock:
     base_version_id: UUID | None = None
     title: str | None = field(default=None, repr=False)
     flavour: Flavour | None = None
+    output_characters: int | None = None
 
 
 @dataclass(frozen=True)
@@ -460,8 +462,6 @@ async def call_blocks(
     *,
     save_draft_base: bool = False,
 ) -> tuple[CallBlock, ...]:
-    instruction = prompt.text.replace("<target_length>", str(target))
-
     def rendered(
         parts: dict[str, object],
         *,
@@ -470,7 +470,11 @@ async def call_blocks(
         base_version_id: UUID | None = None,
         title: str | None = None,
         flavour: Flavour | None = None,
+        output_characters: int | None = None,
     ) -> CallBlock:
+        instruction = prompt.text.replace(
+            "<target_length>", str(output_characters or target)
+        )
         content = f"{instruction}\n{block('CALL INPUT', parts)}"
         return CallBlock(
             ContextBlock(9, content),
@@ -479,6 +483,7 @@ async def call_blocks(
             base_version_id,
             title,
             flavour,
+            output_characters or (target if request.tool == "scene_write" else None),
         )
 
     if request.tool == "scene_approaches":
@@ -568,14 +573,29 @@ async def call_blocks(
         if draft is None:
             raise AppError("not_found", 404)
         text = draft.text
+        if not text:
+            raise invalid_field("body.text", "scene_empty_draft")
+    expected_output = len(text)
+    if request.tool == "scene_continue":
+        room = PROSE_LIMIT - len(text)
+        if room <= 0:
+            raise AppError("scenes.continuation_no_room", 409, {"limit": PROSE_LIMIT})
+        expected_output = min(target, room)
     label = "BASE TEXT" if request.tool == "scene_revise" else "TEXT SO FAR"
     return (
         rendered(
-            {label: text, "INSTRUCTION": request.instruction, "target_length": target},
+            {
+                label: text,
+                "INSTRUCTION": request.instruction,
+                "target_length": expected_output
+                if request.tool == "scene_continue"
+                else target,
+            },
             base_version_id=base_id,
             instruction_hash=hash_text(request.instruction)
             if request.instruction
             else None,
+            output_characters=expected_output,
         ),
     )
 
@@ -847,13 +867,12 @@ async def context_preview(
     source, prepared = await prepare_context(store, scene_id, request, prompts)
     context = select_context(source, request, prepared)
     spend = await scene_spend(store, scene_id)
-    rates = await rates_for_scene(ai, store, request.tool, len(context.calls))
+    pricing = await scene_pricing(ai, store, request.tool)
+    rates = await rates_for_scene(store, pricing) if pricing is not None else None
     cap = OUTPUT_CAPS[request.tool]
-    target = (
-        request.target_length
-        or source.brief.target_length
-        or source.writing.scene_length
-    )
+    # The approaches estimate uses observed output lengths. Other prompts
+    # prepare the expected output length along with the call block.
+    target = context.calls[0].output_characters or 0
     sizes = [
         item.preview.model_copy(
             update={
@@ -874,7 +893,9 @@ async def context_preview(
         known_cost_usd=nusd_to_usd_str(spend.totals.known_nusd),
         unknown_cost_calls=spend.totals.unknown_cost_calls,
         active_runs=spend.active_runs,
-        budget_unreliable=bool(spend.totals.unknown_cost_calls),
+        budget_unreliable=pricing is None or bool(spend.totals.unknown_cost_calls),
+        price_unavailable=pricing is None,
+        budget_every_run=project_budget(source.writing) == 0,
         budget_usd=nusd_to_usd_str(budget_limit(source.scene, source.writing)),
         includes_earlier_reveals=source.scene.narrative_pos is not None,
     )

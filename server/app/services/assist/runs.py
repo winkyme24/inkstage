@@ -1,6 +1,7 @@
 import logging
 from asyncio import CancelledError
 from dataclasses import dataclass
+from hashlib import sha256
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -161,6 +162,13 @@ async def finding_anchors(
     }
 
 
+CONFIRMATION_RECEIPT = "budget_confirmation_receipt"
+
+
+def confirmation_receipt(token: str) -> str:
+    return sha256(token.encode("ascii")).hexdigest()
+
+
 async def create_run(
     session: AsyncSession, owner: UUID, project_id: UUID, data: RunCreate
 ) -> AssistRun:
@@ -173,6 +181,20 @@ async def create_run(
         raise invalid_field("body.budget_confirmation", "value_error")
     if data.anchor.kind not in (tool.anchors if tool is not None else {"scene"}):
         raise invalid_field("body.anchor", "assist_anchor_shape")
+    if data.budget_confirmation is not None:
+        used = await project_runs(session, owner, project_id).list(
+            limit=1,
+            extra=(
+                AssistRun.anchor["scene_id"].as_string() == str(data.anchor.scene_id),
+                AssistRun.manifest[CONFIRMATION_RECEIPT].as_string()
+                == confirmation_receipt(data.budget_confirmation),
+            ),
+            options=(load_only(AssistRun.id, raiseload=True),),
+        )
+        if used:
+            raise AppError(
+                "scenes.budget_confirmation_used", 409, {"run_id": str(used[0].id)}
+            )
     if (
         data.tool == "bridge"
         and data.anchor.after_id is None
@@ -466,7 +488,7 @@ class AssistService:
                 run_id,
                 status="running",
                 step="generate",
-                manifest={"scene_context": context_manifest},
+                manifest={**run.manifest, "scene_context": context_manifest},
                 updated_at=utc_now(),
             )
             return True

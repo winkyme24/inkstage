@@ -21,12 +21,14 @@
   Runs recorded before these counters were collected still count toward
   actual spend and provide no estimate samples.
 - If a run reaches the scene limit, `409 scenes.budget_reached` returns the
-  known spend, unknown call count, active run count, limit and a confirmation.
+  known spend, unknown call count, active run count, current limit, new limit
+  and a confirmation. With a project budget of zero, the author is asked
+  before each run and the proposed limit is null.
   Resubmit the same request with `budget_confirmation` after the author
-  agrees. It expires after five minutes and must match the same session,
-  prepared context and spend snapshot. A successful enqueue changes that
-  snapshot. One confirmation admits one run, including when the configured
-  increment is zero.
+  agrees. It expires after five minutes and must match the author's request,
+  including its assist session id when present, prepared context and spend
+  snapshot. Browser login sessions do not participate in the comparison.
+  Repeating a used confirmation points to the already-started run.
 - An in-flight call whose receipt has yet to arrive counts as unknown. The
   preview and budget check count erased runs and use known line costs even
   when some usage is unknown.

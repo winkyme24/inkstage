@@ -11,7 +11,7 @@ from sqlalchemy.sql.selectable import Subquery
 
 from app.ai.catalogue import Provider, line_cost
 from app.ai.metering import calls, usage
-from app.ai.router import AiRouter
+from app.ai.router import AiRouter, Pair
 from app.ai.types import Unit
 from app.core.ownership import read_from_visible
 from app.db.models import AssistRun, ModelCall, UsageEvent
@@ -34,6 +34,7 @@ class RateSample:
     input_rate: Fraction
     output_rate: Fraction
     output_characters: int
+    target_output_characters: int | None = None
 
 
 @dataclass(frozen=True)
@@ -44,9 +45,16 @@ class EstimateRates:
     cache_prefix: bool
 
 
-async def rates_for_scene(
-    ai: AiRouter, store: SceneStore, tool: SceneTool, call_count: int
-) -> EstimateRates | None:
+@dataclass(frozen=True)
+class EstimatePricing:
+    pair: Pair
+    prices: dict[Unit, str]
+    cache_prefix: bool
+
+
+async def scene_pricing(
+    ai: AiRouter, store: SceneStore, tool: SceneTool
+) -> EstimatePricing | None:
     tier, role = SCENE_RUN_TOOLS.get(tool, ("strong", "scene.writer"))
     project = store.project
     pair = await ai.estimate_pair(store.session, project.owner_id, tier, role)
@@ -56,11 +64,17 @@ async def rates_for_scene(
     cached = pair.provider == "anthropic" and tier == "strong"
     required: set[Unit] = {"token_in", "token_out"}
     if cached:
-        required.add("token_cache_write")
-        if call_count > 1:
-            required.add("token_cache_read")
+        required.update(("token_cache_write", "token_cache_read"))
     if not required.issubset(prices):
         return None
+    return EstimatePricing(pair, prices, cached)
+
+
+async def rates_for_scene(
+    store: SceneStore, pricing: EstimatePricing
+) -> EstimateRates | None:
+    project = store.project
+    pair = pricing.pair
 
     def find_measurements(
         runs: Subquery, receipts: Subquery
@@ -125,6 +139,7 @@ async def rates_for_scene(
             Fraction(input_tokens, sample.input_characters),
             Fraction(output_tokens, sample.output_characters),
             sample.output_characters,
+            sample.target_output_characters,
         )
         (scenes if run_tool.startswith("scene_") else outlines).append(observed)
     samples = scenes or outlines
@@ -133,8 +148,8 @@ async def rates_for_scene(
     return EstimateRates(
         source="scene_calls" if scenes else "outline_runs",
         samples=tuple(samples),
-        prices=prices,
-        cache_prefix=cached,
+        prices=pricing.prices,
+        cache_prefix=pricing.cache_prefix,
     )
 
 
@@ -153,20 +168,40 @@ def estimate_cost(
         outputs = outputs or [row.output_characters for row in samples]
         low_characters, high_characters = min(outputs), max(outputs)
     else:
-        low_characters = high_characters = output_characters
+        low_characters = output_characters
+        comparable = [row for row in samples if row.tool == tool]
+        overrun = max(
+            (
+                row.output_characters - row.target_output_characters
+                for row in comparable
+                if row.target_output_characters is not None
+            ),
+            default=0,
+        )
+        old_length = max(
+            (
+                row.output_characters
+                for row in comparable
+                if row.target_output_characters is None
+            ),
+            default=0,
+        )
+        high_characters = max(output_characters + max(overrun, 0), old_length)
     ends = []
-    for input_rate, output_rate, characters, choose in (
+    for input_rate, output_rate, characters, choose, cache_price in (
         (
             min(row.input_rate for row in samples),
             min(row.output_rate for row in samples),
             low_characters,
             min,
+            rates.prices.get("token_cache_read"),
         ),
         (
             max(row.input_rate for row in samples),
             max(row.output_rate for row in samples),
             high_characters,
             max,
+            rates.prices.get("token_cache_write"),
         ),
     ):
         output = line_cost(
@@ -176,7 +211,7 @@ def estimate_cost(
         if output is None:
             return None
         cold_run = cached_run = 0
-        for index, per_call in enumerate(preview.per_call_characters):
+        for per_call in preview.per_call_characters:
             common = ceil(input_rate * preview.common_characters)
             individual = ceil(input_rate * per_call)
             cold = line_cost(
@@ -187,12 +222,7 @@ def estimate_cost(
                 return None
             cold_run += cold
             if rates.cache_prefix:
-                cached = line_cost(
-                    common,
-                    rates.prices.get(
-                        "token_cache_read" if index else "token_cache_write"
-                    ),
-                )
+                cached = line_cost(common, cache_price)
                 ordinary = line_cost(individual, rates.prices.get("token_in"))
                 if cached is None or ordinary is None:
                     return None
