@@ -1,0 +1,461 @@
+import errno
+import hashlib
+import json
+import os
+import secrets
+import socket
+import sqlite3
+import subprocess
+import sys
+import time
+import tomllib
+from contextlib import closing, suppress
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+
+from app import launch, launch_backup, launch_server
+from app.api import meta
+from app.core.config import Settings
+from app.core.crypto import generate_master_key, master_keyring
+from app.launch_config import LaunchConfig, configure
+from app.launch_files import open_guard, open_private, try_lock, write_private
+from app.launch_messages import MESSAGES, LaunchError
+from app.launch_server import Instance
+
+
+@pytest.fixture
+def home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    for key in os.environ.copy():
+        if key.startswith("INKSTAGE_"):
+            monkeypatch.delenv(key)
+    monkeypatch.setitem(Settings.model_config, "env_file", None)
+    monkeypatch.setattr("app.launch_messages._language", lambda: "en")
+    home = tmp_path / "墨台 test home"
+    web = tmp_path / "网页 web"
+    web.mkdir()
+    (web / "index.html").write_text("<main>Sample app</main>", encoding="utf-8")
+    monkeypatch.setenv("INKSTAGE_HOME", str(home))
+    monkeypatch.setenv("INKSTAGE_WEB_DIR", str(web))
+    monkeypatch.setenv("INKSTAGE_ARGON2_TIME_COST", "1")
+    monkeypatch.setenv("INKSTAGE_ARGON2_MEMORY_COST", "8")
+    monkeypatch.setenv("INKSTAGE_ARGON2_PARALLELISM", "1")
+    return home
+
+
+def test_source_and_package_layout(
+    home: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from app import launch_config
+
+    source = configure()
+    assert source.settings.data_dir == home
+    monkeypatch.setattr(launch_config, "SERVER_DIR", tmp_path / "program")
+    monkeypatch.delenv("INKSTAGE_HOME")
+    monkeypatch.setenv("LOCALAPPDATA", str(home))
+    monkeypatch.setenv("XDG_DATA_HOME", str(home))
+    package = configure()
+    assert package.directory == home / "Inkstage" / "config"
+    assert package.settings.data_dir == home / "Inkstage" / "data"
+
+
+def test_master_key_cases(
+    home: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = configure()
+    path = config.directory / "master.key"
+    original = config.settings.master_keys
+    assert original
+    master_keyring(original)
+    assert configure().settings.master_keys == original
+    assert original not in capsys.readouterr().out
+    assert config.database
+    config.database.touch()
+    path.unlink()
+    other = configure().settings.master_keys
+    assert other and other != original
+    output = capsys.readouterr().out
+    assert other not in output and MESSAGES["en"]["lost_key"] in output
+
+    write_private(path, b"invalid", replace=True)
+    with pytest.raises(LaunchError, match="bad_key_file"):
+        configure()
+    with open_private(path) as stream:
+        assert stream.read() == b"invalid"
+
+    supplied = generate_master_key()
+    monkeypatch.setenv("INKSTAGE_MASTER_KEYS", supplied)
+    assert configure().settings.master_keys == supplied
+    monkeypatch.setenv("INKSTAGE_MASTER_KEYS", "invalid")
+    with pytest.raises(LaunchError, match="bad_key_env"):
+        configure()
+
+
+def test_refuse_key_with_unverified_access(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = configure()
+    key = config.directory / "master.key"
+    monkeypatch.setattr(
+        "app.launch_files._check_access",
+        lambda _: pytest.fail("The launcher resolved a different key file"),
+    )
+
+    # A regular file with a data-reading failure must never be replaced.
+    def unreadable(_path: Path) -> Any:
+        raise PermissionError
+
+    monkeypatch.setattr("app.launch_config.open_private", unreadable)
+    before = key.stat()
+    with pytest.raises(LaunchError, match="bad_key_file"):
+        configure()
+    after = key.stat()
+    assert (before.st_ino, before.st_size) == (after.st_ino, after.st_size)
+
+
+def test_reject_key_with_default_permissions(home: Path) -> None:
+    config = configure()
+    path = config.directory / "master.key"
+    path.unlink()
+    path.write_text("invalid", encoding="ascii")
+    if os.name != "nt":
+        path.chmod(0o644)
+    with pytest.raises(PermissionError), open_private(path):
+        pytest.fail("An unprotected file was opened")
+
+
+def test_configuration_and_missing_web(
+    home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("INKSTAGE_PUBLIC_URL", "https://localhost:8443")
+    monkeypatch.setenv("INKSTAGE_DATA_DIR", str(home / "别的资料"))
+    config = configure()
+    assert config.settings.allowed_origins == ("https://localhost:8443",)
+    assert config.settings.cookie_secure
+    config.export()
+    assert os.environ["INKSTAGE_PUBLIC_URL"] == "https://localhost:8443"
+    assert os.environ["INKSTAGE_WEB_DIR"]
+    assert not Settings().docs_enabled
+    assert Settings().database_url == config.settings.database_url
+    monkeypatch.setenv("INKSTAGE_WEB_DIR", str(home / "missing"))
+    assert launch.main(["start", "--no-browser"]) == 1
+    assert MESSAGES["en"]["web"] in capsys.readouterr().out
+    assert config.database and not config.database.exists()
+
+
+def test_port_question(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    with launch_server._bind("127.0.0.1", 0) as taken:
+        port = taken.getsockname()[1]
+        config = configure()
+        config.port = port
+        local = config.directory / "launch.toml"
+        local.write_text(f"port = {port}\nproxy = true\n", encoding="utf-8")
+        monkeypatch.setattr("builtins.input", lambda _: "no")
+        assert launch_server._listener(config) is None
+        assert configure().port == port
+        monkeypatch.setattr("builtins.input", lambda _: "yes")
+        listener = launch_server._listener(config)
+        assert listener is not None
+        with listener:
+            alternate = listener.getsockname()[1]
+            assert alternate > port
+            assert config.settings.public_origin == f"http://127.0.0.1:{alternate}"
+            assert config.settings.allowed_origins == (config.settings.public_origin,)
+        assert tomllib.loads(local.read_text("utf-8"))["proxy"] is True
+        assert configure().port == alternate
+
+
+def _database(config: LaunchConfig) -> Path:
+    assert config.database is not None
+    launch_backup.prepare_database(config.settings, config.database)
+    return config.database
+
+
+def test_daily_and_manual_backup_of_live_wal(
+    home: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    config = configure()
+    database = _database(config)
+    with closing(sqlite3.connect(database)) as source:
+        source.execute("PRAGMA journal_mode=WAL")
+        source.execute("CREATE TABLE sample (value TEXT)")
+        source.execute("INSERT INTO sample VALUES ('invented')")
+        source.commit()
+        copies = config.settings.data_dir / "backups"
+        launch_backup.prepare_database(config.settings, database)
+        launch_backup.prepare_database(config.settings, database)
+        assert len(list(copies.glob("*.db"))) == 1
+        manual = tmp_path / "备份 copies"
+        assert launch.main(["backup", "--to", str(manual)]) == 0
+        with closing(sqlite3.connect(next(manual.glob("*.db")))) as copy:
+            assert copy.execute("SELECT value FROM sample").fetchone() == ("invented",)
+        assert not list(manual.glob("*.key"))
+        assert launch.main(["backup", "--to", str(manual), "--include-key"]) == 0
+        with open_private(next(manual.glob("*.key"))) as stream:
+            master_keyring(stream.read().decode("ascii").strip())
+
+
+def test_newer_database_is_untouched(home: Path) -> None:
+    config = configure()
+    database = _database(config)
+    with closing(sqlite3.connect(database)) as connection, connection:
+        connection.execute("UPDATE alembic_version SET version_num = 'future'")
+    before = database.read_bytes()
+    with pytest.raises(LaunchError, match="newer"):
+        launch_backup.prepare_database(config.settings, database)
+    assert database.read_bytes() == before
+    assert not (config.settings.data_dir / "backups").exists()
+
+
+def test_failed_pre_migration_copy_and_crash(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = configure()
+    database = config.database
+    assert database is not None
+    database.touch()
+    folder = config.settings.data_dir / "backups"
+    good = launch_backup.write_backup(database, folder)
+    original = good.read_bytes()
+
+    def disk_full(_fd: int) -> None:
+        raise OSError(errno.ENOSPC, "disk full")
+
+    def migration_not_run(*_args: Any) -> None:
+        pytest.fail("Migration ran after write failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("app.launch_backup.os.fsync", disk_full)
+        patch.setattr("app.launch_backup.command.upgrade", migration_not_run)
+        with pytest.raises(LaunchError, match="backup_failed"):
+            launch_backup.prepare_database(config.settings, database)
+    assert set(folder.iterdir()) == {good}
+    assert good.read_bytes() == original
+    assert database.stat().st_size == 0
+
+    class Crash(BaseException):
+        pass
+
+    def crash(*_args: Any) -> None:
+        raise Crash
+
+    with monkeypatch.context() as patch:
+        patch.setattr("app.launch_backup.command.upgrade", crash)
+        with pytest.raises(Crash):
+            launch_backup.prepare_database(config.settings, database)
+    assert len(list(folder.glob("*.db"))) == 2
+    assert database.stat().st_size == 0
+    launch_backup.prepare_database(config.settings, database)
+    assert database.stat().st_size > 0 and good.read_bytes() == original
+
+
+def test_prune_retains_seven_valid_copies(home: Path) -> None:
+    config = configure()
+    database = _database(config)
+    folder = config.settings.data_dir / "backups"
+    good = [launch_backup.write_backup(database, folder) for _ in range(8)]
+    latest = (datetime.now(UTC) + timedelta(days=1)).strftime(launch_backup._DATE)
+    bad = folder / f"inkstage-auto-{latest}-base-{'1' * 32}.db"
+    bad.write_bytes(b"invalid")
+    unrelated = folder / "other.db"
+    unrelated.touch()
+    launch_backup.prune(folder)
+    assert not good[0].exists()
+    assert all(path.exists() for path in good[1:])
+    assert bad.exists() and unrelated.exists()
+
+
+def test_packaged_version_falls_back_to_distribution(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(meta, "SERVER_DIR", tmp_path)
+    monkeypatch.setattr(meta, "version", {"inkstage-server": "1.2.3"}.__getitem__)
+    assert meta.project_version() == "1.2.3"
+
+
+def test_foreign_pid_and_unrelated_http_server(home: Path) -> None:
+    config = configure()
+    lock = config.directory / "launch.lock"
+    foreign = 4 if os.name == "nt" else 1
+    instance = Instance(
+        foreign,
+        "127.0.0.1",
+        47600,
+        "http://127.0.0.1:47600",
+        secrets.token_urlsafe(32),
+        secrets.token_urlsafe(32),
+    )
+    launch_server._record(lock, instance)
+    with open_guard(config.directory / "launch.guard") as guard:
+        # An OS PID, alive or dead, has no bearing on lock ownership.
+        assert try_lock(guard)
+        with open_guard(config.directory / "launch.guard") as second:
+            assert not try_lock(second)
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(
+            200,
+            headers={launch_server._PROOF: request.headers[launch_server._CHALLENGE]},
+            json={"setup_required": True},
+        )
+    )
+    with httpx.Client(transport=transport) as client:
+        assert not launch_server._reopen(lock, False, client)
+
+
+_START = r"""
+import hashlib
+import os
+import sys
+import threading
+import webbrowser
+
+from app.core.config import Settings
+from app import launch_messages
+from app.launch import main
+from app.launch_server import _Server
+
+Settings.model_config["env_file"] = None
+launch_messages._language = lambda: "en"
+original = _Server.startup
+
+async def startup(self, sockets=None):
+    def stop():
+        if sys.stdin.readline() == "stop\n":
+            self.should_exit = True
+
+    threading.Thread(target=stop, daemon=True).start()
+    await original(self, sockets)
+
+def browser(url):
+    prefix, _, fragment = url.partition("#")
+    print("BROWSER", prefix, hashlib.sha256(fragment.encode()).hexdigest(), flush=True)
+    return True
+
+_Server.startup = startup
+webbrowser.open = browser
+sys.exit(main(["start"]))
+"""
+
+
+def _wait(check: Any) -> Any:
+    limit = time.monotonic() + 25
+    while time.monotonic() < limit:
+        value = check()
+        if value:
+            return value
+        time.sleep(0.05)
+    pytest.fail("The launcher did not reach its expected state")
+
+
+def test_simultaneous_starts_setup_and_restart(
+    home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = configure()
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    public = f"http://127.0.0.1:{port}"
+    monkeypatch.setenv("INKSTAGE_PORT", str(port))
+    monkeypatch.setenv("INKSTAGE_PUBLIC_URL", f"http://localhost:{port}")
+    monkeypatch.setenv("INKSTAGE_ALLOWED_ORIGINS", json.dumps([public]))
+    monkeypatch.setenv("INKSTAGE_COOKIE_SECURE", "true")
+    lock = config.directory / "launch.lock"
+    create = [sys.executable, "-u", "-c", _START]
+    processes = []
+
+    def spawn() -> subprocess.Popen[str]:
+        process = subprocess.Popen(
+            create,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            env={**os.environ, "PYTHONUTF8": "1"},
+        )
+        processes.append(process)
+        return process
+
+    def stop(process: subprocess.Popen[str]) -> str:
+        output, _ = process.communicate("stop\n", timeout=20)
+        assert process.returncode == 0
+        assert not lock.exists()
+        return output
+
+    try:
+        lock.write_text('{"pid": 4}', encoding="ascii")
+        first, second = spawn(), spawn()
+        instance = _wait(lambda: launch_server._read_instance(lock))
+        assert instance.setup_token and len(instance.setup_token) == 43
+        primary, duplicate = (
+            (first, second) if instance.pid == first.pid else (second, first)
+        )
+        duplicate_output, _ = duplicate.communicate(timeout=20)
+        assert duplicate.returncode == 0
+        fragment = hashlib.sha256(f"token={instance.setup_token}".encode()).hexdigest()
+        assert f"/setup {fragment}" in duplicate_output
+        assert instance.setup_token not in duplicate_output
+
+        with httpx.Client(base_url=public, trust_env=False) as client:
+            assert client.get("/api/meta").json()["setup_required"] is True
+            assert client.get("/docs").status_code == 404
+            assert client.get("/redoc").status_code == 404
+            assert client.get("/openapi.json").status_code == 200
+            assert client.get("/setup").text == "<main>Sample app</main>"
+        output = stop(primary)
+        assert f"/setup {fragment}" in output
+        assert MESSAGES["en"]["origins"] in output
+        assert MESSAGES["en"]["cookies"] in output
+        assert instance.setup_token not in output
+
+        restarted = spawn()
+        next_instance = _wait(lambda: launch_server._read_instance(lock))
+        assert (
+            next_instance.setup_token
+            and next_instance.setup_token != instance.setup_token
+        )
+        with httpx.Client(base_url=public, trust_env=False) as client:
+            signup = client.post(
+                "/api/setup",
+                json={
+                    "token": next_instance.setup_token,
+                    "email": "admin@example.test",
+                    "password": secrets.token_urlsafe(16),
+                    "display_name": "Sample",
+                    "locale": "en",
+                },
+            )
+            assert signup.status_code in {200, 201}
+            assert client.get("/api/meta").json()["setup_required"] is False
+
+        def token_cleared() -> bool:
+            state = launch_server._read_instance(lock)
+            return state is not None and state.setup_token is None
+
+        _wait(token_cleared)
+        output = stop(restarted)
+        assert next_instance.setup_token not in output
+        reset_value = secrets.token_urlsafe(16)
+        monkeypatch.setattr("app.launch.getpass.getpass", lambda _: reset_value)
+        assert launch.main(["reset-password"]) == 0
+        migrated = spawn()
+        ready = _wait(lambda: launch_server._read_instance(lock))
+        assert ready.setup_token is None
+        with httpx.Client(base_url=public, trust_env=False) as client:
+            assert (
+                client.post(
+                    "/api/auth/login",
+                    json={"email": "admin@example.test", "password": reset_value},
+                ).status_code
+                == 200
+            )
+        stop(migrated)
+    finally:
+        for process in processes:
+            if process.poll() is None:
+                process.kill()
+            with suppress(subprocess.TimeoutExpired):
+                process.communicate(timeout=5)

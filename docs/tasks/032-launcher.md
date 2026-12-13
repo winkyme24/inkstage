@@ -13,6 +13,7 @@
 3. Set the public URL and web folder, reject a web folder without `index.html`, report explicit origin or secure-cookie mismatches and disable interactive API documentation. Preserve the project version in the packaged metadata endpoint.
 4. Use verified SQLite backups for daily and pre-migration copies and for manual backup. Keep seven automatic copies after successful startup, preserve the last good copy on errors, and stop on newer schemas or failed pre-migration backups.
 5. Keep launcher messages in a separate English and Simplified Chinese catalog and select the language from the operating system.
+6. Bind to loopback by default. Generate the per-start setup token with `secrets.token_urlsafe(32)` only while setup is required. Give it to the server through the environment and keep it in the browser URL fragment. Never print tokens or include secret values in configuration errors.
 
 ## Tests required
 

@@ -21,6 +21,16 @@ dependencies = [
   "pyyaml>=6,<7",
 ]
 
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.setuptools.package-data]
+app = ["locales/*.json", "prompts/*.md", "db/migrations/script.py.mako"]
+
 [dependency-groups]
 dev = [
   "pytest>=8.3,<9",

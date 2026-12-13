@@ -1,4 +1,5 @@
 import tomllib
+from importlib.metadata import version
 
 from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel
@@ -9,8 +10,17 @@ from app.services.accounts import accounts_exist
 
 router = APIRouter()
 
-with (SERVER_DIR / "pyproject.toml").open("rb") as project_file:
-    VERSION: str = tomllib.load(project_file)["project"]["version"]
+
+def project_version() -> str:
+    try:
+        with (SERVER_DIR / "pyproject.toml").open("rb") as project_file:
+            return str(tomllib.load(project_file)["project"]["version"])
+    except FileNotFoundError:
+        # A wheel carries the version from pyproject.toml in its distribution metadata.
+        return version("inkstage-server")
+
+
+VERSION = project_version()
 
 
 class MetaResponse(BaseModel):

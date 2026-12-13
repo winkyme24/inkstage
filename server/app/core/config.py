@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     pricing_file: Path = Path("config/pricing.example.yaml")
     presets_file: Path = Path("config/presets.yaml")
     web_dir: Path | None = None
+    docs_enabled: bool = True
     public_url: HttpUrl | None = None
     cookie_secure: bool = True
     master_keys: str | None = Field(default=None, repr=False)
@@ -56,6 +57,7 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def resolve_paths(self) -> Self:
+        supplied = self.model_fields_set.copy()
         if self.argon2_memory_cost < 8 * self.argon2_parallelism:
             raise ValueError("Argon2 memory must be at least eight times parallelism")
         self.models_file = (SERVER_DIR / self.models_file).resolve()
@@ -87,6 +89,8 @@ class Settings(BaseSettings):
             self.database_url = (
                 f"sqlite+aiosqlite:///{(self.data_dir / 'inkstage.db').as_posix()}"
             )
+        # Derived values should not appear as explicit configuration overrides.
+        self.__pydantic_fields_set__ = supplied
         return self
 
     def prepare_data_dir(self) -> None:
