@@ -452,7 +452,7 @@ createRoot(document.getElementById("root")!).render(
     {params.has("password") ? (
       <PasswordExample />
     ) : params.has("picker-dialog") ? (
-      <CardPickerDialogExample />
+      <CardPickerDialogExample many={params.has("picker-many")} />
     ) : params.has("picker") ? (
       <CardPickerExample />
     ) : (

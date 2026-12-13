@@ -246,9 +246,12 @@ export function CardPicker({
                   <span>
                     {title}
                     {card.description && (
-                      <span className={styles.description}>
-                        {card.description}
-                      </span>
+                      <>
+                        {" "}
+                        <span className={styles.description}>
+                          {card.description}
+                        </span>
+                      </>
                     )}
                     {card.missing && (
                       <span className={styles.missing}>
@@ -274,21 +277,19 @@ export function CardPicker({
           </ul>
         )}
         {onCreate && (
-          <button type="button" disabled={atLimit} onClick={onCreate}>
+          <button type="button" disabled={blocksAddition} onClick={onCreate}>
             {t("picker:create")}
           </button>
         )}
       </div>
 
+      {state === "refreshing" && <p role="status">{t("picker:refreshing")}</p>}
       <div
         ref={resultsPanel}
         onKeyDown={resultKeys}
         aria-busy={state === "refreshing" || undefined}
       >
         {state === "loading" && <p role="status">{t("common:loading")}</p>}
-        {state === "refreshing" && (
-          <p role="status">{t("picker:refreshing")}</p>
-        )}
         {error && (
           <Notice
             tone="warning"
@@ -342,9 +343,12 @@ export function CardPicker({
                       )}
                       {card.name}
                       {card.description && (
-                        <span className={styles.description}>
-                          {card.description}
-                        </span>
+                        <>
+                          {" "}
+                          <span className={styles.description}>
+                            {card.description}
+                          </span>
+                        </>
                       )}
                     </button>
                   </li>

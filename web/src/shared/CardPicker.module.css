@@ -99,6 +99,8 @@
   flex-wrap: wrap;
   gap: var(--space-1);
   margin-block-end: var(--space-2);
+  max-block-size: calc(100dvh / 3 - var(--size-control));
+  overflow-y: auto;
 }
 
 .chips li {

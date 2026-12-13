@@ -57,10 +57,18 @@ const longPage = Array.from({ length: 50 }, (_, index): CardPickerCard => ({
   name: `Fixture card ${index + 1}`,
 }));
 
-export function CardPickerDialogExample() {
+const longSelection = longPage.slice(0, 30).map((card) => ({
+  ...card,
+  name: `${card.name} — The old station beyond the hills where the water meets the river`,
+}));
+
+export function CardPickerDialogExample({ many = false }: { many?: boolean }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [selected, select] = useState<CardPickerSelection[]>([]);
+  const [selected, select] = useState<CardPickerSelection[]>(
+    many ? longSelection : [],
+  );
+  const cards = many ? [...longSelection, ...longPage.slice(30)] : longPage;
   return (
     <main>
       <Dialog
@@ -73,12 +81,12 @@ export function CardPickerDialogExample() {
           label="Scene cards"
           query={query}
           onQueryChange={setQuery}
-          results={longPage.filter(({ name }) =>
+          results={cards.filter(({ name }) =>
             name.toLowerCase().includes(query.toLowerCase()),
           )}
           selected={selected}
           onSelectionChange={select}
-          maxSelections={2}
+          maxSelections={many ? 30 : 2}
         />
       </Dialog>
     </main>

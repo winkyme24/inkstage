@@ -149,8 +149,10 @@ it("fits one card-relation target and lets the editor supply creation", async ()
   const { container } = await show("en", <RelationEditor />);
   expect(screen.getByText("Missing reference")).toBeVisible();
   const newCard = screen.getByRole("button", { name: "Create a new card" });
-  expect(newCard).toBeDisabled();
+  expect(newCard).toBeEnabled();
   const user = userEvent.setup();
+  await user.click(newCard);
+  expect(create).toHaveBeenCalledOnce();
   expect(
     screen.getByText("Choosing another card replaces this one."),
   ).toBeVisible();
@@ -164,14 +166,12 @@ it("fits one card-relation target and lets the editor supply creation", async ()
     screen.getByRole("button", { name: "Remove Sample character" }),
   );
   expect(screen.getByRole("searchbox")).toHaveFocus();
-  await user.click(newCard);
-  expect(create).toHaveBeenCalledOnce();
   await user.click(screen.getByRole("button", { name: "Sample character" }));
   expect(onRelationChange).toHaveBeenLastCalledWith({
     label: "Mentor",
     entity_id: card.id,
   });
-  expect(newCard).toBeDisabled();
+  expect(newCard).toBeEnabled();
   expect(
     (await axe(container, { rules: { "color-contrast": { enabled: false } } }))
       .violations,
