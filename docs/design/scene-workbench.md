@@ -267,6 +267,8 @@ Both roles are catalogue roles, so an operator can map either to another model i
 ### The writer's remarks
 The writer may end its answer with a delimiter line and up to five short remarks: things it had to assume or invent because the material did not say, anything it took as revealed without a reveal line, and anything about a secret it could not settle. The server cuts them off the text and stores them with the version. They are shown beside the version as "the writer added these on its own", so that an invented name or a guessed fact does not pass unnoticed into the book.
 
+If the model emitted unsupported control characters, the server replaces them before saving and records that replacement in the version's remarks.
+
 ### Waiting
 - The writer call uses the streaming adapter and the runner keeps the text as it arrives, in memory. `GET` of the run returns the step ("version 2 of 3") and the text of the current version so far, so the author reads along at the pace of the poll. Until the first text arrives the screen says that the model is working, since a model that thinks first sends nothing for a while.
 - Each version is stored and shown as soon as its call ends; the author can read the first while the second is being written.
@@ -275,7 +277,9 @@ The writer may end its answer with a delimiter line and up to five short remarks
 - **Cancelled, failed or disconnected mid-version.** Versions already complete stay. If at least 200 characters of the current one had arrived, they are stored as a version with `stop = cancelled` or `failed`; the author paid for them and may erase them. The remaining versions are not started. The run is `cancelled` or, with some versions written, `succeeded` in part (`partial`).
 - **The program is closed in the normal way.** The runner's orderly shutdown stores the text so far in the same way, with `stop = interrupted`.
 - **The program dies.** Nothing in memory survives; the run becomes `interrupted` as today. Complete versions were already stored.
-- **A refusal** from the provider (`ai.content_refused`) fails that version and the run continues with the next approach.
+- **A refusal** from the provider (`ai.content_refused`) keeps the current text as a version with `stop = failed` if at least 200 characters arrived, and the run continues with the next approach.
+- **An empty or remarks-only answer** skips that version and leaves the run partial. Any remarks are readable with the run, and the next approach still runs.
+- **A project deleted during a call** keeps the version already in progress for when the project is restored. The deletion still prevents further calls.
 - Nothing is retried automatically (rule 2).
 - **The scene changed while the run was going** (the author edited notes or cast): the version is stored anyway, with the manifest of what was actually sent. A version is a candidate text, not a write into the author's work, so there is nothing to refuse.
 - **The scene was deleted while the run was going:** the version is stored with the deleted scene and comes back if the scene is restored.

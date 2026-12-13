@@ -1,0 +1,486 @@
+import logging
+import re
+from asyncio import CancelledError
+from contextlib import aclosing
+from dataclasses import dataclass, field
+from typing import Annotated, Literal
+from uuid import UUID, uuid4
+
+from pydantic import Field, ValidationError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.ai.metering import MeteredResult, PendingAttempt, calls
+from app.ai.types import (
+    CallContext,
+    Capability,
+    Message,
+    TextBlock,
+    TextDelta,
+    TextRequest,
+)
+from app.core.errors import AppError
+from app.core.user_text import UserText
+from app.db.models import AssistItem, AssistRun
+from app.services.assist.runs import ACTIVE, AssistService, project_runs, run_items
+from app.services.assist.tools import json_items
+from app.services.entity_data import StrictFields
+from app.services.projects import project_repository, project_writer
+from app.services.scene_context import (
+    OUTPUT_CAPS,
+    PreparedScene,
+    Prompt,
+    prepare_context,
+    select_context,
+)
+from app.services.scene_context_data import SCENE_RUN_TOOLS, ContextRequest
+from app.services.scene_context_limits import wire
+from app.services.scene_data import (
+    Flavour,
+    SceneManifest,
+    SceneTitle,
+    Stop,
+    VersionText,
+)
+from app.services.scene_versions import SceneVersions
+from app.services.scenes import SceneStore
+
+logger = logging.getLogger(__name__)
+PROSE_LIMIT = 30_000
+PARTIAL_MINIMUM = 200
+REMARKS_LINE = "===REMARKS==="
+REMARKS = re.compile(r"^[ \t]*===REMARKS===[ \t]*\r?$", re.MULTILINE)
+MODEL_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff]")
+
+type Sentence = Annotated[UserText, Field(min_length=1, max_length=280)]
+
+
+class SceneApproach(StrictFields):
+    title: SceneTitle
+    flavour: Flavour
+    opens_on: Sentence
+    ends_on: Sentence
+    carried_by: Sentence
+    leaves_out: Sentence
+    risk: Sentence
+
+
+class ApproachOption(StrictFields):
+    kind: Literal["option"]
+    content: SceneApproach
+
+
+class ApproachesOutput(StrictFields):
+    items: Annotated[list[ApproachOption], Field(min_length=3, max_length=3)]
+
+
+class SceneWriteRemarks(StrictFields):
+    position: int
+    text: UserText
+
+
+def approach_options(result: MeteredResult) -> tuple[list[ApproachOption], bool, bool]:
+    if result.result.stop_reason == "refusal":
+        raise AppError("ai.content_refused", 422)
+    raw, replacements = MODEL_CONTROL.subn("\ufffd", result.result.text)
+    values = json_items(raw)
+    items: list[ApproachOption] = []
+    shortened = False
+    adjusted = bool(replacements)
+    for value in values:
+        if not isinstance(value, dict) or not isinstance(
+            content := value.get("content"), dict
+        ):
+            continue
+        fields = {}
+        for key in SceneApproach.model_fields:
+            if not isinstance(text := content.get(key), str) or not text.strip():
+                continue
+            cap = 200 if key == "title" else 280
+            fields[key] = MODEL_CONTROL.sub("\ufffd", text)[:cap]
+        while (excess := len(wire(fields)) - 1000) > 0:
+            longest = max(
+                (key for key in fields if key != "flavour"),
+                key=lambda key: len(fields[key]),
+            )
+            fields[longest] = fields[longest][: max(1, len(fields[longest]) - excess)]
+        try:
+            item = ApproachOption.model_validate(
+                {"kind": value.get("kind"), "content": fields}
+            )
+        except ValidationError:
+            continue
+        shortened |= any(len(text) < len(content[key]) for key, text in fields.items())
+        adjusted |= set(value) != {"kind", "content"} or content != fields
+        items.append(item)
+        if len(items) == 3:
+            break
+    if not items:
+        raise AppError("assist.unparseable_output", 422)
+    partial = (
+        len(items) != 3
+        or len(items) != len(values)
+        or sum(row.content.flavour == "surprise" for row in items) != 1
+        or result.result.stop_reason == "max_tokens"
+        or shortened
+        or adjusted
+    )
+    return items, partial, shortened
+
+
+@dataclass
+class DraftingCall:
+    call_id: UUID | None = None
+    text: str = field(default="", repr=False)
+    complete: bool = False
+    stop: Stop | None = None
+    version_id: UUID = field(default_factory=uuid4)
+
+    def recorded(self, call_id: UUID) -> None:
+        self.call_id = call_id
+
+    def append(self, text: str) -> None:
+        self.text += text
+
+
+def unpack_version(
+    raw: str, cleanup_remark: str, delimiter_remark: str
+) -> tuple[VersionText, bool]:
+    raw, replacements = MODEL_CONTROL.subn("\ufffd", raw)
+    parts = REMARKS.split(raw)
+    prose = parts[0]
+    if len(parts) > 1:
+        prose = "\n".join(
+            [prose.rstrip("\r\n"), *(part.strip("\r\n") for part in parts[1:-1])]
+        )
+    remarks = (
+        [line[:500] for line in parts[-1].strip().splitlines()[:5]]
+        if len(parts) > 1
+        else []
+    )
+    if replacements:
+        remarks.append(cleanup_remark)
+    if len(parts) > 2:
+        remarks.append(delimiter_remark)
+    return VersionText(text=prose[:PROSE_LIMIT], remarks="\n".join(remarks) or None), (
+        len(prose) > PROSE_LIMIT
+    )
+
+
+@dataclass(frozen=True)
+class SceneGeneration:
+    assist: AssistService
+    owner: UUID
+    project: UUID
+    run_id: UUID
+    scene_id: UUID
+    action_id: UUID
+    tool: Literal["scene_approaches", "scene_write"]
+    prepared: PreparedScene = field(repr=False)
+    cleanup_remark: str = field(repr=False)
+    delimiter_remark: str = field(repr=False)
+
+    def request(self, index: int) -> TextRequest:
+        system, *blocks = self.prepared.blocks_for_call(index)
+        return TextRequest(
+            system=TextBlock(content=system.content),
+            messages=[
+                Message(role="user", content=block.content, cache=block.cache)
+                for block in blocks
+            ],
+            max_tokens=OUTPUT_CAPS[self.tool],
+            json_schema=(
+                ApproachesOutput.model_json_schema()
+                if self.tool == "scene_approaches"
+                else None
+            ),
+        )
+
+    def can_start(self) -> bool:
+        return not self.assist.runner.is_stopping(self.run_id)
+
+    async def before_attempt(self, pending: PendingAttempt) -> None:
+        await self.assist.record_scene_dispatch(
+            self.owner, self.project, self.run_id, pending
+        )
+
+    async def stream(
+        self, index: int, pending: DraftingCall, context: CallContext
+    ) -> MeteredResult:
+        runner = self.assist.runner
+        total = len(self.prepared.calls)
+        runner.write_progress(self.run_id, index + 1, total, "")
+        async with aclosing(
+            self.assist.ai.stream_text(
+                context,
+                Capability.TEXT,
+                "strong",
+                self.request(index),
+                can_start=self.can_start,
+                on_record=pending.recorded,
+                before_attempt=self.before_attempt,
+            )
+        ) as chunks:
+            async for chunk in chunks:
+                if isinstance(chunk, TextDelta):
+                    pending.append(chunk.text)
+                    runner.write_progress(
+                        self.run_id,
+                        index + 1,
+                        total,
+                        MODEL_CONTROL.sub("\ufffd", chunkwise_preview(pending.text)),
+                    )
+                else:
+                    return chunk
+        raise AppError("ai.outcome_unknown", 502)
+
+    async def save(self, index: int, pending: DraftingCall, stop: Stop | None) -> bool:
+        if pending.call_id is None:
+            return False
+        text, cut = unpack_version(
+            pending.text, self.cleanup_remark, self.delimiter_remark
+        )
+        keep_prose = bool(text.text.strip()) and not (
+            stop in ("failed", "cancelled", "interrupted")
+            and len(text.text) < PARTIAL_MINIMUM
+        )
+        if not keep_prose and not text.remarks:
+            return False
+        if stop is None and cut:
+            stop = "max_tokens"
+        factory = self.assist.ai.meter.write
+        async with project_writer(
+            factory, self.owner, self.project, include_deleted=True
+        ) as (
+            session,
+            project,
+        ):
+            repo = project_runs(session, self.owner, self.project)
+            try:
+                run = await repo.get(self.run_id, for_update=True)
+            except AppError as exc:
+                if exc.code == "not_found":
+                    return False
+                raise
+            if run.status not in ACTIVE and run.status != "interrupted":
+                return False
+            if not keep_prose:
+                assert text.remarks is not None
+                items = run_items(session, run)
+                position = index + 1
+                existing = await items.list(
+                    limit=1, extra=(AssistItem.position == position,)
+                )
+                if not existing:
+                    await items.create(
+                        project_id=self.project,
+                        run_id=run.id,
+                        position=position,
+                        kind="answer",
+                        content=SceneWriteRemarks(
+                            position=position, text=text.remarks
+                        ).model_dump(),
+                    )
+                return False
+            call = await calls(session, self.owner).get(pending.call_id)
+            trace = self.prepared.manifest_for_call(index)
+            manifest = SceneManifest(
+                **trace.model_dump(),
+                provider=call.provider,
+                model=call.model,
+                call_id=call.id,
+            )
+            block = self.prepared.calls[index]
+            await SceneVersions(SceneStore(session, project)).add_generated(
+                self.scene_id,
+                self.run_id,
+                text,
+                manifest,
+                parent_ids=[],
+                title=block.title,
+                flavour=block.flavour,
+                stop=stop,
+                identifier=pending.version_id,
+            )
+        return True
+
+    async def save_interrupted(
+        self, index: int, pending: DraftingCall, stop: Stop
+    ) -> bool:
+        try:
+            return await self.save(
+                index, pending, pending.stop if pending.complete else stop
+            )
+        except Exception as exc:
+            logger.error(
+                "Scene run %s could not store partial text: %s",
+                self.run_id,
+                type(exc).__name__,
+            )
+            return False
+
+    async def execute(self) -> None:
+        runner = self.assist.runner
+        role = SCENE_RUN_TOOLS[self.tool][1]
+        context = CallContext(self.owner, self.action_id, self.project, role)
+        written = 0
+        skipped = 0
+        refusals = 0
+        current = DraftingCall()
+        index = 0
+        try:
+            trace = (
+                self.prepared.manifest_for_call(0)
+                if self.tool == "scene_approaches"
+                else self.prepared.trace
+            )
+            if not await self.assist.start_scene(
+                self.owner, self.project, self.run_id, trace.model_dump(mode="json")
+            ):
+                return
+            if not self.can_start():
+                raise CancelledError
+            if self.tool == "scene_approaches":
+                result = await self.assist.ai.generate_text(
+                    context,
+                    Capability.TEXT,
+                    "fast",
+                    self.request(0),
+                    can_start=self.can_start,
+                    before_attempt=self.before_attempt,
+                )
+                options, partial, shortened = approach_options(result)
+                with runner.saving(self.run_id):
+                    await self.assist.finish(
+                        self.owner,
+                        self.project,
+                        self.run_id,
+                        "succeeded",
+                        items=[(item.kind, item.content) for item in options],
+                        partial=partial,
+                        error_code="scenes.approaches_shortened" if shortened else None,
+                        preserve_interrupted=True,
+                    )
+                return
+            for index in range(len(self.prepared.calls)):
+                current = DraftingCall()
+                if not self.can_start():
+                    raise CancelledError
+                try:
+                    result = await self.stream(index, current, context)
+                except AppError as exc:
+                    if exc.code != "ai.content_refused":
+                        raise
+                    current.stop = "failed"
+                else:
+                    if result.result.stop_reason == "refusal":
+                        current.text = current.text or result.result.text
+                        current.stop = "failed"
+                    else:
+                        current.text = result.result.text or current.text
+                        if result.result.stop_reason == "max_tokens":
+                            current.stop = "max_tokens"
+                current.complete = True
+                refused = current.stop == "failed"
+                refusals += refused
+                with runner.saving(self.run_id):
+                    saved = await self.save(index, current, current.stop)
+                    written += saved
+                    skipped += refused or not saved
+                    current = DraftingCall()
+                    runner.clear_progress(self.run_id)
+            if not self.can_start():
+                raise CancelledError
+            error_code = None
+            if not written:
+                error_code = (
+                    "ai.content_refused"
+                    if skipped == refusals
+                    else "assist.unparseable_output"
+                )
+            with runner.saving(self.run_id):
+                await self.assist.finish(
+                    self.owner,
+                    self.project,
+                    self.run_id,
+                    "succeeded" if written else "failed",
+                    partial=bool(skipped),
+                    error_code=error_code,
+                    preserve_interrupted=True,
+                )
+        except CancelledError:
+            status = runner.stop_status(self.run_id)
+            with runner.saving(self.run_id):
+                saved = await self.save_interrupted(index, current, status)
+                await self.assist.finish(
+                    self.owner,
+                    self.project,
+                    self.run_id,
+                    status,
+                    partial=bool(saved or written or skipped),
+                    preserve_interrupted=True,
+                )
+            raise
+        except Exception as exc:
+            code = exc.code if isinstance(exc, AppError) else "internal_error"
+            if not isinstance(exc, AppError):
+                logger.error(
+                    "Scene run %s failed with %s", self.run_id, type(exc).__name__
+                )
+            with runner.saving(self.run_id):
+                was_stopped = not self.can_start()
+                stop = runner.stop_status(self.run_id) if was_stopped else "failed"
+                partial = bool(
+                    await self.save_interrupted(index, current, stop) or written
+                )
+                await self.assist.finish(
+                    self.owner,
+                    self.project,
+                    self.run_id,
+                    "succeeded" if partial and not was_stopped else stop,
+                    partial=partial or bool(skipped),
+                    error_code=code if not was_stopped else None,
+                    preserve_interrupted=True,
+                )
+        finally:
+            runner.clear_progress(self.run_id)
+
+
+def chunkwise_preview(text: str) -> str:
+    # A delimiter may be split across chunks; never reveal its remarks in prose.
+    end = REMARKS.search(text)
+    if end:
+        return text[: end.start()][:PROSE_LIMIT]
+    line_start = text.rfind("\n") + 1
+    fragment = text[line_start:].strip(" \t\r")
+    if REMARKS_LINE.startswith(fragment):
+        return text[:line_start][:PROSE_LIMIT]
+    return text[:PROSE_LIMIT]
+
+
+async def prepare_scene_generation(
+    assist: AssistService,
+    session: AsyncSession,
+    run: AssistRun,
+    prompts: dict[str, Prompt],
+    cleanup_remark: str,
+    delimiter_remark: str,
+) -> SceneGeneration:
+    project = await project_repository(session, run.owner_id).get(run.project_id)
+    request = ContextRequest.model_validate({**run.input, "tool": run.tool})
+    assert request.tool in ("scene_approaches", "scene_write")
+    scene_id = UUID(str(run.anchor["scene_id"]))
+    source, prepared = await prepare_context(
+        SceneStore(session, project), scene_id, request, prompts, save_draft_base=True
+    )
+    return SceneGeneration(
+        assist,
+        run.owner_id,
+        run.project_id,
+        run.id,
+        scene_id,
+        run.action_id,
+        request.tool,
+        select_context(source, request, prepared),
+        cleanup_remark,
+        delimiter_remark,
+    )

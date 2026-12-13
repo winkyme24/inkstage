@@ -10,6 +10,7 @@ import type { components } from "../../src/api/schema";
 import { initializeI18n } from "../../src/locales/i18n";
 import { App } from "../../src/shell/App";
 import type { User } from "../../src/shell/session-types";
+import type { SetupToken } from "../../src/shell/setup-token";
 
 declare const jsdom: { window: Pick<Window, "localStorage"> };
 
@@ -110,17 +111,19 @@ export async function renderWithProviders({
   browserLanguage = "en",
   probe,
   onCaughtError,
+  setupToken,
 }: {
   path?: string;
   browserLanguage?: string;
   probe?: ReactNode;
   onCaughtError?: RenderOptions["onCaughtError"];
+  setupToken?: SetupToken;
 } = {}) {
   const language = await initializeI18n(browserLanguage);
   const rendered = render(
     <MemoryRouter initialEntries={[path]}>
       {probe}
-      <App language={language} />
+      <App language={language} setupToken={setupToken} />
     </MemoryRouter>,
     { onCaughtError },
   );
