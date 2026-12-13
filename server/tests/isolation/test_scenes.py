@@ -224,7 +224,7 @@ async def test_two_windows_and_run_completion_keep_both_texts(
             if row.saved_as == "conflict"
         ]
         assert snapshot.content["text"] == (winner if keep_mine else loser)
-        assert archived.id == snapshot.id
+        assert archived is not None and archived.id == snapshot.id
 
 
 @pytest.mark.parametrize("moment", ["base", "before_replace", "chosen", "conflict"])

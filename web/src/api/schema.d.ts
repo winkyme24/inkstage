@@ -1269,11 +1269,8 @@ export interface components {
         };
         /** ConflictReplacement */
         ConflictReplacement: {
-            /**
-             * Archived Version Id
-             * Format: uuid
-             */
-            archived_version_id: string;
+            /** Archived Version Id */
+            archived_version_id: string | null;
             /** Parent Ids */
             parent_ids?: string[];
             revision: components["schemas"]["DraftRevision"];

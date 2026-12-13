@@ -279,3 +279,41 @@ def test_v1_bundle_rejects_scene_data_and_prose_limit():
         VersionText(text="x" * 30_001)
     with pytest.raises(ValidationError):
         DraftText(text="x" * 30_001)
+
+
+@pytest.mark.parametrize("keep_mine", [True, False])
+async def test_draft_conflict_preserves_existing_model_parents(
+    app, configured, keep_mine
+):
+    async with writer(app, configured) as (session, project):
+        store = SceneStore(session, project)
+        versions = SceneVersions(store)
+        scene = await store.create(ScenePlan(title="Test"))
+        model, _, _ = await generated(session, project, scene, text="Model text")
+        await versions.replace_draft(scene.id, 0, from_version=model.id)
+        await versions.save_draft(scene.id, 1, DraftText(text="Server edit"))
+        await versions.resolve_conflict(
+            scene.id, 2, DraftText(text="Local edit"), keep_mine=keep_mine
+        )
+        if keep_mine:
+            saved = await versions.snapshot_draft(scene.id, 3, "kept")
+        else:
+            [saved] = [
+                row
+                for row in await versions.history(scene.id)
+                if row.saved_as == "conflict"
+            ]
+        assert saved.origin == "edited"
+        assert saved.parent_ids == [str(model.id)]
+
+
+async def test_empty_draft_is_not_archived(app, configured):
+    async with writer(app, configured) as (session, project):
+        store = SceneStore(session, project)
+        versions = SceneVersions(store)
+        scene = await store.create(ScenePlan(title="Test"))
+        await versions.save_draft(scene.id, 0, DraftText(text=""))
+        with pytest.raises(AppError, match="validation_failed"):
+            await versions.snapshot_draft(scene.id, 1, "kept")
+        await versions.replace_draft(scene.id, 1, mixed=DraftText(text="New draft"))
+        assert not await versions.history(scene.id)
