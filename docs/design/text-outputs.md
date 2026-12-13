@@ -47,13 +47,27 @@ Marks alone would let one scene's move change another scene's chapter: delete th
 | --- | --- | --- |
 | The first scene of a chapter (or episode) is deleted, moved away or left out, and other scenes are joined to it | the chapter's start, with its heading, passes to the next scene of that chapter; if the scene also opened a volume, the volume start goes with it | "Chapter … now begins with scene …" |
 | The first chapter of a volume is deleted, moved away or left out, whether it is one scene or several, and the volume has other chapters | the volume start, with its heading, passes to the next chapter of that volume. The chapter that moved keeps its own chapter heading and belongs to the volume it lands in | "Volume … now begins with chapter …" |
-| The only chapter of a volume is deleted, moved away or left out | the volume start stays on it: a moved chapter takes its volume along; a deleted or left-out one leaves the volume with nothing in it, kept for a restore and reported before an export | "Volume … has no chapter now" |
+| The only chapter of a volume is deleted or left out | the volume start stays on it; the volume has nothing in it, is kept for a restore and reported before an export | "Volume … has no chapter now" |
+| The only chapter of a volume is moved | it takes its volume along. Chapters that now follow it, up to the next volume start, belong to that volume, and each such change is told | "Volume … moved with its chapter" |
+| A scene that opens a volume is moved to a place between two scenes of one chapter | it joins that chapter, and its volume start cannot stand there: the volume is closed. Nothing opens it again later by itself | "Volume … is closed", with the heading's words |
 | A chapter is moved to a place inside another volume, or to the very front of the book before the first volume | it belongs to the volume it lands in, or to none | "Now in volume …" |
-| That scene or chapter is restored or brought back | it takes the start back if the one holding it still has it unchanged; otherwise it joins the chapter, or the volume, it lands in | which of the two |
+| The act is undone: the next act on that scene puts it back exactly where it was (restore after delete, bring back after leaving out, move back, remove what was just put in) | every mark the act changed is set back, if none of them has changed since. See "The record of an act" below | "… given back" |
+| The scene comes back in any other way, or a mark has changed since | nothing is given back. The scene is placed like any arriving scene: between two scenes of one chapter it joins that chapter and never splits it; anywhere else it stands as its own mark now says, which after a start has passed on is the form's default | "Chapter … still begins with scene …", offering to give the start back |
 | A scene is created or moved to a place between two scenes of one chapter | it joins that chapter | "Added to chapter …" |
 | A joined scene is moved elsewhere | it joins the chapter of the scene now before it; exactly between two chapters that is the earlier one, and at the very front of the book it starts a chapter | "Now part of chapter …" |
 | A scene cut from a long chapter ("continues without a break") is moved, or a scene is put between two such pieces | the "continues" becomes an ordinary join at that place, since the text no longer runs on | "A break now shows between … and …" |
 | A scene that is a whole chapter by itself, and opens no volume, is moved within its volume | its chapter moves with it | nothing changes for others; not announced |
+
+**The record of an act.** When an act of the scene store changes any mark, the layout keeps a record of it: the scene, its neighbours in this form before and after the act (none where it was or is absent), and every mark the act changed, the scene's own included, as it was before and as the act left it. That covers a start that passed on, a volume that closed and a "continues without a break" that became an ordinary join.
+
+- **One record per scene and form, the last act only.** Every act of the store on a scene first settles the old record: it is used or thrown away, never kept beside a new one.
+- **Used** only by the exact reverse: the scene stands where the record says the act left it, the act puts it where the record says it was before, and every mark in the record still equals what the act left. Then all of them are set back in one step. This is the whole of undo for the marks.
+- **Thrown away** when it is used, when the scene's next act is anything else, and when the scene is erased. A record whose marks have changed since is simply never used.
+- **The author's marks win.** A record never overwrites a mark that differs from what the act left, whether the author edited the heading of the scene now holding the start or the moved scene's own. In that case nothing is given back and the notice offers the action instead; taking it is an ordinary edit of the layout.
+- **Several acts are undone in reverse order**, like any undo: delete the first two scenes of a chapter, restore the second and then the first, and the chapter is as it was. In the other order the first restore finds its neighbour missing, gives nothing back and says so.
+- When a start passes on, the leaving scene's own start and heading are cleared in the same act, also when it is deleted or left out, so that a heading never exists twice. The record holds what was cleared.
+
+Records are kept by the server beside the marks, not inside the settings; the client neither sends nor receives them.
 
 Every such change is returned with the answer to the act and shown as a notice that names the chapters and volumes. So a volume never takes over the chapters of the next one, and never loses its own, without the author being told. An act that changes no other scene's chapter says nothing. No other path changes a mark except the author editing the layout.
 
@@ -149,6 +163,22 @@ The first generated number is the layout's starting number (default 1) unless an
 | Empty line between paragraphs (plain text only) | on / off | off |
 | A scene with no chosen text | a visible placeholder line (【此处缺：title】) / left out | placeholder |
 | Text encoding (plain text only) | UTF-8 / GB18030 | UTF-8 |
+
+The table above is the novel's. The screenplay layout has its own settings, validated by form:
+
+| Setting (screenplay) | Values | Default |
+| --- | --- | --- |
+| Title, author name, synopsis, note | as for the novel | the project's name; empty |
+| Kind | film / series / short series | series |
+| Narration may become a voice-over | yes / no | no |
+| Notes for the adaptation, sent in `SCREEN STYLE` | text, up to 1 000 characters. Separate from the note above, which is front matter and is never sent to a model | empty |
+| Episode word and numerals, for generated numbers | 集 / none; Chinese or Arabic | 集, Chinese |
+| Starting number | a number | 1 |
+| Scene numbers | through the script / restarting in each episode | through the script |
+| A scene with no chosen screenplay | placeholder / left out | placeholder |
+| Text encoding (plain text only) | UTF-8 / GB18030 | UTF-8 |
+
+Both sets carry `form` and `schema_version`, and a setting of the other form is refused. All of these fields exist from T0 on, so that bundle version 3 holds them; T4 and T5 only read them.
 
 ### What is kept exactly
 The stored text of a scene is a sequence of lines. A line with text is a paragraph; an empty line is the author's own spacing.
@@ -365,7 +395,7 @@ The screenplay **module** only lays out chosen screenplay texts. The model call 
 ### Tables
 One task, T0, adds everything below in one migration, so that the tasks after it run in parallel without touching the schema and the bundle format changes once.
 
-**`output_layouts`** — one row per project and form at most. `form` (`novel` / `screenplay`), `settings` (JSON, validated, with `schema_version`), `marks` (JSON list of `{scene_id, start: chapter | volume | join | continue | null, heading, title, numbered, volume_heading, volume_title, volume_numbered, left_out}`), `revision`, `updated_at`. `UNIQUE (project_id, form)`.
+**`output_layouts`** — one row per project and form at most. `form` (`novel` / `screenplay`), `settings` (JSON, validated, with `schema_version`), `marks` (JSON list of `{scene_id, start: chapter | volume | join | continue | null, heading, title, numbered, volume_heading, volume_title, volume_numbered, left_out}`), `act_records` (JSON list of `{scene_id, before: {left, right} | null, after: {left, right} | null, marks: [{scene_id, before, after}]}`, at most one per scene, written only by the scene store as T1 says), `revision`, `updated_at`. `UNIQUE (project_id, form)`.
 
 The marks are a JSON list and not a table because they are one document with one revision. They hold references to scenes, so rule 3 applies: validated through the repository when written, resolved through it when read, and a scene that is missing reads as missing. The scene store is the only other writer, by the table of T1, and it raises the layout's `revision` when it changes a mark, so that an open layout screen meets the usual conflict dialog.
 
@@ -381,7 +411,7 @@ The marks are a JSON list and not a table because they are one document with one
 | the anchor of a run stays `{scene_id}`; the tool says which format | — |
 
 ### Bundle
-**T0 owns `format_version` 3, complete:** layouts with their marks (scene ids remapped; a mark whose scene is not in the bundle is dropped and reported), adaptations, screenplay versions and drafts with `source_version_id` remapped, and the origin `imported`. No later task of this design changes what version 3 means; a later need gets version 4. Versions 1 and 2 still import. `import_id` is not exported.
+**T0 owns `format_version` 3, complete:** layouts with their settings of both forms, their marks (scene ids remapped; a mark whose scene is not in the bundle is dropped and reported) and their act records (a record naming a scene that is not in the bundle is dropped, without a report, since it is not the author's text), adaptations, screenplay versions and drafts with `source_version_id` remapped, and the origin `imported`. No later task of this design changes what version 3 means; a later need gets version 4. Versions 1 and 2 still import. `import_id` is not exported.
 
 **The smaller bundle** of `scene-workbench.md` section 9 is corrected: it leaves out generated versions that no pointer holds. "Chosen" means any pointer, the prose one and every adaptation's; a chosen screenplay version is kept, and so is the prose version it was made from. If that prose version was erased, the screenplay is kept and the export says its source is gone.
 
@@ -393,7 +423,7 @@ The marks are a JSON list and not a table because they are one document with one
 
 ### Undo
 - Layouts and adaptations refer to scenes only. They add no reference to an outline node or a card, so the classification of adoption undo does not change; its guard tests will ask for exactly this statement when the tables are added.
-- Every act here is undone by an ordinary act: a mark by removing it, a choice by choosing again, an import by "remove this import", an adaptation by leaving it unchosen or erasing it. A change the scene store made to the marks (T1) is undone by undoing the scene's act, which hands the start back as the table says.
+- Every act here is undone by an ordinary act: a mark by removing it, a choice by choosing again, an import by "remove this import", an adaptation by leaving it unchosen or erasing it. A change the scene store made to the marks (T1) is undone by the exact reverse of the scene's act while the marks it changed are untouched, as "The record of an act" in T1 says; in every other case nothing is given back and the notice offers the action.
 
 ## 10. The screen
 
@@ -494,7 +524,8 @@ One PR each. "Final" is the architect's final review after the coordinator's. S-
 - The reader: the self-test; with the self-test forced to fail, Word import answers `import.reader_unsafe` and text import still works; hostile files (entity expansion, an external entity, a document type, a ZIP that expands past the limit while its header claims little, too many parts, a missing part, a ZIP that is not a Word file) are refused with a code and no trace.
 - Screenplay: the reader of T6 on tidy and untidy text never fails; `墙上贴着：明日封江` is action; a known person and a short unknown name are speech; doubtful lines are listed. Adaptation stores the source version; each state of T7, including "still right" and a second change after it; the screenplay draft and the prose draft of one scene do not disturb each other; every version query is by format; the prose pointer refuses a screenplay version and the other way round; the budget question before a run of several; cost as in the workbench; no hidden side in the request.
 - Registry: both modules listed, reached only through it, given no session.
-- Bundle: round trip of version 3 with everything in it; versions 1 and 2 still import; the smaller bundle keeps a chosen screenplay version and its source.
+- Act records: a second departure replaces the first record; an act that is not the reverse throws the record away; the reverse with an edited holder, and with the scene's own heading edited, gives nothing back, keeps the author's words and sends the notice; delete and restore of a scene inside a run of "continues without a break" leaves no break, and so does putting a scene between two pieces and removing it; a returning scene never splits a chapter; two deletes restored in reverse order give the book back, in the other order a notice; a closed volume is named in its notice; a client cannot send a record.
+- Bundle: round trip of version 3 with everything in it, the screenplay settings and the act records included; versions 1 and 2 still import; the smaller bundle keeps a chosen screenplay version and its source.
 
 ## Appendix — prompts
 
