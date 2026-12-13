@@ -1,6 +1,6 @@
 import re
 from bisect import bisect_right
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Literal
 
 from app.core.errors import AppError
@@ -306,8 +306,7 @@ def _figures(source: int, kept: int, reported: int, added: int) -> Figures:
 def _pieces(chapter: Chapter, findings: list[Finding]) -> list[Chapter]:
     body = chapter.text
     if len(body) <= MAX_VERSION:
-        chapter.source_blocks = ()
-        return [chapter]
+        return [replace(chapter, source_blocks=())]
     result: list[Chapter] = []
     start = 0
     offsets: list[int] = []
