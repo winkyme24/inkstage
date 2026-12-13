@@ -296,20 +296,6 @@
   color: var(--color-error-text);
 }
 
-.savedReceipt {
-  color: var(--color-success-text);
-  font-size: var(--text-result);
-  font-weight: var(--weight-normal);
-}
-
-.savedReceipt:empty {
-  position: absolute;
-}
-
-.savedReceipt[data-on-header="true"] {
-  color: var(--color-brand);
-}
-
 .formSection {
   min-inline-size: var(--space-0);
   margin: var(--pattern-section-top) var(--space-0) var(--space-0);
@@ -957,7 +943,7 @@
 
 .fieldControl .growingField[data-variant="ruled"] textarea {
   background-image: var(--pattern-ruled-background);
-  background-attachment: local;
+  background-attachment: var(--pattern-ruled-attachment);
 }
 
 .fieldControl
