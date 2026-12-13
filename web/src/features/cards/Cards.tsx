@@ -1,3 +1,7 @@
+import {
+  cacheVersionedRecord,
+  keepNewestRevision,
+} from "../../shared/record-cache";
 import { QuietAction } from "../../shared/Actions";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -227,6 +231,7 @@ export function Cards() {
   }, [scope, store.data]);
   const detail = useQuery({
     queryKey: cardKeys.detail(project.id, id ?? ""),
+    structuralSharing: keepNewestRevision,
     queryFn: ({ signal }) => loadCard(api, project.id, id ?? "", signal),
     enabled: Boolean(id && id !== newCard && !trash),
   });
@@ -322,7 +327,8 @@ export function Cards() {
           !Number.isInteger(data.revision)
         )
           throw new Error("Missing restored revision.");
-        queryClient.setQueryData(
+        cacheVersionedRecord(
+          queryClient,
           cardKeys.detail(project.id, action.card.id),
           data,
         );

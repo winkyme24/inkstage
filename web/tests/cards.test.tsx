@@ -144,7 +144,9 @@ it("shows the public and hidden side together and saves only the changed fields"
   });
   server.use(
     lists(),
-    http.get(url(collection + "/:id"), () => HttpResponse.json(current)),
+    http.get(url(collection + "/:id"), ({ params }) =>
+      HttpResponse.json(params.id === lookout.id ? lookout : pilot),
+    ),
     http.patch(url(collection + "/:id"), write),
   );
   await renderWithProviders({ path: `${route}/${pilot.id}` });
@@ -182,6 +184,12 @@ it("shows the public and hidden side together and saves only the changed fields"
     summary: "Keeps a light in the pilot house.",
     note: "Updated after checking the route.",
   });
+  fireEvent.click(screen.getByRole("button", { name: lookout.name }));
+  expect(
+    await screen.findByRole("heading", { name: lookout.name }),
+  ).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: pilot.name }));
+  expect(await screen.findByLabelText("Summary")).toHaveValue(current.summary);
 });
 
 it("keeps failed text when switching cards", async () => {

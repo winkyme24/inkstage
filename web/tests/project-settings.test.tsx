@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
+import { focusManager, QueryClient } from "@tanstack/react-query";
 import {
   act,
   fireEvent,
@@ -13,8 +14,10 @@ import { expect, it, vi } from "vitest";
 import { createApi } from "../src/api/client";
 import type { components } from "../src/api/schema";
 import "../src/features/project-settings/project-settings.route";
+import { settingsKeys } from "../src/features/project-settings/keys";
 import {
   projectFields,
+  ruleResource,
   settingsResource,
   writeProject,
 } from "../src/features/project-settings/settings-data";
@@ -187,6 +190,64 @@ it("loads the project and saves identity and the complete settings document", as
   await accessible();
 }, 30_000);
 
+it("keeps a confirmed settings save while an older refresh finishes and the next one fails", async () => {
+  mockSettings();
+  let release!: () => void;
+  let started!: () => void;
+  let returned!: () => void;
+  const late = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const start = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  const end = new Promise<void>((resolve) => {
+    returned = resolve;
+  });
+  let nextRead: "initial" | "hold" | "write" | "offline" = "initial";
+  const load = vi.fn(async () => {
+    if (nextRead === "hold") {
+      nextRead = "write";
+      started();
+      await late;
+      returned();
+    } else if (nextRead === "offline") {
+      return error(503, "unexpected", "Temporarily offline");
+    }
+    return HttpResponse.json(original);
+  });
+  server.use(
+    http.get(settingsUrl, load),
+    http.put(settingsUrl, async ({ request }) => {
+      nextRead = "offline";
+      return HttpResponse.json(await request.json());
+    }),
+  );
+  await renderWithProviders({ path });
+  const theme = await screen.findByRole("textbox", { name: "Theme" });
+  try {
+    nextRead = "hold";
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    await start;
+    fireEvent.change(theme, { target: { value: "Confirmed theme" } });
+    await userEvent.click(
+      screen.getByRole("button", { name: "Save settings" }),
+    );
+    await screen.findByText("Saved");
+    await act(async () => {
+      release();
+      await end;
+    });
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(4));
+    expect(theme).toHaveValue("Confirmed theme");
+    expect(screen.queryByText("Temporarily offline")).toBeNull();
+  } finally {
+    release();
+    focusManager.setFocused(undefined);
+  }
+});
+
 it("retains a rejected settings edit and compares the current value before overwriting", async () => {
   mockSettings();
   let settings = original;
@@ -267,6 +328,7 @@ it("offers explicit retry and copy for uncertain rule creation", async () => {
 });
 
 it("creates and edits a scoped rule, keeps the server order, and deletes and restores it", async () => {
+  const mount = vi.spyOn(QueryClient.prototype, "mount");
   mockSettings();
   const sample = {
     project_id: project.id,
@@ -282,10 +344,17 @@ it("creates and edits a scoped rule, keeps the server order, and deletes and res
   const nextId = "00000000-0000-4000-8000-000000000011";
   let added: Rule | undefined;
   let deleted = false;
+  let restored = false;
+  let releaseDetail!: () => void;
+  const detail = new Promise<void>((resolve) => {
+    releaseDetail = resolve;
+  });
   const patch = vi.fn();
   server.use(
-    http.get(rulesUrl, ({ request }) => {
-      const trash = new URL(request.url).searchParams.get("deleted") === "true";
+    http.get(rulesUrl, async ({ request }) => {
+      const search = new URL(request.url).searchParams;
+      const trash = search.get("deleted") === "true";
+      if (restored && search.get("limit") === "100") await detail;
       return HttpResponse.json(
         trash
           ? deleted && added
@@ -313,10 +382,13 @@ it("creates and edits a scoped rule, keeps the server order, and deletes and res
     }),
     http.post(`${rulesUrl}/${nextId}/restore`, () => {
       deleted = false;
+      restored = true;
       return HttpResponse.json(added);
     }),
   );
   await renderWithProviders({ path });
+  const cache = mount.mock.contexts[0] as QueryClient;
+  mount.mockRestore();
   await screen.findByRole("textbox", { name: "Project name" });
   await userEvent.click(await screen.findByRole("link", { name: "Add rule" }));
   let dialog = within(await screen.findByRole("dialog"));
@@ -370,15 +442,40 @@ it("creates and edits a scoped rule, keeps the server order, and deletes and res
   dialog = within(await screen.findByRole("dialog"));
   await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
   await vi.waitFor(() => expect(updated).not.toBeInTheDocument());
+  cache.setQueryData(settingsKeys.detail(project.id, nextId), null);
+  (await getDraftStore()).write(
+    {
+      accountId: account.id,
+      projectId: project.id,
+      resource: ruleResource,
+      resourceId: nextId,
+    },
+    0,
+    project.name,
+    { text: { before: updated.textContent, value: "An unsaved rule edit." } },
+    false,
+    undefined,
+    true,
+  );
   await userEvent.click(screen.getByRole("link", { name: "Recently deleted" }));
   await userEvent.click(await screen.findByRole("button", { name: "Restore" }));
   expect(await screen.findByText("No recently deleted rules")).toBeVisible();
   await userEvent.click(screen.getByRole("link", { name: "Back to rules" }));
-  expect(
-    await screen.findByText(
+  try {
+    const restoredRow = await screen.findByText(
       "The bridge closes when the river covers its marker.",
-    ),
-  ).toBeVisible();
+    );
+    await userEvent.click(
+      within(restoredRow.closest("li")!).getByRole("link", { name: "Edit" }),
+    );
+    dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByRole("textbox", { name: "Rule" })).toHaveValue(
+      "An unsaved rule edit.",
+    );
+    expect(dialog.getByRole("button", { name: "Save rule" })).toBeEnabled();
+  } finally {
+    releaseDetail();
+  }
 }, 45_000);
 
 it("sign-out lists project settings still waiting for the author's save", async () => {
