@@ -144,6 +144,7 @@ data/                  runtime data (database, uploads). Git-ignored. Never comm
 - Usage records are append-only.
 - An unknown cost never becomes zero and never hides the known ones: wherever a total is shown, report the exact sum of the known costs together with the number of calls whose cost is unknown.
 - Include every known cost line in that sum, even when the same call also has an unknown cost line.
+- A spending cap is checked against the same sum the totals show: every known cost line counts, including the known lines of a call that also has an unknown line; while the period holds any unknown cost, that sum is a lower bound and the cap is reported as unreliable.
 - **Money is stored as integers in nano-USD** (1 USD = 1 000 000 000) in `BIGINT` columns named `*_nusd`. Do not use floats, and do not use `NUMERIC` columns, which are not exact on SQLite.
 - Prices are configured as decimal strings in **USD per 1 000 000 units**. Cost of a usage line = `quantity × price ÷ 1 000 000`, computed with `Decimal` and rounded half-up to a whole nano-USD, once, per line. The unit price used is stored on the line.
 - The HTTP API sends and accepts money as decimal strings in USD (`"0.0123"`).
