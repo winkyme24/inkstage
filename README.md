@@ -22,31 +22,21 @@
 
 ## Status
 
-> 🚧 **Inkstage is in early development.** What exists today is a backend API with tests; there is no user interface yet. Everything listed under "What works today" is merged and working. The sections after it describe what Inkstage is being built to do.
+Inkstage is in early development. The browser app and portable Windows build are available from this repository. The sections after this one describe the longer-term design.
 
-### What works today
+### What you can do today
 
-A backend API (Python, FastAPI) that runs on SQLite or PostgreSQL. Every feature below is tested on both databases in CI. Model features use your own API key. When you use one, the text it works on is sent to the model provider you configured, and a remote model receives the text sent to it: what you typed or pasted, the title of every node in your outline, the full text of the nodes around the place you asked about, the cards involved and your rules; some tools also send a one-line list of all your characters and factions, or your ideas.
+- **Start on Windows.** Unzip an Inkstage Windows build, double-click `Start Inkstage.cmd`, and follow the browser setup. The package includes backup, restore and password reset shortcuts. [Windows instructions](packaging/windows/Read%20me.txt) · [Windows builds](https://github.com/winkyme24/inkstage/actions/workflows/windows-package.yml)
+- **Organize a story in your browser.** Create projects, write an outline, plan scenes, keep cards for your characters and world, and collect ideas. Draft recovery helps you recover interrupted edits. You can find recently deleted projects, outline sections, cards, ideas and rules and restore them.
+- **Ask for help with the outline.** Use your own model key to ask a question, work through a gap, explore an emotion or stress-test a plot. You can edit, adopt and undo supported suggestions. The usage screen shows known costs and flags calls whose cost is unknown.
+- **Move your work.** Export a project file and import it as a separate project. You can also export the project, part of an outline or selected cards as Markdown. The app flags a project bundle that exceeds the import limits.
+- **Plan a scene.** The browser planner links scenes to the outline and records cast, place, notes and what is revealed. The server already supports saving and choosing scene text, asking for writing approaches, drafting and previewing what will be sent, and estimating costs. Those writing flows are still coming to the browser.
 
-Scene writing runs can also send the chosen text of earlier scenes, your style samples and the scene's notes. The context preview reports what fits and what was cut.
+With a remote model, the text a tool needs is sent to the provider you configure. Depending on the tool, that can include your question, relevant outline and cards, rules, earlier scene text, scene notes or style samples. The scene context preview shows what fits and what was cut.
 
-- **Bring in your outline, word for word** — paste an outline and it becomes a tree of editable nodes. The model only marks where to cut; the server slices your text, so nothing you wrote is reworded.
-- **You approve what goes into your story** — AI suggestions arrive as proposals. You read them, edit them, and only then write them into the outline, at the place you pointed to. If the outline changed in the meantime, you are told what changed before anything is written.
-- **An outline that knows what is settled** — each node is fixed, rough or still open; scenes you are determined to show can be pinned; fragments can wait unplaced until you know where they go.
-- **Help at a place on the outline** — point at a gap or a node and ask for ways to get from one point to another, to make a required turn believable and lasting, to ground an emotion in concrete events, or to open a thin node into its beats. Every way says why a reader will believe it, what it draws on and what it costs, and one of them is a deliberate surprise.
-- **People who are not stock figures** — a reading of what your cast lacks, then proposed figures who want something for themselves, each with a card and a short side line you can adopt together.
-- **A sceptical read of your outline** — a stress test reports the links nobody will believe, the missing causes, the threads left open and the pinned scenes the story has not yet earned.
-- **Fragments put in order** — for loose pieces without a place, proposed orderings with a reason for each placement and the gaps that remain.
-- **Ask about your own story** — a question is answered against your outline, your characters and your rules, in the background, with the cost of each run recorded.
-- **Characters and world** — characters (public persona and true self), places, factions, items and lore with provenance and sources; every change is kept as a version you can restore.
-- **Idea pool** — fragments, tags, search, discard and restore.
-- **Take it out, bring it back** — export the whole project, one stretch of the outline or selected cards, as Markdown to read and paste elsewhere or as a project file. A project file imports as a new project with your settings, rules, cards, outline and ideas as they were; the history of card changes is included on request, the record of AI suggestions is not, and a very large project can exceed the import limits.
-- **Projects** — genres, target forms, logic and setting rigor, and your own standing rules for the AI.
-- **Your own model keys** — Anthropic, OpenAI and any OpenAI-compatible provider (for example xAI's Grok, DeepSeek or Gemini's compatible endpoint). Keys are encrypted at rest, with priorities, monthly caps and failover between keys.
-- **Usage metering** — every model call records tokens and cost, priced from your own price list; unknown cost is shown as unknown, never as zero.
-- **Accounts and isolation** — four account tiers, server-side sessions, an append-only audit log, and every user's work scoped to that user in one central place; a test fails if any route is left uncovered.
+### Still in development
 
-Next: a record and an undo for everything you adopt, a writing interface, and a way to start it with one command. After that, a first workbench for writing scenes, and the novel and screenplay outputs. To run the backend locally, see [`server/README.md`](server/README.md).
+The browser drafting and version screens, the remaining adoption flows, book export and manuscript import, screenplay output, and the one-command Docker setup are still in development. The story ledger, AI panel review, images, audio, video, team collaboration and a hosted service are planned. Developers can [run the server directly](server/README.md).
 
 ## Why Inkstage
 
@@ -63,6 +53,8 @@ Inkstage is not a machine that writes for you. It is a set of tools that works t
 But it is only ever a pen. You pick the ideas, you set the taste, you decide where the story goes. The same pen writes very different works in different hands — the quality of the result still belongs to the creator.
 
 ## The Scene Workbench
+
+This is the design for the full workbench. The merged browser planner and the server-side writing features are listed above.
 
 Everything in Inkstage revolves around one unit: **the scene** — a time, a place, the characters present, and what each of them knows at that moment.
 
@@ -169,8 +161,8 @@ Wuxia, xianxia, fantasy, sci-fi, mystery, detective, horror, the supernatural, h
 
 | Phase | Scope | Status |
 | --- | --- | --- |
-| 1 · Foundation | ✅ Accounts & roles · ✅ model layer with your own keys · ✅ usage metering · ✅ i18n · ✅ project settings · ✅ characters & world · ✅ idea pool · ✅ outline with focused AI help · ✅ project export & import (Markdown, project file)<br>🛠️ undo for adopted suggestions · writing interface · one-command start<br>⏸️ postponed: guided start · logic & historical review | 🛠️ In progress |
-| 2 · Scene Workbench | Three-pane workbench, AI actors, takes with surprises, review panel, knowledge states, canon | Planned |
+| 1 · Foundation | Accounts, model keys, costs, projects, outline, cards, ideas, adoption and undo, portable Windows start. Docker and the remaining screen work follow. | Usable |
+| 2 · Scene Workbench | Browser planning and server-side writing are available. The browser writing flows are in development. The review panel, knowledge states and canon come later. | In progress |
 | 3 · Structure & Growth | Owed promises, retcon analysis, foreshadowing ledger, twist re-reading, emotion curve, style & preference learning | Planned |
 | 4 · Scripts & Release | Screenplay, storyboard, translation, admin console, public release | Planned |
 | 5 · Multimedia | Visual & voice settings, images, comics, audio, video, 3D (reserved) | Planned |

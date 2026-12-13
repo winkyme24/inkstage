@@ -120,8 +120,8 @@ def test_real_start_protects_backups_and_requires_empty_choice(
     assert stopped.returncode == 1
     assert ("is empty" if empty_file else "is missing") in stopped.stdout
     assert "Backup date" in stopped.stdout and good.name in stopped.stdout
-    assert "启动墨台 (Start Inkstage).cmd" in stopped.stdout
-    assert "python" not in stopped.stdout
+    assert "python -m app.launch start" in stopped.stdout
+    assert ".cmd" not in stopped.stdout
     assert database.exists() == empty_file
     if empty_file:
         assert not database.stat().st_size
@@ -205,6 +205,9 @@ def test_completed_setup_guards_missing_database_even_without_a_copy(
     assert f"The folder {absent} was not found." in wrong_folder.stdout
     restored = _run("restore", script=interactive, answer=f"{moved}\ny\n")
     assert restored.returncode == 0 and "replacement is in place" in restored.stdout
+    assert "Restoring a copy also restores its passwords" in restored.stdout
+    assert "The passwords from the copy are active" in restored.stdout
+    assert "python -m app.launch reset-password" in restored.stdout
     marker.unlink()  # A prior launcher did not write a setup record.
     with _running(home, public, "--no-browser"):
         assert marker.is_file()
@@ -307,7 +310,7 @@ def test_real_restore_recovers_a_rollback_journal_in_scratch(home: Path) -> None
     config = configure()
     database = _database(config)
     _invent_work(database)
-    source = launch_backup.write_backup(database, home / "copies", automatic=False)
+    source = launch_backup.write_backup(database, home / "copies", kind="manual")
     crash_writer = """
 import os, sqlite3, sys
 db = sqlite3.connect(sys.argv[1])
@@ -349,7 +352,9 @@ def test_real_start_distinguishes_locked_newer_and_damaged(
     database.write_bytes(b"broken SQLite file")
     damaged = _run("start", "--no-browser")
     assert damaged.returncode == 1 and "is damaged" in damaged.stdout
-    assert "Restore Inkstage" in damaged.stdout and copy.name in damaged.stdout
+    assert (
+        "python -m app.launch restore" in damaged.stdout and copy.name in damaged.stdout
+    )
     assert database.read_bytes() == b"broken SQLite file"
 
 
