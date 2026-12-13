@@ -14,6 +14,8 @@ from app.services.assist.adoption_records import (
     AnchorFixed,
     Created,
     GapReplaced,
+    Location,
+    NodeCreated,
     already_adopted,
     project_adoptions,
 )
@@ -284,7 +286,7 @@ async def adopt_nodes(
         anchor, nodes, run.manifest, data.accept_changes, tool=run.tool
     )
     placement, replaced = landing(anchor, span, nodes, data.fix_anchor, tool=run.tool)
-    effects = AdoptionEffects()
+    effects = AdoptionEffects(schema_version=2)
     if replaced is not None:
         effects.gap_replaced = gap_effect(replaced, nodes)
 
@@ -302,7 +304,9 @@ async def adopt_nodes(
                 revision_after=fixed.revision,
             )
         else:
-            effects.anchor_fix = AnchorAlreadyFixed(node_id=anchored.id)
+            effects.anchor_fix = AnchorAlreadyFixed(
+                node_id=anchored.id, revision_after=anchored.revision
+            )
 
     unplaced = run.tool == "enrich_cast" and anchor.kind == "outline"
     if run.tool == "enrich_cast" and len(data.cards) != 1:
@@ -325,7 +329,11 @@ async def adopt_nodes(
     if replaced is not None:
         await store.delete(replaced.id)
     effects.nodes_created = [
-        Created(id=node.id, revision=node.revision)
+        NodeCreated(
+            id=node.id,
+            revision=node.revision,
+            location=Location(parent_id=node.parent_id, position=node.position),
+        )
         for branch in created
         for node in branch.walk()
     ]

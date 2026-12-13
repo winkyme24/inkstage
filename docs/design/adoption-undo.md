@@ -80,6 +80,7 @@ An adoption is a fixed sequence of at most five kinds of step. The record keeps 
 | **Pieces placed** | `arrange` | per moved node, in the order applied: node id, revision before and after, `unplaced_order` before | making the node unplaced again |
 
 - An anchor that was already `fixed` is not changed by the adoption. The request is still recorded, with "changed: no", so that undoing an earlier adoption on the same anchor does not take the `fixed` state away from under this one.
+- Version 2 effects add the recorded parent and position for created nodes and placed pieces to distinguish moves from edits. An already-fixed anchor also records the revision observed at adoption. Version 1 effects remain readable. A revision mismatch without location metadata and an anchor with no usable revision are reported as `edited`.
 - Every "revision before" in a record is the node's **effective** revision (section 5), from build step 3 on.
 - An `arrange` ordering adopted with no moves writes a record with no effects. It still marks the item as adopted and can be undone.
 - `import_outline` and `enrich_cast` at the whole outline create nodes and nothing else (plus one card for `enrich_cast`).
@@ -98,7 +99,7 @@ Nodes are decided first, then cards, because whether a card is still in use depe
 | Thing | **Untouched** when | Otherwise |
 | --- | --- | --- |
 | Created node | its revision is the recorded one, and every live descendant is a node created by this adoption that is itself untouched | **changed**: edited, moved, carrying nodes from elsewhere (`has_children`), or **`replaced`** (below); **gone** if deleted in any other way |
-| Created card | its revision is the recorded one, and no node and no other card that **remains live after this undo** refers to it. That includes this adoption's own nodes when they are kept | **gone** if already deleted; else **changed** (`edited` or `referenced`) |
+| Created card | its revision is the recorded one, and no node or card that survives this undo refers to it. This includes the adoption's own kept nodes and replaced nodes that could return in a later undo | **gone** if already deleted; else **changed** (`edited` or `referenced`) |
 | Fixed anchor | its revision is the recorded "after" value | **gone** if deleted; else **changed** |
 | Placed piece | its revision is the recorded "after" value, and it has no live children once the rest of this undo is applied | **gone** if deleted; else **changed** |
 
@@ -127,7 +128,7 @@ So there is one ordering rule, and it is advice, not a refusal: **undo the later
 2. **Created cards** are decided after the nodes. An untouched card is soft-deleted. A changed card stays; in particular a card that a kept node of this adoption still refers to stays.
 3. **Placed pieces** are handled in reverse order of application, so that a piece placed under another piece is dealt with first. An untouched piece becomes unplaced again with its earlier `unplaced_order`. A changed piece stays where the author has it.
 4. **The place itself** — the anchor's state and the replaced gap — is restored only when the undo is **complete for nodes**: every created node is now removed or was already gone. A `replaced` node is neither. If any node of the adoption is kept, the place stays as the adoption left it, because something still fills it.
-   - **The anchor.** While another active adoption has a recorded `fix_anchor` request on the same node, the anchor keeps its state and the report says `shared`. When the last active adoption with such a request is undone, the state goes back to the `state_before` held by the record that changed it, provided the anchor is untouched since that change. So two adoptions that both fixed one anchor leave it `fixed` until both are undone, in either order.
+   - **The anchor.** While another active adoption has a recorded `fix_anchor` request on the same node, the anchor keeps its state and the report says `shared`. When the last active adoption with such a request is undone, the state goes back to the `state_before` held by the record that changed it, provided the anchor is untouched since that change. An undone record can pass on its `state_before` only when its report says `shared`. A `kept` decision in that sequence takes precedence over a shared request because a partial undo deliberately left the anchor fixed.
    - **The gap** comes back as the same row with the same id and revision: after its recorded earlier sibling if that node is still a live child of the recorded parent; else before its recorded later sibling on the same condition; else as the last child of the recorded parent. If the parent is gone, unplaced or at the depth limit, the gap comes back unplaced. A gap that returns anywhere but its recorded place gets a new revision, like any moved node.
 5. The record gets `undone_at` and its report; the item's `state` goes back to `open`.
 
@@ -193,13 +194,13 @@ Under `/api/projects/{project_id}/assist`. All error answers use the standard en
 
 - `POST /runs/{run_id}/items/{item_id}/adopt` — request unchanged. The response gains `adoption: {id, created_at}`.
 - `GET /adoptions` — newest first; filters `active` and `item_id`; paged. Each entry: `id`, `item_id`, `run_id` (null when the run is erased), `tool`, `created_at`, `undone_at`, and counts: `nodes_created`, `cards_created`, `pieces_placed`, `anchor_fixed`, `gap_replaced`.
-- `GET /adoptions/{id}` — the entry, the ids in its effects, and, while it is active, a **preview**: for each effect `untouched`, `changed` (with a reason: `edited`, `moved`, `has_children`, `referenced`, or `replaced` with the replacing adoption's id) or `gone`, and whether an undo now would be complete. For an undone record, its report.
+- `GET /adoptions/{id}` — the entry and the effect ids that resolve within the project, including soft-deleted rows. While it is active, the **preview** gives each resolved effect its status (`untouched`, `changed`, or `gone`) and says whether an undo now would be complete. A changed effect gives a reason (`edited`, `moved`, `has_children`, `referenced`, or `replaced` with the replacing adoption's id). The gap response reports its parent's status, distinguishing a top-level gap from a missing parent. For an undone record, the detail includes its report.
 - `POST /adoptions/{id}/undo` — body `{keep_edited?: bool}`, default false. `200` with the report: `removed_node_ids`, `removed_entity_ids`, `unplaced_node_ids`, `kept` (id, kind, reason), `anchor` (`restored`, `shared`, `kept`, `gone` or null) and `gap` (`restored`, `restored_elsewhere`, `kept`, `gone` or null), and `complete`.
   - `409 assist.adoption_edited` with `params.kept` when something was changed and `keep_edited` is false.
   - `409 assist.already_undone`.
 - `PATCH /runs/{run_id}/items/{item_id}` — as section 7.
 
-No response of these endpoints contains node, card or option text; the client reads that from the outline and entity endpoints by id.
+The `/adoptions` endpoints return ids and metadata only. The client reads node and card text from the outline and entity endpoints by id.
 
 ## 9. What must be tested
 

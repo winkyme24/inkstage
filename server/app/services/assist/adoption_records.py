@@ -1,7 +1,7 @@
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
@@ -20,6 +20,15 @@ class Created(Effect):
     revision: Revision
 
 
+class Location(Effect):
+    parent_id: UUID | None
+    position: int | None
+
+
+class NodeCreated(Created):
+    location: Location | None = None
+
+
 class AnchorFixed(Effect):
     node_id: UUID
     changed: Literal[True] = True
@@ -31,6 +40,7 @@ class AnchorFixed(Effect):
 class AnchorAlreadyFixed(Effect):
     node_id: UUID
     changed: Literal[False] = False
+    revision_after: Revision | None = None
 
 
 class GapReplaced(Effect):
@@ -45,11 +55,12 @@ class PiecePlaced(Effect):
     effective_revision_before: Revision
     revision_after: Revision
     unplaced_order_before: int | None
+    location: Location | None = None
 
 
 class AdoptionEffects(Effect):
-    schema_version: Literal[1] = 1
-    nodes_created: list[Created] = Field(default_factory=list)
+    schema_version: Literal[1, 2] = 1
+    nodes_created: list[NodeCreated] = Field(default_factory=list)
     cards_created: list[Created] = Field(default_factory=list)
     anchor_fix: (
         Annotated[AnchorFixed | AnchorAlreadyFixed, Field(discriminator="changed")]
@@ -57,6 +68,19 @@ class AdoptionEffects(Effect):
     ) = None
     gap_replaced: GapReplaced | None = None
     pieces_placed: list[PiecePlaced] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def check_version(self) -> Self:
+        if self.schema_version == 1 and (
+            any("location" in node.model_fields_set for node in self.nodes_created)
+            or any("location" in piece.model_fields_set for piece in self.pieces_placed)
+            or (
+                isinstance(self.anchor_fix, AnchorAlreadyFixed)
+                and "revision_after" in self.anchor_fix.model_fields_set
+            )
+        ):
+            raise ValueError("Version 1 adoption effects contain version 2 fields")
+        return self
 
 
 def project_adoptions(
