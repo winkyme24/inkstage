@@ -17,6 +17,18 @@ ImportedFrontMatter = Annotated[
 ]
 
 type OutputForm = Literal["novel", "screenplay"]
+type NovelForm = Literal["novel"]
+type ScreenplayForm = Literal["screenplay"]
+type LayoutStart = Literal["chapter", "volume", "join", "continue"]
+type HeadingNumerals = Literal["chinese", "arabic"]
+type MissingText = Literal["placeholder", "omit"]
+type TextEncoding = Literal["utf-8", "gb18030"]
+type ChapterWord = Literal["章", "回", "节", "none"]
+type VolumeWord = Literal["卷", "部", "none"]
+type SceneBreak = Literal["empty_line", "mark", "none"]
+type ScreenplayKind = Literal["film", "series", "short_series"]
+type EpisodeWord = Literal["集", "none"]
+type SceneNumbering = Literal["continuous", "per_episode"]
 type LayoutAct = Literal[
     "create", "move", "delete", "restore", "leave_out", "bring_back"
 ]
@@ -49,7 +61,7 @@ class LayoutChange(StrictFields):
 
 class LayoutMark(StrictFields):
     scene_id: UUID
-    start: Literal["chapter", "volume", "join", "continue"] | None = None
+    start: LayoutStart | None = None
     heading: LayoutHeading | None = None
     title: LayoutHeading | None = None
     numbered: bool | None = None
@@ -111,31 +123,31 @@ class CommonLayoutSettings(StrictFields):
     author: UserText = ""
     synopsis: Annotated[UserText, Field(max_length=2000)] = ""
     note: Annotated[UserText, Field(max_length=1000)] = ""
-    numerals: Literal["chinese", "arabic"] = "chinese"
-    starting_number: Annotated[StrictInt, Field(ge=1)] = 1
-    missing_text: Literal["placeholder", "omit"] = "placeholder"
-    text_encoding: Literal["utf-8", "gb18030"] = "utf-8"
+    numerals: HeadingNumerals = "chinese"
+    starting_number: Annotated[StrictInt, Field(ge=1, le=9999)] = 1
+    missing_text: MissingText = "placeholder"
+    text_encoding: TextEncoding = "utf-8"
 
 
 class NovelLayoutSettings(CommonLayoutSettings):
-    form: Literal["novel"] = "novel"
+    form: NovelForm = "novel"
     imported_front_matter: list[ImportedFrontMatter] = Field(
         default_factory=list, max_length=MAX_IMPORTED_FRONT_MATTER_ENTRIES
     )
-    chapter_word: Literal["章", "回", "节", "none"] = "章"
-    volume_word: Literal["卷", "部", "none"] = "卷"
-    scene_break: Literal["empty_line", "mark", "none"] = "empty_line"
+    chapter_word: ChapterWord = "章"
+    volume_word: VolumeWord = "卷"
+    scene_break: SceneBreak = "empty_line"
     paragraph_indent: bool = True
     empty_line_between_paragraphs: bool = False
 
 
 class ScreenplayLayoutSettings(CommonLayoutSettings):
-    form: Literal["screenplay"] = "screenplay"
-    screenplay_kind: Literal["film", "series", "short_series"] = "series"
+    form: ScreenplayForm = "screenplay"
+    screenplay_kind: ScreenplayKind = "series"
     allow_voice_over: bool = False
     adaptation_notes: Annotated[UserText, Field(max_length=1000)] = ""
-    episode_word: Literal["集", "none"] = "集"
-    scene_numbering: Literal["continuous", "per_episode"] = "continuous"
+    episode_word: EpisodeWord = "集"
+    scene_numbering: SceneNumbering = "continuous"
 
 
 type LayoutSettings = Annotated[

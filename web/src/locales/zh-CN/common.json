@@ -308,6 +308,75 @@
       "excluded": "选择不导入",
       "sections": "保留在章内的节"
     },
+    "ChapterWord": {
+      "章": "章",
+      "回": "回",
+      "节": "节",
+      "none": "无章节用字"
+    },
+    "EpisodeWord": {
+      "集": "集",
+      "none": "无分集用字"
+    },
+    "NovelForm": {
+      "novel": "小说"
+    },
+    "ScreenplayForm": {
+      "screenplay": "剧本"
+    },
+    "FileFormat": {
+      "txt": "纯文本",
+      "markdown": "Markdown"
+    },
+    "HeadingKind": {
+      "chapter": "章",
+      "volume": "卷"
+    },
+    "HeadingNumberIssue": {
+      "repeated": "编号重复",
+      "skipped": "编号跳跃",
+      "unreadable": "无法识别章或卷的编号"
+    },
+    "HeadingNumerals": {
+      "chinese": "中文数字",
+      "arabic": "阿拉伯数字"
+    },
+    "LayoutStart": {
+      "chapter": "开始新章",
+      "volume": "开始新卷",
+      "join": "并入上一章",
+      "continue": "不留间隔，接续上一场"
+    },
+    "MissingText": {
+      "placeholder": "显示占位提示",
+      "omit": "略过"
+    },
+    "OutputCapability": {
+      "text": "文字"
+    },
+    "ScreenplayKind": {
+      "film": "电影",
+      "series": "连续剧",
+      "short_series": "短剧"
+    },
+    "SceneNumbering": {
+      "continuous": "连续编号",
+      "per_episode": "每集重新编号"
+    },
+    "SceneBreak": {
+      "empty_line": "空一行",
+      "mark": "场景分隔符",
+      "none": "不留间隔"
+    },
+    "TextEncoding": {
+      "utf-8": "UTF-8",
+      "gb18030": "GB18030"
+    },
+    "VolumeWord": {
+      "卷": "卷",
+      "部": "部",
+      "none": "无分卷用字"
+    },
     "OutputForm": {
       "novel": "小说",
       "screenplay": "剧本"

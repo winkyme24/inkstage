@@ -3,7 +3,7 @@ from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel, Field
-from sqlalchemy import Select, select
+from sqlalchemy import Select, case, select
 from sqlalchemy.sql.selectable import FromClause, Subquery
 
 from app.core.errors import AppError
@@ -43,6 +43,7 @@ async def assemble_scenes(
     include_text: bool = False,
     deleted: bool = False,
     format: VersionFormat = "prose",
+    excluded: frozenset[UUID] = frozenset(),
 ) -> Assembly:
     versions = ProjectChildRepository(
         store.session,
@@ -69,6 +70,9 @@ async def assemble_scenes(
             (adaptation,) = adaptations
             source = scenes.outerjoin(adaptation, adaptation.c.scene_id == scenes.c.id)
             chosen = adaptation.c.chosen_version_id
+        text = version.c.content["text"].as_string()
+        if excluded:
+            text = case((scenes.c.id.not_in(excluded), text))
         return (
             select(
                 scenes.c.id,
@@ -79,11 +83,7 @@ async def assemble_scenes(
                 (
                     (draft.c.text_hash != version.c.text_hash) & (draft.c.text != "")
                 ).label("draft_differs"),
-                *(
-                    [version.c.content["text"].as_string().label("text")]
-                    if include_text
-                    else []
-                ),
+                *([text.label("text")] if include_text else []),
             )
             .select_from(source)
             .outerjoin(version, version.c.id == chosen)
@@ -115,6 +115,8 @@ async def assemble_scenes(
     assembled: list[AssemblyScene] = []
     report = AssemblyReport()
     for row in rows:
+        if row.id in excluded:
+            continue
         placed = row.narrative_pos is not None
         if row.version_id is None:
             report.not_chosen.append(row.id)
