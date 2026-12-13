@@ -12,7 +12,12 @@ from app.core.ownership import OwnedRepository
 from app.db.models import Credential, SceneCast, SceneDraft, SceneNode, SceneVersion
 from app.db.session import make_session_factory
 from app.services.assist.runs import project_runs, run_items
-from app.services.bundle_data import MAX_BUNDLE_BYTES, BundleScene, BundleSceneVersion
+from app.services.bundle_data import (
+    MAX_BUNDLE_BYTES,
+    BundleDraft,
+    BundleScene,
+    BundleSceneVersion,
+)
 from app.services.bundle_export import export_project
 from app.services.bundle_import import import_project, parse_bundle
 from app.services.projects import ProjectChildRepository, project_writer
@@ -230,7 +235,6 @@ async def test_other_draft_saving_moments_preserve_generated_text(
         versions = SceneVersions(store)
         scene = await store.create(ScenePlan(title="Test"))
         result, _, _ = await generated(session, project, scene, text="Invented output")
-        await versions.choose(scene.id, result.id)
         await versions.replace_draft(scene.id, 0, from_version=result.id)
         # An autosave with no additional parents keeps existing provenance.
         draft = await versions.save_draft(
@@ -509,7 +513,7 @@ def test_bundle_limit_fits_six_versions_and_a_draft_for_370_scenes():
             )
             for _ in range(6)
         ],
-        draft=DraftText(text=sample),
+        draft=BundleDraft(text=sample),
     )
     measured = (len(scene.model_dump_json().encode("utf-8")) + 1) * 370
     assert 20 * 1024 * 1024 < measured < MAX_BUNDLE_BYTES

@@ -15,7 +15,12 @@ from app.db.models import (
     SceneNode,
     SceneVersion,
 )
-from app.services.bundle_data import BundleScene, BundleSceneVersion, DroppedReference
+from app.services.bundle_data import (
+    BundleDraft,
+    BundleScene,
+    BundleSceneVersion,
+    DroppedReference,
+)
 from app.services.projects import ProjectChildRepository
 from app.services.scene_data import (
     CastEntry,
@@ -23,8 +28,9 @@ from app.services.scene_data import (
     SceneBrief,
     ScenePlan,
     VersionText,
+    draft_origin,
 )
-from app.services.scene_versions import SceneVersions
+from app.services.scene_versions import MissingDraftParents, SceneVersions
 from app.services.scenes import SceneStore
 
 
@@ -98,6 +104,7 @@ async def export_scenes(
         limit=None
     )
     version_scenes = {row.id: row.scene_id for row in rows}
+    version_origins = {row.id: row.origin for row in rows}
     unavailable: dict[tuple[UUID, UUID], UUID] = {}
 
     def parents(scene_id: UUID, parent_ids: list[str]) -> list[UUID]:
@@ -116,7 +123,13 @@ async def export_scenes(
         scene = output[row.scene_id]
         if row.erased_at is not None:
             continue
-        if small and row.origin == "generated" and scene.chosen_version_id != row.id:
+        if (
+            small
+            and row.origin == "generated"
+            and not row.ever_chosen
+            and scene.chosen_version_id != row.id
+            and row.note is None
+        ):
             omitted += 1
             continue
         scene.versions.append(
@@ -132,6 +145,7 @@ async def export_scenes(
                     "title": row.title,
                     "stop": row.stop,
                     "note": row.note,
+                    "ever_chosen": row.ever_chosen,
                 },
                 context=STORED_TEXT,
             )
@@ -139,10 +153,16 @@ async def export_scenes(
     for draft in await ProjectChildRepository(
         session, SceneDraft, project, SceneDraft.format == "prose"
     ).list(limit=None):
-        output[draft.scene_id].draft = DraftText.model_validate(
+        parent_count = len(draft.parent_ids) + draft.missing_parent_count
+        has_model_parent = draft.missing_model_parent or any(
+            version_origins.get(UUID(value)) != "author" for value in draft.parent_ids
+        )
+        output[draft.scene_id].draft = BundleDraft.model_validate(
             {
                 "text": draft.text,
                 "parent_ids": parents(draft.scene_id, draft.parent_ids),
+                "origin": draft_origin(parent_count, has_model_parent),
+                "parent_count": parent_count,
             },
             context=STORED_TEXT,
         )
@@ -188,11 +208,22 @@ async def import_scenes(
                 )
             return resolved
 
+        cast: list[CastEntry] = []
+        notes = [record.brief.notes] if record.brief.notes else []
+        for index, member in enumerate(record.cast):
+            character = reference(
+                cards, f"cast.{index}.character_id", member.character_id, "character"
+            )
+            if character is not None:
+                cast.append(CastEntry(character_id=character, note=member.note))
+            elif member.note:
+                notes.append(member.note)
+
         plan = ScenePlan(
             title=record.title,
             place_id=reference(cards, "place_id", record.place_id, "place"),
             brief=SceneBrief(
-                notes=record.brief.notes,
+                notes="\n\n".join(notes),
                 target_length=record.brief.target_length,
                 reveals=record.brief.reveals,
                 pov_id=reference(
@@ -209,19 +240,7 @@ async def import_scenes(
                     is not None
                 ],
             ),
-            cast=[
-                CastEntry(character_id=mapped, note=member.note)
-                for index, member in enumerate(record.cast)
-                if (
-                    mapped := reference(
-                        cards,
-                        f"cast.{index}.character_id",
-                        member.character_id,
-                        "character",
-                    )
-                )
-                is not None
-            ],
+            cast=cast,
             outline_node_ids=[
                 mapped
                 for index, target in enumerate(record.outline_node_ids)
@@ -256,26 +275,34 @@ async def import_scenes(
                 stop=version.stop,
                 note=version.note,
                 created_at=version.created_at,
+                ever_chosen=version.ever_chosen,
             )
             version_count += 1
         chosen = reference(identifiers, "chosen_version_id", record.chosen_version_id)
         if chosen is not None:
             await versions.choose(row.id, chosen, deleted=row.deleted_at is not None)
         if record.draft is not None:
+            source = record.draft
+            resolved = [
+                mapped
+                for offset, target in enumerate(dict.fromkeys(source.parent_ids))
+                if (
+                    mapped := reference(
+                        identifiers, f"draft.parent_ids.{offset}", target
+                    )
+                )
+                is not None
+            ]
+            minimum = 2 if source.origin == "mixed" else int(source.origin == "edited")
+            count = max(len(set(source.parent_ids)), source.parent_count or 0, minimum)
             await versions.import_draft(
                 row,
-                DraftText(
-                    text=record.draft.text,
-                    parent_ids=[
-                        mapped
-                        for offset, target in enumerate(record.draft.parent_ids)
-                        if (
-                            mapped := reference(
-                                identifiers, f"draft.parent_ids.{offset}", target
-                            )
-                        )
-                        is not None
-                    ],
+                DraftText(text=source.text, parent_ids=resolved),
+                missing=MissingDraftParents(
+                    count=count - len(resolved),
+                    # A missing parent in a legacy bundle may have a model origin.
+                    has_model_parent=count > len(resolved)
+                    and source.origin != "author",
                 ),
             )
             draft_count += 1

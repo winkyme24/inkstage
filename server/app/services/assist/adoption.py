@@ -188,6 +188,7 @@ def landing(
         if (
             anchored.id in linked
             and anchored.state == "open"
+            and all(node.parent_id != anchored.id for node in nodes)
             and tool not in NODE_BEAT_TOOLS
             and not fix_anchor
         ):
