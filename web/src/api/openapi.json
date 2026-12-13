@@ -416,6 +416,18 @@
               }
             ],
             "title": "Parent Id"
+          },
+          "scene_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scene Id"
           }
         },
         "title": "Anchor",
@@ -425,7 +437,8 @@
         "enum": [
           "outline",
           "node",
-          "span"
+          "span",
+          "scene"
         ],
         "type": "string"
       },
@@ -8451,6 +8464,16 @@
             "schema": {
               "default": false,
               "title": "History",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "omit_unchosen_generated",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Omit Unchosen Generated",
               "type": "boolean"
             }
           }

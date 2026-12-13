@@ -91,6 +91,9 @@
   --pattern-inline-input-min: min(8rem, 100%);
   --pattern-manuscript-text: 21px;
   --pattern-manuscript-stroke: 0.3px;
+  --pattern-manuscript-paragraph: 19px;
+  --pattern-manuscript-paragraph-leading: 1.9;
+  --pattern-manuscript-paragraph-stroke: 0.25px;
   --pattern-table-min: 28rem;
   --pattern-table-text: 15px;
   --pattern-compact-table-title: 19px;

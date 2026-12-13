@@ -35,7 +35,10 @@ unfinished. For a focused run, use `pnpm exec vitest run tests/api.test.ts`.
 10. Tests: each main state (loading, empty, loaded, load failed, save failed) with scripted answers typed from the schema, plus the automated accessibility check. Invented sample text only.
 
 Register authenticated routes with `registerShellRoute` and navigation with
-`registerNavigation`. The app and locale suite load route modules automatically.
+`registerNavigation`. Use `registerProjectHeaderAction` from
+`shell/navigation.ts` to add an ordered component to the header of loaded
+project pages. Register it from the feature's route or a module imported by that
+route. The app and locale suite load route modules automatically.
 Use `useSignedInUser()` for the account and `useProject()` for the project.
 After saving its name, invalidate `keys.project(project.id)` to refresh the
 header and `keys.projects` to refresh the list. Use `keys.projectData(id, ...parts)`
@@ -87,7 +90,10 @@ Use a stable scope that includes the account, project, resource and record IDs.
   and close after it returns true. Route Escape, Cancel and outside dismissal
   through `requestCancel()`. If it returns false, consult `confirmCancel` and
   use `ConfirmDraftDiscard` to ask before discarding. A pending write cannot
-  be discarded. Explicit-save drafts also skip the sign-out flush.
+  be discarded. The dialog's close button follows the same flow. Editors can
+  also use the shared DraftDialog for this confirmation. Discard removes the
+  draft. Leaving or reloading without answering keeps it available, and
+  sign-out lists it for the author to decide.
 - For automatically saved records, register a writer in the route module so
   sign-out can save eligible drafts after an editor has closed. Writers
   return the confirmed revision. Pass revision zero for an unversioned
