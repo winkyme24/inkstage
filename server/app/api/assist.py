@@ -263,7 +263,9 @@ class SceneWriteProgress(BaseModel):
 class RunDetail(RunWithCost):
     items: list[ItemOutput]
     writing: SceneWriteProgress | None = None
-    scene_outcomes: list[ScreenplaySceneOutcome] = Field(default_factory=list)
+    scene_outcomes: list[ScreenplaySceneOutcome] = Field(
+        default_factory=list, exclude_if=lambda value: not value
+    )
 
 
 class RunListEntry(RunWithCost):
