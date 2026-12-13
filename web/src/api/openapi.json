@@ -3373,7 +3373,7 @@
           },
           "content": {
             "additionalProperties": true,
-            "description": "See Answer or OptionContent for free_question, OptionContent for bridge and ground_emotion, JustifyContent for justify, GapReading or FigureContent for enrich_cast, FindingContent for stress_test, FleshOutContent for flesh_out, Ordering for arrange, and ImportedOutlineContent for import_outline. Erased items can contain an empty object.",
+            "description": "See Answer or OptionContent for free_question, OptionContent for bridge and ground_emotion, JustifyContent for justify, GapReading or FigureContent for enrich_cast, FindingContent for stress_test, FleshOutContent for flesh_out, Ordering for arrange, and ImportedOutlineContent for import_outline, and SceneApproach for scene_approaches and SceneWriteRemarks for scene_write. Erased items can contain an empty object.",
             "title": "Content",
             "type": "object"
           },
@@ -6173,6 +6173,16 @@
             "format": "date-time",
             "title": "Updated At",
             "type": "string"
+          },
+          "writing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SceneWriteProgress"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -6617,6 +6627,43 @@
           "imported"
         ],
         "type": "string"
+      },
+      "SceneApproach": {
+        "additionalProperties": false,
+        "properties": {
+          "carried_by": {
+            "$ref": "#/components/schemas/Sentence"
+          },
+          "ends_on": {
+            "$ref": "#/components/schemas/Sentence"
+          },
+          "flavour": {
+            "$ref": "#/components/schemas/Flavour"
+          },
+          "leaves_out": {
+            "$ref": "#/components/schemas/Sentence"
+          },
+          "opens_on": {
+            "$ref": "#/components/schemas/Sentence"
+          },
+          "risk": {
+            "$ref": "#/components/schemas/Sentence"
+          },
+          "title": {
+            "$ref": "#/components/schemas/SceneTitle"
+          }
+        },
+        "required": [
+          "title",
+          "flavour",
+          "opens_on",
+          "ends_on",
+          "carried_by",
+          "leaves_out",
+          "risk"
+        ],
+        "title": "SceneApproach",
+        "type": "object"
       },
       "SceneBrief-Input": {
         "additionalProperties": false,
@@ -7377,6 +7424,53 @@
         ],
         "type": "string"
       },
+      "SceneWriteProgress": {
+        "properties": {
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "position",
+          "total",
+          "text"
+        ],
+        "title": "SceneWriteProgress",
+        "type": "object"
+      },
+      "SceneWriteRemarks": {
+        "additionalProperties": false,
+        "properties": {
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "position",
+          "text"
+        ],
+        "title": "SceneWriteRemarks",
+        "type": "object"
+      },
+      "Sentence": {
+        "maxLength": 280,
+        "minLength": 1,
+        "type": "string"
+      },
       "SetupInput": {
         "properties": {
           "display_name": {
@@ -7563,7 +7657,9 @@
           "ground_emotion",
           "enrich_cast",
           "stress_test",
-          "flesh_out"
+          "flesh_out",
+          "scene_approaches",
+          "scene_write"
         ],
         "type": "string"
       },
@@ -8480,6 +8576,17 @@
           "content": {
             "$ref": "#/components/schemas/VersionText"
           },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -8502,6 +8609,17 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "known_cost_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Known Cost Usd"
           },
           "manifest": {
             "anyOf": [
@@ -8587,6 +8705,17 @@
               }
             ],
             "title": "Title"
+          },
+          "unknown_cost_calls": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unknown Cost Calls"
           }
         },
         "required": [
@@ -8623,6 +8752,17 @@
             "title": "Char Count",
             "type": "integer"
           },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -8645,6 +8785,17 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "known_cost_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Known Cost Usd"
           },
           "note": {
             "anyOf": [
@@ -8720,6 +8871,17 @@
               }
             ],
             "title": "Title"
+          },
+          "unknown_cost_calls": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unknown Cost Calls"
           }
         },
         "required": [

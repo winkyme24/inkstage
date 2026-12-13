@@ -133,7 +133,7 @@ def _resolve_keys(
         raise LaunchError("bad_key_file", path=path) from None
 
 
-def configure(*, load_keys: bool = True) -> LaunchConfig:
+def configure(*, load_keys: bool = True, prepare_data: bool = True) -> LaunchConfig:
     directory, data, web = _layout()
     local_file = directory / "launch.toml"
     try:
@@ -197,7 +197,8 @@ def configure(*, load_keys: bool = True) -> LaunchConfig:
         raise LaunchError("config", path=local_file) from None
     try:
         directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-        settings.prepare_data_dir()
+        if prepare_data:
+            settings.prepare_data_dir()
     except OSError:
         raise LaunchError("data", path=settings.data_dir) from None
     config = LaunchConfig(

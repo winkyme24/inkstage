@@ -4,6 +4,7 @@ import errno
 import hmac
 import ipaddress
 import json
+import logging
 import os
 import secrets
 import signal
@@ -14,8 +15,10 @@ import webbrowser
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import asdict, dataclass, field, replace
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from threading import Event, Thread
+from typing import Any
 from urllib.parse import quote
 
 import httpx
@@ -37,6 +40,7 @@ from app.services.accounts import accounts_exist
 _CHALLENGE = "X-Inkstage-Launcher-Challenge"
 _PROOF = "X-Inkstage-Launcher-Proof"
 _TIMEOUT = 45
+_SETUP_MARKER = "setup-completed"
 
 
 @dataclass(frozen=True)
@@ -47,6 +51,7 @@ class Instance:
     public_url: str
     proof_key: str = field(repr=False)
     setup_token: str | None = field(repr=False)
+    build_id: str | None = None
 
     @property
     def probe_url(self) -> str:
@@ -56,6 +61,12 @@ class Instance:
 
 def _record(path: Path, instance: Instance) -> None:
     write_private(path, json.dumps(asdict(instance)).encode("ascii"), replace=True)
+
+
+def _record_setup(path: Path) -> None:
+    if not path.exists():
+        with suppress(FileExistsError):
+            write_private(path, b"1\n")
 
 
 def _read_instance(path: Path) -> Instance | None:
@@ -115,7 +126,9 @@ def _clear_browser_secrets() -> None:
     os.environ.pop("INKSTAGE_SETUP_TOKEN", None)
 
 
-def _reopen(path: Path, no_browser: bool, client: httpx.Client) -> bool:
+def _reopen(
+    path: Path, no_browser: bool, client: httpx.Client, build_id: str | None = None
+) -> bool:
     instance = _read_instance(path)
     if instance is None:
         return False
@@ -129,8 +142,8 @@ def _reopen(path: Path, no_browser: bool, client: httpx.Client) -> bool:
     setup_required = _setup_required(response, instance.proof_key, challenge)
     if setup_required is None:
         return False
-    if response.json().get("version") != VERSION:
-        say("running_other_version")
+    if instance.build_id != build_id or response.json().get("version") != VERSION:
+        raise LaunchError("running_other_version")
     say("running", url=instance.public_url)
     _clear_browser_secrets()
     _open_browser(instance, setup_required, no_browser)
@@ -265,7 +278,26 @@ async def _serve(
     _clear_browser_secrets()
     application = create_app(settings)
 
-    async def prove_instance(scope: Scope, receive: Receive, send: Send) -> None:
+    async def handle(scope: Scope, receive: Receive, send: Send) -> None:
+        if (
+            config.database is not None
+            and scope["type"] == "http"
+            and scope["path"] == "/api/setup"
+            and scope["method"] == "POST"
+        ):
+
+            async def complete(event: Message) -> None:
+                if event["type"] == "http.response.start" and event["status"] == 201:
+                    # Setup commits the account before it sends a success response.
+                    marker = config.directory / _SETUP_MARKER
+                    try:
+                        await asyncio.to_thread(_record_setup, marker)
+                    except OSError:
+                        say("setup_record_failed", path=marker)
+                await send(event)
+
+            await application(scope, receive, complete)
+            return
         if scope["type"] != "http" or scope["path"] != "/api/meta":
             await application(scope, receive, send)
             return
@@ -284,7 +316,7 @@ async def _serve(
 
     server = _Server(
         uvicorn.Config(
-            prove_instance,
+            handle,
             access_log=False,
             log_config=None,
             log_level="critical",
@@ -292,8 +324,44 @@ async def _serve(
             timeout_graceful_shutdown=2,
         )
     )
-    with _console_shutdown(server):
+    with _console_shutdown(server), _log_disconnects(config.directory):
         await _run_server(server, settings, sock, path, instance, no_browser)
+
+
+@contextmanager
+def _log_disconnects(directory: Path) -> Iterator[None]:
+    loop = asyncio.get_running_loop()
+    previous = loop.get_exception_handler()
+    logger = logging.Logger("inkstage.launcher.disconnect")
+    output = _DisconnectLog(
+        directory / "launcher.log",
+        maxBytes=65536,
+        backupCount=1,
+        encoding="utf-8",
+        delay=True,
+    )
+    logger.addHandler(output)
+
+    def handle(loop: asyncio.AbstractEventLoop, context: dict[str, Any]) -> None:
+        if isinstance(context.get("exception"), ConnectionResetError):
+            logger.warning("Browser connection closed (ConnectionResetError)")
+        elif previous is None:
+            loop.default_exception_handler(context)
+        else:
+            previous(loop, context)
+
+    loop.set_exception_handler(handle)
+    try:
+        yield
+    finally:
+        loop.set_exception_handler(previous)
+        output.close()
+
+
+class _DisconnectLog(RotatingFileHandler):
+    def handleError(self, record: logging.LogRecord) -> None:
+        # A full disk cannot make a transport error spill to the console.
+        pass
 
 
 async def _run_server(
@@ -387,7 +455,13 @@ def _confirm_empty() -> bool:
         return False
 
 
-def start(config: LaunchConfig, no_browser: bool, *, empty: bool = False) -> int:
+def start(
+    config: LaunchConfig,
+    no_browser: bool,
+    *,
+    empty: bool = False,
+    build_id: str | None = None,
+) -> int:
     path = config.directory / "launch.lock"
     guard_path = config.directory / "launch.guard"
     try:
@@ -400,7 +474,7 @@ def start(config: LaunchConfig, no_browser: bool, *, empty: bool = False) -> int
             while not try_lock(guard):
                 if empty:
                     raise LaunchError("restore_running")
-                if _reopen(path, no_browser, client):
+                if _reopen(path, no_browser, client, build_id):
                     return 0
                 if time.monotonic() >= deadline:
                     raise LaunchError("starting")
@@ -409,6 +483,7 @@ def start(config: LaunchConfig, no_browser: bool, *, empty: bool = False) -> int
         if config.database is not None:
             finish_restore(config.database)
         settings = config.settings
+        marker = config.directory / _SETUP_MARKER
         assert settings.web_dir is not None
         try:
             with (settings.web_dir / "index.html").open("rb") as index:
@@ -438,13 +513,16 @@ def start(config: LaunchConfig, no_browser: bool, *, empty: bool = False) -> int
                 archive_empty=lambda: deliberate_empty_start(config),
                 confirm_empty=_confirm_empty,
                 has_safety_copy=lambda: has_safety_copy(config.database),
+                setup_completed=config.database is not None and marker.exists(),
                 start_empty=empty,
             )
-            token = (
-                secrets.token_urlsafe(32)
-                if asyncio.run(_needs_setup(settings))
-                else None
-            )
+            needs_setup = asyncio.run(_needs_setup(settings))
+            if not needs_setup and config.database is not None:
+                try:
+                    _record_setup(marker)
+                except OSError:
+                    raise LaunchError("setup_record_failed", path=marker) from None
+            token = secrets.token_urlsafe(32) if needs_setup else None
             config.export(token)
             instance = Instance(
                 os.getpid(),
@@ -453,6 +531,7 @@ def start(config: LaunchConfig, no_browser: bool, *, empty: bool = False) -> int
                 public,
                 secrets.token_urlsafe(),
                 token,
+                build_id,
             )
             with suppress(KeyboardInterrupt):
                 asyncio.run(_serve(config, listener, path, instance, no_browser))
