@@ -186,6 +186,76 @@ async function accessible(root: HTMLElement) {
   ).toEqual([]);
 }
 
+it("lets a controlled disclosure follow both external selection and activation", async () => {
+  function Controlled() {
+    const [open, setOpen] = useState(false);
+    return (
+      <>
+        <button type="button" onClick={() => setOpen(true)}>
+          Select item
+        </button>
+        <CollapsibleSection title="Item" open={open} onOpenChange={setOpen}>
+          Details
+        </CollapsibleSection>
+      </>
+    );
+  }
+
+  const user = userEvent.setup();
+  await show("en", <Controlled />);
+  const details = screen.getByText("Details").closest("details");
+  expect(details).not.toHaveAttribute("open");
+  await user.click(screen.getByRole("button", { name: "Select item" }));
+  expect(details).toHaveAttribute("open");
+  await user.tab();
+  const summary = details?.querySelector("summary");
+  expect(summary).toHaveFocus();
+  await user.click(summary!);
+  expect(details).not.toHaveAttribute("open");
+});
+
+it("applies compact account and table layouts only when requested", async () => {
+  await show(
+    "en",
+    <>
+      <AccountPage title="Normal">
+        <DataTable
+          caption="Normal table"
+          rows={[]}
+          columns={[]}
+          rowId={String}
+        />
+      </AccountPage>
+      <AccountPage compact title="Compact">
+        <DataTable
+          compact
+          hideCaption
+          caption="Compact table"
+          rows={[]}
+          columns={[]}
+          rowId={String}
+        />
+      </AccountPage>
+    </>,
+  );
+  const normal = screen.getByRole("table", { name: "Normal table" });
+  const compact = screen.getByRole("table", { name: "Compact table" });
+  expect(normal).not.toHaveAttribute("data-compact");
+  expect(normal.closest("[data-kind]")).not.toHaveAttribute("data-compact");
+  expect(compact).toHaveAttribute("data-compact", "true");
+  expect(compact.querySelector("caption")).toHaveAttribute(
+    "data-visually-hidden",
+    "true",
+  );
+  expect(normal.querySelector("caption")).not.toHaveAttribute(
+    "data-visually-hidden",
+  );
+  expect(compact.closest("[data-kind]")).toHaveAttribute(
+    "data-compact",
+    "true",
+  );
+});
+
 describe.each(["en", "zh-CN"] as const)("shared patterns in %s", (locale) => {
   const label = (en: string, zh: string) => (locale === "en" ? en : zh);
   const long = "这是一段需要在较窄的窗口自然折行并保留全部内容的中文说明文字";

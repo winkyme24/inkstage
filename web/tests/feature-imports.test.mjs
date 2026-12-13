@@ -52,14 +52,58 @@ it("allows assist to import outline", () => {
   ).toEqual([]);
 });
 
+it.each([
+  'import { CredentialForm } from "../keys/public";',
+  'import type { FormProps } from "../keys/public.ts";',
+  'import { keys } from "../keys/keys"; client.invalidateQueries({ queryKey: keys.list(id) });',
+  'import * as keys from "/src/features/keys/keys.ts"; client.invalidateQueries({ queryKey: keys.root });',
+])("allows an intentional feature import: %s", (code) => {
+  expect(linter.verify(code, config, "src/features/setup/step.ts")).toEqual([]);
+});
+
+it.each([
+  [
+    'import { keys } from "../keys/keys"; useQuery({ queryKey: keys.root });',
+    "invalidate",
+  ],
+  ['import { keys } from "../keys/keys"; export { keys };', "invalidate"],
+  ['import "../keys/keys";', "boundary"],
+  ['import "../keys/nested/public";', "boundary"],
+  ['import "../keys/public?raw";', "boundary"],
+  ['import.meta.glob("../keys/public.ts");', "boundary"],
+])("refuses an unintended feature import: %s", (code, reason) => {
+  expect(
+    linter
+      .verify(code, config, "src/features/setup/step.ts")
+      .map((result) => result.messageId),
+  ).toEqual([reason]);
+});
+
+it("requires explicit exports from public.ts", () => {
+  const filename = "src/features/keys/public.ts";
+  expect(
+    linter.verify(
+      'export { CredentialForm } from "./CredentialForm";',
+      config,
+      filename,
+    ),
+  ).toEqual([]);
+  expect(
+    linter
+      .verify('export * from "./CredentialForm";', config, filename)
+      .map((result) => result.messageId),
+  ).toEqual(["publicStar"]);
+});
+
 it.each(["api", "shared"])("keeps %s independent of features", (folder) => {
   const filename = `src/${folder}/module.ts`;
   const messages = linter.verify(
-    'import "../features/outline/tree"; import.meta.glob("../features/**/*.ts");',
+    'import "../features/outline/tree"; import "../features/outline/public"; import.meta.glob("../features/**/*.ts");',
     config,
     filename,
   );
   expect(messages.map((message) => message.messageId)).toEqual([
+    "inward",
     "inward",
     "inward",
   ]);
