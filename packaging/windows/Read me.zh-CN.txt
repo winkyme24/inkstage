@@ -23,6 +23,8 @@
 
 5. 升级时，先关闭墨台，把新版 ZIP 解压到另一个文件夹，再从那里启动。
    作品和设置仍在原来的 Inkstage 目录。建议在升级前先备份。
+   墨台也会在 %LOCALAPPDATA%\Inkstage\data\backups 保留最近三份经校验的升级前备份，
+   文件名以“inkstage-upgrade-”开头。
    可以打开“版本信息 (Build).txt”查看此文件夹中的构建版本。
 
 Windows 可能提示下载内容或其中的程序未签名。请确认 ZIP 来自墨台项目，

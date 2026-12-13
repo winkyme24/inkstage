@@ -8,6 +8,7 @@ from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Literal
 from uuid import uuid4
 
 from alembic import command
@@ -23,7 +24,7 @@ from app.launch_files import private_temp, sync_directory
 from app.launch_messages import LaunchError, say
 
 _COPY = re.compile(
-    r"inkstage(?P<kind>-auto|-kept)?-(?P<time>\d{8}T\d{12}Z)"
+    r"inkstage(?P<kind>-auto|-kept|-upgrade)?-(?P<time>\d{8}T\d{12}Z)"
     r"-[a-zA-Z0-9_]+-[0-9a-f]{32}\.db"
 )
 _DATE = "%Y%m%dT%H%M%S%fZ"
@@ -119,10 +120,12 @@ def snapshot_database(
         copy.execute("PRAGMA journal_mode=DELETE")
 
 
-def write_backup(database: Path, folder: Path, *, automatic: bool = True) -> Path:
+def write_backup(
+    database: Path, folder: Path, *, kind: Literal["auto", "manual", "upgrade"] = "auto"
+) -> Path:
     try:
         folder.mkdir(parents=True, exist_ok=True)
-        prefix = ".inkstage-auto-" if automatic else ".inkstage-"
+        prefix = ".inkstage-" if kind == "manual" else ".inkstage-auto-"
         with private_temp(folder, prefix=prefix) as (temporary, stream):
             stream.close()
             snapshot_database(database, temporary)
@@ -133,7 +136,7 @@ def write_backup(database: Path, folder: Path, *, automatic: bool = True) -> Pat
             with temporary.open("rb+") as written:
                 os.fsync(written.fileno())
             timestamp = datetime.now(UTC).strftime(_DATE)
-            prefix = "inkstage-auto" if automatic else "inkstage"
+            prefix = "inkstage" if kind == "manual" else f"inkstage-{kind}"
             destination = folder / f"{prefix}-{timestamp}-{label}-{uuid4().hex}.db"
             if os.name == "nt":
                 os.rename(temporary, destination)
@@ -195,8 +198,15 @@ def report_backups(folder: Path) -> None:
 
 
 def _pin_backup(folder: Path) -> None:
-    newest = next((entry for entry in copies(folder) if _is_good(entry.path)), None)
-    if newest and newest.kind == "-auto":
+    newest = next(
+        (
+            entry
+            for entry in copies(folder)
+            if entry.kind == "-auto" and _is_good(entry.path)
+        ),
+        None,
+    )
+    if newest:
         path = newest.path
         path.rename(path.with_name(path.name.replace("-auto-", "-kept-", 1)))
         sync_directory(folder)
@@ -205,14 +215,22 @@ def _pin_backup(folder: Path) -> None:
 def prune(folder: Path, *, stopping: Callable[[], bool] | None = None) -> None:
     try:
         retained: list[tuple[int, int]] = []
+        upgrades = 0
         for entry in copies(folder):
             if stopping is not None and stopping():
                 return
-            if entry.kind != "-auto" or entry.date > datetime.now(UTC):
+            if entry.kind not in {"-auto", "-upgrade"} or entry.date > datetime.now(
+                UTC
+            ):
                 continue
             try:
                 snapshot = _verify(entry.path, stopping=stopping)
             except (OSError, sqlite3.Error, LaunchError):
+                continue
+            if entry.kind == "-upgrade":
+                upgrades += 1
+                if upgrades > 3:
+                    entry.path.unlink()
                 continue
             if (
                 sum(
@@ -397,7 +415,7 @@ def prepare_database(
     if existing and current:
         assert database is not None
         if pending:
-            copy = write_backup(database, folder)
+            copy = write_backup(database, folder, kind="upgrade")
         else:
             try:
                 _clean_auto_temps(folder)

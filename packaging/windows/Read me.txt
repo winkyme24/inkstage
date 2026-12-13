@@ -27,6 +27,8 @@ Inkstage on Windows
 5. To upgrade, close Inkstage, extract the new ZIP to a new folder, and
    start it there. Your work and settings stay in the same Inkstage folder.
    Keep a backup before upgrading.
+   Inkstage also keeps its three latest verified pre-upgrade copies under
+   %LOCALAPPDATA%\Inkstage\data\backups with names starting “inkstage-upgrade-”.
    “版本信息 (Build).txt” shows the build installed in each folder.
 
 Windows may warn that this ZIP or its programs are unsigned. Confirm that

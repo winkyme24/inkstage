@@ -120,8 +120,8 @@ def test_real_start_protects_backups_and_requires_empty_choice(
     assert stopped.returncode == 1
     assert ("is empty" if empty_file else "is missing") in stopped.stdout
     assert "Backup date" in stopped.stdout and good.name in stopped.stdout
-    assert "启动墨台 (Start Inkstage).cmd" in stopped.stdout
-    assert "python" not in stopped.stdout
+    assert "python -m app.launch start" in stopped.stdout
+    assert ".cmd" not in stopped.stdout
     assert database.exists() == empty_file
     if empty_file:
         assert not database.stat().st_size
@@ -307,7 +307,7 @@ def test_real_restore_recovers_a_rollback_journal_in_scratch(home: Path) -> None
     config = configure()
     database = _database(config)
     _invent_work(database)
-    source = launch_backup.write_backup(database, home / "copies", automatic=False)
+    source = launch_backup.write_backup(database, home / "copies", kind="manual")
     crash_writer = """
 import os, sqlite3, sys
 db = sqlite3.connect(sys.argv[1])

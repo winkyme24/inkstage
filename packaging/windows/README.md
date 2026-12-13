@@ -18,6 +18,12 @@ The package keeps CPython's upstream licence notices and collects the installed
 Python and bundled frontend dependency licences under `Licenses`. The native
 binary inventory names the licence texts for every DLL and PYD. An unlisted
 runtime binary or a native wheel file with no named licence fails the build.
+The build also includes the [bundled wheel component inventory](wheel-licenses/README.md)
+and adds the supplemental notices to each affected DLL or PYD's entry.
+
+The ZIP includes precompiled Python bytecode and the corresponding source.
+The builder strips staging paths from the bytecode and omits pip, ensurepip,
+IDLE, test modules, and Tk demos. CI logs the ZIP size, file count, and cold start.
 
 For a first release with no prior ZIP, the upgrade test uses a second unpacked
 folder at the previous schema revision and checks the automatic pre-upgrade
@@ -27,3 +33,10 @@ received from the launcher. Test homes and browser records live in temporary
 folders. CI installs a
 test-only audit hook in the unpacked test copies to reject non-loopback Python
 socket operations and fail on attempted outbound traffic. The ZIP stays intact.
+
+Acceptance starts the real Tk runtime and substitutes the native dialog result
+to exercise both cancellation and choosing a Unicode folder while Inkstage is
+running. To check the dialog itself, start Inkstage, double-click
+“备份作品 (Back up).cmd”, cancel once, then select an existing folder with a
+space and Chinese characters in its name. Check the chosen folder for the
+backup and use “恢复墨台 (Restore Inkstage).cmd” to list it after closing Inkstage.

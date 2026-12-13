@@ -1,6 +1,7 @@
 """Only the Windows console and folder picker live in this package entry point."""
 
 import ctypes
+import json
 import msvcrt
 import sys
 from ctypes import wintypes
@@ -42,7 +43,19 @@ def backup_folder() -> str:
 
 def main() -> int:
     from app.launch import main as launch
-    from app.launch_messages import say
+    from app.launch_messages import EntryNames, say
+
+    try:
+        package = json.loads(
+            Path(__file__)
+            .with_name("inkstage-package.json")
+            .read_text(encoding="utf-8")
+        )
+        entries = EntryNames(**package["entries"])
+        build_id = package["build_id"]
+    except (OSError, ValueError, KeyError, TypeError):
+        say("build_missing")
+        return 1
 
     args = sys.argv[1:]
     if args[:1] == ["start"]:
@@ -52,13 +65,7 @@ def main() -> int:
         if not folder:
             return 0
         args.extend(("--to", folder))
-    build = Path(__file__).with_name("版本信息 (Build).txt")
-    try:
-        _, build_id = build.read_text(encoding="utf-8").splitlines()
-    except (OSError, ValueError):
-        say("build_missing")
-        return 1
-    return launch(args, build_id=build_id)
+    return launch(args, build_id=build_id, entries=entries)
 
 
 if __name__ == "__main__":

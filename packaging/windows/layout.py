@@ -7,6 +7,8 @@ RESET = "重置密码 (Reset password).cmd"
 README_EN = "使用说明 (Read me - English).txt"
 README_ZH = "使用说明 (Read me - 简体中文).txt"
 BUILD = "版本信息 (Build).txt"
+METADATA = "inkstage-package.json"
+ENTRIES = {"start": START, "backup": BACKUP, "restore": RESTORE, "reset": RESET}
 
 FILES = {
     "Start Inkstage.cmd": START,

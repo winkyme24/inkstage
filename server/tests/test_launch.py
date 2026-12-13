@@ -26,7 +26,7 @@ from app.core.config import Settings
 from app.core.crypto import generate_master_key, master_keyring
 from app.launch_config import LaunchConfig, configure
 from app.launch_files import open_guard, open_private, try_lock, write_private
-from app.launch_messages import MESSAGES, LaunchError
+from app.launch_messages import MESSAGES, EntryNames, LaunchError
 from app.launch_server import Instance
 
 
@@ -330,6 +330,34 @@ def test_prune_retains_seven_valid_copies(home: Path) -> None:
     assert not good[0].exists()
     assert all(path.exists() for path in good[1:])
     assert bad.exists() and unrelated.exists()
+
+
+def test_prune_keeps_upgrades_separate(home: Path) -> None:
+    config = configure()
+    database = _database(config)
+    folder = home / "backups"
+    daily = [launch_backup.write_backup(database, folder) for _ in range(8)]
+    upgrades = [
+        launch_backup.write_backup(database, folder, kind="upgrade") for _ in range(4)
+    ]
+    manual = launch_backup.write_backup(database, folder, kind="manual")
+    launch_backup.prune(folder)
+    assert {entry.path for entry in launch_backup.copies(folder)} == {
+        *daily[1:],
+        *upgrades[1:],
+        manual,
+    }
+
+
+def test_launcher_filenames_are_supplied_by_the_caller(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("app.launch_messages._language", lambda: "en")
+    assert launch.main(["--help"], entries=EntryNames(backup="Sample backup.cmd")) == 0
+    assert "Sample backup.cmd --to" in capsys.readouterr().out
+    assert launch.main(["--help"]) == 0
+    source = capsys.readouterr().out
+    assert "python -m app.launch backup --to" in source and ".cmd" not in source
 
 
 def test_packaged_version_falls_back_to_distribution(

@@ -26,7 +26,7 @@ from pathlib import Path
 from urllib.error import URLError
 from urllib.parse import urljoin, urlsplit
 
-from layout import BACKUP, BUILD, README_EN, README_ZH, RESET, RESTORE, START
+from layout import BACKUP, BUILD, METADATA, README_EN, README_ZH, RESET, RESTORE, START
 
 TIMEOUT = 180
 ROOT = Path(os.environ["SystemRoot"]) if os.name == "nt" else Path()
@@ -49,6 +49,25 @@ record = [f"{url.scheme}://{url.netloc}", url.path,
           hashlib.sha256(url.fragment.encode()).hexdigest()]
 with Path(__file__).with_name("browser.jsonl").open("a", encoding="ascii") as output:
     output.write(json.dumps(record) + "\\n")
+"""
+
+_BACKUP_PICKER = """
+import sys
+from pathlib import Path
+from runpy import run_path
+from tkinter import filedialog
+
+entry, selection = sys.argv[1:]
+
+def pick(*, parent, title, mustexist):
+    assert parent.tk.call("info", "patchlevel")
+    assert title and mustexist
+    assert not selection or Path(selection).is_dir()
+    return selection
+
+filedialog.askdirectory = pick
+sys.argv = [entry, "backup"]
+run_path(entry, run_name="__main__")
 """
 
 
@@ -278,6 +297,29 @@ class Installation:
             assert response.status == 200
             return response.headers["Set-Cookie"].split(";")[0]
 
+    def backup_from_picker(self, program: Path, folder: Path | None = None) -> str:
+        # Drive the launcher around the modal dialog using the shipped Tk runtime.
+        return subprocess.run(
+            [
+                str(program / "python/python.exe"),
+                "-I",
+                "-B",
+                "-X",
+                "utf8",
+                "-c",
+                _BACKUP_PICKER,
+                str(program / "entry.py"),
+                str(folder) if folder else "",
+            ],
+            cwd=program,
+            env=self.env,
+            capture_output=True,
+            encoding="utf-8",
+            timeout=TIMEOUT,
+            check=True,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        ).stdout
+
     @staticmethod
     def console(pid: int, action: str) -> None:
         result = subprocess.run(
@@ -412,6 +454,10 @@ def migration_fixture(program: Path) -> tuple[str, str]:
     build_file = program / BUILD
     version = build_file.read_text(encoding="utf-8").splitlines()[0]
     build_file.write_text(f"{version}\n{'0' * 40}\n", encoding="utf-8")
+    manifest = program / METADATA
+    metadata = json.loads(manifest.read_bytes())
+    metadata["build_id"] = "0" * 40
+    manifest.write_text(json.dumps(metadata), encoding="utf-8")
     return old_revision, head
 
 
@@ -422,6 +468,11 @@ def files(program: Path) -> set[Path]:
 def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) -> None:
     for name in (START, BACKUP, RESTORE, RESET, README_EN, README_ZH, BUILD):
         assert (current / name).is_file(), f"Explorer did not preserve {name}"
+    for omitted in ("ensurepip", "idlelib", "site-packages/pip", "test"):
+        assert not (current / "python/Lib" / omitted).exists()
+    assert not list((current / "python/tcl").glob("tk*/demos"))
+    assert not list((current / "python/DLLs").glob("_test*.pyd"))
+    assert (current / "server/app/__pycache__/launch.cpython-312.pyc").is_file()
     licences = current / "Licenses"
     inventory = dict(
         line.split(": ", 1)
@@ -486,12 +537,10 @@ def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) ->
             assert fresh.json("/api/meta")["setup_required"] is False
             assert fresh.json("/api/auth/me", cookie=fresh.login())["id"] == owner
             backup_dir = fresh.scratch / "备份 copies"
-            assert (
-                fresh.entry(current, BACKUP, f'--to "{backup_dir}"').wait(
-                    timeout=TIMEOUT
-                )
-                == 0
-            )
+            backup_dir.mkdir()
+            assert fresh.backup_from_picker(current) == ""
+            assert not list(backup_dir.iterdir())
+            assert str(backup_dir) in fresh.backup_from_picker(current, backup_dir)
             (backup,) = backup_dir.glob("*.db")
             assert row(backup, "PRAGMA integrity_check") == ("ok",)
             assert row(backup, "SELECT id FROM users") == (uuid.UUID(owner).hex,)
@@ -521,7 +570,8 @@ def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) ->
             assert instance["build_id"] != old_instance["build_id"]
             warning = upgrade.verify_error_pause(current, START, "")
             assert (
-                "older Inkstage build is open" in warning or "旧版墨台还开着" in warning
+                "Another Inkstage build is open" in warning
+                or "另一个版本的墨台还开着" in warning
             )
             assert old_process.poll() is None and len(upgrade.browser_records()) == 1
             # This fixture pairs the current code with the previous schema.
@@ -538,7 +588,9 @@ def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) ->
             assert row(upgrade.database, "SELECT version_num FROM alembic_version") == (
                 head_revision,
             )
-            (before_upgrade,) = (upgrade.home / "data/backups").glob("*.db")
+            (before_upgrade,) = (upgrade.home / "data/backups").glob(
+                "inkstage-upgrade-*.db"
+            )
             assert row(before_upgrade, "SELECT version_num FROM alembic_version") == (
                 old_revision,
             )
