@@ -302,7 +302,9 @@ def revise_grouping(
 
     mark = marks.get(scene_id, LayoutMark(scene_id=scene_id))
     joined = departing and original.start in {"join", "continue"}
-    if destination is not None and (inside or joined):
+    # An unmarked screenplay scene already joins the episode before it.
+    default_join = inside and form == "screenplay" and mark.start is None
+    if destination is not None and (inside or joined) and not default_join:
         update: dict[str, object] = {"start": "join" if left is not None else "chapter"}
         if mark.start == "volume":
             announce(

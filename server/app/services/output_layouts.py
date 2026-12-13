@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import true
@@ -35,6 +36,13 @@ class Layout:
 class LayoutSnapshot:
     layouts: dict[OutputForm, OutputLayout]
     order: list[ReadingScene]
+
+
+@dataclass(frozen=True)
+class ImportedLayout:
+    layout: Layout
+    records: list[ActRecord]
+    created_at: datetime | None
 
 
 class OutputLayouts:
@@ -200,26 +208,38 @@ class OutputLayouts:
         if any(mark.scene_id not in known for mark in marks):
             raise invalid_field("body.marks", "reference_missing")
 
-    async def import_layout(
-        self,
-        form: OutputForm,
-        settings: LayoutSettings,
-        marks: list[LayoutMark],
-        records: list[ActRecord],
-    ) -> None:
+    async def import_layouts(self, imports: list[ImportedLayout]) -> None:
         from app.services.scenes import check_revision
 
+        if not imports:
+            return
         await self._lock()
-        row = (await self._rows()).get(form)
-        check_revision(row.revision if row is not None else 0, 0)
+        existing = await self._rows()
         known = {scene.id for scene in await self.scenes.list(limit=None)}
-        self._validate(form, settings, marks, known)
-        by_scene = {item.scene_id: item for item in records}
-        if len(records) != len(by_scene):
-            raise invalid_field("body.act_records", "duplicate_id")
-        if any(not item.scene_ids() <= known for item in records):
-            raise invalid_field("body.act_records", "reference_missing")
-        await self._write(form, row, Layout(settings, marks, 1), by_scene)
+        rows: list[dict[str, object]] = []
+        for item in imports:
+            layout = item.layout
+            form = layout.settings.form
+            row = existing.get(form)
+            check_revision(row.revision if row is not None else 0, 0)
+            self._validate(form, layout.settings, layout.marks, known)
+            if len(item.records) != len({record.scene_id for record in item.records}):
+                raise invalid_field("body.act_records", "duplicate_id")
+            if any(not record.scene_ids() <= known for record in item.records):
+                raise invalid_field("body.act_records", "reference_missing")
+            rows.append(
+                {
+                    "form": form,
+                    "settings": layout.settings.model_dump(mode="json"),
+                    "marks": [mark.model_dump(mode="json") for mark in layout.marks],
+                    "act_records": [
+                        record.model_dump(mode="json") for record in item.records
+                    ],
+                    "revision": 1,
+                    "created_at": item.created_at,
+                }
+            )
+        await self.rows.create_many(rows)
 
     async def erase_act_records(self, scene_id: UUID) -> None:
         for row in (await self._rows()).values():

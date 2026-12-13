@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models import Project
 from app.services.bundle_data import BundleLayout, DroppedReference
 from app.services.output_data import ActRecord, LayoutMark, MarkChange, Neighbours
-from app.services.output_layouts import OutputLayouts
+from app.services.output_layouts import ImportedLayout, Layout, OutputLayouts
 
 
 async def export_layouts(
@@ -16,7 +16,9 @@ async def export_layouts(
 ) -> list[BundleLayout]:
     store = OutputLayouts(session, project)
     layouts: list[BundleLayout] = []
-    for form, row in (await store._rows()).items():
+    for form, row in sorted(
+        (await store._rows()).items(), key=lambda item: (item[1].created_at, item[1].id)
+    ):
         layout = store._layout(row, form)
         layouts.append(
             BundleLayout.model_construct(
@@ -87,6 +89,7 @@ async def import_layouts(
             ],
         )
 
+    imports = []
     for row in rows:
         marks = [
             remap_mark(mark)
@@ -96,4 +99,7 @@ async def import_layouts(
         records = [
             remap_record(item) for item in row.act_records if item.scene_ids() <= known
         ]
-        await store.import_layout(row.form, row.settings, marks, records)
+        imports.append(
+            ImportedLayout(Layout(row.settings, marks), records, row.created_at)
+        )
+    await store.import_layouts(imports)

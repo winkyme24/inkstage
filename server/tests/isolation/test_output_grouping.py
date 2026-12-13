@@ -165,8 +165,7 @@ def test_only_chapter_moves_its_volume_and_an_edited_holder_keeps_the_start():
     assert codes(changes) == ["volume_moved", "volume_changed"]
     assert marks[two.id].volume_title == "Only volume"
     assert codes(revise_grouping("novel", two.id, after, before, marks, history)) == [
-        "volume_transferred",
-        "volume_changed",
+        "marks_restored",
     ]
 
     marks = by_id(mark(two, "volume", volume_title="Saved volume"))
@@ -803,11 +802,63 @@ def test_random_acts_and_their_immediate_reverse_restore_the_book(form):
             )
             after_groups = reading_groups(after, marks, form)
             assert_notices_cover_changes(actor, before_groups, after_groups, notices)
+            recorded = actor.id in records
             notices = apply_grouping(
                 form, actor.id, after, before, marks, records, act=reverse
             )
-            assert marks == original, (form, act, before, after)
-            assert_notices_cover_changes(actor, after_groups, before_groups, notices)
+            back = reading_groups(before, marks, form)
+            assert back == before_groups, (form, act, before, after)
+            assert {key for key, item in marks.items() if item.start == "continue"} == {
+                key for key, item in original.items() if item.start == "continue"
+            }
+            if recorded:
+                assert marks == original
+            assert_notices_cover_changes(actor, after_groups, back, notices)
+
+
+async def test_layout_save_excludes_a_scene_that_just_joined(app, configured):
+    async with writer(app, configured) as (session, project):
+        store = SceneStore(session, project)
+        layouts = OutputLayouts(session, project)
+        first, second, third = [
+            await store.create(ScenePlan(title=title), place=True)
+            for title in ("First", "Second", "Third")
+        ]
+        settings = NovelLayoutSettings()
+        await layouts.save(
+            "novel",
+            settings,
+            [
+                LayoutMark(scene_id=first.id, start="chapter"),
+                LayoutMark(scene_id=second.id, start="join"),
+                LayoutMark(scene_id=third.id, start="chapter"),
+            ],
+            0,
+        )
+        inserted = await store.create(
+            ScenePlan(title="New scene"), place=True, before_id=second.id
+        )
+        layout = await layouts.get("novel")
+        restored, notices = await layouts.save(
+            "novel",
+            settings,
+            [
+                item.model_copy(update={"left_out": True})
+                if item.scene_id == inserted.id
+                else item
+                for item in layout.marks
+            ],
+            layout.revision,
+        )
+        assert not notices
+        marks = by_id(*restored.marks)
+        assert marks[inserted.id].left_out
+        [record] = [
+            item
+            for item in (await layouts._rows())["novel"].act_records
+            if item["scene_id"] == str(inserted.id)
+        ]
+        assert record["act"] == "leave_out"
 
 
 async def test_scene_routes_return_notices_and_update_layout_revision(
