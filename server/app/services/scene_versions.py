@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from datetime import datetime
+from enum import Enum, auto
 from typing import Literal
 from uuid import UUID
 
@@ -50,6 +51,10 @@ from app.services.scenes import SceneStore, check_revision
 class MissingDraftParents:
     count: int = 0
     has_model_parent: bool = False
+
+
+class DraftSource(Enum):
+    INHERIT = auto()
 
 
 class SceneVersions:
@@ -139,17 +144,16 @@ class SceneVersions:
         data: DraftText,
         *,
         missing: MissingDraftParents = MissingDraftParents(),
-        source_version_id: UUID | None = None,
+        source_version_id: UUID | None | DraftSource = DraftSource.INHERIT,
     ) -> SceneDraft:
         parents = await self._parents(scene.id, data.parent_ids)
-        source_version_id = source_version_id or (
-            old.source_version_id if old else None
-        )
-        if source_version_id is None:
-            source_version_id = next(
-                (row.source_version_id for row in parents if row.source_version_id),
-                None,
-            )
+        if source_version_id is DraftSource.INHERIT:
+            source_version_id = old.source_version_id if old else None
+            if source_version_id is None:
+                source_version_id = next(
+                    (row.source_version_id for row in parents if row.source_version_id),
+                    None,
+                )
         await self._validate_source(scene.id, source_version_id)
         repo = self._drafts(scene.id)
         values = {
@@ -351,7 +355,7 @@ class SceneVersions:
             data,
             source_version_id=version.source_version_id
             if from_version is not None
-            else None,
+            else DraftSource.INHERIT,
         )
 
     async def resolve_conflict(

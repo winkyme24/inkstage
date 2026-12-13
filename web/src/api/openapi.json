@@ -654,6 +654,7 @@
           "\u7ae0",
           "\u56de",
           "\u8282",
+          "\u96c6",
           "none"
         ],
         "type": "string"
@@ -3851,6 +3852,11 @@
       "LayoutOptions": {
         "additionalProperties": false,
         "properties": {
+          "allow_voice_over": {
+            "default": false,
+            "title": "Allow Voice Over",
+            "type": "boolean"
+          },
           "author": {
             "default": "",
             "title": "Author",
@@ -3895,11 +3901,19 @@
             "$ref": "#/components/schemas/SceneBreak",
             "default": "empty_line"
           },
+          "scene_numbering": {
+            "$ref": "#/components/schemas/SceneNumbering",
+            "default": "continuous"
+          },
           "schema_version": {
             "const": 1,
             "default": 1,
             "title": "Schema Version",
             "type": "integer"
+          },
+          "screenplay_kind": {
+            "$ref": "#/components/schemas/ScreenplayKind",
+            "default": "series"
           },
           "starting_number": {
             "default": 1,
@@ -7194,6 +7208,13 @@
         "maxLength": 200,
         "type": "string"
       },
+      "SceneNumbering": {
+        "enum": [
+          "continuous",
+          "per_episode"
+        ],
+        "type": "string"
+      },
       "SceneOutlineMap": {
         "additionalProperties": false,
         "properties": {
@@ -7471,6 +7492,14 @@
         ],
         "title": "SceneWriteRemarks",
         "type": "object"
+      },
+      "ScreenplayKind": {
+        "enum": [
+          "film",
+          "series",
+          "short_series"
+        ],
+        "type": "string"
       },
       "Sentence": {
         "maxLength": 280,

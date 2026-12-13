@@ -9,12 +9,14 @@ from app.services.entity_data import StrictFields
 
 type OutputForm = Literal["novel", "screenplay"]
 type LayoutStart = Literal["chapter", "volume", "join", "continue"]
-type ChapterWord = Literal["章", "回", "节", "none"]
+type ChapterWord = Literal["章", "回", "节", "集", "none"]
 type VolumeWord = Literal["卷", "部", "none"]
 type HeadingNumerals = Literal["chinese", "arabic"]
 type SceneBreak = Literal["empty_line", "mark", "none"]
 type MissingText = Literal["placeholder", "omit"]
 type TextEncoding = Literal["utf-8", "gb18030"]
+type ScreenplayKind = Literal["film", "series", "short_series"]
+type SceneNumbering = Literal["continuous", "per_episode"]
 OUTPUT_FORMS: tuple[OutputForm, ...] = ("novel", "screenplay")
 type LayoutChangeCode = Literal[
     "chapter_transferred",
@@ -89,6 +91,9 @@ class LayoutOptions(StrictFields):
     empty_line_between_paragraphs: bool = False
     missing_text: MissingText = "placeholder"
     text_encoding: TextEncoding = "utf-8"
+    screenplay_kind: ScreenplayKind = "series"
+    allow_voice_over: bool = False
+    scene_numbering: SceneNumbering = "continuous"
 
 
 class LayoutSettings(LayoutOptions):

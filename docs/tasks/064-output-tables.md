@@ -30,6 +30,13 @@ and checked version references are remapped with the other version references.
 Erased sources travel as identifiers and a report entry. Their text and the
 private import identifier are absent.
 
+The screenplay layout carries the script kind, whether narration can become
+voice-over, and whether scene numbering restarts in each episode. The defaults
+are series, no voice-over and continuous numbering. Its episode word defaults
+to `集`. The shared `note` field carries the author's screenplay notes with
+the 1,000-character limit. The adaptation tool's SCREEN STYLE block has its
+own 2,000-character cap for the notes and the rendered settings together.
+
 Smaller bundles retain the existing protection for versions previously chosen
 or carrying an author note. They also retain current adaptation choices and the
 prose sources referenced by the screenplay material they keep.

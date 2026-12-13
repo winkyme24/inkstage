@@ -17,7 +17,7 @@ async def export_layouts(
     store = OutputLayouts(session, project)
     layouts: list[BundleLayout] = []
     for form, row in (await store._rows()).items():
-        layout = store._layout(row)
+        layout = store._layout(row, form)
         layouts.append(
             BundleLayout.model_construct(
                 id=row.id,

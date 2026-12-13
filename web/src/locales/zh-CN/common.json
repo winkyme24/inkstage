@@ -247,7 +247,8 @@
       "章": "章",
       "回": "回",
       "节": "节",
-      "none": "无章节用字"
+      "none": "无章节用字",
+      "集": "集"
     },
     "FileFormat": {
       "txt": "纯文本",
@@ -277,6 +278,15 @@
     },
     "OutputCapability": {
       "text": "文字"
+    },
+    "ScreenplayKind": {
+      "film": "电影",
+      "series": "连续剧",
+      "short_series": "短剧"
+    },
+    "SceneNumbering": {
+      "continuous": "连续编号",
+      "per_episode": "每集重新编号"
     },
     "SceneBreak": {
       "empty_line": "空一行",

@@ -9,7 +9,7 @@ _DIGITS = "零一二三四五六七八九"
 _SMALL = {"十": 10, "百": 100, "千": 1000}
 _LARGE = {"万": 10**4, "亿": 10**8, "兆": 10**12, "京": 10**16}
 _NUMERAL = r"[0-9零〇一二两三四五六七八九十百千万亿兆京]{1,32}"
-_CHAPTER = re.compile(rf"\s*第({_NUMERAL})[章回节]")
+_CHAPTER = re.compile(rf"\s*第({_NUMERAL})[章回节集]")
 _VOLUME = re.compile(rf"\s*(?:第({_NUMERAL})[卷部]|[卷部]({_NUMERAL}))")
 
 

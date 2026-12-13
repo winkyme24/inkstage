@@ -247,7 +247,8 @@
       "章": "Chapter",
       "回": "Episode",
       "节": "Section",
-      "none": "No chapter word"
+      "none": "No chapter word",
+      "集": "Episode"
     },
     "FileFormat": {
       "txt": "Plain text",
@@ -277,6 +278,15 @@
     },
     "OutputCapability": {
       "text": "Text"
+    },
+    "ScreenplayKind": {
+      "film": "Film",
+      "series": "Series",
+      "short_series": "Short series"
+    },
+    "SceneNumbering": {
+      "continuous": "Continuous",
+      "per_episode": "Per episode"
     },
     "SceneBreak": {
       "empty_line": "Empty line",

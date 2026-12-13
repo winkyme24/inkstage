@@ -1366,7 +1366,7 @@ export interface components {
             scene_id: string;
         };
         /** @enum {string} */
-        ChapterWord: "章" | "回" | "节" | "none";
+        ChapterWord: "章" | "回" | "节" | "集" | "none";
         /** Citation */
         Citation: {
             locator?: components["schemas"]["CardText"] | null;
@@ -2346,6 +2346,11 @@ export interface components {
         /** LayoutOptions */
         LayoutOptions: {
             /**
+             * Allow Voice Over
+             * @default false
+             */
+            allow_voice_over: boolean;
+            /**
              * Author
              * @default
              */
@@ -2375,12 +2380,16 @@ export interface components {
             paragraph_indent: boolean;
             /** @default empty_line */
             scene_break: components["schemas"]["SceneBreak"];
+            /** @default continuous */
+            scene_numbering: components["schemas"]["SceneNumbering"];
             /**
              * Schema Version
              * @default 1
              * @constant
              */
             schema_version: 1;
+            /** @default series */
+            screenplay_kind: components["schemas"]["ScreenplayKind"];
             /**
              * Starting Number
              * @default 1
@@ -3439,6 +3448,8 @@ export interface components {
             revision: components["schemas"]["RevisionNumber"];
         };
         SceneNote: string;
+        /** @enum {string} */
+        SceneNumbering: "continuous" | "per_episode";
         /** SceneOutlineMap */
         SceneOutlineMap: {
             /** Count */
@@ -3525,6 +3536,8 @@ export interface components {
             /** Text */
             text: string;
         };
+        /** @enum {string} */
+        ScreenplayKind: "film" | "series" | "short_series";
         Sentence: string;
         /** SetupInput */
         SetupInput: {
