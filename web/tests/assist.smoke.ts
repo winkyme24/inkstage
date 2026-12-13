@@ -67,7 +67,7 @@ const sample = {
     running: "进行中",
     proposals: "将写入脉络的节点 · 1 个",
     bridge: "接续",
-    body: "正文",
+    body: "内容",
     findings: "午夜交班来得太早，渡船还没有足够时间横过港口。",
     chapter: "第二卷 · 北栈桥",
     unplaced: "守灯人绕行的路线",

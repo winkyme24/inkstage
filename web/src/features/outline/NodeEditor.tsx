@@ -19,6 +19,8 @@ import type { DraftScope, DraftStore } from "../../shared/draft-store";
 import { useDraftedRecord } from "../../shared/useDraftedRecord";
 import type { DraftSaveResult } from "../../shared/useDraftedRecord";
 import { DraftRecovery } from "../../shared/DraftRecovery";
+import { ConfirmDialog } from "../../shared/Dialog";
+import { useActionFocus } from "../../shared/useActionFocus";
 import { useApi } from "../../shell/api-context";
 import {
   addNode,
@@ -77,6 +79,8 @@ export function NodeEditor({
   const [picker, setPicker] = useState(false);
   const [pickedCards, setPickedCards] = useState<CardPickerSelection[]>([]);
   const form = useRef<HTMLDivElement>(null);
+  const lastField = useRef<keyof Editable>(undefined);
+  const focus = useActionFocus();
   const nodeKey = outlineKeys.node(scope.projectId, scope.resourceId);
   const editor = useDraftedRecord({
     store,
@@ -147,6 +151,7 @@ export function NodeEditor({
   ) {
     const clean = typeof value === "string" ? cleanText(value) : value;
     if (clean !== value) setRemovedControls(true);
+    lastField.current = field;
     editor.update(field, clean as Editable[Field]);
   }
 
@@ -370,12 +375,34 @@ export function NodeEditor({
             ref={editor.discardButton}
             onPointerDown={(event) => event.currentTarget.focus()}
             onBlur={editor.resumeAfterDiscardFocus}
-            onClick={() => discard()}
+            onClick={editor.cancel.request}
           >
             {t("outline:discardDraft")}
           </QuietAction>
         )}
       </div>
+      {editor.cancel.open && (
+        <ConfirmDialog
+          open
+          destructive
+          title={t("drafts:discardChangesTitle")}
+          confirmLabel={t("outline:discardDraft")}
+          restoreFocus={focus.restoreFocus}
+          onOpenChange={(open) => {
+            if (!open) editor.cancel.close();
+          }}
+          onConfirm={() => {
+            if (!editor.cancel.discard()) return false;
+            setRemovedControls(false);
+            focus.request(
+              () =>
+                form.current?.querySelector<HTMLElement>(
+                  `[name="${lastField.current ?? "title"}"]`,
+                ) ?? form.current?.querySelector<HTMLElement>('[name="title"]'),
+            );
+          }}
+        />
+      )}
       {picker && !deleted && (
         <OutlinePicker
           project={scope.projectId}

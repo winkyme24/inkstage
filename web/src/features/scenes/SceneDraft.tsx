@@ -8,6 +8,7 @@ import { PrimaryAction, QuietAction } from "../../shared/Actions";
 import { ConflictDialog } from "../../shared/ConflictDialog";
 import { ConfirmDialog } from "../../shared/Dialog";
 import { DraftRecovery } from "../../shared/DraftRecovery";
+import { useActionFocus } from "../../shared/useActionFocus";
 import { Notice } from "../../shared/Notice";
 import { ErrorState, LoadingState } from "../../shared/RegionStates";
 import { EditorFrame } from "../../shared/ScreenLayout";
@@ -171,15 +172,13 @@ function DraftEditor({
   const [mixFailure, setMixFailure] = useState<string>();
   const [live, setLive] = useState<SceneRun>();
   const textarea = useRef<HTMLTextAreaElement>(null);
+  const actionFocus = useActionFocus();
   const comparePanel = useRef<HTMLElement>(null);
   const cursor = useRef<number | undefined>(undefined);
   const mixParent = useRef<string | undefined>(undefined);
   const taking = useRef(false);
   const resolution = useRef<"mine" | "other" | undefined>(undefined);
   const versionToggle = useRef<HTMLButtonElement>(null);
-  const focusAfterAction = useRef<"manuscript" | "history" | undefined>(
-    undefined,
-  );
   const versions = useQuery({
     queryKey: sceneKeys.versions(project.id, scene.id),
     queryFn: ({ signal }) => listVersions(api, project.id, scene.id, signal),
@@ -261,7 +260,6 @@ function DraftEditor({
       : t("common:codes.Origin.author");
 
   function open(next: Action) {
-    focusAfterAction.current = undefined;
     setSubmitted(undefined);
     setFailure(undefined);
     setAction(next);
@@ -367,6 +365,9 @@ function DraftEditor({
           break;
         case "clear":
           onSceneSaved(await setChoice(api, project.id, scene.id));
+          actionFocus.request(
+            () => textarea.current ?? document.getElementById(titleId),
+          );
           break;
         case "replace":
         case "restoreChosen": {
@@ -376,13 +377,15 @@ function DraftEditor({
           });
           remember(next);
           setHistory(false);
-          focusAfterAction.current = "manuscript";
+          actionFocus.request(
+            () => textarea.current ?? document.getElementById(titleId),
+          );
           if (comparing) onWrite?.();
           break;
         }
         case "erase":
           await eraseVersion(api, project.id, scene.id, action.version.id);
-          focusAfterAction.current = "history";
+          actionFocus.request(() => versionToggle.current);
           break;
       }
       refresh();
@@ -457,7 +460,7 @@ function DraftEditor({
     >
       <div className={styles.sceneHeader}>
         <QuietAction onClick={onPlan}>{t("scenes:backToPlan")}</QuietAction>
-        <h1 id={titleId} lang={project.writing_language}>
+        <h1 id={titleId} lang={project.writing_language} tabIndex={-1}>
           {scene.title}
         </h1>
         {scene.chosen_version_id && (
@@ -694,6 +697,7 @@ function DraftEditor({
               <div className={styles.proseGrowth}>
                 <textarea
                   ref={textarea}
+                  data-scene-draft
                   id={countId + "-draft"}
                   className={styles.manuscript}
                   lang={project.writing_language}
@@ -761,13 +765,7 @@ function DraftEditor({
               : actionText[action.kind][0]!
           }
           destructive={action.kind === "erase"}
-          restoreFocus={() =>
-            focusAfterAction.current === "manuscript"
-              ? textarea.current
-              : focusAfterAction.current === "history"
-                ? versionToggle.current
-                : undefined
-          }
+          restoreFocus={actionFocus.restoreFocus}
           onOpenChange={(open) => {
             if (!open) setAction(undefined);
           }}

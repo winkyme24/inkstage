@@ -592,7 +592,11 @@ it.each(["pointer", "keyboard"])(
       discard.focus();
       await user.keyboard("{Enter}");
     } else await user.click(discard);
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(body).toHaveValue("This edit must be discarded.");
+    await user.click(dialog.getByRole("button", { name: "Discard draft" }));
     expect(body).toHaveValue(first.body);
+    await waitFor(() => expect(body).toHaveFocus());
     expect(save).not.toHaveBeenCalled();
   },
 );

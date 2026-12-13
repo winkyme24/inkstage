@@ -8,6 +8,7 @@ import { ActionMenu } from "../../shared/ActionMenu";
 import { PrimaryAction, QuietAction, QuietLink } from "../../shared/Actions";
 import { DataTable, SelectionList } from "../../shared/Collection";
 import { ConfirmDialog } from "../../shared/Dialog";
+import { useActionFocus } from "../../shared/useActionFocus";
 import { Notice } from "../../shared/Notice";
 import {
   EmptyState,
@@ -70,6 +71,7 @@ export function Scenes() {
   const [undoBusy, setUndoBusy] = useState(false);
   const [undoError, setUndoError] = useState<string>();
   const readingOrder = useRef<HTMLElement>(null);
+  const actionFocus = useActionFocus();
   const restoreImportFocus = useRef(false);
   useEffect(() => {
     void getDraftStore().then(setStore);
@@ -115,6 +117,13 @@ export function Scenes() {
     void navigate(scenePath(project.id, id));
   }
 
+  function openDraft(id: string) {
+    actionFocus.request(() =>
+      document.querySelector<HTMLElement>("[data-scene-draft]"),
+    );
+    void navigate(scenePath(project.id, id) + "?view=write");
+  }
+
   function update(scene: Scene, refreshList = true) {
     const key = sceneKeys.detail(project.id, scene.id);
     // A detail read started before the save can still contain the previous revision.
@@ -144,6 +153,7 @@ export function Scenes() {
     );
     setJustDeleted(undefined);
     update(scene, false);
+    actionFocus.request(() => document.getElementById("scene-title"));
     show(scene.id);
     await refreshStructure();
     setGrouping(scene.layout_changes ?? []);
@@ -169,7 +179,8 @@ export function Scenes() {
     setDeleteError(undefined);
     try {
       setGrouping(await deleteScene(api, project.id, deleting));
-      const next = scenes.find((scene) => scene.id !== deleting.id);
+      const position = scenes.findIndex(({ id }) => id === deleting.id);
+      const next = scenes[position + 1] ?? scenes[position - 1];
       cache.setQueryData<SceneSummary[]>(
         sceneKeys.list(project.id),
         (previous) => previous?.filter((scene) => scene.id !== deleting.id),
@@ -178,6 +189,9 @@ export function Scenes() {
         queryKey: sceneKeys.detail(project.id, deleting.id),
       });
       setJustDeleted({ ...deleting, revision: deleting.revision + 1 });
+      actionFocus.request(() =>
+        document.querySelector<HTMLElement>("[data-restore-deleted-scene]"),
+      );
       setUndoError(undefined);
       setDeleting(undefined);
       void refreshStructure();
@@ -451,6 +465,7 @@ export function Scenes() {
             tone="success"
             action={
               <QuietAction
+                data-restore-deleted-scene
                 disabled={undoBusy}
                 onClick={() => void undoDelete()}
               >
@@ -622,18 +637,17 @@ export function Scenes() {
           <SceneDraft
             scene={detail.data}
             store={store}
-            onPlan={() => show(detail.data!.id)}
+            onPlan={() => {
+              actionFocus.request(() => document.getElementById("scene-title"));
+              show(detail.data!.id);
+            }}
             onSceneSaved={update}
             comparing={comparing}
             readingOrder={scenes}
             onCompareScene={(id) =>
               void navigate(scenePath(project.id, id) + "?view=compare")
             }
-            onWrite={() =>
-              void navigate(
-                scenePath(project.id, detail.data!.id) + "?view=write",
-              )
-            }
+            onWrite={() => openDraft(detail.data!.id)}
             sceneRefreshNotice={
               detail.error && (
                 <Notice
@@ -690,11 +704,7 @@ export function Scenes() {
                 setDeleteError(undefined);
                 setDeleting(detail.data);
               }}
-              onWrite={() =>
-                void navigate(
-                  scenePath(project.id, detail.data!.id) + "?view=write",
-                )
-              }
+              onWrite={() => openDraft(detail.data!.id)}
               onCompare={() =>
                 void navigate(
                   scenePath(project.id, detail.data!.id) + "?view=compare",
@@ -731,6 +741,7 @@ export function Scenes() {
           title={t("scenes:deleteTitle", { title: deleting.title })}
           description={t("scenes:deleteHelp")}
           confirmLabel={t("scenes:delete")}
+          restoreFocus={actionFocus.restoreFocus}
           onOpenChange={(open) => {
             if (!open) setDeleting(undefined);
           }}

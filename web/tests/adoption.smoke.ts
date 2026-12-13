@@ -160,7 +160,7 @@ for (const locale of ["zh-CN", "en"] as const) {
     if (!first) throw new Error("No node was adopted");
     const id = first.id;
     await page.goto(`${route}?node=${id}`);
-    const body = page.getByLabel(locale === "en" ? "Body" : "正文", {
+    const body = page.getByLabel(locale === "en" ? "Body" : "内容", {
       exact: true,
     });
     await expect(body).toHaveValue(/小满收到一封湿透的信/u);

@@ -109,7 +109,7 @@ test("reaches the author screens by keyboard and keeps focus through editing", a
   await enter(page, link(`${path}/scenes`));
   await enter(page, page.getByRole("button", { name: "Write", exact: true }));
   const workingDraft = page.getByRole("textbox", { name: "Working draft" });
-  await tabTo(page, workingDraft);
+  await expect(workingDraft).toBeFocused();
   await page.keyboard.type("The lantern flickers.");
   const draft = await page.getByRole("main").ariaSnapshot();
   expect(draft).toMatch(
@@ -127,6 +127,23 @@ test("reaches the author screens by keyboard and keeps focus through editing", a
     page.getByRole("heading", { name: "Version history", exact: true }),
   ).toBeVisible();
   await enter(page, page.getByRole("button", { name: /Back to plan/u }));
+  await expect(
+    page.getByRole("heading", { name: "The light arrives", exact: true }),
+  ).toBeFocused();
+  const notes = page.getByRole("textbox", { name: "Notes for this scene" });
+  await tabTo(page, notes);
+  await page.keyboard.type("Draft notes to discard.");
+  await enter(
+    page,
+    page.getByRole("button", { name: "Discard changes", exact: true }),
+  );
+  await enter(
+    page,
+    page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Discard changes", exact: true }),
+  );
+  await expect(notes).toBeFocused();
 
   const credential = await page.request.post("/api/me/credentials", {
     data: {

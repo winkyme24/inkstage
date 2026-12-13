@@ -111,13 +111,14 @@
     "pageBreak": "每章另起一页"
   },
   "editor": {
+    "resumeSave": "排版草稿还在，保存已暂停。请选择「保存排版」再试一次。",
     "save": "保存排版",
     "saved": "排版已保存。",
     "apply": "应用",
     "storageFailed": "这份草稿未能存到本机。",
     "reviewConflict": "核对排版冲突",
     "conflict": "排版已有变化",
-    "conflictHelp": "保留这份草稿时，另一窗口对未编辑字段的修改也会保留。",
+    "conflictHelp": "保留这份草稿时，另一个窗口对未编辑字段的修改也会保留。",
     "layoutSetting": "排版设置",
     "blank": "未填写",
     "on": "开启",

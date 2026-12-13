@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useActionFocus } from "../../shared/useActionFocus";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { QuietAction, QuietLink } from "../../shared/Actions";
@@ -38,11 +39,13 @@ function RuleRow({
   deleted,
   refresh,
   saved,
+  restoreFocus,
 }: {
   rule: Rule;
   deleted: boolean;
   refresh: () => void;
-  saved: () => void;
+  saved: (changed: string) => void;
+  restoreFocus: () => HTMLElement | undefined;
 }) {
   const { t, i18n } = useTranslation();
   const api = useApi();
@@ -71,7 +74,7 @@ function RuleRow({
     onSuccess(current) {
       cacheConfirmedRecord(cache, settingsKeys.detail(id, rule.id), current);
       setOpen(false);
-      saved();
+      saved(rule.id);
     },
     onSettled: refresh,
   });
@@ -84,7 +87,7 @@ function RuleRow({
         }).format(new Date(rule.deleted_at))
       : undefined;
   return (
-    <li className={styles.ruleRow}>
+    <li className={styles.ruleRow} data-rule-row={rule.id}>
       <p className={styles.ruleText} lang={language}>
         {rule.text}
       </p>
@@ -117,6 +120,7 @@ function RuleRow({
                 busy={action.isPending}
                 destructive
                 confirmLabel={t("project-settings:delete")}
+                restoreFocus={restoreFocus}
                 trigger={
                   <QuietAction destructive>
                     {t("project-settings:delete")}
@@ -231,6 +235,9 @@ export function Rules({ store }: { store: DraftStore | undefined }) {
   const offset = deleted ? deletedOffset : activeOffset;
   const setOffset = deleted ? setDeletedOffset : setActiveOffset;
   const receipt = useSavedReceipt();
+  const section = useRef<HTMLElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const actionFocus = useActionFocus();
   const base = settingsPath(id);
   const query = useQuery({
     queryKey: deleted
@@ -249,9 +256,9 @@ export function Rules({ store }: { store: DraftStore | undefined }) {
     void cache.invalidateQueries({ queryKey: settingsKeys.deleted(id) });
   }
   return (
-    <section>
+    <section ref={section}>
       <div className={styles.rulesHeading}>
-        <h2 className={styles.sectionTitle}>
+        <h2 className={styles.sectionTitle} ref={heading} tabIndex={-1}>
           {deleted
             ? t("project-settings:deletedRules")
             : t("project-settings:rules")}
@@ -294,7 +301,18 @@ export function Rules({ store }: { store: DraftStore | undefined }) {
               rule={entry}
               deleted={deleted}
               refresh={refresh}
-              saved={receipt.saved}
+              saved={(changed) => {
+                const current = rows.findIndex(({ id }) => id === changed);
+                const next = rows[current + 1] ?? rows[current - 1];
+                actionFocus.request(
+                  () =>
+                    section.current?.querySelector<HTMLElement>(
+                      `[data-rule-row="${next?.id}"] :is(a[href], button:enabled)`,
+                    ) ?? heading.current,
+                );
+                receipt.saved();
+              }}
+              restoreFocus={actionFocus.restoreFocus}
             />
           ))}
         </ul>

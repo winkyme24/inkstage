@@ -24,6 +24,7 @@
   "undoGapWasUnplaced": "The original gap returned to Unplaced.",
   "undoGapDidNotReturn": "“{{title}}” did not return.",
   "pasteOutline": "Paste an outline",
+  "importOutlineHelp": "Paste your existing outline to turn it into story nodes.",
   "pasteCount_one": "{{count}} character",
   "pasteCount_other": "{{count}} characters",
   "pasteTooLong": "Use 30,000 characters or fewer.",

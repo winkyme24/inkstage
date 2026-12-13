@@ -28,7 +28,7 @@ import { useApi } from "../../shell/api-context";
 import { useProject } from "../../shell/project-context";
 import { useSignedInUser } from "../../shell/user-context";
 import { HelpWorkspace } from "../assist/HelpWorkspace";
-import { useRun } from "../assist/queries";
+import { useRun, useToolCatalogue } from "../assist/queries";
 import { selectionFromRun } from "../assist/selectionContext";
 import { ImportedProjectNotice } from "../projects/public";
 import { CreateNodeDialog } from "./CreateNodeDialog";
@@ -1040,21 +1040,21 @@ export function Outline() {
       return (
         <EmptyState
           title={project.name}
-          description={t("outline:emptyHelp")}
+          description={`${t("outline:emptyHelp")} ${t("assist:importOutlineHelp")}`}
           illustrated
           standalone
           actions={
             <>
-              <PrimaryAction
+              <FirstNodeAction onClick={() => begin({ kind: "create" })}>
+                {t("outline:addFirst")}
+              </FirstNodeAction>
+              <ImportAction
                 onClick={() =>
                   setParams({ help: "start", tool: "import_outline" })
                 }
               >
-                {t("assist:pasteOutline")}
-              </PrimaryAction>
-              <QuietAction onClick={() => begin({ kind: "create" })}>
-                {t("outline:addFirst")}
-              </QuietAction>
+                {t("common:codes.ToolCode.import_outline")}
+              </ImportAction>
             </>
           }
         />
@@ -1172,6 +1172,11 @@ export function Outline() {
   }
 
   const emptyOutline = Boolean(tree.data && !first && !selected);
+  const importReady = useToolCatalogue(emptyOutline).data?.some(
+    (tool) => tool.tool === "import_outline" && tool.ready,
+  );
+  const FirstNodeAction = importReady ? QuietAction : PrimaryAction;
+  const ImportAction = importReady ? PrimaryAction : QuietAction;
   const receipt = (
     <>
       {message && <p role="status">{message}</p>}
