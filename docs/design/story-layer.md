@@ -12,7 +12,7 @@
 >
 > 2026-12-13 架构师的两条裁定（第 11 节）：**最小写作工作台可以先于抽取实验建场景表**，但只建"场景"和"场景版本"，不碰事实和知情账，也不出现"定稿进正史"这个状态；作者选定的那一版正文单独记一个指针。抽取实验改为把守事实、依赖、知情、伏笔这几张表。**大纲节点和场景是多对多**：一场戏可以落实几个节点，一个节点也可以由几场戏写出来，用一张关联表记录。
 
-Status: **approved** (PR #4, merged 2026-12-06, after the owner's review of that day). Author: architect. Amended on 2026-12-13 by section 11. Built so far: step 1 of section 9 (`entities`, `entity_revisions`, project settings and rules, `ideas`). No scene, fact or knowledge table exists yet.
+Status: **approved** (PR #4, merged 2026-12-06, after the owner's review of that day). Author: architect. Amended on 2026-12-13 by section 11; the minimal workbench that section allows is designed in `scene-workbench.md`. Built so far: step 1 of section 9 (`entities`, `entity_revisions`, project settings and rules, `ideas`). No scene, fact or knowledge table exists yet.
 
 All examples are invented. No user manuscript content appears in this repository (`AGENTS.md` rule 1).
 
