@@ -33,6 +33,7 @@ async def download(
     node_id: UUID | None = None,
     entity_id: Annotated[list[UUID] | None, Query()] = None,
     history: bool = False,
+    omit_unchosen_generated: bool = False,
 ) -> Response:
     export = await export_project(
         session,
@@ -42,6 +43,8 @@ async def download(
         node_id=node_id,
         entity_ids=entity_id or [],
         history=history and format == "bundle",
+        omit_unchosen_generated=omit_unchosen_generated,
+        include_scenes=format == "bundle",
     )
     await session.commit()
     if format == "markdown":
@@ -56,6 +59,8 @@ async def download(
         skipped = {"settings"} if export.bundle.settings is None else set()
         if export.bundle.entity_revisions is None:
             skipped.add("entity_revisions")
+        if export.bundle.writing is None:
+            skipped.add("writing")
         content = await run_in_threadpool(
             export.bundle.model_dump_json, exclude=skipped
         )

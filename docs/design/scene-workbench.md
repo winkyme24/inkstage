@@ -69,7 +69,7 @@ The author does not edit a version. Each scene has one **working draft** (工作
 4. a model call is about to use it as its base (revise, continue), so that the call's manifest names an exact text;
 5. two windows disagree about it. Whichever text loses is saved as a version first, in the same transaction as the write that wins (section 6, "Two windows").
 
-If the text is identical to an existing version of the scene that is complete and not erased, no new row is made. An erased version never counts as identical, so a text is always saved when its only copy was erased; and a version that is marked unfinished does not count either, so an author who accepts a cut-off text as it stands gets a complete version by keeping it. Each version records which of these moments made it, so that the history can tell a version the author kept from one saved on their behalf.
+If the text is identical to an existing version of the scene that is complete, not erased, and always included in a smaller bundle, no new row is made. A generated version can be left out after the choice changes, so it does not count for any of the five moments. An erased or unfinished version does not count either. An author who accepts a cut-off text as it stands gets a complete version by keeping it. Each version records which of these moments made it, so that the history can tell a version the author kept from one saved on their behalf.
 
 Rejected: a new version row on every autosave (hundreds of rows per scene, and a history nobody can read); editing a version in place (breaks D5 and loses the text the model was given).
 
@@ -376,10 +376,10 @@ The guard tests added with build step 3 of adoption undo fail until this is done
 
 Condition 7: scenes travel with the project from the first table task.
 
-- **Bundle**, `format_version` 2: adds the `writing` part, scenes (title, position, place, brief, cast, node links, chosen version), versions that are not erased (origin, why saved, parents, flavour, title, text, remarks, stop, note, created time) and working drafts.
-- **The smaller bundle.** A parameter leaves out versions of origin `generated` that are not chosen, and nothing else: everything the author wrote, edited or mixed stays. The export says how many versions it left out.
+- **Bundle**, `format_version` 2: adds the `writing` part, scenes (title, position, place, brief, cast, node links, chosen version), versions that are not erased (origin, why saved, parents, flavour, title, text, remarks, stop, note, created time) and working drafts. Soft-deleted scenes travel with their deletion time so the copied project can still restore their text.
+- **The smaller bundle.** A parameter leaves out versions of origin `generated` that are not chosen, and nothing else: everything the author wrote, edited, mixed or kept through a draft-saving moment stays, even when it is identical to an omitted version. The export says how many versions it left out.
 - **Not in a bundle:** manifests, and run, action and call ids. Cost records are never exported, and a manifest's revisions mean nothing in a project whose rows were all created anew. An imported version can still get its bookkeeping later from its text, as an imported manuscript does. This is the price of an alternative plot line by export and import, and the export dialog says it in one sentence.
-- **Size.** A version of 3 000 Chinese characters is about 9 KB, so the 20 MB limit holds roughly 2 200 versions: about 370 scenes with six versions each. A long novel can reach that. The first table task measures it and either raises the limit or makes the export say plainly that the smaller bundle is needed; it does not fail without an explanation.
+- **Size.** A version of 3 000 Chinese characters is about 9 KB. About 370 scenes with six such versions and one working draft each exceed 20 MiB before other project data, so the bundle import limit is 32 MiB. Larger exports still download and say which import limit they exceed.
 - **Import** reads versions 1 and 2, regenerates ids, remaps cast, place, point of view, extra cards, node links, parents and the chosen pointer, and drops and reports what cannot be remapped. Imported versions keep their origin.
 - **Markdown** gains the text: scenes in reading order, each with its title and chosen text. A new scope, a list of scenes, exports just those. That is the author's whole text in a readable file before any output module exists, and it is how three consecutive scenes are taken out for the extraction experiment.
 

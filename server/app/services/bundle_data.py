@@ -11,16 +11,30 @@ from app.services.ideas import IdeaCreate, IdeaStatus
 from app.services.outline_data import NodeFields
 from app.services.project_data import ProjectCreate, ProjectRuleCreate
 from app.services.project_settings import ProjectSettings
+from app.services.scene_data import (
+    DraftText,
+    Flavour,
+    Origin,
+    SavedAs,
+    SceneNote,
+    ScenePlan,
+    ScenePosition,
+    SceneTitle,
+    Stop,
+    VersionText,
+    Writing,
+)
 
 FORMAT: Literal["inkstage.bundle"] = "inkstage.bundle"
-FORMAT_VERSION = 1
-MAX_BUNDLE_BYTES = 20 * 1024 * 1024
+FORMAT_VERSION = 2
+MAX_BUNDLE_BYTES = 32 * 1024 * 1024
 BUNDLE_LIST_LIMITS = {
     "rules": 200,
     "entities": 5_000,
     "entity_revisions": 20_000,
     "outline_nodes": 5_000,
     "ideas": 5_000,
+    "scenes": 5_000,
 }
 EARLIEST_CREATED_AT = datetime(1970, 1, 1, tzinfo=UTC)
 type ExportScope = Literal["project", "node", "entities"]
@@ -70,6 +84,24 @@ class BundleIdea(Record, IdeaCreate):
     status: IdeaStatus = "loose"
 
 
+class BundleSceneVersion(Record, VersionText):
+    origin: Origin
+    saved_as: SavedAs
+    parent_ids: list[UUID] = Field(default_factory=list)
+    flavour: Flavour | None = None
+    title: SceneTitle | None = None
+    stop: Stop | None = None
+    note: SceneNote | None = None
+
+
+class BundleScene(Record, ScenePlan):
+    narrative_pos: ScenePosition | None = None
+    deleted_at: AwareDatetime | None = None
+    chosen_version_id: UUID | None = None
+    versions: list[BundleSceneVersion] = Field(default_factory=list)
+    draft: DraftText | None = None
+
+
 class Bundle(StrictFields):
     format: Literal["inkstage.bundle"]
     format_version: Annotated[StrictInt, Field(ge=1)]
@@ -96,6 +128,11 @@ class Bundle(StrictFields):
     ideas: list[BundleIdea] = Field(
         default_factory=list, max_length=BUNDLE_LIST_LIMITS["ideas"]
     )
+    writing: Writing | None = None
+    scenes: list[BundleScene] = Field(
+        default_factory=list, max_length=BUNDLE_LIST_LIMITS["scenes"]
+    )
+    omitted_generated_versions: Annotated[StrictInt, Field(ge=0)] = 0
 
 
 class DroppedReference(StrictFields):

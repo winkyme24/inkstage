@@ -1,0 +1,91 @@
+import ast
+import inspect
+
+from app.core.config import SERVER_DIR
+from app.services.scene_versions import SceneVersions
+
+
+def test_scene_version_writes_are_limited_to_the_store():
+    # Audit new access sites even when the new code aliases the model or uses
+    # the generic repository. An additional reader must add itself here.
+    accesses = set()
+    for source in (SERVER_DIR / "app").rglob("*.py"):
+        tree = ast.parse(source.read_text(encoding="utf-8"))
+        if any(
+            isinstance(node, ast.Name)
+            and node.id == "SceneVersion"
+            or isinstance(node, ast.Attribute)
+            and node.attr in {"SceneVersion", "_versions"}
+            or isinstance(node, ast.alias)
+            and node.name in {"SceneVersion", "*"}
+            or isinstance(node, ast.Constant)
+            and node.value == "scene_versions"
+            for node in ast.walk(tree)
+        ):
+            accesses.add(source.relative_to(SERVER_DIR / "app").as_posix())
+    assert accesses == {
+        "db/models/__init__.py",
+        "db/models/scenes.py",
+        "db/migrations/versions/0015_scene_workbench_tables.py",
+        "services/bundle_scenes.py",
+        "services/scene_versions.py",
+    }
+    for reader in ("services/bundle_scenes.py",):
+        tree = ast.parse((SERVER_DIR / "app" / reader).read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+                assert node.func.attr not in {"update", "delete_rows", "soft_delete"}
+
+    tree = ast.parse(inspect.getsource(SceneVersions))
+    [store] = tree.body
+    assert isinstance(store, ast.ClassDef)
+    mutations = {}
+    for method in store.body:
+        if not isinstance(method, ast.AsyncFunctionDef):
+            continue
+        for node in ast.walk(method):
+            if not isinstance(node, ast.Call) or not isinstance(
+                node.func, ast.Attribute
+            ):
+                continue
+            target = node.func.value
+            if not (
+                isinstance(target, ast.Call)
+                and isinstance(target.func, ast.Attribute)
+                and target.func.attr == "_versions"
+                and node.func.attr != "list"
+                and node.func.attr != "get"
+            ):
+                continue
+            mutations[method.name, node.func.attr] = {
+                field.arg for field in node.keywords
+            }
+    assert mutations == {
+        ("set_note", "update"): {"note"},
+        ("_wipe", "update"): {
+            "content",
+            "manifest",
+            "note",
+            "title",
+            "text_hash",
+            "erased_at",
+        },
+        ("_insert_version", "create"): {
+            "scene_id",
+            "origin",
+            "saved_as",
+            "parent_ids",
+            "flavour",
+            "title",
+            "content",
+            "char_count",
+            "text_hash",
+            "stop",
+            "note",
+            "run_id",
+            "action_id",
+            "call_id",
+            "manifest",
+            None,
+        },
+    }

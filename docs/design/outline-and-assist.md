@@ -211,7 +211,7 @@ Everything from the author is material, not instruction; the prompt delimits it 
 
 ## 6. Adopting a result
 
-`POST /assist/runs/{run_id}/items/{item_id}/adopt` — body: the nodes (and, where the item proposes them, cards or a theme line) as the author wants them, edited or not. In one write transaction: the nodes are created at the run's anchor with `origin_item_id` set, any `open` node the option replaces is removed, proposed cards are created through the entity store, and the item becomes `picked`.
+`POST /assist/runs/{run_id}/items/{item_id}/adopt` — body: the nodes (and, where the item proposes them, cards or a theme line) as the author wants them, edited or not. In one write transaction: the nodes are created at the run's anchor with `origin_item_id` set, any `open` node the option replaces is removed, proposed cards are created through the entity store, and the item becomes `picked`. An open gap linked to a live scene is kept and the new nodes go beside it, as for a pinned gap. Adoption checks the link under the same project lock that scene link writes use.
 
 - For `bridge`: the new nodes go between the two ends of the span.
 - For `justify`, `flesh_out`, `ground_emotion`: the new nodes become children of the anchored node, and the node itself may be updated from `open` or `rough` to `fixed`.
@@ -232,7 +232,7 @@ Both are project children; both go into the isolation suite.
 | tool | A code from section 4 |
 | status | `queued` / `running` / `succeeded` / `failed` / `interrupted` / `cancelled` |
 | step | Nullable: where a running run is |
-| anchor | JSON: `{node_id}` or `{parent_id, after_id, before_id}` or `{}`; node references validated through the repository |
+| anchor | JSON: `{node_id}`, `{parent_id, after_id, before_id}`, `{scene_id}`, or `{}`; references validated through the repository |
 | session_id | Nullable UUID: groups the runs of one `guide` session |
 | input | JSON, validated per tool: the question, passage or answer |
 | options | JSON: `{second_review, auto_context}` |
@@ -242,7 +242,7 @@ Both are project children; both go into the isolation suite.
 | action_id | → `actions (id, owner_id)`; one action per run, type `assist.<tool>` |
 | finished_at, erased_at | |
 
-**Deleting a run erases its content.** `input`, `anchor` and `manifest` become empty objects and every item's `content` and `note` are wiped, in one transaction; the row stays with `erased_at` set, so the action and its cost remain attributable. An erased run is not listed and answers 404. Nodes and cards already adopted from it are the author's and stay.
+**Deleting a run erases its content.** `input` and `manifest` become empty objects, the anchor is cleared except for a scene id, and every item's `content` and `note` are wiped in one transaction. The row stays with `erased_at` set, so the action and its cost remain attributable. An erased run is not listed and answers 404. Nodes and cards already adopted from it are the author's and stay.
 
 ### `assist_items`
 | Field | Notes |

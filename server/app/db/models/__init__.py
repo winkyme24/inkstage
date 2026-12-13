@@ -7,6 +7,7 @@ from app.db.models.ideas import Idea
 from app.db.models.metering import Action, ModelCall, UsageEvent
 from app.db.models.outline import OutlineNode
 from app.db.models.projects import Project, ProjectRule
+from app.db.models.scenes import Scene, SceneCast, SceneDraft, SceneNode, SceneVersion
 
 __all__ = [
     "Action",
@@ -23,6 +24,11 @@ __all__ = [
     "OutlineNode",
     "Project",
     "ProjectRule",
+    "Scene",
+    "SceneCast",
+    "SceneDraft",
+    "SceneNode",
+    "SceneVersion",
     "UsageEvent",
     "User",
 ]

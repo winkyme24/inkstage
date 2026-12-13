@@ -21,6 +21,11 @@ from app.db.models import (
     OutlineNode,
     Project,
     ProjectRule,
+    Scene,
+    SceneCast,
+    SceneDraft,
+    SceneNode,
+    SceneVersion,
 )
 from app.db.session import make_session_factory
 from app.services.projects import project_children, project_repository
@@ -217,6 +222,7 @@ def test_route_completeness_detects_unregistered_route(app: FastAPI) -> None:
 # These tables store account, authentication and platform audit infrastructure.
 # They have no creative-content owner and are deliberately excluded from isolation.
 INFRASTRUCTURE_TABLES = frozenset({"users", "sessions", "audit_log"})
+SCENE_STORE_REGISTRY = {Scene, SceneCast, SceneNode, SceneDraft, SceneVersion}
 
 
 def test_isolation_registry_covers_all_owned_models() -> None:
@@ -231,6 +237,7 @@ def test_isolation_registry_covers_all_owned_models() -> None:
         | set(METERING_REGISTRY)
         | set(HISTORY_REGISTRY)
         | ASSIST_REGISTRY
+        | SCENE_STORE_REGISTRY
     )
     owned_tables = {model.__tablename__ for model in owned}
     assert not owned_tables & INFRASTRUCTURE_TABLES

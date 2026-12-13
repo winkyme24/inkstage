@@ -1,0 +1,436 @@
+from datetime import datetime
+from typing import Literal
+from uuid import UUID
+
+from sqlalchemy import true
+
+from app.core.errors import AppError
+from app.core.ownership import OwnedRepository
+from app.core.user_text import STORED_TEXT
+from app.db.base import utc_now
+from app.db.models import (
+    AssistItem,
+    AssistRun,
+    Entity,
+    ModelCall,
+    OutlineNode,
+    ProjectRule,
+    Scene,
+    SceneCast,
+    SceneDraft,
+    SceneVersion,
+)
+from app.services.assist.runs import complete, erase, project_runs
+from app.services.entity_data import invalid_field
+from app.services.projects import ProjectChildRepository
+from app.services.scene_data import (
+    DraftMoment,
+    DraftText,
+    Flavour,
+    Origin,
+    SavedAs,
+    SceneBrief,
+    SceneManifest,
+    SceneNote,
+    SceneTitle,
+    Stop,
+    VersionText,
+    hash_text,
+)
+from app.services.scenes import SceneStore, check_revision
+
+
+class SceneVersions:
+    def __init__(self, store: SceneStore) -> None:
+        self.store = store
+
+    def _versions(
+        self, scene_id: UUID, *, erased: bool = False
+    ) -> ProjectChildRepository[SceneVersion]:
+        visible = SceneVersion.scene_id == scene_id
+        if not erased:
+            visible &= SceneVersion.erased_at.is_(None)
+        return ProjectChildRepository(
+            self.store.session, SceneVersion, self.store.project, visible
+        )
+
+    def _drafts(self, scene_id: UUID) -> ProjectChildRepository[SceneDraft]:
+        return ProjectChildRepository(
+            self.store.session,
+            SceneDraft,
+            self.store.project,
+            SceneDraft.scene_id == scene_id,
+        )
+
+    async def _draft(self, scene_id: UUID) -> SceneDraft | None:
+        rows = await self._drafts(scene_id).list(limit=1)
+        return rows[0] if rows else None
+
+    async def get_draft(self, scene_id: UUID) -> SceneDraft | None:
+        await self.store.live.get(scene_id)
+        return await self._draft(scene_id)
+
+    async def get_version(
+        self, scene_id: UUID, version_id: UUID, *, deleted: bool = False
+    ) -> SceneVersion:
+        await (self.store.trash if deleted else self.store.live).get(scene_id)
+        return await self._versions(scene_id).get(version_id)
+
+    async def history(
+        self, scene_id: UUID, *, deleted: bool = False
+    ) -> list[SceneVersion]:
+        await (self.store.trash if deleted else self.store.live).get(scene_id)
+        return await self._versions(scene_id).list(limit=None, newest_first=True)
+
+    async def _parents(self, scene_id: UUID, ids: list[UUID]) -> list[SceneVersion]:
+        repo = self._versions(scene_id, erased=True)
+        return [await repo.get(identifier) for identifier in dict.fromkeys(ids)]
+
+    async def _checked_draft(
+        self, scene_id: UUID, revision: int
+    ) -> tuple[Scene, SceneDraft | None]:
+        await self.store.lock()
+        scene = await self.store.live.get(scene_id, for_update=True)
+        draft = await self._draft(scene_id)
+        if draft is not None:
+            draft = await self._drafts(scene_id).get(draft.id, for_update=True)
+        check_revision(draft.revision if draft is not None else 0, revision)
+        return scene, draft
+
+    async def _mark_draft(self, scene: Scene) -> None:
+        if scene.status == "idea":
+            await self.store.all.update(scene.id, status="draft", updated_at=utc_now())
+
+    async def _write_draft(
+        self, scene: Scene, old: SceneDraft | None, data: DraftText
+    ) -> SceneDraft:
+        parents = await self._parents(scene.id, data.parent_ids)
+        repo = self._drafts(scene.id)
+        values = {
+            "text": data.text,
+            "text_hash": hash_text(data.text),
+            "parent_ids": [str(row.id) for row in parents],
+            "updated_at": utc_now(),
+        }
+        if old is None:
+            row = await repo.create(scene_id=scene.id, **values)
+        else:
+            row = await repo.update(old.id, revision=old.revision + 1, **values)
+        await self._mark_draft(scene)
+        return row
+
+    async def save_draft(
+        self, scene_id: UUID, revision: int, data: DraftText
+    ) -> SceneDraft:
+        scene, old = await self._checked_draft(scene_id, revision)
+        if old is not None:
+            data = data.model_copy(
+                update={"parent_ids": [*map(UUID, old.parent_ids), *data.parent_ids]}
+            )
+        return await self._write_draft(scene, old, data)
+
+    async def _insert_version(
+        self,
+        scene: Scene,
+        text: VersionText,
+        origin: Origin,
+        saved_as: SavedAs,
+        parent_ids: list[UUID],
+        *,
+        flavour: Flavour | None = None,
+        title: SceneTitle | None = None,
+        stop: Stop | None = None,
+        note: SceneNote | None = None,
+        created_at: datetime | None = None,
+        run: AssistRun | None = None,
+        manifest: SceneManifest | None = None,
+        identifier: UUID | None = None,
+    ) -> SceneVersion:
+        row = await self._versions(scene.id).create(
+            scene_id=scene.id,
+            origin=origin,
+            saved_as=saved_as,
+            parent_ids=[str(value) for value in parent_ids],
+            flavour=flavour,
+            title=title,
+            content=text.model_dump(mode="json"),
+            char_count=len(text.text),
+            text_hash=hash_text(text.text),
+            stop=stop,
+            note=note,
+            run_id=run.id if run else None,
+            action_id=run.action_id if run else None,
+            call_id=manifest.call_id if manifest else None,
+            manifest=manifest.model_dump(mode="json") if manifest else {},
+            **({"created_at": created_at} if created_at is not None else {}),
+            **({"id": identifier} if identifier is not None else {}),
+        )
+        await self._mark_draft(scene)
+        return row
+
+    async def _snapshot(
+        self, scene: Scene, data: DraftText, moment: DraftMoment
+    ) -> SceneVersion:
+        versions = await self._versions(scene.id).list(
+            limit=None,
+            extra=(
+                SceneVersion.origin != "generated",
+                SceneVersion.stop.is_(None),
+                SceneVersion.text_hash == hash_text(data.text),
+            ),
+        )
+        for version in versions:
+            if version.content.get("text") == data.text:
+                return version
+        parents = await self._parents(scene.id, data.parent_ids)
+        origin: Origin = "author"
+        if any(parent.origin != "author" for parent in parents):
+            origin = "edited" if len(parents) == 1 else "mixed"
+        return await self._insert_version(
+            scene,
+            VersionText(text=data.text),
+            origin,
+            moment,
+            [row.id for row in parents],
+        )
+
+    @staticmethod
+    def _draft_text(draft: SceneDraft) -> DraftText:
+        return DraftText.model_validate(
+            {"text": draft.text, "parent_ids": draft.parent_ids}, context=STORED_TEXT
+        )
+
+    async def snapshot_draft(
+        self, scene_id: UUID, revision: int, moment: Literal["kept", "base"]
+    ) -> SceneVersion:
+        scene, draft = await self._checked_draft(scene_id, revision)
+        if draft is None:
+            raise AppError("not_found", 404)
+        return await self._snapshot(scene, self._draft_text(draft), moment)
+
+    async def replace_draft(
+        self,
+        scene_id: UUID,
+        revision: int,
+        *,
+        from_version: UUID | None = None,
+        mixed: DraftText | None = None,
+    ) -> SceneDraft:
+        scene, old = await self._checked_draft(scene_id, revision)
+        if (from_version is None) == (mixed is None):
+            raise invalid_field("body", "scene_draft_source")
+        if from_version is not None:
+            version = await self._versions(scene_id).get(from_version)
+            data = DraftText.model_validate(
+                {"text": version.content["text"], "parent_ids": [version.id]},
+                context=STORED_TEXT,
+            )
+        else:
+            assert mixed is not None
+            data = mixed
+        if old is not None:
+            await self._snapshot(scene, self._draft_text(old), "before_replace")
+        return await self._write_draft(scene, old, data)
+
+    async def resolve_conflict(
+        self, scene_id: UUID, revision: int, local: DraftText, *, keep_mine: bool
+    ) -> SceneDraft:
+        scene, old = await self._checked_draft(scene_id, revision)
+        if old is None:
+            raise AppError("not_found", 404)
+        if keep_mine:
+            await self._snapshot(scene, self._draft_text(old), "conflict")
+            return await self._write_draft(scene, old, local)
+        await self._snapshot(scene, local, "conflict")
+        return old
+
+    async def choose_draft(self, scene_id: UUID, revision: int) -> SceneVersion:
+        scene, draft = await self._checked_draft(scene_id, revision)
+        if draft is None:
+            raise AppError("not_found", 404)
+        version = await self._snapshot(scene, self._draft_text(draft), "chosen")
+        await self.store.live.update(
+            scene.id, chosen_version_id=version.id, updated_at=utc_now()
+        )
+        return version
+
+    async def choose(
+        self, scene_id: UUID, version_id: UUID | None, *, deleted: bool = False
+    ) -> Scene:
+        await self.store.lock()
+        repo = self.store.trash if deleted else self.store.live
+        await repo.get(scene_id)
+        if version_id is not None:
+            await self._versions(scene_id).get(version_id)
+        return await repo.update(
+            scene_id, chosen_version_id=version_id, updated_at=utc_now()
+        )
+
+    async def choice_state(self, scene_id: UUID) -> tuple[bool, bool]:
+        scene = await self.store.live.get(scene_id)
+        if scene.chosen_version_id is None:
+            return False, False
+        version = await self._versions(scene_id).get(scene.chosen_version_id)
+        draft = await self._draft(scene_id)
+        return draft is not None and draft.text != version.content[
+            "text"
+        ], version.stop is not None
+
+    async def add_generated(
+        self,
+        scene_id: UUID,
+        run_id: UUID,
+        text: VersionText,
+        manifest: SceneManifest,
+        *,
+        parent_ids: list[UUID],
+        flavour: Flavour | None = None,
+        title: SceneTitle | None = None,
+        stop: Stop | None = None,
+    ) -> SceneVersion:
+        await self.store.lock()
+        scene = await self.store.all.get(scene_id, for_update=True)
+        run = await project_runs(
+            self.store.session, scene.owner_id, scene.project_id
+        ).get(run_id, for_update=True)
+        if run.anchor != {"scene_id": str(scene_id)}:
+            raise AppError("not_found", 404)
+        await self._validate_manifest(scene, run, manifest)
+        parents = await self._parents(scene_id, parent_ids)
+        # Run completion only appends a version, even when an author is typing.
+        return await self._insert_version(
+            scene,
+            text,
+            "generated",
+            "generated",
+            [row.id for row in parents],
+            run=run,
+            manifest=manifest,
+            flavour=flavour,
+            title=title,
+            stop=stop,
+        )
+
+    async def _validate_manifest(
+        self, scene: Scene, run: AssistRun, manifest: SceneManifest
+    ) -> None:
+        session, project = self.store.session, self.store.project
+        # These rows can have been deleted during the call. Their project is
+        # still verifiable and their revisions describe the earlier input.
+        for model, ids in (
+            (OutlineNode, manifest.node_revisions),
+            (Entity, manifest.entity_revisions),
+            (Scene, manifest.reveal_scene_ids),
+            (ProjectRule, manifest.rule_ids),
+            (SceneVersion, [entry.version_id for entry in manifest.earlier_text]),
+        ):
+            repo = ProjectChildRepository(session, model, project, true())
+            for identifier in ids:
+                await repo.get(identifier)
+        if manifest.base_version_id is not None:
+            await self._versions(scene.id, erased=True).get(manifest.base_version_id)
+        if manifest.approach_item_id is not None:
+            await ProjectChildRepository(session, AssistItem, project, true()).get(
+                manifest.approach_item_id
+            )
+        await OwnedRepository(
+            session,
+            ModelCall,
+            scene.owner_id,
+            (ModelCall.project_id == scene.project_id)
+            & (ModelCall.action_id == run.action_id),
+        ).get(manifest.call_id)
+
+    async def import_version(
+        self,
+        scene: Scene,
+        identifier: UUID,
+        text: VersionText,
+        origin: Origin,
+        saved_as: SavedAs,
+        parent_ids: list[UUID],
+        *,
+        flavour: Flavour | None,
+        title: SceneTitle | None,
+        stop: Stop | None,
+        note: SceneNote | None,
+        created_at: datetime | None,
+    ) -> SceneVersion:
+        # The bundle importer scopes preallocated parent ids to this scene.
+        return await self._insert_version(
+            scene,
+            text,
+            origin,
+            saved_as,
+            parent_ids,
+            identifier=identifier,
+            flavour=flavour,
+            title=title,
+            stop=stop,
+            note=note,
+            created_at=created_at,
+        )
+
+    async def import_draft(self, scene: Scene, data: DraftText) -> SceneDraft:
+        return await self._write_draft(scene, None, data)
+
+    async def set_note(
+        self, scene_id: UUID, version_id: UUID, note: SceneNote | None
+    ) -> SceneVersion:
+        await self.store.lock()
+        await self.store.live.get(scene_id)
+        return await self._versions(scene_id).update(version_id, note=note)
+
+    async def _wipe(self, scene_id: UUID, version_id: UUID) -> None:
+        await self._versions(scene_id).update(
+            version_id,
+            content={},
+            manifest={},
+            note=None,
+            title=None,
+            text_hash=None,
+            erased_at=utc_now(),
+        )
+
+    async def erase_version(self, scene_id: UUID, version_id: UUID) -> None:
+        await self.store.lock()
+        scene = await self.store.all.get(scene_id, for_update=True)
+        await self._versions(scene_id).get(version_id)
+        if version_id == scene.chosen_version_id:
+            raise AppError("scenes.version_chosen", 409)
+        await self._wipe(scene_id, version_id)
+
+    async def erase_deleted_scene(self, scene_id: UUID) -> None:
+        await self.store.lock()
+        scene = await self.store.trash.get(scene_id, for_update=True)
+        brief = SceneBrief.model_validate(scene.brief, context=STORED_TEXT)
+        brief = brief.model_copy(update={"notes": "", "reveals": ""})
+        await self.store.trash.update(
+            scene_id,
+            chosen_version_id=None,
+            brief=brief.model_dump(mode="json"),
+            revision=scene.revision + 1,
+            updated_at=utc_now(),
+        )
+        members = ProjectChildRepository(
+            self.store.session, SceneCast, self.store.project, true()
+        )
+        for member in await members.list(
+            limit=None, extra=(SceneCast.scene_id == scene_id,)
+        ):
+            await members.update(member.id, note=None)
+        for version in await self._versions(scene_id).list(limit=None):
+            await self._wipe(scene_id, version.id)
+        draft = await self._draft(scene_id)
+        if draft is not None:
+            # Keep the revision monotonic even if a window has a pre-erasure draft.
+            await self._write_draft(scene, draft, DraftText(text=""))
+        repo = project_runs(self.store.session, scene.owner_id, scene.project_id)
+        for run in await repo.list(
+            limit=None,
+            extra=(AssistRun.anchor["scene_id"].as_string() == str(scene_id),),
+        ):
+            run = await repo.get(run.id, for_update=True)
+            if run.status in {"queued", "running"}:
+                await complete(repo, run, "interrupted")
+            await erase(repo, run)
