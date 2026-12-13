@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Api } from "../../api/client";
 import { Notice } from "../../shared/Notice";
-import { getDraftStore, registerDraftWriter } from "../../shared/draft-store";
+import { getDraftStore } from "../../shared/draft-store";
 import type { Draft, DraftFields, DraftStore } from "../../shared/draft-store";
 import { useProject } from "../../shell/project-context";
 import { useSignedInUser } from "../../shell/user-context";
@@ -107,11 +107,12 @@ export function useIdeaDraft<T extends DraftFields>(
   function clear() {
     if (current.current && !store.discard(current.current)) {
       setStored(false);
-      return;
+      return false;
     }
     current.current = undefined;
     setDraft(undefined);
     setStored(true);
+    return true;
   }
 
   async function save(snapshot: Draft<T>, send: () => Promise<void>) {
@@ -209,18 +210,4 @@ export async function sendEdit(
       },
     });
   }
-}
-
-export function registerIdeaWriters() {
-  registerDraftWriter(captureResource, (api, draft) =>
-    sendCapture(api, draft.scope.projectId, draft as Draft<CaptureFields>),
-  );
-  registerDraftWriter(editResource, (api, draft) =>
-    sendEdit(
-      api,
-      draft.scope.projectId,
-      draft.scope.resourceId,
-      draft as Draft<EditFields>,
-    ),
-  );
 }

@@ -33,6 +33,8 @@ const labels = {
     trash: "Recently deleted",
     restore: "Restore idea",
     emptyTrash: "No recently deleted ideas",
+    discardDraft: "Discard these changes?",
+    keepEditing: "Keep editing",
   },
   "zh-CN": {
     heading: "点子池",
@@ -52,6 +54,8 @@ const labels = {
     trash: "最近删除",
     restore: "恢复点子",
     emptyTrash: "最近没有删除的点子",
+    discardDraft: "放弃这些修改？",
+    keepEditing: "继续编辑",
   },
 };
 
@@ -133,6 +137,12 @@ for (const locale of ["en", "zh-CN"] as const) {
         await expect(dialog).toBeVisible();
         await draft.dispatchEvent("compositionend");
         await captureState(page, name, "capture");
+        await draft.press("Escape");
+        const discard = page.getByRole("dialog", { name: text.discardDraft });
+        await expect(discard).toBeVisible();
+        await captureState(page, name, "discard-draft");
+        await discard.getByRole("button", { name: text.keepEditing }).click();
+        await expect(draft).toHaveValue(text.text);
         await draft.fill(text.text);
         await draft.press("Enter");
         await expect(dialog).toBeHidden();

@@ -3,7 +3,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useId, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { fieldErrors } from "../../api/errors";
-import { Dialog } from "../../shared/Dialog";
+import { Dialog, DraftDialog } from "../../shared/Dialog";
 import type { Draft, DraftStore } from "../../shared/draft-store";
 import { Field, GrowingTextarea, TagInput } from "../../shared/Fields";
 import { Notice } from "../../shared/Notice";
@@ -100,30 +100,18 @@ function EditForm({
   }
 
   return (
-    <Dialog
+    <DraftDialog
       title={t("ideas:edit")}
       open
       onOpenChange={(open) => !open && close()}
       busy={save.isPending}
       initialFocus={input}
+      dirty={Boolean(draft.draft)}
+      discard={draft.clear}
       actions={
-        <>
-          {draft.draft && (
-            <QuietAction
-              type="button"
-              disabled={save.isPending}
-              onClick={draft.clear}
-            >
-              {t("ideas:discardDraft")}
-            </QuietAction>
-          )}
-          <QuietAction type="button" onClick={close} disabled={save.isPending}>
-            {t("patterns:cancel")}
-          </QuietAction>
-          <PrimaryAction type="submit" form={form} disabled={!ready}>
-            {save.isPending ? t("patterns:saving") : t("patterns:save")}
-          </PrimaryAction>
-        </>
+        <PrimaryAction type="submit" form={form} disabled={!ready}>
+          {save.isPending ? t("patterns:saving") : t("patterns:save")}
+        </PrimaryAction>
       }
     >
       <form
@@ -152,6 +140,11 @@ function EditForm({
         }}
       >
         <IdeaDraftFeedback draft={draft} fallback={initial} />
+        {draft.draft && !save.isPending && (
+          <p className={styles.note} role="status">
+            {t("patterns:unsaved")}
+          </p>
+        )}
         <Field
           label={t("ideas:text")}
           error={errors.text}
@@ -186,7 +179,7 @@ function EditForm({
           <Notice tone="warning">{t("drafts:autosavePaused")}</Notice>
         )}
       </form>
-    </Dialog>
+    </DraftDialog>
   );
 }
 

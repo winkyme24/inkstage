@@ -107,7 +107,9 @@ export function IdeaRow({
           ))}
         </ul>
         <div className={styles.actions}>
-          <QuietLink to={ideaPath(id, idea.id)}>{t("ideas:edit")}</QuietLink>
+          <QuietLink to={ideaPath(id, idea.id)} aria-label={t("ideas:edit")}>
+            {t("ideas:editShort")}
+          </QuietLink>
           <QuietAction
             disabled={status.isPending}
             onClick={(event) => {
@@ -130,7 +132,11 @@ export function IdeaRow({
             title={t("ideas:deleteTitle")}
             confirmLabel={t("ideas:delete")}
             destructive
-            trigger={<QuietAction destructive>{t("ideas:delete")}</QuietAction>}
+            trigger={
+              <QuietAction destructive aria-label={t("ideas:delete")}>
+                {t("ideas:deleteShort")}
+              </QuietAction>
+            }
             onConfirm={async () => {
               try {
                 await remove.mutateAsync();

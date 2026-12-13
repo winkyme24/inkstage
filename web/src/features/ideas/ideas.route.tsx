@@ -23,7 +23,6 @@ import { ConvertIdea } from "./ConvertIdea";
 import { IdeaEdit } from "./IdeaEdit";
 import { DeletedIdeaRow, IdeaRow } from "./IdeaRows";
 import { HeaderIdeaCapture, QuickCapture } from "./QuickCapture";
-import { registerIdeaWriters } from "./idea-drafts";
 import { ideaPath, pageSize, visibleFailure } from "./idea-helpers";
 import type { Idea } from "./idea-helpers";
 import type { IdeaFilters } from "./keys";
@@ -128,48 +127,49 @@ function IdeaFiltersPanel({
           <p className={styles.note}>{t("ideas:tagCounts")}</p>
         </>
       )}
-      {failure ? (
-        <ErrorState
-          heading="h3"
-          message={failure.message}
-          retry={() => void tags.refetch()}
-        />
-      ) : (
-        <section
-          aria-label={t("ideas:tags")}
-          aria-busy={tags.isFetching || undefined}
-        >
-          {tags.isPending ? (
-            <LoadingState />
-          ) : tags.data?.length ? (
-            <ul className={styles.tagFilters} role="list">
-              {tags.data.map(({ tag, count }, index) => (
-                <li key={tag}>
-                  <QuietAction
-                    aria-label={tag}
-                    aria-describedby={`${tagCountId}-${index}`}
-                    aria-pressed={filters.tag === tag}
-                    lang={language}
-                    onClick={() =>
-                      change({
-                        ...filters,
-                        tag: filters.tag === tag ? "" : tag,
-                      })
-                    }
-                  >
-                    {tag}{" "}
-                    <span id={`${tagCountId}-${index}`}>
-                      {number.format(count)}
-                    </span>
-                  </QuietAction>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className={styles.note}>{t("ideas:noTags")}</p>
-          )}
-        </section>
-      )}
+      {!trashed &&
+        (failure ? (
+          <ErrorState
+            heading="h3"
+            message={failure.message}
+            retry={() => void tags.refetch()}
+          />
+        ) : (
+          <section
+            aria-label={t("ideas:tags")}
+            aria-busy={tags.isFetching || undefined}
+          >
+            {tags.isPending ? (
+              <LoadingState />
+            ) : tags.data?.length ? (
+              <ul className={styles.tagFilters} role="list">
+                {tags.data.map(({ tag, count }, index) => (
+                  <li key={tag}>
+                    <QuietAction
+                      aria-label={tag}
+                      aria-describedby={`${tagCountId}-${index}`}
+                      aria-pressed={filters.tag === tag}
+                      lang={language}
+                      onClick={() =>
+                        change({
+                          ...filters,
+                          tag: filters.tag === tag ? "" : tag,
+                        })
+                      }
+                    >
+                      {tag}{" "}
+                      <span id={`${tagCountId}-${index}`}>
+                        {number.format(count)}
+                      </span>
+                    </QuietAction>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className={styles.note}>{t("ideas:noTags")}</p>
+            )}
+          </section>
+        ))}
     </div>
   );
 }
@@ -425,7 +425,6 @@ registerNavigation({
   order: 30,
 });
 registerShellRoute({ path: "/p/:project/ideas/:idea?", Component: IdeasPage });
-registerIdeaWriters();
 registerProjectHeaderAction({
   id: "capture-idea",
   order: 30,

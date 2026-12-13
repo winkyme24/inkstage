@@ -2,7 +2,6 @@
 import "@testing-library/jest-dom/vitest";
 import { QueryClient } from "@tanstack/react-query";
 import {
-  act,
   createEvent,
   fireEvent,
   screen,
@@ -12,11 +11,12 @@ import {
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterEach, expect, it, vi } from "vitest";
-import { createApi } from "../src/api/client";
 import type { components } from "../src/api/schema";
 import "../src/features/ideas/ideas.route";
-import { captureResource } from "../src/features/ideas/idea-drafts";
-import { initializeI18n } from "../src/locales/i18n";
+import {
+  captureResource,
+  editResource,
+} from "../src/features/ideas/idea-drafts";
 import { DraftStore, getDraftStore } from "../src/shared/draft-store";
 import { registerShellRoute } from "../src/shell/routes";
 import {
@@ -67,12 +67,17 @@ function list(data: Idea[] = [idea]) {
   );
 }
 
-it("clears a saved capture after a background write and keeps its source draft", async () => {
+it("clears a capture that finishes saving after the author returns and keeps the source of the copy", async () => {
   list([]);
   const save = vi.fn();
+  let finish: () => void = () => {};
+  const pending = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
   server.use(
     http.post(ideasUrl, async ({ request }) => {
       save(await request.json());
+      await pending;
       return HttpResponse.json(idea, { status: 201 });
     }),
   );
@@ -86,20 +91,30 @@ it("clears a saved capture after a background write and keeps its source draft",
   const source = other.write(scope, 0, "Capture an idea", {
     text: idea.text,
   }).draft;
-  await renderWithProviders({ path });
+  const first = await renderWithProviders({ path });
   await userEvent.click(
     await screen.findByRole("button", { name: "Open draft" }),
   );
   const input = screen.getByRole("textbox", { name: "New idea" });
   expect(input).toHaveValue(idea.text);
-  const store = await getDraftStore();
-  const api = createApi(await initializeI18n("en"), () => {});
-  await act(async () => {
-    await store.flush(account.id, api);
-  });
-  expect(save).toHaveBeenCalledOnce();
-  expect(input).toHaveValue("");
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
+  first.unmount();
+  await renderWithProviders({ path });
+  const returned = await screen.findByRole("textbox", { name: "New idea" });
+  expect(returned).toHaveValue(idea.text);
+  finish();
+  await vi.waitFor(() => expect(returned).toHaveValue(""));
   expect(other.list(account.id, scope)).toEqual([source]);
+});
+
+it("opens recently deleted directly without loading tags", async () => {
+  list([]);
+  await renderWithProviders({ path: `${path}?view=trash` });
+  expect(await screen.findByText("No recently deleted ideas")).toBeVisible();
+  const sidebar = within(screen.getByRole("complementary"));
+  expect(sidebar.queryByRole("region", { name: "Tags" })).toBeNull();
+  expect(sidebar.queryByRole("status")).toBeNull();
 });
 
 it("keeps the screen frame while loading, offers retry, and shows the empty state", async () => {
@@ -193,10 +208,19 @@ it("keeps a failed quick capture in the header dialog and ignores Enter during c
   expect(save).toHaveBeenCalledWith({ text: draft });
   await accessible();
   await userEvent.keyboard("{Escape}");
+  const confirm = within(
+    await screen.findByRole("dialog", { name: "Discard these changes?" }),
+  );
+  await userEvent.click(confirm.getByRole("button", { name: "Keep editing" }));
+  expect(input).toHaveValue(draft);
+  await userEvent.keyboard("{Escape}");
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Discard changes" }),
+  );
   expect(trigger).toHaveFocus();
   await userEvent.keyboard("{Enter}");
   expect(await screen.findByRole("textbox", { name: "New idea" })).toHaveValue(
-    draft,
+    "",
   );
 });
 
@@ -225,8 +249,9 @@ it("edits an idea and leaves the author's draft in place on failure", async () =
   expect(patch).toHaveBeenCalledWith({
     text: "A revised draft.",
   });
+  await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
   await userEvent.click(
-    within(dialog).getByRole("button", { name: "Discard draft" }),
+    await screen.findByRole("button", { name: "Discard changes" }),
   );
 });
 
@@ -379,7 +404,7 @@ it("discards and brings back an idea, then deletes and restores it", async () =>
   expect(await screen.findByText(idea.text)).toBeVisible();
 });
 
-it("reopens with saved text and keeps a pending tag after closing the edit dialog", async () => {
+it("reopens with the saved text and recovers an unsaved tag after leaving the page", async () => {
   list();
   let current = idea;
   const writes = vi.fn();
@@ -397,7 +422,7 @@ it("reopens with saved text and keeps a pending tag after closing the edit dialo
     }),
     http.get(ideasUrl, () => HttpResponse.json([current])),
   );
-  await renderWithProviders({ path });
+  const page = await renderWithProviders({ path });
   async function openEdit() {
     await userEvent.click(
       await screen.findByRole("link", { name: "Edit idea" }),
@@ -417,8 +442,10 @@ it("reopens with saved text and keeps a pending tag after closing the edit dialo
   fireEvent.change(second.dialog.getByRole("textbox", { name: "Tags" }), {
     target: { value: "tower" },
   });
-  await userEvent.keyboard("{Escape}");
+  page.unmount();
+  await renderWithProviders({ path });
   const third = await openEdit();
+  expect(third.dialog.getByText("Not saved")).toBeVisible();
   expect(third.dialog.getByRole("textbox", { name: "Tags" })).toHaveValue(
     "tower",
   );
@@ -429,6 +456,70 @@ it("reopens with saved text and keeps a pending tag after closing the edit dialo
     [{ tags: ["roof", "tower"] }],
   ]);
 });
+
+it.each(["discard", "leave"])(
+  "sign-out never writes a manual idea edit after %s",
+  async (decision) => {
+    list();
+    let current = idea;
+    const write = vi.fn();
+    server.use(
+      http.get(detailUrl, () => HttpResponse.json(current)),
+      http.patch(detailUrl, async ({ request }) => {
+        write(await request.json());
+        return HttpResponse.json(current);
+      }),
+      http.post(
+        url("/api/auth/logout"),
+        () => new HttpResponse(null, { status: 204 }),
+      ),
+    );
+    const page = await renderWithProviders({ path });
+    await userEvent.click(
+      await screen.findByRole("link", { name: "Edit idea" }),
+    );
+    const input = await screen.findByRole("textbox", { name: "Idea text" });
+    fireEvent.change(input, {
+      target: { value: "A sentence I only tried out." },
+    });
+    if (decision === "discard") {
+      await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Discard changes" }),
+      );
+    } else {
+      page.unmount();
+      await renderWithProviders({ path });
+    }
+    current = { ...current, text: "A newer sentence from a second window." };
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Sign out" }),
+    );
+    const store = await getDraftStore();
+    const scope = {
+      accountId: account.id,
+      projectId: project.id,
+      resource: editResource,
+      resourceId: idea.id,
+    };
+    if (decision === "leave") {
+      const dialog = within(
+        await screen.findByRole("dialog", {
+          name: "Some drafts are still unsaved",
+        }),
+      );
+      await userEvent.click(
+        dialog.getByRole("button", { name: "Keep drafts and sign out" }),
+      );
+      expect(store.list(account.id, scope)).toHaveLength(1);
+    } else {
+      expect(store.list(account.id, scope)).toEqual([]);
+    }
+    await screen.findByRole("heading", { name: "Sign in" });
+    expect(write).not.toHaveBeenCalled();
+  },
+  30_000,
+);
 
 it("keeps capture text across views and remounts and reports a save that fails in trash", async () => {
   list([]);

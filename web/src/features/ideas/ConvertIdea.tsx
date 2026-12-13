@@ -4,7 +4,7 @@ import { useId, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { fieldErrors } from "../../api/errors";
 import { keys } from "../../api/keys";
-import { Dialog } from "../../shared/Dialog";
+import { DraftDialog } from "../../shared/Dialog";
 import type { DraftStore } from "../../shared/draft-store";
 import { Field, GrowingTextarea } from "../../shared/Fields";
 import { Notice } from "../../shared/Notice";
@@ -144,38 +144,34 @@ function ConversionForm({
       ? fieldErrors(failure, i18n, ["title", "body"])
       : {};
   return (
-    <Dialog
+    <DraftDialog
       title={t("ideas:convert")}
       open={open}
       onOpenChange={(next) => !next && close(step !== "create")}
       busy={convert.isPending}
+      dirty={step === "create" && Boolean(draft.draft)}
+      discard={draft.clear}
+      cancelLabel={
+        step === "create" ? t("patterns:cancel") : t("patterns:close")
+      }
       actions={
-        <>
+        step === "unknown" && !convert.isPending ? (
           <QuietAction
             type="button"
-            disabled={convert.isPending}
-            onClick={() => close(step !== "create")}
+            onClick={() => {
+              draft.write({ ...value, step: "create" });
+              convert.reset();
+            }}
           >
-            {step === "create" ? t("patterns:cancel") : t("patterns:close")}
+            {t("ideas:confirmedNoNode")}
           </QuietAction>
-          {step === "unknown" && !convert.isPending ? (
-            <QuietAction
-              type="button"
-              onClick={() => {
-                draft.write({ ...value, step: "create" });
-                convert.reset();
-              }}
-            >
-              {t("ideas:confirmedNoNode")}
-            </QuietAction>
-          ) : (
-            <PrimaryAction type="submit" form={form} disabled={!ready}>
-              {step === "update"
-                ? t("ideas:retryIdeaUpdate")
-                : t("ideas:createNode")}
-            </PrimaryAction>
-          )}
-        </>
+        ) : (
+          <PrimaryAction type="submit" form={form} disabled={!ready}>
+            {step === "update"
+              ? t("ideas:retryIdeaUpdate")
+              : t("ideas:createNode")}
+          </PrimaryAction>
+        )
       }
     >
       <form
@@ -282,6 +278,6 @@ function ConversionForm({
           <Notice tone="warning">{failure.message}</Notice>
         )}
       </form>
-    </Dialog>
+    </DraftDialog>
   );
 }

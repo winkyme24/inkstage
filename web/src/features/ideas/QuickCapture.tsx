@@ -2,8 +2,8 @@ import { useMutation } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { fieldErrors } from "../../api/errors";
-import { PrimaryAction, QuietAction } from "../../shared/Actions";
-import { Dialog } from "../../shared/Dialog";
+import { PrimaryAction } from "../../shared/Actions";
+import { DraftDialog } from "../../shared/Dialog";
 import { GrowingTextarea } from "../../shared/Fields";
 import { Notice } from "../../shared/Notice";
 import { SavedReceipt, useSavedReceipt } from "../../shared/SavedReceipt";
@@ -193,7 +193,7 @@ function CaptureForm({
     );
   return (
     <div className={styles.headerCapture}>
-      <Dialog
+      <DraftDialog
         title={t("ideas:captureTitle")}
         open={open}
         onOpenChange={(next) => {
@@ -202,26 +202,18 @@ function CaptureForm({
         }}
         busy={save.isPending}
         initialFocus={input}
+        dirty={Boolean(draft.draft)}
+        discard={draft.clear}
         trigger={
           <button type="button" className={styles.headerAction}>
             <span aria-hidden="true">＋ </span>
             {t("ideas:quickCapture")}
           </button>
         }
-        actions={
-          <>
-            <QuietAction
-              disabled={save.isPending}
-              onClick={() => setOpen(false)}
-            >
-              {t("patterns:cancel")}
-            </QuietAction>
-            {saveButton}
-          </>
-        }
+        actions={saveButton}
       >
         {form}
-      </Dialog>
+      </DraftDialog>
       <SavedReceipt revision={open ? undefined : receipt.revision} onHeader />
     </div>
   );

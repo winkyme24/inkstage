@@ -124,8 +124,10 @@
   list-style: none;
 }
 
-.tagFilters button {
+.tagFilters button,
+.tagFilters button:hover {
   gap: var(--space-2);
+  text-decoration: none;
 }
 
 .tagFilters [aria-pressed="true"] {
