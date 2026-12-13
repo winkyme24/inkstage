@@ -1,0 +1,2 @@
+extend = "../ruff-structured-sql.toml"
+src = [".."]

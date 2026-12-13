@@ -53,13 +53,14 @@ async def list_projects(
     offset: Offset = 0,
     limit: Limit = 50,
     deleted: bool = False,
+    newest_first: bool = False,
 ) -> list[DeletedProjectOutput | ProjectOutput]:
     output = DeletedProjectOutput if deleted else ProjectOutput
     order = (Project.deleted_at.desc(), Project.id.desc()) if deleted else ()
     return [
         output.model_validate(row)
         for row in await project_repository(session, user.id, deleted=deleted).list(
-            offset=offset, limit=limit, order_by=order
+            offset=offset, limit=limit, order_by=order, newest_first=newest_first
         )
     ]
 

@@ -15,6 +15,7 @@ type DialogProps = {
   actions?: ReactNode;
   wide?: boolean;
   busy?: boolean;
+  restoreFocus?: () => HTMLElement | null | undefined;
 };
 
 export function Dialog({
@@ -28,6 +29,7 @@ export function Dialog({
   wide,
   busy,
   initialFocus,
+  restoreFocus,
 }: DialogProps & { initialFocus?: RefObject<HTMLElement | null> }) {
   const { t } = useTranslation();
   const opener = useRef<HTMLElement | null>(null);
@@ -70,9 +72,10 @@ export function Dialog({
               }
             }}
             onCloseAutoFocus={(event) => {
-              if (opener.current?.isConnected) {
+              const destination = restoreFocus?.() ?? opener.current;
+              if (destination?.isConnected) {
                 event.preventDefault();
-                opener.current.focus();
+                destination.focus();
               }
               opener.current = null;
             }}
