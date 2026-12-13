@@ -134,13 +134,22 @@ class CredentialOutput(BaseModel):
     status: str
     created_at: datetime
     cap_unreliable: bool = False
+    unreadable: bool
+    priced: dict[TextTier, bool]
 
     @classmethod
     def from_row(
-        cls, row: Credential, *, cap_unreliable: bool = False
+        cls,
+        row: Credential,
+        keyring: MultiFernet,
+        prices: PriceMap,
+        *,
+        cap_unreliable: bool = False,
     ) -> "CredentialOutput":
         return cls(
             cap_unreliable=cap_unreliable,
+            unreadable=decrypt_key(row.encrypted_key, keyring) is None,
+            priced=priced_tiers(row, prices),
             id=row.id,
             provider=row.provider,
             label=row.label,
@@ -156,11 +165,6 @@ class CredentialOutput(BaseModel):
                 else None
             ),
         )
-
-
-class CredentialListItem(CredentialOutput):
-    unreadable: bool
-    priced: dict[TextTier, bool]
 
 
 def priced_tiers(row: Credential, prices: PriceMap) -> dict[TextTier, bool]:
@@ -181,7 +185,7 @@ async def list_credentials(
     session: SessionDependency,
     offset: Annotated[int, Query(ge=0, le=2**31 - 1)] = 0,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
-) -> list[CredentialListItem]:
+) -> list[CredentialOutput]:
     repository = CredentialRepository(session, user.id)
     page = await repository.list(offset=offset, limit=limit)
     capped = [row.id for row in page if row.monthly_cap_nusd is not None]
@@ -197,12 +201,8 @@ async def list_credentials(
     keyring: MultiFernet = request.app.state.keyring
     ai: AiRouter = request.app.state.ai
     return [
-        CredentialListItem(
-            **CredentialOutput.from_row(
-                row, cap_unreliable=row.id in unreliable
-            ).model_dump(),
-            unreadable=decrypt_key(row.encrypted_key, keyring) is None,
-            priced=priced_tiers(row, ai.meter.prices),
+        CredentialOutput.from_row(
+            row, keyring, ai.meter.prices, cap_unreliable=row.id in unreliable
         )
         for row in page
     ]
@@ -233,7 +233,8 @@ async def create_credential(
         **values,
         **encrypt_key(data.key, keyring),
     )
-    return CredentialOutput.from_row(row)
+    ai: AiRouter = request.app.state.ai
+    return CredentialOutput.from_row(row, keyring, ai.meter.prices)
 
 
 @router.patch("/{identifier}")
@@ -246,11 +247,12 @@ async def update_credential(
 ) -> CredentialOutput:
     repository = CredentialRepository(session, user.id)
     values = data.storage_values()
+    keyring: MultiFernet = request.app.state.keyring
     if data.key is not None:
-        keyring: MultiFernet = request.app.state.keyring
         values.update(encrypt_key(data.key, keyring))
     row = await repository.change(identifier, **values)
-    return CredentialOutput.from_row(row)
+    ai: AiRouter = request.app.state.ai
+    return CredentialOutput.from_row(row, keyring, ai.meter.prices)
 
 
 @router.delete("/{identifier}", status_code=204)

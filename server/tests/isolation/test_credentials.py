@@ -142,8 +142,11 @@ async def test_replace_key(
         row = await CredentialRepository(session, owner.id).get(identifier)
         assert row.encrypted_key == ciphertext and row.status == "invalid"
 
-    repaired = await client.patch(path, json={"key": f" \t{new_key}\r\n"})
+    repaired = await client.patch(
+        path, json={"key": f" \t{new_key}\r\n", "label": "Renamed sample"}
+    )
     assert repaired.status_code == 200
+    assert repaired.json()["label"] == "Renamed sample"
     assert repaired.json()["status"] == "active"
     assert repaired.json()["base_url"] == base_url
     assert repaired.json()["masked_key"] == "…efgh"
@@ -151,6 +154,7 @@ async def test_replace_key(
     assert original_key not in repaired.text and new_key not in repaired.text
     async with make_session_factory(engine)() as session:
         row = await CredentialRepository(session, owner.id).get(identifier)
+        assert row.label == "Renamed sample"
         assert row.encrypted_key != ciphertext
         assert decrypt_key(row.encrypted_key, ring) == new_key
 
@@ -180,7 +184,7 @@ async def test_replace_key(
         assert secret not in entries
 
 
-async def test_list_priced(
+async def test_credential_response_pricing(
     app: FastAPI, client: AsyncClient, account_factory: AccountFactory
 ) -> None:
     user = await account_factory()
@@ -204,7 +208,7 @@ async def test_list_priced(
         ),
         "fourth": (None, (False, False)),
     }
-    for label, (models, _) in configurations.items():
+    for label, (models, (fast, strong)) in configurations.items():
         response = await client.post(
             collection,
             json={
@@ -215,6 +219,9 @@ async def test_list_priced(
             },
         )
         assert response.status_code == 201
+        created = response.json()
+        assert created["unreadable"] is False
+        assert created["priced"] == {"text.fast": fast, "text.strong": strong}
     result = (await client.get(collection)).json()
     assert {item["label"]: item["priced"] for item in result} == {
         label: {"text.fast": expected[0], "text.strong": expected[1]}

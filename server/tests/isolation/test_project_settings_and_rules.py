@@ -1,8 +1,10 @@
+from collections.abc import Callable
+from datetime import datetime
 from uuid import UUID, uuid4
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import insert, select
+from sqlalchemy import Column, insert, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -125,8 +127,12 @@ async def test_legacy_settings_upgrade_is_read_only(
 
 
 async def test_rule_crud_pagination_and_soft_delete(
-    client: AsyncClient, engine: AsyncEngine, project_id: UUID
+    client: AsyncClient,
+    engine: AsyncEngine,
+    project_id: UUID,
+    increasing_created_at: Callable[[Column[datetime]], None],
 ) -> None:
+    increasing_created_at(ProjectRule.__table__.c.created_at)
     path = f"/api/projects/{project_id}/rules"
     ids = []
     for index in range(3):
