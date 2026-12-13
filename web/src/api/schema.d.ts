@@ -2127,7 +2127,7 @@ export interface components {
             name: components["schemas"]["Title"];
         };
         /** @enum {string} */
-        FileFormat: "txt" | "markdown";
+        FileFormat: "txt" | "markdown" | "docx" | "epub";
         /** @enum {string} */
         FindingCheck: "logic" | "motive" | "knowledge" | "setting" | "providence" | "thread" | "earned";
         /** FindingContent */
@@ -2696,6 +2696,11 @@ export interface components {
             title?: string | null;
             /** @default 卷 */
             volume_word: components["schemas"]["VolumeWord"];
+            /**
+             * Word Chapter Page Break
+             * @default true
+             */
+            word_chapter_page_break: boolean;
         };
         /** NumberNotice */
         NumberNotice: {
@@ -2819,12 +2824,7 @@ export interface components {
         OutputForm: "novel" | "screenplay";
         /** OutputInfo */
         OutputInfo: {
-            /**
-             * Capabilities
-             * @default [
-             *       "text"
-             *     ]
-             */
+            /** Capabilities */
             capabilities: components["schemas"]["OutputCapability"][];
             /** Feature */
             feature?: string | null;
@@ -2834,12 +2834,12 @@ export interface components {
              */
             formats: components["schemas"]["FileFormat"][];
             id: components["schemas"]["OutputForm"];
-            /**
-             * Inputs
-             * @default []
-             */
-            inputs: string[];
+            /** Inputs */
+            inputs: components["schemas"]["OutputInput"][];
+            text_format: components["schemas"]["VersionFormat"];
         };
+        /** @enum {string} */
+        OutputInput: "scenes" | "layout";
         /** OutputReport */
         OutputReport: {
             /** Chapters */
@@ -6252,6 +6252,8 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/epub+zip": string;
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": string;
                     "application/zip": string;
                     "text/markdown": string;
                     "text/plain": string;

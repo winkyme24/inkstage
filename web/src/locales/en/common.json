@@ -273,7 +273,9 @@
     },
     "FileFormat": {
       "txt": "Plain text",
-      "markdown": "Markdown"
+      "markdown": "Markdown",
+      "docx": "Word",
+      "epub": "EPUB"
     },
     "HeadingKind": {
       "chapter": "Chapter",
@@ -300,6 +302,10 @@
     },
     "OutputCapability": {
       "text": "Text"
+    },
+    "OutputInput": {
+      "scenes": "Scenes",
+      "layout": "Layout"
     },
     "ScreenplayKind": {
       "film": "Film",
