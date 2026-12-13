@@ -16,7 +16,7 @@ type PageProps = {
 
 type ProjectLayout = "standard" | "outline" | "centered";
 
-export function AccountPage(props: PageProps & { compact?: boolean }) {
+export function AccountPage(props: PageProps) {
   return <PageFrame {...props} kind="account" />;
 }
 
@@ -40,7 +40,6 @@ function PageFrame({
   kind: "project" | "account";
   sidebar?: ReactNode;
   layout?: ProjectLayout;
-  compact?: boolean;
 }) {
   const { t } = useTranslation();
   const loading = state === "loading";
@@ -49,7 +48,6 @@ function PageFrame({
       className={styles.page}
       data-page-frame=""
       data-kind={kind}
-      data-compact={compact || undefined}
       data-layout={layout}
       data-sidebar={Boolean(sidebar) || undefined}
       data-compact={compact || undefined}
