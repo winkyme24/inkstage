@@ -119,10 +119,13 @@
 }
 
 @media (--breakpoint-details) and (not (--breakpoint-wide-inline)) {
-  .header[data-project-actions="true"] {
-    --space-nav: var(--space-form-field);
-    --space-header-actions: var(--space-form-field);
-    --size-header-receipt: var(--size-header-row);
+  .header[data-project-actions="true"],
+  .header[data-project-actions="true"] :is(.nav, .account, .rightGroup) {
+    column-gap: var(--space-form-field);
+  }
+
+  .header[data-project-actions="true"] .receiptSlot {
+    inline-size: var(--size-header-row);
   }
 }
 
