@@ -204,6 +204,37 @@ async function accessible(root: HTMLElement) {
   ).toEqual([]);
 }
 
+it("opts into a centered project frame without changing the default frame", async () => {
+  await show(
+    "en",
+    <>
+      <ProjectPage title="Default project" />
+      <ProjectPage title="Centered project" layout="centered" />
+      <ProjectPage title="Full-height project" layout="centered" fill />
+    </>,
+  );
+  expect(
+    screen
+      .getByRole("heading", { name: "Default project" })
+      .closest("[data-kind]"),
+  ).not.toHaveAttribute("data-layout");
+  expect(
+    screen
+      .getByRole("heading", { name: "Centered project" })
+      .closest("[data-kind]"),
+  ).toHaveAttribute("data-layout", "centered");
+  expect(
+    screen
+      .getByRole("heading", { name: "Centered project" })
+      .closest("[data-kind]"),
+  ).not.toHaveAttribute("data-fill");
+  expect(
+    screen
+      .getByRole("heading", { name: "Full-height project" })
+      .closest("[data-kind]"),
+  ).toHaveAttribute("data-fill", "true");
+});
+
 it.each(["Cancel", "Escape", "Close"])(
   "asks before discarding text with %s",
   async (close) => {

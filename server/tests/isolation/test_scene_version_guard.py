@@ -31,6 +31,8 @@ def test_scene_version_writes_are_limited_to_the_store():
         "db/migrations/versions/0015_scene_workbench_tables.py",
         "services/bundle_scenes.py",
         "services/scene_assembly.py",
+        "services/scene_context.py",
+        "services/scene_generation.py",
         "services/scene_versions.py",
     }
     for reader in (
@@ -38,6 +40,8 @@ def test_scene_version_writes_are_limited_to_the_store():
         "api/scenes.py",
         "services/bundle_scenes.py",
         "services/scene_assembly.py",
+        "services/scene_context.py",
+        "services/scene_generation.py",
     ):
         tree = ast.parse((SERVER_DIR / "app" / reader).read_text(encoding="utf-8"))
         for node in ast.walk(tree):

@@ -24,6 +24,7 @@ from app.services.assist.context import Anchor
 from app.services.assist.runs import interrupt_stale_runs, project_runs, run_items
 from app.services.assist.tools import TOOLS
 from app.services.credentials import CredentialRepository
+from app.services.scene_context_data import SCENE_RUN_TOOLS
 from tests.accounts.conftest import AccountFactory
 from tests.accounts.test_auth import login
 
@@ -544,6 +545,7 @@ async def test_output_truncation(configured, client):
     translated = {**detail, "error_message": messages["zh-CN"][detail["error_code"]]}
     assert (await client.get(path, headers=headers)).json() == translated
     del translated["items"]
+    del translated["writing"]
     assert (await client.get(listing, headers=headers)).json() == [
         {**translated, "anchor_title": None}
     ]
@@ -682,6 +684,14 @@ async def test_tool_readiness_is_scoped_and_uses_router_rules(
                 "ready": code in ready,
             }
             for code, tool in TOOLS.items()
+        ] + [
+            {
+                "tool": code,
+                "anchors": ["scene"],
+                "tier": tier,
+                "ready": code in ready,
+            }
+            for code, (tier, _) in SCENE_RUN_TOOLS.items()
         ]
 
     await check(set())
@@ -696,7 +706,7 @@ async def test_tool_readiness_is_scoped_and_uses_router_rules(
     )
     assert response.status_code == 201
     identifier = UUID(response.json()["id"])
-    expected = {"import_outline", "stress_test"}
+    expected = {"import_outline", "stress_test", "scene_approaches"}
     await check(expected)
     async with ai.meter.write.begin() as session:
         repo = CredentialRepository(session, owner.id)

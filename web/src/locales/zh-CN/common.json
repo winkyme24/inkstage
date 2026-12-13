@@ -230,6 +230,23 @@
       "generated": "生成",
       "kept": "已留存"
     },
+    "ContextCutKind": {
+      "cast": "人物与设定",
+      "earlier_text": "前文",
+      "next_text": "后文",
+      "outline": "大纲",
+      "picked_text": "指定前文",
+      "reveal_lines": "揭示内容",
+      "style_notes": "风格说明",
+      "style_samples": "风格样本",
+      "surroundings": "相关大纲"
+    },
+    "SceneTool": {
+      "scene_approaches": "拟定写法",
+      "scene_continue": "续写场景",
+      "scene_revise": "改写场景",
+      "scene_write": "撰写场景"
+    },
     "SceneStatus": {
       "draft": "草稿",
       "idea": "构想"
@@ -281,6 +298,8 @@
       "strong": "强档"
     },
     "ToolCode": {
+      "scene_approaches": "拟定写法",
+      "scene_write": "撰写场景",
       "import_outline": "导入大纲",
       "free_question": "自由提问",
       "bridge": "接续",
