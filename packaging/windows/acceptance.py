@@ -99,9 +99,7 @@ def offline(programs: list[Path], enabled: bool) -> Iterator[None]:
                     "New-NetFirewallRule -Name $env:INKSTAGE_TEST_FIREWALL_NAME "
                     "-DisplayName $env:INKSTAGE_TEST_FIREWALL_NAME "
                     "-Program $env:INKSTAGE_TEST_FIREWALL_IMAGE -Direction Outbound "
-                    "-Action Block -RemoteAddress "
-                    "@('0.0.0.0-126.255.255.255','128.0.0.0-255.255.255.255',"
-                    "'::2-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff') | Out-Null",
+                    "-Action Block -RemoteAddress Any | Out-Null",
                 ],
                 env=env,
                 check=True,

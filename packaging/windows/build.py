@@ -214,14 +214,16 @@ def build(output: Path, cache: Path) -> Path:
             PYTHON_SHA256,
             flush=True,
         )
-        archive = Path(
-            shutil.make_archive(
-                str(output / f"Inkstage-{version}-Windows-x64"),
-                "zip",
-                scratch,
-                "Inkstage",
+        archive = output / f"Inkstage-{version}-Windows-x64.zip"
+        with tempfile.TemporaryDirectory(
+            prefix=".inkstage-zip-", dir=output
+        ) as staging:
+            staged = Path(
+                shutil.make_archive(
+                    str(Path(staging) / "package"), "zip", scratch, "Inkstage"
+                )
             )
-        )
+            staged.replace(archive)
     print(f"Package ZIP bytes: {archive.stat().st_size}", flush=True)
     return archive
 
