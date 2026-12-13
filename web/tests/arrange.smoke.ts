@@ -151,15 +151,16 @@ test("compares, adopts and undoes an ordering while protecting a changed piece",
         .replace("{{gaps}}", "1"),
     ),
   ).toBeVisible();
-  const remaining = page.getByRole("checkbox").filter({ checked: true });
-  const selected = await remaining.all();
-  for (const checkbox of selected.reverse()) await checkbox.uncheck();
+  const firstMove = page.getByRole("checkbox", { name: first.title });
+  const gapMove = page.getByRole("checkbox", { name: "是谁拿走了旧船票" });
+  await firstMove.uncheck();
+  await gapMove.uncheck();
   await expect(page.getByText(labels.arrangeSelectMove)).toBeVisible();
   await expect(
     page.getByRole("button", { name: labels.adopt, exact: true }),
   ).toBeDisabled();
-  await page.getByRole("checkbox", { name: first.title }).check();
-  await page.getByRole("checkbox", { name: "是谁拿走了旧船票" }).check();
+  await firstMove.check();
+  await gapMove.check();
   const other = await page.context().newPage();
   await other.goto(page.url());
   await other.getByRole("checkbox", { name: "到船铺认票" }).uncheck();
