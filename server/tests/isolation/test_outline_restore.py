@@ -227,6 +227,36 @@ async def test_restore_checks_the_original_slot(
         assert restored["parent_id"] is None and restored["position"] is None
 
 
+@pytest.mark.parametrize("with_child", [False, True])
+async def test_restore_keeps_parent_when_a_new_sibling_takes_the_old_position(
+    client: AsyncClient, outline: str, with_child: bool
+) -> None:
+    parent = await create(client, outline, "Part One")
+    other = await create(client, outline, "Part Two")
+    old = await create(client, outline, "Old chapter", parent_id=parent["id"])
+    child = (
+        await create(client, outline, "Scene", parent_id=old["id"])
+        if with_child
+        else None
+    )
+    await delete(client, outline, old)
+    new = await create(client, outline, "New chapter", parent_id=parent["id"])
+    assert new["position"] == old["position"]
+
+    restored = await restore(client, outline, old)
+    assert restored["parent_id"] == parent["id"]
+    assert [row["id"] for row in restored["children"]] == (
+        [child["id"]] if child is not None else []
+    )
+    tree = (await client.get(outline)).json()
+    assert [row["id"] for row in tree["tree"]] == [parent["id"], other["id"]]
+    assert [row["id"] for row in tree["tree"][0]["children"]] == [
+        old["id"],
+        new["id"],
+    ]
+    assert tree["unplaced"] == []
+
+
 async def test_concurrent_restore_with_missing_entity(
     client: AsyncClient, outline: str
 ) -> None:

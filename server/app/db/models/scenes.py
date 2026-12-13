@@ -10,8 +10,11 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    event,
+    false,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.engine import Connection
+from sqlalchemy.orm import Mapped, Mapper, mapped_column
 
 from app.core.ownership import ProjectChildMixin
 from app.db.base import Base, utc_now
@@ -136,7 +139,16 @@ class SceneVersion(ProjectChildMixin, Base):
     call_id: Mapped[UUID | None]
     manifest: Mapped[dict[str, object]] = mapped_column(JSON(none_as_null=True))
     note: Mapped[str | None] = mapped_column(String(200))
+    ever_chosen: Mapped[bool] = mapped_column(server_default=false())
     erased_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+
+
+@event.listens_for(SceneVersion, "before_update")
+def reject_version_row_update(
+    mapper: Mapper[SceneVersion], connection: Connection, row: SceneVersion
+) -> None:
+    # The store's explicit scoped statements are the only mutation paths.
+    raise ValueError("Scene versions cannot be changed through ORM rows")
 
 
 class SceneDraft(ProjectChildMixin, Base):
@@ -153,5 +165,7 @@ class SceneDraft(ProjectChildMixin, Base):
     text: Mapped[str] = mapped_column(Text)
     text_hash: Mapped[str] = mapped_column(String(64))
     parent_ids: Mapped[list[str]] = mapped_column(JSON(none_as_null=True))
+    missing_parent_count: Mapped[int] = mapped_column(server_default="0")
+    missing_model_parent: Mapped[bool] = mapped_column(server_default=false())
     revision: Mapped[int] = mapped_column(server_default="1")
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)

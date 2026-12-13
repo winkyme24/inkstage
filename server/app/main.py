@@ -40,7 +40,7 @@ from app.core.errors import install_error_handlers
 from app.core.i18n import load_messages
 from app.core.permissions import load_policy
 from app.core.security import LoginThrottle, Passwords
-from app.core.web import WebMount, WebStaticFiles
+from app.core.web import ApiNosniff, WebMount, WebStaticFiles
 from app.db.session import make_engine, make_session_factory
 from app.services.assist.runs import interrupt_stale_runs
 from app.services.runner import Runner
@@ -55,6 +55,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
+        if configured.public_url is not None:
+            if configured.public_origin not in configured.allowed_origins:
+                logger.warning(
+                    "INKSTAGE_PUBLIC_URL is missing from the effective allowed origins "
+                    "(INKSTAGE_ALLOWED_ORIGINS). Browser writes from the public URL "
+                    "will be refused."
+                )
+            if configured.cookie_secure != (configured.public_url.scheme == "https"):
+                logger.warning(
+                    "INKSTAGE_COOKIE_SECURE disagrees with the scheme of "
+                    "INKSTAGE_PUBLIC_URL. Use Secure cookies with HTTPS and "
+                    "disable Secure only for HTTP development."
+                )
         if web_dir is not None and not web_build_available:
             logger.warning(
                 "INKSTAGE_WEB_DIR has no built web app (index.html is missing). "
@@ -127,6 +140,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.state.settings = configured
     application.state.messages = load_messages()
     install_error_handlers(application)
+    application.add_middleware(ApiNosniff)
     application.include_router(router)
     application.include_router(meta_router)
     application.include_router(setup_router)

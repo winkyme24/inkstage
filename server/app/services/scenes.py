@@ -398,16 +398,54 @@ class SceneStore:
             outline_node_ids=changes.outline_node_ids or [],
         )
         await self._valid_plan(plan)
+        if fields & {"brief", "place_id"}:
+            plan = await self._preserve_hidden_cards(scene, plan)
         if "outline_node_ids" in fields:
             await self._set_node_links(scene_id, set(plan.outline_node_ids))
         if "cast" in fields:
             await self._set_cast(scene_id, plan.cast)
         values = plan.model_dump(include=fields - {"cast", "outline_node_ids"})
-        if "brief" in fields:
-            values["brief"] = plan.brief.model_dump(mode="json")
+        if changes.brief is not None:
+            previous = SceneBrief.model_validate(scene.brief, context=STORED_TEXT)
+            brief_fields = changes.brief.model_fields_set
+            stored_brief = previous.model_dump(mode="json")
+            stored_brief.update(
+                plan.brief.model_dump(mode="json", include=brief_fields)
+            )
+            values["brief"] = stored_brief
         return await self.live.update(
             scene_id, **values, revision=revision + 1, updated_at=utc_now()
         )
+
+    async def _preserve_hidden_cards(self, scene: Scene, plan: ScenePlan) -> ScenePlan:
+        previous = SceneBrief.model_validate(scene.brief, context=STORED_TEXT)
+        ids = set(previous.extra_card_ids)
+        ids.update(
+            value for value in (scene.place_id, previous.pov_id) if value is not None
+        )
+        visible = {
+            card.id
+            for card in await self._cards.list(limit=None, extra=(Entity.id.in_(ids),))
+        }
+        missing = ids - visible
+        place = (
+            plan.place_id
+            if plan.place_id is not None or scene.place_id not in missing
+            else scene.place_id
+        )
+        pov = plan.brief.pov_id
+        if pov is None and previous.pov_id in missing:
+            pov = previous.pov_id
+        extra = plan.brief.extra_card_ids
+        if extra == [value for value in previous.extra_card_ids if value in visible]:
+            extra = previous.extra_card_ids
+        else:
+            extra = [
+                *extra,
+                *(value for value in previous.extra_card_ids if value in missing),
+            ]
+        brief = plan.brief.model_copy(update={"pov_id": pov, "extra_card_ids": extra})
+        return plan.model_copy(update={"place_id": place, "brief": brief})
 
     async def delete(self, scene_id: UUID, revision: int) -> None:
         await self.lock()

@@ -1277,8 +1277,7 @@ export interface components {
             /** Parent Ids */
             parent_ids?: string[];
             revision: components["schemas"]["DraftRevision"];
-            /** Text */
-            text: string;
+            text: components["schemas"]["ProseText"];
             /** Updated At */
             updated_at: string | null;
         };
@@ -1572,8 +1571,7 @@ export interface components {
             /** Parent Ids */
             parent_ids?: string[];
             revision: components["schemas"]["DraftRevision"];
-            /** Text */
-            text: string;
+            text: components["schemas"]["ProseText"];
             /** Updated At */
             updated_at: string | null;
         };
@@ -1592,8 +1590,7 @@ export interface components {
              */
             resolve_conflict: boolean;
             revision: components["schemas"]["DraftRevision"];
-            /** Text */
-            text: string;
+            text: components["schemas"]["ProseText"];
         };
         /** DraftVersionSource */
         DraftVersionSource: {
@@ -2073,8 +2070,7 @@ export interface components {
             draft_revision: components["schemas"]["DraftRevision"];
             /** Parent Ids */
             parent_ids?: string[];
-            /** Text */
-            text: string;
+            text: components["schemas"]["ProseText"];
         };
         /** KeptEffect */
         KeptEffect: {
@@ -2507,6 +2503,7 @@ export interface components {
             /** Theme */
             theme?: string | null;
         };
+        ProseText: string;
         /** @enum {string} */
         Provenance: "historical" | "extrapolated" | "invented" | "artistic_licence";
         /** @enum {string} */
@@ -2797,8 +2794,7 @@ export interface components {
             /** Parent Ids */
             parent_ids?: string[];
             revision: components["schemas"]["DraftRevision"];
-            /** Text */
-            text: string;
+            text: components["schemas"]["ProseText"];
         };
         /** @enum {string} */
         SavedAs: "generated" | "kept" | "chosen" | "before_replace" | "conflict" | "base";
@@ -3421,8 +3417,7 @@ export interface components {
         VersionText: {
             /** Remarks */
             remarks?: string | null;
-            /** Text */
-            text: string;
+            text: components["schemas"]["ProseText"];
         };
     };
     responses: never;

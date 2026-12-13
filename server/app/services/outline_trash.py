@@ -81,7 +81,8 @@ async def _assist_tombstones(
 def restore_placement(
     root: OutlineNode, height: int, live: list[OutlineNode]
 ) -> tuple[Placement | None, int | None]:
-    if root.position is None:
+    position = root.position
+    if position is None:
         return None, None
     by_id = {node.id: node for node in live}
     parent_id = root.parent_id
@@ -94,10 +95,10 @@ def restore_placement(
         parent_id = parent.parent_id
 
     siblings = _placed_siblings(root, live)
-    position_free = all(sibling.position != root.position for sibling in siblings)
+    position_free = all(sibling.position != position for sibling in siblings)
     if root.deletion is None:
         if position_free:
-            return Placement(parent_id=root.parent_id), root.position
+            return Placement(parent_id=root.parent_id), position
         before = next(
             (node.id for node in siblings if _position_key(node) > _position_key(root)),
             None,
@@ -112,10 +113,10 @@ def restore_placement(
     # recorded position when it fits, including between two missing anchors.
     if (
         position_free
-        and (previous is None or _position_key(previous)[0] < root.position)
-        and (following is None or root.position < _position_key(following)[0])
+        and (previous is None or _position_key(previous)[0] < position)
+        and (following is None or position < _position_key(following)[0])
     ):
-        return Placement(parent_id=root.parent_id), root.position
+        return Placement(parent_id=root.parent_id), position
     if previous is not None:
         if following is not None and _position_key(previous) >= _position_key(
             following
@@ -124,7 +125,11 @@ def restore_placement(
         return Placement(parent_id=root.parent_id, after_id=previous.id), None
     if following is not None:
         return Placement(parent_id=root.parent_id, before_id=following.id), None
-    return None, None
+    before = next(
+        (node.id for node in siblings if _position_key(node)[0] >= position),
+        None,
+    )
+    return Placement(parent_id=root.parent_id, before_id=before), None
 
 
 def _position_key(node: OutlineNode) -> tuple[int, UUID]:

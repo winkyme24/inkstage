@@ -286,3 +286,60 @@ async def test_scene_routes_are_all_isolated(client, configured, account_factory
     await send(
         client, "GET", f"/api/projects/{project}/export", status=404, params=params
     )
+
+
+async def test_partial_brief_edit_preserves_other_fields_and_hidden_cards(
+    client, configured
+):
+    project = configured[1]
+    entities = f"/api/projects/{project}/entities"
+    place = await send(
+        client,
+        "POST",
+        entities,
+        status=201,
+        json={"kind": "place", "name": "Test place"},
+    )
+    character = await send(
+        client,
+        "POST",
+        entities,
+        status=201,
+        json={"kind": "character", "name": "Test actor"},
+    )
+    scene = await send(
+        client,
+        "POST",
+        path(project),
+        status=201,
+        json={
+            "title": "Example",
+            "place_id": place["id"],
+            "brief": {
+                "notes": "Keep this note",
+                "pov_id": character["id"],
+                "reveals": "A sample line",
+            },
+        },
+    )
+    address = f"{path(project)}/{scene['id']}"
+    for card in (place, character):
+        await send(client, "DELETE", f"{entities}/{card['id']}", status=204)
+    edited = await send(
+        client,
+        "PATCH",
+        address,
+        json={
+            "revision": 1,
+            "brief": {"target_length": 1800},
+        },
+    )
+    assert edited["place_id"] is edited["brief"]["pov_id"] is None
+    assert edited["brief"]["notes"] == "Keep this note"
+    assert edited["brief"]["reveals"] == "A sample line"
+    for card in (place, character):
+        await send(client, "POST", f"{entities}/{card['id']}/restore")
+    restored = await send(client, "GET", address)
+    assert restored["place_id"] == place["id"]
+    assert restored["brief"]["pov_id"] == character["id"]
+    assert restored["brief"]["target_length"] == 1800

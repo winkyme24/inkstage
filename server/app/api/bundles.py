@@ -10,6 +10,7 @@ from app.db.session import SessionDependency
 from app.services.bundle_data import (
     BUNDLE_LIST_LIMITS,
     MAX_BUNDLE_BYTES,
+    MAX_SCENE_VERSIONS,
     ExportScope,
     ImportResult,
 )
@@ -117,6 +118,8 @@ async def download(
             for field, limit in BUNDLE_LIST_LIMITS.items()
             if len(getattr(export.bundle, field) or []) > limit
         )
+        if export.bundle.scene_version_count > MAX_SCENE_VERSIONS:
+            exceeds.append("scene_versions")
         if exceeds:
             response.headers["Inkstage-Import-Exceeds"] = ",".join(exceeds)
     return response

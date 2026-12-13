@@ -12,6 +12,7 @@ type SceneLength = Annotated[StrictInt, Field(ge=1, le=8000)]
 type ScenePosition = Annotated[StrictInt, Field(ge=1, le=2**63 - 1)]
 type SceneBudget = Annotated[StrictInt, Field(ge=0, le=2**63 - 1)]
 type Origin = Literal["generated", "author", "edited", "mixed"]
+type DraftOrigin = Literal["author", "edited", "mixed"]
 type DraftMoment = Literal["kept", "chosen", "before_replace", "conflict", "base"]
 type SavedAs = Literal[
     "generated", "kept", "chosen", "before_replace", "conflict", "base"
@@ -23,10 +24,17 @@ type SceneStatus = Literal["idea", "draft"]
 type DraftRevision = Annotated[StrictInt, Field(ge=0, le=2**31 - 1)]
 type Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 type Size = Literal["standard", "wide"]
+type ProseText = Annotated[UserText, Field(max_length=30_000)]
 
 
 def hash_text(text: str) -> str:
     return sha256(text.encode("utf-8")).hexdigest()
+
+
+def draft_origin(parent_count: int, has_model_parent: bool) -> DraftOrigin:
+    if not has_model_parent:
+        return "author"
+    return "edited" if parent_count == 1 else "mixed"
 
 
 class SceneBrief(StrictFields):
@@ -67,12 +75,12 @@ class ScenePlanPatch(StrictFields):
 
 
 class DraftText(StrictFields):
-    text: UserText
+    text: ProseText
     parent_ids: list[UUID] = Field(default_factory=list)
 
 
 class VersionText(StrictFields):
-    text: UserText
+    text: ProseText
     remarks: UserText | None = None
 
 

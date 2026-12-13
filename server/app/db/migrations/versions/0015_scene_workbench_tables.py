@@ -130,6 +130,15 @@ def upgrade() -> None:
         sa.Column("text", sa.Text(), nullable=False),
         sa.Column("text_hash", sa.String(length=64), nullable=False),
         sa.Column("parent_ids", sa.JSON(none_as_null=True), nullable=False),
+        sa.Column(
+            "missing_parent_count", sa.Integer(), server_default="0", nullable=False
+        ),
+        sa.Column(
+            "missing_model_parent",
+            sa.Boolean(),
+            server_default=sa.false(),
+            nullable=False,
+        ),
         sa.Column("revision", sa.Integer(), server_default="1", nullable=False),
         sa.Column("updated_at", UTCDateTime(), nullable=False),
         sa.Column("project_id", sa.Uuid(), nullable=False),
@@ -181,6 +190,9 @@ def upgrade() -> None:
         sa.Column("call_id", sa.Uuid(), nullable=True),
         sa.Column("manifest", sa.JSON(none_as_null=True), nullable=False),
         sa.Column("note", sa.String(length=200), nullable=True),
+        sa.Column(
+            "ever_chosen", sa.Boolean(), server_default=sa.false(), nullable=False
+        ),
         sa.Column("erased_at", UTCDateTime(), nullable=True),
         sa.Column("project_id", sa.Uuid(), nullable=False),
         sa.Column("owner_id", sa.Uuid(), nullable=False),

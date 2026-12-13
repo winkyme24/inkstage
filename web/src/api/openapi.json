@@ -722,8 +722,7 @@
             "$ref": "#/components/schemas/DraftRevision"
           },
           "text": {
-            "title": "Text",
-            "type": "string"
+            "$ref": "#/components/schemas/ProseText"
           },
           "updated_at": {
             "anyOf": [
@@ -1489,8 +1488,7 @@
             "$ref": "#/components/schemas/DraftRevision"
           },
           "text": {
-            "title": "Text",
-            "type": "string"
+            "$ref": "#/components/schemas/ProseText"
           },
           "updated_at": {
             "anyOf": [
@@ -1551,8 +1549,7 @@
             "$ref": "#/components/schemas/DraftRevision"
           },
           "text": {
-            "title": "Text",
-            "type": "string"
+            "$ref": "#/components/schemas/ProseText"
           }
         },
         "required": [
@@ -3251,8 +3248,7 @@
             "type": "array"
           },
           "text": {
-            "title": "Text",
-            "type": "string"
+            "$ref": "#/components/schemas/ProseText"
           }
         },
         "required": [
@@ -4700,6 +4696,10 @@
         "title": "ProjectSettings",
         "type": "object"
       },
+      "ProseText": {
+        "maxLength": 30000,
+        "type": "string"
+      },
       "Provenance": {
         "enum": [
           "historical",
@@ -5542,8 +5542,7 @@
             "$ref": "#/components/schemas/DraftRevision"
           },
           "text": {
-            "title": "Text",
-            "type": "string"
+            "$ref": "#/components/schemas/ProseText"
           }
         },
         "required": [
@@ -7564,8 +7563,7 @@
             "title": "Remarks"
           },
           "text": {
-            "title": "Text",
-            "type": "string"
+            "$ref": "#/components/schemas/ProseText"
           }
         },
         "required": [

@@ -125,7 +125,7 @@ async def _group_totals(
         return (
             select(
                 *groups,
-                func.count().label("calls"),
+                func.count(literal(1)).label("calls"),
                 func.sum(call.high).label("high"),
                 func.sum(call.low).label("low"),
                 func.sum(case((call.known, 0), else_=1)).label("unknown"),

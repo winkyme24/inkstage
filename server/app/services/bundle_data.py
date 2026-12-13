@@ -19,6 +19,7 @@ from app.services.outline_data import NodeFields
 from app.services.project_data import ProjectCreate, ProjectRuleCreate
 from app.services.project_settings import ProjectSettings
 from app.services.scene_data import (
+    DraftOrigin,
     DraftText,
     Flavour,
     Origin,
@@ -35,6 +36,7 @@ from app.services.scene_data import (
 FORMAT: Literal["inkstage.bundle"] = "inkstage.bundle"
 FORMAT_VERSION = 2
 MAX_BUNDLE_BYTES = 32 * 1024 * 1024
+MAX_SCENE_VERSIONS = 5_000
 BUNDLE_LIST_LIMITS = {
     "rules": 200,
     "entities": 5_000,
@@ -99,6 +101,7 @@ class BundleSceneVersion(Record, VersionText):
     title: SceneTitle | None = None
     stop: Stop | None = None
     note: SceneNote | None = None
+    ever_chosen: bool = False
 
     @model_validator(mode="after")
     def check_origin(self) -> Self:
@@ -107,12 +110,17 @@ class BundleSceneVersion(Record, VersionText):
         return self
 
 
+class BundleDraft(DraftText):
+    origin: DraftOrigin | None = None
+    parent_count: Annotated[StrictInt, Field(ge=0, le=2**31 - 1)] | None = None
+
+
 class BundleScene(Record, ScenePlan):
     narrative_pos: ScenePosition | None = None
     deleted_at: AwareDatetime | None = None
     chosen_version_id: UUID | None = None
     versions: list[BundleSceneVersion] = Field(default_factory=list)
-    draft: DraftText | None = None
+    draft: BundleDraft | None = None
 
 
 class Bundle(StrictFields):
@@ -146,6 +154,22 @@ class Bundle(StrictFields):
         default_factory=list, max_length=BUNDLE_LIST_LIMITS["scenes"]
     )
     omitted_generated_versions: Annotated[StrictInt, Field(ge=0)] = 0
+
+    @property
+    def scene_version_count(self) -> int:
+        return sum(len(scene.versions) for scene in self.scenes)
+
+    @model_validator(mode="after")
+    def validate_scene_bundle(self) -> Self:
+        if self.format_version == 1 and (
+            self.scenes or self.writing is not None or self.omitted_generated_versions
+        ):
+            raise ValueError("Scene data requires bundle format version 2")
+        if self.scene_version_count > MAX_SCENE_VERSIONS:
+            raise ValueError(
+                f"The bundle exceeds the {MAX_SCENE_VERSIONS}-version limit"
+            )
+        return self
 
 
 class DroppedReference(StrictFields):

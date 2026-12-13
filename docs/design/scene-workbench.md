@@ -69,7 +69,7 @@ The author does not edit a version. Each scene has one **working draft** (工作
 4. a model call is about to use it as its base (revise, continue), so that the call's manifest names an exact text;
 5. two windows disagree about it. Whichever text loses is saved as a version first, in the same transaction as the write that wins (section 6, "Two windows").
 
-If the text is identical to an existing version of the scene that is complete, not erased, and always included in a smaller bundle, no new row is made. A generated version can be left out after the choice changes, so it does not count for any of the five moments. An erased or unfinished version does not count either. An author who accepts a cut-off text as it stands gets a complete version by keeping it. Each version records which of these moments made it, so that the history can tell a version the author kept from one saved on their behalf.
+If the text is identical to an existing version of the scene that is complete, not erased, and always included in a smaller bundle, no new row is made. A generated version counts once it has been chosen. An unchosen generated version with a note travels in a smaller bundle while the note is present, but does not count for skipping a save: the author can clear the note. An erased or unfinished version never counts. An author who accepts a cut-off text as it stands gets a complete version by keeping it. Each version records which of these moments made it, so that the history can tell a version the author kept from one saved on their behalf.
 
 Rejected: a new version row on every autosave (hundreds of rows per scene, and a history nobody can read); editing a version in place (breaks D5 and loses the text the model was given).
 
@@ -87,7 +87,7 @@ The interface never calls a chosen text 定稿: that word is kept for `final`. T
 
 - "Immutable" therefore means: content, origin, parents and manifest are written once and changed only by erasure.
 - A chosen version cannot be erased; the author chooses another or clears the choice first (`409 scenes.version_chosen`).
-- `scene_versions` is **not** registered as an append-only table (`AGENTS.md` rule 5): that mechanism forbids every update and would forbid erasure. Immutability is enforced by the store, which has no other update path, and by a guard test that lists the store's writing methods and fails on any `update` of this model anywhere else in `app/`, including through the generic repository.
+- The append-only table mechanism would also forbid erasure. The store performs the permitted updates through scoped statements. An ORM guard refuses changes through loaded rows, and a test reviews every application access site. Erasing one version still leaves copies in other versions, which the erase dialog should show.
 - A manifest holds ids, revisions, sizes and hashes, never text. The author's direction or instruction for a call lives in the run's input, so erasing the run removes it. An erased scene run keeps the scene id of its anchor, which is an id and not content, so its cost still counts in the scene's spend and budget.
 - **Deleting is not erasing.** Deleting a scene is a soft delete with restore (section 7): its text stays in the database and comes back with it. To remove the text for good, the author erases versions one by one, which also works on a deleted scene, or erases a deleted scene whole: every version's content, the draft, the notes and the content of every run anchored on the scene (directions, approaches) are wiped, and the rows stay. The delete dialog says which of the two it does.
 
@@ -259,7 +259,7 @@ Both roles are catalogue roles, so an operator can map either to another model i
 - The author gives a target in characters (default from settings, at most 8 000 for one call). The prompt carries it. The call's output cap is a server constant per tool.
 - **Shorter than the target** needs nothing: the writer is told the target is a guide and that a scene ends where it ends.
 - **Cut off at the output cap.** Unlike an outline tool, the text is kept: the version is stored with `stop = max_tokens` and shown as "not finished". `scene_continue` on it produces a complete version.
-- **Longer than one answer by plan.** The author writes to the target and continues, or splits the scene in two. A version holds at most 30 000 characters. The same `scene_continue` serves an author who wrote the first half by hand and wants a suggestion for the rest; their half is in the new version word for word.
+- **Longer than one answer by plan.** The author writes to the target and continues, or splits the scene in two. A version and its working draft each hold at most 30 000 characters, so an accepted draft can always be saved as a version. The same `scene_continue` serves an author who wrote the first half by hand and wants a suggestion for the rest; their half is in the new version word for word.
 
 ### The writer's remarks
 The writer may end its answer with a delimiter line and up to five short remarks: things it had to assume or invent because the material did not say, anything it took as revealed without a reveal line, and anything about a secret it could not settle. The server cuts them off the text and stores them with the version. They are shown beside the version as "the writer added these on its own", so that an invented name or a guessed fact does not pass unnoticed into the book.
@@ -338,12 +338,15 @@ As fixed in `story-layer.md` 11.2: `scene_id`, `node_id`, `UNIQUE (scene_id, nod
 | run_id, action_id, call_id | nullable → `assist_runs`, `actions`, `model_calls` |
 | manifest | JSON (section 4); no text |
 | note | the author's, up to 200 characters; the one field the author may change |
+| ever_chosen | the store remembers the first choice for a generated version so a later choice cannot exclude it from a smaller bundle |
 | erased_at | D5 |
 
 `UNIQUE (id, scene_id, owner_id, project_id)` for the chosen pointer.
 
 ### `scene_drafts`
 One row per scene and format at most: `scene_id`, `format`, `text`, `text_hash`, `parent_ids` (JSON), `revision`, `updated_at`. This build creates and reads only `prose` drafts.
+
+When a bundle cannot carry a parent, the draft stores how many parents were lost and whether any had a model origin. These facts preserve the draft's origin as the author continues editing.
 
 This table is not in the list of `story-layer.md` 11.1. It is added here because the working draft has a different life from the scene's plan: it is written every few seconds, it can be large, and its changes must not raise `scenes.revision`, which manifests compare. It holds only text the author is editing and takes part in nothing else.
 
@@ -377,10 +380,10 @@ The guard tests added with build step 3 of adoption undo fail until this is done
 Condition 7: scenes travel with the project from the first table task.
 
 - **Bundle**, `format_version` 2: adds the `writing` part, scenes (title, position, place, brief, cast, node links, chosen version), versions that are not erased (origin, why saved, parents, flavour, title, text, remarks, stop, note, created time) and working drafts. Soft-deleted scenes travel with their deletion time so the copied project can still restore their text.
-- **The smaller bundle.** A parameter leaves out versions of origin `generated` that are not chosen, and nothing else: everything the author wrote, edited, mixed or kept through a draft-saving moment stays, even when it is identical to an omitted version. The export says how many versions it left out.
+- **The smaller bundle.** A parameter leaves out only generated versions the author has never chosen and that carry no author note. A previously chosen generated version travels with its note and remains eligible after import. Everything the author wrote, edited, mixed or kept through a draft-saving moment stays, even when it is identical to an omitted version. The export says how many versions it left out.
 - **Not in a bundle:** manifests, and run, action and call ids. Cost records are never exported, and a manifest's revisions mean nothing in a project whose rows were all created anew. An imported version can still get its bookkeeping later from its text, as an imported manuscript does. This is the price of an alternative plot line by export and import, and the export dialog says it in one sentence.
 - **Size.** A version of 3 000 Chinese characters is about 9 KB. About 370 scenes with six such versions and one working draft each exceed 20 MiB before other project data, so the bundle import limit is 32 MiB. Larger exports still download and say which import limit they exceed.
-- **Import** reads versions 1 and 2, regenerates ids, remaps cast, place, point of view, extra cards, node links, parents and the chosen pointer, and drops and reports what cannot be remapped. Imported versions keep their origin.
+- **Import** reads versions 1 and 2, regenerates ids, remaps cast, place, point of view, extra cards, node links, parents and the chosen pointer, and drops and reports what cannot be remapped. A cast note whose card cannot be remapped is appended to the scene's notes. Versions keep their origin, and drafts keep the contribution of parents that could not travel, so a draft derived from a model stays edited or mixed after import. Import accepts at most 5 000 scene versions per bundle.
 - **Markdown** gains the text: scenes in reading order, each with its title and chosen text. Use `scope=scenes` with repeated `scene_id` parameters to export just those scenes. That is how three consecutive scenes are taken out for the extraction experiment.
 
 **Nothing is left out of an export silently.** The assembly (section 10) comes with a report, shown before the file is made and written at the end of a Markdown file:
@@ -528,14 +531,14 @@ Counted per scene, by the author or the coordinator; numbers only, no text, in t
 
 - Isolation for every table and route; another user's and another project's scene answer 404.
 - A version's content, origin, parents and manifest cannot be changed by any store method except erasure, nor by an `update` of the model anywhere else; the chosen pointer cannot point at another scene's version, on both databases.
-- The draft is saved as a version before it is replaced and before a model call uses it; an identical text makes no new row, except that an erased or unfinished version never counts as identical: save the draft as a version, erase that version, start the draft from another version, and the draft text is saved again; `scenes.revision` does not move on draft, version, choice or budget.
+- The draft is saved as a version before it is replaced and before a model call uses it. An identical version counts only if it is complete, not erased and always included in a smaller bundle. Test an unchosen generated version with and without a note, a previously chosen generated version, an unfinished version, and an erased version. `scenes.revision` does not move on draft, version, choice or budget.
 - Two windows: each act on the draft with a stale revision is refused; "keep mine" and "keep the other" each leave both texts in existence; nothing is lost when the losing window had already autosaved.
 - `draft_differs` and `chosen_unfinished` are right after choosing, editing, choosing again; a restored scene is back at its place.
 - Erasing: content gone, row and cost kept, 404 afterwards, refused while chosen; works on a deleted scene; erasing a run leaves no copy of its direction and its cost still counts in the scene's budget; erasing a deleted scene whole empties its runs; no manifest holds text.
 - Context: each block cap and the total cap for both sizes; the order in which parts give way; the refusal when the uncut parts are too large; the cut at a paragraph break; only chosen texts are sent; reveal lines reach exactly the later scenes in reading order, with the project's line first, none from deleted scenes, and only the project's and its own for an unplaced scene; pinned downstream nodes are shortened last and never dropped; the map is the same for two scenes of one project and carries no ids; the hidden side goes to the writer viewer only; the map carries no scene mark; cache marks sit after blocks 3, 4, 5 and 8 and the approaches call has none; the manifest lists exactly what was sent; no text in logs.
 - Runs: versions are written one at a time and each is readable as soon as stored; the poll returns the text so far; cancel, a provider failure and an orderly shutdown keep complete versions and store the partial one above the threshold; output cut at the cap is kept and marked; a refusal skips one version; a version of a scene deleted mid-run is stored with it.
 - Cost: per-version cost from the totals module; an unfinished stream's output is unknown, not zero and not the first figure; the budget is checked at start only, the question comes at the limit, and confirming moves this scene's limit; a null estimate without measurements, and the labelled one from other runs.
-- Bundle: round trip of scenes, versions, drafts, links, reveals and the chosen pointer; a version 1 bundle still imports; manifests are absent; the smaller bundle drops only unchosen generated versions and reports the count.
+- Bundle: round trip of scenes, versions, drafts, links, reveals and the chosen pointer. A version 1 bundle still imports. Manifests are absent. The smaller bundle keeps generated versions with notes or a past choice and reports the omitted count. An edited or mixed draft retains its origin after an omitted or erased parent drops out of either bundle.
 - Export: each of the four cases of section 9 appears in the file and in the report.
 - Adoption and undo: a gap with a scene is not replaced; a created node or card used by a scene is kept on undo.
 - The `writing` part survives a whole-settings save from an old window, and its own stale save is refused.

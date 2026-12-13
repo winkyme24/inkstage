@@ -13,17 +13,18 @@ def test_scene_version_writes_are_limited_to_the_store():
         tree = ast.parse(source.read_text(encoding="utf-8"))
         if any(
             isinstance(node, ast.Name)
-            and node.id == "SceneVersion"
+            and node.id in {"SceneVersion", "SceneVersions"}
             or isinstance(node, ast.Attribute)
-            and node.attr in {"SceneVersion", "_versions"}
+            and node.attr in {"SceneVersion", "SceneVersions", "_versions"}
             or isinstance(node, ast.alias)
-            and node.name in {"SceneVersion", "*"}
+            and node.name in {"SceneVersion", "SceneVersions", "*"}
             or isinstance(node, ast.Constant)
             and node.value == "scene_versions"
             for node in ast.walk(tree)
         ):
             accesses.add(source.relative_to(SERVER_DIR / "app").as_posix())
     assert accesses == {
+        "api/bundles.py",
         "api/scenes.py",
         "db/models/__init__.py",
         "db/models/scenes.py",
@@ -33,6 +34,7 @@ def test_scene_version_writes_are_limited_to_the_store():
         "services/scene_versions.py",
     }
     for reader in (
+        "api/bundles.py",
         "api/scenes.py",
         "services/bundle_scenes.py",
         "services/scene_assembly.py",
@@ -41,6 +43,16 @@ def test_scene_version_writes_are_limited_to_the_store():
         for node in ast.walk(tree):
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
                 assert node.func.attr not in {"update", "delete_rows", "soft_delete"}
+            if isinstance(node, ast.Attribute) and isinstance(
+                node.ctx, (ast.Store, ast.Del)
+            ):
+                assert node.attr not in {
+                    "content",
+                    "origin",
+                    "parent_ids",
+                    "manifest",
+                    "text_hash",
+                }
 
     tree = ast.parse(inspect.getsource(SceneVersions))
     [store] = tree.body
@@ -68,6 +80,7 @@ def test_scene_version_writes_are_limited_to_the_store():
             }
     assert mutations == {
         ("set_note", "update"): {"note"},
+        ("_record_choice", "update"): {"ever_chosen"},
         ("_wipe", "update"): {
             "content",
             "manifest",
@@ -92,6 +105,7 @@ def test_scene_version_writes_are_limited_to_the_store():
             "action_id",
             "call_id",
             "manifest",
+            "ever_chosen",
             None,
         },
     }
