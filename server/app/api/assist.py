@@ -268,6 +268,9 @@ async def enqueue(
                 error_message(request, "scenes.controls_replaced"),
                 error_message(request, "scenes.extra_remarks_delimiter"),
                 data.budget_confirmation,
+                context_digest_expected=data.scene_submission.context_digest
+                if data.scene_submission is not None
+                else None,
             )
             if prompts is not None
             else None

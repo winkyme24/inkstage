@@ -65,6 +65,7 @@ from app.services.outline_data import EntityIds
 from app.services.projects import project_repository
 from app.services.runner import Runner
 from app.services.scene_context_data import SCENE_RUN_TOOLS, ContextRequest
+from app.services.scene_data import Digest
 
 logger = logging.getLogger(__name__)
 ACTIVE = ("queued", "running")
@@ -82,6 +83,7 @@ class RunOptions(Fields):
 
 class SceneSubmission(Fields):
     previous_run_id: UUID | None
+    context_digest: Digest
 
 
 class RunCreate(Fields):

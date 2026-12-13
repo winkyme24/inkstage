@@ -168,6 +168,7 @@
   "runContextSize": "要送出多少材料",
   "runStandard": "够用",
   "runWide": "多给一些",
+  "runTryWide": "查看「多给一些」会送出什么",
   "runSizeChoice_other": "{{name}} · 共用材料 {{count}} 字",
   "runMaterials": "材料与截短处",
   "runBlock": {
@@ -182,17 +183,7 @@
     "8": "本场资料、备注和已揭开的信息",
     "9": "这次调用单独带入的材料"
   },
-  "runCut": {
-    "style_notes": "风格说明已截短。",
-    "style_samples": "文字样本略去 {{omitted}} 段，截短 {{shortened}} 段。",
-    "outline": "脉络标题略去 {{omitted}} 条，截短 {{shortened}} 条。",
-    "cast": "卡片略去 {{omitted}} 张，截短 {{shortened}} 张。",
-    "earlier_text": "附近的选定正文略去 {{omitted}} 场，截短 {{shortened}} 场。",
-    "picked_text": "指定前文略去 {{omitted}} 场，截短 {{shortened}} 场。",
-    "surroundings": "周边节点略去 {{omitted}} 条，截短 {{shortened}} 条。",
-    "next_text": "下一场开头略去 {{omitted}} 处，截短 {{shortened}} 处。",
-    "reveal_lines": "略去 {{omitted}} 条先前的揭示语句。"
-  },
+  "runCutCounts": "略去 {{omitted}} 处，截短 {{shortened}} 处。",
   "runPovShortened": "视角人物的卡片已截短。",
   "runNoCuts": "没有截短或略去的材料。",
   "runEarlierReveals": "同时带入前面各场的揭示语句。",

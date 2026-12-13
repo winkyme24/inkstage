@@ -93,11 +93,11 @@ export function SceneCompare({
                 data-current={side === active}
               >
                 <Field
-                  label={t(
+                  label={
                     side === "left"
-                      ? "scenes:runCompareFirst"
-                      : "scenes:runCompareSecond",
-                  )}
+                      ? t("scenes:runCompareFirst")
+                      : t("scenes:runCompareSecond")
+                  }
                   control={(props) => (
                     <select
                       {...props}
@@ -269,7 +269,7 @@ function ReadingPage({
           {t("scenes:replaceDraft")}
         </QuietAction>
         <PrimaryAction onClick={() => (chosen ? clear() : choose(version))}>
-          {t(chosen ? "scenes:clearChoice" : "scenes:chooseVersion")}
+          {chosen ? t("scenes:clearChoice") : t("scenes:chooseVersion")}
         </PrimaryAction>
       </footer>
     </article>

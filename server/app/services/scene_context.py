@@ -792,6 +792,11 @@ def build_context(
     )
     preview = ContextSizePreview(
         context_size=size,
+        context_digest=hash_text(
+            ":".join(hash_text(block.content) for block in common)
+            + ":"
+            + ":".join(hash_text(call.block.content) for call in calls)
+        ),
         limit=limits.total,
         available=available,
         common_characters=sum(len(item.content) for item in common),

@@ -1,6 +1,7 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ApiError } from "../../api/errors";
 import { PrimaryAction, QuietAction } from "../../shared/Actions";
 import { Dialog } from "../../shared/Dialog";
 import { Notice } from "../../shared/Notice";
@@ -65,17 +66,32 @@ export function SceneRunPreview({
   submitting: boolean;
   budgetQuestion?: { token: string; message: string };
   close: () => void;
-  submit: (request: SceneRunRequest, confirmation?: string) => void;
+  submit: (
+    request: SceneRunRequest,
+    digest: string,
+    confirmation?: string,
+  ) => void;
 }) {
   const { t } = useTranslation();
   const api = useApi();
   const project = useProject();
   const [size, setSize] = useState<SendScope>();
+  const [previewWide, setPreviewWide] = useState(false);
   const instance = useId();
   const query = useQuery({
-    queryKey: [...sceneKeys.preview(project.id, sceneId, revision), instance],
+    queryKey: [
+      ...sceneKeys.preview(project.id, sceneId, revision),
+      instance,
+      previewWide,
+    ],
     queryFn: ({ signal }) =>
-      previewSceneRun(api, project.id, sceneId, request, signal),
+      previewSceneRun(
+        api,
+        project.id,
+        sceneId,
+        previewWide ? { ...request, context_size: "wide" } : request,
+        signal,
+      ),
     gcTime: 0,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
@@ -132,6 +148,22 @@ export function SceneRunPreview({
   );
   const name = (context: SendScope) =>
     context === "wide" ? t("scenes:runWide") : t("scenes:runStandard");
+  const blocks = [
+    t("scenes:runBlock.0"),
+    t("scenes:runBlock.1"),
+    t("scenes:runBlock.2"),
+    t("scenes:runBlock.3"),
+    t("scenes:runBlock.4"),
+    t("scenes:runBlock.5"),
+    t("scenes:runBlock.6"),
+    t("scenes:runBlock.7"),
+    t("scenes:runBlock.8"),
+    t("scenes:runBlock.9"),
+  ];
+  const calls = {
+    count: preview?.calls ?? 0,
+    cap: preview?.output_cap_tokens ?? 0,
+  };
   return (
     <Dialog
       open
@@ -154,6 +186,7 @@ export function SceneRunPreview({
               if (selected)
                 submit(
                   { ...request, context_size: selected.context_size },
+                  selected.context_digest,
                   budgetQuestion?.token,
                 );
             }}
@@ -173,19 +206,25 @@ export function SceneRunPreview({
           heading="h3"
           message={query.error.message}
           retry={() => void query.refetch()}
-        />
+        >
+          {!previewWide &&
+            query.error instanceof ApiError &&
+            query.error.code === "scenes.context_too_large" &&
+            query.error.params.selected_size === "standard" && (
+              <QuietAction onClick={() => setPreviewWide(true)}>
+                {t("scenes:runTryWide")}
+              </QuietAction>
+            )}
+        </ErrorState>
       ) : !preview || !selected ? (
         <LoadingState />
       ) : (
         <>
           <p>{t("scenes:runLeavesComputer")}</p>
           <p>
-            {t(
-              request.tool === "scene_approaches"
-                ? "scenes:runFastCalls"
-                : "scenes:runStrongCalls",
-              { count: preview.calls, cap: preview.output_cap_tokens },
-            )}
+            {request.tool === "scene_approaches"
+              ? t("scenes:runFastCalls", calls)
+              : t("scenes:runStrongCalls", calls)}
           </p>
           <p>
             {t("scenes:runBudgetAmounts", {
@@ -229,7 +268,7 @@ export function SceneRunPreview({
                 <dl className={styles.materials}>
                   {entry.common_blocks.map((block) => (
                     <div key={block.block}>
-                      <dt>{t(`scenes:runBlock.${block.block}`)}</dt>
+                      <dt>{blocks[block.block]}</dt>
                       <dd>
                         {t("scenes:chosenLength", { count: block.characters })}
                       </dd>
@@ -250,7 +289,12 @@ export function SceneRunPreview({
                       );
                       return (
                         <li key={index}>
-                          {t(`scenes:runCut.${cut.kind}`, cut)}
+                          {t(`common:codes.ContextCutKind.${cut.kind}`)}
+                          {" · "}
+                          {t("scenes:runCutCounts", {
+                            omitted: cut.omitted ?? 0,
+                            shortened: cut.shortened ?? 0,
+                          })}
                           {titles.length > 0 && (
                             <p lang={project.writing_language}>
                               {titles.join(t("scenes:versionSeparator"))}

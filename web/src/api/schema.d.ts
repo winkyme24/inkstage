@@ -1474,6 +1474,7 @@ export interface components {
             common_blocks: components["schemas"]["ContextBlockSize"][];
             /** Common Characters */
             common_characters: number;
+            context_digest: components["schemas"]["Digest"];
             context_size: components["schemas"]["Size"];
             /** Cut Details */
             cut_details: components["schemas"]["ContextCut"][];
@@ -3510,6 +3511,7 @@ export interface components {
         SceneStatus: "idea" | "draft";
         /** SceneSubmission */
         SceneSubmission: {
+            context_digest: components["schemas"]["Digest"];
             /** Previous Run Id */
             previous_run_id: string | null;
         };

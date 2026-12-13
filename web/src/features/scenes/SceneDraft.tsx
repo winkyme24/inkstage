@@ -434,7 +434,9 @@ function DraftEditor({
           onClick={() => setHistory((open) => !open)}
         >
           {history
-            ? t(comparing ? "scenes:runCompare" : "scenes:editDraft")
+            ? comparing
+              ? t("scenes:runCompare")
+              : t("scenes:editDraft")
             : t("scenes:history")}
         </QuietAction>
       </div>

@@ -131,6 +131,10 @@
   border-block-start: var(--scene-tab-border) solid var(--color-field-marker);
 }
 
+.side {
+  align-content: start;
+}
+
 .versionPage[data-origin="generated"] {
   border-block-start-color: var(--color-header-divider);
 }

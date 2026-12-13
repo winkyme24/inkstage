@@ -91,6 +91,7 @@ async def test_preview_uses_measured_project_rates_without_dispatch(
 
 def test_writer_estimate_prices_whole_runs_and_respects_output_cap():
     context = ContextSizePreview(
+        context_digest="0" * 64,
         context_size="standard",
         available=True,
         common_characters=100,
@@ -119,6 +120,7 @@ def test_writer_estimate_prices_whole_runs_and_respects_output_cap():
 
 def test_writer_range_includes_every_cache_read_or_write_and_measured_overrun():
     context = ContextSizePreview(
+        context_digest="0" * 64,
         context_size="standard",
         available=True,
         common_characters=9970,

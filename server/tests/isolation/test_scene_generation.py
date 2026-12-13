@@ -161,8 +161,30 @@ async def test_scene_submission_replays_receipt_and_refuses_stale_preview(
         "tool": "scene_write",
         "input": {"direction": "Follow the rain."},
         "session_id": str(uuid4()),
-        "scene_submission": {"previous_run_id": None},
     }
+    preview_url = f"{path(project)}/{scene['id']}/context-preview"
+    preview_input = {"tool": first["tool"], **first["input"]}
+
+    async def submission():
+        preview = await send(client, "POST", preview_url, json=preview_input)
+        [selected] = [
+            size
+            for size in preview["sizes"]
+            if size["context_size"] == preview["selected_size"]
+        ]
+        return {"previous_run_id": None, "context_digest": selected["context_digest"]}
+
+    first["scene_submission"] = await submission()
+    await send(
+        client,
+        "PATCH",
+        f"{path(project)}/{scene['id']}",
+        json={"revision": scene["revision"], "brief": {"notes": "Keep the gate shut."}},
+    )
+    changed = await send(client, "POST", endpoint, json=first, status=409)
+    assert changed["error"]["code"] == "scenes.preview_changed"
+    assert not adapter.requests
+    first["scene_submission"] = await submission()
     a, b = await asyncio.gather(
         send(client, "POST", endpoint, json=first, status=202),
         send(client, "POST", endpoint, json=first, status=202),

@@ -7,7 +7,7 @@ from pydantic import Field, model_validator
 from app.ai.types import Tier
 from app.core.user_text import UserText
 from app.services.entity_data import StrictFields
-from app.services.scene_data import ContextCut, DraftRevision, SceneLength, Size
+from app.services.scene_data import ContextCut, Digest, DraftRevision, SceneLength, Size
 
 type SceneTool = Literal[
     "scene_approaches", "scene_write", "scene_revise", "scene_continue"
@@ -78,6 +78,7 @@ class SceneCostEstimate(StrictFields):
 
 class ContextSizePreview(StrictFields):
     context_size: Size
+    context_digest: Digest
     available: bool
     common_characters: int
     limit: int

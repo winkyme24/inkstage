@@ -174,7 +174,11 @@ export function SceneRuns({
     });
   }
 
-  async function submit(request: SceneRunRequest, confirmation?: string) {
+  async function submit(
+    request: SceneRunRequest,
+    digest: string,
+    confirmation?: string,
+  ) {
     if (!review || submittingNow.current) return;
     submittingNow.current = true;
     setSubmitting(true);
@@ -188,6 +192,7 @@ export function SceneRuns({
         request,
         review.receipt.session,
         review.receipt.previous,
+        digest,
         confirmation,
       );
       remember();
@@ -289,11 +294,9 @@ export function SceneRuns({
           }
         >
           {lookup.error?.message ??
-            t(
-              lookup.isSuccess
-                ? "scenes:runReceiptMissing"
-                : "scenes:runOutcomeUnknown",
-            )}
+            (lookup.isSuccess
+              ? t("scenes:runReceiptMissing")
+              : t("scenes:runOutcomeUnknown"))}
         </Notice>
       )}
       {history.error && (
@@ -314,11 +317,9 @@ export function SceneRuns({
             >
               {history.data.map((entry) => (
                 <option key={entry.id} value={entry.id}>
-                  {t(
-                    entry.tool === "scene_approaches"
-                      ? "scenes:runAskApproaches"
-                      : "scenes:runWriting",
-                  )}
+                  {entry.tool === "scene_approaches"
+                    ? t("scenes:runAskApproaches")
+                    : t("scenes:runWriting")}
                   {" · "}
                   {new Intl.DateTimeFormat(i18n.language, {
                     dateStyle: "medium",
@@ -342,11 +343,9 @@ export function SceneRuns({
         <section className={styles.runResult}>
           <div className={styles.actions}>
             <h2>
-              {t(
-                current.tool === "scene_approaches"
-                  ? "scenes:runAskApproaches"
-                  : "scenes:runWriting",
-              )}
+              {current.tool === "scene_approaches"
+                ? t("scenes:runAskApproaches")
+                : t("scenes:runWriting")}
             </h2>
             <span role="status">
               {t(`common:codes.RunStatus.${current.status}`)}
@@ -408,11 +407,11 @@ export function SceneRuns({
       {intent && (
         <Dialog
           open
-          title={t(
+          title={
             intent === "direction"
-              ? "scenes:runAskDirection"
-              : "scenes:runAskApproaches",
-          )}
+              ? t("scenes:runAskDirection")
+              : t("scenes:runAskApproaches")
+          }
           onOpenChange={(open) => {
             if (!open) setIntent(undefined);
           }}
@@ -454,11 +453,11 @@ export function SceneRuns({
           }
         >
           <Field
-            label={t(
+            label={
               intent === "direction"
-                ? "scenes:runDirectionLabel"
-                : "scenes:runApproachNote",
-            )}
+                ? t("scenes:runDirectionLabel")
+                : t("scenes:runApproachNote")
+            }
             control={(props) => (
               <textarea
                 {...props}
@@ -497,7 +496,9 @@ export function SceneRuns({
             setReview(undefined);
             setBudgetQuestion(undefined);
           }}
-          submit={(request, confirmation) => void submit(request, confirmation)}
+          submit={(request, digest, confirmation) =>
+            void submit(request, digest, confirmation)
+          }
         />
       )}
     </section>

@@ -171,6 +171,7 @@
   "runContextSize": "How much material to send",
   "runStandard": "Standard",
   "runWide": "Wider context",
+  "runTryWide": "Review the wider context",
   "runSizeChoice_one": "{{name}} · {{count}} character of shared material",
   "runSizeChoice_other": "{{name}} · {{count}} characters of shared material",
   "runMaterials": "Materials and cuts",
@@ -186,17 +187,7 @@
     "8": "This scene, notes and what has been revealed",
     "9": "Material for the individual call"
   },
-  "runCut": {
-    "style_notes": "Style guidance shortened.",
-    "style_samples": "Style samples omitted {{omitted}}, shortened {{shortened}}.",
-    "outline": "Outline titles omitted {{omitted}}, shortened {{shortened}}.",
-    "cast": "Cards omitted {{omitted}}, shortened {{shortened}}.",
-    "earlier_text": "Nearby chosen texts omitted {{omitted}}, shortened {{shortened}}.",
-    "picked_text": "Picked earlier texts omitted {{omitted}}, shortened {{shortened}}.",
-    "surroundings": "Surrounding outline entries omitted {{omitted}}, shortened {{shortened}}.",
-    "next_text": "Opening of the next scene omitted {{omitted}}, shortened {{shortened}}.",
-    "reveal_lines": "Earlier reveal lines omitted {{omitted}}."
-  },
+  "runCutCounts": "Omitted {{omitted}}, shortened {{shortened}}.",
   "runPovShortened": "The point-of-view card was shortened.",
   "runNoCuts": "Nothing was shortened or omitted.",
   "runEarlierReveals": "Earlier scenes’ reveal lines are included.",

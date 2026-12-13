@@ -77,6 +77,7 @@ export async function startSceneRun(
   request: SceneRunRequest,
   sessionId: string,
   previousRunId: string | null,
+  contextDigest: string,
   confirmation?: string,
 ) {
   const { tool, ...input } = request;
@@ -88,7 +89,10 @@ export async function startSceneRun(
         tool,
         input,
         session_id: sessionId,
-        scene_submission: { previous_run_id: previousRunId },
+        scene_submission: {
+          previous_run_id: previousRunId,
+          context_digest: contextDigest,
+        },
         budget_confirmation: confirmation,
       },
     })
