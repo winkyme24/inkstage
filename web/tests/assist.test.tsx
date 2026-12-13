@@ -222,7 +222,7 @@ it("stages a valid decision and note together and keeps adoption read-only", asy
       item("sample-run", { id: "question", kind: "question" }),
       item("sample-run", { id: "verdict", kind: "verdict" }),
       item("sample-run", { id: "answer", kind: "answer" }),
-      item("sample-run", { id: "proposal", kind: "proposal" }),
+      item("sample-run", { id: "proposal", kind: "proposal", state: "picked" }),
       item("sample-run", {
         id: "option",
         kind: "option",
@@ -245,6 +245,7 @@ it("stages a valid decision and note together and keeps adoption read-only", asy
   const user = userEvent.setup();
   await renderWithProviders({ path: root + "?run=" + run.id });
   const buttons = await screen.findAllByRole("button", { name: "Record" });
+  expect(screen.getAllByText("Adopted")).toHaveLength(1);
   const choices = [
     ["open", "ignored", "fixed"],
     ["open", "answered"],
@@ -376,6 +377,13 @@ it("sends a selected option to the idea pool and requires confirmation to erase 
   server.use(
     http.get(runsPath + "/" + run.id, () => HttpResponse.json(run)),
     http.post(url("/api/projects/" + project.id + "/ideas"), send),
+    http.get(runsPath, ({ request }) =>
+      HttpResponse.json(
+        new URL(request.url).searchParams.has("status")
+          ? []
+          : [{ ...run, anchor_title: null }],
+      ),
+    ),
     http.delete(runsPath + "/" + run.id, erase),
   );
   const user = userEvent.setup();
@@ -393,7 +401,8 @@ it("sends a selected option to the idea pool and requires confirmation to erase 
   );
   await waitFor(() => expect(dialog).not.toBeInTheDocument());
   expect(send).toHaveBeenCalledTimes(1);
-  await user.click(screen.getByRole("button", { name: "Erase run" }));
+  await user.click(screen.getByRole("button", { name: "Run history" }));
+  await user.click(await screen.findByRole("button", { name: "Erase run" }));
   dialog = await screen.findByRole("dialog");
   expect(dialog).toHaveTextContent("Older backups may still contain this run.");
   expect(erase).not.toHaveBeenCalled();

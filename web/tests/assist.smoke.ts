@@ -28,6 +28,23 @@ const sample = {
     proposals: "Proposed nodes",
     bridge: "Bridge",
     findings: "The watch changes before the ferryman has time to cross.",
+    chapter: "The midnight passage",
+    unplaced: "The lantern keeper’s route",
+    question: "Your question",
+    questionText: "Who could have heard the bell from the far bank?",
+    need: "What must be true?",
+    needText: "The ferryman must recognize the danger from the sound alone.",
+    keys: "Open model keys",
+    record: "Record",
+    recordFinding: "Record this finding",
+    itemNote: "Note",
+    cancel: "Cancel",
+    erase: "Erase run",
+    extraFindings: [
+      "The keeper never sees the torn flag.",
+      "The spare rope has no established source.",
+    ],
+    secondConflict: "The ferry must remain out of sight of the night patrol.",
   },
   "zh-CN": {
     project: "潮声里的灯",
@@ -47,6 +64,23 @@ const sample = {
     proposals: "拟议节点",
     bridge: "接续",
     findings: "午夜交班来得太早，渡船还没有足够时间横过港口。",
+    chapter: "第二卷 · 北栈桥",
+    unplaced: "守灯人绕行的路线",
+    question: "你的问题",
+    questionText: "对岸谁有可能听见这声潮钟？",
+    need: "哪件事必须成立？",
+    needText: "船夫必须只凭一声潮钟就察觉危险。",
+    keys: "前往模型密钥",
+    record: "记录",
+    recordFinding: "记录这个问题",
+    itemNote: "说明",
+    cancel: "取消",
+    erase: "抹去求助记录",
+    extraFindings: [
+      "守灯人始终没能看见那面破了角的旗。",
+      "船上的备用绳索没有写明来处。",
+    ],
+    secondConflict: "渡船还必须避开在堤岸巡夜的人。",
   },
 } as const;
 
@@ -100,7 +134,7 @@ for (const locale of ["en", "zh-CN"] as const) {
   test(`reads help beside a real SQLite outline in ${locale}`, async ({
     page,
   }) => {
-    test.setTimeout(120_000);
+    test.setTimeout(180_000);
     const labels = sample[locale];
     const violations: string[] = [];
     page.on("console", (message) => {
@@ -132,22 +166,32 @@ for (const locale of ["en", "zh-CN"] as const) {
     async function node(
       title: string,
       body: string | null,
-      state: "fixed" | "open",
+      state: "fixed" | "open" | "rough",
+      placement: { parent_id?: string; unplaced?: boolean } = {},
     ) {
       const response = await page.request.post(nodes, {
-        data: { title, body, state },
+        data: { title, body, state, ...placement },
       });
       await expect(response).toBeOK();
       return (await response.json()) as Schema["NodeDetail"];
     }
-    const first = await node(labels.first, labels.firstBody, "fixed");
-    await node(labels.gap, null, "open");
-    const last = await node(labels.last, labels.lastBody, "fixed");
+    const chapter = await node(labels.chapter, null, "rough");
+    const placement = { parent_id: chapter.id };
+    const first = await node(
+      labels.first,
+      labels.firstBody,
+      "fixed",
+      placement,
+    );
+    const gap = await node(labels.gap, null, "open", placement);
+    const last = await node(labels.last, labels.lastBody, "fixed", placement);
+    await node(labels.unplaced, null, "rough", { unplaced: true });
     const runPath = "/api/projects/" + project.id + "/assist/runs";
     const realCatalogue = await page.request.get("/api/assist/tools");
     await expect(realCatalogue).toBeOK();
     const span = new URLSearchParams({
       node: first.id,
+      parent: chapter.id,
       after: first.id,
       before: last.id,
       help: "tools",
@@ -159,20 +203,37 @@ for (const locale of ["en", "zh-CN"] as const) {
       locale === "zh-CN"
         ? ["绕过旧堤", "把旗送回来"]
         : ["Around the old wall", "Carry the flag home"];
-    const anchor = { parent_id: null, after_id: first.id, before_id: last.id };
+    const anchor = {
+      parent_id: chapter.id,
+      after_id: first.id,
+      before_id: last.id,
+    };
     const result = runDetail(project.id, {
       id: runId,
       tool: "bridge",
       anchor,
+      input: { note: labels.instruction },
       unknown_cost_calls: 0,
       items: [
-        item(runId, { content: primary }),
-        ...alternative.map((title, index) =>
-          item(runId, {
-            id: runId + "-" + index,
-            content: { ...primary, title, flavour: "expected" },
-          }),
-        ),
+        item(runId, {
+          id: runId + "-a",
+          content: {
+            ...primary,
+            title: alternative[0],
+            flavour: "expected",
+            conflicts_with: [],
+          },
+        }),
+        item(runId, {
+          content: {
+            ...primary,
+            conflicts_with: [...primary.conflicts_with, labels.secondConflict],
+          },
+        }),
+        item(runId, {
+          id: runId + "-c",
+          content: { ...primary, title: alternative[1], flavour: "expected" },
+        }),
       ],
     });
     const finding = runDetail(project.id, {
@@ -190,6 +251,19 @@ for (const locale of ["en", "zh-CN"] as const) {
             suggestion: labels.instruction,
           } satisfies Schema["FindingContent"],
         }),
+        ...labels.extraFindings.map((problem, index) =>
+          item(findingId, {
+            id: findingId + "-" + index,
+            kind: "finding",
+            content: {
+              check: index === 0 ? "knowledge" : "setting",
+              severity: index === 0 ? "soft" : "minor",
+              node_ids: [index === 0 ? last.id : gap.id],
+              problem,
+              suggestion: index === 0 ? labels.instruction : null,
+            } satisfies Schema["FindingContent"],
+          }),
+        ),
       ],
     });
     const active = {
@@ -201,10 +275,16 @@ for (const locale of ["en", "zh-CN"] as const) {
     } satisfies Schema["RunDetail"];
     let sent = 0;
     let completed = false;
+    let blockKeys = false;
     // Script only the assistance endpoints, keeping authentication, project data,
     // outline excerpts, hosting and SQLite on the real server.
     await page.route("**/api/assist/tools", (route) =>
-      route.fulfill({ json: tools }),
+      route.fulfill({
+        json: tools.map((tool) => ({
+          ...tool,
+          ready: tool.tool === "ground_emotion" ? !blockKeys : tool.ready,
+        })),
+      }),
     );
     await page.route("**" + runPath + "**", async (route) => {
       const request = route.request();
@@ -241,6 +321,15 @@ for (const locale of ["en", "zh-CN"] as const) {
     const menu = page.getByRole("group", { name: labels.tools });
     await expect(menu).toBeVisible();
     await expect(page.getByText(labels.firstBody)).toBeVisible();
+    await expect(
+      page.getByRole("treeitem", { name: new RegExp(labels.first) }),
+    ).toHaveAttribute("data-help-range", "start");
+    await expect(
+      page.getByRole("treeitem", { name: new RegExp(labels.gap) }),
+    ).toHaveAttribute("data-help-range", "between");
+    await expect(
+      page.getByRole("treeitem", { name: new RegExp(labels.last) }),
+    ).toHaveAttribute("data-help-range", "end");
     await shots(page, locale, "menu");
     await page.setViewportSize({ width: 1366, height: 768 });
     const bridge = menu.getByRole("button", {
@@ -255,6 +344,7 @@ for (const locale of ["en", "zh-CN"] as const) {
     await expect(
       page.getByRole("main").getByText(labels.running, { exact: true }),
     ).toBeVisible();
+    await expect(page.getByRole("blockquote")).toHaveText(labels.instruction);
     await shots(page, locale, "running");
     await page.reload();
     await expect(
@@ -264,6 +354,10 @@ for (const locale of ["en", "zh-CN"] as const) {
     await expect(
       page.getByRole("heading", { name: labels.proposals }),
     ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: primary.title, exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByText(labels.secondConflict)).toBeVisible();
     await shots(page, locale, "options");
     await page
       .getByRole("button", { name: alternative[0], exact: true })
@@ -272,6 +366,8 @@ for (const locale of ["en", "zh-CN"] as const) {
     await expect(
       page.getByRole("button", { name: alternative[0], exact: true }),
     ).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByText(labels.secondConflict)).toHaveCount(0);
+    await shots(page, locale, "options-no-conflict");
     await page.setViewportSize({ width: 1366, height: 768 });
     await page
       .getByRole("button", { name: alternative[1], exact: true })
@@ -284,9 +380,97 @@ for (const locale of ["en", "zh-CN"] as const) {
       .click();
     await expect(page.getByRole("table")).toBeVisible();
     await shots(page, locale, "history");
+    await page
+      .getByRole("row")
+      .filter({ hasText: labels.bridge })
+      .getByRole("button", { name: labels.erase, exact: true })
+      .click();
+    const erase = page.getByRole("dialog", { name: labels.erase });
+    await expect(erase).toBeVisible();
+    await shots(page, locale, "erase-confirmation");
+    await erase.getByRole("button", { name: labels.cancel }).click();
     await page.goto(url + "?run=" + findingId);
     await expect(page.getByText(labels.findings)).toBeVisible();
+    for (const finding of labels.extraFindings)
+      await expect(page.getByText(finding)).toBeVisible();
     await shots(page, locale, "findings");
+    await page
+      .getByRole("button", { name: labels.record, exact: true })
+      .first()
+      .click();
+    const record = page.getByRole("dialog", { name: labels.recordFinding });
+    await record
+      .getByRole("textbox", { name: labels.itemNote })
+      .fill(
+        locale === "zh-CN"
+          ? "等写到这次交班时再核对钟声。"
+          : "Check the bell when writing the watch change.",
+      );
+    await shots(page, locale, "record-finding");
+    await record.getByRole("button", { name: labels.cancel }).click();
+    const starts = [
+      {
+        tool: "justify",
+        node: true,
+        label: labels.need,
+        text: labels.needText,
+      },
+      {
+        tool: "free_question",
+        node: true,
+        label: labels.question,
+        text: labels.questionText,
+      },
+      {
+        tool: "ground_emotion",
+        node: true,
+        label: labels.note,
+        text: labels.instruction,
+      },
+      {
+        tool: "flesh_out",
+        node: true,
+        label: labels.note,
+        text: labels.instruction,
+      },
+      {
+        tool: "stress_test",
+        node: false,
+        label: labels.note,
+        text: labels.instruction,
+      },
+      {
+        tool: "enrich_cast",
+        node: false,
+        label: labels.note,
+        text: labels.instruction,
+      },
+      {
+        tool: "arrange",
+        node: false,
+        label: labels.note,
+        text: labels.instruction,
+      },
+    ];
+    for (const start of starts) {
+      const location = new URLSearchParams({ help: "start", tool: start.tool });
+      if (start.node) location.set("node", first.id);
+      await page.goto(url + "?" + location);
+      await page.getByRole("textbox", { name: start.label }).fill(start.text);
+      await shots(page, locale, "start-" + start.tool);
+    }
+    await page.goto(url + "?help=tools");
+    await expect(page.getByRole("group", { name: labels.tools })).toBeVisible();
+    await expect(
+      page.getByRole("main").getByText(labels.project, { exact: true }),
+    ).toBeVisible();
+    await shots(page, locale, "menu-whole");
+    blockKeys = true;
+    await page.goto(
+      url + "?node=" + first.id + "&help=start&tool=ground_emotion",
+    );
+    await expect(page.getByRole("link", { name: labels.keys })).toBeVisible();
+    await shots(page, locale, "start-key-required");
     expect(sent).toBe(1);
     expect(violations).toEqual([]);
   });

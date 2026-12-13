@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { components } from "../../api/schema";
 import { EmptyState } from "../../shared/RegionStates";
+import { WarningMark } from "../../shared/WarningMark";
 import {
   ConflictNotice,
   OptionCard,
@@ -26,6 +27,7 @@ function readTitle(item: Item, fallback: string) {
 
 function Reasons({ option, language }: { option: Option; language: string }) {
   const { t } = useTranslation();
+  const conflicts = option.conflicts_with?.filter((text) => text.trim()) ?? [];
   const labels = [
     [t("assist:holds"), [option.holds_because]],
     [t("assist:drawsOn"), option.draws_on],
@@ -35,7 +37,7 @@ function Reasons({ option, language }: { option: Option; language: string }) {
   ] as const;
   return (
     <section>
-      <h3 className={styles.section}>{t("assist:reasoning")}</h3>
+      <h3 className={styles.visuallyHidden}>{t("assist:reasoning")}</h3>
       <dl className={styles.reasons}>
         {labels.map(([label, values]) => (
           <Reason
@@ -45,18 +47,24 @@ function Reasons({ option, language }: { option: Option; language: string }) {
             language={language}
           />
         ))}
-      </dl>
-      <ConflictNotice>
-        {option.conflicts_with?.length ? (
-          <ul lang={language}>
-            {option.conflicts_with.map((text, index) => (
-              <li key={index}>{text}</li>
-            ))}
-          </ul>
-        ) : (
-          <p>{t("assist:noConflicts")}</p>
+        {!conflicts.length && (
+          <>
+            <dt>{t("assist:conflictLabel")}</dt>
+            <dd>{t("assist:noConflicts")}</dd>
+          </>
         )}
-      </ConflictNotice>
+      </dl>
+      {conflicts.length > 0 && (
+        <div className={styles.reasonConflict}>
+          <ConflictNotice>
+            <ul role="list" lang={language}>
+              {conflicts.map((text, index) => (
+                <li key={index}>{text}</li>
+              ))}
+            </ul>
+          </ConflictNotice>
+        </div>
+      )}
     </section>
   );
 }
@@ -361,6 +369,7 @@ type ResultProps = {
   language: string;
   index: NodeIndex;
   selectNode: (id: string) => void;
+  anchorText?: string;
 };
 
 export function RunResults({
@@ -370,15 +379,18 @@ export function RunResults({
   language,
   index,
   selectNode,
+  anchorText,
 }: ResultProps) {
   const { t } = useTranslation();
   const [optionId, setOptionId] = useState<string>();
+  const [pointed, setPointed] = useState<{ item: string; node: string }>();
   const options = items.filter(
     ({ kind, content }) =>
       kind === "option" && typeof content.title === "string",
   );
   const selectedOption =
-    options.find(({ id }) => id === optionId) ?? options[0];
+    options.find(({ id }) => id === optionId) ??
+    options[run.tool === "bridge" && options.length === 3 ? 1 : 0];
   const rest = items.filter(({ kind }) => kind !== "option");
   if (run.tool === "import_outline" && items.length > 0) {
     return items.map((item) => {
@@ -411,9 +423,14 @@ export function RunResults({
   return (
     <>
       {run.tool === "stress_test" && (
-        <p className={styles.metadata}>
-          {t("assist:findingsCount", { count: rest.length })}
-        </p>
+        <div className={styles.findingHeader}>
+          <h2 className={styles.section}>
+            {t("assist:findingsCount", { count: rest.length })}
+          </h2>
+          <span className={styles.metadata} lang={language}>
+            {anchorText}
+          </span>
+        </div>
       )}
       {rest.length > 0 && (
         <ul className={styles.findings}>
@@ -430,11 +447,53 @@ export function RunResults({
             const text = finding?.problem ?? item.content.text;
             return (
               <li key={item.id}>
-                <h2 className={styles.section}>{title}</h2>
-                {finding?.severity && (
-                  <p className={styles.severity}>
-                    {t(`common:codes.FindingSeverity.${finding.severity}`)}
-                  </p>
+                {finding ? (
+                  <div className={styles.findingHeader}>
+                    <h3 className={styles.severity}>
+                      <WarningMark /> {title}
+                      {finding.severity && (
+                        <>
+                          {" "}
+                          ·{" "}
+                          {t(
+                            `common:codes.FindingSeverity.${finding.severity}`,
+                          )}
+                        </>
+                      )}
+                    </h3>
+                    {!!finding.node_ids?.length && (
+                      <div className={styles.links}>
+                        <span className={styles.metadata}>
+                          {t("assist:involves")}
+                        </span>
+                        {finding.node_ids.map((id) => {
+                          const current =
+                            pointed?.item === item.id && pointed.node === id;
+                          return (
+                            <button
+                              key={id}
+                              type="button"
+                              className={styles.quiet}
+                              aria-pressed={current}
+                              disabled={!index.has(id)}
+                              onClick={() => {
+                                setPointed({ item: item.id, node: id });
+                                selectNode(id);
+                              }}
+                            >
+                              {current && <span aria-hidden="true">◆ </span>}
+                              <span lang={language}>
+                                {index.get(id)?.title ??
+                                  t("assist:anchorMissing")}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <h2 className={styles.section}>{title}</h2>
                 )}
                 {typeof text === "string" && (
                   <p lang={language} className={styles.manuscript}>
@@ -442,21 +501,11 @@ export function RunResults({
                   </p>
                 )}
                 {finding?.suggestion && (
-                  <p lang={language}>{finding.suggestion}</p>
+                  <p>
+                    <span>{t("assist:suggestion")}</span>{" "}
+                    <span lang={language}>{finding.suggestion}</span>
+                  </p>
                 )}
-                {finding?.node_ids?.map((id) => (
-                  <button
-                    key={id}
-                    type="button"
-                    className={styles.quiet}
-                    disabled={!index.has(id)}
-                    onClick={() => selectNode(id)}
-                  >
-                    <span lang={language}>
-                      {index.get(id)?.title ?? t("assist:anchorMissing")}
-                    </span>
-                  </button>
-                ))}
                 <ItemControls projectId={projectId} item={item} title={title} />
               </li>
             );
@@ -467,12 +516,13 @@ export function RunResults({
         <section aria-label={t("assist:options")}>
           <h2 className={styles.visuallyHidden}>{t("assist:options")}</h2>
           <div className={styles.options}>
-            {options.map((item) => {
+            {options.map((item, index) => {
               const option = item.content as Partial<Option>;
               return (
                 <OptionCard
                   key={item.id}
                   title={readTitle(item, t("assist:options"))}
+                  ordinal={String.fromCharCode(65 + index)}
                   summary={option.holds_because ?? ""}
                   count={
                     option.nodes?.length ??

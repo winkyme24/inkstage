@@ -143,3 +143,68 @@
   color: var(--color-error-text);
   font-size: var(--text-small);
 }
+
+.row[data-help-range] {
+  background: var(--color-range-end);
+  box-shadow: inset var(--border-tree-current-in-range) 0
+    var(--color-range-line);
+}
+
+.row[data-help-range][data-state="open"] {
+  background: var(--color-range-middle);
+}
+
+.rangeConnector {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: var(--space-outline-tree-stem);
+  border-inline-start: var(--border-range-line) solid var(--color-range-line);
+  pointer-events: none;
+}
+
+.row[data-help-range-level="3"] .rangeConnector {
+  inset-inline-start: var(--space-tree-indent);
+}
+
+.row[data-help-range-level="4"] .rangeConnector {
+  inset-inline-start: calc(
+    var(--space-tree-indent) + var(--space-outline-tree-stem)
+  );
+}
+
+.row[data-help-range-level="1"] .rangeConnector {
+  inset-inline-start: var(--space-1);
+}
+
+.row[data-help-range="start"] .rangeConnector {
+  inset-block-start: 50%;
+}
+.row[data-help-range="end"] .rangeConnector {
+  inset-block-end: 50%;
+}
+.row[data-help-range="single"] .rangeConnector {
+  inset-block: 50%;
+}
+
+.row:is(
+    [data-help-range="start"],
+    [data-help-range="end"],
+    [data-help-range="single"]
+  )
+  .rangeConnector::after {
+  position: absolute;
+  content: "";
+  inline-size: var(--size-range-endpoint);
+  block-size: var(--size-range-endpoint);
+  inset-inline-start: calc(
+    -1 * (var(--size-range-endpoint) + var(--border-range-line)) / 2
+  );
+  inset-block-start: calc(-1 * var(--size-range-endpoint) / 2);
+  border-radius: 50%;
+  background: var(--color-range-line);
+}
+
+.row[data-help-range="end"] .rangeConnector::after {
+  inset-block-start: auto;
+  inset-block-end: calc(-1 * var(--size-range-endpoint) / 2);
+}

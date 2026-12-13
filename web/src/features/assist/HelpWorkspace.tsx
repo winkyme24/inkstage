@@ -1,5 +1,5 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { useId, useMemo } from "react";
+import { useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router";
 import {
@@ -9,9 +9,10 @@ import {
 } from "../../shared/RegionStates";
 import { Pagination } from "../../shared/Collection";
 import { useApi } from "../../shell/api-context";
+import { useProject } from "../../shell/project-context";
 import { outlineKeys } from "../outline/keys";
 import { loadNode } from "../outline/outline-data";
-import type { OutlineData } from "../outline/outline-data";
+import type { OutlineData, TreeNode } from "../outline/outline-data";
 import {
   readOutlineSelection,
   writeOutlineSelection,
@@ -19,9 +20,14 @@ import {
 import type { OutlineSelection } from "../outline/selection";
 import { runKeys } from "./keys";
 import { type RunEntry, type Tool, useToolCatalogue } from "./queries";
-import { outlineIndex, selectionContext } from "./selectionContext";
+import {
+  anchorTitles,
+  outlineIndex,
+  selectionContext,
+  selectionFromRun,
+} from "./selectionContext";
 import { StartTool } from "./StartTool";
-import { RunPane, RunCost, RunStatus } from "./RunPane";
+import { EraseRunDialog, RunPane, RunCost, RunStatus } from "./RunPane";
 import styles from "./Help.module.css";
 
 const toolOrder: Tool["tool"][] = [
@@ -160,6 +166,13 @@ function ToolMenu({
           </button>
         );
       })}
+      {rows.some(
+        (tool) => toolUnavailable(tool, selection, outline) === "key",
+      ) && (
+        <p className={styles.keyHelp}>
+          {t("assist:keyNeeded")} <Link to="/me/keys">{t("assist:keys")}</Link>
+        </p>
+      )}
     </div>
   );
 }
@@ -172,6 +185,7 @@ function AnchorPreview({
   starting,
 }: WorkspaceProps & { selection: OutlineSelection; starting: boolean }) {
   const { t } = useTranslation();
+  const project = useProject();
   const api = useApi();
   const nodes = useMemo(() => {
     const context = selectionContext(selection, outline);
@@ -189,12 +203,21 @@ function AnchorPreview({
         loadNode(api, projectId, node.id, signal),
     })),
   });
-  if (selection.kind === "outline") return null;
+  if (selection.kind === "outline")
+    return (
+      <section className={styles.context} aria-label={t("assist:anchor")}>
+        <h2 className={styles.section}>{t("assist:wholeOutline")}</h2>
+        <p className={styles.manuscript} lang={language}>
+          {project.name}
+        </p>
+      </section>
+    );
   return (
     <section className={styles.context} aria-label={t("assist:anchor")}>
       {nodes.length === 0 && <p>{t("assist:anchorMissing")}</p>}
       {nodes.map((node, index) => {
         const detail = details[index];
+        const gap = selection.kind === "span" && node.state === "open";
         return (
           <article key={node.id}>
             <h2 className={styles.section}>
@@ -204,8 +227,17 @@ function AnchorPreview({
                 (node.id === selection.afterId
                   ? t("assist:previousNode")
                   : t("assist:nextNode"))}{" "}
-              <span lang={language}>{node.title}</span>
+              {gap ? (
+                t("common:codes.State.open")
+              ) : (
+                <span lang={language}>{node.title}</span>
+              )}
             </h2>
+            {gap && (
+              <p className={styles.manuscript} lang={language}>
+                {node.title}
+              </p>
+            )}
             {detail?.isPending && <LoadingState />}
             {detail?.error && (
               <ErrorState
@@ -231,14 +263,17 @@ function RunHistory({
   projectId,
   open,
   language,
+  index,
 }: {
   projectId: string;
   open: (id: string) => void;
   language: string;
+  index: ReadonlyMap<string, TreeNode>;
 }) {
   const { t, i18n } = useTranslation();
   const api = useApi();
   const [params, setParams] = useSearchParams();
+  const [erasing, setErasing] = useState<string>();
   const value = Number(params.get("page"));
   const page =
     Number.isSafeInteger(value) && value > 0 && value <= 10_000 ? value : 1;
@@ -292,61 +327,82 @@ function RunHistory({
             <thead>
               <tr>
                 <th scope="col">{t("assist:tools")}</th>
-                <th scope="col">{t("assist:anchor")}</th>
-                <th scope="col">{t("assist:status")}</th>
                 <th scope="col">{t("assist:time")}</th>
+                <th scope="col">{t("assist:status")}</th>
+                <th scope="col">{t("assist:anchor")}</th>
                 <th scope="col">{t("assist:cost")}</th>
+                <th scope="col">{t("assist:historyActions")}</th>
               </tr>
             </thead>
             <tbody>
-              {entries.map((run) => (
-                <tr key={run.id}>
-                  <td>
-                    <button
-                      type="button"
-                      className={styles.quiet}
-                      onClick={() => open(run.id)}
-                    >
+              {entries.map((run) => {
+                const anchor = selectionFromRun(run.anchor);
+                const scope =
+                  anchor.kind === "outline"
+                    ? t("assist:wholeOutline")
+                    : anchorTitles(anchor, index)
+                        .map((title) => title ?? t("assist:anchorMissing"))
+                        .join(" → ") || t("assist:anchorMissing");
+                return (
+                  <tr key={run.id}>
+                    <th scope="row">
                       {t(`common:codes.ToolCode.${run.tool}`)}
-                    </button>
-                  </td>
-                  <td>
-                    {run.anchor_title ? (
-                      <span lang={language}>{run.anchor_title}</span>
-                    ) : "node_id" in run.anchor ? (
-                      t("assist:anchorMissing")
-                    ) : "parent_id" in run.anchor ? (
-                      t("assist:needsSpan")
-                    ) : (
-                      t("assist:wholeOutline")
-                    )}
-                  </td>
-                  <td>
-                    <RunStatus run={run} />
-                  </td>
-                  <td>
-                    <time dateTime={run.created_at}>
-                      {date.format(new Date(run.created_at))}
-                    </time>
-                  </td>
-                  <td>
-                    <RunCost run={run} />
-                  </td>
-                </tr>
-              ))}
+                    </th>
+                    <td>
+                      <time dateTime={run.created_at}>
+                        {date.format(new Date(run.created_at))}
+                      </time>
+                    </td>
+                    <td>
+                      <RunStatus run={run} />
+                    </td>
+                    <td>
+                      <span lang={language}>{run.anchor_title || scope}</span>
+                    </td>
+                    <td>
+                      <RunCost run={run} />
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        className={styles.quiet}
+                        onClick={() => open(run.id)}
+                      >
+                        {t("assist:viewRun")}
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.quiet}
+                        onClick={() => setErasing(run.id)}
+                      >
+                        {t("assist:erase")}
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
       )}
-      <Pagination
-        page={page}
-        onPrevious={page > 1 ? () => changePage(page - 1) : undefined}
-        onNext={
-          history.data.length > pageSize
-            ? () => changePage(page + 1)
-            : undefined
-        }
-      />
+      {(page > 1 || history.data.length > pageSize) && (
+        <Pagination
+          page={page}
+          onPrevious={page > 1 ? () => changePage(page - 1) : undefined}
+          onNext={
+            history.data.length > pageSize
+              ? () => changePage(page + 1)
+              : undefined
+          }
+        />
+      )}
+      {erasing && (
+        <EraseRunDialog
+          projectId={projectId}
+          runId={erasing}
+          close={() => setErasing(undefined)}
+        />
+      )}
     </>
   );
 }
@@ -498,6 +554,7 @@ export function HelpWorkspace({
           projectId={projectId}
           open={(id) => navigate("run", id)}
           language={language}
+          index={index}
         />
       ) : tools.isPending ? (
         <LoadingState />
@@ -507,9 +564,7 @@ export function HelpWorkspace({
           retry={() => void tools.refetch()}
         />
       ) : (
-        <div
-          className={selection.kind === "outline" ? undefined : styles.columns}
-        >
+        <div className={styles.columns}>
           <div>
             {tool ? (
               <>
@@ -541,11 +596,6 @@ export function HelpWorkspace({
                 title={t("assist:noTools")}
                 description={t("assist:noToolsHelp")}
               />
-            )}
-            {!tool && entries.some(({ ready }) => !ready) && (
-              <p>
-                <Link to="/me/keys">{t("assist:keys")}</Link>
-              </p>
             )}
           </div>
           <AnchorPreview
