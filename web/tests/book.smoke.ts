@@ -54,22 +54,22 @@ test("reviews and exports a book, and keeps layout edits when a scene moves", as
     ).toBeOK();
   }
 
-  async function capture(name: string) {
+  async function capture(name: string, target = page) {
     const folder = process.env.INKSTAGE_BOOK_SCREENSHOTS;
     for (const [width, height] of [
       [1366, 768],
       [1920, 1080],
       [1050, 768],
     ] as const) {
-      await page.setViewportSize({ width, height });
+      await target.setViewportSize({ width, height });
       expect(
-        await page.evaluate(
+        await target.evaluate(
           () => document.documentElement.scrollWidth <= innerWidth,
         ),
       ).toBe(true);
       if (folder) {
         await mkdir(folder, { recursive: true });
-        await page.screenshot({
+        await target.screenshot({
           path: join(folder, `zh-CN-${width}-${name}.png`),
         });
       }
@@ -141,6 +141,7 @@ test("reviews and exports a book, and keeps layout edits when a scene moves", as
     .getByRole("button", { name: scenes.delete, exact: true })
     .click();
   await expect(elsewhere.getByText(/现在从『木筏靠岸』开始/u)).toBeVisible();
+  await capture("chapter-transfer", elsewhere);
   await elsewhere
     .getByRole("button", { name: scenes.recentlyDeleted, exact: true })
     .click();
@@ -152,6 +153,7 @@ test("reviews and exports a book, and keeps layout edits when a scene moves", as
     .getByRole("button", { name: scenes.restore, exact: true })
     .click();
   await expect(elsewhere.getByText(/原来的排版标记已恢复/u)).toBeVisible();
+  await capture("marks-restored", elsewhere);
   await page.reload();
   await page.getByText(labels.settings.title, { exact: true }).click();
   await page
