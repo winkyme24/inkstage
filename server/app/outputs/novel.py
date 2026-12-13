@@ -9,6 +9,7 @@ from app.outputs.contracts import (
     DOCX_MEDIA_TYPE,
     EPUB_MEDIA_TYPE,
     ChapterLength,
+    ContentsChapter,
     ExportOptions,
     FileFormat,
     OutputContext,
@@ -59,7 +60,9 @@ def analyse(ctx: OutputContext) -> NovelPlan:
     assert isinstance(settings, NovelLayoutSettings)
     assembly = ctx.assembly
     assert assembly is not None
-    report = OutputReport(**assembly.report.model_dump())
+    report = OutputReport(
+        **assembly.report.model_dump(), layout_revision=ctx.layout_revision
+    )
     marks = {mark.scene_id: mark for mark in ctx.marks}
     scenes = assembly.scenes
     groups = chapters(
@@ -183,6 +186,16 @@ def analyse(ctx: OutputContext) -> NovelPlan:
     report.chapters = [
         ChapterLength(scene_id=scene_id, characters=length)
         for scene_id, length in lengths.items()
+    ]
+    report.contents = [
+        ContentsChapter(
+            scene_id=chapter.id,
+            heading=file_text(chapter.heading),
+            volume_id=chapter.volume[0] if chapter.volume else None,
+            volume_heading=file_text(chapter.volume[1]) if chapter.volume else None,
+            scenes=[scene.id for scene in chapter.scenes],
+        )
+        for chapter in by_id.values()
     ]
     return NovelPlan(list(by_id.values()), unplaced, report)
 

@@ -153,6 +153,11 @@ def revise_grouping(
                 scene_id=subject,
                 other_scene_id=leader,
                 previous_scene_id=previous_scene,
+                scene_title=titles.get(subject),
+                other_scene_title=titles.get(leader) if leader else None,
+                previous_scene_title=titles.get(previous_scene)
+                if previous_scene
+                else None,
                 chapter=chapter,
                 volume=volume,
             )
@@ -177,6 +182,8 @@ def revise_grouping(
                 code="marks_restored",
                 scene_id=scene_id,
                 other_scene_id=restored.first if restored else None,
+                scene_title=titles.get(scene_id),
+                other_scene_title=titles.get(restored.first) if restored else None,
                 chapter=restored.name if restored else None,
                 volume=_volume_name(restored.volume, marks, titles)
                 if restored
@@ -348,9 +355,19 @@ def revise_grouping(
     current = groups.get(scene_id)
     if current is not None:
         if inside and (old is None or old.first != current.first):
-            announce("scene_joined", current.first, current.name)
+            announce(
+                "scene_joined",
+                current.first,
+                current.name,
+                _volume_name(current.volume, marks, titles),
+            )
         elif joined and old is not None and old.first != current.first:
-            announce("chapter_changed", current.first, current.name)
+            announce(
+                "chapter_changed",
+                current.first,
+                current.name,
+                _volume_name(current.volume, marks, titles),
+            )
         elif old is not None and old.first == scene_id and current.volume != old_volume:
             announce(
                 "volume_changed",

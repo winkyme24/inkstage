@@ -1394,6 +1394,22 @@ export interface components {
             /** Updated At */
             updated_at: string | null;
         };
+        /** ContentsChapter */
+        ContentsChapter: {
+            /** Heading */
+            heading: string;
+            /**
+             * Scene Id
+             * Format: uuid
+             */
+            scene_id: string;
+            /** Scenes */
+            scenes: string[];
+            /** Volume Heading */
+            volume_heading: string | null;
+            /** Volume Id */
+            volume_id: string | null;
+        };
         /** ContextBlockSize */
         ContextBlockSize: {
             /** Block */
@@ -2321,13 +2337,19 @@ export interface components {
             form: components["schemas"]["OutputForm"];
             /** Other Scene Id */
             other_scene_id?: string | null;
+            /** Other Scene Title */
+            other_scene_title?: string | null;
             /** Previous Scene Id */
             previous_scene_id?: string | null;
+            /** Previous Scene Title */
+            previous_scene_title?: string | null;
             /**
              * Scene Id
              * Format: uuid
              */
             scene_id: string;
+            /** Scene Title */
+            scene_title?: string | null;
             /** Volume */
             volume?: string | null;
         };
@@ -2760,6 +2782,8 @@ export interface components {
              * @default 0
              */
             characters: number;
+            /** Contents */
+            contents?: components["schemas"]["ContentsChapter"][];
             /** Draft Differs */
             draft_differs?: string[];
             /** Empty Chapters */
@@ -2768,6 +2792,8 @@ export interface components {
             empty_volumes?: string[];
             /** Heading Numbers */
             heading_numbers?: components["schemas"]["NumberNotice"][];
+            /** Layout Revision */
+            layout_revision?: number | null;
             /** Left Out */
             left_out?: string[];
             /** Not Chosen */

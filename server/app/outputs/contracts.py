@@ -49,6 +49,7 @@ class OutputContext:
     marks: tuple[LayoutMark, ...]
     assembly: OutputScenes | None
     words: Mapping[OutputWord, str]
+    layout_revision: int | None = None
 
 
 @dataclass(frozen=True)
@@ -85,6 +86,14 @@ class ChapterLength(BaseModel):
     characters: int
 
 
+class ContentsChapter(BaseModel):
+    scene_id: UUID
+    heading: str
+    volume_id: UUID | None
+    volume_heading: str | None
+    scenes: list[UUID]
+
+
 class OutputReport(AssemblyReport):
     left_out: list[UUID] = Field(default_factory=list)
     stranded_marks: list[UUID] = Field(default_factory=list)
@@ -95,11 +104,14 @@ class OutputReport(AssemblyReport):
     removed_characters: list[RemovedCharacters] = Field(default_factory=list)
     chapters: list[ChapterLength] = Field(default_factory=list)
     characters: int = 0
+    contents: list[ContentsChapter] = Field(default_factory=list)
+    layout_revision: int | None = None
 
     def counts(self) -> dict[str, int]:
         return {
             field: len(value) if isinstance(value, list) else value
             for field, value in self
+            if field not in {"contents", "layout_revision"}
         }
 
 

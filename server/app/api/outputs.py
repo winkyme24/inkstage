@@ -1,6 +1,8 @@
 import json
+import re
 from types import MappingProxyType
 from typing import Annotated
+from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import APIRouter, Path, Query, Request, Response
@@ -139,6 +141,7 @@ async def read_context(
                 for word, message in _OUTPUT_WORD_KEYS.items()
             }
         ),
+        public_layout.revision if public_layout else None,
     )
     await session.commit()
     return context
@@ -197,11 +200,20 @@ async def export_output(
     rendered = await run_in_threadpool(
         output.render, context, format, ExportOptions(first, last, split)
     )
+    title = context.settings.title if context.settings is not None else None
+    safe_title = re.sub(
+        r'[<>:"/\\|?*\x00-\x1f\ufffe\uffff]', "_", title or context.project_name
+    )
+    safe_title = safe_title[:120].strip().strip(".").strip()
+    disposition = f'attachment; filename="{rendered.filename}"'
+    if safe_title:
+        suffix = rendered.filename.rsplit(".", 1)[-1]
+        disposition += f"; filename*=UTF-8''{quote(f'{safe_title}.{suffix}', safe='')}"
     return Response(
         rendered.content,
         media_type=rendered.media_type,
         headers={
-            "Content-Disposition": f'attachment; filename="{rendered.filename}"',
+            "Content-Disposition": disposition,
             "Cache-Control": "private, no-store",
             "Inkstage-Output-Report": json.dumps(
                 rendered.report.counts(), separators=(",", ":")

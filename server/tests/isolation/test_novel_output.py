@@ -106,7 +106,10 @@ async def test_registry_layout_export_and_isolation(
     assert json.loads(download.headers["Inkstage-Output-Report"]) == {
         key: len(value) if isinstance(value, list) else value
         for key, value in report.items()
+        if key not in {"contents", "layout_revision"}
     }
+    assert report["layout_revision"] == saved["revision"]
+    assert report["contents"][0]["heading"] == "Exact heading"
     assert "Invented unsaved draft" not in download.text
     assert "Invented chosen text" not in caplog.text
     assert "Exact heading" not in caplog.text
@@ -117,8 +120,9 @@ async def test_registry_layout_export_and_isolation(
         packaged = await client.get(f"{endpoint}/export", params={"format": fmt})
         assert packaged.status_code == 200 and packaged.headers["content-type"] == mime
         assert (
-            packaged.headers["content-disposition"]
-            == f'attachment; filename="novel.{fmt}"'
+            packaged.headers["content-disposition"].startswith(
+                f'attachment; filename="novel.{fmt}"; filename*=UTF-8\'\''
+            )
         )
         assert (
             packaged.headers["Inkstage-Output-Report"]

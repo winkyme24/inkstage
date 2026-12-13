@@ -782,6 +782,59 @@
         "title": "ConflictReplacement",
         "type": "object"
       },
+      "ContentsChapter": {
+        "properties": {
+          "heading": {
+            "title": "Heading",
+            "type": "string"
+          },
+          "scene_id": {
+            "format": "uuid",
+            "title": "Scene Id",
+            "type": "string"
+          },
+          "scenes": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Scenes",
+            "type": "array"
+          },
+          "volume_heading": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume Heading"
+          },
+          "volume_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume Id"
+          }
+        },
+        "required": [
+          "scene_id",
+          "heading",
+          "volume_id",
+          "volume_heading",
+          "scenes"
+        ],
+        "title": "ContentsChapter",
+        "type": "object"
+      },
       "ContextBlockSize": {
         "additionalProperties": false,
         "properties": {
@@ -3765,6 +3818,17 @@
             ],
             "title": "Other Scene Id"
           },
+          "other_scene_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Other Scene Title"
+          },
           "previous_scene_id": {
             "anyOf": [
               {
@@ -3777,10 +3841,32 @@
             ],
             "title": "Previous Scene Id"
           },
+          "previous_scene_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Scene Title"
+          },
           "scene_id": {
             "format": "uuid",
             "title": "Scene Id",
             "type": "string"
+          },
+          "scene_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scene Title"
           },
           "volume": {
             "anyOf": [
@@ -5192,6 +5278,13 @@
             "title": "Characters",
             "type": "integer"
           },
+          "contents": {
+            "items": {
+              "$ref": "#/components/schemas/ContentsChapter"
+            },
+            "title": "Contents",
+            "type": "array"
+          },
           "draft_differs": {
             "items": {
               "format": "uuid",
@@ -5222,6 +5315,17 @@
             },
             "title": "Heading Numbers",
             "type": "array"
+          },
+          "layout_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Layout Revision"
           },
           "left_out": {
             "items": {
