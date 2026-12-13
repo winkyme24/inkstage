@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { components } from "../../api/schema";
 import { Field, GrowingTextarea } from "../../shared/Fields";
@@ -9,6 +9,7 @@ import styles from "./Adoption.module.css";
 
 type Schema = components["schemas"];
 export type FigureCardDraft = Schema["EntityContent"];
+export type FigureTie = Schema["FigureContent"]["ties"][number];
 type Fields = Record<string, unknown>;
 
 function values(value: unknown): Fields {
@@ -79,22 +80,29 @@ export function useFigureMatches(
 
 export function FigureCardEditor({
   card,
+  projectId,
   existing,
-  matches,
+  matches = [],
   change,
   choose,
   language,
+  ties = [],
+  readOnly = false,
 }: {
   card: FigureCardDraft;
+  projectId: string;
   existing?: string;
-  matches: Schema["EntityOutput"][];
-  change: (card: FigureCardDraft) => void;
-  choose: (id: string | undefined) => void;
+  matches?: Schema["EntityOutput"][];
+  change?: (card: FigureCardDraft) => void;
+  choose?: (id: string | undefined) => void;
   language: string;
+  ties?: FigureTie[];
+  readOnly?: boolean;
 }) {
   const { t } = useTranslation();
   const selected = matches.find(({ id }) => existing === id);
   const shown = selected ?? card;
+  const readonly = Boolean(selected) || readOnly;
   const data = shown.data ?? {};
   const fields: [string, string, string?][] =
     card.kind === "character"
@@ -125,7 +133,7 @@ export function FigureCardEditor({
   const field = (key: string, label: string, group?: string) => {
     const part = group ? values(data[group]) : data;
     const value = typeof part[key] === "string" ? part[key] : "";
-    if (selected) return readRow(label, value);
+    if (readonly) return readRow(label, value);
     return (
       <Field
         key={key}
@@ -138,7 +146,7 @@ export function FigureCardEditor({
             rows={1}
             value={value}
             onChange={(text) =>
-              change({
+              change?.({
                 ...card,
                 data: group
                   ? { ...data, [group]: { ...part, [key]: text || null } }
@@ -159,11 +167,13 @@ export function FigureCardEditor({
   return (
     <section className={styles.figureFields}>
       <h3 className={styles.heading}>
-        {selected
-          ? t("assist:figureReuseTitle", { name: selected.name })
-          : card.kind === "character"
-            ? t("assist:figureCreateCharacter")
-            : t("assist:figureCreateFaction")}
+        {readOnly
+          ? t("assist:figureLocalDraft")
+          : selected
+            ? t("assist:figureReuseTitle", { name: selected.name })
+            : card.kind === "character"
+              ? t("assist:figureCreateCharacter")
+              : t("assist:figureCreateFaction")}
       </h3>
       {matches.length > 0 && (
         <>
@@ -179,7 +189,7 @@ export function FigureCardEditor({
               <select
                 {...props}
                 value={existing ?? ""}
-                onChange={(event) => choose(event.target.value || undefined)}
+                onChange={(event) => choose?.(event.target.value || undefined)}
               >
                 <option value="">{t("assist:figureChooseMatch")}</option>
                 {matches.map((candidate) => (
@@ -195,7 +205,7 @@ export function FigureCardEditor({
           />
         </>
       )}
-      {selected ? (
+      {readonly ? (
         <dl className={styles.figureReadFields}>
           {readRow(t("assist:cardName"), shown.name)}
           {readRow(t("assist:cardSummary"), shown.summary ?? "")}
@@ -213,7 +223,7 @@ export function FigureCardEditor({
                 lang={language}
                 value={shown.name}
                 onChange={(event) =>
-                  change({ ...card, name: event.target.value })
+                  change?.({ ...card, name: event.target.value })
                 }
               />
             )}
@@ -227,7 +237,7 @@ export function FigureCardEditor({
                 lang={language}
                 rows={1}
                 value={shown.summary ?? ""}
-                onChange={(summary) => change({ ...card, summary })}
+                onChange={(summary) => change?.({ ...card, summary })}
               />
             )}
           />
@@ -243,28 +253,104 @@ export function FigureCardEditor({
       {hiddenRows.length > 0 && (
         <section className={styles.figureHidden}>
           <h4>{t("assist:cardHidden")}</h4>
-          {selected ? (
+          {readonly ? (
             <dl className={styles.figureReadFields}>{hiddenRows}</dl>
           ) : (
             <div className={styles.figureEditable}>{hiddenRows}</div>
           )}
         </section>
       )}
-      {Array.isArray(data.relations) && data.relations.length > 0 && (
-        <>
-          <h4>{t("assist:ties")}</h4>
-          <ul>
-            {data.relations.map((raw, index) => {
-              const relation = values(raw);
-              return typeof relation.label === "string" ? (
-                <li key={index} lang={language}>
-                  {relation.label}
-                </li>
-              ) : null;
-            })}
-          </ul>
-        </>
+      {selected ? (
+        <ExistingTies
+          projectId={projectId}
+          relations={data.relations}
+          language={language}
+        />
+      ) : (
+        <FigureTies ties={ties} language={language} />
       )}
     </section>
+  );
+}
+
+function ExistingTies({
+  projectId,
+  relations,
+  language,
+}: {
+  projectId: string;
+  relations: unknown;
+  language: string;
+}) {
+  const { t } = useTranslation();
+  const api = useApi();
+  const rows = (Array.isArray(relations) ? relations : [])
+    .map(values)
+    .flatMap(({ entity_id, label }) =>
+      typeof entity_id === "string" && typeof label === "string"
+        ? [{ id: entity_id, label }]
+        : [],
+    );
+  const ids = [...new Set(rows.map(({ id }) => id))];
+  const targets = useQueries({
+    queries: ids.map((id) => ({
+      queryKey: assistCardKeys.detail(projectId, id),
+      queryFn: async ({ signal }: { signal: AbortSignal }) =>
+        (
+          await api.GET("/api/projects/{project_id}/entities/{entity_id}", {
+            params: { path: { project_id: projectId, entity_id: id } },
+            signal,
+          })
+        ).data ?? null,
+    })),
+  });
+  if (!rows.length) return null;
+  const byId = new Map(ids.map((id, index) => [id, targets[index]]));
+  return (
+    <>
+      <h4>{t("assist:ties")}</h4>
+      <dl className={styles.figureReadFields}>
+        {rows.map(({ id, label }, index) => (
+          <div key={index} className={styles.figureReadRow}>
+            <dt lang={language}>
+              {byId.get(id)?.data?.name ??
+                t(
+                  byId.get(id)?.isPending
+                    ? "common:loading"
+                    : "assist:unknownEffect",
+                )}
+            </dt>
+            <dd lang={language}>{label}</dd>
+          </div>
+        ))}
+      </dl>
+    </>
+  );
+}
+
+export function FigureTies({
+  ties,
+  language,
+}: {
+  ties: FigureTie[];
+  language: string;
+}) {
+  const { t } = useTranslation();
+  if (!ties.length) return null;
+  return (
+    <>
+      <h4>{t("assist:ties")}</h4>
+      <dl className={styles.figureReadFields}>
+        {ties.map(({ name, how, written }, index) => (
+          <div className={styles.figureReadRow} key={index}>
+            <dt lang={language}>{name}</dt>
+            <dd>
+              <span lang={language}>{how}</span>
+              {!written && <p>{t("assist:figureTieNotWritten")}</p>}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </>
   );
 }

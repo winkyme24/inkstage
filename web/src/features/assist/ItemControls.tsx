@@ -130,9 +130,9 @@ export function ItemControls({
 
   return (
     <div className={styles.resultActions} data-kind={item.kind}>
-      {proposal && (
+      {(proposal || item.kind === "finding") && (
         <div className={styles.links}>
-          {!adopted && item.state !== "dismissed" && (
+          {proposal && !adopted && item.state !== "dismissed" && (
             <button
               type="button"
               className={styles.quiet}
@@ -474,7 +474,11 @@ function SendIdea({
       } catch {
         // The receipt stays in the current view if storage is unavailable.
       }
-      if (!item.adoption_id && item.state !== "dismissed") {
+      if (
+        item.kind !== "finding" &&
+        !item.adoption_id &&
+        item.state !== "dismissed"
+      ) {
         try {
           await patchItem(api, projectId, item.run_id, item.id, {
             state: "dismissed",
@@ -504,7 +508,11 @@ function SendIdea({
     <ConfirmDialog
       open
       title={t("assist:sendIdea")}
-      description={t("assist:sendIdeaHelp")}
+      description={t(
+        item.kind === "finding"
+          ? "assist:sendFindingIdeaHelp"
+          : "assist:sendIdeaHelp",
+      )}
       confirmLabel={t("assist:sendIdea")}
       confirmDisabled={unknown || dismissFailed || tooLong}
       onOpenChange={(open) => {

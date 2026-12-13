@@ -207,7 +207,12 @@ async def test_card_composition_and_reuse_instead_of_duplicate(client, configure
         "Third",
     ]
     assert first["enters_at"] == node and second["enters_at"] is None
-    assert first["ties"] == character["content"]["ties"]
+    assert first["ties"] == [
+        {**tie, "written": written}
+        for tie, written in zip(
+            character["content"]["ties"], (True, True, False, False), strict=True
+        )
+    ]
 
     character_card = EntityContent.model_validate(first["cards"][0])
     assert character_card.kind == "character" and character_card.summary == first["who"]

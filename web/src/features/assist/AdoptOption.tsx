@@ -24,7 +24,7 @@ import { adoptionLanding, refreshAdoption } from "./adoption-data";
 import type { AdoptionNode, Landing, NodeIndex } from "./adoption-data";
 import { ItemControls } from "./ItemControls";
 import { FigureCardEditor, useFigureMatches } from "./FigureCardEditor";
-import type { FigureCardDraft } from "./FigureCardEditor";
+import type { FigureCardDraft, FigureTie } from "./FigureCardEditor";
 import { adoptionKeys } from "./keys";
 import { runPath } from "./queries";
 import type { Item, Run } from "./queries";
@@ -82,6 +82,7 @@ type Options = {
   reasons?: ReactNode;
   openAdoption: (id: string) => void;
   figureCard?: FigureCardDraft;
+  figureTies?: FigureTie[];
 };
 
 type AdoptionDraft = {
@@ -156,14 +157,29 @@ export function AdoptOption(props: Options) {
   const entry =
     active.data?.[0]?.id ??
     (accepted && active.dataUpdatedAt <= accepted.at ? accepted.id : undefined);
+  const localCard = draft.fields.figureCard
+    ? figureFromDraft(draft.fields.figureCard, props.figureCard)
+    : undefined;
+  const cardDraft = localCard && (
+    <FigureCardEditor
+      card={localCard}
+      projectId={projectId}
+      ties={props.figureTies}
+      language={props.language}
+      readOnly
+    />
+  );
   const controls = (
     <ItemControls
       projectId={projectId}
       item={entry ? { ...item, adoption_id: entry } : item}
       title={props.title}
-      ideaText={
-        draft.fields.nodes ? draftOutlineText(draft.fields.nodes) : undefined
-      }
+      ideaText={ideaText(
+        item,
+        props.title,
+        draft.fields.nodes,
+        localCard ?? props.figureCard,
+      )}
     />
   );
   const receipt = accepted?.id === entry ? accepted : undefined;
@@ -212,7 +228,9 @@ export function AdoptOption(props: Options) {
     return (
       <>
         <Notice
-          tone={local || receipt?.elsewhere ? "warning" : "success"}
+          tone={
+            local || localCard || receipt?.elsewhere ? "warning" : "success"
+          }
           action={
             <QuietAction ref={receiptFocus} onClick={() => openAdoption(entry)}>
               {t("assist:undoReview")}
@@ -229,12 +247,18 @@ export function AdoptOption(props: Options) {
                 : actual
                   ? t("assist:adoptedElsewhereWritten")
                   : t("assist:adoptedElsewhereOriginal")
-              : local
+              : local || localCard
                 ? t("assist:adoptedDraftKept")
                 : t("assist:optionAdopted")}
         </Notice>
         {displayed && (
           <WrittenNodes nodes={displayed} language={props.language} />
+        )}
+        {cardDraft}
+        {draft.other && (
+          <QuietAction onClick={draft.recover}>
+            {t("assist:recover")}
+          </QuietAction>
         )}
         {!local && !actual && written.isFetching && <LoadingState />}
         {!local && written.error && (
@@ -255,6 +279,7 @@ export function AdoptOption(props: Options) {
     return (
       <>
         {readOnly}
+        {cardDraft}
         <LoadingState />
         {controls}
       </>
@@ -271,6 +296,7 @@ export function AdoptOption(props: Options) {
           message={active.error.message}
           retry={() => void active.refetch()}
         />
+        {cardDraft}
         {controls}
       </>
     );
@@ -295,6 +321,7 @@ export function AdoptOption(props: Options) {
     <AdoptionEditor
       {...props}
       draft={draft}
+      cardDraft={cardDraft}
       restoreFocus={() => receiptFocus.current}
       complete={(receipt) =>
         setAccepted({ ...receipt, at: active.dataUpdatedAt })
@@ -313,11 +340,14 @@ function AdoptionEditor({
   language,
   reasons,
   figureCard,
+  figureTies,
+  cardDraft,
   draft,
   restoreFocus,
   complete,
 }: Options & {
   draft: ReturnType<typeof useHelpDraft<AdoptionDraft>>;
+  cardDraft?: ReactNode;
   restoreFocus: () => HTMLElement | null;
   complete: (receipt: Receipt) => void;
 }) {
@@ -518,11 +548,12 @@ function AdoptionEditor({
         </section>
         {reasons}
       </div>
+      {cardDraft}
       <ItemControls
         projectId={projectId}
         item={item}
         title={title}
-        ideaText={draft.fields.nodes ? draftOutlineText(nodes) : undefined}
+        ideaText={ideaText(item, title, draft.fields.nodes, card)}
         trailing={
           <div className={styles.adoptActions}>
             {draft.changed && (
@@ -569,6 +600,8 @@ function AdoptionEditor({
               <div>
                 <FigureCardEditor
                   card={card}
+                  projectId={projectId}
+                  ties={figureTies}
                   existing={existing?.id}
                   matches={matches.data ?? []}
                   choose={(id) => draft.change({ existingCardId: id ?? null })}
@@ -666,12 +699,50 @@ function figureFromDraft(serialized?: string, proposal?: FigureCardDraft) {
   if (!serialized || !proposal) return proposal;
   try {
     const stored = JSON.parse(serialized) as FigureCardDraft | null;
-    return stored?.kind === proposal.kind && typeof stored.name === "string"
-      ? stored
-      : proposal;
+    if (stored?.kind !== proposal.kind || typeof stored.name !== "string")
+      return proposal;
+    return {
+      ...stored,
+      data: {
+        ...stored.data,
+        ...(proposal.kind === "character"
+          ? { relations: proposal.data?.relations ?? [] }
+          : {}),
+      },
+    };
   } catch {
     return proposal;
   }
+}
+
+function ideaText(
+  item: Item,
+  title: string,
+  nodes?: DraftNode[],
+  card?: FigureCardDraft,
+) {
+  if (!card) return nodes ? draftOutlineText(nodes) : undefined;
+  const { persona, true_self, ...other } = card.data ?? {};
+  const values = (group: unknown) =>
+    group && typeof group === "object" ? Object.values(group) : [];
+  return [
+    ...new Set(
+      [
+        card.name,
+        card.summary,
+        ...values(persona),
+        ...values(true_self),
+        ...Object.entries(other).flatMap(([key, value]) =>
+          key === "relations" ? [] : [value],
+        ),
+        nodes ? draftOutlineText(nodes) : title,
+        item.content.holds_because,
+      ].filter(
+        (value): value is string =>
+          typeof value === "string" && Boolean(value.trim()),
+      ),
+    ),
+  ].join("\n\n");
 }
 
 function ChangedOutline({

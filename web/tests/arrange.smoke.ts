@@ -180,6 +180,24 @@ test("compares, adopts and undoes an ordering while protecting a changed piece",
   await confirm
     .getByRole("button", { name: labels.adopt, exact: true })
     .click();
+  await expect(
+    page.getByRole("button", { name: labels.undoReview }),
+  ).toBeVisible();
+  await expect(
+    page.getByText(
+      labels.arrangeCardCount
+        .replace("{{pieces}}", "1")
+        .replace("{{gaps}}", "1"),
+    ),
+  ).toBeVisible();
+  await page.reload();
+  await expect(
+    page.getByText(
+      labels.arrangeCardCount
+        .replace("{{pieces}}", "1")
+        .replace("{{gaps}}", "1"),
+    ),
+  ).toBeVisible();
   await page.getByRole("button", { name: labels.undoReview }).click();
   await otherAdopt.click();
   await expect(other.getByText(labels.arrangeAdoptedElsewhere)).toBeVisible();

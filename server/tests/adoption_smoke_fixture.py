@@ -110,7 +110,8 @@ class AdoptionSmokeAdapter(FakeAdapter):
         self, request: TextRequest, credential: ProviderCredential
     ) -> TextResult:
         if any(
-            "Arrangement smoke fixture" in message.content for message in request.messages
+            "Arrangement smoke fixture" in message.content
+            for message in request.messages
         ):
             return await fixture_result(request, credential, ordering(request))
         if any("Cast smoke fixture" in block.content for block in request.messages):
@@ -137,7 +138,10 @@ class AdoptionSmokeAdapter(FakeAdapter):
                             "methods": "用剩下的铜片修表",
                             "line": "不拿别人的船票",
                             "not_a_mask": "她也喜欢安静的早晨。",
-                            "ties": [],
+                            "ties": [
+                                {"name": "许师傅", "how": "一起修过渡口的钟。"},
+                                {"name": "纸伞客", "how": "托她看过一只表。"},
+                            ],
                             "enters_at": None,
                             "scale": "recurring",
                         },

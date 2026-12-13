@@ -89,9 +89,13 @@ test("reuses a matched figure, writes a hidden field and follows a finding", asy
     }
   }
 
-  async function run(tool: Schema["RunCreate"]["tool"], note: string) {
+  async function run(
+    tool: Schema["RunCreate"]["tool"],
+    note: string,
+    anchor: Schema["Anchor"] = {},
+  ) {
     const response = await page.request.post(base + "/assist/runs", {
-      data: { tool, anchor: {}, input: { note } },
+      data: { tool, anchor, input: { note } },
     });
     expect(response.status()).toBe(202);
     const { id } = (await response.json()) as Schema["RunOutput"];
@@ -135,6 +139,9 @@ test("reuses a matched figure, writes a hidden field and follows a finding", asy
   await dialog
     .getByRole("textbox", { name: labels.cardHiddenMotive })
     .fill("想让冬天也能开船。");
+  await expect(dialog.getByText("许师傅", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("纸伞客", { exact: true })).toBeVisible();
+  await expect(dialog.getByText(labels.figureTieNotWritten)).toHaveCount(1);
   await expect(dialog.getByText(labels.figureUnplaced)).toBeVisible();
   await expect(
     dialog.getByRole("heading", { name: labels.confirmAdoption }),
@@ -155,6 +162,81 @@ test("reuses a matched figure, writes a hidden field and follows a finding", asy
     true_self: { motive: "想让冬天也能开船。" },
   });
 
+  await run("enrich_cast", "Cast smoke fixture");
+  await page
+    .getByRole("button", { name: /拾贝人/u })
+    .click({ timeout: 20_000 });
+  await adopt().click();
+  const localMotive = "想把碎贝壳拼成一只船。";
+  await dialog
+    .getByRole("textbox", { name: labels.cardHiddenMotive })
+    .fill(localMotive);
+  const runId = new URL(page.url()).searchParams.get("run");
+  const cast = (await (
+    await page.request.get(`${base}/assist/runs/${runId}`)
+  ).json()) as Schema["RunDetail"];
+  const option = cast.items.find(({ content }) => content.name === "拾贝人");
+  if (!option) throw new Error("Missing fixture option.");
+  const figure = option.content as Schema["FigureContent"];
+  const adopted = await page.request.post(
+    `${base}/assist/runs/${runId}/items/${option.id}/adopt`,
+    {
+      data: { nodes: figure.nodes, cards: figure.cards },
+    },
+  );
+  await expect(adopted).toBeOK();
+  await dialog.getByRole("button", { name: labels.adopt, exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: labels.figureLocalDraft }),
+  ).toBeVisible();
+  await expect(page.getByText(localMotive, { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: labels.sendIdea }).click();
+  await expect(
+    dialog.getByRole("textbox", { name: labels.ideaText }),
+  ).toHaveValue(new RegExp(localMotive));
+  await page.keyboard.press("Escape");
+
+  const boundaries = [];
+  for (const title of ["清点铜片", "给船系绳"]) {
+    const response = await page.request.post(base + "/outline/nodes", {
+      data: { title },
+    });
+    await expect(response).toBeOK();
+    boundaries.push((await response.json()) as Schema["NodeDetail"]);
+  }
+  const [left, right] = boundaries;
+  await run("enrich_cast", "Cast smoke fixture", {
+    after_id: left!.id,
+    before_id: right!.id,
+  });
+  await page
+    .getByRole("button", { name: /拾贝人/u })
+    .click({ timeout: 20_000 });
+  await adopt().click();
+  const orphanedMotive = "想攒钱换一只新水壶。";
+  // Change the proposed name so the previous adoption does not select a match.
+  await dialog
+    .getByRole("textbox", { name: labels.cardName })
+    .fill("带水壶的人");
+  await dialog
+    .getByRole("textbox", { name: labels.cardHiddenMotive })
+    .fill(orphanedMotive);
+  await page.keyboard.press("Escape");
+  await expect(
+    await page.request.delete(
+      `${base}/outline/nodes/${left!.id}?revision=${left!.revision}`,
+    ),
+  ).toBeOK();
+  await page.reload();
+  await page.getByRole("button", { name: /拾贝人/u }).click();
+  await expect(adopt()).toBeDisabled();
+  await expect(page.getByText(orphanedMotive, { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: labels.sendIdea }).click();
+  await expect(
+    dialog.getByRole("textbox", { name: labels.ideaText }),
+  ).toHaveValue(new RegExp(orphanedMotive));
+  await page.keyboard.press("Escape");
+
   await run("stress_test", "Finding smoke fixture");
   await expect(
     page.getByRole("button", { name: labels.makeFindingGap }),
@@ -168,12 +250,45 @@ test("reuses a matched figure, writes a hidden field and follows a finding", asy
     .getByRole("button", { name: patterns.save, exact: true })
     .click();
   await expect(page.getByText(labels.findingGapSaved)).toBeVisible();
+  await page.reload();
+  await expect(page.getByText(labels.findingGapSaved)).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: labels.makeFindingGap }),
+  ).toBeDisabled();
   await page.getByRole("button", { name: labels.findingRule }).click();
   await capture("finding-rule");
+  await page.route(
+    "**/assist/runs/*/items/*",
+    async (route) => {
+      const response = await route.fetch();
+      expect(response.status()).toBe(200);
+      await route.abort("failed");
+    },
+    { times: 1 },
+  );
   await dialog
     .getByRole("button", { name: patterns.save, exact: true })
     .click();
   await expect(page.getByText(labels.findingRuleSaved)).toBeVisible();
+  await page.reload();
+  await expect(page.getByText(labels.findingRuleSaved)).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: labels.findingRule }),
+  ).toBeDisabled();
+  const rules = await page.request.get(base + "/rules");
+  expect(await rules.json()).toHaveLength(1);
+  await page.getByRole("button", { name: labels.markFindingResolved }).click();
+  await expect(
+    page.getByText(labels.findingFixed, { exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: labels.sendIdea }).click();
+  await expect(
+    dialog.getByRole("textbox", { name: labels.ideaText }),
+  ).toHaveValue(/没有交代船为什么在天黑前停航。/);
+  await dialog.getByRole("button", { name: labels.sendIdea }).click();
+  await expect(
+    page.getByRole("link", { name: labels.ideaSaved }),
+  ).toBeVisible();
   await capture("findings-saved");
   await page.getByRole("button", { name: labels.followFinding }).click();
   await expect(
