@@ -24,8 +24,7 @@ import { useApi } from "../../shell/api-context";
 import { useProject } from "../../shell/project-context";
 import { useSignedInUser } from "../../shell/user-context";
 import { HelpWorkspace } from "../assist/HelpWorkspace";
-import { runKeys } from "../assist/keys";
-import type { Run } from "../assist/queries";
+import { useRun } from "../assist/queries";
 import { selectionFromRun, stretchRows } from "../assist/selectionContext";
 import { NodeEditor } from "./NodeEditor";
 import { OutlineTree } from "./OutlineTree";
@@ -220,19 +219,21 @@ export function Outline() {
   const didRestoreScroll = useRef(false);
   const tree = useQuery({
     queryKey: outlineKeys.tree(project.id),
-    queryFn: async ({ signal }) =>
-      (
-        await api.GET("/api/projects/{project_id}/outline/nodes", {
+    queryFn: async ({ signal }) => {
+      const { data } = await api.GET(
+        "/api/projects/{project_id}/outline/nodes",
+        {
           params: { path: { project_id: project.id } },
           signal,
-        })
-      ).data,
+        },
+      );
+      if (!data || Array.isArray(data))
+        throw new ApiError(0, "unexpected", t("errors:unexpected"));
+      return data;
+    },
   });
   const first = tree.data?.tree[0]?.id ?? tree.data?.unplaced[0]?.id;
-  const run = useQuery<Run>({
-    queryKey: runKeys.detail(project.id, params.get("run") ?? ""),
-    enabled: false,
-  });
+  const run = useRun(project.id, params.get("run"), false);
   const range = useMemo(() => {
     if (!tree.data || !helpOpen) return undefined;
     const selection = run.data

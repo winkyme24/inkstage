@@ -16,7 +16,7 @@ from app.core.security import LoginThrottle, Passwords, token_digest
 from app.core.user_text import UserText, reject_controls
 from app.db.base import utc_now
 from app.db.models.accounts import LoginSession, Status, User
-from app.db.session import SessionDependency
+from app.db.session import SessionDependency, WriteSession, write_session
 from app.services.accounts import normalize_email, revoke_sessions
 
 router = APIRouter()
@@ -72,6 +72,7 @@ async def login(
     if reservation is None:
         raise AppError("auth.invalid_credentials", 401)
     user = await session.scalar(select(User).where(User.email == data.email))
+    await session.commit()
     valid = await passwords.verify(
         user.password_hash if user is not None else passwords.dummy_hash,
         data.password,
@@ -79,8 +80,16 @@ async def login(
     if user is None or not valid or user.status != Status.ACTIVE:
         raise AppError("auth.invalid_credentials", 401)
     await throttle.clear(data.email, reservation)
-    start_session(session, response, settings, user)
-    return UserOutput.model_validate(user)
+    async with write_session(request) as writer:
+        current = await writer.get(User, user.id, with_for_update=True)
+        if (
+            current is None
+            or current.status != Status.ACTIVE
+            or current.password_hash != user.password_hash
+        ):
+            raise AppError("auth.invalid_credentials", 401)
+        start_session(writer, response, settings, current)
+        return UserOutput.model_validate(current)
 
 
 def start_session(
@@ -116,7 +125,7 @@ async def logout(
     request: Request,
     response: Response,
     user: CurrentUser,
-    session: SessionDependency,
+    session: WriteSession,
 ) -> None:
     current: LoginSession = request.state.login_session
     await session.execute(delete(LoginSession).where(LoginSession.id == current.id))
@@ -139,16 +148,26 @@ async def change_password(
 ) -> None:
     passwords: Passwords = request.app.state.passwords
     throttle: LoginThrottle = request.app.state.login_throttle
+    await session.commit()
     reservation = await throttle.reserve(user.email)
     if reservation is None or not await passwords.verify(
         user.password_hash, data.current_password
     ):
         raise AppError("auth.current_password_incorrect", 403)
     await throttle.clear(user.email, reservation)
-    user.password_hash = await passwords.hash(data.new_password)
-    user.must_change_password = False
-    current: LoginSession = request.state.login_session
-    await revoke_sessions(session, user.id, except_id=current.id)
+    new_hash = await passwords.hash(data.new_password)
+    login_session: LoginSession = request.state.login_session
+    async with write_session(request) as writer:
+        current = await writer.get(User, user.id, with_for_update=True)
+        if (
+            current is None
+            or current.status != Status.ACTIVE
+            or current.password_hash != user.password_hash
+        ):
+            raise AppError("auth.current_password_incorrect", 403)
+        current.password_hash = new_hash
+        current.must_change_password = False
+        await revoke_sessions(writer, user.id, except_id=login_session.id)
 
 
 @router.patch("/api/me")
@@ -156,13 +175,17 @@ async def update_profile(
     data: ProfileInput,
     request: Request,
     user: CurrentUser,
+    session: WriteSession,
 ) -> UserOutput:
     settings: Settings = request.app.state.settings
+    current = await session.get(User, user.id, with_for_update=True)
+    if current is None or current.status != Status.ACTIVE:
+        raise AppError("auth.authentication_required", 401)
     if data.locale is not None:
         if data.locale not in settings.supported_locales:
             raise AppError("validation_failed", 422)
-        user.locale = data.locale
+        current.locale = data.locale
         request.state.locale = data.locale
     if data.display_name is not None:
-        user.display_name = data.display_name
-    return UserOutput.model_validate(user)
+        current.display_name = data.display_name
+    return UserOutput.model_validate(current)

@@ -200,7 +200,7 @@
     -1 * (var(--size-range-endpoint) + var(--border-range-line)) / 2
   );
   inset-block-start: calc(-1 * var(--size-range-endpoint) / 2);
-  border-radius: 50%;
+  border-radius: var(--radius-round-marker);
   background: var(--color-range-line);
 }
 

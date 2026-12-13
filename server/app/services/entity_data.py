@@ -12,7 +12,7 @@ from pydantic import (
 )
 
 from app.core.errors import AppError
-from app.core.user_text import STORED_TEXT, UserText
+from app.core.user_text import STORED_TEXT, UserJsonObject, UserText
 from app.db.models.entities import Entity
 
 type EntityKind = Literal["character", "place", "faction", "item", "lore"]
@@ -150,7 +150,7 @@ class EntityContent(StrictFields):
     name: ShortText
     aliases: AliasList = Field(default_factory=list)
     summary: CardText | None = None
-    data: dict[str, object] = Field(default_factory=dict)
+    data: UserJsonObject = Field(default_factory=dict)
     provenance: Provenance | None = None
     sources: SourceList = Field(default_factory=list)
     secret: Annotated[bool, Field(strict=True)] = False
