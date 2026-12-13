@@ -296,14 +296,16 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
   }
 
   function stage(changes: Partial<Fields>) {
+    // Our write can be confirmed before React commits the corresponding base.
+    const confirmed = confirmedRecord.current;
     const edited = {
       ...current.current?.fields,
       ...changes,
     };
     const result = store.write<Fields>(
       scope,
-      current.current?.revision ?? revision(base),
-      title({ ...fields(base), ...edited }),
+      current.current?.revision ?? revision(confirmed),
+      title({ ...fields(confirmed), ...edited }),
       edited,
       current.current?.retryRequired,
       current.current?.source,
@@ -637,8 +639,7 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
           (versioned && revision(latest) < revision(confirmedRecord.current))
         )
           return { status: "unsaved", reason: "failed" };
-        confirmedRecord.current = latest;
-        confirmedFromResponse.current = true;
+        setBase(remember(latest));
       }
       return { status: "confirmed", record: confirmedRecord.current };
     }

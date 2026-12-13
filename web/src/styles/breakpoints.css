@@ -6,6 +6,7 @@
 @custom-media --breakpoint-book-stacked (max-width: 1180px);
 @custom-media --breakpoint-wide-inline (min-width: 1600px);
 @custom-media --breakpoint-wide-block (min-height: 920px);
+@custom-media --breakpoint-scene-compare (min-width: 1800px);
 
 /* Preserve the existing custom properties for consumers of the skin tokens. */
 :root {
