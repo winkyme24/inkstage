@@ -140,6 +140,10 @@ describe("shell session and route guards", () => {
       expect(
         await screen.findByRole("heading", { name: "Sign in" }),
       ).toBeVisible();
+      expect(container.querySelector("main img[alt='']")).toHaveAttribute(
+        "src",
+        "/assets/lighthouse.svg",
+      );
       expect(requests).toEqual(["meta", "identity"]);
       await accessible(container);
       await login();
@@ -357,6 +361,10 @@ describe("shell session and route guards", () => {
       );
       const { container } = await show(path);
       await screen.findByRole("heading", { name: "Change password" });
+      expect(container.querySelector("main img[alt='']")).toHaveAttribute(
+        "src",
+        "/assets/lighthouse.svg",
+      );
       expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
       expect(metaLoads).toBe(1);
       if (path !== "/projects") return;

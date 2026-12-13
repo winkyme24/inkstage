@@ -613,13 +613,15 @@ One line is one PR. **Review** follows `docs/workflow.md` rule 2: "final" means 
 
 **What can start together.** B0, U1, B1, B2, B3, B5, B6 and F1 have no dependency on one another. B4 follows B3; B7 follows B3 and B4. After F2a: F2b, F4, F5, F6, F12, F13, F14 and F15 are independent of one another. The outline chain is the critical path: F6 → F7, and F6 → F8 → F9 → F10 / F11; F7 and F8 run side by side.
 
-**What waits for the owner.** Only F2c, the skin. F1 and F2a use neutral tokens; every screen task builds on the tokens and gets its look when F2c lands, so the visual choice does not hold up structure.
+**Visual direction.** The owner has chosen the skin for F2c. F1 and F2a use neutral tokens, and screen tasks use the approved visual roles as F2c lands.
 
 **First usable point for the owner:** the Windows package (B8) with F2a, F2b, F4, F3, F6, F7 and F8: double-click, create the account, add a key, build an outline by hand, ask every tool and read what it says, send options to the idea pool. **Adoption follows with F9**, as soon as U2 is merged; U1 and U2 start at the same time as everything else so that the interval is short.
 
 Final reviews in total: B2, B3, B4, B5, B6, B7, B8, F1, F2a; then B11; B10 if built; U1 and U2 under their own design.
 
 ## 14. Visual brief
+
+**Chosen on 2026-12-13.** The [visual specification](visual.md) records the approved direction. The brief below records the original design exercise.
 
 This section is written to be handed over on its own. Everything a designer needs is inside it.
 
@@ -784,9 +786,11 @@ The designers should know how their work will be judged; the owner should use th
 4. **No code signing for now;** the Windows warning is accepted and stated in the release notes.
 5. **The Chinese terms of 12.3 are the working default,** aligned with the Markdown export where the two differed.
 
-**Still the owner's:**
+**Decided by the owner** (2026-12-13):
 
-6. **The visual direction,** after the three mockups arrive (section 14). Only task F2c waits for it.
+6. **The visual direction**, recorded in the [visual specification](visual.md).
+
+**Still the owner's:**
 7. **Whether the owner reaches model providers through a proxy.** If yes, B10 is built before F4; if no, it stays in the backlog.
 
 **Amendments this design needs in `AGENTS.md`.** Made in this PR, as their own commit. Three lines:
