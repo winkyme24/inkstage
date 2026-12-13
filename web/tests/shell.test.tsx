@@ -522,14 +522,16 @@ describe("authentication form errors", () => {
   it("keeps pending form input in place when an asset reload is requested", async () => {
     await show();
     const email = await screen.findByLabelText("Email");
-    fireEvent.change(email, { target: { value: account.email } });
+    const user = userEvent.setup();
+    await user.type(email, account.email);
     const requestReload = () =>
       window.dispatchEvent(
         new Event("inkstage:before-asset-reload", { cancelable: true }),
       );
-    expect(requestReload()).toBe(false);
+    // The form can be visible before its reload listener is installed.
+    await waitFor(() => expect(requestReload()).toBe(false));
     expect(email).toHaveValue(account.email);
-    fireEvent.change(email, { target: { value: "" } });
+    await user.clear(email);
     expect(requestReload()).toBe(true);
   });
 

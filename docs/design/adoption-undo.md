@@ -13,7 +13,7 @@
 >
 > 分三步做，每步一个 PR：先记账，再撤销，最后补上"撤销后再次采纳"所需的版本号处理。
 
-Status: **proposed**; approved when this PR is merged. Author: architect. Nothing here is implemented; tasks are cut from section 10 once it is merged.
+Status: **proposed**; approved when this PR is merged. Author: architect. Nothing here is implemented; tasks are cut from section 10 once it is merged. `scene-workbench.md` section 8 says what adoption and undo learn about scenes.
 
 All examples are invented (`AGENTS.md` rule 1).
 
