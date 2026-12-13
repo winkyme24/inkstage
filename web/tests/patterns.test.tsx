@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -507,6 +508,62 @@ describe.each(["en", "zh-CN"] as const)("shared patterns in %s", (locale) => {
     await vi.waitFor(() => expect(remove).toHaveFocus());
     expect(confirmAction).not.toHaveBeenCalled();
   });
+});
+
+it("unlocks confirmation after a void handler's request fails", async () => {
+  let failRequest = () => {};
+  const attempt = vi.fn();
+  function RequestDialog() {
+    const [open, setOpen] = useState(true);
+    const [busy, setBusy] = useState(false);
+    const [failed, setFailed] = useState(false);
+    function submit() {
+      attempt();
+      setFailed(false);
+      setBusy(true);
+      void new Promise<void>((_, reject) => {
+        failRequest = () => reject(new Error("Request failed"));
+      }).catch(() => {
+        setFailed(true);
+        setBusy(false);
+      });
+    }
+    return (
+      <ConfirmDialog
+        open={open}
+        onOpenChange={setOpen}
+        title="Remove record?"
+        confirmLabel="Remove"
+        busy={busy}
+        onConfirm={submit}
+      >
+        {failed && <p role="alert">Request failed</p>}
+      </ConfirmDialog>
+    );
+  }
+
+  await show("en", <RequestDialog />);
+  const user = userEvent.setup();
+  const dialog = screen.getByRole("dialog");
+  const confirm = within(dialog).getByRole("button", { name: "Remove" });
+  const cancel = within(dialog).getByRole("button", { name: "Cancel" });
+  const close = within(dialog).getByRole("button", { name: "Close" });
+  await user.click(confirm);
+  expect(cancel).toBeDisabled();
+  expect(close).toBeDisabled();
+  await user.keyboard("{Escape}");
+  expect(dialog).toBeVisible();
+
+  await act(async () => failRequest());
+  expect(screen.getByRole("alert")).toHaveTextContent("Request failed");
+  expect(cancel).toBeEnabled();
+  expect(close).toBeEnabled();
+  expect(confirm).not.toHaveAttribute("aria-disabled");
+  await user.click(confirm);
+  expect(attempt).toHaveBeenCalledTimes(2);
+  await act(async () => failRequest());
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
 // The server's minimum-length validation should name the specific password field.

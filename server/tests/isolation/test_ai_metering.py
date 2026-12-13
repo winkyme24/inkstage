@@ -259,13 +259,66 @@ async def test_failover_by_error_class(
     page = (await client.get("/api/me/usage/actions")).json()
     assert page[0]["status"] == ("succeeded" if tries == 2 else "failed")
     detail = (await client.get(f"/api/me/usage/actions/{page[0]['id']}")).json()
-    assert len(detail["calls"]) == tries
-    assert detail["calls"][0]["error_class"] == failure.__name__
-    assert detail["calls"][0]["status"] == "error"
+    attempts = detail["calls"]
+    assert [attempt["attempt"] for attempt in attempts] == list(range(1, tries + 1))
+    assert attempts[0]["error_class"] == failure.__name__
+    assert attempts[0]["status"] == "error"
+    if tries == 2:
+        assert attempts[1]["status"] == "ok"
     async with fake.meter.read() as session:
         assert (await CredentialRepository(session, user.id).get(first)).status == (
             "invalid" if failure is AuthFailed else "active"
         )
+
+
+async def test_usage_detail_orders_tied_attempts(
+    fake: AiRouter, client: AsyncClient, account_factory: AccountFactory
+) -> None:
+    user = await account_factory()
+    await login(client, user.email)
+    credential_id = await add_credential(client)
+    recorded_at = datetime(2026, 1, 1, tzinfo=UTC)
+    later = recorded_at + timedelta(seconds=1)
+    async with fake.meter.write.begin() as session:
+        action = await actions(session, user.id).create(
+            type="playground",
+            status="succeeded",
+            created_at=recorded_at,
+            finished_at=later,
+        )
+        # Reverse UUID order within each timestamp. The later call starts at attempt 1.
+        for at, identifier, number, status, error in (
+            (recorded_at, 2, 1, "error", "RateLimited"),
+            (recorded_at, 1, 2, "ok", None),
+            (later, 4, 1, "error", "RateLimited"),
+            (later, 3, 2, "ok", None),
+        ):
+            await calls(session, user.id).create(
+                id=UUID(int=identifier),
+                action_id=action.id,
+                attempt=number,
+                provider="anthropic",
+                model="sample",
+                credential_id=credential_id,
+                streamed=False,
+                status=status,
+                error_class=error,
+                latency_ms=0,
+                usage_reported=False,
+                usage_complete=False,
+                created_at=at,
+            )
+    detail = await client.get(f"/api/me/usage/actions/{action.id}")
+    assert detail.status_code == 200, detail.text
+    assert [
+        (datetime.fromisoformat(row["created_at"]), row["attempt"], row["status"])
+        for row in detail.json()["calls"]
+    ] == [
+        (recorded_at, 1, "error"),
+        (recorded_at, 2, "ok"),
+        (later, 1, "error"),
+        (later, 2, "ok"),
+    ]
 
 
 @pytest.mark.parametrize("after_delta", [False, True])
