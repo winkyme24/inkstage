@@ -83,6 +83,8 @@
   "receiptFigures": "{{kept}} 字进入场和标题，{{reported}} 字另列报告",
   "textFindings": "未收录的文字",
   "otherFindings": "格式与其他说明",
+  "symbolDetail": "字体 {{font}} · 符号代码 {{code}}",
+  "numberDetail": "自动编号定义 {{id}}",
   "kept": "进入场和标题的字",
   "reported": "另列在报告里的字",
   "source": "文件中的字",

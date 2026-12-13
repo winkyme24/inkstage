@@ -115,12 +115,7 @@
   font-weight: var(--weight-normal);
   line-height: var(--pattern-import-sample-leading);
   -webkit-text-stroke: var(--pattern-import-sample-stroke) currentColor;
-  --sample-row: calc(var(--pattern-import-sample-leading) * 1em);
-  background: repeating-linear-gradient(
-    transparent 0 calc(var(--sample-row) - var(--border-width)),
-    var(--color-manuscript-rule) calc(var(--sample-row) - var(--border-width))
-      var(--sample-row)
-  );
+  background: var(--pattern-import-sample-rules);
   margin-block: var(--space-2) var(--space-4);
 }
 

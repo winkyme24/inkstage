@@ -87,6 +87,8 @@
   "receiptFigures": "{{kept}} characters kept in scenes and headings, {{reported}} listed in the report",
   "textFindings": "Text left out",
   "otherFindings": "Formatting and other notes",
+  "symbolDetail": "Font {{font}} · symbol code {{code}}",
+  "numberDetail": "Numbering definition {{id}}",
   "kept": "Characters kept",
   "reported": "Characters in the report",
   "source": "Characters in the file",

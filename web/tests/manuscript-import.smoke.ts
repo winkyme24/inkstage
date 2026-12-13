@@ -62,13 +62,18 @@ const source = {
     "第一章 蓝色的大门\n雨停后，林岚合上了蓝色的大门。\n\n第二章 南码头\n渡船上的年轻人点起了灯。",
 };
 
-async function capture(page: Page, locale: string, state: string) {
+async function capture(
+  page: Page,
+  locale: string,
+  state: string,
+  fullPage = true,
+) {
   const folder = process.env.INKSTAGE_MANUSCRIPT_SCREENSHOTS;
   if (!folder) return;
   await mkdir(folder, { recursive: true });
   await page.screenshot({
     path: join(folder, `${locale}-${state}.png`),
-    fullPage: true,
+    fullPage,
   });
 }
 
@@ -173,6 +178,7 @@ for (const locale of ["en", "zh-CN"] as const) {
         const receipt =
           (await response.json()) as components["schemas"]["ImportedManuscript"];
         if (!firstReceipt) {
+          expect(response.status()).toBe(201);
           firstReceipt = receipt;
           return route.abort("failed");
         }
@@ -293,7 +299,7 @@ test("reviews doubtful splits in a 500-chapter manuscript at both design sizes",
         width,
         height: width === 1366 ? 768 : 1080,
       });
-      await capture(page, "zh-CN", `review-${width}-wrong-encoding`);
+      await capture(page, "zh-CN", `review-${width}-wrong-encoding`, false);
     }
     await page.setViewportSize({ width: 600, height: 900 });
     const sampleRegion = page.getByRole("region", { name: "读出来的文字" });
@@ -321,7 +327,7 @@ test("reviews doubtful splits in a 500-chapter manuscript at both design sizes",
       await page
         .getByRole("heading", { name: "核对分章" })
         .scrollIntoViewIfNeeded();
-      await capture(page, "zh-CN", `review-${width}-overview`);
+      await capture(page, "zh-CN", `review-${width}-overview`, false);
       for (const id of doubt) {
         await page.getByRole("button", { name: "下一处", exact: true }).click();
         const row = page.locator("li[data-review-target]");
@@ -337,12 +343,12 @@ test("reviews doubtful splits in a 500-chapter manuscript at both design sizes",
           ).toBeInViewport();
           await expect(page.getByText("这一章会另场接写")).toBeVisible();
         }
-        await capture(page, "zh-CN", `review-${width}-finding-${id}`);
+        await capture(page, "zh-CN", `review-${width}-finding-${id}`, false);
       }
       await pager.selectOption({ value: "9" });
       await excluded.scrollIntoViewIfNeeded();
       await expect(excluded).not.toBeChecked();
-      await capture(page, "zh-CN", `review-${width}-excluded`);
+      await capture(page, "zh-CN", `review-${width}-excluded`, false);
     }
     await page.getByRole("button", { name: words.report }).click();
     await page.getByText("选择不导入", { exact: false }).click();

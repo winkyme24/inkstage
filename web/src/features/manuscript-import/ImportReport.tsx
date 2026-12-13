@@ -32,7 +32,12 @@ export function ImportReport({
     const notes = new Map<Finding["kind"], Finding[]>();
     for (const finding of report.findings) {
       const grouped =
-        finding.characters > 0 || finding.kind === "excluded" ? text : notes;
+        finding.characters > 0 ||
+        finding.kind === "excluded" ||
+        finding.kind === "undefined_number" ||
+        finding.kind === "undefined_symbol"
+          ? text
+          : notes;
       const group = grouped.get(finding.kind);
       if (group) group.push(finding);
       else grouped.set(finding.kind, [finding]);
@@ -57,6 +62,21 @@ export function ImportReport({
       ];
     }
     return [entry && heading(entry), place(item.place)];
+  }
+
+  function findingDetail({ kind, detail }: Finding) {
+    if (detail == null) return;
+    if (kind === "undefined_number")
+      return t("manuscript-import:numberDetail", { id: detail });
+    if (kind === "undefined_symbol") {
+      const separator = detail.lastIndexOf(": ");
+      if (separator !== -1)
+        return t("manuscript-import:symbolDetail", {
+          font: detail.slice(0, separator),
+          code: detail.slice(separator + 2),
+        });
+    }
+    return detail;
   }
 
   function download() {
@@ -108,7 +128,8 @@ export function ImportReport({
               .filter(Boolean)
               .join(" · "),
           );
-          if (item.detail != null) lines.push(item.detail);
+          const detail = findingDetail(item);
+          if (detail != null) lines.push(detail);
           if (
             item.text != null &&
             (item.kind !== "excluded" || item.text !== findingLocation(item)[0])
@@ -215,6 +236,7 @@ export function ImportReport({
                   title={t(`common:codes.ManuscriptFinding.${kind}`)}
                   findings={items}
                   location={findingLocation}
+                  detailOf={findingDetail}
                 />
               ))}
             </section>
@@ -264,10 +286,12 @@ function FindingGroup({
   title,
   findings,
   location,
+  detailOf,
 }: {
   title: string;
   findings: Finding[];
   location(finding: Finding): (string | false | undefined)[];
+  detailOf(finding: Finding): string | undefined;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -297,6 +321,7 @@ function FindingGroup({
               .slice(currentPage * size, (currentPage + 1) * size)
               .map((item, index) => {
                 const parts = location(item);
+                const detail = detailOf(item);
                 return (
                   <li key={currentPage * size + index}>
                     <p>
@@ -310,9 +335,7 @@ function FindingGroup({
                         .filter(Boolean)
                         .join(" · ")}
                     </p>
-                    {item.detail && (
-                      <p className={styles.verbatim}>{item.detail}</p>
-                    )}
+                    {detail && <p className={styles.verbatim}>{detail}</p>}
                     {item.text &&
                       (item.kind !== "excluded" || item.text !== parts[0]) && (
                         <p className={styles.verbatim}>{item.text}</p>

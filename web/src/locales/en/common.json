@@ -278,7 +278,7 @@
       "encoding_unreadable": "Unreadable encoded character",
       "encoding_replacement": "Legacy encoding replacement",
       "markdown_marker": "Markdown heading marker",
-      "doubtful_heading": "Possible heading",
+      "doubtful_heading": "Possible chapter split error",
       "heading_break": "Break in heading",
       "undefined_symbol": "Unmapped Word symbol",
       "contents": "Possible contents list",
@@ -306,14 +306,7 @@
       "paragraph_cut": "Long paragraph cut",
       "corrected_heading": "Original heading",
       "excluded": "Left out by choice",
-      "sections": "Sections kept in their chapters",
-      "encoding_mark": "Encoding marker",
-      "encoding_unreadable": "Unreadable bytes",
-      "encoding_replacement": "Replacement characters",
-      "markdown_marker": "Markdown heading marks",
-      "doubtful_heading": "Possible heading",
-      "heading_break": "Heading line break",
-      "undefined_symbol": "Unsupported symbol"
+      "sections": "Sections kept in their chapters"
     },
     "ChapterWord": {
       "章": "Chapter",

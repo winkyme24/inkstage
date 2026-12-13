@@ -278,7 +278,7 @@
       "encoding_unreadable": "无法解码的字符",
       "encoding_replacement": "旧编码字符转换",
       "markdown_marker": "Markdown 标题标记",
-      "doubtful_heading": "疑似标题",
+      "doubtful_heading": "可能误分章",
       "heading_break": "标题内的换行",
       "undefined_symbol": "无法转换的 Word 符号",
       "contents": "疑似目录",
@@ -306,14 +306,7 @@
       "paragraph_cut": "长段落分段",
       "corrected_heading": "原标题",
       "excluded": "选择不导入",
-      "sections": "保留在章内的节",
-      "encoding_mark": "编码标记",
-      "encoding_unreadable": "无法解读的字节",
-      "encoding_replacement": "替代字符",
-      "markdown_marker": "Markdown 标题标记",
-      "doubtful_heading": "可能误分章",
-      "heading_break": "标题中的换行",
-      "undefined_symbol": "未能读取的符号"
+      "sections": "保留在章内的节"
     },
     "ChapterWord": {
       "章": "章",

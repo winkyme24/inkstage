@@ -174,6 +174,25 @@ it(
       difference: FormDataEntryValue | null;
     }> = [];
     const result = preview({ difference: 2 });
+    result.report.findings[0]!.characters = 2;
+    result.report.findings.push(
+      {
+        kind: "undefined_symbol",
+        entry_id: 1,
+        place: { part: "word/document.xml", paragraph: 4 },
+        detail: "Invented: F0FF",
+        characters: 1,
+        occurrences: 1,
+      },
+      {
+        kind: "undefined_number",
+        entry_id: 1,
+        place: { part: "word/document.xml", paragraph: 5 },
+        detail: "17",
+        characters: 0,
+        occurrences: 1,
+      },
+    );
     result.report.findings.push(
       ...Array.from({ length: 41 }, (_, index): Schema["Finding"] => ({
         kind: "emphasis",
@@ -231,6 +250,14 @@ it(
     ).toBeVisible();
     await userEvent.click(screen.getByText(/Footnote · 1 item/u));
     await userEvent.click(screen.getByText(/Emphasis · 41 items/u));
+    await userEvent.click(screen.getByText(/Unmapped Word symbol · 1 item/u));
+    await userEvent.click(
+      screen.getByText(/Unsupported automatic number · 1 item/u),
+    );
+    expect(
+      await screen.findByText("Font Invented · symbol code F0FF"),
+    ).toBeVisible();
+    expect(await screen.findByText("Numbering definition 17")).toBeVisible();
     expect(await screen.findByText("Wind marks")).toBeVisible();
     expect(await screen.findByText("Emphasis note 40")).toBeVisible();
     expect(screen.queryByText("Emphasis note 41")).toBeNull();
@@ -294,6 +321,7 @@ it("retries import history and offers removal of an earlier import", async () =>
               import_id: "earlier-import",
               created_at: "2026-01-01T00:00:00Z",
               chapter_count: 2,
+              remaining_chapter_count: 1,
               scene_count: 3,
               remaining_scene_count: 1,
             },
