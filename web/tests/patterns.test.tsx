@@ -67,6 +67,21 @@ describe.each(["en", "zh-CN"] as const)("shared patterns in %s", (locale) => {
   const long = "这是一段需要在较窄的窗口自然折行并保留全部内容的中文说明文字";
   const rows = [{ id: "one", title: long }];
 
+  it("can mark the writing language of a list title", async () => {
+    await show(
+      locale,
+      <SelectionList
+        label="Writing"
+        rows={[{ id: "one", title: long, language: "zh-CN" }]}
+        onSelect={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("button", { name: long })).toHaveAttribute(
+      "lang",
+      "zh-CN",
+    );
+  });
+
   it("opts only the compact list into compact presentation", async () => {
     const stamped = [{ ...rows[0]!, stamp: "A" }];
     await show(

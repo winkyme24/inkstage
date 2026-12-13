@@ -47,6 +47,7 @@ export function Pagination({ page, onPrevious, onNext }: Paging) {
 type ListRow = {
   id: string;
   title: string;
+  language?: string;
   stamp?: string;
   description?: ReactNode;
   meta?: ReactNode;
@@ -109,13 +110,16 @@ export function SelectionList({
                     <button
                       type="button"
                       className={styles.listTitle}
+                      lang={row.language}
                       aria-current={row.id === selectedId || undefined}
                       onClick={() => onSelect(row.id)}
                     >
                       {row.title}
                     </button>
                   ) : (
-                    <p className={styles.listTitle}>{row.title}</p>
+                    <p className={styles.listTitle} lang={row.language}>
+                      {row.title}
+                    </p>
                   )}
                   {row.description && (
                     <div className={styles.listMeta}>{row.description}</div>
