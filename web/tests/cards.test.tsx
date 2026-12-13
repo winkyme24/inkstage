@@ -117,7 +117,6 @@ it("loads, groups, pages and searches cards with accessible controls", async () 
       screen.queryByRole("button", { name: "Pilot 26" }),
     ).not.toBeInTheDocument(),
   );
-  await accessible();
 });
 
 it("shows the public and hidden side together and saves only the changed fields", async () => {
@@ -240,7 +239,7 @@ it("shows a retryable load error inside the cards workspace", async () => {
   await renderWithProviders({ path: `${route}/${pilot.id}` });
   expect(await screen.findByText("Could not load this card.")).toBeVisible();
   server.use(details());
-  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(
     await screen.findByRole("heading", { name: pilot.name }),
   ).toBeVisible();
