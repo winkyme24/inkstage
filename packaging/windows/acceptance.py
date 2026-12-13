@@ -416,7 +416,10 @@ def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) ->
             fresh.console(instance["pid"], "mode")
             assert fresh.json("/api/health")["status"] == "ok"
 
+            setup_marker = fresh.home / "config/setup-completed"
+            assert not setup_marker.exists()
             owner, cookie = fresh.signup(instance)
+            assert setup_marker.is_file()
             identifier = seed_running(fresh, owner, cookie)
             fresh.stop(primary, instance["pid"])
             assert row(

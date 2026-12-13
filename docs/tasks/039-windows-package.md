@@ -17,6 +17,7 @@
 - Unpack into a path with Chinese characters and spaces and reach setup with one start. A second start reopens the browser and leaves the original server running.
 - Verify that the running console has Quick Edit disabled and that closing it records in-progress work as interrupted.
 - In an isolated home, create an account, restart, verify persistence, write a backup, and upgrade from an older program folder. Verify that the program folder holds no user data and the packaged application works offline without a system Python.
+- Exercise recovery with real launcher processes. After completed setup, a missing database requires a recovery decision even without a nearby copy. Before completed setup, an interrupted first start can be repeated.
 - Try the package on Windows from temporary program and home folders. Report package size, startup time and CI job duration.
 
 ## Out of scope

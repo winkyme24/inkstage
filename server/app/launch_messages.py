@@ -17,6 +17,10 @@ MESSAGES = {
         "data": "Cannot prepare {path}. Check free space and folder access.",
         "web": "The web folder must contain a readable index.html.",
         "new_key": "A new master key was created.",
+        "setup_record_failed": (
+            "Could not save the setup record at {path}. Keep your data and restart "
+            "Inkstage after checking folder access."
+        ),
         "lost_key": (
             "The master key file was missing and a new one was created. "
             "Your projects are intact. "
@@ -66,14 +70,18 @@ MESSAGES = {
         "db_access": "Cannot read {path}. Check disk and file access, then retry.",
         "unknown_schema": "Inkstage does not recognize {path}. Check the data folder.",
         "missing_database": "The database at {path} is missing.",
+        "missing_location": (
+            "If you moved the data folder or its drive is disconnected, put it back "
+            "and start Inkstage again."
+        ),
         "empty_database": "The database at {path} is empty.",
         "backup_date": "Backup date {date}.",
         "recovery_copy": "In Restore Inkstage, select the verified copy at {path}.",
         "safety_available": "Restore Inkstage also lists earlier safety folders.",
         "no_recovery_copy": "No verified copy in {path}. Check other backup folders.",
         "choose_empty": (
-            "Open Restore Inkstage to recover a copy, or choose an empty start "
-            "from the Start Inkstage window."
+            "Open Restore Inkstage to recover a copy or look in another folder. "
+            "To start empty, type EMPTY in the Start Inkstage window."
         ),
         "empty_prompt": "Type EMPTY and press Enter to start with an empty database. ",
         "empty_word": "empty",
@@ -107,6 +115,12 @@ MESSAGES = {
         "restore_item": "{number}. {date}, {size} bytes, {projects} projects, {name}",
         "restore_safety_item": "{number}. The state before the restore of {date}",
         "restore_choose": "Enter a copy number or press Enter to cancel. ",
+        "restore_choose_or_browse": (
+            "Enter a copy number, type F for another folder, or press Enter to cancel. "
+        ),
+        "restore_folder_prompt": "Paste a folder path or press Enter to cancel. ",
+        "restore_moved_copy": "Restore the database from this folder? [y/N] ",
+        "restore_found_database": "Found a database at {path}.",
         "restore_cancelled": "Restore cancelled. You can start Inkstage normally.",
         "restore_choice_invalid": "Run Restore again and enter a number from the list.",
         "restore_invalid": "{path} failed verification. Choose another copy.",
@@ -140,6 +154,9 @@ MESSAGES = {
         "data": "无法准备 {path}，请检查磁盘空间和文件夹是否可写。",
         "web": "墨台的网页文件不完整，请重新解压墨台程序。",
         "new_key": "已生成新的主密钥，请保持窗口打开。",
+        "setup_record_failed": (
+            "无法在 {path} 保存首次设置记录。请保留数据，检查文件夹权限后重启墨台。"
+        ),
         "lost_key": (
             "找不到原来的主密钥文件，已生成新密钥。稿件仍在。"
             "请打开「模型密钥」，重新填写以前用过的模型密钥。"
@@ -180,12 +197,18 @@ MESSAGES = {
         "db_access": "无法读取 {path}，请检查磁盘或文件是否可访问。",
         "unknown_schema": "墨台无法识别 {path}，请确认数据文件夹是否正确。",
         "missing_database": "找不到数据库 {path}。",
+        "missing_location": (
+            "请检查数据文件夹是否移动过，或磁盘是否已连接，再重启墨台。"
+        ),
         "empty_database": "数据库 {path} 是空的。",
         "backup_date": "找到备份，日期为 {date}。",
         "recovery_copy": "请使用「恢复墨台」选择最近校验通过的副本 {path}。",
         "safety_available": "「恢复墨台」也会列出历次恢复前保存的数据。",
         "no_recovery_copy": "在 {path} 找不到校验通过的副本，请检查其他备份位置。",
-        "choose_empty": "请打开「恢复墨台」还原副本，或在启动窗口中选择从空白开始。",
+        "choose_empty": (
+            "请打开「恢复墨台」还原副本或到其他文件夹查找。"
+            "如果要从空白开始，请在启动窗口输入「空白」。"
+        ),
         "empty_prompt": "如要从空白开始，请输入「空白」并按回车。 ",
         "empty_word": "空白",
         "empty_refused": "已取消从空白开始。可以先打开「恢复墨台」查看可用的副本。",
@@ -211,6 +234,12 @@ MESSAGES = {
         "restore_item": "{number}. {date}，{size} 字节，{projects} 个项目，{name}",
         "restore_safety_item": "{number}. 恢复前的数据，恢复时间为 {date}",
         "restore_choose": "输入副本编号，或直接按回车取消。 ",
+        "restore_choose_or_browse": (
+            "输入副本编号，输入 F 到其他文件夹查找，或按回车取消。 "
+        ),
+        "restore_folder_prompt": "粘贴备份文件夹的地址，或直接按回车取消。 ",
+        "restore_moved_copy": "恢复这个文件夹里的数据库？输入 y 确认，或按回车取消。 ",
+        "restore_found_database": "在 {path} 找到了数据库。",
         "restore_cancelled": "已取消恢复，可照常启动墨台。",
         "restore_choice_invalid": "请重新打开「恢复墨台」并输入列表中的编号。",
         "restore_invalid": "副本 {path} 校验未通过，请选择其他副本。",

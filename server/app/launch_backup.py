@@ -319,6 +319,7 @@ def prepare_database(
     archive_empty: Callable[[], None] | None = None,
     confirm_empty: Callable[[], bool] | None = None,
     has_safety_copy: Callable[[], bool] | None = None,
+    setup_completed: bool = False,
     start_empty: bool = False,
 ) -> None:
     config, scripts = migration_scripts(settings)
@@ -340,7 +341,10 @@ def prepare_database(
         try:
             current, partial_first_start = _inspect_current(
                 database,
-                retry_first_start=archive_empty is not None and not earlier_copies,
+                retry_first_start=(
+                    archive_empty is not None
+                    and not (earlier_copies or setup_completed)
+                ),
             )
         except (sqlite3.Error, LaunchError) as exc:
             reason = exc.key if isinstance(exc, LaunchError) else _sqlite_problem(exc)
@@ -354,25 +358,36 @@ def prepare_database(
         raise LaunchError("newer", path=database)
     if start_empty and (database is None or current):
         raise LaunchError("empty_refused")
+    archive = partial_first_start
+    deliberate = False
     if database is not None and not current and archive_empty is not None:
         earlier_safety = has_safety_copy is not None and has_safety_copy()
         if (
-            earlier_copies
+            setup_completed
+            or earlier_copies
             or earlier_safety
             or (not existing and side_files)
             or start_empty
         ):
             say("empty_database" if existing else "missing_database", path=database)
+            if setup_completed and not existing:
+                say("missing_location")
             report_backups(folder)
             if earlier_safety:
                 say("safety_available")
             if not start_empty and (confirm_empty is None or not confirm_empty()):
                 raise LaunchError("choose_empty")
+            deliberate = archive = True
+    try:
+        settings.prepare_data_dir()
+    except OSError:
+        raise LaunchError("data", path=settings.data_dir) from None
+    if archive and archive_empty is not None:
+        if deliberate:
             _pin_backup(folder)
-            archive_empty()
+        archive_empty()
+        if deliberate:
             say("empty_confirmed")
-        elif partial_first_start:
-            archive_empty()
     if initialize is not None:
         initialize()
     pending = set(current) != set(scripts.get_heads())

@@ -17,7 +17,10 @@ Inkstage on Windows
    model keys again. Double-click “Reset password” to set a new admin password.
 
 4. To restore, close Inkstage, double-click “Restore Inkstage”, and choose a
-   copy. To undo a restore, choose the dated pre-restore state in that same
+   copy. If your copy is elsewhere, paste the address of its folder when
+   asked. If the Start window says the database is missing, check whether
+   you moved the folder or disconnected its drive before starting empty.
+   To undo a restore, choose the dated pre-restore state in that same
    list. Keep the database and its side files together. Kept copies and
    safety folders stay until you remove them by hand.
 

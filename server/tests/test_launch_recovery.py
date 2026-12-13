@@ -1,4 +1,5 @@
 import os
+import secrets
 import shutil
 import site
 import socket
@@ -17,6 +18,7 @@ import pytest
 from app import launch_backup
 from app.launch_config import configure
 from app.launch_files import open_private
+from app.launch_server import _read_instance
 from tests.test_launch import _START, _database, _ready_instance
 from tests.test_launch import home as home
 
@@ -156,8 +158,58 @@ def test_real_start_retries_an_interrupted_first_start(
     with _running(home, public, "--no-browser"):
         with httpx.Client(base_url=public, trust_env=False) as client:
             assert client.get("/api/meta").json()["setup_required"] is True
+        assert not (home / "config" / "setup-completed").exists()
         if interruption == "schema":
             assert list(home.glob("restore-safety-*/restore-safety-*/inkstage.db"))
+
+
+def test_completed_setup_guards_missing_database_even_without_a_copy(
+    home: Path, public: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data = tmp_path / "original data"
+    monkeypatch.setenv("INKSTAGE_DATA_DIR", str(data))
+    marker = home / "config" / "setup-completed"
+    lock = home / "config" / "launch.lock"
+    with _running(home, public, "--no-browser"):
+        instance = _read_instance(lock)
+        assert instance is not None and instance.setup_token
+        signup = {
+            "token": "invalid",
+            "email": "admin@example.test",
+            "password": secrets.token_urlsafe(16),
+            "display_name": "Sample",
+            "locale": "en",
+        }
+        with httpx.Client(base_url=public, trust_env=False) as client:
+            assert client.post("/api/setup", json=signup).status_code == 403
+            assert not marker.exists()
+            signup["token"] = instance.setup_token
+            assert client.post("/api/setup", json=signup).status_code == 201
+        assert marker.is_file()
+    assert not (data / "backups").exists()
+    moved = data.rename(tmp_path / "moved data")
+    stopped = _run("start", "--no-browser")
+    assert stopped.returncode == 1
+    assert (
+        str(data / "inkstage.db") in stopped.stdout and "is missing" in stopped.stdout
+    )
+    assert "look in another folder" in stopped.stdout and "type EMPTY" in stopped.stdout
+    assert not data.exists() and marker.is_file()
+
+    interactive = "import sys\nsys.stdin.isatty = lambda: True\n" + _MAIN
+    restored = _run("restore", script=interactive, answer=f"{moved}\ny\n")
+    assert restored.returncode == 0 and "replacement is in place" in restored.stdout
+    marker.unlink()  # A prior launcher did not write a setup record.
+    with _running(home, public, "--no-browser"):
+        assert marker.is_file()
+        with httpx.Client(base_url=public, trust_env=False) as client:
+            assert client.get("/api/meta").json()["setup_required"] is False
+
+    data.rename(tmp_path / "moved again")
+    with _running(home, public, "--no-browser", answer="EMPTY\n"):
+        with httpx.Client(base_url=public, trust_env=False) as client:
+            assert client.get("/api/meta").json()["setup_required"] is True
+        assert marker.is_file()
 
 
 def test_real_start_keeps_unversioned_data_with_a_row(home: Path, public: str) -> None:

@@ -138,7 +138,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             say("boot")
         from app.launch_config import configure
 
-        config = configure(load_keys=passthrough)
+        starting = args is not None and args.command == "start"
+        config = configure(load_keys=passthrough, prepare_data=not starting)
         if args is not None and args.command == "start":
             from app.launch_server import start
 

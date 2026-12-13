@@ -37,6 +37,7 @@ from app.services.accounts import accounts_exist
 _CHALLENGE = "X-Inkstage-Launcher-Challenge"
 _PROOF = "X-Inkstage-Launcher-Proof"
 _TIMEOUT = 45
+_SETUP_MARKER = "setup-completed"
 
 
 @dataclass(frozen=True)
@@ -56,6 +57,12 @@ class Instance:
 
 def _record(path: Path, instance: Instance) -> None:
     write_private(path, json.dumps(asdict(instance)).encode("ascii"), replace=True)
+
+
+def _record_setup(path: Path) -> None:
+    if not path.exists():
+        with suppress(FileExistsError):
+            write_private(path, b"1\n")
 
 
 def _read_instance(path: Path) -> Instance | None:
@@ -265,7 +272,26 @@ async def _serve(
     _clear_browser_secrets()
     application = create_app(settings)
 
-    async def prove_instance(scope: Scope, receive: Receive, send: Send) -> None:
+    async def handle(scope: Scope, receive: Receive, send: Send) -> None:
+        if (
+            config.database is not None
+            and scope["type"] == "http"
+            and scope["path"] == "/api/setup"
+            and scope["method"] == "POST"
+        ):
+
+            async def complete(event: Message) -> None:
+                if event["type"] == "http.response.start" and event["status"] == 201:
+                    # Setup commits the account before it sends a success response.
+                    marker = config.directory / _SETUP_MARKER
+                    try:
+                        await asyncio.to_thread(_record_setup, marker)
+                    except OSError:
+                        say("setup_record_failed", path=marker)
+                await send(event)
+
+            await application(scope, receive, complete)
+            return
         if scope["type"] != "http" or scope["path"] != "/api/meta":
             await application(scope, receive, send)
             return
@@ -284,7 +310,7 @@ async def _serve(
 
     server = _Server(
         uvicorn.Config(
-            prove_instance,
+            handle,
             access_log=False,
             log_config=None,
             log_level="critical",
@@ -409,6 +435,7 @@ def start(config: LaunchConfig, no_browser: bool, *, empty: bool = False) -> int
         if config.database is not None:
             finish_restore(config.database)
         settings = config.settings
+        marker = config.directory / _SETUP_MARKER
         assert settings.web_dir is not None
         try:
             with (settings.web_dir / "index.html").open("rb") as index:
@@ -438,13 +465,16 @@ def start(config: LaunchConfig, no_browser: bool, *, empty: bool = False) -> int
                 archive_empty=lambda: deliberate_empty_start(config),
                 confirm_empty=_confirm_empty,
                 has_safety_copy=lambda: has_safety_copy(config.database),
+                setup_completed=config.database is not None and marker.exists(),
                 start_empty=empty,
             )
-            token = (
-                secrets.token_urlsafe(32)
-                if asyncio.run(_needs_setup(settings))
-                else None
-            )
+            needs_setup = asyncio.run(_needs_setup(settings))
+            if not needs_setup and config.database is not None:
+                try:
+                    _record_setup(marker)
+                except OSError:
+                    raise LaunchError("setup_record_failed", path=marker) from None
+            token = secrets.token_urlsafe(32) if needs_setup else None
             config.export(token)
             instance = Instance(
                 os.getpid(),
