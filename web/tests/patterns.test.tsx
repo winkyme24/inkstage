@@ -6,10 +6,11 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router";
 import { I18nextProvider } from "react-i18next";
@@ -22,6 +23,7 @@ import { ActionMenu } from "../src/shared/ActionMenu";
 import {
   DataTable,
   LabelValueList,
+  Pagination,
   ReadOnlyList,
   SelectionList,
 } from "../src/shared/Collection";
@@ -44,6 +46,53 @@ import {
 } from "../src/shared/ScreenLayout";
 
 afterEach(cleanup);
+
+it("opts in to compact account spacing and quiet pagination", async () => {
+  const { container } = await show(
+    "en",
+    <>
+      <AccountPage title="Regular" />
+      <AccountPage title="Compact" compact>
+        <Pagination page={2} quiet onPrevious={() => {}} />
+      </AccountPage>
+    </>,
+  );
+  const pages = container.querySelectorAll('[data-kind="account"]');
+  expect(pages[0]).not.toHaveAttribute("data-compact");
+  expect(pages[1]).toHaveAttribute("data-compact", "true");
+  expect(screen.getByRole("navigation")).toHaveAttribute("data-quiet", "true");
+  expect(screen.getByRole("button", { name: "Previous page" })).toBeEnabled();
+});
+
+it("can return focus to a replacement after a dialog closes", async () => {
+  function Surface() {
+    const [open, setOpen] = useState(false);
+    const next = useRef<HTMLButtonElement>(null);
+    return (
+      <>
+        <button type="button" onClick={() => setOpen(true)}>
+          Open
+        </button>
+        <button type="button" ref={next}>
+          Replacement
+        </button>
+        <Dialog
+          open={open}
+          onOpenChange={setOpen}
+          title="Change"
+          restoreFocus={() => next.current}
+        />
+      </>
+    );
+  }
+  await show("en", <Surface />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Open" }));
+  await user.keyboard("{Escape}");
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Replacement" })).toHaveFocus(),
+  );
+});
 
 async function show(locale: "en" | "zh-CN", children: ReactNode) {
   const language = await initializeI18n(locale);
@@ -136,8 +185,14 @@ describe.each(["en", "zh-CN"] as const)("shared patterns in %s", (locale) => {
     );
     const regular = screen.getByRole("region", { name: "Default" });
     const compact = screen.getByRole("region", { name: "Compact" });
-    expect(regular).not.toHaveAttribute("data-density");
-    expect(compact).toHaveAttribute("data-density", "compact");
+    expect(within(regular).getByRole("list")).toHaveAttribute(
+      "data-density",
+      "regular",
+    );
+    expect(within(compact).getByRole("list")).toHaveAttribute(
+      "data-density",
+      "compact",
+    );
     expect(within(compact).getByText("A")).toHaveAttribute(
       "aria-hidden",
       "true",

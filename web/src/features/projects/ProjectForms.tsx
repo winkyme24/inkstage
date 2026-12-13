@@ -1,14 +1,15 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router";
 import { fieldErrors } from "../../api/errors";
 import type { components } from "../../api/schema";
-import { Dialog } from "../../shared/Dialog";
-import { Field } from "../../shared/Fields";
+import { PrimaryAction, PrimaryLink, QuietAction } from "../../shared/Actions";
+import { ConfirmDialog, Dialog } from "../../shared/Dialog";
+import { Field, FormSection } from "../../shared/Fields";
 import { Notice } from "../../shared/Notice";
 import { useApi } from "../../shell/api-context";
 import { projectPath } from "../../shell/last-project";
 import { useScreenForm } from "./form";
+import { writingLanguages } from "./languages";
 import styles from "./Projects.module.css";
 
 type ProjectInput = components["schemas"]["ProjectCreate"];
@@ -32,17 +33,17 @@ function FormActions({
   const { t } = useTranslation();
   return (
     <>
-      <button type="button" onClick={close} disabled={busy}>
+      <QuietAction onClick={close} disabled={busy}>
         {t("patterns:cancel")}
-      </button>
-      <button
+      </QuietAction>
+      <PrimaryAction
         type="submit"
         form={form}
-        className={styles.primary}
-        disabled={busy || disabled}
+        aria-disabled={busy || undefined}
+        disabled={disabled}
       >
         {busy ? t("patterns:saving") : label}
-      </button>
+      </PrimaryAction>
     </>
   );
 }
@@ -51,103 +52,167 @@ export function ProjectNameDialog({
   project,
   close,
   save,
+  restoreFocus,
 }: {
   project?: components["schemas"]["ProjectOutput"];
   close: Close;
   save: (input: ProjectInput) => Promise<void>;
+  restoreFocus?: () => HTMLElement | null;
 }) {
   const { t, i18n } = useTranslation();
   const [name, setName] = useState(project?.name ?? "");
-  const [writingLanguage, setWritingLanguage] = useState("zh-CN");
-  const form = useScreenForm(
-    name !== (project?.name ?? "") || writingLanguage !== "zh-CN",
-  );
+  const languages = writingLanguages(t, i18n.language);
+  const defaultLanguage = languages[0]!.code;
+  const [writingLanguage, setWritingLanguage] =
+    useState<string>(defaultLanguage);
+  const [customLanguage, setCustomLanguage] = useState("");
+  const [discarding, setDiscarding] = useState(false);
+  const initialFocus = useRef<HTMLInputElement>(null);
+  const dirty =
+    name !== (project?.name ?? "") || writingLanguage !== defaultLanguage;
+  const form = useScreenForm(dirty);
   const fields = form.error
     ? fieldErrors(form.error, i18n, ["name", "writing_language"])
     : {};
   const id = useId();
-  const languages = useId();
+  function requestClose() {
+    if (dirty) setDiscarding(true);
+    else close();
+  }
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) close();
-      }}
-      busy={form.busy}
-      title={project ? t("projects:rename") : t("projects:create")}
-      actions={
-        <FormActions
-          form={id}
-          busy={form.busy}
-          label={project ? t("patterns:save") : t("projects:create")}
-          close={close}
-        />
-      }
-    >
-      <form
-        id={id}
-        className={styles.dialogForm}
-        {...form.composition}
-        onSubmit={form.submit(() =>
-          save({ name: name.trim(), writing_language: writingLanguage.trim() }),
-        )}
+    <>
+      <Dialog
+        open
+        onOpenChange={(open) => {
+          if (!open) requestClose();
+        }}
+        initialFocus={initialFocus}
+        restoreFocus={restoreFocus}
+        busy={form.busy}
+        title={project ? t("projects:rename") : t("projects:create")}
+        actions={
+          <FormActions
+            form={id}
+            busy={form.busy}
+            label={project ? t("patterns:save") : t("projects:create")}
+            close={requestClose}
+          />
+        }
       >
-        <Field
-          label={t("projects:name")}
-          error={fields.name}
-          control={(props) => (
-            <input
-              {...props}
-              required
-              maxLength={200}
-              value={name}
-              disabled={form.busy}
-              onChange={(event) => setName(event.currentTarget.value)}
+        <form
+          id={id}
+          ref={form.element}
+          className={styles.dialogForm}
+          {...form.composition}
+          onSubmit={form.submit(() =>
+            save({
+              name: name.trim(),
+              writing_language:
+                writingLanguage === "other"
+                  ? customLanguage.trim()
+                  : writingLanguage,
+            }),
+          )}
+        >
+          <Field
+            label={t("projects:name")}
+            error={fields.name}
+            control={(props) => (
+              <input
+                {...props}
+                ref={initialFocus}
+                required
+                value={name}
+                readOnly={form.busy}
+                onChange={(event) => setName(event.currentTarget.value)}
+              />
+            )}
+          />
+          {!project && (
+            <Field
+              label={t("projects:writingLanguage")}
+              error={
+                writingLanguage === "other"
+                  ? undefined
+                  : fields.writing_language
+              }
+              control={(props) => (
+                <select
+                  {...props}
+                  value={writingLanguage}
+                  aria-disabled={form.busy || undefined}
+                  onChange={(event) => {
+                    if (!form.busy)
+                      setWritingLanguage(event.currentTarget.value);
+                  }}
+                >
+                  {languages.map(({ code, label }) => (
+                    <option key={code} value={code}>
+                      {label}
+                    </option>
+                  ))}
+                  <option value="other">{t("projects:languages.other")}</option>
+                </select>
+              )}
             />
           )}
-        />
-        {!project && (
-          <Field
-            label={t("projects:writingLanguage")}
-            error={fields.writing_language}
-            hint={t("projects:writingLanguageHint")}
-            control={(props) => (
-              <>
+          {!project && writingLanguage === "other" && (
+            <Field
+              label={t("projects:writingLanguageCode")}
+              hint={t("projects:writingLanguageHint")}
+              error={fields.writing_language}
+              control={(props) => (
                 <input
                   {...props}
                   required
-                  maxLength={255}
-                  list={languages}
-                  value={writingLanguage}
-                  disabled={form.busy}
+                  value={customLanguage}
+                  readOnly={form.busy}
                   onChange={(event) =>
-                    setWritingLanguage(event.currentTarget.value)
+                    setCustomLanguage(event.currentTarget.value)
                   }
                 />
-                <datalist id={languages}>
-                  <option value="zh-CN">
-                    {t("common:codes.Locale.zh-CN")}
-                  </option>
-                  <option value="en">{t("common:codes.Locale.en")}</option>
-                </datalist>
-              </>
-            )}
-          />
-        )}
-        {form.error && Object.keys(fields).length === 0 && (
-          <Notice tone="warning">{form.error.message}</Notice>
-        )}
-      </form>
-    </Dialog>
+              )}
+            />
+          )}
+          {form.error && Object.keys(fields).length === 0 && (
+            <Notice tone="warning">{form.error.message}</Notice>
+          )}
+        </form>
+      </Dialog>
+      {discarding && (
+        <ConfirmDialog
+          open
+          title={t("projects:discardTitle")}
+          description={t("projects:discardDescription")}
+          confirmLabel={t("projects:discard")}
+          destructive
+          onOpenChange={(open) => {
+            if (!open) setDiscarding(false);
+          }}
+          onConfirm={() => {
+            setDiscarding(false);
+            close();
+          }}
+        />
+      )}
+    </>
   );
 }
 
-async function bundleNames(file: File) {
+async function bundleLabels(file: File) {
   const names = new Map<string, string>();
+  let projectName: string | undefined;
   try {
     const bundle: unknown = JSON.parse(await file.text());
-    if (!bundle || typeof bundle !== "object") return names;
+    if (!bundle || typeof bundle !== "object") return { names };
     const fields = bundle as Record<string, unknown>;
+    if (
+      typeof fields.project === "object" &&
+      fields.project &&
+      "name" in fields.project &&
+      typeof fields.project.name === "string"
+    )
+      projectName = fields.project.name;
     for (const collection of [fields.entities, fields.outline_nodes]) {
       if (!Array.isArray(collection)) continue;
       for (const record of collection) {
@@ -164,15 +229,19 @@ async function bundleNames(file: File) {
   } catch {
     // The server already imported the bundle; reference IDs still identify omissions.
   }
-  return names;
+  return { names, projectName };
 }
 
 export function ProjectImportDialog({
   close,
   changed,
+  restoreFocus,
+  onImported,
 }: {
   close: Close;
   changed: () => void;
+  restoreFocus: () => HTMLElement | null;
+  onImported: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const api = useApi();
@@ -181,6 +250,7 @@ export function ProjectImportDialog({
   const [result, setResult] = useState<{
     data: ImportResult;
     names: Map<string, string>;
+    projectName?: string | undefined;
   }>();
   const form = useScreenForm(!result && (Boolean(file) || name.length > 0));
   const fields = form.error
@@ -199,12 +269,13 @@ export function ProjectImportDialog({
         bodySerializer: () => file,
       });
       if (data) {
+        onImported();
         changed();
+        const labels = await bundleLabels(file);
         setResult({
           data,
-          names: data.dropped_references.length
-            ? await bundleNames(file)
-            : new Map(),
+          ...labels,
+          projectName: name.trim() || labels.projectName,
         });
       }
     } catch (error) {
@@ -216,28 +287,35 @@ export function ProjectImportDialog({
   return (
     <Dialog
       open
+      restoreFocus={restoreFocus}
       onOpenChange={(open) => {
         if (!open) close();
       }}
       busy={form.busy}
-      title={result ? t("projects:imported") : t("projects:import")}
+      title={
+        result?.projectName
+          ? t("projects:importedNamed", { name: result.projectName })
+          : result
+            ? t("projects:imported")
+            : t("projects:import")
+      }
       description={result ? undefined : t("projects:importDescription")}
       actions={
         result ? (
           <>
-            <button type="button" onClick={close}>
+            <QuietAction onClick={close}>
               {t("projects:backToList")}
-            </button>
-            <Link to={projectPath(result.data.project_id)}>
+            </QuietAction>
+            <PrimaryLink to={projectPath(result.data.project_id)}>
               {t("projects:openImported")}
-            </Link>
+            </PrimaryLink>
           </>
         ) : (
           <FormActions
             form={id}
             busy={form.busy}
             disabled={!file}
-            label={t("projects:import")}
+            label={t("projects:importAsNew")}
             close={close}
           />
         )
@@ -248,6 +326,7 @@ export function ProjectImportDialog({
       ) : (
         <form
           id={id}
+          ref={form.element}
           noValidate
           className={styles.dialogForm}
           {...form.composition}
@@ -261,30 +340,36 @@ export function ProjectImportDialog({
                 type="file"
                 accept=".json,application/json"
                 required
-                disabled={form.busy}
-                onChange={(event) => setFile(event.currentTarget.files?.[0])}
+                aria-disabled={form.busy || undefined}
+                onClick={(event) => {
+                  if (form.busy) event.preventDefault();
+                }}
+                onChange={(event) => {
+                  if (!form.busy) setFile(event.currentTarget.files?.[0]);
+                }}
               />
             )}
           />
           <Field
             label={t("projects:optionalName")}
             error={nameError}
+            hint={t("projects:optionalNameHint")}
             control={(props) => (
               <input
                 {...props}
-                maxLength={200}
                 value={name}
-                disabled={form.busy}
+                readOnly={form.busy}
                 onChange={(event) => setName(event.currentTarget.value)}
               />
             )}
           />
           {form.error && !nameError && (
             <Notice tone="warning">
-              {form.error.code === "validation_failed" && (
-                <p>{t("projects:importInvalid")}</p>
-              )}
-              {form.error.message}
+              {form.error.code === "validation_failed"
+                ? t("projects:importInvalid")
+                : form.error.code === "import.unsupported_version"
+                  ? t("projects:importUpgrade")
+                  : form.error.message}
             </Notice>
           )}
         </form>
@@ -311,9 +396,9 @@ function ImportResultDetails({
   ] as const;
   return (
     <div role="status">
-      <ul>
+      <ul className={styles.importCounts}>
         {counts.map(([label, count]) =>
-          count === undefined ? null : (
+          count === undefined || count === 0 ? null : (
             <li key={label}>
               {t("projects:count", { label, number: number.format(count) })}
             </li>
@@ -321,20 +406,37 @@ function ImportResultDetails({
         )}
       </ul>
       {data.dropped_references.length > 0 && (
-        <section>
-          <h3>{t("projects:droppedTitle")}</h3>
+        <FormSection title={t("projects:droppedTitle")}>
           <ul>
-            {data.dropped_references.map(({ record, field, target }, index) => (
-              <li key={record + field + target + index}>
-                {t("projects:dropped", {
-                  record: names.get(record) ?? record.slice(0, 8),
-                  field,
-                  target: names.get(target) ?? target.slice(0, 8),
-                })}
-              </li>
-            ))}
+            {data.dropped_references.map(({ record, field, target }, index) => {
+              const values = {
+                record: names.get(record) ?? record.slice(0, 8),
+                field,
+                target: names.get(target) ?? target.slice(0, 8),
+              };
+              const relation = /(?:^|\.)relations\.(\d+)\.entity_id$/u.exec(
+                field,
+              );
+              const card = /^entity_ids\.(\d+)$/u.exec(field);
+              const message = relation
+                ? t("projects:droppedRelation", {
+                    ...values,
+                    number: Number(relation[1]) + 1,
+                  })
+                : card
+                  ? t("projects:droppedCard", {
+                      ...values,
+                      number: Number(card[1]) + 1,
+                    })
+                  : field.endsWith(".parent_place_id")
+                    ? t("projects:droppedLocation", values)
+                    : field === "parent_id"
+                      ? t("projects:droppedParent", values)
+                      : t("projects:dropped", values);
+              return <li key={record + field + target + index}>{message}</li>;
+            })}
           </ul>
-        </section>
+        </FormSection>
       )}
     </div>
   );

@@ -1,5 +1,4 @@
 {
-  "title": "Projects",
   "activeList": "Active projects",
   "create": "New project",
   "import": "Import project file",
@@ -23,14 +22,12 @@
   "updatedAt": "Updated {{date}}",
   "deletedAt": "Deleted {{date}}",
   "importDescription": "The selected project file always imports as a new project.",
-  "importInvalid": "The project file contains invalid data.",
   "bundleFile": "Project file",
   "optionalName": "Project name (optional)",
   "imported": "Project imported",
   "backToList": "Back to projects",
   "openImported": "Open new project",
   "droppedTitle": "References left out",
-  "dropped": "{{record}} · {{field}} → {{target}}",
   "count": "{{label}} · {{number}}",
   "counts": {
     "outline": "Outline nodes",
@@ -40,14 +37,42 @@
     "revisions": "Card revisions"
   },
   "empty": {
-    "title": "No projects yet",
     "description": "Create a project to start writing, or bring in a project file."
   },
   "account": {
     "title": "Account",
     "displayName": "Signed in as {{name}}",
     "language": "Interface language",
-    "locale": "Language",
-    "security": "Password"
-  }
+    "security": "Password",
+    "noDisplayName": "No display name has been set."
+  },
+  "title": "Project list",
+  "navigation": "Projects",
+  "importInvalid": "This is not a valid Inkstage project file. Choose the .json file exported from Inkstage.",
+  "importUpgrade": "This project file was made with a newer version of Inkstage. Update Inkstage and try again.",
+  "importAsNew": "Import as new project",
+  "importedNamed": "Imported “{{name}}”",
+  "optionalNameHint": "Leave blank to keep the original name.",
+  "writingLanguageCode": "Language code",
+  "languages": {
+    "en": "English",
+    "zh-CN": "Simplified Chinese",
+    "ja": "Japanese",
+    "ko": "Korean",
+    "es": "Spanish",
+    "fr": "French",
+    "other": "Other"
+  },
+  "discardTitle": "Discard your changes?",
+  "discardDescription": "The name you entered will be lost.",
+  "discard": "Discard changes",
+  "alreadyDeleted": "This project has already been deleted.",
+  "alreadyRestored": "This project is no longer in Recently deleted projects.",
+  "removed": "Project deleted",
+  "restored": "Project restored",
+  "dropped": "A reference from “{{record}}” in {{field}} could not be kept ({{target}}).",
+  "droppedRelation": "Relationship {{number}} on “{{record}}” refers to a missing card ({{target}}).",
+  "droppedCard": "Card {{number}} linked to “{{record}}” is missing ({{target}}).",
+  "droppedLocation": "The parent location of “{{record}}” is missing ({{target}}).",
+  "droppedParent": "The parent node of “{{record}}” is missing ({{target}})."
 }

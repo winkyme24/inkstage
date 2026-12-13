@@ -12,19 +12,23 @@
 }
 
 .rowActions,
-.formActions {
+.languageActions,
+.listFooter,
+.importCounts {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-form-field);
 }
 
 .account {
-  max-inline-size: var(--pattern-project-list-width);
+  max-inline-size: var(--size-form);
+  display: grid;
+  gap: var(--space-4);
 }
 
-.formActions {
-  justify-content: end;
+.languageActions > :first-child {
+  flex: 1 1 auto;
 }
 
 .dialogForm {
@@ -37,18 +41,20 @@
   margin-block-end: var(--space-4);
 }
 
-.deleted {
-  margin-block-start: var(--space-5);
+.listFooter {
+  justify-content: space-between;
+  margin-block-start: var(--space-3);
 }
 
-.primary {
-  background: var(--color-action);
-  border-color: var(--color-action);
-  color: var(--color-on-action);
+.receipt {
+  color: var(--color-success-text);
 }
 
-.primary:hover {
-  background: var(--color-action-hover);
-  border-color: var(--color-action-hover);
-  color: var(--color-on-action);
+.importCounts {
+  margin: 0;
+  padding: var(--space-form-field) var(--space-3);
+  list-style: none;
+  background: var(--color-success-surface);
+  color: var(--color-success-text);
+  border-inline-start: var(--border-gap) solid currentColor;
 }

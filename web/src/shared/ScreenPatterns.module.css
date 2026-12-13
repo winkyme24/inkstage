@@ -9,6 +9,18 @@
   padding-block-start: var(--space-0);
 }
 
+.page[data-kind="account"][data-compact] {
+  padding-block-start: var(--space-4);
+}
+
+.page[data-kind="account"][data-compact] .pageHeading {
+  margin-block-end: var(--space-3);
+}
+
+.paging[data-quiet] {
+  margin-block-start: 0;
+}
+
 .page[data-sidebar="true"] {
   display: grid;
   grid-template-columns: var(--pattern-project-columns);
@@ -125,19 +137,6 @@
 
 .listRow:hover {
   background: var(--pattern-list-hover);
-}
-
-.compactList .listRow {
-  padding-block: var(--pattern-compact-list-block);
-}
-
-.compactList .stamp {
-  inline-size: var(--pattern-compact-stamp-inline);
-  block-size: var(--pattern-compact-stamp-block);
-}
-
-.compactList .listTitle {
-  font-size: var(--pattern-compact-list-title);
 }
 
 .listRow[data-selected="true"] {

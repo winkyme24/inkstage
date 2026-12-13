@@ -24,10 +24,6 @@
   --pattern-list-title: 21px;
   --pattern-project-list-width: 960px;
   --pattern-project-list-wide-width: 1080px;
-  --pattern-compact-list-block: 5px;
-  --pattern-compact-list-title: 18px;
-  --pattern-compact-stamp-inline: 31px;
-  --pattern-compact-stamp-block: 34px;
   --pattern-list-title-basis: 9rem;
   --pattern-project-title-basis: 210px;
   --pattern-project-title-max: 48%;
@@ -143,7 +139,6 @@
     --pattern-page-size: min(1340px, 88vw);
     --pattern-page-title: 37px;
     --pattern-list-block: 24px;
-    --pattern-compact-list-block: 13px;
     --pattern-list-compact-block: 13px;
     --pattern-editor-gap: 20px;
     --pattern-table-text: 16px;

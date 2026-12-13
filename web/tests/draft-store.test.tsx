@@ -1,0 +1,164 @@
+// @vitest-environment jsdom
+import "@testing-library/jest-dom/vitest";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
+import { I18nextProvider } from "react-i18next";
+import { expect, it, vi } from "vitest";
+import { initializeI18n } from "../src/locales/i18n";
+import { ConflictDialog } from "../src/shared/ConflictDialog";
+import { DraftStore, getDraftStore } from "../src/shared/draft-store";
+import {
+  mockSignedIn,
+  renderWithProviders,
+  server,
+  url,
+  useTestServer,
+  account,
+} from "./support";
+
+const scope = {
+  accountId: account.id,
+  projectId: "test-project",
+  resource: "test-resource",
+  resourceId: "test-node",
+};
+useTestServer();
+
+it("keeps drafts from separate tabs and accounts isolated after reopening", () => {
+  const first = new DraftStore("first", localStorage);
+  const second = new DraftStore("second", localStorage);
+  first.write(scope, 1, "Sample", { body: "First draft" });
+  second.write(scope, 1, "Sample", { body: "Second draft" });
+  const reopened = new DraftStore("first", localStorage);
+  expect(
+    reopened.list(scope.accountId, scope).map((draft) => draft.fields.body),
+  ).toEqual(["First draft", "Second draft"]);
+  expect(reopened.list("someone-else", scope)).toEqual([]);
+});
+
+it("keeps blocked drafts in memory and retains edits made during a save", async () => {
+  const volatile = new DraftStore("first");
+  const { draft: blocked, stored } = volatile.write(scope, 1, "Sample", {
+    title: "Blocked text",
+  });
+  expect(stored).toBe(false);
+  expect(volatile.isUnsafe()).toBe(true);
+  expect(volatile.list(scope.accountId)[0]).toEqual(blocked);
+
+  const store = new DraftStore("first", localStorage);
+  const { draft } = store.write(scope, 1, "Sample", { title: "Before" });
+  let finish: () => void = () => {};
+  const request = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const saved = store.save(draft, () => request);
+  expect(store.isUnsafe()).toBe(true);
+  const { draft: newer } = store.write(scope, 1, "Sample", { title: "After" });
+  await expect(store.save(newer, async () => {})).rejects.toThrow(
+    "A different version of this draft is being saved",
+  );
+  finish();
+  await saved;
+  expect(store.list(scope.accountId)).toEqual([newer]);
+  expect(store.discard(draft)).toBe(false);
+  expect(store.discard(newer)).toBe(true);
+});
+
+it("keeps a failed save and removes only a confirmed snapshot", async () => {
+  const store = new DraftStore("first", localStorage);
+  const { draft } = store.write(scope, 1, "Sample", { title: "Keep me" });
+  await expect(
+    store.save(draft, async () => {
+      throw new Error("Failed write");
+    }),
+  ).rejects.toThrow("Failed write");
+  expect(store.list(scope.accountId)).toEqual([
+    { ...draft, retryRequired: true },
+  ]);
+  await store.save(draft, async () => {});
+  expect(store.list(scope.accountId)).toEqual([]);
+});
+
+it("vetoes reload on storage failure and asks before signing out without dropping the draft", async () => {
+  mockSignedIn();
+  server.use(
+    http.post(
+      url("/api/auth/logout"),
+      () => new HttpResponse(null, { status: 204 }),
+    ),
+  );
+  const store = await getDraftStore();
+  const original = Storage.prototype.setItem;
+  const setter = vi
+    .spyOn(Storage.prototype, "setItem")
+    .mockImplementation(function (this: Storage, key, value) {
+      if (key.startsWith("inkstage:draft:v1:"))
+        throw new DOMException("Quota full", "QuotaExceededError");
+      return original.call(this, key, value);
+    });
+  const { draft } = store.write(scope, 1, "Unfinished sample", {
+    body: "Retain this",
+  });
+  setter.mockRestore();
+  expect(
+    window.dispatchEvent(
+      new Event("inkstage:before-asset-reload", { cancelable: true }),
+    ),
+  ).toBe(false);
+  await renderWithProviders();
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Sign out" }),
+  );
+  const dialog = await screen.findByRole("dialog", {
+    name: "Some drafts are still unsaved",
+  });
+  expect(dialog).toHaveTextContent("Unfinished sample");
+  await userEvent.click(
+    screen.getByRole("button", { name: "Keep drafts and sign out" }),
+  );
+  expect(await screen.findByRole("heading", { name: "Sign in" })).toBeVisible();
+  expect(store.list(account.id)).toContainEqual(draft);
+  store.discard(draft);
+});
+
+it.each([
+  ["Keep my draft", true, false],
+  ["Discard my draft and keep the current version", false, true],
+  ["Copy my draft and keep the current version", false, true],
+])(
+  "leaves the resolution to the author when they choose %s",
+  async (action, mine, theirs) => {
+    const user = userEvent.setup();
+    const clipboard = vi
+      .spyOn(navigator.clipboard, "writeText")
+      .mockResolvedValue();
+    const language = await initializeI18n("en");
+    const keepMine = vi.fn(async () => {});
+    const keepCurrent = vi.fn();
+    const onClose = vi.fn();
+    render(
+      <I18nextProvider i18n={language}>
+        <ConflictDialog
+          fields={[
+            { label: "Body", mine: "My sample", current: "Another sample" },
+          ]}
+          keepMine={keepMine}
+          keepCurrent={keepCurrent}
+          onClose={onClose}
+        />
+      </I18nextProvider>,
+    );
+    expect(screen.getByText("My sample")).toBeVisible();
+    expect(screen.getByText("Another sample")).toBeVisible();
+    expect(keepMine).not.toHaveBeenCalled();
+    expect(keepCurrent).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: action }));
+    expect(keepMine).toHaveBeenCalledTimes(mine ? 1 : 0);
+    expect(keepCurrent).toHaveBeenCalledTimes(theirs ? 1 : 0);
+    if (action.startsWith("Copy"))
+      expect(clipboard).toHaveBeenCalledWith("Body\nMy sample");
+    expect(onClose).toHaveBeenCalledOnce();
+    clipboard.mockRestore();
+  },
+);

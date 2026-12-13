@@ -1,0 +1,56 @@
+.tree {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.row {
+  display: flex;
+  cursor: pointer;
+  align-items: center;
+  text-align: start;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  min-block-size: var(--size-tree-row);
+  padding: var(--space-1) var(--space-tree-heading-inline);
+  border: 0;
+  border-inline-start: var(--border-tree-current) solid transparent;
+  border-radius: var(--radius-row);
+  background: transparent;
+}
+
+.row[aria-level="2"] {
+  margin-inline-start: var(--space-tree-indent);
+}
+
+.row[aria-level="3"] {
+  margin-inline-start: calc(2 * var(--space-tree-indent));
+}
+
+.row[aria-level="4"] {
+  margin-inline-start: calc(3 * var(--space-tree-indent));
+}
+
+.row[data-state="open"] {
+  background: var(--color-node-gap-background);
+}
+
+.row:hover {
+  background: var(--color-tree-hover);
+}
+
+.row[aria-selected="true"] {
+  border-inline-start-color: var(--color-tree-selected-marker);
+  background: var(--color-tree-selected);
+  font-weight: var(--weight-strong);
+}
+
+.title {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.branch {
+  flex: none;
+  inline-size: var(--size-tree-toggle);
+  text-align: center;
+}

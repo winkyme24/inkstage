@@ -60,6 +60,32 @@ For a component stylesheet that uses shared media queries, import
 `@media (--breakpoint-details)` or one of the other names declared there.
 The build expands these into standard media queries.
 
+## Drafts for editors
+
+Import `getDraftStore` and `registerDraftWriter` from
+`src/shared/draft-store.ts`. Await the store before accepting input. Supply a
+`DraftScope` with the signed-in account ID, project ID, resource name and
+resource ID. Call `store.write(scope, serverRevision, title, changedFields)`
+on every change, including keystrokes. Pass the complete set of locally changed
+fields. Keep the returned draft snapshot and show a local-storage failure if
+`stored` is false.
+
+List candidates with `store.list(accountId, scope)`. Restore a draft from this
+tab as unsaved input. Offer drafts from other windows for the author to open.
+Never replace typing with query data. Use `store.save(draft, write)` to track a
+write and remove the exact saved snapshot only after the server confirms it.
+Keep changes typed during the request and save them against the confirmed
+revision. If a write fails, show it in place and let the author choose the next
+action. Only call `store.discard(draft)` after an explicit discard or after
+confirming that another write saved that exact draft.
+
+Register one writer from the route module for each resource so sign-out can
+reach its drafts even when the editor is closed. A writer accepts the app API
+and a draft and throws on failure. Use the draft revision for versioned writes.
+Sign-out saves drafts belonging to this tab, leaves drafts from other windows
+alone, and asks about any that remain. The store vetoes reload and warns before
+leaving while a write is in flight or local storage could not retain a draft.
+
 ## Browser smoke tests
 
 With uv and Python 3.12 available, run `uv sync --locked` from `server/` first.
