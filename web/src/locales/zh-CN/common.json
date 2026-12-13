@@ -5,6 +5,10 @@
   "dismiss": "关闭",
   "title": "墨台",
   "codes": {
+    "EstimateSource": {
+      "scene_calls": "以往的场景调用",
+      "outline_runs": "以往的大纲运行"
+    },
     "ActionStatus": {
       "running": "进行中",
       "succeeded": "已完成",
@@ -273,7 +277,8 @@
     },
     "HeadingNumberIssue": {
       "repeated": "编号重复",
-      "skipped": "编号跳跃"
+      "skipped": "编号跳跃",
+      "unreadable": "无法识别章或卷的编号"
     },
     "HeadingNumerals": {
       "chinese": "中文数字",

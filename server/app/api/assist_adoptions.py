@@ -95,6 +95,7 @@ class EffectIds(BaseModel):
     pieces_placed: list[UUID]
     anchor_id: UUID | None
     gap_replaced: GapDetail | None
+    names: dict[UUID, str]
 
 
 class AdoptionDetail(AdoptionEntry):
@@ -153,6 +154,7 @@ async def effect_ids(
         options=(
             load_only(
                 OutlineNode.id,
+                OutlineNode.title,
                 OutlineNode.deleted_at,
                 OutlineNode.parent_id,
                 OutlineNode.position,
@@ -165,7 +167,7 @@ async def effect_ids(
     cards = [card.id for card in effects.cards_created]
     found = await ProjectChildRepository(
         session, Entity, project, Entity.id.in_(cards)
-    ).list(limit=None, options=(load_only(Entity.id, raiseload=True),))
+    ).list(limit=None, options=(load_only(Entity.id, Entity.name, raiseload=True),))
     visible_cards = {card.id for card in found}
 
     def sibling_status(
@@ -181,6 +183,10 @@ async def effect_ids(
         return "untouched"
 
     return EffectIds(
+        names={
+            **{node.id: node.title for node in rows if node.id in referenced},
+            **{card.id: card.name for card in found},
+        },
         nodes_created=[identifier for identifier in created if identifier in nodes],
         cards_created=[
             identifier for identifier in cards if identifier in visible_cards

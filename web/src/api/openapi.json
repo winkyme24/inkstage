@@ -853,6 +853,18 @@
       "ContextPreview": {
         "additionalProperties": false,
         "properties": {
+          "active_runs": {
+            "title": "Active Runs",
+            "type": "integer"
+          },
+          "budget_every_run": {
+            "title": "Budget Every Run",
+            "type": "boolean"
+          },
+          "budget_unreliable": {
+            "title": "Budget Unreliable",
+            "type": "boolean"
+          },
           "budget_usd": {
             "title": "Budget Usd",
             "type": "string"
@@ -872,6 +884,10 @@
           "output_cap_tokens": {
             "title": "Output Cap Tokens",
             "type": "integer"
+          },
+          "price_unavailable": {
+            "title": "Price Unavailable",
+            "type": "boolean"
           },
           "selected_size": {
             "$ref": "#/components/schemas/Size"
@@ -895,6 +911,10 @@
           "output_cap_tokens",
           "known_cost_usd",
           "unknown_cost_calls",
+          "active_runs",
+          "budget_unreliable",
+          "price_unavailable",
+          "budget_every_run",
           "budget_usd",
           "includes_earlier_reveals"
         ],
@@ -1039,6 +1059,16 @@
             },
             "title": "Cut Details",
             "type": "array"
+          },
+          "estimate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SceneCostEstimate"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "limit": {
             "title": "Limit",
@@ -1980,6 +2010,16 @@
               }
             ]
           },
+          "names": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Names",
+            "type": "object"
+          },
           "nodes_created": {
             "items": {
               "format": "uuid",
@@ -2002,7 +2042,8 @@
           "cards_created",
           "pieces_placed",
           "anchor_id",
-          "gap_replaced"
+          "gap_replaced",
+          "names"
         ],
         "title": "EffectIds",
         "type": "object"
@@ -2478,6 +2519,13 @@
         "enum": [
           "\u96c6",
           "none"
+        ],
+        "type": "string"
+      },
+      "EstimateSource": {
+        "enum": [
+          "scene_calls",
+          "outline_runs"
         ],
         "type": "string"
       },
@@ -3099,7 +3147,8 @@
       "HeadingNumberIssue": {
         "enum": [
           "repeated",
-          "skipped"
+          "skipped",
+          "unreadable"
         ],
         "type": "string"
       },
@@ -4528,6 +4577,7 @@
           },
           "starting_number": {
             "default": 1,
+            "maximum": 9999.0,
             "minimum": 1.0,
             "title": "Starting Number",
             "type": "integer"
@@ -4569,8 +4619,15 @@
       "NumberNotice": {
         "properties": {
           "actual": {
-            "title": "Actual",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual"
           },
           "expected": {
             "title": "Expected",
@@ -5067,10 +5124,7 @@
             "$ref": "#/components/schemas/OutputForm"
           },
           "inputs": {
-            "default": [
-              "scenes",
-              "layout"
-            ],
+            "default": [],
             "items": {
               "type": "string"
             },
@@ -6026,6 +6080,18 @@
           "anchor": {
             "$ref": "#/components/schemas/Anchor"
           },
+          "budget_confirmation": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{1,12}\\.[a-f0-9]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget Confirmation"
+          },
           "entity_ids": {
             "$ref": "#/components/schemas/EntityIds"
           },
@@ -6828,6 +6894,34 @@
         "title": "SceneBrief",
         "type": "object"
       },
+      "SceneCostEstimate": {
+        "additionalProperties": false,
+        "properties": {
+          "high_usd": {
+            "title": "High Usd",
+            "type": "string"
+          },
+          "low_usd": {
+            "title": "Low Usd",
+            "type": "string"
+          },
+          "measured_calls": {
+            "title": "Measured Calls",
+            "type": "integer"
+          },
+          "source": {
+            "$ref": "#/components/schemas/EstimateSource"
+          }
+        },
+        "required": [
+          "source",
+          "low_usd",
+          "high_usd",
+          "measured_calls"
+        ],
+        "title": "SceneCostEstimate",
+        "type": "object"
+      },
       "SceneCreate": {
         "additionalProperties": false,
         "properties": {
@@ -7597,6 +7691,7 @@
           },
           "starting_number": {
             "default": 1,
+            "maximum": 9999.0,
             "minimum": 1.0,
             "title": "Starting Number",
             "type": "integer"

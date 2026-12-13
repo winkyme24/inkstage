@@ -185,7 +185,7 @@ The settings document is saved whole and has no revision, so an old window could
 
 - Cache marks are set after blocks 3, 4, 5 and 8, the four that Claude allows. The system block carries none; it is short and sits in front of block 1 anyway.
 - **Within one run** every writer call sends blocks 0 to 8 unchanged and differs only in block 9. The second and third versions therefore read the whole shared part from the cache that the first one wrote, at the provider's cache-read price. This is the saving the design counts on.
-- **Between runs** a later call reads back as far as the blocks are still the same (0 to 3 for another scene of the project, further for the same scene), but only while the provider still holds the entry, which on Claude today is five minutes after its last use. A revise after the author has read for a while pays the full price again. The estimate in section 5 assumes exactly that.
+- **Between runs** a later call reads back as far as the blocks are still the same (0 to 3 for another scene of the project, further for the same scene), but only while the provider still holds the entry, which on Claude today is five minutes after its last use. The estimate in section 5 allows either a cache read or a fresh write.
 - **The approaches call shares nothing with the writer calls.** It runs on another model and carries a JSON schema. It sends no cache marks, because nothing would read what it wrote.
 - Other providers cache differently or not at all. Nothing is promised to the author; the cost shown is the server's record.
 
@@ -226,7 +226,8 @@ What is not done, because quality would pay for it: a cheaper model for the writ
 
 - The estimate is the server's, never the client's (`frontend.md`, principle 4). It is computed from measured facts only: the tokens per character that this model reported for this project's earlier calls, in and out, and the prices in `pricing.yaml`. It is given as a range and labelled as an estimate.
 - Before the project's first scene call, the ratio measured on this model's other runs in the project (the outline tools) is used, and the label says so.
-- With no earlier call of that model in the project, or no price, the estimate is null and the screen shows the sizes and says that the cost will be known after the first run. A guess from a table of typical ratios is not shown: for Chinese text the ratio differs between models by more than a factor of two.
+- The estimate includes the number of measured calls. Its lower end allows a cache read from the first writer call. Its upper end allows a cache write on every call and adds the largest measured overshoot of an earlier answer over its target. Revising estimates the whole base and continuing estimates the new text. Both respect the output token cap.
+- Without measurements for that model in the project, the estimate is null and the screen shows the sizes. Without configured prices the estimate is also null and the preview flags the budget as unreliable. Unpriced usage does not contribute to known spend.
 
 ### After a run
 
@@ -239,7 +240,8 @@ A writer call that is cancelled or breaks off has no final usage from the provid
 `scene_budget_usd`, default 2 USD per scene (the default decided on 2026-12-06), compared with the known cost of all runs anchored on the scene.
 
 - It is checked when a run starts and only then. A run that starts under the limit may end above it; a run is never stopped for money half-way.
-- When the known spend has reached it, starting a run answers `409 scenes.budget_reached` with both amounts. The author may confirm; confirming raises this scene's own limit by one more budget, so the question comes again only after that much more has been spent.
+- The effective limit is the larger of the project's current budget and the scene's own limit. When known spend reaches it, `409 scenes.budget_reached` names the known spend, the current limit and the proposed limit of known spend plus one project budget. The message includes the number of unknown costs when there are any.
+- A project budget of zero asks before every run without proposing a new limit. Repeating an accepted confirmation points to the run that used it.
 - It is a question, not a wall, and like every cap it counts known costs only and says so when some are unknown.
 - The spend counts every run anchored on the scene, including runs whose content was erased (D5).
 - By the table above, a scene at the standard size has room for its first round and two to four more calls before the question comes. It should be the exception. If the trial shows otherwise, the default changes, not the rule.

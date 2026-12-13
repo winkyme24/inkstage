@@ -10,12 +10,25 @@ from app.services.output_data import (
     ReadingScene,
     ScreenplayLayoutSettings,
 )
-from app.services.output_grouping import chapters, revise_grouping
+from app.services.output_grouping import chapters
+from app.services.output_grouping import revise_grouping as apply_grouping
 from app.services.output_layouts import OutputLayouts
 from app.services.scene_data import ScenePlan
 from app.services.scenes import SceneStore
 from tests.isolation.test_assist import configured as configured
 from tests.isolation.test_scenes import writer
+
+
+def revise_grouping(form, scene_id, before, after, marks, records, *, left_out=None):
+    if left_out is not None:
+        act = "leave_out" if left_out else "bring_back"
+    elif not any(scene.id == scene_id for scene in after):
+        act = "delete"
+    elif not any(scene.id == scene_id for scene in before):
+        act = "restore" if scene_id in records else "create"
+    else:
+        act = "move"
+    return apply_grouping(form, scene_id, before, after, marks, records, act=act)
 
 
 def reading(count=5):
@@ -152,8 +165,7 @@ def test_only_chapter_moves_its_volume_and_an_edited_holder_keeps_the_start():
     assert codes(changes) == ["volume_moved", "volume_changed"]
     assert marks[two.id].volume_title == "Only volume"
     assert codes(revise_grouping("novel", two.id, after, before, marks, history)) == [
-        "volume_transferred",
-        "volume_changed",
+        "marks_restored",
     ]
 
     marks = by_id(mark(two, "volume", volume_title="Saved volume"))
@@ -641,7 +653,7 @@ def test_random_sequences_announce_changes_and_exact_reverse_restores_marks(form
                 changes,
             )
             if subject.id not in records:
-                # A layout act without a mark change has no exact-reverse record.
+                # A layout act without mark or membership changes needs no record.
                 marks, records = prior, old_records
                 continue
             undo.append((subject, mode, order, prior))
@@ -674,16 +686,185 @@ def test_random_sequences_announce_changes_and_exact_reverse_restores_marks(form
         # ordinary arrivals and departures without assuming they can be undone.
         for _ in range(20):
             subject = random.choice(order)
-            next_order = [scene for scene in order if scene != subject]
-            next_order.insert(random.randrange(len(next_order) + 1), subject)
+            if marks.get(subject.id) and marks[subject.id].left_out:
+                act = "bring_back"
+            else:
+                act = random.choice(("move", "leave_out"))
+            next_order = order.copy()
+            if act == "move":
+                next_order.remove(subject)
+                next_order.insert(random.randrange(len(next_order) + 1), subject)
             old_groups = reading_groups(order, marks, form)
-            changes = revise_grouping(
-                form, subject.id, order, next_order, marks, records
+            changes = apply_grouping(
+                form, subject.id, order, next_order, marks, records, act=act
             )
             assert_notices_cover_changes(
                 subject, old_groups, reading_groups(next_order, marks, form), changes
             )
             order = next_order
+
+
+def test_delete_and_exclusion_have_different_reverses():
+    a, b, c, x = reading(4)
+    marks = by_id(mark(a, "chapter"), mark(b, "join"), mark(c, "chapter"))
+    records = {}
+    book = [a, b, c]
+    inserted = [a, x, b, c]
+    apply_grouping("novel", x.id, book, inserted, marks, records, act="create")
+    apply_grouping("novel", x.id, inserted, inserted, marks, records, act="leave_out")
+    assert marks[x.id].left_out
+    assert x.id not in chapters(inserted, marks, "novel")
+    assert chapters(inserted, marks, "novel")[b.id].first == a.id
+
+    marks = by_id(mark(a, "chapter"), mark(b, "chapter"), mark(c, "chapter"))
+    records = {}
+    apply_grouping("novel", b.id, book, book, marks, records, act="leave_out")
+    inserted = [a, x, b, c]
+    apply_grouping("novel", x.id, book, inserted, marks, records, act="create")
+    apply_grouping("novel", b.id, inserted, inserted, marks, records, act="bring_back")
+    assert records[b.id].act == "bring_back"
+    deleted = [a, x, c]
+    apply_grouping("novel", b.id, inserted, deleted, marks, records, act="delete")
+    apply_grouping("novel", b.id, deleted, inserted, marks, records, act="restore")
+    assert not marks[b.id].left_out
+    assert b.id in chapters(inserted, marks, "novel")
+
+
+@pytest.mark.parametrize(
+    ("form", "start"), [("novel", "volume"), ("screenplay", "chapter")]
+)
+def test_move_and_reverse_restore_memberships_without_mark_changes(form, start):
+    a, b, c = book = reading(3)
+    marks = by_id(mark(c, start, heading="Opening"))
+    original = marks.copy()
+    records = {}
+    moved = [c, a, b]
+    apply_grouping(form, c.id, book, moved, marks, records, act="move")
+    assert marks == original
+    assert records[c.id].marks == []
+    assert records[c.id].act == "move"
+    changes = apply_grouping(form, c.id, moved, book, marks, records, act="move")
+    assert codes(changes) == ["marks_restored"]
+    assert set(changes[0].affected_scene_ids) >= {a.id, b.id}
+    assert marks == original
+
+
+@pytest.mark.parametrize("form", ["novel", "screenplay"])
+def test_random_acts_and_their_immediate_reverse_restore_the_book(form):
+    random = Random(8843)
+    for _ in range(45):
+        a, *book = reading(7)
+        initial = by_id(
+            *(
+                mark(
+                    scene,
+                    random.choice(("chapter", "join", "continue", "volume", None)),
+                )
+                for scene in book
+                if random.choice((False, True))
+            )
+        )
+        subject = random.choice(book)
+        removed = [scene for scene in book if scene != subject]
+        for act, reverse in (
+            ("create", "delete"),
+            ("move", "move"),
+            ("delete", "restore"),
+            ("restore", "delete"),
+            ("leave_out", "bring_back"),
+            ("bring_back", "leave_out"),
+        ):
+            marks, records = initial.copy(), {}
+            if act == "create":
+                insert_at = random.randrange(len(book) + 1)
+                actor, before, after = (
+                    a,
+                    book,
+                    [*book[:insert_at], a, *book[insert_at:]],
+                )
+            elif act == "move":
+                insert_at = random.randrange(len(book))
+                actor, before = subject, book
+                after = [*removed[:insert_at], actor, *removed[insert_at:]]
+            elif act == "delete":
+                actor, before, after = subject, book, removed
+            elif act == "restore":
+                actor, before, after = subject, removed, book
+            else:
+                actor, before, after = subject, book, book
+                if act == "bring_back":
+                    old = marks.get(actor.id, mark(actor, None))
+                    marks[actor.id] = old.model_copy(update={"left_out": True})
+            original = marks.copy()
+            before_groups = reading_groups(before, original, form)
+            notices = apply_grouping(
+                form, actor.id, before, after, marks, records, act=act
+            )
+            after_groups = reading_groups(after, marks, form)
+            assert_notices_cover_changes(actor, before_groups, after_groups, notices)
+            recorded = actor.id in records
+            notices = apply_grouping(
+                form, actor.id, after, before, marks, records, act=reverse
+            )
+            back = reading_groups(before, marks, form)
+            assert back == before_groups, (form, act, before, after)
+            assert {
+                key
+                for key, item in marks.items()
+                if item.start == "continue" and key in back
+            } == {
+                key
+                for key, item in original.items()
+                if item.start == "continue" and key in before_groups
+            }, (form, act, actor.title, recorded)
+            if recorded:
+                assert marks == original
+            assert_notices_cover_changes(actor, after_groups, back, notices)
+
+
+async def test_layout_save_excludes_a_scene_that_just_joined(app, configured):
+    async with writer(app, configured) as (session, project):
+        store = SceneStore(session, project)
+        layouts = OutputLayouts(session, project)
+        first, second, third = [
+            await store.create(ScenePlan(title=title), place=True)
+            for title in ("First", "Second", "Third")
+        ]
+        settings = NovelLayoutSettings()
+        await layouts.save(
+            "novel",
+            settings,
+            [
+                LayoutMark(scene_id=first.id, start="chapter"),
+                LayoutMark(scene_id=second.id, start="join"),
+                LayoutMark(scene_id=third.id, start="chapter"),
+            ],
+            0,
+        )
+        inserted = await store.create(
+            ScenePlan(title="New scene"), place=True, before_id=second.id
+        )
+        layout = await layouts.get("novel")
+        restored, notices = await layouts.save(
+            "novel",
+            settings,
+            [
+                item.model_copy(update={"left_out": True})
+                if item.scene_id == inserted.id
+                else item
+                for item in layout.marks
+            ],
+            layout.revision,
+        )
+        assert not notices
+        marks = by_id(*restored.marks)
+        assert marks[inserted.id].left_out
+        [record] = [
+            item
+            for item in (await layouts._rows())["novel"].act_records
+            if item["scene_id"] == str(inserted.id)
+        ]
+        assert record["act"] == "leave_out"
 
 
 async def test_scene_routes_return_notices_and_update_layout_revision(

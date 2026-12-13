@@ -3,12 +3,15 @@ from uuid import UUID
 from zipfile import ZipFile
 
 import pytest
+from markdown_it import MarkdownIt
+from pydantic import ValidationError
 
-from app.outputs.contracts import ExportOptions, OutputContext
+from app.outputs.contracts import ExportOptions, OutputContext, OutputScenes
 from app.outputs.headings import authored_number, chinese_number
 from app.outputs.registry import file_output
 from app.services.output_data import LayoutMark, NovelLayoutSettings
-from app.services.scene_assembly import Assembly, AssemblyReport, AssemblyScene
+from app.services.scene_assembly import AssemblyReport, AssemblyScene
+from app.services.text_markdown import escape_line
 
 
 def scene(number, text, *, title=None, placed=True):
@@ -16,6 +19,7 @@ def scene(number, text, *, title=None, placed=True):
 
 
 def context(scenes, *, marks=(), settings=None, report=None):
+    excluded = {mark.scene_id for mark in marks if mark.left_out}
     return OutputContext(
         UUID(int=200),
         UUID(int=201),
@@ -23,10 +27,13 @@ def context(scenes, *, marks=(), settings=None, report=None):
         "novel",
         settings or NovelLayoutSettings(),
         marks,
-        Assembly(
-            scenes, report or AssemblyReport(), {item.id: item.title for item in scenes}
+        OutputScenes(
+            tuple(item for item in scenes if item.id not in excluded),
+            report or AssemblyReport(),
+            tuple(item.id for item in scenes),
         ),
         "Unplaced scenes",
+        "【此处缺：{title}】",
         "Contents",
         "Untitled",
     )
@@ -50,6 +57,63 @@ def test_chinese_number_generation_and_author_heading(value, chinese):
     assert chinese_number(value) == chinese
     assert authored_number(f"第{chinese}回　题目", "chapter") == value
     assert authored_number(f"卷{chinese}　题目", "volume") == value
+
+
+@pytest.mark.parametrize(
+    ("heading", "expected"),
+    [
+        ("第１２章", 12),
+        ("第 1　2 章", 12),
+        ("第一〇三回", 103),
+        ("第一零三回", 103),
+        ("第一百十回", 110),
+        ("第百十回", 110),
+        ("第两百章", 200),
+        ("第廿三回", 23),
+        ("第卅回", 30),
+        ("第壹佰零參回", 103),
+        ("第三回合的较量", None),
+        ("第一节课", None),
+    ],
+)
+def test_ordinary_authored_number_forms(heading, expected):
+    assert authored_number(heading, "chapter") == expected
+
+
+def test_numbering_reports_unreadable_and_generated_duplicates():
+    data = [scene(i, "Body") for i in range(1, 7)]
+    ctx = context(
+        data,
+        marks=tuple(
+            LayoutMark(scene_id=item.id, heading=heading)
+            for item, heading in zip(
+                data[:4], ("第五章", "第三章", "第百百章", "第三回合"), strict=True
+            )
+        ),
+    )
+    exported = file_output("novel").render(ctx, "txt", ExportOptions())
+    assert [
+        (item.scene_id, item.reason, item.expected, item.actual)
+        for item in exported.report.heading_numbers
+    ] == [
+        (data[1].id, "skipped", 6, 3),
+        (data[2].id, "unreadable", 4, None),
+        (data[5].id, "repeated", 5, 5),
+    ]
+    assert "第百百章" in exported.content.decode()
+    assert authored_number("第一部分", "volume") is None
+    assert authored_number("卷一 Introduction", "volume") == 1
+    assert NovelLayoutSettings(starting_number=9999).starting_number == 9999
+    with pytest.raises(ValidationError):
+        NovelLayoutSettings(starting_number=10**100)
+
+
+def test_first_authored_number_does_not_count_as_a_skip_after_generated_numbers():
+    data = [scene(i, "Body") for i in range(1, 4)]
+    ctx = context(data, marks=(LayoutMark(scene_id=data[1].id, heading="第五回"),))
+    exported = file_output("novel").render(ctx, "txt", ExportOptions())
+    assert "第六章" in exported.content.decode()
+    assert not exported.report.heading_numbers
 
 
 def test_headings_use_independent_counts_and_keep_exact_author_text():
@@ -86,7 +150,6 @@ def test_headings_use_independent_counts_and_keep_exact_author_text():
     assert [
         (n.reason, n.expected, n.actual) for n in output.report.heading_numbers
     ] == [
-        ("skipped", 1, 37),
         ("repeated", 39, 38),
         ("skipped", 39, 42),
     ]
@@ -135,13 +198,60 @@ def test_plain_and_markdown_keep_lines_indents_and_join(indent):
         f"※\r\n{prefix}Last scene\r\n"
     ) in plain
     markdown = output.render(ctx, "markdown", ExportOptions()).content.decode()
-    assert (
-        f"{prefix}\\# heading\n\n{prefix}1\\. list\n\n{prefix}\\> quote\n\n\u00a0\n\n"
-        in markdown
+    parsed = [token for token in MarkdownIt().parse(markdown) if token.type == "inline"]
+    assert [
+        "".join(child.content for child in token.children or ()) for token in parsed
+    ][2:] == [
+        prefix + "# heading",
+        prefix + "1. list",
+        prefix + "> quote",
+        "\u00a0",
+        "    kept",
+        prefix + "Mixed * _ ` [ < \\",
+        prefix + "Joined line",
+        "\u00a0",
+        "※",
+        prefix + "Last scene",
+    ]
+
+
+def test_markdown_titles_and_edge_whitespace_read_back():
+    data = [scene(1, "\u3000\t\u2003Edge\t\u3000", title="Generated #")]
+    ctx = context(
+        data,
+        settings=NovelLayoutSettings(title="Book ##"),
+        marks=(
+            LayoutMark(
+                scene_id=data[0].id, start="volume", volume_heading="Volume\t###"
+            ),
+        ),
     )
-    assert "&#32;&#32;&#32;&#32;kept" in markdown
-    assert f"{prefix}Mixed \\* \\_ \\` \\[ \\< \\\\\n\n{prefix}Joined line" in markdown
-    assert f"Joined line\n\n\u00a0\n\n※\n\n{prefix}Last scene" in markdown
+    markdown = (
+        file_output("novel").render(ctx, "markdown", ExportOptions()).content.decode()
+    )
+    parsed = [token for token in MarkdownIt().parse(markdown) if token.type == "inline"]
+    assert [
+        "".join(child.content for child in token.children or ()) for token in parsed
+    ] == [
+        "Book ##",
+        "Volume\t###",
+        "第一章　Generated #",
+        "\u3000\t\u2003Edge\t\u3000",
+    ]
+
+
+@pytest.mark.parametrize(
+    "char",
+    list(
+        " \t\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005"
+        "\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000#-+>)\\`*_[<&~9"
+    ),
+)
+def test_markdown_handles_long_runs_at_edges_and_inside_lines(char):
+    run = char * 30_000
+    assert escape_line("A" + run + "B").endswith("B")
+    assert escape_line(run, heading=True)
+    assert escape_line(run + ". tail")
 
 
 def test_report_names_all_issues_and_omitted_characters_without_blocking_export():
@@ -179,7 +289,7 @@ def test_report_names_all_issues_and_omitted_characters_without_blocking_export(
     assert report.stranded_marks == [deleted_id]
     assert report.empty_volumes == [deleted_id]
     assert report.empty_chapters == [data[1].id]
-    assert report.heading_numbers[0].reason == "skipped"
+    assert report.heading_numbers == []
     assert [(item.field, item.count) for item in report.removed_characters] == [
         ("note", 1),
         ("text", 1),
@@ -216,17 +326,34 @@ def test_range_and_split_archive_use_reading_order_without_unplaced_in_ranges():
     output = file_output("novel")
     download = output.render(ctx, "txt", ExportOptions(first=2, last=3, split=True))
     with ZipFile(BytesIO(download.content)) as archive:
-        assert archive.namelist() == ["chapter-0001.txt", "chapter-0002.txt"]
-        first, last = [archive.read(name).decode() for name in archive.namelist()]
+        assert archive.namelist() == [
+            "front-matter.txt",
+            "chapter-0002.txt",
+            "chapter-0003.txt",
+        ]
+        front, first, last = [
+            archive.read(name).decode() for name in archive.namelist()
+        ]
+    assert "Example book" in front and "Example book" not in first
     assert "第二章" in first and "Second body" in first
     assert "第三章" in last and "Third body" in last
     assert "First body" not in first and "Unplaced body" not in last
     assert "A volume" in first and "A volume" not in last
 
 
-def test_extra_paragraph_spacing_does_not_expand_existing_empty_lines():
+def test_extra_spacing_preserves_author_lines_and_boundaries_across_omitted_text():
+    data = [
+        scene(1, "First\nSecond\n\nThird"),
+        scene(2, None),
+        scene(3, "Fourth"),
+        scene(4, "　 \t"),
+    ]
     ctx = context(
-        [scene(1, "First\nSecond\n\nThird"), scene(2, None)],
+        data,
+        marks=(
+            LayoutMark(scene_id=data[1].id, start="join"),
+            LayoutMark(scene_id=data[2].id, start="continue"),
+        ),
         settings=NovelLayoutSettings(
             paragraph_indent=False,
             empty_line_between_paragraphs=True,
@@ -234,6 +361,28 @@ def test_extra_paragraph_spacing_does_not_expand_existing_empty_lines():
         ),
     )
     book = file_output("novel").render(ctx, "txt", ExportOptions())
-    assert b"First\r\n\r\nSecond\r\n\r\nThird" in book.content
+    assert b"First\r\n\r\nSecond\r\n\r\n\r\nThird\r\n\r\n\r\nFourth" in book.content
     assert "【此处缺".encode() not in book.content
-    assert book.report.empty_chapters == [UUID(int=2)]
+    assert book.report.empty_chapters == [data[3].id]
+
+
+def test_split_uses_authored_numbers_without_colliding_or_absorbing_unplaced_text():
+    data = [scene(i, f"Body {i}", placed=i != 4) for i in range(1, 5)]
+    ctx = context(
+        data,
+        marks=(
+            LayoutMark(scene_id=data[0].id, heading="第三十七回"),
+            LayoutMark(scene_id=data[1].id, heading="第３７章"),
+            LayoutMark(scene_id=data[2].id, heading="尾声"),
+        ),
+    )
+    download = file_output("novel").render(ctx, "txt", ExportOptions(split=True))
+    with ZipFile(BytesIO(download.content)) as archive:
+        assert archive.namelist() == [
+            "front-matter.txt",
+            "chapter-0037.txt",
+            "chapter-0037-2.txt",
+            "unnumbered-0003.txt",
+            "unplaced.txt",
+        ]
+        assert archive.read("unplaced.txt").endswith(b"Body 4\r\n")

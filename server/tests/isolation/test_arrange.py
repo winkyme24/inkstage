@@ -2,7 +2,7 @@ import json
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import true
@@ -512,10 +512,12 @@ async def test_arrange_rolls_back_if_a_later_write_fails(
     moves = [piece(first), gap(after_id=first)]
     path, run = await run_arrange(client, configured, [ordering(moves)])
 
-    async def fail_create(*args, **kwargs):
+    async def fail_create(store, *_args):
+        placed = await store.get(UUID(first))
+        assert placed.position is not None and placed.revision == 2
         raise AppError("assist.not_adoptable", 409)
 
-    monkeypatch.setattr(OutlineStore, "create_tree", fail_create)
+    monkeypatch.setattr(OutlineStore, "_insert_nodes", fail_create)
     response = await client.post(
         item_path(path, run["items"][0]), json={"moves": moves}
     )
@@ -523,4 +525,5 @@ async def test_arrange_rolls_back_if_a_later_write_fails(
     fresh = (await client.get(outline_url(project_id))).json()
     assert fresh["tree"] == []
     assert [row["id"] for row in fresh["unplaced"]] == [first]
+    assert fresh["unplaced"][0]["revision"] == 1
     assert (await client.get(path)).json()["items"][0]["state"] == "open"

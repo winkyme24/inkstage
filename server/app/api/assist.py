@@ -20,6 +20,7 @@ from app.services.assist.adoption_records import project_adoptions
 from app.services.assist.arrange import ArrangeAdoption
 from app.services.assist.runs import (
     ACTIVE,
+    CONFIRMATION_RECEIPT,
     AssistService,
     ItemPatch,
     ItemState,
@@ -185,7 +186,7 @@ class RunOutput(BaseModel):
         values["manifest"] = {
             key: value
             for key, value in run.manifest.items()
-            if key != "pending_attempt"
+            if key not in {"pending_attempt", "measurements", CONFIRMATION_RECEIPT}
         }
         values["error_message"] = (
             error_message(request, run.error_code)
@@ -262,6 +263,7 @@ async def enqueue(
                 prompts,
                 error_message(request, "scenes.controls_replaced"),
                 error_message(request, "scenes.extra_remarks_delimiter"),
+                data.budget_confirmation,
             )
             if prompts is not None
             else None

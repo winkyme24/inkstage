@@ -27,7 +27,7 @@ The `novel-publication-samples` CI artifact contains short, multi-volume and edg
 
 ## Verification
 
-A Windows render of a loaded 750,000-character snapshot (250 scenes, 60 paragraphs each) took a median of 3.78 seconds for Word and 8.38 seconds for EPUB across three runs with allocation tracing enabled. Median peak additional Python allocations were 14.00 MiB for Word and 3.57 MiB for EPUB. These measurements exclude loading the snapshot and running the external validator.
+A Windows render of a loaded 750,000-character snapshot (250 scenes, 60 paragraphs each) took a median of 2.34 seconds for Word and 2.44 seconds for EPUB over three timed runs per format. Separate runs with allocation tracing measured 13.98 MiB and 3.57 MiB of peak additional Python allocations, respectively. These measurements exclude loading the snapshot and running the external validator.
 
 ## Open questions
 

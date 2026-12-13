@@ -5,6 +5,10 @@
   "dismiss": "Dismiss",
   "title": "Inkstage",
   "codes": {
+    "EstimateSource": {
+      "scene_calls": "Earlier scene calls",
+      "outline_runs": "Earlier outline runs"
+    },
     "ActionStatus": {
       "running": "Running",
       "succeeded": "Succeeded",
@@ -273,7 +277,8 @@
     },
     "HeadingNumberIssue": {
       "repeated": "Repeated number",
-      "skipped": "Skipped number"
+      "skipped": "Skipped number",
+      "unreadable": "Chapter or volume number could not be read"
     },
     "HeadingNumerals": {
       "chinese": "Chinese numerals",

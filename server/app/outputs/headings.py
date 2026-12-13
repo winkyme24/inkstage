@@ -1,4 +1,3 @@
-import re
 from dataclasses import dataclass, field
 from typing import Literal
 from uuid import UUID
@@ -8,9 +7,14 @@ from app.outputs.contracts import NumberNotice
 _DIGITS = "零一二三四五六七八九"
 _SMALL = {"十": 10, "百": 100, "千": 1000}
 _LARGE = {"万": 10**4, "亿": 10**8, "兆": 10**12, "京": 10**16}
-_NUMERAL = r"[0-9零〇一二两三四五六七八九十百千万亿兆京]{1,32}"
-_CHAPTER = re.compile(rf"\s*第({_NUMERAL})[章回节集]")
-_VOLUME = re.compile(rf"\s*(?:第({_NUMERAL})[卷部]|[卷部]({_NUMERAL}))")
+_CHINESE_DIGITS = str.maketrans(
+    "〇两兩壹贰貳叁參肆伍陆陸柒捌玖拾佰仟萬億",
+    "零二二一二二三三四五六六七八九十百千万亿",
+)
+_NUMBER_SIGNS = frozenset(
+    _DIGITS + "廿卅" + "".join(_SMALL) + "".join(_LARGE) + "IVXLCDMivxlcdm+-−－＋,.，．"
+) | frozenset(map(chr, _CHINESE_DIGITS))
+_NON_HEADINGS = ("回合", "节课", "部分")
 
 
 def chinese_number(number: int) -> str:
@@ -43,33 +47,82 @@ def chinese_number(number: int) -> str:
     return "".join(sections)
 
 
-def authored_number(heading: str, kind: Literal["chapter", "volume"]) -> int | None:
-    match = (_CHAPTER if kind == "chapter" else _VOLUME).match(heading)
-    if match is None:
+def _number_token(heading: str, kind: Literal["chapter", "volume"]) -> str | None:
+    start = heading.lstrip()
+    prefix = kind == "volume" and start.startswith(("卷", "部"))
+    if not prefix and not start.startswith("第"):
         return None
-    raw = next(group for group in match.groups() if group is not None)
-    if raw.isascii():
-        return int(raw)
-    normalized = raw.replace("两", "二").replace("〇", "零")
-    total = section = digit = 0
+    end = 1
+    while end < len(start):
+        char = start[end]
+        sign = char in _NUMBER_SIGNS and (not prefix or not char.isascii())
+        if not (char.isdecimal() or char.isspace() or sign):
+            break
+        end += 1
+    if not prefix:
+        suffixes = "章回节集" if kind == "chapter" else "卷部"
+        ending = start[end:]
+        if not ending or ending[0] not in suffixes or ending.startswith(_NON_HEADINGS):
+            return None
+    token = "".join(start[1:end].split())
+    return token or None
+
+
+def _parse_number(token: str) -> int | None:
+    # Bound conversion even when the author entered a long numeral-like string.
+    if len(token) > 32:
+        return None
+    if token.isdecimal():
+        return int(token)
+    normalized = token.translate(_CHINESE_DIGITS)
+    if normalized.startswith(("廿", "卅")):
+        normalized = ("二十" if normalized[0] == "廿" else "三十") + normalized[1:]
+    if all(char in _DIGITS for char in normalized):
+        return int("".join(str(_DIGITS.index(char)) for char in normalized))
+    total = section = 0
+    digit: int | None = None
+    large_limit = 10**20
+    small_limit = 10_000
+    gap = False
     for char in normalized:
+        if char == "零":
+            if digit is not None or gap or not (total or section):
+                return None
+            gap = True
+            continue
         if char in _DIGITS:
+            if digit is not None:
+                return None
             digit = _DIGITS.index(char)
         elif char in _SMALL:
-            section += (digit or 1) * _SMALL[char]
-            digit = 0
+            unit = _SMALL[char]
+            if unit >= small_limit or (gap and digit is None):
+                return None
+            section += (digit if digit is not None else 1) * unit
+            small_limit = unit
+            digit = None
+            gap = False
         elif char in _LARGE:
-            total += (section + digit) * _LARGE[char]
-            section = digit = 0
+            unit = _LARGE[char]
+            value = section + (digit or 0)
+            if not value or unit >= large_limit:
+                return None
+            total += value * unit
+            large_limit = unit
+            small_limit = 10_000
+            section = 0
+            digit = None
+            gap = False
         else:
             return None
-    value = total + section + digit
-    canonical = chinese_number(value)
-    if normalized == canonical or (
-        canonical.startswith("十") and normalized == "一" + canonical
-    ):
-        return value
-    return None
+    if (gap and digit is None) or (digit is not None and small_limit > 10 and not gap):
+        return None
+    return total + section + (digit or 0) or None
+
+
+def authored_number(heading: str, kind: Literal["chapter", "volume"]) -> int | None:
+    token = _number_token(heading, kind)
+    return _parse_number(token) if token is not None else None
 
 
 @dataclass
@@ -79,6 +132,7 @@ class HeadingCounter:
     numerals: Literal["chinese", "arabic"]
     next_number: int
     used: set[int] = field(default_factory=set)
+    has_authored_number: bool = False
 
     def heading(
         self,
@@ -87,31 +141,54 @@ class HeadingCounter:
         title: str,
         numbered: bool | None,
         notices: list[NumberNotice],
-    ) -> str:
+    ) -> tuple[str, int | None]:
         if own_heading is not None:
-            number = authored_number(own_heading, self.kind)
-            if number is not None:
-                if number in self.used or number != self.next_number:
+            token = _number_token(own_heading, self.kind)
+            number = _parse_number(token) if token is not None else None
+            if token is not None:
+                if number is None:
                     notices.append(
                         NumberNotice(
                             scene_id=identifier,
                             kind=self.kind,
-                            reason="repeated" if number in self.used else "skipped",
+                            reason="unreadable",
                             expected=self.next_number,
-                            actual=number,
+                            actual=None,
                         )
                     )
-                self.used.add(number)
-                self.next_number = number + 1
-            return own_heading
+                else:
+                    self._count(
+                        identifier, number, notices, check_skip=self.has_authored_number
+                    )
+                    self.has_authored_number = True
+            return own_heading, number
         if numbered is False:
-            return title
+            return title, None
+        number = self.next_number
         formatted = (
-            chinese_number(self.next_number)
-            if self.numerals == "chinese"
-            else str(self.next_number)
+            chinese_number(number) if self.numerals == "chinese" else str(number)
         )
-        self.used.add(self.next_number)
-        self.next_number += 1
+        self._count(identifier, number, notices)
         prefix = formatted if self.word == "none" else f"第{formatted}{self.word}"
-        return f"{prefix}　{title}"
+        return f"{prefix}　{title}", number
+
+    def _count(
+        self,
+        identifier: UUID,
+        number: int,
+        notices: list[NumberNotice],
+        *,
+        check_skip: bool = False,
+    ) -> None:
+        if number in self.used or (check_skip and number != self.next_number):
+            notices.append(
+                NumberNotice(
+                    scene_id=identifier,
+                    kind=self.kind,
+                    reason="repeated" if number in self.used else "skipped",
+                    expected=self.next_number,
+                    actual=number,
+                )
+            )
+        self.used.add(number)
+        self.next_number = number + 1

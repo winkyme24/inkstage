@@ -132,10 +132,15 @@
 .row[data-range],
 .row[data-range]:hover {
   position: relative;
+  padding-inline-start: var(--space-range-row);
   box-shadow: inset var(--border-tree-current-in-range) var(--space-0)
     var(--color-range-line);
   border-radius: 0;
   background: var(--color-range-end);
+}
+
+.row[data-range]:is([aria-level="2"], [aria-level="3"], [aria-level="4"]) {
+  padding-inline-start: max(var(--space-range-row), var(--space-tree-indent));
 }
 
 .row[data-range="between"][data-state="open"] {
@@ -148,20 +153,10 @@
 
 .rangeLine {
   position: absolute;
-  inset-inline-start: var(--space-outline-tree-stem);
+  inset-inline-start: var(--space-range-line);
   inset-block: 0;
   inline-size: var(--border-range-line);
   background: var(--color-range-line);
-}
-
-.row[aria-level="3"] .rangeLine {
-  inset-inline-start: var(--space-tree-indent);
-}
-
-.row[aria-level="4"] .rangeLine {
-  inset-inline-start: calc(
-    var(--space-tree-indent) + var(--space-outline-tree-stem)
-  );
 }
 
 .row[data-range="start"] .rangeLine {
@@ -193,6 +188,8 @@
 }
 
 .row[data-range="between"][data-state="open"] .rangeLine::after {
+  inline-size: var(--size-range-gap);
+  block-size: var(--size-range-gap);
   border: var(--border-gap) dashed var(--color-range-gap-border);
   border-radius: var(--radius-range-gap);
   background: var(--color-range-gap-fill);
