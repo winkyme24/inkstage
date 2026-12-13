@@ -433,13 +433,28 @@ test("card picker keeps long names, missing selections and keyboard order under 
   const violations = await openFixture(page, request, "?picker");
   const search = page.getByRole("searchbox", { name: "搜索卡片" });
   const selected = page.getByRole("list", { name: "已选卡片" });
-  await expect(selected.getByText("引用缺失")).toBeVisible();
-  await search.press("ArrowDown");
   const first = page.getByRole("button", { name: "巡路人" });
+  await expect(selected.getByText("引用缺失")).toBeVisible();
+  await search.focus();
+  const ime = await page.context().newCDPSession(page);
+  await ime.send("Input.imeSetComposition", {
+    text: "ditu",
+    selectionStart: 4,
+    selectionEnd: 4,
+  });
+  await expect(search).toHaveValue("ditu");
+  await expect(first).toBeVisible();
+  await ime.send("Input.insertText", { text: "地图" });
+  await expect(search).toHaveValue("地图");
+  await expect(first).toHaveCount(0);
+  await ime.detach();
+  await page.getByRole("button", { name: "清空搜索" }).click();
+  await search.press("ArrowDown");
   await expect(first).toBeFocused();
   await first.press("ArrowDown");
   const long = page.getByRole("button", {
     name: "沿着山城旧站一路延伸直到雨水汇入河道之前的那段非常长的街道名称",
+    exact: true,
   });
   await expect(long).toBeFocused();
   await long.press("Space");

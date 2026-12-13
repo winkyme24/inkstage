@@ -165,14 +165,11 @@ export function CardPicker({
                 sendQuery(event.currentTarget.value);
               }}
               onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing || event.keyCode === 229)
+                  return;
                 // A search belongs to the picker, even when it sits in a form.
                 if (event.key === "Enter") event.preventDefault();
-                if (
-                  event.key === "ArrowDown" &&
-                  !composing.current &&
-                  !event.nativeEvent.isComposing &&
-                  event.keyCode !== 229
-                ) {
+                if (event.key === "ArrowDown" && !composing.current) {
                   const first =
                     resultsPanel.current?.querySelector<HTMLButtonElement>(
                       "[data-picker-result]",

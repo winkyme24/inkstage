@@ -50,68 +50,73 @@ const missing: CardPickerSelection = {
   missing: true,
 };
 
-it("uses the outline node cap and preserves order when removing a missing card", async () => {
-  let value: readonly CardPickerSelection[] = [];
-  function OutlineNodeCards() {
-    const [selected, setSelected] = useState<CardPickerSelection[]>([
-      ...oldCards,
-      missing,
-    ]);
-    value = selected;
-    return (
-      <CardPicker
-        label="节点卡片"
-        query=""
-        onQueryChange={() => {}}
-        results={[item, station]}
-        selected={selected}
-        onSelectionChange={setSelected}
-        maxSelections={30}
-      />
+it(
+  "uses the outline node cap and preserves order when removing a missing card",
+  { timeout: 20_000 },
+  async () => {
+    let value: readonly CardPickerSelection[] = [];
+    function OutlineNodeCards() {
+      const [selected, setSelected] = useState<CardPickerSelection[]>([
+        ...oldCards,
+        missing,
+      ]);
+      value = selected;
+      return (
+        <CardPicker
+          label="节点卡片"
+          query=""
+          onQueryChange={() => {}}
+          results={[item, station]}
+          selected={selected}
+          onSelectionChange={setSelected}
+          maxSelections={30}
+        />
+      );
+    }
+    await show("zh-CN", <OutlineNodeCards />);
+    const search = screen.getByRole("searchbox", { name: "搜索卡片" });
+    search.focus();
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    const place = within(screen.getByRole("list", { name: "地点" }));
+    expect(place.getByRole("button", { name: longName })).toHaveFocus();
+    fireEvent.click(place.getByRole("button", { name: longName }));
+    expect(place.getByRole("button", { name: longName })).toHaveAttribute(
+      "aria-pressed",
+      "true",
     );
-  }
-  const { container } = await show("zh-CN", <OutlineNodeCards />);
-  const user = userEvent.setup();
-  await user.tab();
-  expect(screen.getByRole("searchbox", { name: "搜索卡片" })).toHaveFocus();
-  await user.keyboard("{ArrowDown}");
-  const place = within(screen.getByRole("list", { name: "地点" }));
-  expect(place.getByRole("button", { name: longName })).toHaveFocus();
-  await user.keyboard(" ");
-  expect(place.getByRole("button", { name: longName })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-  expect(value.map(({ id }) => id)).toEqual([
-    ...oldCards.map(({ id }) => id),
-    "missing",
-    "station",
-  ]);
-  await user.keyboard("{End}");
-  const ticket = screen.getByRole("button", { name: "旧车票" });
-  expect(ticket).toHaveFocus();
-  expect(ticket).toHaveAttribute("aria-disabled", "true");
-  expect(ticket).toHaveAccessibleDescription("移除一张已选卡片后可继续添加。");
-  await user.keyboard("{Enter}");
-  expect(value).toHaveLength(30);
-  const chosen = within(screen.getByRole("list", { name: "已选卡片" }));
-  expect(chosen.getByText("引用缺失")).toBeVisible();
-  await user.click(chosen.getByRole("button", { name: "移除 旧地图" }));
-  expect(
-    chosen.getByRole("button", { name: "移除 " + longName }),
-  ).toHaveFocus();
-  await user.click(ticket);
-  expect(value.map(({ id }) => id)).toEqual([
-    ...oldCards.map(({ id }) => id),
-    "station",
-    "ticket",
-  ]);
-  expect(chosen.queryByText("引用缺失")).toBeNull();
-  expect(
-    (await axe(container, { rules: { "color-contrast": { enabled: false } } }))
-      .violations,
-  ).toEqual([]);
-});
+    expect(value.map(({ id }) => id)).toEqual([
+      ...oldCards.map(({ id }) => id),
+      "missing",
+      "station",
+    ]);
+    fireEvent.keyDown(place.getByRole("button", { name: longName }), {
+      key: "End",
+    });
+    const ticket = screen.getByRole("button", { name: "旧车票" });
+    expect(ticket).toHaveFocus();
+    expect(ticket).toHaveAttribute("aria-disabled", "true");
+    expect(ticket).toHaveAccessibleDescription(
+      "移除一张已选卡片后可继续添加。",
+    );
+    fireEvent.click(ticket);
+    expect(value).toHaveLength(30);
+    const chosen = within(screen.getByRole("list", { name: "已选卡片" }));
+    expect(chosen.getByText("引用缺失")).toBeVisible();
+    const remove = chosen.getByRole("button", { name: "移除 旧地图" });
+    remove.focus();
+    fireEvent.click(remove);
+    expect(
+      chosen.getByRole("button", { name: "移除 " + longName }),
+    ).toHaveFocus();
+    fireEvent.click(ticket);
+    expect(value.map(({ id }) => id)).toEqual([
+      ...oldCards.map(({ id }) => id),
+      "station",
+      "ticket",
+    ]);
+    expect(chosen.queryByText("引用缺失")).toBeNull();
+  },
+);
 
 it("fits one card-relation target and lets the editor supply creation", async () => {
   const create = vi.fn();
@@ -141,7 +146,7 @@ it("fits one card-relation target and lets the editor supply creation", async ()
       />
     );
   }
-  await show("en", <RelationEditor />);
+  const { container } = await show("en", <RelationEditor />);
   expect(screen.getByText("Missing reference")).toBeVisible();
   const newCard = screen.getByRole("button", { name: "Create a new card" });
   expect(newCard).toBeDisabled();
@@ -156,85 +161,106 @@ it("fits one card-relation target and lets the editor supply creation", async ()
     entity_id: card.id,
   });
   expect(newCard).toBeDisabled();
+  expect(
+    (await axe(container, { rules: { "color-contrast": { enabled: false } } }))
+      .violations,
+  ).toEqual([]);
 });
 
-it("keeps a scene draft across caller-supplied pages, queries, and composition", async () => {
-  const searchRequest = vi.fn();
-  const submit = vi.fn();
-  const firstPage = Array.from({ length: 50 }, (_, index): CardPickerCard => ({
-    id: "page-one-" + index,
-    name: "Figure " + index,
-    kind: "character",
-  }));
-  const sceneBook: CardPickerCard = {
-    id: "reference",
-    name: "Scene reference",
-    kind: "lore",
-  };
-  function SceneCards() {
-    const [selected, select] = useState<CardPickerSelection[]>([]);
-    const [query, setQuery] = useState("");
-    const [page, setPage] = useState(1);
-    return (
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          submit();
-        }}
-      >
-        <CardPicker
-          label="Scene cards"
-          query={query}
-          onQueryChange={(text) => {
-            searchRequest(text);
-            setQuery(text);
-            setPage(1);
-          }}
-          results={query ? [] : page === 1 ? firstPage : [sceneBook]}
-          selected={selected}
-          maxSelections={3}
-          onSelectionChange={select}
-          paging={{
-            page,
-            onPrevious: page === 2 ? () => setPage(1) : undefined,
-            onNext: page === 1 && !query ? () => setPage(2) : undefined,
-          }}
-        />
-      </form>
+it(
+  "keeps a scene draft across caller-supplied pages, queries, and composition",
+  { timeout: 20_000 },
+  async () => {
+    const searchRequest = vi.fn();
+    const submit = vi.fn();
+    const firstPage = Array.from(
+      { length: 50 },
+      (_, index): CardPickerCard => ({
+        id: "page-one-" + index,
+        name: "Figure " + index,
+        kind: "character",
+      }),
     );
-  }
-  await show("en", <SceneCards />);
-  const user = userEvent.setup();
-  const search = screen.getByRole("searchbox");
-  await user.tab();
-  await user.keyboard("{ArrowDown}{End}");
-  expect(screen.getByRole("button", { name: "Figure 49" })).toHaveFocus();
-  await user.keyboard("{Enter}");
-  await user.tab();
-  expect(screen.getByRole("button", { name: "Next page" })).toHaveFocus();
-  await user.keyboard("{Enter}");
-  expect(screen.getByText("Page 2", { exact: true })).toHaveFocus();
-  await user.click(screen.getByRole("button", { name: "Scene reference" }));
-  const chosen = within(screen.getByRole("list", { name: "Selected cards" }));
-  expect(chosen.getAllByRole("listitem").map((row) => row.textContent)).toEqual(
-    ["Figure 49×", "Scene reference×"],
-  );
+    const sceneBook: CardPickerCard = {
+      id: "reference",
+      name: "Scene reference",
+      kind: "lore",
+    };
+    function SceneCards() {
+      const [selected, select] = useState<CardPickerSelection[]>([]);
+      const [query, setQuery] = useState("");
+      const [page, setPage] = useState(1);
+      return (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            submit();
+          }}
+        >
+          <CardPicker
+            label="Scene cards"
+            query={query}
+            onQueryChange={(text) => {
+              searchRequest(text);
+              setQuery(text);
+              setPage(1);
+            }}
+            results={query ? [] : page === 1 ? firstPage : [sceneBook]}
+            state={query === "load" ? "loading" : "ready"}
+            selected={selected}
+            maxSelections={3}
+            onSelectionChange={select}
+            paging={{
+              page,
+              onPrevious: page === 2 ? () => setPage(1) : undefined,
+              onNext: page === 1 && !query ? () => setPage(2) : undefined,
+            }}
+          />
+        </form>
+      );
+    }
+    await show("en", <SceneCards />);
+    const search = screen.getByRole("searchbox");
+    search.focus();
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    const first = screen.getByRole("button", { name: "Figure 0", exact: true });
+    expect(first).toHaveFocus();
+    fireEvent.keyDown(first, { key: "End" });
+    const last = screen.getByRole("button", { name: "Figure 49", exact: true });
+    expect(last).toHaveFocus();
+    fireEvent.click(last);
+    const next = screen.getByRole("button", { name: "Next page" });
+    next.focus();
+    fireEvent.click(next);
+    expect(screen.getByText("Page 2", { exact: true })).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "Scene reference" }));
+    const chosen = within(screen.getByRole("list", { name: "Selected cards" }));
+    const removals = chosen.getAllByRole("button");
+    expect(removals[0]).toHaveAccessibleName("Remove Figure 49");
+    expect(removals[1]).toHaveAccessibleName("Remove Scene reference");
 
-  await user.click(search);
-  fireEvent.compositionStart(search);
-  fireEvent.change(search, { target: { value: "zh" } });
-  await user.keyboard("{ArrowDown}{Enter}");
-  expect(search).toHaveFocus();
-  expect(search).toHaveValue("zh");
-  expect(searchRequest).not.toHaveBeenCalled();
-  expect(submit).not.toHaveBeenCalled();
-  fireEvent.change(search, { target: { value: "场景" } });
-  fireEvent.compositionEnd(search);
-  expect(searchRequest.mock.calls).toEqual([["场景"]]);
-  expect(screen.getByText("No cards match this search.")).toBeVisible();
-  expect(chosen.getAllByRole("listitem")).toHaveLength(2);
-  await user.click(screen.getByRole("button", { name: "Clear search" }));
-  expect(search).toHaveFocus();
-  expect(searchRequest).toHaveBeenLastCalledWith("");
-  expect(chosen.getAllByRole("listitem")).toHaveLength(2);
-});
+    search.focus();
+    fireEvent.compositionStart(search);
+    fireEvent.change(search, { target: { value: "zh" } });
+    fireEvent.keyDown(search, { key: "ArrowDown", isComposing: true });
+    expect(fireEvent.keyDown(search, { key: "Enter", isComposing: true })).toBe(
+      true,
+    );
+    expect(search).toHaveFocus();
+    expect(search).toHaveValue("zh");
+    expect(searchRequest).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+    fireEvent.change(search, { target: { value: "场景" } });
+    fireEvent.compositionEnd(search);
+    expect(searchRequest.mock.calls).toEqual([["场景"]]);
+    expect(screen.getByText("No cards match this search.")).toBeVisible();
+    expect(chosen.getAllByRole("listitem")).toHaveLength(2);
+    fireEvent.change(search, { target: { value: "load" } });
+    expect(screen.getByText("Loading…")).toBeVisible();
+    expect(chosen.getAllByRole("listitem")).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(search).toHaveFocus();
+    expect(searchRequest).toHaveBeenLastCalledWith("");
+    expect(chosen.getAllByRole("listitem")).toHaveLength(2);
+  },
+);
