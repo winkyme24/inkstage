@@ -45,6 +45,35 @@ import {
 
 afterEach(cleanup);
 
+it("opts into a centered project page and outline row indentation", async () => {
+  const onSelect = vi.fn();
+  await show(
+    "en",
+    <ProjectPage title="Transfer" layout="centered">
+      <SelectionList
+        label="Outline nodes"
+        layout="outline"
+        selectedId="child"
+        rows={[
+          { id: "parent", title: "The river" },
+          { id: "child", title: "The crossing", depth: 2 },
+        ]}
+        onSelect={onSelect}
+      />
+    </ProjectPage>,
+  );
+  expect(
+    screen.getByRole("heading", { name: "Transfer" }).closest("[data-layout]"),
+  ).toHaveAttribute("data-layout", "centered");
+  const parent = screen.getByRole("button", { name: "The river" });
+  const child = screen.getByRole("button", { name: "The crossing" });
+  expect(parent.querySelectorAll("[aria-hidden]")).toHaveLength(0);
+  expect(child.querySelectorAll('[aria-hidden="true"]')).toHaveLength(2);
+  expect(child).toHaveAttribute("aria-current", "true");
+  fireEvent.click(parent);
+  expect(onSelect).toHaveBeenCalledExactlyOnceWith("parent");
+});
+
 async function show(locale: "en" | "zh-CN", children: ReactNode) {
   const language = await initializeI18n(locale);
   return render(

@@ -48,6 +48,7 @@ export function Pagination({ page, onPrevious, onNext }: Paging) {
 type ListRow = {
   id: string;
   title: string;
+  depth?: number;
   stamp?: string;
   description?: ReactNode;
   meta?: ReactNode;
@@ -73,7 +74,7 @@ export function SelectionList({
   paging?: Paging;
   state?: "loading" | "refreshing" | "ready";
   empty?: ReactNode;
-  layout?: "standard" | "project";
+  layout?: "standard" | "project" | "outline";
   density?: "regular" | "compact";
 }) {
   const { t } = useTranslation();
@@ -116,7 +117,20 @@ export function SelectionList({
                       aria-current={row.id === selectedId || undefined}
                       onClick={() => onSelect(row.id)}
                     >
-                      {row.title}
+                      {layout === "outline" && row.depth ? (
+                        <>
+                          {Array.from({ length: row.depth }, (_, level) => (
+                            <span
+                              key={level}
+                              className={styles.listIndent}
+                              aria-hidden="true"
+                            />
+                          ))}
+                          <span>{row.title}</span>
+                        </>
+                      ) : (
+                        row.title
+                      )}
                     </button>
                   ) : (
                     <p className={styles.listTitle}>{row.title}</p>
