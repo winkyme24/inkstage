@@ -111,6 +111,7 @@
     min-inline-size: var(--space-0);
   }
 
+  .header[data-project-actions="true"] > .nav,
   .header[data-project-actions="true"] .rightGroup {
     flex: none;
   }
