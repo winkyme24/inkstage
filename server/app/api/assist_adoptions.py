@@ -4,7 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -17,7 +17,7 @@ from app.db.models import (
     OutlineNode,
     Project,
 )
-from app.db.session import SessionDependency
+from app.db.session import SessionDependency, WriteSessions
 from app.services.assist.adoption_records import (
     AdoptionEffects,
     project_adoptions,
@@ -245,6 +245,30 @@ async def list_adoptions(
     ]
 
 
+async def adoption_detail(
+    session: AsyncSession, project: Project, adoption_id: UUID
+) -> AdoptionDetail:
+    row = await project_adoptions(session, project.owner_id, project.id).get(
+        adoption_id
+    )
+    effects = AdoptionEffects.model_validate(row.effects)
+    run_ids = await visible_run_ids(session, project, [row])
+    entry = AdoptionEntry.from_record(row, effects, run_ids.get(row.item_id))
+    preview = (
+        (await plan_undo(session, project, History(row, effects))).preview
+        if row.undone_at is None
+        else None
+    )
+    return AdoptionDetail(
+        **entry.model_dump(),
+        effects=await effect_ids(session, project, effects),
+        preview=preview,
+        report=StoredUndoReport.model_validate(row.undo_report)
+        if row.undo_report is not None
+        else None,
+    )
+
+
 @router.get("/{adoption_id}")
 async def show_adoption(
     project_id: UUID,
@@ -253,26 +277,14 @@ async def show_adoption(
     user: CurrentUser,
     session: SessionDependency,
 ) -> AdoptionDetail:
+    if session.get_bind().dialect.name == "sqlite":
+        # The read transaction already provides a consistent WAL snapshot.
+        project = await project_repository(session, user.id).get(project_id)
+        return await adoption_detail(session, project, adoption_id)
     await session.commit()
-    factory: async_sessionmaker[AsyncSession] = request.app.state.write_session_factory
+    factory: WriteSessions = request.app.state.write_session_factory
     async with project_writer(factory, user.id, project_id) as (reader, project):
-        row = await project_adoptions(reader, user.id, project_id).get(adoption_id)
-        effects = AdoptionEffects.model_validate(row.effects)
-        run_ids = await visible_run_ids(reader, project, [row])
-        entry = AdoptionEntry.from_record(row, effects, run_ids.get(row.item_id))
-        preview = (
-            (await plan_undo(reader, project, History(row, effects))).preview
-            if row.undone_at is None
-            else None
-        )
-        return AdoptionDetail(
-            **entry.model_dump(),
-            effects=await effect_ids(reader, project, effects),
-            preview=preview,
-            report=StoredUndoReport.model_validate(row.undo_report)
-            if row.undo_report is not None
-            else None,
-        )
+        return await adoption_detail(reader, project, adoption_id)
 
 
 @router.post("/{adoption_id}/undo")
@@ -285,6 +297,6 @@ async def undo(
     data: UndoRequest | None = None,
 ) -> UndoReport:
     await session.commit()
-    factory: async_sessionmaker[AsyncSession] = request.app.state.write_session_factory
+    factory: WriteSessions = request.app.state.write_session_factory
     async with project_writer(factory, user.id, project_id) as (writer, project):
         return await undo_adoption(writer, project, adoption_id, data or UndoRequest())

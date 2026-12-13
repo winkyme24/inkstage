@@ -5,13 +5,14 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.user_text import UserText
 from app.db.base import utc_now
 from app.db.models.ideas import Idea
 from app.db.models.projects import Project
+from app.db.session import WriteSessions
 from app.services.projects import (
     ProjectChildRepository,
     project_repository,
@@ -182,7 +183,7 @@ class IdeaStore:
 
 @asynccontextmanager
 async def idea_writer(
-    factory: async_sessionmaker[AsyncSession], owner: UUID, project_id: UUID
+    factory: WriteSessions, owner: UUID, project_id: UUID
 ) -> AsyncIterator[IdeaStore]:
     async with project_writer(factory, owner, project_id) as (session, project):
         yield IdeaStore(session, project, locked=True)
