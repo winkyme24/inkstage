@@ -7,6 +7,7 @@
   "import.too_large": "项目包超过 32 MiB 限制。",
   "import.manuscript_too_large": "稿件超过 20 MiB 限制。",
   "import.upload_timeout": "稿件上传已超时。",
+  "import.upload_cancelled": "稿件上传已取消。",
   "import.heading_limit": "稿件中有标题超过 500 个字符。",
   "import.front_matter_limit": "卷首文字最多 20 条，每条最多 30,000 个字符。",
   "import.empty_manuscript": "稿件是空的。",

@@ -6,27 +6,11 @@ from starlette.exceptions import HTTPException
 from starlette.middleware.exceptions import ExceptionMiddleware
 from starlette.responses import JSONResponse
 
+from app.core.app_error import AppError as AppError
 from app.core.config import Settings
 from app.core.i18n import resolve_locale, translate
 
 logger = logging.getLogger(__name__)
-
-
-class AppError(Exception):
-    def __init__(
-        self,
-        code: str,
-        status: int,
-        params: dict[str, object] | None = None,
-        *,
-        message_suffixes: tuple[str, ...] = (),
-    ) -> None:
-        # Params must contain only safe metadata, never creative content.
-        super().__init__(code)
-        self.code = code
-        self.status = status
-        self.params = params or {}
-        self.message_suffixes = message_suffixes
 
 
 def error_message(

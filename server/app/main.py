@@ -48,6 +48,7 @@ from app.core.security import LoginThrottle, Passwords
 from app.core.web import ApiNosniff, WebMount, WebStaticFiles
 from app.db.session import make_engine, make_session_factory, make_write_session_factory
 from app.services.assist.runs import interrupt_stale_runs
+from app.services.manuscript_import.worker import ReaderProcesses
 from app.services.runner import Runner
 
 logger = logging.getLogger(__name__)
@@ -104,6 +105,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         application.state.write_session_factory = write
         runner = Runner()
         application.state.runner = runner
+        reader_processes = ReaderProcesses()
+        application.state.reader_processes = reader_processes
         meter = Metering(read, write, pricing.prices)
         has_runs = False
         try:
@@ -130,6 +133,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             yield
         finally:
             try:
+                await reader_processes.close()
                 await runner.shutdown()
                 await meter.drain()
                 if has_runs:
