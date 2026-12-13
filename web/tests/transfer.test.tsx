@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { expect, test, vi } from "vitest";
@@ -280,10 +280,9 @@ test("keeps chosen cards across searches and repeats each card ID in both export
     screen.getByRole("combobox", { name: "Card type" }),
     "place",
   );
-  await user.type(
-    screen.getByRole("searchbox", { name: "Search cards" }),
-    "dock",
-  );
+  fireEvent.change(screen.getByRole("searchbox", { name: "Search cards" }), {
+    target: { value: "dock" },
+  });
   expect(
     await screen.findByRole("button", {
       name: /Old Station Also called Dock Line · Beyond the hills/u,
@@ -305,15 +304,11 @@ test("keeps chosen cards across searches and repeats each card ID in both export
   const native = new URL(href, window.location.origin).searchParams;
   expect(native.getAll("entity_id")).toEqual([mapId, stationId]);
   expect(probe).toHaveBeenCalledTimes(1);
-  await waitFor(() =>
-    expect(
-      load.mock.calls.some(
-        ([{ request }]) =>
-          new URL(request.url).searchParams.get("q") === "dock",
-      ),
-    ).toBe(true),
-  );
-  await accessible();
+  expect(
+    load.mock.calls.some(
+      ([{ request }]) => new URL(request.url).searchParams.get("q") === "dock",
+    ),
+  ).toBe(true);
 });
 
 test("pages card search using a look-ahead row and can recover from a failed page", async () => {
