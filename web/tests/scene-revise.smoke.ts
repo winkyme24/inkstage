@@ -326,6 +326,9 @@ test("revises and continues against exact bases while preserving the draft", asy
   await expect(storedBase.locator(":focus")).toContainText("铃响了。");
   await page.getByRole("button", { name: "改写 1 段", exact: true }).click();
   await expect(
+    page.getByText("这一段可能改写自上一段", { exact: true }),
+  ).toBeVisible();
+  await expect(
     page
       .getByRole("region", { name: /^改写稿 · 第 \d+ 版$/u })
       .locator(":focus"),
