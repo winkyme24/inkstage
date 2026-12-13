@@ -14,7 +14,7 @@ from app.ai.router import AiRouter
 from app.ai.types import CallContext, Capability, TextBlock, TextRequest
 from app.core.errors import AppError
 from app.core.ownership import OwnedRepository
-from app.core.user_text import UserText
+from app.core.user_text import UserJsonObject, UserText
 from app.db.base import utc_now
 from app.db.models import (
     AssistAdoption,
@@ -69,7 +69,7 @@ class RunOptions(Fields):
 class RunCreate(Fields):
     tool: Annotated[UserText, Field(min_length=1, max_length=32)]
     anchor: Anchor = Field(default_factory=Anchor)
-    input: dict[str, object] = Field(default_factory=dict)
+    input: UserJsonObject = Field(default_factory=dict)
     entity_ids: EntityIds = Field(default_factory=list)
     session_id: UUID | None = None
     options: RunOptions = Field(default_factory=RunOptions)
@@ -239,18 +239,24 @@ async def interrupt_stale_runs(session: AsyncSession) -> None:
 
 async def interrupt_project_runs(
     session: AsyncSession, owner_id: UUID, project_id: UUID
-) -> None:
+) -> list[UUID]:
     # The project update blocks new enqueues. Lock each run against finish()
     # so a result either commits before deletion or leaves the run interrupted.
     repo = project_runs(session, owner_id, project_id, include_erased=True)
-    for active in await repo.list(
+    active = await repo.list(
         limit=None,
         extra=(AssistRun.status.in_(ACTIVE),),
         options=(load_only(AssistRun.id, raiseload=True),),
-    ):
-        run = await repo.get(active.id, for_update=True)
+    )
+    # Updating one run may expire other rows in the session.
+    active_ids = [run.id for run in active]
+    interrupted = []
+    for run_id in active_ids:
+        run = await repo.get(run_id, for_update=True)
         if run.status in ACTIVE:
             await complete(repo, run, "interrupted")
+            interrupted.append(run_id)
+    return interrupted
 
 
 async def item_patch(
@@ -378,6 +384,7 @@ class AssistService:
                     max_tokens=tool.max_tokens,
                     json_schema=tool.output_model.model_json_schema(),
                 ),
+                can_start=lambda: not self.runner.is_stopping(run_id),
             )
             if result.result.stop_reason == "max_tokens":
                 raise AppError("assist.output_truncated", 422)

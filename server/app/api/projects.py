@@ -1,16 +1,16 @@
-from collections.abc import AsyncIterator
 from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy import event
+from sqlalchemy.orm import Session
 
 from app.core.auth import CurrentUser
 from app.db.base import utc_now
 from app.db.models import Project, ProjectRule
-from app.db.session import SessionDependency
+from app.db.session import SessionDependency, WriteSession
 from app.services.assist.runs import interrupt_project_runs
 from app.services.project_data import (
     ProjectCreate,
@@ -26,6 +26,7 @@ from app.services.projects import (
     project_children,
     project_repository,
 )
+from app.services.runner import Runner
 
 router = APIRouter(prefix="/api/projects")
 Limit = Annotated[int, Query(ge=1, le=100)]
@@ -43,20 +44,6 @@ class ProjectOutput(BaseModel):
 
 class DeletedProjectOutput(ProjectOutput):
     deleted_at: datetime
-
-
-async def project_write_session(
-    request: Request, session: SessionDependency
-) -> AsyncIterator[AsyncSession]:
-    await session.commit()
-    factory: async_sessionmaker[AsyncSession] = request.app.state.write_session_factory
-    async with factory.begin() as writer:
-        yield writer
-
-
-ProjectWriteSession = Annotated[
-    AsyncSession, Depends(project_write_session, scope="function")
-]
 
 
 @router.get("")
@@ -81,7 +68,7 @@ async def list_projects(
 async def create_project(
     data: ProjectCreate,
     user: CurrentUser,
-    session: SessionDependency,
+    session: WriteSession,
 ) -> ProjectOutput:
     row = await project_repository(session, user.id).create(**data.model_dump())
     return ProjectOutput.model_validate(row)
@@ -103,7 +90,7 @@ async def update_project(
     identifier: UUID,
     data: ProjectPatch,
     user: CurrentUser,
-    session: SessionDependency,
+    session: WriteSession,
 ) -> ProjectOutput:
     values = data.model_dump(exclude_unset=True)
     if values:
@@ -115,8 +102,9 @@ async def update_project(
 @router.delete("/{identifier}", status_code=204)
 async def delete_project(
     identifier: UUID,
+    request: Request,
     user: CurrentUser,
-    session: ProjectWriteSession,
+    session: WriteSession,
 ) -> None:
     now = utc_now()
     await project_repository(session, user.id).soft_delete(
@@ -124,12 +112,19 @@ async def delete_project(
         deleted_at=now,
         updated_at=now,
     )
-    await interrupt_project_runs(session, user.id, identifier)
+    interrupted = await interrupt_project_runs(session, user.id, identifier)
+    runner: Runner = request.app.state.runner
+
+    def stop_new_attempts(_: Session) -> None:
+        runner.interrupt_after_attempt(interrupted)
+
+    # A rolled-back deletion must leave the running tasks alone.
+    event.listen(session.sync_session, "after_commit", stop_new_attempts, once=True)
 
 
 @router.post("/{identifier}/restore")
 async def restore_project(
-    identifier: UUID, user: CurrentUser, session: ProjectWriteSession
+    identifier: UUID, user: CurrentUser, session: WriteSession
 ) -> ProjectOutput:
     row = await project_repository(session, user.id, deleted=True).update(
         identifier, deleted_at=None, updated_at=utc_now()
@@ -151,7 +146,7 @@ async def replace_project_settings(
     project_id: UUID,
     data: ProjectSettings,
     user: CurrentUser,
-    session: SessionDependency,
+    session: WriteSession,
 ) -> ProjectSettings:
     await project_repository(session, user.id).update(
         project_id, settings=data.model_dump(mode="json"), updated_at=utc_now()
@@ -173,7 +168,7 @@ class DeletedProjectRuleOutput(ProjectRuleOutput):
 
 
 async def write_project_rules(
-    project_id: UUID, user: CurrentUser, session: ProjectWriteSession
+    project_id: UUID, user: CurrentUser, session: WriteSession
 ) -> ProjectChildRepository[ProjectRule]:
     return await project_children(
         session,
@@ -237,7 +232,7 @@ async def delete_project_rule(rule_id: UUID, rules: WriteProjectRules) -> None:
 
 @router.post("/{project_id}/rules/{rule_id}/restore")
 async def restore_project_rule(
-    project_id: UUID, rule_id: UUID, user: CurrentUser, session: ProjectWriteSession
+    project_id: UUID, rule_id: UUID, user: CurrentUser, session: WriteSession
 ) -> ProjectRuleOutput:
     trash = await project_children(
         session,
