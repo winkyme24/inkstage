@@ -3,7 +3,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from io import BytesIO, StringIO
 from uuid import UUID
-from zipfile import ZIP_DEFLATED, ZipFile
+from zipfile import ZipFile
 
 from app.core.errors import AppError
 from app.outputs.contracts import (
@@ -17,12 +17,19 @@ from app.outputs.contracts import (
     OutputInfo,
     OutputReport,
     PunctuationNotice,
-    RemovedCharacters,
     RenderedOutput,
 )
 from app.outputs.epub import write_epub
 from app.outputs.headings import HeadingCounter
-from app.outputs.publication import Paragraph, Publication, Section, paragraphs
+from app.outputs.publication import (
+    Paragraph,
+    Publication,
+    Section,
+    archive_entry,
+    measure_text,
+    paragraphs,
+    publication_for,
+)
 from app.outputs.word import write_word
 from app.services.entity_data import invalid_field
 from app.services.output_data import LayoutMark, NovelLayoutSettings, ReadingScene
@@ -31,7 +38,6 @@ from app.services.scene_assembly import AssemblyScene
 from app.services.text_markdown import (
     escape_line,
     file_text,
-    invalid_file_character_count,
     markdown_paragraphs,
     text_lines,
 )
@@ -175,12 +181,7 @@ def analyse(ctx: OutputContext) -> NovelPlan:
     ]
 
     def check_text(value: str, field_name: str, scene_id: UUID | None = None) -> int:
-        removed = invalid_file_character_count(value)
-        if removed:
-            report.removed_characters.append(
-                RemovedCharacters(field=field_name, scene_id=scene_id, count=removed)
-            )
-        return len(value) - removed
+        return measure_text(report, value, field_name, scene_id)
 
     for name, value in (
         ("title", settings.title if settings.title is not None else ctx.project_name),
@@ -370,9 +371,11 @@ class NovelOutput:
             if format != "txt":
                 raise invalid_field("query.split", "export_format")
             archive = BytesIO()
-            with ZipFile(archive, "w", compression=ZIP_DEFLATED) as files:
-                files.writestr(
-                    "front-matter.txt", render_book(ctx, format, [], [], marks=marks)
+            with ZipFile(archive, "w") as files:
+                archive_entry(
+                    files,
+                    "front-matter.txt",
+                    render_book(ctx, format, [], [], marks=marks),
                 )
                 previous_volume = None
                 names: dict[int, int] = {}
@@ -385,7 +388,8 @@ class NovelOutput:
                         name = f"chapter-{chapter.number:04}"
                         if occurrence > 1:
                             name += f"-{occurrence}"
-                    files.writestr(
+                    archive_entry(
+                        files,
                         f"{name}.txt",
                         render_book(
                             ctx,
@@ -399,7 +403,8 @@ class NovelOutput:
                     )
                     previous_volume = chapter.volume[0] if chapter.volume else None
                 if unplaced:
-                    files.writestr(
+                    archive_entry(
+                        files,
                         "unplaced.txt",
                         render_book(
                             ctx, format, [], unplaced, marks=marks, front=False
@@ -473,23 +478,12 @@ def publication(
             )
             for scene in unplaced
         )
-    front = [
-        paragraph
-        for text in (settings.synopsis, settings.note, *settings.imported_front_matter)
-        if text
-        for paragraph in paragraphs(text)
-    ]
-    return Publication(
-        ctx.project_id,
-        ctx.form,
-        ctx.writing_language,
-        settings.title if settings.title is not None else ctx.project_name,
-        settings.author,
-        front,
+    return publication_for(
+        ctx,
+        settings,
         sections,
-        ctx.words["contents"],
-        ctx.words["untitled"],
-        settings.word_chapter_page_break,
+        extra_front=settings.imported_front_matter,
+        chapter_page_break=settings.word_chapter_page_break,
     )
 
 

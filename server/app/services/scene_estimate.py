@@ -26,7 +26,9 @@ from app.services.scene_context_data import (
     SceneCostEstimate,
     ScenePricingStatus,
     SceneRunTool,
+    scene_profile,
 )
+from app.services.scene_data import VersionFormat
 from app.services.scenes import SceneStore
 
 
@@ -56,23 +58,31 @@ class EstimatePricing:
 
 
 async def scene_pricing(
-    ai: AiRouter, store: SceneStore, tool: SceneRunTool, *, screenplay: bool = False
+    ai: AiRouter,
+    store: SceneStore,
+    tool: SceneRunTool,
+    *,
+    format: VersionFormat = "prose",
 ) -> tuple[EstimatePricing | None, ScenePricingStatus]:
-    priced_tool: SceneRunTool = "screenplay_adapt" if screenplay else tool
-    tier, role = SCENE_RUN_TOOLS[priced_tool]
+    tier, role = scene_profile(tool, format)
     project = store.project
     pair = await ai.estimate_pair(store.session, project.owner_id, tier, role)
     if pair is None:
         return None, "no_usable_key"
-    pricing = pair_pricing(ai, priced_tool, pair)
+    pricing = pair_pricing(ai, tool, pair, format=format)
     if not price_available(pricing):
         return None, "missing_price"
     return pricing, "priced"
 
 
-def pair_pricing(ai: AiRouter, tool: SceneRunTool, pair: Pair) -> EstimatePricing:
+def pair_pricing(
+    ai: AiRouter, tool: SceneRunTool, pair: Pair, *, format: VersionFormat = "prose"
+) -> EstimatePricing:
     prices = ai.meter.prices.get(cast(Provider, pair.provider), {}).get(pair.model, {})
-    uncached = tool in {"scene_approaches", "screenplay_adapt"}
+    uncached = format == "screenplay" or tool in {
+        "scene_approaches",
+        "screenplay_adapt",
+    }
     cached = pair.supports_cache_marks and not uncached
     return EstimatePricing(pair, prices, cached)
 
@@ -85,10 +95,9 @@ def price_available(pricing: EstimatePricing) -> bool:
 
 
 async def revise_quote(
-    ai: AiRouter, store: SceneStore, length: int, *, screenplay: bool = False
+    ai: AiRouter, store: SceneStore, length: int, *, format: VersionFormat = "prose"
 ) -> tuple[int, EstimateRates | None, ScenePricingStatus]:
-    tool: SceneRunTool = "screenplay_adapt" if screenplay else "scene_revise"
-    (quote,) = await output_quotes(ai, store, tool, [length])
+    (quote,) = await output_quotes(ai, store, "scene_revise", [length], format=format)
     if length > quote.limit:
         raise AppError(
             "scenes.revise_no_room", 409, {"limit": quote.limit, "length": length}
@@ -105,11 +114,16 @@ class OutputQuote:
 
 
 async def output_quotes(
-    ai: AiRouter, store: SceneStore, tool: SceneRunTool, lengths: list[int]
+    ai: AiRouter,
+    store: SceneStore,
+    tool: SceneRunTool,
+    lengths: list[int],
+    *,
+    format: VersionFormat = "prose",
 ) -> list[OutputQuote]:
     if not lengths:
         return []
-    tier, role = SCENE_RUN_TOOLS[tool]
+    tier, role = scene_profile(tool, format)
     pairs = [
         pair
         async for pair in ai.usable_pairs(
@@ -121,7 +135,9 @@ async def output_quotes(
     async def samples(pair: Pair) -> EstimateRates | None:
         key = (pair.provider, pair.model)
         if key not in measured:
-            measured[key] = await rates_for_scene(store, pair_pricing(ai, tool, pair))
+            measured[key] = await rates_for_scene(
+                store, pair_pricing(ai, tool, pair, format=format)
+            )
         return measured[key]
 
     rates = await samples(pairs[0]) if pairs else None
@@ -136,7 +152,7 @@ async def output_quotes(
         pair = next((pair for pair, cap in candidates if cap >= needed), None)
         quote = OutputQuote(needed, limit)
         if pair is not None:
-            pricing = pair_pricing(ai, tool, pair)
+            pricing = pair_pricing(ai, tool, pair, format=format)
             quote = (
                 OutputQuote(needed, limit, await samples(pair), "priced")
                 if price_available(pricing)
