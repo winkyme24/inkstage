@@ -126,6 +126,7 @@ it("previews each scene and waits for the explicit budget choice", async () => {
     scene("b", "Steps", 2, null),
     scene("c", "Pier", 3, "prose-c"),
     scene("d", "Road", 4, "prose-d"),
+    scene("e", "Tower", 5, "prose-e"),
   ];
   setup(rows, [{ scene_id: "c", left_out: true }]);
   const submissions: Schema["RunCreate"][] = [];
@@ -135,7 +136,7 @@ it("previews each scene and waits for the explicit budget choice", async () => {
     ),
     http.post(url(runs + "/screenplay-preview"), async ({ request }) => {
       const body = (await request.json()) as Schema["ScreenplaySelection"];
-      expect(body.scene_ids).toEqual(["a", "c", "d"]);
+      expect(body.scene_ids).toEqual(["a", "c", "d", "e"]);
       return HttpResponse.json({
         context_digest: "0".repeat(64),
         scenes: ["a", "d"].map((id) => ({
@@ -151,7 +152,15 @@ it("previews each scene and waits for the explicit budget choice", async () => {
           budget_reached: id === "a",
         })),
         skipped_scene_ids: ["c"],
-        no_room: [],
+        no_room: [
+          {
+            scene_id: "e",
+            source_version_id: "prose-e",
+            length: 3000,
+            limit: 2000,
+            needed_output_tokens: 500,
+          },
+        ],
         calls: 2,
         output_cap_tokens: 100,
         estimate: null,
@@ -167,10 +176,19 @@ it("previews each scene and waits for the explicit budget choice", async () => {
         ? HttpResponse.json(
             {
               error: {
-                code: "scenes.screenplay_budget_reached",
+                code: "scenes.adaptation_no_room",
                 message: "Review the scenes at budget",
                 params: {
                   confirmation: submissions.length + "." + "a".repeat(64),
+                  no_room: [
+                    {
+                      scene_id: "e",
+                      source_version_id: "prose-e",
+                      length: 3000,
+                      limit: 2000,
+                      needed_output_tokens: 500,
+                    },
+                  ],
                   scenes: [
                     {
                       scene_id: "a",
@@ -218,7 +236,7 @@ it("previews each scene and waits for the explicit budget choice", async () => {
     dialog.getByText("Continuing raises the limit to USD 0.41."),
   ).toBeVisible();
   const skip = dialog.getByRole("button", {
-    name: "Skip scenes at budget and adapt the other 1",
+    name: "Skip scenes at budget and 1 that do not fit; adapt the other 1",
   });
   await userEvent.click(skip);
   expect(
@@ -234,6 +252,7 @@ it("previews each scene and waits for the explicit budget choice", async () => {
     session_id: submissions[0]?.session_id,
     options: { screenplay_tier: "fast" },
     skip_over_budget: true,
-    anchor: { scene_ids: ["a", "c", "d"] },
+    skip_no_room: true,
+    anchor: { scene_ids: ["a", "c", "d", "e"] },
   });
 });

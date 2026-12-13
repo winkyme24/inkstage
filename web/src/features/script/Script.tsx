@@ -410,6 +410,9 @@ function State({
             ? t("script:adapted")
             : t("script:notAdapted")}
       {adaptation.unfinished && <> · {t("script:unfinished")}</>}
+      {awaitingChoice && adaptation.status === "prose_changed" && (
+        <> · {t("script:proseChanged")}</>
+      )}
       {adaptation.draft_differs && <> · {t("script:different")}</>}
     </>
   );

@@ -127,7 +127,10 @@ test("adapts a screenplay once, protects prose, checks changes and exports", asy
       .selectOption("fast");
     await expect(dialog.getByText("预计调用 8 次")).toBeVisible();
     await capture(page, "10-ten-before-1366");
+    await dialog.getByText(/灯塔第 10 场/u).scrollIntoViewIfNeeded();
+    await capture(page, "10-ten-before-1366-tail");
     await page.setViewportSize({ width: 1920, height: 1080 });
+    await dialog.getByRole("listitem").first().scrollIntoViewIfNeeded();
     await capture(page, "10-ten-before-1920");
     await page.setViewportSize({ width: 1366, height: 768 });
     await dialog.getByRole("button", { name: "开始改编", exact: true }).click();
@@ -263,6 +266,22 @@ test("adapts a screenplay once, protects prose, checks changes and exports", asy
       .getByRole("button", { name: "下载" })
       .click();
     expect((await download).suggestedFilename()).toBe("潮汐站.docx");
+
+    await page.getByRole("button", { name: "再改编一版", exact: true }).click();
+    await dialog.getByRole("button", { name: "开始改编", exact: true }).click();
+    await expect(
+      dialog.getByRole("button", { name: "仍改编这一场" }),
+    ).toBeVisible();
+    await dialog.getByRole("button", { name: "仍改编这一场" }).click();
+    await expect(
+      page.getByRole("region", { name: "新剧本 · 第 2 版 · 尚未选定" }),
+    ).toBeVisible({ timeout: 25_000 });
+    await result.getByText("以前的改编", { exact: true }).click();
+    const earlier = result.getByRole("combobox", { name: "改编结果" });
+    await expect(earlier.getByRole("option")).toHaveCount(2);
+    await earlier.selectOption({ index: 1 });
+    await expect(result).toContainText("The voice needs a visible action.");
+    expect(accepted).toBe(2);
   } finally {
     await expect(await page.request.delete(api)).toBeOK();
   }

@@ -34,6 +34,8 @@ export const scriptKeys = {
     keys.projectData(project, "script", "adaptation", id),
   runs: (project: string, session?: string) =>
     keys.projectData(project, "script", "runs", session ?? "latest"),
+  history: (project: string) =>
+    keys.projectData(project, "script", "run-history"),
   run: (project: string, id: string) =>
     keys.projectData(project, "script", "run", id),
   preview: (project: string, ids: readonly string[]) =>
@@ -186,15 +188,25 @@ export async function latestRun(
 ) {
   return (
     (
-      await api.GET(runsUrl, {
-        params: {
-          path: { project_id },
-          query: { tool: "screenplay_adapt", session_id, limit: 1 },
-        },
-        signal,
-      })
-    ).data?.[0] ?? null
+      await listScriptRuns(api, project_id, { session_id, limit: 1 }, signal)
+    )[0] ?? null
   );
+}
+
+export async function listScriptRuns(
+  api: Api,
+  project_id: string,
+  { session_id, limit = 20 }: { session_id?: string; limit?: number },
+  signal?: AbortSignal,
+) {
+  const { data } = await api.GET(runsUrl, {
+    params: {
+      path: { project_id },
+      query: { tool: "screenplay_adapt", session_id, limit },
+    },
+    signal,
+  });
+  return data ?? [];
 }
 
 export async function startRun(

@@ -13,7 +13,13 @@ import { isActiveRun, useRunPoller } from "../../shared/useRunPoller";
 import { useApi } from "../../shell/api-context";
 import { useSignedInUser } from "../../shell/user-context";
 import { readSceneRun, SceneRunCost, stopSceneRun } from "../scenes/public";
-import { latestRun, previewRun, scriptKeys, startRun } from "./data";
+import {
+  latestRun,
+  listScriptRuns,
+  previewRun,
+  scriptKeys,
+  startRun,
+} from "./data";
 import type { Mark, Run, RunPreview, Scene, Tier } from "./data";
 import styles from "./Script.module.css";
 
@@ -152,7 +158,7 @@ export function ScriptRuns({
   onProgress(run: Run | undefined): void;
   children: ReactNode;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const api = useApi();
   const cache = useQueryClient();
   const account = useSignedInUser();
@@ -163,6 +169,8 @@ export function ScriptRuns({
   const [tier, setTier] = useState<Tier>("strong");
   const [question, setQuestion] = useState<Prompt>();
   const [runId, setRunId] = useState<string>();
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [pastRun, setPastRun] = useState<string>();
   const [failure, setFailure] = useState<string>();
   const [requoted, setRequoted] = useState(false);
   const [unknown, setUnknown] = useState(false);
@@ -197,6 +205,16 @@ export function ScriptRuns({
   });
   const summary = progress.data;
   const active = isActiveRun(summary ?? latest.data ?? undefined);
+  const history = useQuery({
+    queryKey: scriptKeys.history(project),
+    enabled: historyOpen && !active,
+    queryFn: ({ signal }) => listScriptRuns(api, project, {}, signal),
+  });
+  const past = useQuery({
+    queryKey: scriptKeys.run(project, pastRun ?? ""),
+    enabled: Boolean(pastRun && !active),
+    queryFn: ({ signal }) => readSceneRun(api, project, pastRun!, signal),
+  });
   const preview = useQuery({
     queryKey: scriptKeys.preview(project, [
       plan?.session ?? "",
@@ -216,6 +234,10 @@ export function ScriptRuns({
       exact: true,
     });
   }, [accepted, cache, project]);
+  useEffect(() => {
+    if (summary && !isActiveRun(summary))
+      void cache.invalidateQueries({ queryKey: scriptKeys.history(project) });
+  }, [summary, cache, project]);
 
   function remember(next?: Receipt) {
     setReceipt(next);
@@ -224,6 +246,17 @@ export function ScriptRuns({
       else sessionStorage.removeItem(storage);
     } catch {
       /* The server still guards the current submission by its session ID. */
+    }
+  }
+
+  function keepReceipt(next: Receipt) {
+    try {
+      sessionStorage.setItem(
+        `${storage}:${next.session}`,
+        JSON.stringify(next),
+      );
+    } catch {
+      // The current run still has its order in memory.
     }
   }
 
@@ -246,6 +279,7 @@ export function ScriptRuns({
     setFailure(undefined);
     setQuestion(undefined);
     setRequoted(false);
+    setPastRun(undefined);
     setPlan({
       rows: selected,
       first,
@@ -267,7 +301,7 @@ export function ScriptRuns({
     setBusy(true);
     setFailure(undefined);
     setRunId(undefined);
-    remember({
+    const submission = {
       session: plan.session,
       missing: plan.rows
         .filter(({ id }) => !plan.ids.includes(id))
@@ -279,7 +313,9 @@ export function ScriptRuns({
         estimate: checked.scenes.find(({ scene_id }) => scene_id === id)
           ?.estimate,
       })),
-    });
+    };
+    remember(submission);
+    keepReceipt(submission);
     try {
       const run = await startRun(
         api,
@@ -371,20 +407,25 @@ export function ScriptRuns({
   }
 
   const unresolved = unknown || Boolean(session && !accepted && !plan);
-  const missing =
-    summary?.session_id === session ? (receipt?.missing ?? []) : [];
+  const shown = pastRun && !active ? past.data : summary;
+  const shownReceipt =
+    shown?.session_id === session
+      ? receipt
+      : shown?.session_id
+        ? savedSession(`${storage}:${shown.session_id}`)
+        : undefined;
+  const missing = shownReceipt?.missing ?? [];
   const running = !latest.isSuccess || active || busy || unresolved;
-  const outcomes = summary?.scene_outcomes ?? [];
-  const results =
-    summary?.session_id === session && receipt?.order
-      ? receipt.order
-      : [...outcomes.map(({ scene_id }) => scene_id), ...missing]
-          .map((id) => ({
-            id,
-            number: rows.findIndex((row) => row.id === id) + 1,
-            leftOut: false,
-          }))
-          .sort((a, b) => (a.number || Infinity) - (b.number || Infinity));
+  const outcomes = shown?.scene_outcomes ?? [];
+  const results = shownReceipt?.order
+    ? shownReceipt.order
+    : [...outcomes.map(({ scene_id }) => scene_id), ...missing]
+        .map((id) => ({
+          id,
+          number: rows.findIndex((row) => row.id === id) + 1,
+          leftOut: false,
+        }))
+        .sort((a, b) => (a.number || Infinity) - (b.number || Infinity));
   const budgetCount = question?.budget.length ?? 0;
   const noRoomCount = question?.noRoom.length ?? 0;
   const otherCalls = (checked?.calls ?? 0) - budgetCount;
@@ -508,16 +549,67 @@ export function ScriptRuns({
         </div>
       )}
       {children}
-      {summary && !active && (
+      {(summary || historyOpen) && !active && (
         <section
           className={styles.runResults}
           aria-label={t("script:runResults")}
         >
-          <div className={styles.actions}>
-            <strong>{t(`common:codes.RunStatus.${summary.status}`)}</strong>
-            <SceneRunCost {...summary} active={isActiveRun(summary)} />
-          </div>
-          {summary.error_message && <p>{summary.error_message}</p>}
+          <details
+            open={historyOpen}
+            onToggle={(event) => setHistoryOpen(event.currentTarget.open)}
+          >
+            <summary>{t("script:previousRuns")}</summary>
+            {history.isPending ? (
+              <LoadingState />
+            ) : history.error ? (
+              <ErrorState
+                message={history.error.message}
+                retry={() => void history.refetch()}
+              />
+            ) : (
+              <Field
+                label={t("script:runResults")}
+                control={(props) => (
+                  <select
+                    {...props}
+                    value={pastRun ?? ""}
+                    onChange={(event) =>
+                      setPastRun(event.target.value || undefined)
+                    }
+                  >
+                    <option value="">{t("script:mostRecentRun")}</option>
+                    {history.data
+                      ?.filter(({ id }) => id !== summary?.id)
+                      .map(({ id, created_at, status }) => (
+                        <option key={id} value={id}>
+                          {t("script:historyRun", {
+                            date: new Intl.DateTimeFormat(i18n.language, {
+                              dateStyle: "short",
+                              timeStyle: "medium",
+                            }).format(new Date(created_at)),
+                            status: t(`common:codes.RunStatus.${status}`),
+                          })}
+                        </option>
+                      ))}
+                  </select>
+                )}
+              />
+            )}
+          </details>
+          {pastRun && past.isPending && <LoadingState />}
+          {pastRun && past.error && (
+            <ErrorState
+              message={past.error.message}
+              retry={() => void past.refetch()}
+            />
+          )}
+          {shown && (
+            <div className={styles.actions}>
+              <strong>{t(`common:codes.RunStatus.${shown.status}`)}</strong>
+              <SceneRunCost {...shown} />
+            </div>
+          )}
+          {shown?.error_message && <p>{shown.error_message}</p>}
           {results.length > 0 && (
             <ol className={styles.resultList}>
               {results.map(({ id, number, leftOut }) => {
@@ -529,7 +621,7 @@ export function ScriptRuns({
                     : missing.includes(id)
                       ? null
                       : "unavailable");
-                const remarks = summary.items.filter(
+                const remarks = shown?.items.filter(
                   ({ content }) =>
                     content.scene_id === id && typeof content.text === "string",
                 );
@@ -565,9 +657,9 @@ export function ScriptRuns({
                         )}
                       </span>
                     </div>
-                    {remarks.map(({ id, content }) => (
+                    {remarks?.map(({ id, content }) => (
                       <details key={id} className={styles.remarks} open>
-                        <summary>{t("scenes:runRemarks")}</summary>
+                        <summary>{t("script:runRemarks")}</summary>
                         <p>{String(content.text)}</p>
                       </details>
                     ))}
@@ -653,8 +745,11 @@ export function ScriptRuns({
                             {chosenScenes.has(scene.id)
                               ? t("script:adaptAgain")
                               : t("script:adaptRow")}
+                            {!question && quote.budget_reached && (
+                              <> · {t("script:budgetPreview")}</>
+                            )}
                           </p>
-                          {budget ? (
+                          {budget && (
                             <>
                               <p>
                                 {budget.new_budget_usd === null
@@ -672,15 +767,6 @@ export function ScriptRuns({
                                 </p>
                               )}
                             </>
-                          ) : (
-                            !question &&
-                            quote.budget_reached && (
-                              <p>
-                                {checked?.budget_every_run
-                                  ? t("script:budgetEveryRun", quote)
-                                  : t("script:atBudget", quote)}
-                              </p>
-                            )
                           )}
                         </>
                       )
