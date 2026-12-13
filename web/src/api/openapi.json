@@ -6112,6 +6112,17 @@
             "title": "Cast",
             "type": "array"
           },
+          "chosen_char_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chosen Char Count"
+          },
           "chosen_unfinished": {
             "default": false,
             "title": "Chosen Unfinished",
@@ -6578,6 +6589,17 @@
       },
       "SceneSummary": {
         "properties": {
+          "chosen_char_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chosen Char Count"
+          },
           "chosen_unfinished": {
             "default": false,
             "title": "Chosen Unfinished",

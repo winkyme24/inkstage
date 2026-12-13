@@ -2997,6 +2997,8 @@ export interface components {
             budget_usd: string | null;
             /** Cast */
             cast: components["schemas"]["CastEntry"][];
+            /** Chosen Char Count */
+            chosen_char_count?: number | null;
             /**
              * Chosen Unfinished
              * @default false
@@ -3134,6 +3136,8 @@ export interface components {
         SceneStatus: "idea" | "draft";
         /** SceneSummary */
         SceneSummary: {
+            /** Chosen Char Count */
+            chosen_char_count?: number | null;
             /**
              * Chosen Unfinished
              * @default false
