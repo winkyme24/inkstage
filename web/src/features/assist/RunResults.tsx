@@ -13,6 +13,7 @@ import { AdoptOption } from "./AdoptOption";
 import { supportsAdoption } from "./adoption-data";
 import type { AdoptionNode } from "./adoption-data";
 import { ItemControls } from "./ItemControls";
+import { FindingActions } from "./FindingActions";
 import type { Item, Run } from "./queries";
 import adoptionStyles from "./Adoption.module.css";
 import styles from "./Help.module.css";
@@ -555,6 +556,16 @@ export function RunResults({
                     <span lang={language}>{finding.suggestion}</span>
                   </p>
                 )}
+                {finding && run.tool === "stress_test" && (
+                  <FindingActions
+                    finding={finding}
+                    findingId={item.id}
+                    runId={run.id}
+                    projectId={projectId}
+                    index={index}
+                    language={language}
+                  />
+                )}
                 <ItemControls projectId={projectId} item={item} title={title} />
               </li>
             );
@@ -605,15 +616,31 @@ export function RunResults({
                     (selectedOption.content.nodes as
                       AdoptionNode[] | undefined) ?? []
                   }
+                  figureCard={
+                    run.tool === "enrich_cast"
+                      ? (selectedOption.content as Schema["FigureContent"])
+                          .cards?.[0]
+                      : undefined
+                  }
                   index={index}
                   language={language}
                   openAdoption={openAdoption}
                   reasons={
-                    <Reasons
-                      option={selectedOption.content as Option}
-                      language={language}
-                      heading={false}
-                    />
+                    <section>
+                      {run.tool === "enrich_cast" && (
+                        <Figure
+                          figure={
+                            selectedOption.content as Schema["FigureContent"]
+                          }
+                          language={language}
+                        />
+                      )}
+                      <Reasons
+                        option={selectedOption.content as Option}
+                        language={language}
+                        heading={false}
+                      />
+                    </section>
                   }
                   readOnly={
                     <OptionDetails

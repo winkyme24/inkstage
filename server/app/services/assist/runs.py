@@ -430,15 +430,10 @@ def enrich_items(
     items: list[tuple[str, BaseModel]], cards: list[Entity], map_nodes: object
 ) -> tuple[list[tuple[str, dict[str, object]]], bool]:
     assert isinstance(map_nodes, dict)
-    existing = {
-        name.casefold() for card in cards for name in (card.name, *card.aliases)
-    }
     gaps: list[tuple[str, dict[str, object]]] = []
     figures: list[tuple[str, dict[str, object]]] = []
     for kind, content in items:
         if isinstance(content, Figure):
-            if content.name.casefold() in existing:
-                continue
             details = resolve_names(content, cards, new_name=content.name)
             if content.enters_at not in map_nodes:
                 details["enters_at"] = None

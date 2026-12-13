@@ -127,6 +127,7 @@
   "assist.outline_changed": "The outline around the anchor changed after this run started.",
   "assist.not_adoptable": "This assist item cannot be adopted.",
   "assist.already_adopted": "This assist item has already been adopted.",
+  "assist.figure_card_exists": "A card already uses this name or alias. Choose the existing card or give the new card a different name.",
   "assist.adoption_edited": "Some changes from this adoption must be kept. Confirm to undo the rest.",
   "assist.already_undone": "This adoption has already been undone.",
   "validation.assist_nothing_to_arrange": "Add an unplaced outline node before asking for an ordering.",

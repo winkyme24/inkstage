@@ -1093,6 +1093,8 @@ export interface components {
             accept_changes: boolean;
             /** Cards */
             cards?: components["schemas"]["EntityContent"][];
+            /** Existing Card Id */
+            existing_card_id?: string | null;
             /**
              * Fix Anchor
              * @default false

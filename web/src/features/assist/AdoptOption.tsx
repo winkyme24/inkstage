@@ -23,6 +23,8 @@ import type { DraftNode } from "./AdoptNodes";
 import { adoptionLanding, refreshAdoption } from "./adoption-data";
 import type { AdoptionNode, Landing, NodeIndex } from "./adoption-data";
 import { ItemControls } from "./ItemControls";
+import { FigureCardEditor, useFigureMatches } from "./FigureCardEditor";
+import type { FigureCardDraft } from "./FigureCardEditor";
 import { adoptionKeys } from "./keys";
 import { runPath } from "./queries";
 import type { Item, Run } from "./queries";
@@ -38,6 +40,7 @@ function Placement({
   language: string;
 }) {
   const { t } = useTranslation();
+  if ("unplaced" in landing) return <p>{t("assist:figureUnplaced")}</p>;
   if ("gap" in landing)
     return (
       <p lang={language}>
@@ -78,9 +81,15 @@ type Options = {
   readOnly: ReactNode;
   reasons?: ReactNode;
   openAdoption: (id: string) => void;
+  figureCard?: FigureCardDraft;
 };
 
-type AdoptionDraft = { nodes: DraftNode[]; fixAnchor: boolean };
+type AdoptionDraft = {
+  nodes: DraftNode[];
+  fixAnchor: boolean;
+  figureCard: FigureCardDraft;
+  existingCardId: string | null;
+};
 type Receipt = { id: string; nodes?: TreeNode[]; elsewhere?: boolean };
 
 function WrittenNodes({
@@ -268,6 +277,7 @@ export function AdoptOption(props: Options) {
   }
   if (
     !props.original.length ||
+    (run.tool === "enrich_cast" && !props.figureCard) ||
     (!adoptionLanding(run, index, false) && !draft.changed && !draft.other)
   )
     return (
@@ -302,6 +312,7 @@ function AdoptionEditor({
   index,
   language,
   reasons,
+  figureCard,
   draft,
   restoreFocus,
   complete,
@@ -327,6 +338,23 @@ function AdoptionEditor({
   const [approve, setApprove] = useState(false);
   const [discarding, setDiscarding] = useState(false);
   const [error, setError] = useState<ApiError>();
+  const card = draft.fields.figureCard ?? figureCard;
+  const chosen = draft.fields.existingCardId ?? undefined;
+  const refusedCards =
+    error?.code === "assist.figure_card_exists" &&
+    Array.isArray(error.params.card_ids)
+      ? error.params.card_ids.filter(
+          (id): id is string => typeof id === "string",
+        )
+      : [];
+  const matches = useFigureMatches(projectId, card, refusedCards);
+  const existing = matches.data?.find(({ id }) => chosen === id);
+  const cardBlocked = Boolean(
+    card &&
+    (!card.name.trim() ||
+      !matches.isSuccess ||
+      (matches.data.length > 0 && !existing)),
+  );
   const [before, setBefore] = useState(index);
   const changed = error?.code === "assist.outline_changed";
   const blocked =
@@ -364,7 +392,7 @@ function AdoptionEditor({
   }
 
   async function adopt(anyway: boolean) {
-    if (blocked || !landing || !valid) return false as const;
+    if (blocked || !landing || !valid || cardBlocked) return false as const;
     setBefore(index);
     try {
       let receipt: Receipt | undefined;
@@ -379,6 +407,7 @@ function AdoptionEditor({
               nodes: adoptionNodes(fields.nodes ?? baseline),
               fix_anchor: fields.fixAnchor ?? false,
               accept_changes: anyway,
+              ...(card ? repeatCardWrite(fields, card, existing?.id) : {}),
             },
           },
         );
@@ -450,6 +479,7 @@ function AdoptionEditor({
               originals={baseline}
               projectId={projectId}
               language={language}
+              figureName={existing?.name ?? card?.name}
               change={(nodes) => draft.change({ nodes })}
             />
             {selectionFromRun(run.anchor).kind === "node" && (
@@ -510,20 +540,58 @@ function AdoptionEditor({
       {confirm && (
         <ConfirmDialog
           open
+          wide={Boolean(card)}
           title={t("assist:confirmAdoption")}
           confirmLabel={t("assist:adopt")}
           onOpenChange={closeConfirmation}
           restoreFocus={restoreFocus}
           busy={checking}
-          confirmDisabled={!landing || blocked || error?.code === "unexpected"}
+          confirmDisabled={
+            !landing || blocked || cardBlocked || error?.code === "unexpected"
+          }
           onConfirm={() => adopt(false)}
         >
-          <p>{t("assist:writingNodes", { count })}</p>
-          {landing ? (
-            <Placement landing={landing} language={language} />
-          ) : (
-            <p>{t("assist:placeUnavailable")}</p>
-          )}
+          <div className={card ? styles.columns : undefined}>
+            {card && (
+              <div>
+                <FigureCardEditor
+                  card={card}
+                  existing={existing?.id}
+                  matches={matches.data ?? []}
+                  choose={(id) => draft.change({ existingCardId: id ?? null })}
+                  change={(figureCard) => {
+                    if (error?.code === "assist.figure_card_exists")
+                      setError(undefined);
+                    draft.change({ figureCard, existingCardId: null });
+                  }}
+                  language={language}
+                />
+                {matches.error && (
+                  <ErrorState
+                    message={matches.error.message}
+                    retry={() => void matches.refetch()}
+                  />
+                )}
+              </div>
+            )}
+            <section>
+              <p>{t("assist:writingNodes", { count })}</p>
+              {landing ? (
+                <Placement landing={landing} language={language} />
+              ) : (
+                <p>{t("assist:placeUnavailable")}</p>
+              )}
+              {card && (
+                <ol>
+                  {nodes.map((node) => (
+                    <li key={node.key} lang={language}>
+                      {node.title}
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </section>
+          </div>
           {fixAnchor && <p>{t("assist:confirmFixAnchor")}</p>}
           {issue}
           <p>{t("assist:adoptionUndoHelp")}</p>
@@ -532,7 +600,7 @@ function AdoptionEditor({
               open
               title={t("assist:adoptAnyway")}
               confirmLabel={t("assist:adopt")}
-              confirmDisabled={!landing || blocked}
+              confirmDisabled={!landing || blocked || cardBlocked}
               onOpenChange={setApprove}
               restoreFocus={restoreFocus}
               onConfirm={() => adopt(true)}
@@ -565,6 +633,16 @@ function AdoptionEditor({
       )}
     </>
   );
+}
+
+function repeatCardWrite(
+  fields: Partial<AdoptionDraft>,
+  card: FigureCardDraft,
+  existingId: string | undefined,
+) {
+  return existingId
+    ? { existing_card_id: existingId }
+    : { cards: [fields.figureCard ?? card] };
 }
 
 function ChangedOutline({

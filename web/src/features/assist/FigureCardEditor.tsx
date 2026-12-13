@@ -1,0 +1,234 @@
+import { useQuery } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
+import type { components } from "../../api/schema";
+import { Field, GrowingTextarea } from "../../shared/Fields";
+import { Notice } from "../../shared/Notice";
+import { useApi } from "../../shell/api-context";
+import { assistCardKeys } from "./keys";
+import styles from "./Adoption.module.css";
+
+type Schema = components["schemas"];
+export type FigureCardDraft = Schema["EntityContent"];
+type Fields = Record<string, unknown>;
+
+function values(value: unknown): Fields {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Fields)
+    : {};
+}
+
+const comparable = (name: string) =>
+  name.normalize("NFKC").trim().toLowerCase();
+
+export function useFigureMatches(
+  projectId: string,
+  card: FigureCardDraft | undefined,
+  refusedIds: string[],
+) {
+  const api = useApi();
+  const names = [card?.name ?? "", ...(card?.aliases ?? [])].filter((name) =>
+    name.trim(),
+  );
+  return useQuery({
+    queryKey: assistCardKeys.matches(projectId, card?.kind, names, refusedIds),
+    enabled: Boolean(card && names.length),
+    staleTime: 0,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const found = new Map<string, Schema["EntityOutput"]>();
+      const wanted = new Set(names.map(comparable));
+      for (const q of names) {
+        let offset = 0;
+        for (;;) {
+          const { data } = await api.GET(
+            "/api/projects/{project_id}/entities",
+            {
+              params: {
+                path: { project_id: projectId },
+                query: { kind: card?.kind, q, offset, limit: 100 },
+              },
+              signal,
+            },
+          );
+          for (const candidate of data ?? [])
+            if (
+              [candidate.name, ...candidate.aliases].some((name) =>
+                wanted.has(comparable(name)),
+              )
+            )
+              found.set(candidate.id, candidate);
+          if (!data || data.length < 100) break;
+          offset += data.length;
+        }
+      }
+      for (const id of refusedIds) {
+        if (found.has(id)) continue;
+        const { data } = await api.GET(
+          "/api/projects/{project_id}/entities/{entity_id}",
+          {
+            params: { path: { project_id: projectId, entity_id: id } },
+            signal,
+          },
+        );
+        if (data) found.set(data.id, data);
+      }
+      return [...found.values()];
+    },
+  });
+}
+
+export function FigureCardEditor({
+  card,
+  existing,
+  matches,
+  change,
+  choose,
+  language,
+}: {
+  card: FigureCardDraft;
+  existing?: string;
+  matches: Schema["EntityOutput"][];
+  change: (card: FigureCardDraft) => void;
+  choose: (id: string | undefined) => void;
+  language: string;
+}) {
+  const { t } = useTranslation();
+  const selected = matches.find(({ id }) => existing === id);
+  const shown = selected ?? card;
+  const data = shown.data ?? {};
+  const fields: [string, string, string?][] =
+    card.kind === "character"
+      ? [
+          ["role", t("assist:who"), "persona"],
+          ["temperament", t("assist:cardTemperament"), "persona"],
+          ["goals", t("assist:wants"), "persona"],
+          ["appearance", t("assist:cardAppearance"), "persona"],
+          ["voice", t("assist:cardVoice"), "persona"],
+          ["background", t("assist:cardBackground"), "persona"],
+          ["identity", t("assist:cardHiddenIdentity"), "true_self"],
+          ["motive", t("assist:cardHiddenMotive"), "true_self"],
+          ["hides", t("assist:cardHiddenHides"), "true_self"],
+        ]
+      : [
+          ["description", t("assist:cardDescription")],
+          ["practice", t("assist:methods")],
+          ["livelihood", t("assist:cardLivelihood")],
+          ["structure", t("assist:cardStructure")],
+        ];
+  const field = (key: string, label: string, group?: string) => {
+    const part = group ? values(data[group]) : data;
+    const value = typeof part[key] === "string" ? part[key] : "";
+    return (
+      <Field
+        key={key}
+        label={label}
+        control={(props) => (
+          <GrowingTextarea
+            {...props}
+            lang={language}
+            rows={1}
+            readOnly={Boolean(selected)}
+            value={value}
+            onChange={(text) =>
+              change({
+                ...card,
+                data: group
+                  ? { ...data, [group]: { ...part, [key]: text || null } }
+                  : { ...data, [key]: text || null },
+              })
+            }
+          />
+        )}
+      />
+    );
+  };
+  const publicFields = fields.filter(([, , group]) => group !== "true_self");
+  const hidden = fields.filter(([, , group]) => group === "true_self");
+  return (
+    <section>
+      <h3 className={styles.heading}>{t("assist:figureCard")}</h3>
+      {matches.length > 0 && (
+        <>
+          <Notice>
+            {selected
+              ? t("assist:figureReuseHelp")
+              : t("assist:figureMatchHelp")}
+          </Notice>
+          <Field
+            label={t("assist:figureMatch")}
+            control={(props) => (
+              <select
+                {...props}
+                value={existing ?? ""}
+                onChange={(event) => choose(event.target.value || undefined)}
+              >
+                <option value="">{t("assist:figureChooseMatch")}</option>
+                {matches.map((candidate) => (
+                  <option key={candidate.id} value={candidate.id}>
+                    {candidate.name}
+                    {candidate.aliases.length > 0
+                      ? " · " + candidate.aliases.join("、")
+                      : ""}
+                  </option>
+                ))}
+              </select>
+            )}
+          />
+        </>
+      )}
+      <Field
+        label={t("assist:cardName")}
+        control={(props) => (
+          <input
+            {...props}
+            lang={language}
+            value={shown.name}
+            readOnly={Boolean(selected)}
+            onChange={(event) => change({ ...card, name: event.target.value })}
+          />
+        )}
+      />
+      <Field
+        label={t("assist:cardSummary")}
+        control={(props) => (
+          <GrowingTextarea
+            {...props}
+            lang={language}
+            rows={1}
+            value={shown.summary ?? ""}
+            readOnly={Boolean(selected)}
+            onChange={(summary) => change({ ...card, summary })}
+          />
+        )}
+      />
+      <dl>
+        <dt>{t("assist:cardAliases")}</dt>
+        <dd lang={language}>
+          {shown.aliases?.join("、") || t("assist:cardNoValue")}
+        </dd>
+      </dl>
+      {publicFields.map(([key, label, group]) => field(key, label, group))}
+      {hidden.length > 0 && (
+        <fieldset className={styles.editor}>
+          <legend>{t("assist:cardHidden")}</legend>
+          {hidden.map(([key, label, group]) => field(key, label, group))}
+        </fieldset>
+      )}
+      {Array.isArray(data.relations) && data.relations.length > 0 && (
+        <>
+          <h4>{t("assist:ties")}</h4>
+          <ul>
+            {data.relations.map((raw, index) => {
+              const relation = values(raw);
+              return typeof relation.label === "string" ? (
+                <li key={index} lang={language}>
+                  {relation.label}
+                </li>
+              ) : null;
+            })}
+          </ul>
+        </>
+      )}
+    </section>
+  );
+}

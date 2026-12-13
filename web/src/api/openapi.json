@@ -26,6 +26,18 @@
             "title": "Cards",
             "type": "array"
           },
+          "existing_card_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Existing Card Id"
+          },
           "fix_anchor": {
             "default": false,
             "title": "Fix Anchor",
