@@ -62,7 +62,8 @@ async def test_0013_adds_and_drops_equivalence_without_changing_saved_runs(
         await engine.dispose()
         await asyncio.to_thread(command.upgrade, config, "0013")
         async with engine.connect() as conn:
-            assert "same_as_revision" in await conn.run_sync(columns)
+            at_0013 = await conn.run_sync(columns)
+            assert "same_as_revision" in at_0013 and "deletion" not in at_0013
             assert (
                 await conn.execute(
                     select(table.c.revision, table.c.same_as_revision).where(
@@ -70,6 +71,9 @@ async def test_0013_adds_and_drops_equivalence_without_changing_saved_runs(
                     )
                 )
             ).one() == (1, None)
+        await engine.dispose()
+        # The live app selects fields introduced by migrations after 0013.
+        await asyncio.to_thread(command.upgrade, config, "head")
         adopted = await post_adoption(client, endpoint, **body)
         first_report = await undo(client, detail_url(project_id, adopted))
         assert first_report["complete"]
@@ -109,6 +113,41 @@ async def test_0013_adds_and_drops_equivalence_without_changing_saved_runs(
     reply = await client.post(endpoint, json=body)
     assert reply.status_code == 409
     assert reply.json()["error"]["code"] == "assist.anchor_changed"
+
+
+async def test_0014_restores_a_subtree_deleted_before_trash_metadata(
+    client: AsyncClient, configured: Configured, engine: AsyncEngine
+) -> None:
+    _, project_id, _, ai = configured
+    root = await make_node(client, project_id, "Legacy root")
+    child = await make_node(client, project_id, "Legacy child", parent_id=root)
+    url = f"/api/projects/{project_id}/outline/nodes"
+    table = OutlineNode.__table__
+    config = Config(str(SERVER_DIR / "alembic.ini"))
+    application_engine: AsyncEngine = ai.meter.read.kw["bind"]
+    await application_engine.dispose()
+    await engine.dispose()
+    try:
+        await asyncio.to_thread(command.downgrade, config, "0013")
+        async with engine.begin() as conn:
+            # At 0013 a subtree delete stamps each newly deleted row with one time.
+            deleted_at = datetime(2026, 1, 1, tzinfo=UTC)
+            await conn.execute(
+                update(table)
+                .where(table.c.id.in_((UUID(root), UUID(child))))
+                .values(deleted_at=deleted_at, updated_at=deleted_at)
+            )
+    finally:
+        await engine.dispose()
+        await asyncio.to_thread(command.upgrade, config, "head")
+
+    listing = await client.get(url, params={"deleted": True})
+    assert listing.status_code == 200, listing.text
+    [entry] = listing.json()
+    assert entry["id"] == root and entry["children"][0]["id"] == child
+    restored = await client.post(f"{url}/{root}/restore")
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["children"][0]["revision"] == 2
 
 
 async def test_0010_preserves_existing_nodes_and_idea_verification(
