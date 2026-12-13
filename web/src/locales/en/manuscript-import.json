@@ -136,6 +136,7 @@
   "plannedScenes_other": "This import will create {{count, number}} scenes.",
   "importOrder": "Import order",
   "sourcePlace": "Place in the manuscript",
+  "sceneUnavailable": "Scene unavailable",
   "continuation": "Part {{part, number}} of {{total, number}}",
   "recoverReceipt": "Recover import result",
   "recoverHelp": "This preview matches an earlier confirmation. Recover its result to see what was created.",

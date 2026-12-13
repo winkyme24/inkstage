@@ -7,7 +7,12 @@ import { Notice } from "../../shared/Notice";
 import { ErrorState, LoadingState } from "../../shared/RegionStates";
 import { ProjectPage } from "../../shared/ScreenLayout";
 import { Chapters } from "./Chapters";
-import { ImportHistory, PlanTable, RemovalNotice } from "./ImportSummary";
+import {
+  ImportHistory,
+  PlanTable,
+  ReceiptTable,
+  RemovalNotice,
+} from "./ImportSummary";
 import { ImportReport } from "./ImportReport";
 import { encodings, hasDifference } from "./api";
 import type { Encoding, Preview, Selection } from "./api";
@@ -411,12 +416,7 @@ export function ManuscriptImport({
               />
               <p>{t("manuscript-import:positionHelp")}</p>
               {preview && (
-                <PlanTable
-                  plan={preview.scenes}
-                  titles={titles}
-                  openScene={openScene}
-                  language={writingLanguage}
-                />
+                <PlanTable plan={preview.scenes} language={writingLanguage} />
               )}
               {differentPending && (
                 <Notice tone="warning">
@@ -487,9 +487,8 @@ export function ManuscriptImport({
               ) : (
                 <>
                   {scenesLoading && <LoadingState />}
-                  <PlanTable
-                    plan={preview?.scenes ?? []}
-                    received={receipt.scene_ids}
+                  <ReceiptTable
+                    ids={receipt.scene_ids}
                     titles={titles}
                     openScene={openScene}
                     language={writingLanguage}

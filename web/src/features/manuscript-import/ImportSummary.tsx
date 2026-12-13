@@ -70,94 +70,107 @@ export function ImportHistory({
 
 export function PlanTable({
   plan,
-  received,
-  titles,
-  openScene,
   language,
 }: {
   plan: readonly PlannedScene[];
-  received?: readonly string[];
-  titles: ReadonlyMap<string, string>;
-  openScene(id: string): void;
   language: string;
 }) {
   const { t } = useTranslation();
   const { number, place } = useImportLabels();
   const [page, setPage] = useState(0);
   const size = 25;
-  const length = received?.length ?? plan.length;
-  const count = Math.ceil(length / size);
+  const count = Math.ceil(plan.length / size);
   const current = Math.max(0, Math.min(page, count - 1));
-  if (!length && received) return null;
   return (
     <>
-      {!received && (
-        <p>{t("manuscript-import:plannedScenes", { count: length })}</p>
-      )}
-      {length > 0 && (
+      <p>{t("manuscript-import:plannedScenes", { count: plan.length })}</p>
+      {plan.length > 0 && (
         <table
           className={styles.result}
-          aria-label={
-            received
-              ? t("manuscript-import:sceneResults")
-              : t("manuscript-import:exactPlan")
-          }
+          aria-label={t("manuscript-import:exactPlan")}
         >
           <thead>
             <tr>
               <th scope="col">{t("manuscript-import:importOrder")}</th>
               <th scope="col">{t("manuscript-import:sceneTitle")}</th>
               <th scope="col">{t("manuscript-import:sourcePlace")}</th>
-              {received && (
-                <th scope="col">{t("manuscript-import:chosenText")}</th>
-              )}
             </tr>
           </thead>
           <tbody>
-            {Array.from(
-              { length: Math.min(size, length - current * size) },
-              (_, row) => {
-                const index = current * size + row;
-                const item = plan[index];
-                const id = received?.[index];
-                const liveTitle = id ? titles.get(id) : undefined;
-                const title =
-                  liveTitle ??
-                  item?.title ??
-                  t("manuscript-import:awaitingScene");
-                return (
-                  <tr key={id ?? index}>
-                    <td>{number(item?.position ?? index + 1)}</td>
-                    <th scope="row">
-                      {id && liveTitle ? (
-                        <QuietAction
-                          lang={language}
-                          onClick={() => openScene(id)}
-                        >
-                          {title}
-                        </QuietAction>
-                      ) : (
-                        <span lang={language}>{title}</span>
-                      )}
-                      {item && item.parts > 1 && (
-                        <p>
-                          {t("manuscript-import:continuation", {
-                            part: item.part,
-                            total: item.parts,
-                          })}
-                        </p>
-                      )}
-                    </th>
-                    <td>{item && place(item.place)}</td>
-                    {received && <td>{t("common:codes.Origin.imported")}</td>}
-                  </tr>
-                );
-              },
-            )}
+            {plan.slice(current * size, (current + 1) * size).map((item) => (
+              <tr key={item.position}>
+                <td>{number(item.position)}</td>
+                <th scope="row">
+                  <span lang={language}>{item.title}</span>
+                  {item.parts > 1 && (
+                    <p>
+                      {t("manuscript-import:continuation", {
+                        part: item.part,
+                        total: item.parts,
+                      })}
+                    </p>
+                  )}
+                </th>
+                <td>{place(item.place)}</td>
+              </tr>
+            ))}
           </tbody>
         </table>
       )}
       <PagePicker page={current} count={count} setPage={setPage} />
+    </>
+  );
+}
+
+export function ReceiptTable({
+  ids,
+  titles,
+  openScene,
+  language,
+}: {
+  ids: readonly string[];
+  titles: ReadonlyMap<string, string>;
+  openScene(id: string): void;
+  language: string;
+}) {
+  const { t } = useTranslation();
+  const [page, setPage] = useState(0);
+  const size = 25;
+  const count = Math.ceil(ids.length / size);
+  if (!ids.length) return null;
+  return (
+    <>
+      <table
+        className={styles.result}
+        aria-label={t("manuscript-import:sceneResults")}
+      >
+        <thead>
+          <tr>
+            <th scope="col">{t("manuscript-import:sceneTitle")}</th>
+            <th scope="col">{t("manuscript-import:chosenText")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {ids.slice(page * size, (page + 1) * size).map((id) => {
+            const title = titles.get(id);
+            return (
+              <tr key={id}>
+                <th scope="row">
+                  {title ? (
+                    <QuietAction lang={language} onClick={() => openScene(id)}>
+                      {title}
+                    </QuietAction>
+                  ) : (
+                    t("manuscript-import:sceneUnavailable")
+                  )}
+                </th>
+                <td>{t("common:codes.Origin.imported")}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <PagePicker page={page} count={count} setPage={setPage} />
     </>
   );
 }

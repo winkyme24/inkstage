@@ -127,6 +127,7 @@
   "plannedScenes_other": "这次导入将创建 {{count, number}} 场。",
   "importOrder": "导入顺序",
   "sourcePlace": "原稿中的位置",
+  "sceneUnavailable": "无法查看此场",
   "continuation": "接写 · 共 {{total, number}} 段，当前第 {{part, number}} 段",
   "recoverReceipt": "取回导入结果",
   "recoverHelp": "这份预览与此前的确认一致。可以取回结果，查看当时建了哪些场。",

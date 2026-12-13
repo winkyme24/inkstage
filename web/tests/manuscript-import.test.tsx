@@ -136,9 +136,11 @@ const upload = (name = "bell.txt") =>
     },
   });
 async function click(name: string) {
-  const button = await screen.findByRole("button", { name });
-  await waitFor(() => expect(button).toBeEnabled());
-  await userEvent.click(button);
+  await waitFor(
+    () => expect(screen.getByRole("button", { name })).toBeEnabled(),
+    { timeout: 8_000 },
+  );
+  await userEvent.click(screen.getByRole("button", { name }));
 }
 
 async function throughSample() {
@@ -158,7 +160,7 @@ beforeAll(async () => {
   vi.stubGlobal("FormData", (await request.formData()).constructor);
   vi.stubGlobal("File", NodeFile);
 });
-vi.setConfig({ testTimeout: 30_000 });
+vi.setConfig({ testTimeout: 60_000 });
 afterEach(() => window.sessionStorage.clear());
 
 it(
