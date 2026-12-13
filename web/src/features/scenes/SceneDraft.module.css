@@ -181,7 +181,6 @@
 }
 
 .manuscript {
-  --pattern-ruled-step: 1lh;
   background: var(--pattern-ruled-background);
   overflow: hidden;
   resize: none;
