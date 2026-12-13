@@ -1,12 +1,4 @@
 .fields {
   display: grid;
-  gap: var(--space-3);
-}
-
-.body {
-  min-block-size: calc(4 * var(--leading-story) * var(--text-story));
-}
-
-.purpose {
-  min-block-size: calc(3 * var(--leading-story) * var(--text-story));
+  gap: var(--pattern-ruled-section-gap);
 }

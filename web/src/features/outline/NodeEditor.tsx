@@ -1,11 +1,14 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, fieldErrors } from "../../api/errors";
+import { QuietAction } from "../../shared/Actions";
 import { ConflictDialog } from "../../shared/ConflictDialog";
 import { Field, GrowingTextarea } from "../../shared/Fields";
 import { Notice } from "../../shared/Notice";
 import { EditorFrame } from "../../shared/ScreenLayout";
+import { PinToggle, StateSelect } from "../../shared/VisualPieces";
 import { isConfirmedDraftRefusal } from "../../shared/draft-store";
 import type { Draft, DraftScope, DraftStore } from "../../shared/draft-store";
 import { useApi } from "../../shell/api-context";
@@ -15,7 +18,6 @@ import {
   editableFields,
   loadNode,
   patchNode,
-  states,
 } from "./outline-data";
 import type { Editable, NodeDetail } from "./outline-data";
 import type { EditTarget } from "./OutlineTree";
@@ -48,7 +50,9 @@ export function NodeEditor({
   scope,
   store,
   language,
+  path,
   editIntent,
+  helpAction,
   select,
   deleted = false,
 }: {
@@ -56,7 +60,9 @@ export function NodeEditor({
   scope: DraftScope;
   store: DraftStore;
   language: string;
+  path?: ReactNode;
   editIntent?: EditIntent;
+  helpAction?: ReactNode;
   select: (id: string) => void;
   deleted?: boolean;
 }) {
@@ -64,19 +70,16 @@ export function NodeEditor({
   const api = useApi();
   const cache = useQueryClient();
   const [base, setBase] = useState(node);
-  const [candidates, setCandidates] = useState(() =>
-    (store.list(scope.accountId, scope) as Draft<Editable>[]).sort(
-      (a, b) => b.revision - a.revision,
-    ),
+  const [candidates, setCandidates] = useState(
+    () => store.list(scope.accountId, scope) as Draft<Editable>[],
   );
   const [draft, setDraft] = useState(() =>
     candidates.find((entry) => entry.tabId === store.tabId),
   );
   const current = useRef(draft);
-  const adopted = useRef<Draft<Editable> | undefined>(undefined);
   const [stored, setStored] = useState(() => !draft || store.isStored(draft));
   const [status, setStatus] = useState<SaveStatus>(
-    draft?.retryRequired
+    draft?.retryRequired || draft?.failed
       ? { state: "failed", reason: t("drafts:autosavePaused") }
       : draft
         ? { state: "unsaved" }
@@ -90,14 +93,100 @@ export function NodeEditor({
   const [timing, setTiming] = useState(0);
   const composing = useRef(false);
   const pending = useRef(false);
-  const autoBlocked = useRef(deleted || Boolean(draft?.retryRequired));
-  const resumeOnEdit = useRef(false);
+  const remoteRevision = useRef(0);
+  const discardButton = useRef<HTMLButtonElement>(null);
+  const autoBlocked = useRef(
+    deleted || Boolean(draft?.retryRequired || draft?.failed),
+  );
+  const resumeOnEdit = useRef(Boolean(draft?.failed && !draft.retryRequired));
   const form = useRef<HTMLDivElement>(null);
   const values = { ...editable(base), ...draft?.fields };
+  const nodeKey = outlineKeys.node(scope.projectId, scope.resourceId);
 
   useEffect(() => {
     if (!current.current && !pending.current) setBase(node);
   }, [node]);
+  useEffect(
+    () =>
+      store.subscribe((event) => {
+        if (event.draft.tabId !== store.tabId) return;
+        const own = current.current;
+        if (event.kind === "remote" && own?.version === event.draft.version) {
+          remoteRevision.current = Math.max(
+            remoteRevision.current,
+            event.revision,
+          );
+          void cache.invalidateQueries({
+            queryKey: outlineKeys.node(scope.projectId, scope.resourceId),
+            exact: true,
+          });
+          return;
+        }
+        if (event.kind === "failed" && own?.version === event.draft.version) {
+          const failed = event.draft as Draft<Editable>;
+          current.current = failed;
+          setDraft(failed);
+          setStored(store.isStored(failed));
+          setStatus({ state: "failed", reason: t("drafts:autosavePaused") });
+          autoBlocked.current = failed.retryRequired;
+          return;
+        }
+        if (event.kind !== "saved") return;
+        if (
+          !own ||
+          (event.draft.version !== own.version &&
+            event.previousVersion !== own.version)
+        )
+          return;
+        const next = event.current as Draft<Editable> | undefined;
+        const cached = cache.getQueryData<NodeDetail>(
+          outlineKeys.node(scope.projectId, scope.resourceId),
+        );
+        setBase((previous) =>
+          cached && cached.revision === event.revision
+            ? cached
+            : {
+                ...previous,
+                ...event.draft.fields,
+                revision: event.revision ?? previous.revision,
+              },
+        );
+        current.current = next;
+        setDraft(next);
+        setStored(!next || store.isStored(next));
+        setStatus(next ? { state: "unsaved" } : { state: "saved" });
+        setCandidates(store.list(scope.accountId, scope) as Draft<Editable>[]);
+        setErrors({});
+        setConflict(undefined);
+        autoBlocked.current = Boolean(next?.retryRequired);
+        resumeOnEdit.current = false;
+        if (next && next.version !== event.draft.version)
+          setTiming((value) => value + 1);
+        void cache.invalidateQueries({
+          queryKey: outlineKeys.node(scope.projectId, scope.resourceId),
+          exact: true,
+        });
+        void cache.invalidateQueries({
+          queryKey: outlineKeys.tree(scope.projectId),
+          exact: true,
+        });
+      }, scope),
+    [cache, scope, store, t],
+  );
+  useEffect(() => {
+    const snapshot = current.current;
+    const remotelySaved =
+      remoteRevision.current > 0 && node.revision >= remoteRevision.current;
+    if (
+      snapshot &&
+      (snapshot.retryRequired || remotelySaved) &&
+      !deleted &&
+      node.revision > snapshot.revision &&
+      Object.keys(remainingFields(snapshot.fields, editable(node))).length === 0
+    )
+      store.acknowledge(snapshot, node.revision);
+    if (remotelySaved) remoteRevision.current = 0;
+  }, [deleted, node, store]);
   useEffect(() => {
     if (deleted) {
       autoBlocked.current = true;
@@ -133,6 +222,7 @@ export function NodeEditor({
       current.current?.revision ?? base.revision,
       edited.title || base.title,
       edited,
+      current.current?.retryRequired,
     );
     publish(result.draft);
     setStored(result.stored);
@@ -166,52 +256,17 @@ export function NodeEditor({
     resumeOnEdit.current = false;
   }
 
-  function saved(next: NodeDetail, snapshot: Draft<Editable>) {
-    const newer = current.current;
-    const remaining = newer && remainingFields(newer.fields, editable(next));
-    if (!newer || newer.version === snapshot.version) {
-      reset(next);
-      setStatus({ state: "saved" });
-    } else if (!remaining || !Object.keys(remaining).length) {
-      store.discard(newer);
-      reset(next);
-      setStatus({ state: "saved" });
-    } else {
-      const updated = store.write<Editable>(
-        scope,
-        next.revision,
-        newer.title,
-        remaining,
-      );
-      if (updated.stored) store.discard(newer);
-      setBase(next);
-      publish(updated.draft);
-      setStored(updated.stored);
-      setStatus({ state: "unsaved" });
-      autoBlocked.current = false;
-      setTiming((value) => value + 1);
-    }
-    if (adopted.current) {
-      store.discard(adopted.current);
-      adopted.current = undefined;
-    }
-    cache.setQueryData(
-      outlineKeys.node(scope.projectId, scope.resourceId),
-      next,
-    );
-    void cache.invalidateQueries({
-      queryKey: outlineKeys.tree(scope.projectId),
-      exact: true,
-    });
-  }
-
   async function save(manual: boolean, revision?: number) {
     const snapshot = current.current;
     if (
       !snapshot ||
       pending.current ||
       composing.current ||
-      (!manual && autoBlocked.current)
+      (!manual &&
+        (autoBlocked.current ||
+          document.activeElement === discardButton.current ||
+          store.isFlushing() ||
+          document.querySelector('[aria-modal="true"]') !== null))
     )
       return;
     if (deleted && revision === undefined) {
@@ -222,20 +277,26 @@ export function NodeEditor({
     setStatus({ state: "saving" });
     setErrors({});
     try {
-      let next: NodeDetail | undefined;
       await store.save(snapshot, async () => {
-        next = await patchNode(api, snapshot, revision);
+        const next = await patchNode(api, snapshot, revision);
+        cache.setQueryData<NodeDetail>(nodeKey, (previous) =>
+          previous && previous.revision > next.revision ? previous : next,
+        );
+        return next.revision;
       });
-      if (next) saved(next, snapshot);
     } catch (failure) {
       autoBlocked.current = true;
       resumeOnEdit.current = isConfirmedDraftRefusal(failure);
       if (failure instanceof DOMException && failure.name === "AbortError")
         return;
       const reason =
-        failure instanceof ApiError
-          ? failure.message
-          : t("drafts:actionFailed");
+        snapshot.fields.title?.trim() === "" &&
+        failure instanceof ApiError &&
+        failure.status === 422
+          ? t("outline:titleRequired")
+          : failure instanceof ApiError
+            ? failure.message
+            : t("drafts:actionFailed");
       setStatus({
         state: "failed",
         reason: `${reason} ${t("drafts:autosavePaused")}`,
@@ -243,12 +304,33 @@ export function NodeEditor({
       });
       setStored(store.isStored(snapshot));
       if (failure instanceof ApiError) {
-        setErrors(fieldErrors(failure, i18n, editableFields));
-        if (failure.code === "not_found" || failure.status === 404)
+        setErrors({
+          ...fieldErrors(failure, i18n, editableFields),
+          ...(snapshot.fields.title?.trim() === ""
+            ? { title: t("outline:titleRequired") }
+            : {}),
+        });
+        if (
+          (failure.code === "not_found" || failure.status === 404) &&
+          !store.isFlushing()
+        )
           setConflict("deleted");
-        if (failure.code === "revision_conflict") {
+        if (failure.code === "revision_conflict" && !store.isFlushing()) {
           try {
-            setConflict(await latestNode());
+            const remote = await latestNode();
+            if (
+              remote &&
+              Object.keys(remainingFields(snapshot.fields, editable(remote)))
+                .length === 0 &&
+              store.acknowledge(snapshot, remote.revision)
+            )
+              return;
+            if (remote)
+              setStatus({
+                state: "failed",
+                reason: t("outline:resolveConflict"),
+              });
+            setConflict(remote);
           } catch (refreshError) {
             if (refreshError instanceof ApiError && refreshError.status === 404)
               setConflict("deleted");
@@ -288,7 +370,6 @@ export function NodeEditor({
   }, [timing]);
 
   function openDraft(candidate: Draft<Editable>) {
-    adopted.current = candidate;
     const restored = store.write<Editable>(
       scope,
       candidate.revision,
@@ -313,10 +394,13 @@ export function NodeEditor({
 
   function discard(next = node) {
     const original = current.current;
-    if (original) store.discard(original);
-    if (adopted.current) store.discard(adopted.current);
-    adopted.current = undefined;
+    if (original && !store.discard(original)) {
+      setStatus({ state: "failed", reason: t("drafts:actionFailed") });
+      return false;
+    }
+    setCandidates(store.list(scope.accountId, scope) as Draft<Editable>[]);
     reset(next);
+    return true;
   }
 
   function comparison() {
@@ -347,7 +431,7 @@ export function NodeEditor({
         mine: pin(values.pinned),
         current: pin(server.pinned),
       },
-    ];
+    ].filter((field) => conflict === "deleted" || field.mine !== field.current);
   }
 
   async function recoverDeleted() {
@@ -371,7 +455,6 @@ export function NodeEditor({
       throw error;
     }
     if (created) {
-      if (adopted.current) store.discard(adopted.current);
       await cache.invalidateQueries({
         queryKey: outlineKeys.tree(scope.projectId),
         exact: true,
@@ -382,38 +465,66 @@ export function NodeEditor({
 
   return (
     <EditorFrame
-      title={t("outline:node")}
+      title={values.title.trim() || base.title}
+      metadata={{
+        path,
+        state: (
+          <StateSelect
+            state={values.state}
+            onChange={(state) => update("state", state)}
+          />
+        ),
+        pin: (
+          <PinToggle
+            pinned={values.pinned}
+            onChange={(pinned) => update("pinned", pinned)}
+          />
+        ),
+      }}
       status={
         stored
-          ? status
+          ? status.state === "idle"
+            ? { state: "saved" }
+            : status
           : { state: "failed", reason: t("outline:storageFailed") }
       }
-      onSave={() => (conflict ? setConflict(conflict) : void save(true))}
+      onSave={
+        draft
+          ? () => (conflict ? setConflict(conflict) : void save(true))
+          : undefined
+      }
       actions={
-        draft &&
-        status.state !== "saving" && (
-          <button type="button" onClick={() => discard()}>
-            {t("outline:discardDraft")}
-          </button>
-        )
+        <>
+          {helpAction}
+          {draft && status.state !== "saving" && (
+            <QuietAction
+              ref={discardButton}
+              onPointerDown={(event) => event.currentTarget.focus()}
+              onBlur={() => setTiming((value) => value + 1)}
+              onClick={() => discard()}
+            >
+              {t("outline:discardDraft")}
+            </QuietAction>
+          )}
+        </>
       }
     >
       {!draft &&
-        candidates
-          .filter((entry) => entry.tabId !== store.tabId)
-          .map((entry) => (
-            <Notice
-              key={entry.version}
-              action={
-                <button type="button" onClick={() => openDraft(entry)}>
-                  {t("outline:openDraft")}
-                </button>
-              }
-            >
-              {t("outline:earlierDraft")}
-            </Notice>
-          ))}
+        candidates.map((entry) => (
+          <Notice
+            key={entry.version}
+            action={
+              <button type="button" onClick={() => openDraft(entry)}>
+                {t("outline:openDraft")}
+              </button>
+            }
+          >
+            {t("outline:earlierDraft")}
+          </Notice>
+        ))}
       {removedControls && <Notice>{t("outline:controlsRemoved")}</Notice>}
+      {errors.state && <Notice tone="warning">{errors.state}</Notice>}
+      {errors.pinned && <Notice tone="warning">{errors.pinned}</Notice>}
       <div
         className={styles.fields}
         ref={form}
@@ -424,11 +535,10 @@ export function NodeEditor({
           composing.current = false;
           setTiming((value) => value + 1);
         }}
-        onBlur={() => void save(false)}
       >
         <Field
           label={t("outline:title")}
-          manuscript
+          variant="compact"
           error={errors.title}
           hint={
             Array.from(values.title).length >= 180
@@ -439,23 +549,27 @@ export function NodeEditor({
               : undefined
           }
           control={(props) => (
-            <input
+            <GrowingTextarea
               {...props}
+              variant="title"
               name="title"
               lang={language}
               value={values.title}
-              onChange={(event) => update("title", event.target.value)}
+              onChange={(value) =>
+                update("title", value.replace(/[\r\n]+/gu, " "))
+              }
             />
           )}
         />
         <Field
           label={t("outline:body")}
-          manuscript
+          variant="ruled"
           error={errors.body}
           control={(props) => (
             <GrowingTextarea
               {...props}
-              className={styles.body}
+              variant="ruled"
+              rows={4}
               name="body"
               lang={language}
               limit={4000}
@@ -466,12 +580,13 @@ export function NodeEditor({
         />
         <Field
           label={t("outline:purpose")}
-          manuscript
+          variant="ruled"
           error={errors.purpose}
           control={(props) => (
             <GrowingTextarea
               {...props}
-              className={styles.purpose}
+              variant="ruled"
+              rows={3}
               name="purpose"
               lang={language}
               limit={1000}
@@ -480,42 +595,14 @@ export function NodeEditor({
             />
           )}
         />
-        <Field
-          label={t("outline:state")}
-          error={errors.state}
-          control={(props) => (
-            <select
-              {...props}
-              name="state"
-              value={values.state}
-              onChange={(event) =>
-                update("state", event.target.value as Editable["state"])
-              }
-            >
-              {states.map((state) => (
-                <option key={state} value={state}>
-                  {t(`common:codes.State.${state}`)}
-                </option>
-              ))}
-            </select>
-          )}
-        />
-        <Field
-          label={t("outline:pin")}
-          error={errors.pinned}
-          control={(props) => (
-            <input
-              {...props}
-              type="checkbox"
-              name="pinned"
-              checked={values.pinned}
-              onChange={(event) => update("pinned", event.target.checked)}
-            />
-          )}
-        />
       </div>
       {conflict && (
         <ConflictDialog
+          title={
+            conflict === "deleted"
+              ? undefined
+              : t("outline:conflictTitle", { title: values.title })
+          }
           fields={comparison()}
           lang={language}
           note={
@@ -537,7 +624,16 @@ export function NodeEditor({
               : () => save(true, conflict.revision)
           }
           keepCurrent={
-            conflict === "deleted" ? undefined : () => discard(conflict)
+            conflict === "deleted"
+              ? undefined
+              : () => {
+                  if (!discard(conflict))
+                    throw new ApiError(
+                      0,
+                      "draft_discard_failed",
+                      t("drafts:actionFailed"),
+                    );
+                }
           }
         />
       )}

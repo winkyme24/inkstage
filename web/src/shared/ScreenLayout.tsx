@@ -6,7 +6,7 @@ import { WarningMark } from "./WarningMark";
 import styles from "./ScreenPatterns.module.css";
 
 type PageProps = {
-  title: string;
+  title?: string;
   children?: ReactNode;
   actions?: ReactNode;
   subNavigation?: ReactNode;
@@ -18,7 +18,7 @@ export function AccountPage(props: PageProps) {
 }
 
 export function ProjectPage(
-  props: PageProps & { sidebar?: ReactNode; workspace?: boolean },
+  props: PageProps & { sidebar?: ReactNode; layout?: "standard" | "outline" },
 ) {
   return <PageFrame {...props} kind="project" />;
 }
@@ -27,15 +27,15 @@ function PageFrame({
   title,
   kind,
   sidebar,
+  layout,
   children,
   actions,
   subNavigation,
   state = "ready",
-  workspace = false,
 }: PageProps & {
   kind: "project" | "account";
   sidebar?: ReactNode;
-  workspace?: boolean;
+  layout?: "standard" | "outline";
 }) {
   const { t } = useTranslation();
   const loading = state === "loading";
@@ -43,8 +43,8 @@ function PageFrame({
     <div
       className={styles.page}
       data-kind={kind}
+      data-layout={layout}
       data-sidebar={Boolean(sidebar) || undefined}
-      data-workspace={workspace || undefined}
       aria-busy={state === "refreshing" || undefined}
     >
       {sidebar && (
@@ -61,9 +61,9 @@ function PageFrame({
         </aside>
       )}
       <div className={styles.pageContent}>
-        {(!workspace || loading) && (
+        {(title || (!loading && actions)) && (
           <div className={styles.pageHeading}>
-            <h1>{title}</h1>
+            {title && <h1>{title}</h1>}
             {!loading && actions && (
               <div className={styles.headerActions}>{actions}</div>
             )}
@@ -123,13 +123,15 @@ type SaveStatus =
 
 export function EditorFrame({
   title,
+  metadata,
   status = { state: "idle" },
   onSave,
   actions,
   children,
   columns = 1,
 }: {
-  title: string;
+  title?: string;
+  metadata?: { path?: ReactNode; state?: ReactNode; pin?: ReactNode };
   status?: SaveStatus;
   columns?: 1 | 2;
   onSave?: () => void;
@@ -141,6 +143,7 @@ export function EditorFrame({
   return (
     <section
       className={styles.editor}
+      data-metadata={Boolean(metadata) || undefined}
       onCompositionStart={(event) => {
         if (
           event.target instanceof Node &&
@@ -174,13 +177,23 @@ export function EditorFrame({
           onSave();
       }}
     >
+      {metadata && title && <h1 className={styles.editorTitle}>{title}</h1>}
       <div className={styles.editorHeading}>
-        <h2>{title}</h2>
+        {metadata ? (
+          <div className={styles.editorMetadata}>
+            {metadata.path}
+            {metadata.state}
+            {metadata.pin}
+          </div>
+        ) : (
+          title && <h2>{title}</h2>
+        )}
         <div className={styles.headerActions}>
           {status.state !== "idle" && (
             <span
               className={styles.saveStatus}
               data-state={status.state}
+              data-long={status.state === "failed" || undefined}
               role="status"
             >
               {status.state === "saving" ? (

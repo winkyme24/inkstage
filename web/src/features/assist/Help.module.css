@@ -3,6 +3,7 @@
 .surface {
   display: grid;
   gap: var(--space-3);
+  padding-block: var(--pattern-sidebar-block) var(--space-5);
 }
 
 .visuallyHidden {

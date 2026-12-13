@@ -11,11 +11,7 @@ it("lets workspace content own the heading while keeping its sidebar and the def
   render(
     <I18nextProvider i18n={language}>
       <ProjectPage title="Standard title">Content</ProjectPage>
-      <ProjectPage
-        workspace
-        title="Fallback title"
-        sidebar={<p>Outline tree</p>}
-      >
+      <ProjectPage layout="outline" sidebar={<p>Outline tree</p>}>
         <h1>Workspace title</h1>
       </ProjectPage>
     </I18nextProvider>,

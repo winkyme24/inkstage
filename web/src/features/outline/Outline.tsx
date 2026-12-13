@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { useTranslation } from "react-i18next";
 import { ApiError, fieldErrors } from "../../api/errors";
+import { PrimaryAction, QuietAction } from "../../shared/Actions";
 import { ConfirmDialog } from "../../shared/Dialog";
 import { Field } from "../../shared/Fields";
 import { Notice } from "../../shared/Notice";
@@ -12,9 +13,13 @@ import {
   LoadingState,
 } from "../../shared/RegionStates";
 import { ProjectPage } from "../../shared/ScreenLayout";
-import { FoldingDetails } from "../../shared/VisualPieces";
+import {
+  CardStamp,
+  CoverSwitch,
+  FoldingDetails,
+} from "../../shared/VisualPieces";
 import { getDraftStore } from "../../shared/draft-store";
-import type { DraftStore } from "../../shared/draft-store";
+import type { Draft, DraftStore } from "../../shared/draft-store";
 import { useApi } from "../../shell/api-context";
 import { useProject } from "../../shell/project-context";
 import { useSignedInUser } from "../../shell/user-context";
@@ -23,12 +28,29 @@ import { NodeEditor } from "./NodeEditor";
 import { OutlineTree } from "./OutlineTree";
 import type { EditTarget } from "./OutlineTree";
 import { outlineKeys } from "./keys";
-import { addNode, cleanText, loadNode, nodeScope } from "./outline-data";
-import type { Editable, NodeDetail } from "./outline-data";
+import {
+  addNode,
+  cleanText,
+  loadNode,
+  nodeResource,
+  nodeScope,
+} from "./outline-data";
+import type { Editable, NodeDetail, TreeNode } from "./outline-data";
 import { writeOutlineSelection } from "./selection";
 import styles from "./Outline.module.css";
 
 type Position = { collapsed: string[]; node?: string; scroll: number };
+
+function ancestors(
+  nodes: readonly TreeNode[],
+  selected: string,
+): TreeNode[] | undefined {
+  for (const node of nodes) {
+    if (node.id === selected) return [];
+    const parents = ancestors(node.children, selected);
+    if (parents) return [node, ...parents];
+  }
+}
 
 function positionKey(account: string, project: string) {
   return `inkstage:outline-position:${account}:${project}`;
@@ -61,7 +83,7 @@ function InvolvedCards({
 }) {
   const { t } = useTranslation();
   return (
-    <section>
+    <section className={styles.involved}>
       <h2>{t("outline:involved")}</h2>
       {node?.entities?.length ? (
         <ul className={styles.cards}>
@@ -71,9 +93,7 @@ function InvolvedCards({
                 <p>{t("outline:missingCard")}</p>
               ) : (
                 <>
-                  <span className={styles.cardMark} aria-hidden="true">
-                    {Array.from(entity.name)[0]}
-                  </span>
+                  <CardStamp>{Array.from(entity.name)[0]}</CardStamp>
                   <div>
                     <strong lang={language}>{entity.name}</strong>
                     <div>{t(`common:codes.EntityKind.${entity.kind}`)}</div>
@@ -186,6 +206,7 @@ export function Outline() {
   const view = useRef(readPosition(key));
   const [closed, setClosed] = useState(() => new Set(view.current.collapsed));
   const [store, setStore] = useState<DraftStore>();
+  const [draftIssues, setDraftIssues] = useState<Draft[]>([]);
   const [editIntent, setEditIntent] = useState<{
     id: string;
     target: EditTarget;
@@ -222,6 +243,32 @@ export function Outline() {
       document.getElementById("assist-heading")?.focus({ preventScroll: true });
     else helpButton.current?.focus({ preventScroll: true });
   }, [helpOpen, helpView]);
+  useEffect(() => {
+    if (!store) return;
+    function inspect() {
+      if (!store) return;
+      setDraftIssues(
+        store
+          .list(account.id)
+          .filter(
+            (draft) =>
+              draft.tabId === store.tabId &&
+              draft.scope.projectId === project.id &&
+              draft.scope.resource === nodeResource &&
+              (draft.failed || draft.retryRequired || !store.isStored(draft)),
+          ),
+      );
+    }
+    inspect();
+    return store.subscribe(({ draft }) => {
+      if (
+        draft.scope.accountId === account.id &&
+        draft.scope.projectId === project.id &&
+        draft.scope.resource === nodeResource
+      )
+        inspect();
+    });
+  }, [account.id, project.id, store]);
   useEffect(() => {
     if (!tree.data || !selected) return;
     view.current.node = selected;
@@ -274,7 +321,7 @@ export function Outline() {
         savePosition(key, view.current);
       }}
     >
-      <h2>{t("outline:navigation")}</h2>
+      <h2 className={styles.treeTitle}>{t("outline:navigation")}</h2>
       {tree.data?.tree.length ? (
         <OutlineTree
           nodes={tree.data.tree}
@@ -284,12 +331,14 @@ export function Outline() {
           toggle={toggle}
           select={select}
           language={project.writing_language}
+          failed={draftIssues.map(({ scope }) => scope.resourceId)}
         />
       ) : null}
       {tree.data?.unplaced.length ? (
         <section className={styles.unplaced}>
           <h3>{t("outline:unplaced")}</h3>
           <OutlineTree
+            unplaced
             nodes={tree.data.unplaced}
             label={t("outline:unplaced")}
             selected={selected}
@@ -297,6 +346,7 @@ export function Outline() {
             toggle={toggle}
             select={select}
             language={project.writing_language}
+            failed={draftIssues.map(({ scope }) => scope.resourceId)}
           />
         </section>
       ) : null}
@@ -317,9 +367,9 @@ export function Outline() {
           title={t("outline:empty")}
           description={t("outline:emptyHelp")}
           actions={
-            <button type="button" onClick={() => setAdding(true)}>
+            <PrimaryAction onClick={() => setAdding(true)}>
               {t("outline:addFirst")}
-            </button>
+            </PrimaryAction>
           }
         />
       );
@@ -384,6 +434,10 @@ export function Outline() {
         />
       );
     if (!node.data) return <LoadingState />;
+    const trail =
+      ancestors(tree.data?.tree ?? [], selected) ??
+      ancestors(tree.data?.unplaced ?? [], selected) ??
+      [];
     return (
       <NodeEditor
         key={selected}
@@ -391,21 +445,16 @@ export function Outline() {
         scope={scope}
         store={store}
         language={project.writing_language}
+        path={trail.map((parent) => (
+          <span key={parent.id}>
+            <span lang={project.writing_language}>{parent.title}</span>{" "}
+            <span aria-hidden="true">›</span>
+          </span>
+        ))}
         select={select}
         editIntent={editIntent?.id === selected ? editIntent : undefined}
-      />
-    );
-  }
-
-  return (
-    <ProjectPage
-      title={t("outline:navigation")}
-      sidebar={side}
-      workspace={helpOpen}
-      actions={
-        !helpOpen && first ? (
-          <button
-            type="button"
+        helpAction={
+          <QuietAction
             ref={helpButton}
             onClick={() =>
               setParams(
@@ -419,9 +468,16 @@ export function Outline() {
             }
           >
             {t("assist:help")}
-          </button>
-        ) : undefined
-      }
+          </QuietAction>
+        }
+      />
+    );
+  }
+
+  return (
+    <ProjectPage
+      layout="outline"
+      sidebar={side}
       state={
         tree.isPending ? "loading" : tree.isFetching ? "refreshing" : "ready"
       }
@@ -435,25 +491,36 @@ export function Outline() {
         />
       ) : (
         <FoldingDetails
+          layout="outline"
           showCover={cover}
           details={
             <>
               <div className={styles.coverHeading}>
                 <strong lang={project.writing_language}>{project.name}</strong>
-                <button
-                  type="button"
-                  onClick={() => setCover((previous) => !previous)}
-                >
-                  {cover ? t("outline:hideCover") : t("outline:showCover")}
-                </button>
+                <CoverSwitch visible={cover} onChange={setCover} />
               </div>
-              <InvolvedCards
-                node={node.data}
-                language={project.writing_language}
-              />
+              {node.data && !node.error && (
+                <InvolvedCards
+                  node={node.data}
+                  language={project.writing_language}
+                />
+              )}
             </>
           }
         >
+          {draftIssues.some(({ scope }) => scope.resourceId !== selected) && (
+            <Notice tone="warning">
+              {draftIssues
+                .filter(({ scope }) => scope.resourceId !== selected)
+                .map(({ scope, title, version }) => (
+                  <p key={version}>
+                    <QuietAction onClick={() => select(scope.resourceId)}>
+                      {t("outline:failedNode", { title })}
+                    </QuietAction>
+                  </p>
+                ))}
+            </Notice>
+          )}
           {nodeRegion()}
         </FoldingDetails>
       )}

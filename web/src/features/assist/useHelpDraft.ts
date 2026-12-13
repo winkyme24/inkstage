@@ -17,21 +17,41 @@ export function useHelpDraft<Fields extends DraftFields>(
   const { accountId, projectId, resource, resourceId } = scope;
   useEffect(() => {
     let mounted = true;
+    let unsubscribe: (() => void) | undefined;
     void getDraftStore().then((next) => {
       if (!mounted) return;
-      const entries = next.list(accountId, {
+      const address = {
         accountId,
         projectId,
         resource,
         resourceId,
-      });
+      };
+      const entries = next.list(accountId, address);
       latest.current = entries.find((entry) => entry.tabId === next.tabId) as
         Draft<Fields> | undefined;
       setDraft(latest.current);
       setStore(next);
+      unsubscribe = next.subscribe((event) => {
+        if (!latest.current || event.draft.tabId !== next.tabId) return;
+        if (
+          event.kind === "saved" &&
+          (latest.current.version === event.draft.version ||
+            latest.current.version === event.previousVersion)
+        ) {
+          latest.current = event.current as Draft<Fields> | undefined;
+          setDraft(latest.current);
+        } else if (
+          event.kind === "failed" &&
+          latest.current.version === event.draft.version
+        ) {
+          latest.current = event.draft as Draft<Fields>;
+          setDraft(latest.current);
+        }
+      }, address);
     });
     return () => {
       mounted = false;
+      unsubscribe?.();
     };
   }, [accountId, projectId, resource, resourceId]);
 

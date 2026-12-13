@@ -115,7 +115,7 @@
   --measure-story: 34em;
   --font-brand: var(--font-story);
   --font-heading: var(--font-story);
-  --text-project-title: 18px;
+  --text-project-title: 17px;
   --text-account-nav: 14px;
   --text-option-summary: 14px;
   --text-proposal: 16px;
@@ -156,6 +156,11 @@
   --size-form: 30rem;
   --size-control: 40px;
   --size-header: 66px;
+  --size-app-window: 100dvh;
+  --size-header-action: 34px;
+  --space-header-action-inline: 10px;
+  --space-header-actions: 1.55vw;
+  --color-header-action-border: #b29bae;
   --size-header-row: var(--size-header);
   --size-header-project-max: min(24ch, 30vw);
   --size-icon: 17px;
@@ -178,6 +183,9 @@
   --space-main: var(--space-3);
   --space-nav: 1.8vw;
   --space-tree-indent: 34px;
+  --space-outline-tree-stem: 17px;
+  --space-outline-tree-row-block: 6px;
+  --space-outline-tree-pin: 7px;
   --space-tree-heading-inline: 10px;
   --space-tree-heading-after: 14px;
   --space-tree-volume-after: 5px;

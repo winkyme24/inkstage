@@ -16,6 +16,6 @@ registerNavigation({
 registerShellRoute({ path: "/p/:project", Component: Outline });
 registerHeaderStatus("outline-help", RunningHelp);
 registerDraftWriter(nodeResource, async (api, draft) => {
-  await patchNode(api, draft);
+  return (await patchNode(api, draft)).revision;
 });
 registerDraftWriter(noteResource, saveItemNote);

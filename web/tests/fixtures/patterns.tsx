@@ -34,8 +34,12 @@ import {
 } from "../../src/shared/ScreenLayout";
 import "../../src/styles/tokens.css";
 import "../../src/styles/base.css";
-import { CardPickerExample } from "./CardPickerExample";
+import {
+  CardPickerDialogExample,
+  CardPickerExample,
+} from "./CardPickerExample";
 import "./patterns.css";
+import { LookAccountExample, LookExample } from "./LookExample";
 
 const params = new URL(location.href).searchParams;
 const en = params.get("lang") === "en";
@@ -465,6 +469,12 @@ createRoot(document.getElementById("root")!).render(
       />
     ) : params.has("password") ? (
       <PasswordExample />
+    ) : params.has("look") ? (
+      <LookExample english={en} />
+    ) : params.has("look-account") ? (
+      <LookAccountExample empty={params.has("empty")} />
+    ) : params.has("picker-dialog") ? (
+      <CardPickerDialogExample many={params.has("picker-many")} />
     ) : params.has("picker") ? (
       <CardPickerExample />
     ) : (
