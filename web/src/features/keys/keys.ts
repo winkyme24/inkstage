@@ -4,4 +4,6 @@ export const credentialKeys = {
     [...credentialKeys.scope(userId), offset] as const,
   presets: (userId: string, locale: string) =>
     [userId, "presets", locale] as const,
+  testOutcome: (userId: string, credentialId: string) =>
+    [userId, "credentials", "test-outcome", credentialId] as const,
 };

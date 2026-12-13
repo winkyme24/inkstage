@@ -1,3 +1,3 @@
 export { CredentialForm } from "./CredentialForm";
 export type { CredentialFormProps } from "./CredentialForm";
-export { useCredentialActions } from "./useCredentialActions";
+export { canUseCredential, useCredentialActions } from "./useCredentialActions";

@@ -6,7 +6,7 @@ import { ApiError, fieldErrors } from "../../api/errors";
 import { ConflictDialog } from "../../shared/ConflictDialog";
 import { DraftRecovery } from "../../shared/DraftRecovery";
 import { useDraftedRecord } from "../../shared/useDraftedRecord";
-import { DraftDialog } from "../../shared/Dialog";
+import { ConfirmDialog, Dialog } from "../../shared/Dialog";
 import type { Draft, DraftStore } from "../../shared/draft-store";
 import { Field, GrowingTextarea } from "../../shared/Fields";
 import { Notice } from "../../shared/Notice";
@@ -66,6 +66,8 @@ export function RuleEditor({
   const [pending, setPending] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [discardFailed, setDiscardFailed] = useState(false);
+  const confirmedMissing = useRef(false);
   const saving = useRef(false);
   const mounted = useRef(false);
   useEffect(() => {
@@ -94,6 +96,7 @@ export function RuleEditor({
     record: initial,
     fields: track,
     revision: withoutRevision,
+    versioned: false,
     title: () => name,
     merge: applyEdits,
     automatic: false,
@@ -143,12 +146,14 @@ export function RuleEditor({
       const failure = visibleError(error);
       return failure ? fieldErrors(failure, i18n, ["text", "applies_to"]) : {};
     },
-    reviewUnknown: async () => (ruleId === newRuleId ? undefined : "retry"),
+    reviewUnknown: async () =>
+      ruleId !== newRuleId || confirmedMissing.current ? "retry" : undefined,
     onSaved: refresh,
   });
   const value = applyEdits(editor.base, editor.values);
-  const removed = missing || editor.conflict === "deleted";
-  const conflict = editor.conflict === "deleted" ? undefined : editor.conflict;
+  const removed = missing || editor.conflict.current === "deleted";
+  const conflict =
+    editor.conflict.current === "deleted" ? undefined : editor.conflict.current;
   const unknownCreate =
     ruleId === newRuleId && Boolean(editor.draft?.retryRequired);
   const ready =
@@ -177,13 +182,19 @@ export function RuleEditor({
     setCopyFailed(false);
   }
 
-  async function save(compared?: RuleFields) {
+  async function save(resolveConflict = false, retryCreate = false) {
     if (!ready || saving.current || composing.current) return;
     saving.current = true;
     setPending(true);
     let leaving = false;
+    confirmedMissing.current = retryCreate;
     try {
-      if (!(await editor.save(true, compared))) return;
+      if (resolveConflict) {
+        if (!(await editor.conflict.resolve()))
+          throw new Error("Conflict could not be resolved");
+      } else if (!(await editor.save())) {
+        return;
+      }
       const remaining = (
         store.list(accountId, scope) as Draft<Edits<RuleFields>>[]
       ).find((draft) => draft.tabId === store.tabId);
@@ -213,41 +224,52 @@ export function RuleEditor({
         saved(remaining ? newId : undefined);
       }
     } finally {
+      confirmedMissing.current = false;
       if (!leaving) saving.current = false;
       if (mounted.current && !leaving) setPending(false);
     }
   }
 
+  function requestClose() {
+    setDiscardFailed(false);
+    if (editor.cancel.request()) close();
+  }
+
   return (
     <>
-      <DraftDialog
+      <Dialog
         title={t("project-settings:ruleTitle")}
-        open={!conflict}
+        open={!(editor.conflict.open && conflict)}
         onOpenChange={(open) => {
-          if (!open) close();
+          if (!open) requestClose();
         }}
         busy={pending}
-        dirty={Boolean(editor.draft)}
-        discard={() => editor.discard()}
         initialFocus={textInput}
         actions={
-          unknownCreate ? (
-            <QuietAction
-              type="button"
-              disabled={!ready}
-              onClick={() => void save(editor.base).catch(() => undefined)}
-            >
-              {t("project-settings:confirmedMissing")}
+          <>
+            <QuietAction disabled={pending} onClick={requestClose}>
+              {t("patterns:cancel")}
             </QuietAction>
-          ) : (
-            <PrimaryAction
-              type="button"
-              disabled={!ready}
-              onClick={() => form.current?.requestSubmit()}
-            >
-              {pending ? t("patterns:saving") : t("project-settings:saveRule")}
-            </PrimaryAction>
-          )
+            {unknownCreate ? (
+              <QuietAction
+                type="button"
+                disabled={!ready}
+                onClick={() => void save(false, true)}
+              >
+                {t("project-settings:confirmedMissing")}
+              </QuietAction>
+            ) : (
+              <PrimaryAction
+                type="button"
+                disabled={!ready}
+                onClick={() => form.current?.requestSubmit()}
+              >
+                {pending
+                  ? t("patterns:saving")
+                  : t("project-settings:saveRule")}
+              </PrimaryAction>
+            )}
+          </>
         }
       >
         <form
@@ -284,15 +306,7 @@ export function RuleEditor({
             }
           }}
         >
-          {!editor.draft && (
-            <DraftRecovery
-              candidates={editor.candidates}
-              currentTab={store.tabId}
-              owner={editor.owner}
-              openDraft={editor.openDraft}
-              discardSource={editor.discardSource}
-            />
-          )}
+          {!editor.draft && <DraftRecovery {...editor.recovery} />}
           {!editor.stored && (
             <Notice tone="warning">
               {t("project-settings:localDraftFailed")}
@@ -401,8 +415,29 @@ export function RuleEditor({
             )
           )}
         </form>
-      </DraftDialog>
-      {conflict && (
+      </Dialog>
+      <ConfirmDialog
+        open={editor.cancel.open}
+        onOpenChange={(open) => {
+          if (!open) editor.cancel.close();
+        }}
+        title={t("drafts:discardChangesTitle")}
+        cancelLabel={t("drafts:continueEditing")}
+        confirmLabel={t("drafts:discardChanges")}
+        destructive
+        onConfirm={() => {
+          if (!editor.cancel.discard()) {
+            setDiscardFailed(true);
+            return false;
+          }
+          close();
+        }}
+      >
+        {discardFailed && (
+          <Notice tone="warning">{t("drafts:actionFailed")}</Notice>
+        )}
+      </ConfirmDialog>
+      {editor.conflict.open && conflict && (
         <ConflictDialog
           fields={conflictingFields(
             conflict,
@@ -422,13 +457,13 @@ export function RuleEditor({
                   current: scopeName(conflict.applies_to),
                 },
           )}
-          onClose={() => editor.setConflict(undefined)}
+          onClose={editor.conflict.close}
           keepCurrent={() => {
             if (!editor.discard(conflict))
               throw new Error("Draft could not be discarded");
             close();
           }}
-          keepMine={() => save(conflict)}
+          keepMine={() => save(true)}
         />
       )}
     </>

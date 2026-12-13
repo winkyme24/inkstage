@@ -52,7 +52,6 @@ export function SettingsEditor({
   const composing = useRef(false);
   const saving = useRef(false);
   const [pending, setPending] = useState(false);
-  const [discarding, setDiscarding] = useState(false);
   const [resetVersion, setResetVersion] = useState(0);
   const receipt = useSavedReceipt();
   const accepted = useRef<Partial<Values>>({});
@@ -71,6 +70,7 @@ export function SettingsEditor({
     record: initial,
     fields: track,
     revision: withoutRevision,
+    versioned: false,
     title: () => name,
     merge: applyEdits,
     automatic: false,
@@ -103,7 +103,8 @@ export function SettingsEditor({
     onSaved: refresh,
   });
   const value = applyEdits(editor.base, editor.values);
-  const conflict = editor.conflict === "deleted" ? undefined : editor.conflict;
+  const conflict =
+    editor.conflict.current === "deleted" ? undefined : editor.conflict.current;
   const labels = {
     name: t("project-settings:name"),
     writing_language: t("project-settings:language"),
@@ -141,12 +142,18 @@ export function SettingsEditor({
     receipt.saved();
   }
 
-  async function save(compared?: Values) {
-    if ((!ready && !compared) || composing.current || saving.current) return;
+  async function save(resolveConflict = false) {
+    if ((!ready && !resolveConflict) || composing.current || saving.current)
+      return;
     saving.current = true;
     setPending(true);
     try {
-      await editor.save(true, compared);
+      if (resolveConflict) {
+        if (!(await editor.conflict.resolve()))
+          throw new Error("Conflict could not be resolved");
+      } else {
+        await editor.save();
+      }
     } finally {
       saving.current = false;
       setPending(false);
@@ -182,7 +189,7 @@ export function SettingsEditor({
             <SavedReceipt revision={receipt.revision} />
           )}
           {editor.draft && (
-            <QuietAction onClick={() => setDiscarding(true)} disabled={pending}>
+            <QuietAction onClick={editor.cancel.request} disabled={pending}>
               {t("project-settings:discard")}
             </QuietAction>
           )}
@@ -228,15 +235,7 @@ export function SettingsEditor({
             }
           }}
         >
-          {!editor.draft && (
-            <DraftRecovery
-              candidates={editor.candidates}
-              currentTab={store.tabId}
-              owner={editor.owner}
-              openDraft={editor.openDraft}
-              discardSource={editor.discardSource}
-            />
-          )}
+          {!editor.draft && <DraftRecovery {...editor.recovery} />}
           {!editor.stored && (
             <Notice tone="warning">
               {t("project-settings:localDraftFailed")}
@@ -263,15 +262,17 @@ export function SettingsEditor({
         <div className={styles.ruleColumn}>{rules}</div>
       </div>
       <ConfirmDraftDiscard
-        open={discarding}
-        onOpenChange={setDiscarding}
+        open={editor.cancel.open}
+        onOpenChange={(open) => {
+          if (!open) editor.cancel.close();
+        }}
         onDiscard={() => {
-          if (!editor.discard()) return false;
+          if (!editor.cancel.discard()) return false;
           setResetVersion((version) => version + 1);
           receipt.clear();
         }}
       />
-      {conflict && (
+      {editor.conflict.open && conflict && (
         <ConflictDialog
           fields={conflictingFields(
             conflict,
@@ -283,14 +284,13 @@ export function SettingsEditor({
             mine: compareLabel(value, field),
             current: compareLabel(conflict, field),
           }))}
-          onClose={() => editor.setConflict(undefined)}
+          onClose={editor.conflict.close}
           keepCurrent={() => {
             if (!editor.discard(conflict))
               throw new Error("Draft could not be discarded");
-            editor.setConflict(undefined);
             setResetVersion((version) => version + 1);
           }}
-          keepMine={() => save(conflict)}
+          keepMine={() => save(true)}
         />
       )}
     </ProjectPage>

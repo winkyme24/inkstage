@@ -444,6 +444,47 @@ it("preserves a different field saved elsewhere and typing while a write is pend
   );
 }, 30_000);
 
+it("requires explicit confirmation before retrying a new rule with an unknown outcome", async () => {
+  mockSettings();
+  const post = vi.fn();
+  server.use(
+    http.post(rulesUrl, async ({ request }) => {
+      const body = (await request.json()) as Pick<Rule, "text" | "applies_to">;
+      post(body);
+      if (post.mock.calls.length === 1) return HttpResponse.error();
+      return HttpResponse.json(
+        {
+          ...body,
+          id: "5f35e9dd-13a4-4c71-ab47-f6229682f124",
+          project_id: project.id,
+          created_at: "2026-01-01T00:00:00Z",
+        } satisfies Rule,
+        { status: 201 },
+      );
+    }),
+  );
+  await renderWithProviders({ path });
+  await userEvent.click(await screen.findByRole("link", { name: "Add rule" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  await userEvent.type(
+    dialog.getByRole("textbox", { name: "Rule" }),
+    "Keep a map by the door.",
+  );
+  await userEvent.click(dialog.getByRole("button", { name: "Save rule" }));
+  const retry = await dialog.findByRole("button", {
+    name: "I checked. Add the rule",
+  });
+  expect(post).toHaveBeenCalledOnce();
+  expect(dialog.getByRole("textbox", { name: "Rule" })).toHaveValue(
+    "Keep a map by the door.",
+  );
+  await userEvent.click(retry);
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+  );
+  expect(post).toHaveBeenCalledTimes(2);
+}, 30_000);
+
 it("moves typing during a new rule save to the created rule without another POST", async () => {
   mockSettings();
   let finish!: () => void;

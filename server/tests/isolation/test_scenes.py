@@ -214,7 +214,7 @@ async def test_two_windows_and_run_completion_keep_both_texts(
         )
         draft = await versions.get_draft(scene.id)
         assert (draft.text, draft.revision) == (winner, 2)
-        settled = await versions.resolve_conflict(
+        settled, archived = await versions.resolve_conflict(
             scene.id, 2, DraftText(text=loser), keep_mine=keep_mine
         )
         assert settled.text == (loser if keep_mine else winner)
@@ -224,6 +224,7 @@ async def test_two_windows_and_run_completion_keep_both_texts(
             if row.saved_as == "conflict"
         ]
         assert snapshot.content["text"] == (winner if keep_mine else loser)
+        assert archived is not None and archived.id == snapshot.id
 
 
 @pytest.mark.parametrize("moment", ["base", "before_replace", "chosen", "conflict"])
