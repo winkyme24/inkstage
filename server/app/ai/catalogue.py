@@ -10,7 +10,7 @@ from app.ai.types import Unit
 
 type Provider = Literal["anthropic", "openai", "openai_compatible"]
 type TextTier = Literal["text.fast", "text.strong"]
-type PriceMap = dict[Provider, dict[str, dict[Unit, str]]]
+PriceMap = dict[Provider, dict[str, dict[Unit, str]]]
 PLACEHOLDER = "<model-id>"
 
 
