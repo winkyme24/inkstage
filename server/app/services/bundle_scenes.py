@@ -1,3 +1,4 @@
+from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from uuid import UUID, uuid4
@@ -6,6 +7,7 @@ from sqlalchemy import true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.user_text import STORED_TEXT
+from app.db.base import batch_created_times, ordered_uuids
 from app.db.models import (
     OutlineNode,
     Project,
@@ -31,7 +33,7 @@ from app.services.scene_data import (
     draft_origin,
 )
 from app.services.scene_versions import MissingDraftParents, SceneVersions
-from app.services.scenes import SceneStore
+from app.services.scenes import ImportedScene, SceneStore
 
 
 @dataclass
@@ -185,34 +187,39 @@ async def import_scenes(
         key=lambda record: (record.narrative_pos or 0, record.id),
     )
     order = {record.id: index for index, record in enumerate(positions, 1)}
-    for record in records:
+    plans: list[ImportedScene] = []
+    missing: dict[UUID, list[DroppedReference]] = defaultdict(list)
 
-        def reference(
-            mapping: dict[UUID, UUID],
-            field: str,
-            target: UUID | None,
-            kind: str | None = None,
-            *,
-            record_id: UUID = record.id,
-        ) -> UUID | None:
-            if target is None:
-                return None
-            resolved = (
-                mapping.get(target)
-                if kind is None or card_kinds.get(target) == kind
-                else None
+    def reference(
+        record_id: UUID,
+        mapping: dict[UUID, UUID],
+        field: str,
+        target: UUID | None,
+        kind: str | None = None,
+    ) -> UUID | None:
+        if target is None:
+            return None
+        resolved = (
+            mapping.get(target)
+            if kind is None or card_kinds.get(target) == kind
+            else None
+        )
+        if resolved is None:
+            missing[record_id].append(
+                DroppedReference(record=record_id, field=field, target=target)
             )
-            if resolved is None:
-                dropped.append(
-                    DroppedReference(record=record_id, field=field, target=target)
-                )
-            return resolved
+        return resolved
 
+    for record in records:
         cast: list[CastEntry] = []
         notes = [record.brief.notes] if record.brief.notes else []
         for index, member in enumerate(record.cast):
             character = reference(
-                cards, f"cast.{index}.character_id", member.character_id, "character"
+                record.id,
+                cards,
+                f"cast.{index}.character_id",
+                member.character_id,
+                "character",
             )
             if character is not None:
                 cast.append(CastEntry(character_id=character, note=member.note))
@@ -221,20 +228,20 @@ async def import_scenes(
 
         plan = ScenePlan(
             title=record.title,
-            place_id=reference(cards, "place_id", record.place_id, "place"),
+            place_id=reference(record.id, cards, "place_id", record.place_id, "place"),
             brief=SceneBrief(
                 notes="\n\n".join(notes),
                 target_length=record.brief.target_length,
                 reveals=record.brief.reveals,
                 pov_id=reference(
-                    cards, "brief.pov_id", record.brief.pov_id, "character"
+                    record.id, cards, "brief.pov_id", record.brief.pov_id, "character"
                 ),
                 extra_card_ids=[
                     mapped
                     for index, target in enumerate(record.brief.extra_card_ids)
                     if (
                         mapped := reference(
-                            cards, f"brief.extra_card_ids.{index}", target
+                            record.id, cards, f"brief.extra_card_ids.{index}", target
                         )
                     )
                     is not None
@@ -244,16 +251,32 @@ async def import_scenes(
             outline_node_ids=[
                 mapped
                 for index, target in enumerate(record.outline_node_ids)
-                if (mapped := reference(nodes, f"outline_node_ids.{index}", target))
+                if (
+                    mapped := reference(
+                        record.id, nodes, f"outline_node_ids.{index}", target
+                    )
+                )
                 is not None
             ],
         )
         position = order[record.id] * 2**20 if record.id in order else None
-        row = await store.import_scene(
-            plan, position, record.created_at, record.deleted_at
+        plans.append(
+            ImportedScene(plan, position, record.created_at, record.deleted_at)
         )
-        identifiers = {version.id: uuid4() for version in record.versions}
-        for index, version in enumerate(record.versions):
+
+    imported = await store.import_scenes(plans)
+    for record, row in zip(records, imported, strict=True):
+        identifiers = dict(
+            zip(
+                (version.id for version in record.versions),
+                ordered_uuids(len(record.versions)),
+                strict=True,
+            )
+        )
+        times = batch_created_times(len(record.versions))
+        for index, (version, timestamp) in enumerate(
+            zip(record.versions, times, strict=True)
+        ):
             await versions.import_version(
                 row,
                 identifiers[version.id],
@@ -265,7 +288,10 @@ async def import_scenes(
                     for offset, target in enumerate(version.parent_ids)
                     if (
                         mapped := reference(
-                            identifiers, f"versions.{index}.parent_ids.{offset}", target
+                            record.id,
+                            identifiers,
+                            f"versions.{index}.parent_ids.{offset}",
+                            target,
                         )
                     )
                     is not None
@@ -274,11 +300,13 @@ async def import_scenes(
                 title=version.title,
                 stop=version.stop,
                 note=version.note,
-                created_at=version.created_at,
+                created_at=version.created_at or timestamp,
                 ever_chosen=version.ever_chosen,
             )
             version_count += 1
-        chosen = reference(identifiers, "chosen_version_id", record.chosen_version_id)
+        chosen = reference(
+            record.id, identifiers, "chosen_version_id", record.chosen_version_id
+        )
         if chosen is not None:
             await versions.choose(row.id, chosen, deleted=row.deleted_at is not None)
         if record.draft is not None:
@@ -288,7 +316,7 @@ async def import_scenes(
                 for offset, target in enumerate(dict.fromkeys(source.parent_ids))
                 if (
                     mapped := reference(
-                        identifiers, f"draft.parent_ids.{offset}", target
+                        record.id, identifiers, f"draft.parent_ids.{offset}", target
                     )
                 )
                 is not None
@@ -306,6 +334,7 @@ async def import_scenes(
                 ),
             )
             draft_count += 1
+        dropped.extend(missing[record.id])
     return {
         "scenes": len(records),
         "scene_versions": version_count,

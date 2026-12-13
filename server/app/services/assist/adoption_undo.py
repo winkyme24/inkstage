@@ -720,21 +720,21 @@ async def undo_adoption(
         )
 
     outline = OutlineStore(session, project, locked=True)
-    await outline.undo_remove_nodes(report.removed_node_ids[::-1])
+    await outline.undo_remove_nodes(report.removed_node_ids)
     cards = EntityStore.from_project(session, project, locked=True)
-    for card_id in report.removed_entity_ids:
-        await cards.delete(card_id)
+    await cards.undo_remove_cards(report.removed_entity_ids)
     before = {piece.node_id: piece for piece in effects.pieces_placed}
     await outline.assign_unplaced_orders(plan.unplaced.moved)
-    for node_id in report.unplaced_node_ids:
-        piece = before[node_id]
-        await outline.undo_unplace(
+    await outline.undo_unplace(
+        (
             node_id,
             plan.unplaced.orders[node_id],
             None
             if node_id in plan.unplaced.elsewhere
-            else piece.effective_revision_before,
+            else before[node_id].effective_revision_before,
         )
+        for node_id in report.unplaced_node_ids
+    )
     if plan.anchor is not None and (restore := plan.anchor.restore) is not None:
         await outline.restore_anchor(
             restore.node_id, restore.state_before, restore.effective_revision_before
