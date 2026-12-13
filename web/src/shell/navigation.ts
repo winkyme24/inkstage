@@ -1,3 +1,5 @@
+import type { ComponentType } from "react";
+
 export interface NavigationEntry {
   id: string;
   area: "project" | "account";
@@ -15,6 +17,24 @@ export function registerNavigation(entry: NavigationEntry) {
 
 export function navigationEntries() {
   return [...registry.values()].sort(
+    (first, second) => first.order - second.order,
+  );
+}
+
+interface ProjectHeaderAction {
+  id: string;
+  order: number;
+  Component: ComponentType;
+}
+
+const projectActions = new Map<string, ProjectHeaderAction>();
+
+export function registerProjectHeaderAction(action: ProjectHeaderAction) {
+  projectActions.set(action.id, action);
+}
+
+export function projectHeaderActions() {
+  return [...projectActions.values()].sort(
     (first, second) => first.order - second.order,
   );
 }
