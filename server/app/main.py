@@ -1,3 +1,4 @@
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -38,12 +39,21 @@ from app.db.session import make_engine, make_session_factory
 from app.services.assist.runs import interrupt_stale_runs
 from app.services.runner import Runner
 
+logger = logging.getLogger(__name__)
+
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     configured = settings if settings is not None else Settings()
+    web_dir = configured.web_dir
+    web_build_available = web_dir is not None and (web_dir / "index.html").is_file()
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
+        if web_dir is not None and not web_build_available:
+            logger.warning(
+                "INKSTAGE_WEB_DIR has no built web app (index.html is missing). "
+                "The API will start without the web app."
+            )
         application.state.policy = load_policy(configured.policy_file)
         keyring = master_keyring(configured.master_keys)
         application.state.keyring = keyring
@@ -133,9 +143,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def redoc() -> HTMLResponse:
         return get_redoc_html(openapi_url="/openapi.json", title=application.title)
 
-    if configured.web_dir is not None and (configured.web_dir / "index.html").is_file():
+    if web_dir is not None and web_build_available:
         application.router.routes.append(
-            WebMount("/", app=WebStaticFiles(directory=configured.web_dir), name="web")
+            WebMount("/", app=WebStaticFiles(directory=web_dir), name="web")
         )
 
     return application

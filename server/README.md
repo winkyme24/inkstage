@@ -32,8 +32,10 @@ array; only the supplied English and Simplified Chinese catalogues are accepted.
 Set `INKSTAGE_WEB_DIR` to the built web app directory containing `index.html`.
 Relative paths are resolved against `server/`. The server can run without a web
 build. With a build, it serves files at the same origin as the API and serves
-`index.html` for client-side routes. Fingerprinted assets under `assets/` can
-be cached for one year. The app shell uses `Cache-Control: no-store`.
+`index.html` for client-side routes. Requests for missing assets under
+`/assets/` return 404. Assets under `assets/` with an eight-character Vite hash
+containing an uppercase letter, digit, underscore, or hyphen can be cached for
+one year. The app shell uses `Cache-Control: no-store`.
 
 `GET /api/meta` is public and remains available during a forced password change.
 It returns the server version, public URL (null if unset), supported locales,
