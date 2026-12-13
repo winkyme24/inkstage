@@ -257,7 +257,7 @@ No global state library: server state lives in the query cache, the rest in the 
 ### 6.4 API client and types
 
 - `server` exports its OpenAPI document with a command (`python -m app.cli openapi`, G5a), written to `web/src/api/openapi.json` and **committed**. `pnpm gen:api` turns it into `web/src/api/schema.d.ts`, also committed.
-- CI fails when either file is stale: the server job regenerates the document and diffs it; the web job regenerates the types and diffs them. A backend PR that changes the API therefore shows the change in a reviewable file, and the frontend build breaks where it is affected.
+- The web CI job regenerates the document and the types, then checks both files for changes. A backend PR that changes the API therefore shows the change in a reviewable file, and the frontend build breaks where it is affected.
 - All calls go through one `api` object built on those types. Screens never call `fetch`.
 - Several routes return untyped objects today (entities, usage, playground, and the `content` of assist items). G5a gives them response models and publishes the per-tool item schemas. Until then the client declares the few missing types by hand in one file, `api/untyped.ts`, which G5a deletes.
 - The client adds `Accept-Language` from the interface language (it matters before sign-in; afterwards the server uses the account's locale).
@@ -270,7 +270,7 @@ Every non-2xx answer is parsed into one `ApiError {status, code, message, params
 - **Behaviour is chosen by `code`, text by `message`.** The server's message is already in the user's language and is shown as it is. The client holds its own text only for what the server cannot say: network failure; the field-level `type` values in `validation_failed` (`params.errors[{field, type}]`); and the provider causes inside `ai.all_credentials_failed` (`params.errors`), which are class names. These are mapped in `locales/*/errors.json` with a general fallback.
 - Where an error is shown: field errors on the field; a failed save beside the save control, with the draft kept; a failed load in the region that failed, with retry; anything unexpected as a toast plus the error boundary for render failures. A `404` on a project or node shows "not found" in place and a way back; it is also what another user's record answers, and the client treats the two alike.
 - Codes with their own handling: the three `auth.*` codes above, `revision_conflict` (6.7), `assist.outline_changed`, `assist.anchor_changed`, `assist.already_adopted`, `assist.not_adoptable`, `assist.adoption_edited`, `assist.too_many_runs` (the start button explains that two runs are already going), `ai.no_credential_for_tier` and `ai.no_usable_credentials` (a link to the keys screen), `ai.all_credentials_failed` (4.5), `import.too_large`, `import.unsupported_version`.
-- For `ai.no_usable_credentials`, `params.unreadable > 0` means a candidate key could not be read. The keys screen identifies the unreadable credentials by their `unreadable` flag.
+- Model calls skip unreadable keys. If no key is usable, `ai.no_usable_credentials` reports their count in `params.unreadable`. The keys screen identifies them by their `unreadable` flag.
 - Nothing the author wrote is put into an error report, a console log or an analytics call. There is no telemetry.
 
 ### 6.6 Locales

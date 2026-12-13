@@ -1,0 +1,97 @@
+/// <reference types="vitest/jsdom" />
+import { cleanup, render } from "@testing-library/react";
+import type { RenderOptions } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
+import { setupServer } from "msw/node";
+import type { ReactNode } from "react";
+import { MemoryRouter } from "react-router";
+import { afterAll, afterEach, beforeAll, vi } from "vitest";
+import type { components } from "../../src/api/schema";
+import { initializeI18n } from "../../src/locales/i18n";
+import { App } from "../../src/shell/App";
+import type { User } from "../../src/shell/session-types";
+
+export const account = {
+  id: "00000000-0000-4000-8000-000000000001",
+  email: "writer@example.test",
+  display_name: "Test Writer",
+  role: "user",
+  locale: "en",
+  must_change_password: false,
+} satisfies User;
+
+export const meta = {
+  version: "0.1.0",
+  setup_required: false,
+  public_url: "http://127.0.0.1:8765",
+  supported_locales: ["en", "zh-CN"],
+  default_locale: "en",
+} satisfies components["schemas"]["MetaResponse"];
+
+export const url = (path: string) => window.location.origin + path;
+
+type ErrorBody = {
+  error: { code: string; message: string; params: Record<string, unknown> };
+};
+
+export function error(
+  status: number,
+  code: string,
+  message = "Server message",
+  params: Record<string, unknown> = {},
+) {
+  return HttpResponse.json<ErrorBody>(
+    { error: { code, message, params } },
+    { status },
+  );
+}
+
+export const server = setupServer(
+  http.get(url("/api/meta"), () => HttpResponse.json(meta)),
+  http.get(url("/api/auth/me"), () =>
+    error(401, "auth.authentication_required"),
+  ),
+);
+
+export function useTestServer() {
+  beforeAll(() => {
+    // Node also exposes localStorage, so use the browser storage from jsdom.
+    vi.stubGlobal("localStorage", jsdom.window.localStorage);
+    server.listen({ onUnhandledRequest: "error" });
+  });
+  afterEach(() => {
+    cleanup();
+    server.resetHandlers();
+    localStorage.clear();
+  });
+  afterAll(() => {
+    server.close();
+    vi.unstubAllGlobals();
+  });
+}
+
+export function mockSignedIn(user: User = account) {
+  server.use(http.get(url("/api/auth/me"), () => HttpResponse.json(user)));
+}
+
+export async function renderWithProviders({
+  path = "/projects",
+  browserLanguage = "en",
+  probe,
+  onCaughtError,
+}: {
+  path?: string;
+  browserLanguage?: string;
+  probe?: ReactNode;
+  onCaughtError?: RenderOptions["onCaughtError"];
+} = {}) {
+  const language = await initializeI18n(browserLanguage);
+  const rendered = render(
+    <MemoryRouter initialEntries={[path]}>
+      {probe}
+      <App language={language} />
+    </MemoryRouter>,
+    { onCaughtError },
+  );
+  return { ...rendered, language };
+}

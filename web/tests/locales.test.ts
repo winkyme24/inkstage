@@ -4,6 +4,7 @@ import openapi from "../src/api/openapi.json";
 import { initializeI18n, resources } from "../src/locales/i18n";
 import { navigationEntries } from "../src/shell/navigation";
 import "../src/shell/ProjectsLanding";
+import "../src/register-features";
 import {
   apiCodeKeys,
   localeKeys,

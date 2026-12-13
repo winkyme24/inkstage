@@ -2,6 +2,11 @@ import { expect, test as base } from "@playwright/test";
 import { validationKeys } from "../src/api/errors";
 
 const test = base.extend<{ browserContract: void }>({
+  baseURL: async ({}, use) => {
+    const origin = process.env.INKSTAGE_SMOKE_ORIGIN;
+    if (!origin) throw new Error("Smoke server did not report its URL.");
+    await use(origin);
+  },
   browserContract: [
     async ({ page, baseURL }, use) => {
       const violations: string[] = [];

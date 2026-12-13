@@ -14,11 +14,12 @@
 4. Provide screen notifications for saves, failures and adoption with undo. Keep unexpected errors to one notification or in-place message.
 5. Share the typed MSW test harness and verify that all core route modules register ungated navigation.
 6. Document screen development and the screen rules. Correct the API drift and model error descriptions.
+7. Load feature registrations in the locale suite. Give screens a signed-in user hook and use the shared project query for header title changes. Run the browser smoke server on a free port so worktrees can test concurrently.
 
 ## Tests required
 
 - Exercise project loading, reuse across screens, not found, header title and last opened.
-- Verify navigation within one route pattern preserves state and focus, and a different route resets the boundary and moves focus.
+- Verify navigation from the card list to a selected card preserves typed text and keyboard focus. A different route pattern resets the boundary and moves focus.
 - Check project query keys, notification actions and error placement, and core route registration.
 
 ## Acceptance criteria

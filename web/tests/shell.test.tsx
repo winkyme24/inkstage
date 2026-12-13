@@ -7,10 +7,8 @@ import {
 } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import {
-  cleanup,
   configure,
   fireEvent,
-  render,
   renderHook,
   screen,
   waitFor,
@@ -18,36 +16,26 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { setupServer } from "msw/node";
-import { MemoryRouter, useLocation } from "react-router";
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { useLocation } from "react-router";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
 import type { Api } from "../src/api/client";
 import type { components } from "../src/api/schema";
-import { initializeI18n } from "../src/locales/i18n";
-import { App } from "../src/shell/App";
+import "../src/register-features";
 import { useApi } from "../src/shell/api-context";
 import * as navigation from "../src/shell/navigation";
 import { registerShellRoute } from "../src/shell/routes";
-import type { User } from "../src/shell/session-types";
 import { useFeatures } from "../src/shell/useFeatures";
 
-const account = {
-  id: "00000000-0000-4000-8000-000000000001",
-  email: "writer@example.test",
-  display_name: "Test Writer",
-  role: "user",
-  locale: "en",
-  must_change_password: false,
-} satisfies User;
+import {
+  account,
+  error,
+  meta,
+  renderWithProviders,
+  server,
+  url,
+  useTestServer,
+} from "./support";
 
 const otherAccount = {
   ...account,
@@ -58,36 +46,6 @@ const otherAccount = {
 const initiallyOnline = onlineManager.isOnline();
 configure({ asyncUtilTimeout: 5000 });
 vi.setConfig({ testTimeout: 15_000 });
-
-const meta = {
-  version: "0.1.0",
-  setup_required: false,
-  public_url: "http://127.0.0.1:8765",
-  supported_locales: ["en", "zh-CN"],
-  default_locale: "en",
-} satisfies components["schemas"]["MetaResponse"];
-
-const url = (path: string) => window.location.origin + path;
-type ErrorBody = {
-  error: { code: string; message: string; params: Record<string, unknown> };
-};
-const error = (
-  status: number,
-  code: string,
-  message = "Server message",
-  params = {},
-) =>
-  HttpResponse.json<ErrorBody>(
-    { error: { code, message, params } },
-    { status },
-  );
-
-const server = setupServer(
-  http.get(url("/api/meta"), () => HttpResponse.json(meta)),
-  http.get(url("/api/auth/me"), () =>
-    error(401, "auth.authentication_required"),
-  ),
-);
 
 type Observed = {
   api?: Api;
@@ -116,27 +74,20 @@ vi.mock("../src/shared/RegionStates", async (load) => {
   };
 });
 
-beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
+useTestServer();
 afterEach(() => {
-  cleanup();
   onlineManager.setOnline(initiallyOnline);
-  server.resetHandlers();
   delete observed.api;
   delete observed.cache;
   delete observed.path;
   delete observed.historyState;
 });
-afterAll(() => server.close());
-
-async function show(path = "/projects", browserLanguage = "en") {
-  const language = await initializeI18n(browserLanguage);
-  const rendered = render(
-    <MemoryRouter initialEntries={[path]}>
-      <LocationProbe />
-      <App language={language} />
-    </MemoryRouter>,
-  );
-  return { ...rendered, language };
+function show(path = "/projects", browserLanguage = "en") {
+  return renderWithProviders({
+    path,
+    browserLanguage,
+    probe: <LocationProbe />,
+  });
 }
 
 async function login(email = account.email) {
@@ -229,6 +180,15 @@ describe("shell session and route guards", () => {
     async (reason) => {
       server.use(
         http.get(url("/api/auth/me"), () => HttpResponse.json(account)),
+        http.get(url("/api/projects/example"), () =>
+          HttpResponse.json({
+            id: "example",
+            name: "Sample project",
+            writing_language: "en",
+            created_at: "2025-01-01T00:00:00Z",
+            updated_at: "2025-01-01T00:00:00Z",
+          }),
+        ),
         http.post(
           url("/api/auth/logout"),
           () => new HttpResponse(null, { status: 204 }),
@@ -506,7 +466,7 @@ describe("shell session and route guards", () => {
     expect(screen.getByRole("main")).toHaveFocus();
   });
 
-  it("shows a malformed startup response and returns focus to main when its toast is dismissed", async () => {
+  it("shows a malformed startup response only in its failed region", async () => {
     server.use(
       http.get(
         url("/api/meta"),
@@ -520,10 +480,10 @@ describe("shell session and route guards", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "unexpected response",
     );
-    const dismiss = await screen.findByRole("button", { name: "Dismiss" });
-    await userEvent.click(dismiss);
-    expect(dismiss).not.toBeInTheDocument();
-    expect(screen.getByRole("main")).toHaveFocus();
+    expect(screen.getAllByText(/unexpected response/u)).toHaveLength(1);
+    expect(
+      screen.queryByRole("button", { name: "Dismiss" }),
+    ).not.toBeInTheDocument();
   });
 });
 
@@ -624,7 +584,10 @@ it("renders registered project links in the header beside account navigation", a
     },
   ]);
   try {
-    server.use(http.get(url("/api/auth/me"), () => HttpResponse.json(account)));
+    server.use(
+      http.get(url("/api/auth/me"), () => HttpResponse.json(account)),
+      http.get(url("/api/projects/example"), () => error(404, "not_found")),
+    );
     await show("/p/example");
     const header = within(await screen.findByRole("banner"));
     const project = header.getByRole("navigation", {
