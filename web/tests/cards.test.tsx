@@ -109,14 +109,12 @@ it("loads, groups, pages and searches cards with accessible controls", async () 
   fireEvent.change(screen.getByRole("searchbox", { name: "Search cards" }), {
     target: { value: "lookout" },
   });
-  expect(
-    await screen.findByRole("button", { name: lookout.name }),
-  ).toBeVisible();
-  await waitFor(() =>
+  await waitFor(() => {
     expect(
       screen.queryByRole("button", { name: "Pilot 26" }),
-    ).not.toBeInTheDocument(),
-  );
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: lookout.name })).toBeVisible();
+  });
 });
 
 it("shows the public and hidden side together and saves only the changed fields", async () => {

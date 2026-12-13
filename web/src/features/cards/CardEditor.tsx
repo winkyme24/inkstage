@@ -493,6 +493,7 @@ export function CardEditor({
         conflict && (
           <ConflictDialog
             fields={comparison}
+            lang={language}
             onClose={() => setConflict(undefined)}
             keepMine={() => save(true, conflict)}
             keepCurrent={() => discard(conflict)}

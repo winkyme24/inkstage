@@ -218,6 +218,13 @@ for (const [locale, labels] of Object.entries(texts)) {
       .click();
     await page.getByLabel(labels.kind, { exact: true }).selectOption("item");
     await page.getByLabel(labels.name, { exact: true }).fill("盐纹灯匣");
+    await page.reload();
+    await expect(page.getByLabel(labels.kind, { exact: true })).toHaveValue(
+      "item",
+    );
+    await expect(page.getByLabel(labels.name, { exact: true })).toHaveValue(
+      "盐纹灯匣",
+    );
     await page.getByRole("button", { name: labels.save, exact: true }).click();
     await expect(
       page.getByRole("heading", { name: "盐纹灯匣", exact: true }),
