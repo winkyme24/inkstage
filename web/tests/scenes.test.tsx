@@ -241,11 +241,9 @@ it.each(["rename", "move"] as const)(
       await screen.findByRole("textbox", { name: "Notes for this scene" }),
     ).toHaveValue("These notes are still mine.");
     await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "Save", exact: true }),
-      ).toBeEnabled(),
+      expect(screen.getByRole("button", { name: "Save" })).toBeEnabled(),
     );
-    await user.click(screen.getByRole("button", { name: "Save", exact: true }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>
       expect(current.brief.notes).toBe("These notes are still mine."),
     );
@@ -270,7 +268,7 @@ it("opens details and focuses each invalid field before saving", async () => {
   const target = screen.getByRole("spinbutton", { name: "Target length" });
   fireEvent.change(target, { target: { value: "10000" } });
   await user.click(more);
-  await user.click(screen.getByRole("button", { name: "Save", exact: true }));
+  await user.click(screen.getByRole("button", { name: "Save" }));
   expect(more.closest("details")).toHaveAttribute("open");
   expect(target).toHaveFocus();
   expect(
@@ -283,7 +281,7 @@ it("opens details and focuses each invalid field before saving", async () => {
   });
   fireEvent.change(reveal, { target: { value: "One line.\nAnother line." } });
   await user.click(more);
-  await user.click(screen.getByRole("button", { name: "Save", exact: true }));
+  await user.click(screen.getByRole("button", { name: "Save" }));
   expect(more.closest("details")).toHaveAttribute("open");
   expect(reveal).toHaveFocus();
   expect(screen.getByText("Write the reveal on one line.")).toBeVisible();

@@ -261,6 +261,8 @@ for (const language of ["en", "zh-CN"]) {
       await expect(header).toHaveCSS("height", "66px");
       await expect(outline).toBeVisible();
       await expect(writing).toBeVisible();
+      const overflowWidth = (await more.isVisible()) ? 1366 : 1300;
+      await page.setViewportSize({ width: overflowWidth, height: 768 });
       await expect(transfer).toHaveCount(0);
       await expect(more).toHaveAttribute("data-current", "true");
       await expect(more).toHaveAccessibleName(
@@ -341,7 +343,7 @@ for (const language of ["en", "zh-CN"]) {
       await expect(transfer).toHaveAttribute("aria-current", "page");
       await expect(transfer).toBeFocused();
 
-      await page.setViewportSize({ width: 1366, height: 768 });
+      await page.setViewportSize({ width: overflowWidth, height: 768 });
       await expect(more).toBeFocused();
       await expect(more).toHaveAttribute("aria-expanded", "false");
       await writing.click();
