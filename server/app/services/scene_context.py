@@ -180,13 +180,11 @@ def outline_neighbours(
         tuple(
             node
             for node in placed[linked[0] + 1 : linked[-1]]
-            if node.id not in descendants
+            if node.id not in descendants and node.id not in ancestors
         )
         if linked
         else ()
     )
-    for node in between:
-        ancestors.pop(node.id, None)
     return Neighbours(
         own,
         tuple(children),
@@ -212,9 +210,8 @@ def writer_card(
     if isinstance(data, CharacterData) and data.relations:
         fields["relations"] = [
             {"name": name, "label": relation.label}
-            if (name := names.get(relation.entity_id)) is not None
-            else {"name": None}
             for relation in data.relations
+            if (name := names.get(relation.entity_id)) is not None
         ]
     if isinstance(data, PlaceData) and data.parent_place_id is not None:
         fields["parent_place"] = names.get(data.parent_place_id)

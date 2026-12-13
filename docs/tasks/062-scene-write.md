@@ -21,6 +21,16 @@ Cost estimates and the scene budget confirmation (S3b), revise and continue (S4)
 
 The invented scene includes a chosen earlier scene, one style sample and a scene note. The captured planning request contains 2,579 characters. For either context size, each of the two writer variants has 6,220 shared characters and 496 call-specific characters, for 6,716 total. The four cache marks and shared text match across both variants, even when the author edits the scene during the first call. These are measured characters from the test request. Token counts and prices in the fixture are synthetic.
 
+For the invented crossing, a local tokenizer measured the original one-line excerpt and an eight-line telling in each language. The comparison counts the prose itself and the same prose encoded as a JSON string with Unicode preserved. It excludes the outer block fields.
+
+| Prose | Plain tokens | JSON string tokens | Increase |
+| --- | ---: | ---: | ---: |
+| One-line fixture | 5 | 5 | 0% |
+| Eight lines, English | 71 | 78 | 9.9% |
+| Eight lines, Chinese | 90 | 98 | 8.9% |
+
+These are local `o200k_base` counts from `tiktoken` 0.12.0. The multi-line excerpts add seven to eight tokens in this sample. The wire format stays the same.
+
 ## Restart
 
 Each scene call records provider and attempt metadata before dispatch. A restart marks a pending attempt with no receipt as unknown and keeps committed receipts and versions. A crash just before dispatch may leave a conservative unknown entry. The uncommitted text buffer is kept in memory during normal operation.
