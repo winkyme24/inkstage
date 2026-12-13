@@ -35,7 +35,9 @@ unfinished. For a focused run, use `pnpm exec vitest run tests/api.test.ts`.
 10. Tests: each main state (loading, empty, loaded, load failed, save failed) with scripted answers typed from the schema, plus the automated accessibility check. Invented sample text only.
 
 Register authenticated routes with `registerShellRoute` and navigation with
-`registerNavigation`. Use `registerProjectHeaderAction` from
+`registerNavigation`. At desktop widths the shell keeps Outline and Writing in
+view and can move other project links into More in their registered order.
+Use `registerProjectHeaderAction` from
 `shell/navigation.ts` to add an ordered component to the header of loaded
 project pages. Register it from the feature's route or a module imported by that
 route. The app and locale suite load route modules automatically.

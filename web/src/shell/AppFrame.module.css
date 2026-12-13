@@ -103,17 +103,30 @@
 }
 
 @media (--breakpoint-details) {
-  .header[data-project-actions="true"] {
+  .header:is([data-project-nav], [data-project-actions]) {
     flex-wrap: nowrap;
   }
 
-  .header[data-project-actions="true"] .project {
+  .header:is([data-project-nav], [data-project-actions]) .project {
     min-inline-size: var(--space-0);
   }
 
-  .header[data-project-actions="true"] > .nav,
-  .header[data-project-actions="true"] .rightGroup {
+  .header:is([data-project-nav], [data-project-actions])
+    :is(.brand, .rightGroup) {
     flex: none;
+    flex-wrap: nowrap;
+    white-space: nowrap;
+  }
+
+  .header .projectNav {
+    flex: 1 1 var(--space-0);
+    min-inline-size: var(--space-0);
+    flex-wrap: nowrap;
+    white-space: nowrap;
+  }
+
+  .projectNav[data-compact] {
+    column-gap: var(--space-2);
   }
 }
 
@@ -158,6 +171,7 @@
 }
 
 .nav a,
+.navMore,
 .account button {
   position: relative;
   display: inline-flex;
@@ -167,7 +181,8 @@
   text-decoration: none;
 }
 
-.account button {
+.account button,
+button.navMore {
   padding: var(--space-0);
   border: none;
   background: var(--fill-transparent);
@@ -176,22 +191,77 @@
 }
 
 .nav a:hover,
+.navMore:hover,
 .account button:hover {
   background: var(--color-nav-hover-surface);
   color: var(--color-nav-hover);
   text-decoration: underline;
 }
 
-.nav a[aria-current="page"] {
+.nav a[aria-current="page"],
+.navMore[data-current],
+.navMeasureRail [data-current] {
   color: var(--color-nav-current);
   font-weight: var(--weight-strong);
 }
 
-.nav a[aria-current="page"]::after {
+.nav a[aria-current="page"]::after,
+.navMore[data-current]::after {
   content: "";
   position: absolute;
   inset-inline: var(--space-0);
   inset-block-end: var(--space-0);
   block-size: var(--border-indicator);
   background: var(--color-nav-indicator);
+}
+
+.navMore,
+button.navMore {
+  font-weight: var(--weight-strong);
+}
+
+.navDisclosure {
+  position: relative;
+}
+
+.navPopup {
+  position: absolute;
+  inset-block-start: 100%;
+  inset-inline-end: var(--space-0);
+  display: grid;
+  inline-size: max-content;
+  background: var(--color-header);
+  box-shadow: var(--shadow-panel);
+}
+
+.nav .navPopup a {
+  min-block-size: var(--size-header-action);
+  padding: var(--space-2) var(--space-3);
+}
+
+.navMeasure {
+  display: none;
+}
+
+@media (--breakpoint-details) {
+  .navMeasure {
+    position: absolute;
+    display: block;
+    inline-size: var(--space-0);
+    block-size: var(--space-0);
+    overflow: hidden;
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  .navMeasureRail {
+    display: flex;
+    inline-size: max-content;
+    column-gap: var(--space-nav);
+  }
+
+  .narrowGap {
+    display: block;
+    inline-size: var(--space-2);
+  }
 }

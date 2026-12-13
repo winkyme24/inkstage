@@ -3,7 +3,11 @@ import { MemoryRouter } from "react-router";
 import { PrimaryLink, QuietAction } from "../../src/shared/Actions";
 import { SelectionList } from "../../src/shared/Collection";
 import { AppFrame, HeaderAction } from "../../src/shell/AppFrame";
-import { registerProjectHeaderAction } from "../../src/shell/navigation";
+import {
+  registerNavigation,
+  registerProjectHeaderAction,
+} from "../../src/shell/navigation";
+import { useTranslation } from "react-i18next";
 import { ProjectContext } from "../../src/shell/project-context";
 import { Field, GrowingTextarea } from "../../src/shared/Fields";
 import { EmptyState } from "../../src/shared/RegionStates";
@@ -178,7 +182,10 @@ export function LookAccountExample({ empty }: { empty: boolean }) {
   );
 }
 
-export function LookShellExample() {
+export function LookShellExample({ crowded = false }: { crowded?: boolean }) {
+  const { i18n } = useTranslation();
+  const english = i18n.language === "en";
+  const label = (zh: string, en: string) => (english ? en : zh);
   const receipt = useSavedReceipt();
   const [long, setLong] = useState(false);
   const project = {
@@ -193,15 +200,50 @@ export function LookShellExample() {
   registerProjectHeaderAction({
     id: "review-capture",
     order: 1,
-    Component: () => <HeaderAction>Add idea</HeaderAction>,
+    Component: () => <HeaderAction>{label("记点子", "Add idea")}</HeaderAction>,
   });
+  if (crowded) {
+    const entries = [
+      ["outline", "", "脉络", "Outline"],
+      ["scenes", "/scenes", "正文", "Writing"],
+      ["cards", "/cards", "设定卡", "Story cards"],
+      ["ideas", "/ideas", "点子", "Ideas"],
+      ["help", "/help", "求助", "Get help"],
+      ["adoptions", "/adoptions", "采纳记录", "Adoption records"],
+      ["settings", "/settings", "项目设置", "Project settings"],
+      ["transfer", "/transfer", "导入导出", "Import and export"],
+      ["books", "/books", "成书", "Book"],
+      ["screenplays", "/screenplays", "剧本", "Screenplay"],
+    ] as const;
+    entries.forEach(([id, suffix, zh, en], order) => {
+      i18n.addResource(i18n.language, "fixture", id, label(zh, en));
+      registerNavigation({
+        id,
+        area: "project",
+        route: "/p/:project" + suffix,
+        labelKey: "fixture:" + id,
+        order,
+      });
+    });
+    const accountEntries = [
+      ["projects", "/projects", "projects:navigation"],
+      ["keys", "/me/keys", "keys:title"],
+      ["usage", "/me/usage", "usage:title"],
+      ["account", "/me/account", "projects:account.title"],
+    ] as const;
+    accountEntries.forEach(([id, route, labelKey], order) => {
+      registerNavigation({ id, route, labelKey, order, area: "account" });
+    });
+  }
   return (
-    <MemoryRouter initialEntries={["/p/example"]}>
+    <MemoryRouter
+      initialEntries={[crowded ? "/p/example/transfer" : "/p/example"]}
+    >
       <ProjectContext.Provider value={project}>
         <AppFrame
           projectLabel={project.name}
           savedRevision={receipt.revision}
-          signOut={<button type="button">Sign out</button>}
+          signOut={<button type="button">{label("退出", "Sign out")}</button>}
         >
           <main id="main">
             <h1>Unframed screen</h1>
