@@ -852,7 +852,7 @@ function VersionCredit({
   return (
     <>
       {showNumber && (
-        <>{t("scenes:versionNumber", { number: version.version_number })} ? </>
+        <>{t("scenes:versionNumber", { number: version.version_number })} · </>
       )}
       {t(`common:codes.Origin.${version.origin}`)}
     </>
