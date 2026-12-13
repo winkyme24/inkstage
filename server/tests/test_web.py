@@ -41,9 +41,11 @@ def web_dir(tmp_path: Path) -> Path:
 @pytest.fixture
 async def web_client(settings: Settings, web_dir: Path) -> AsyncIterator[AsyncClient]:
     settings.web_dir = web_dir
-    async with AsyncClient(
-        transport=ASGITransport(app=create_app(settings)), base_url="http://test"
-    ) as client:
+    app = create_app(settings)
+    async with (
+        app.router.lifespan_context(app),
+        AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client,
+    ):
         yield client
 
 
