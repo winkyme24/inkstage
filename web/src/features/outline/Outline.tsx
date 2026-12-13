@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../api/errors";
@@ -153,6 +153,7 @@ export function Outline() {
   });
   const heading = useRef<HTMLHeadingElement>(null);
   const nextFocus = useRef<string | null | undefined>(undefined);
+  const focusAfterUndo = useRef(false);
   const sidebar = useRef<HTMLDivElement>(null);
   const didRestoreScroll = useRef(false);
   async function loadTree(signal: AbortSignal, bodies = false) {
@@ -262,6 +263,12 @@ export function Outline() {
     if (id === undefined) return;
     return (id ? document.getElementById(rowId(id)) : null) ?? heading.current;
   }
+
+  useLayoutEffect(() => {
+    if (!focusAfterUndo.current) return;
+    focusAfterUndo.current = false;
+    operationFocus()?.focus();
+  }, [removed, selected]);
 
   function select(id: string, edit?: EditTarget) {
     view.current = { ...view.current, node: id };
@@ -376,10 +383,10 @@ export function Outline() {
       void cache.invalidateQueries({
         queryKey: outlineKeys.node(project.id, data.id),
       });
+      focusAfterUndo.current = true;
       setRemoved(undefined);
       setMessage(t("outline:restored"));
       show(data.id);
-      requestAnimationFrame(() => operationFocus()?.focus());
     } catch (failure) {
       if (
         failure instanceof ApiError &&
