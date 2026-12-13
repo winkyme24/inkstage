@@ -236,7 +236,11 @@ export function CardEditor({
               {saving ? (
                 t("patterns:saving")
               ) : draft ? (
-                t(stored ? "cards:localDraft" : "patterns:unsaved")
+                stored ? (
+                  t("cards:localDraft")
+                ) : (
+                  t("patterns:unsaved")
+                )
               ) : (
                 <>
                   <span aria-hidden="true">&#10003;</span>

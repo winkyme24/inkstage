@@ -412,7 +412,7 @@ export function Cards() {
               ref={createButton}
               onClick={() => choose(newCard)}
             >
-              {t(hasNewDraft ? "cards:newCardDraft" : "cards:addCard")}
+              {hasNewDraft ? t("cards:newCardDraft") : t("cards:addCard")}
             </button>
             <QuietAction
               type="button"
@@ -565,7 +565,7 @@ export function Cards() {
             description={t("cards:selectCardHelp")}
             actions={
               <button type="button" onClick={() => choose(newCard)}>
-                {t(hasNewDraft ? "cards:newCardDraft" : "cards:addCard")}
+                {hasNewDraft ? t("cards:newCardDraft") : t("cards:addCard")}
               </button>
             }
           />
@@ -615,11 +615,9 @@ export function Cards() {
           {actionError && <Notice tone="warning">{actionError}</Notice>}
           {actionStale && (
             <p>
-              {t(
-                action.kind === "restore"
-                  ? "cards:reviewTrash"
-                  : "cards:confirmAfterReview",
-              )}
+              {action.kind === "restore"
+                ? t("cards:reviewTrash")
+                : t("cards:confirmAfterReview")}
             </p>
           )}
         </ConfirmDialog>
