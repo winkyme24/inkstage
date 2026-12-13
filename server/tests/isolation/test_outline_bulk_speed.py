@@ -3,15 +3,21 @@
 import os
 from contextlib import contextmanager
 from time import perf_counter
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import event, true
 
 from app.core.errors import AppError
-from app.db.models import OutlineNode
+from app.db.models import OutlineNode, SceneNode
 from app.services.outline_order import POSITION_GAP
-from app.services.projects import ProjectChildRepository, project_repository
+from app.services.projects import (
+    ProjectChildRepository,
+    project_repository,
+    project_writer,
+)
+from app.services.scene_data import ScenePlan
+from app.services.scenes import SceneStore
 
 from .test_adoption import item_path, outline_url, proposal
 from .test_adoption_undo import detail_url
@@ -48,14 +54,15 @@ def count_statements(engine):
 
 
 @pytest.mark.parametrize(
-    "size",
+    ("size", "scene_links"),
     [
-        240,
-        pytest.param(2000, marks=PERFORMANCE_SIZES),
-        pytest.param(5000, marks=PERFORMANCE_SIZES),
+        (240, False),
+        pytest.param(240, True, id="scene-links"),
+        pytest.param(2000, False, marks=PERFORMANCE_SIZES),
+        pytest.param(5000, False, marks=PERFORMANCE_SIZES),
     ],
 )
-async def test_outline_statement_budget(app, client, configured, size):
+async def test_outline_statement_budget(app, client, configured, size, scene_links):
     owner, project, _, _ = configured
     parts = [uuid4() for _ in range(10)]
     outline = outline_url(project)
@@ -81,12 +88,28 @@ async def test_outline_statement_budget(app, client, configured, size):
                 "entity_ids": [],
             }
         )
+    anchor = records[200]["id"] if scene_links else parts[2]
+    anchor_parent = records[200]["parent_id"] if scene_links else anchor
+    if scene_links:
+        for record in records:
+            record["state"] = "open" if record["id"] == anchor else "rough"
     engine = app.state.session_factory.kw["bind"]
     async with engine.begin() as connection:
         await connection.execute(
             OutlineNode.__table__.insert(),
             [dict(row, owner_id=owner, project_id=project) for row in records],
         )
+
+    writer = app.state.write_session_factory
+    linked_nodes = {parts[0], anchor, *(row["id"] for row in records[10:200])}
+    if scene_links:
+        async with project_writer(writer, owner, project) as (session, row):
+            store = SceneStore(session, row)
+            scene = await store.create(ScenePlan(title="Linked scene"))
+            scene_id = scene.id
+            await ProjectChildRepository(session, SceneNode, row, true()).create_many(
+                [{"scene_id": scene_id, "node_id": node} for node in linked_nodes]
+            )
 
     async def measure(label, method, url, *, status=200, **kwargs):
         with count_statements(engine) as statements:
@@ -103,9 +126,18 @@ async def test_outline_statement_budget(app, client, configured, size):
     await measure(
         "delete", "DELETE", f"{outline}/{parts[0]}", status=204, params={"revision": 1}
     )
+    if scene_links:
+        async with project_writer(writer, owner, project) as (session, row):
+            assert await SceneStore(session, row).outline_node_ids(scene_id) == [anchor]
     restored = await measure("restore", "POST", f"{outline}/{parts[0]}/restore")
     assert len(restored.json()["children"]) == 190
     assert all(node["revision"] == 2 for node in restored.json()["children"])
+    if scene_links:
+        async with project_writer(writer, owner, project) as (session, row):
+            assert (
+                set(await SceneStore(session, row).outline_node_ids(scene_id))
+                == linked_nodes
+            )
     moved = await measure(
         "move",
         "POST",
@@ -113,7 +145,7 @@ async def test_outline_statement_budget(app, client, configured, size):
         json={"revision": 2, "parent_id": str(parts[1])},
     )
     assert moved.json()["parent_id"] == str(parts[1])
-    path, items = await proposal(client, configured, {"node_id": str(parts[2])})
+    path, items = await proposal(client, configured, {"node_id": str(anchor)})
     adopt = await measure(
         "adopt",
         "POST",
@@ -121,13 +153,28 @@ async def test_outline_statement_budget(app, client, configured, size):
         status=201,
         json={"nodes": [{"title": f"Proposed scene {index}"} for index in range(190)]},
     )
+    protected = set()
+    if scene_links:
+        created = adopt.json()["nodes"]
+        assert all(item["parent_id"] == str(anchor_parent) for item in created)
+        protected = {item["id"] for item in created[:95]}
+        async with project_writer(writer, owner, project) as (session, row):
+            links = ProjectChildRepository(session, SceneNode, row, true())
+            await links.create_many(
+                [{"scene_id": scene_id, "node_id": UUID(node)} for node in protected]
+            )
     undone = await measure(
         "undo",
         "POST",
         f"{detail_url(project, adopt.json())}/undo",
-        json={"keep_edited": False},
+        json={"keep_edited": scene_links},
     )
-    assert len(undone.json()["removed_node_ids"]) == 190
+    removed = set(undone.json()["removed_node_ids"])
+    assert removed == {node["id"] for node in adopt.json()["nodes"]} - protected
+    if scene_links:
+        async with project_writer(writer, owner, project) as (session, row):
+            visible = await SceneStore(session, row).outline_node_ids(scene_id)
+            assert set(visible) == linked_nodes | {UUID(node) for node in protected}
     bundle = empty_bundle()
     bundle["outline_nodes"] = [
         dict(
@@ -157,10 +204,50 @@ async def test_outline_statement_budget(app, client, configured, size):
         bundle["rules"] = [
             {"id": str(uuid4()), "text": f"Sample rule {index}"} for index in range(30)
         ]
+    if scene_links:
+        bundle["format_version"] = 2
+        bundle["scenes"] = [
+            {
+                "id": str(uuid4()),
+                "title": f"Linked scene {index}",
+                "created_at": "2025-01-01T00:00:00Z" if index % 2 else None,
+                "outline_node_ids": [
+                    item["id"] for item in bundle["outline_nodes"][start : start + 12]
+                ],
+            }
+            for index, start in enumerate(range(0, size, 12))
+        ]
+        missing = str(uuid4())
+        bundle["scenes"][0]["outline_node_ids"].append(missing)
     imported = await measure("import", "POST", IMPORT, status=201, json=bundle)
     assert imported.json()["counts"]["outline_nodes"] == size
     if size == 240:
         assert imported.json()["counts"]["entity_revisions"] == 61
+    if scene_links:
+        assert imported.json()["counts"]["scenes"] == len(bundle["scenes"])
+        assert imported.json()["dropped_references"] == [
+            {
+                "record": bundle["scenes"][0]["id"],
+                "field": "outline_node_ids.12",
+                "target": missing,
+            }
+        ]
+        copied = imported.json()["project_id"]
+        response = await client.get(f"/api/projects/{copied}/export?format=bundle")
+        assert response.status_code == 200, response.text
+        exported = response.json()
+        old_nodes = {row["id"]: row["title"] for row in bundle["outline_nodes"]}
+        new_nodes = {row["id"]: row["title"] for row in exported["outline_nodes"]}
+        assert old_nodes.keys().isdisjoint(new_nodes)
+        assert {
+            scene["title"]: {new_nodes[node] for node in scene["outline_node_ids"]}
+            for scene in exported["scenes"]
+        } == {
+            scene["title"]: {
+                old_nodes[node] for node in scene["outline_node_ids"] if node != missing
+            }
+            for scene in bundle["scenes"]
+        }
 
 
 async def test_arrange_and_undo_have_a_bounded_statement_count(app, client, configured):
