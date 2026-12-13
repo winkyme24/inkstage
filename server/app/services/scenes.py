@@ -1,4 +1,5 @@
 from collections import defaultdict
+from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
@@ -78,6 +79,37 @@ async def live_card_links(session: AsyncSession, project: Project) -> set[UUID]:
         refs.update(brief.extra_card_ids)
         refs.update(ref for ref in (scene.place_id, brief.pov_id) if ref is not None)
     return refs
+
+
+@dataclass(frozen=True)
+class ImportedScene:
+    plan: ScenePlan
+    position: int | None
+    created_at: datetime | None
+    deleted_at: datetime | None
+
+
+def scene_values(
+    plan: ScenePlan,
+    position: int | None,
+    created_at: datetime | None,
+    deleted_at: datetime | None,
+) -> dict[str, object]:
+    return {
+        "title": plan.title,
+        "narrative_pos": position,
+        "place_id": plan.place_id,
+        "brief": plan.brief.model_dump(mode="json"),
+        "deleted_at": deleted_at,
+        **({"created_at": created_at} if created_at is not None else {}),
+    }
+
+
+def validate_plan_shape(plan: ScenePlan) -> None:
+    if len(set(plan.outline_node_ids)) != len(plan.outline_node_ids):
+        raise invalid_field("body.outline_node_ids", "duplicate_id")
+    if len({row.character_id for row in plan.cast}) != len(plan.cast):
+        raise invalid_field("body.cast", "duplicate_id")
 
 
 class SceneStore:
@@ -204,15 +236,11 @@ class SceneStore:
         return [scene.id for scene in await self.list_scenes() if scene.id in linked]
 
     async def _valid_plan(self, plan: ScenePlan) -> None:
-        if len(set(plan.outline_node_ids)) != len(plan.outline_node_ids):
-            raise invalid_field("body.outline_node_ids", "duplicate_id")
-        cast = [row.character_id for row in plan.cast]
-        if len(set(cast)) != len(cast):
-            raise invalid_field("body.cast", "duplicate_id")
+        validate_plan_shape(plan)
         for node_id in plan.outline_node_ids:
             await self._nodes.get(node_id)
-        for card_id in cast:
-            await self._check_card(card_id, "character", "cast")
+        for member in plan.cast:
+            await self._check_card(member.character_id, "character", "cast")
         await self._check_card(plan.brief.pov_id, "character", "brief.pov_id")
         await self._check_card(plan.place_id, "place", "place_id")
         for card_id in plan.brief.extra_card_ids:
@@ -279,12 +307,7 @@ class SceneStore:
     ) -> Scene:
         await self._valid_plan(plan)
         scene = await self.all.create(
-            title=plan.title,
-            narrative_pos=narrative_pos,
-            place_id=plan.place_id,
-            brief=plan.brief.model_dump(mode="json"),
-            deleted_at=deleted_at,
-            **({"created_at": created_at} if created_at is not None else {}),
+            **scene_values(plan, narrative_pos, created_at, deleted_at)
         )
         await self._set_links(scene.id, plan)
         return scene
@@ -307,6 +330,36 @@ class SceneStore:
         return await self._create(
             plan, position, created_at=created_at, deleted_at=deleted_at
         )
+
+    async def import_scenes(self, records: list[ImportedScene]) -> list[Scene]:
+        """Bulk-create scene plans in the new project's import transaction."""
+        if not records:
+            return []
+        # Imported references were resolved against this copy's validated
+        # outline and cards. Check duplicate links before inserting new rows.
+        for record in records:
+            validate_plan_shape(record.plan)
+        scenes = await self.all.create_many(
+            [
+                scene_values(row.plan, row.position, row.created_at, row.deleted_at)
+                for row in records
+            ]
+        )
+        await self._links.create_many(
+            [
+                {"scene_id": scene.id, "node_id": node_id}
+                for scene, row in zip(scenes, records, strict=True)
+                for node_id in row.plan.outline_node_ids
+            ]
+        )
+        await self._cast.create_many(
+            [
+                {"scene_id": scene.id, **member.model_dump()}
+                for scene, row in zip(scenes, records, strict=True)
+                for member in row.plan.cast
+            ]
+        )
+        return scenes
 
     async def create_from_node(self, node_id: UUID) -> Scene:
         await self.lock()

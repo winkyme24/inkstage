@@ -8,6 +8,7 @@ import { DraftRecovery } from "../../shared/DraftRecovery";
 import { useDraftedRecord } from "../../shared/useDraftedRecord";
 import { ConfirmDialog, Dialog } from "../../shared/Dialog";
 import type { Draft, DraftStore } from "../../shared/draft-store";
+import { isConfirmedDraftRefusal } from "../../shared/draft-store";
 import { Field, GrowingTextarea } from "../../shared/Fields";
 import { Notice } from "../../shared/Notice";
 import { useApi } from "../../shell/api-context";
@@ -97,6 +98,7 @@ export function RuleEditor({
     fields: track,
     revision: withoutRevision,
     versioned: false,
+    missingIsDeleted: ruleId !== newRuleId,
     title: () => name,
     merge: applyEdits,
     automatic: false,
@@ -134,11 +136,8 @@ export function RuleEditor({
       };
       return confirmed;
     },
-    describeError(error, draft) {
-      if (
-        ruleId === newRuleId &&
-        (draft.retryRequired || failureMayHaveCommitted(error))
-      )
+    describeError(error) {
+      if (ruleId === newRuleId && !isConfirmedDraftRefusal(error))
         return t("project-settings:unknownCreate");
       return visibleError(error)?.message;
     },
@@ -365,29 +364,42 @@ export function RuleEditor({
               </select>
             )}
           />
-          {removed && (
+          {(removed || unknownCreate) && (
             <Notice
               tone="warning"
               action={
-                value.text && (
-                  <QuietAction
-                    type="button"
-                    onClick={async () => {
-                      try {
-                        await navigator.clipboard.writeText(value.text);
-                        setCopied(true);
-                        setCopyFailed(false);
-                      } catch {
-                        setCopyFailed(true);
-                      }
-                    }}
-                  >
-                    {t("project-settings:copyRule")}
-                  </QuietAction>
-                )
+                <>
+                  {unknownCreate && (
+                    <QuietLink
+                      to={settingsPath(id)}
+                      target="_blank"
+                      rel="noopener"
+                    >
+                      {t("project-settings:checkRuleList")}
+                    </QuietLink>
+                  )}
+                  {value.text && (
+                    <QuietAction
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(value.text);
+                          setCopied(true);
+                          setCopyFailed(false);
+                        } catch {
+                          setCopyFailed(true);
+                        }
+                      }}
+                    >
+                      {t("project-settings:copyRule")}
+                    </QuietAction>
+                  )}
+                </>
               }
             >
-              {t("project-settings:ruleGone")}
+              {removed
+                ? t("project-settings:ruleGone")
+                : t("project-settings:unknownCreate")}
             </Notice>
           )}
           {copied && <p role="status">{t("project-settings:copiedRule")}</p>}
@@ -396,24 +408,12 @@ export function RuleEditor({
               {t("project-settings:copyRuleFailed")}
             </Notice>
           )}
-          {unknownCreate ? (
-            <Notice
-              tone="warning"
-              action={
-                <QuietLink to={settingsPath(id)} target="_blank" rel="noopener">
-                  {t("project-settings:checkRuleList")}
-                </QuietLink>
-              }
-            >
-              {t("project-settings:unknownCreate")}
-            </Notice>
-          ) : (
+          {!unknownCreate &&
             editor.status.state === "failed" &&
             !removed &&
             !Object.values(errors).some(Boolean) && (
               <Notice tone="warning">{editor.status.reason}</Notice>
-            )
-          )}
+            )}
         </form>
       </Dialog>
       <ConfirmDialog
@@ -467,12 +467,5 @@ export function RuleEditor({
         />
       )}
     </>
-  );
-}
-
-function failureMayHaveCommitted(error: unknown) {
-  return (
-    error instanceof ApiError &&
-    (error.code === "network" || error.code === "unexpected")
   );
 }

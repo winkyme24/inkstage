@@ -1,4 +1,4 @@
-from collections.abc import AsyncIterator, Callable, Iterator
+from collections.abc import AsyncIterator, Callable, Iterable, Iterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime
@@ -144,10 +144,17 @@ class EntityStore:
     async def get(self, entity_id: UUID) -> Entity:
         return await self._entities.get(entity_id)
 
-    async def delete(self, entity_id: UUID) -> None:
+    async def delete(self, entity_id: UUID, *, revision: int | None = None) -> None:
         self._require_lock()
+        if revision is not None:
+            await self.checked(entity_id, revision)
         now = utc_now()
         await self._entities.soft_delete(entity_id, deleted_at=now, updated_at=now)
+
+    async def undo_remove_cards(self, ids: Iterable[UUID]) -> None:
+        self._require_lock()
+        now = utc_now()
+        await self._entities.update_many(ids, deleted_at=now, updated_at=now)
 
     async def list_entities(
         self,
@@ -291,36 +298,40 @@ class EntityStore:
 
     async def stage_import(
         self,
-        identifier: UUID,
-        content: EntityContent,
-        revision: int,
-        created_at: datetime | None,
-    ) -> Entity:
-        """Stage a validated card before validating links to other staged cards."""
+        entries: Iterable[tuple[UUID, EntityContent, int, datetime | None]],
+    ) -> list[Entity]:
+        """Stage all cards so links in the bundle can point forward."""
         self._require_lock()
-        snapshot = content.model_dump(mode="json")
-        snapshot["data"] = content.validated_data().model_dump(mode="json")
-        timestamps = {"created_at": created_at} if created_at is not None else {}
-        return await self._entities.create(
-            id=identifier, revision=revision, **snapshot, **timestamps
-        )
+        values = []
+        for identifier, content, revision, created_at in entries:
+            snapshot = content.model_dump(mode="json")
+            snapshot["data"] = content.validated_data().model_dump(mode="json")
+            values.append(
+                {
+                    **snapshot,
+                    "id": identifier,
+                    "revision": revision,
+                    "created_at": created_at,
+                }
+            )
+        return await self._entities.create_many(values)
 
-    async def add_import_revision(
+    async def add_import_revisions(
         self,
-        entity: Entity,
-        content: EntityContent,
-        number: int,
-        note: str | None,
-        created_at: datetime | None,
+        entries: Iterable[tuple[UUID, EntityContent, int, str | None, datetime | None]],
     ) -> None:
         self._require_lock()
-        timestamps = {"created_at": created_at} if created_at is not None else {}
-        await self._revisions.create(
-            entity_id=entity.id,
-            revision=number,
-            snapshot=content.model_dump(mode="json"),
-            note=note,
-            **timestamps,
+        await self._revisions.create_many(
+            [
+                {
+                    "entity_id": entity_id,
+                    "revision": revision,
+                    "snapshot": snapshot.model_dump(mode="json"),
+                    "note": note,
+                    "created_at": created_at,
+                }
+                for entity_id, snapshot, revision, note, created_at in entries
+            ]
         )
 
     async def _record(
@@ -360,11 +371,15 @@ class EntityStore:
             )
         return await self._save_revision(entity, snapshot, note)
 
-    async def restore_deleted(self, entity_id: UUID) -> Entity:
+    async def restore_deleted(
+        self, entity_id: UUID, *, revision: int | None = None
+    ) -> Entity:
         self._require_lock()
         entity = await self._including_deleted.get(entity_id)
         if entity.deleted_at is None or entity_id in await self._undo_removed_ids():
             raise AppError("not_found", 404)
+        if revision is not None:
+            self._check_revision(entity, revision)
         content = stored_content(entity)
         data = content.validated_data(from_storage=True)
         if isinstance(data, PlaceData) and data.parent_place_id is not None:
@@ -400,11 +415,15 @@ class EntityStore:
 
     async def checked(self, entity_id: UUID, revision: int) -> Entity:
         entity = await self._entities.get(entity_id)
+        self._check_revision(entity, revision)
+        return entity
+
+    @staticmethod
+    def _check_revision(entity: Entity, revision: int) -> None:
         if entity.revision != revision:
             raise AppError(
                 "revision_conflict", 409, {"current_revision": entity.revision}
             )
-        return entity
 
     async def history(
         self, entity_id: UUID, offset: int, limit: int

@@ -159,6 +159,20 @@
   .header[data-project-actions="true"] .receiptSlot {
     inline-size: var(--size-header-row);
   }
+
+  .header:lang(en)[data-project-actions="true"],
+  .header:lang(en)[data-project-actions="true"]
+    :is(.nav, .account, .rightGroup) {
+    column-gap: var(--space-2);
+  }
+
+  .header:lang(en)[data-project-actions="true"] .project {
+    min-inline-size: var(--space-5);
+  }
+
+  .header:lang(en)[data-project-actions="true"] .receiptSlot {
+    inline-size: auto;
+  }
 }
 
 .rightGroup {

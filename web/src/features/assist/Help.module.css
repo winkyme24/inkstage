@@ -336,6 +336,22 @@
   margin-inline-start: auto;
 }
 
+.ideaButton {
+  min-block-size: var(--size-control);
+  padding-inline: var(--space-button-inline);
+  border: var(--border-width) solid var(--color-control-border);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-action);
+  font: inherit;
+  font-weight: var(--weight-strong);
+}
+
+.ideaButton:hover {
+  border-color: var(--color-control-hover-border);
+  background: var(--color-option-hover);
+}
+
 .resultActions[data-kind="finding"] .metadata {
   font-size: var(--pattern-finding-status-text);
 }
