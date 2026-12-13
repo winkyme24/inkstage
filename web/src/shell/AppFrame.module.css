@@ -41,7 +41,7 @@
 .account,
 .nav {
   flex-wrap: wrap;
-  column-gap: var(--space-nav);
+  column-gap: var(--project-nav-gap, var(--space-nav));
 }
 
 .header {
@@ -107,6 +107,15 @@
     flex-wrap: nowrap;
   }
 
+  .header:lang(en)[data-project-actions="true"] {
+    --project-nav-gap: var(--space-3);
+  }
+
+  .header[data-project-actions="true"] .brand {
+    flex: none;
+    white-space: nowrap;
+  }
+
   .header[data-project-actions="true"] .project {
     min-inline-size: var(--space-0);
   }
@@ -114,6 +123,12 @@
   .header[data-project-actions="true"] > .nav,
   .header[data-project-actions="true"] .rightGroup {
     flex: none;
+  }
+}
+
+@media (--breakpoint-wide-inline) {
+  .header:lang(en)[data-project-actions="true"] {
+    --project-nav-gap: var(--space-nav);
   }
 }
 

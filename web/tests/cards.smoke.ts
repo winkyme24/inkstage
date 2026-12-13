@@ -195,6 +195,8 @@ for (const [locale, labels] of Object.entries(texts)) {
         selected,
         page.getByRole("button", { name: "裴秋槐", exact: true }),
       );
+      if (locale === "en" && width === 1366)
+        await expect(page.getByRole("banner")).toHaveCSS("height", "66px");
       await screenshot(page, `${locale}-${width}-editor`);
       await page
         .getByRole("button", { name: labels.history, exact: true })
