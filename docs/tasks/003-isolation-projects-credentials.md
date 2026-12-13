@@ -51,7 +51,7 @@ Responses show the masked key only (`…` + `key_last4`). `key_last4` is stored 
 
 ### 5. Encryption (`app/core/crypto.py`)
 - Setting `INKSTAGE_MASTER_KEYS`: comma-separated Fernet keys, first is primary. Use `cryptography`'s `MultiFernet`. The server refuses to start, with a clear message, if the setting is missing or a key is malformed.
-- `decrypt` is called from exactly one function, `credentials.reveal_for_call()`, which Task 004's model layer will use. Nothing else decrypts.
+- The credentials service decrypts stored keys for model calls and checks whether the stored keys are readable for credential responses. Plaintext keys are never returned to the client.
 - CLI: `generate-master-key` (prints a new key) and `rotate-master-keys` (re-encrypts every credential with the primary key, so old keys can then be removed from the setting). Document the rotation steps in `server/README.md`.
 
 ### 6. `base_url` validation (`app/core/net.py`)
