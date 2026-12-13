@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import type { DefaultBodyType, PathParams } from "msw";
@@ -194,13 +194,19 @@ it("keeps the author on the account page if a pending create finishes after they
     "Quiet harbor{Enter}",
   );
   await waitFor(() => expect(started).toHaveBeenCalledOnce());
-  leave();
+  act(leave);
   await screen.findByRole("heading", { name: "Account" });
-  const response = new Promise<void>((resolve) => {
-    server.events.once("response:mocked", () => resolve());
+  await act(async () => {
+    const response = new Promise<void>((resolve) => {
+      function received() {
+        server.events.removeListener("response:mocked", received);
+        resolve();
+      }
+      server.events.on("response:mocked", received);
+    });
+    finish();
+    await response;
   });
-  finish();
-  await response;
   expect(screen.getByRole("heading", { name: "Account" })).toBeVisible();
 });
 
