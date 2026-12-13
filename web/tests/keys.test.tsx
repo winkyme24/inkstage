@@ -178,6 +178,15 @@ it.each(["rejected", "model"] as const)(
         dialog.getByRole("region", { name: "Model test results" }),
       ).toHaveFocus(),
     );
+    if (failure === "model") {
+      const fast = dialog.getByLabelText("Fast tier");
+      await userEvent.clear(fast);
+      await userEvent.type(fast, "different-model");
+      expect(
+        dialog.queryByText(/check the model name/iu),
+      ).not.toBeInTheDocument();
+      expect(dialog.getByText(/Passed ·/u)).toBeVisible();
+    }
     await userEvent.click(dialog.getByRole("button", { name: "Replace key" }));
     expect(dialog.queryByText(/Not tested|Passed ·/u)).not.toBeInTheDocument();
     expect(screen.getByRole("dialog", { name: "Replace key" })).toBeVisible();
@@ -267,7 +276,9 @@ it("masks the text field, protects it on Escape, and stops after a closed test",
   const pending = new Promise<void>((resolve) => {
     finish = resolve;
   });
-  const generateCall = vi.fn(async () => {
+  let signal: AbortSignal | undefined;
+  const generateCall = vi.fn(async ({ request }: { request: Request }) => {
+    signal = request.signal;
     await pending;
     return HttpResponse.json({ cost_usd: "0.001200" });
   });
@@ -298,6 +309,7 @@ it("masks the text field, protects it on Escape, and stops after a closed test",
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
   );
   expect(confirm).toHaveBeenCalledOnce();
+  expect(signal?.aborted).toBe(true);
   finish();
   expect(generateCall).toHaveBeenCalledOnce();
   confirm.mockRestore();

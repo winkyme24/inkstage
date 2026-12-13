@@ -1,4 +1,19 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useLayoutEffect, useRef } from "react";
+
+let activeGuard: ((event: PopStateEvent) => void) | undefined;
+
+// The route module loads before BrowserRouter attaches its history listener.
+// Decide whether to leave before the router can unmount and clear the form.
+function beforeRouteChange(event: PopStateEvent) {
+  activeGuard?.(event);
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("popstate", beforeRouteChange);
+  import.meta.hot?.dispose(() =>
+    window.removeEventListener("popstate", beforeRouteChange),
+  );
+}
 
 export function useDiscardGuard(
   locationKey: string,
@@ -8,7 +23,7 @@ export function useDiscardGuard(
   const dirty = useRef(false);
   const closing = useRef(false);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     let openIndex = window.history.state?.idx as number | undefined;
     let restoring = false;
 
@@ -33,8 +48,10 @@ export function useDiscardGuard(
       openIndex = nextIndex;
     }
 
-    window.addEventListener("popstate", beforeBack, true);
-    return () => window.removeEventListener("popstate", beforeBack, true);
+    activeGuard = beforeBack;
+    return () => {
+      if (activeGuard === beforeBack) activeGuard = undefined;
+    };
   }, [locationKey, blocked, message]);
 
   return {

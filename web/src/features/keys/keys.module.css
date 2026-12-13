@@ -1,3 +1,5 @@
+@import "../../styles/breakpoints.css";
+
 .identity strong {
   font-family: var(--font-heading);
   font-size: var(--pattern-compact-table-title);
@@ -106,7 +108,7 @@
   -webkit-text-security: disc;
 }
 
-@media (max-width: 680px) {
+@media (--breakpoint-form-labels) {
   .fields {
     grid-template-columns: minmax(0, 1fr);
   }
