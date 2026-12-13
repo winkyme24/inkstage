@@ -1,5 +1,6 @@
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from typing import Literal
 from uuid import UUID
 
 from app.core.errors import AppError
@@ -46,27 +47,31 @@ class Episode:
 
 def screenplay_paragraph(line: ScreenplayLine, *, doubtful: bool) -> Paragraph:
     raw = line.raw.rstrip("\r\n")
-    if doubtful or not raw.strip():
+    if not raw.strip():
         return Paragraph(raw)
     if line.kind == "speech":
         assert line.speaker is not None and line.words is not None
+        style: Literal["VoiceOver", "Speech"] = (
+            "VoiceOver" if line.voice_over else "Speech"
+        )
+        if doubtful:
+            return Paragraph(raw, screenplay_style=style)
         indent = raw[: len(raw) - len(raw.lstrip())]
         direction = f"（{line.aside}）" if line.aside is not None else ""
         words = line.words.lstrip(" \t")
-        voice_over = (line.aside or "").strip().casefold() in {
-            "画外音",
-            "旁白",
-            "v.o.",
-            "vo",
-        }
         return Paragraph(
             f"{indent}{line.speaker}{direction}：{words}",
-            screenplay_style="VoiceOver" if voice_over else "Speech",
+            screenplay_style=style,
         )
+    if doubtful:
+        return Paragraph(raw)
+    if line.kind == "cast":
+        return Paragraph(raw, screenplay_style="CastLine")
     if line.kind == "transition":
         return Paragraph(raw, screenplay_style="Direction")
     return Paragraph(
-        raw if raw.lstrip().startswith("△") else f"△ {raw}", screenplay_style="Action"
+        raw if raw.lstrip().startswith("△") else f"△ {raw.lstrip()}",
+        screenplay_style="Action",
     )
 
 
@@ -77,9 +82,10 @@ class ScriptPages:
     paragraphs: list[Paragraph] = field(default_factory=list)
     cast: dict[str, None] = field(default_factory=dict)
     cast_position: int | None = None
+    authored_cast: bool = False
 
     def finish_scene(self) -> None:
-        if self.cast_position is not None and self.cast:
+        if self.cast_position is not None and self.cast and not self.authored_cast:
             self.paragraphs.insert(
                 self.cast_position,
                 Paragraph(
@@ -89,21 +95,45 @@ class ScriptPages:
             )
         self.cast.clear()
         self.cast_position = None
+        self.authored_cast = False
+
+    def separate_scene(self) -> None:
+        while self.paragraphs and not self.paragraphs[-1].text.strip():
+            self.paragraphs.pop()
+        if self.paragraphs:
+            self.paragraphs.append(Paragraph(""))
 
     def add(self, text: str, reading: ScreenplayReading) -> None:
         doubtful = frozenset(reading.doubtful_lines)
+        self.finish_scene()
+        separate_at_start = bool(self.paragraphs and text.strip())
         for index, line in enumerate(reading.lines, 1):
+            if separate_at_start:
+                if not line.raw.strip():
+                    continue
+                self.separate_scene()
+                separate_at_start = False
             if line.kind == "scene":
+                follows_scene = self.cast_position is not None
                 self.finish_scene()
+                if follows_scene:
+                    self.separate_scene()
                 self.number += 1
-                raw = line.raw.rstrip("\r\n")
                 self.paragraphs.append(
-                    Paragraph(f"{self.number}　{raw}", screenplay_style="SceneLine")
+                    Paragraph(
+                        f"{self.number}　{line.heading}", screenplay_style="SceneLine"
+                    )
                 )
                 self.cast_position = len(self.paragraphs)
                 continue
-            if self.cast_position is not None and line.speaker is not None:
-                self.cast[line.speaker] = None
+            if self.cast_position is not None:
+                if line.cast_name is not None:
+                    self.cast[line.cast_name] = None
+                if line.kind == "cast" and not any(
+                    paragraph.text.strip()
+                    for paragraph in self.paragraphs[self.cast_position :]
+                ):
+                    self.authored_cast = True
             self.paragraphs.append(
                 screenplay_paragraph(line, doubtful=index in doubtful)
             )
@@ -123,8 +153,8 @@ def screenplay_plan(
     assert assembly is not None
     report = OutputReport(
         **assembly.report.model_dump(),
-        missing_text=settings.missing_text,
         layout_revision=ctx.layout_revision,
+        missing_text=settings.missing_text,
     )
     report.not_adapted = list(report.not_chosen)
     report.prose_changed = list(ctx.prose_changed)
@@ -240,7 +270,7 @@ def plain_paragraphs(book: Publication) -> Iterable[str]:
         yield from (paragraph.text for paragraph in book.front)
     for section in book.sections:
         yield ""
-        if section.kind != "script":
+        if section.heading is not None:
             yield section.heading
         yield from (paragraph.text for paragraph in section.body)
 
@@ -318,6 +348,8 @@ class ScreenplayOutput:
     def report(
         self, ctx: OutputContext, options: ExportOptions | None = None
     ) -> OutputReport:
+        if options and options.split:
+            raise invalid_field("query.split", "export_format")
         settings = ctx.settings
         assert isinstance(settings, ScreenplayLayoutSettings)
         episodes, _, report = screenplay_plan(ctx, settings)
@@ -346,12 +378,14 @@ class ScreenplayOutput:
                 sections.append(
                     Section(
                         "script" if episode.heading is None else "chapter",
-                        episode.heading or "",
+                        episode.heading,
                         1,
                         body,
                     )
                 )
         if unplaced and not ranged:
+            if settings.scene_numbering == "per_episode":
+                pages.number = 0
             sections.append(Section("unplaced", ctx.words["unplaced"], 1, []))
             for episode in unplaced:
                 add_episode(pages, episode, settings, ctx.words["missing_text"])

@@ -1,5 +1,5 @@
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal, Protocol
 from uuid import UUID
 
@@ -53,7 +53,7 @@ class OutputContext:
     assembly: OutputScenes | None
     words: Mapping[OutputWord, str]
     layout_revision: int | None = None
-    speakers: tuple[str, ...] = ()
+    speakers: Mapping[str, str] = field(default_factory=dict)
     prose_changed: tuple[UUID, ...] = ()
 
 
@@ -93,17 +93,17 @@ class ChapterLength(BaseModel):
     characters: int
 
 
+class DoubtfulScreenplayLines(BaseModel):
+    scene_id: UUID
+    lines: list[int]
+
+
 class ContentsChapter(BaseModel):
     scene_id: UUID
     heading: str
     volume_id: UUID | None
     volume_heading: str | None
     scenes: list[UUID]
-
-
-class DoubtfulScreenplayLines(BaseModel):
-    scene_id: UUID
-    lines: list[int]
 
 
 class OutputReport(AssemblyReport):
@@ -116,12 +116,12 @@ class OutputReport(AssemblyReport):
     removed_characters: list[RemovedCharacters] = Field(default_factory=list)
     chapters: list[ChapterLength] = Field(default_factory=list)
     characters: int = 0
-    contents: list[ContentsChapter] = Field(default_factory=list)
-    layout_revision: int | None = None
-    missing_text: MissingText = "placeholder"
     not_adapted: list[UUID] = Field(default_factory=list)
     prose_changed: list[UUID] = Field(default_factory=list)
     doubtful_lines: list[DoubtfulScreenplayLines] = Field(default_factory=list)
+    contents: list[ContentsChapter] = Field(default_factory=list)
+    layout_revision: int | None = None
+    missing_text: MissingText = "placeholder"
 
     def counts(self) -> dict[str, int]:
         return {

@@ -3,7 +3,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from io import BytesIO, StringIO
 from uuid import UUID
-from zipfile import ZIP_DEFLATED, ZipFile
+from zipfile import ZipFile
 
 from app.core.errors import AppError
 from app.outputs.contracts import (
@@ -25,6 +25,7 @@ from app.outputs.publication import (
     Paragraph,
     Publication,
     Section,
+    archive_entry,
     measure_text,
     paragraphs,
     publication_for,
@@ -269,7 +270,7 @@ def analyse(ctx: OutputContext) -> NovelPlan:
     report.contents = [
         ContentsChapter(
             scene_id=chapter.id,
-            heading=file_text(chapter.heading),
+            heading=file_text(chapter.heading or ""),
             volume_id=chapter.volume[0] if chapter.volume else None,
             volume_heading=file_text(chapter.volume[1]) if chapter.volume else None,
             scenes=[scene.id for scene in chapter.scenes],
@@ -370,9 +371,11 @@ class NovelOutput:
             if format != "txt":
                 raise invalid_field("query.split", "export_format")
             archive = BytesIO()
-            with ZipFile(archive, "w", compression=ZIP_DEFLATED) as files:
-                files.writestr(
-                    "front-matter.txt", render_book(ctx, format, [], [], marks=marks)
+            with ZipFile(archive, "w") as files:
+                archive_entry(
+                    files,
+                    "front-matter.txt",
+                    render_book(ctx, format, [], [], marks=marks),
                 )
                 previous_volume = None
                 names: dict[int, int] = {}
@@ -385,7 +388,8 @@ class NovelOutput:
                         name = f"chapter-{chapter.number:04}"
                         if occurrence > 1:
                             name += f"-{occurrence}"
-                    files.writestr(
+                    archive_entry(
+                        files,
                         f"{name}.txt",
                         render_book(
                             ctx,
@@ -399,7 +403,8 @@ class NovelOutput:
                     )
                     previous_volume = chapter.volume[0] if chapter.volume else None
                 if unplaced:
-                    files.writestr(
+                    archive_entry(
+                        files,
                         "unplaced.txt",
                         render_book(
                             ctx, format, [], unplaced, marks=marks, front=False

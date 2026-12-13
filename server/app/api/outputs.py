@@ -149,11 +149,13 @@ async def read_context(
                 for word, message in _OUTPUT_WORD_KEYS.items()
             }
         ),
-        public_layout.revision if public_layout else None,
-        await screenplay_speakers(session, project)
-        if "speakers" in info.inputs
-        else (),
-        prose_changed,
+        layout_revision=public_layout.revision if public_layout else None,
+        speakers=MappingProxyType(
+            await screenplay_speakers(session, project)
+            if "speakers" in info.inputs
+            else {}
+        ),
+        prose_changed=prose_changed,
     )
     await session.commit()
     return context

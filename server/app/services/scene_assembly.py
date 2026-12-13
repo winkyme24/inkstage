@@ -155,6 +155,6 @@ async def assemble_scenes(
         report=report,
         titles={row.id: row.title for row in rows},
         chosen_char_counts={row.id: row.char_count for row in rows},
-        prose_changed=tuple(changed),
         placed_ids=tuple(row.id for row in rows if row.narrative_pos is not None),
+        prose_changed=tuple(changed),
     )

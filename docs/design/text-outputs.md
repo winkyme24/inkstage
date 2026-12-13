@@ -100,7 +100,11 @@ The stored text is what a Chinese screenwriter would type, and the author edits 
 沈砚：我不过河。我等人。
 ```
 
-A line that begins with `场景：` is a scene line. A line in `【…】` is a transition or a note. Speech uses `name：words` or `name（direction）：words`. The reader also accepts half-width parentheses and the older `name：（direction）words` form. It keeps the parenthesized text as the direction and tests the bare name. A known person (a card's name or alias, or a speaker already used in this script) or a name of at most six characters with no punctuation is speech. Everything else is action; the leading `△` is kept if present and added on export if not. So `墙上贴着：明日封江` is action. A line the reader is unsure about (a colon, no `△`, a name it does not know) is listed for the author in the screenplay's report. The reader never fails: a line it cannot place is action.
+A line that begins with `场景：` is a scene line. The reader also accepts `第一场　渡口　夜　外`, `内景　客栈　夜` and `1. 外景 渡口 夜`. Export supplies its own number and prints the place, time and inside/outside. A possible scene heading that cannot be placed stays as typed, without `△`, and appears in the doubtful-lines report.
+
+A line in `【…】` is a transition or a note. Speech uses `name：words` or `name（direction）：words`. The reader also accepts half-width parentheses and the older `name：（direction）words` form. It tests the bare name. A card name or alias, a speaker already used in that text, or an unfamiliar name of at most six characters without punctuation can introduce speech. Sign text such as `墙上贴着：明日封江` and callouts such as `远处有人喊：开船啦` are action. Unfamiliar speakers and uncertain colon lines are reported on first encounter. Doubtful lines retain their spelling and punctuation, with speech still styled as speech. For clear action, export keeps an existing `△` or adds one with a single space before the action.
+
+The cast list prints each card's name once, including when an alias speaks. Uncarded speakers appear by the name as typed. Labels such as `旁白`, `字幕`, `画外音`, `众人` and `群众` remain on their own lines and do not enter the cast list. An author can supply a `人物：…` line at the head of the scene to replace the generated line. `旁白：` and the directions `画外音`, `旁白`, `内心独白`, `V.O.`, `VO`, `O.S.` and `OS` use the voice-over style, including when a direction contains other words.
 
 Scene numbers, the list of people in a scene and the layout are produced at export.
 
@@ -371,10 +375,10 @@ The stored text of T6 is read into four kinds of element (scene line, action, sp
 
 | Format | Layout |
 | --- | --- |
-| Word (`.docx`), Chinese layout | Episode heading (第三集) where marked. Each scene has a bold numbered scene line, followed by 人物：… listing the speakers. Action uses △ and speech uses `name（direction）：words`. |
+| Word (`.docx`), Chinese layout | Episode heading (第三集) where marked. A scene begins with a bold line with its number, place, time and inside/outside (`1　渡口　夜　外`), followed by 人物：… listing the speakers. Action uses △ and speech uses `name（direction）：words`. |
 | Plain text | the same in text |
 
-Scene numbers run through the script, or restart in each episode, by a setting. The report before an export lists scenes not adapted, scenes whose prose changed, unfinished texts, and the lines of T6 that the reader was unsure about. The Word file is checked as in section 4.
+Scenes in the same section have one empty line between them. Scene numbers run through the script or restart for each episode and for the unplaced section, by a setting. Word includes a contents page when the export contains episode headings. The report before an export lists scenes not adapted, scenes whose prose changed, unfinished texts, and the lines of T6 that the reader was unsure about. The Word file is checked as in section 4.
 
 ## 8. The output-module registry
 

@@ -327,8 +327,13 @@ def test_range_and_split_archive_use_reading_order_without_unplaced_in_ranges():
         ),
     )
     output = file_output("novel")
-    download = output.render(ctx, "txt", ExportOptions(first=2, last=3, split=True))
+    options = ExportOptions(first=2, last=3, split=True)
+    download = output.render(ctx, "txt", options)
+    assert output.render(ctx, "txt", options).content == download.content
     with ZipFile(BytesIO(download.content)) as archive:
+        assert {entry.date_time for entry in archive.infolist()} == {
+            (1980, 1, 1, 0, 0, 0)
+        }
         assert archive.namelist() == [
             "front-matter.txt",
             "chapter-0002.txt",
