@@ -170,7 +170,7 @@
   "runWide": "多给一些",
   "runTryWide": "查看「多给一些」会送出什么",
   "runSizeChoice_other": "{{name}} · 共用材料 {{count}} 字",
-  "runMaterials": "材料与截短处",
+  "runMaterials": "材料",
   "runScopeAndCuts": "范围与截短处",
   "runContextSummary": "够用共用 {{common}} 字，多给一些另带 {{extra}} 字。",
   "runContextHasCuts": "有些材料已截短或略去。",

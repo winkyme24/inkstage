@@ -281,6 +281,7 @@ export function SceneRunPreview({
     <Dialog
       open
       wide
+      scrollBody
       busy={submitting}
       title={t("scenes:runPreview")}
       onOpenChange={(open) => {

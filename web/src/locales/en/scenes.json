@@ -174,7 +174,7 @@
   "runTryWide": "Review the wider context",
   "runSizeChoice_one": "{{name}} · {{count}} character of shared material",
   "runSizeChoice_other": "{{name}} · {{count}} characters of shared material",
-  "runMaterials": "Materials and cuts",
+  "runMaterials": "Materials",
   "runScopeAndCuts": "Scope and cuts",
   "runContextSummary": "{{common}} shared characters in standard context, {{extra}} more in wider context.",
   "runContextHasCuts": "Some material is shortened or omitted.",

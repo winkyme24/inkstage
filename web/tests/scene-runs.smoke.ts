@@ -157,6 +157,9 @@ for (const locale of ["en", "zh-CN"] as const) {
       await expect(
         dialog.getByText(copy.estimateUnknown).first(),
       ).toBeVisible();
+      await expect(
+        dialog.getByRole("button", { name: copy.send }),
+      ).toBeInViewport({ ratio: 1 });
       await capture(page, locale + "-01-preview");
       if (locale === "zh-CN") {
         const table = dialog.getByRole("table");
