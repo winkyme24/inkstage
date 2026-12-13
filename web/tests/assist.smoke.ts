@@ -2,6 +2,8 @@ import { expect, type Page } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { components } from "../src/api/schema";
+import outlineEn from "../src/locales/en/outline.json" with { type: "json" };
+import outlineZh from "../src/locales/zh-CN/outline.json" with { type: "json" };
 import { item, option, runDetail, tools } from "./support/assist";
 import { test } from "./support/smoke";
 
@@ -28,9 +30,6 @@ const sample = {
     proposals: "Proposed nodes",
     bridge: "Bridge",
     body: "Body",
-    actions: "Node actions",
-    stretchStart: "Start a stretch here",
-    stretchEnd: "End the stretch here",
     findings: "The watch changes before the ferryman has time to cross.",
     chapter: "The midnight passage",
     unplaced: "The lantern keeper’s route",
@@ -68,9 +67,6 @@ const sample = {
     proposals: "拟议节点",
     bridge: "接续",
     body: "正文",
-    actions: "节点动作",
-    stretchStart: "从这里开始选段",
-    stretchEnd: "在这里结束选段",
     findings: "午夜交班来得太早，渡船还没有足够时间横过港口。",
     chapter: "第二卷 · 北栈桥",
     unplaced: "守灯人绕行的路线",
@@ -144,6 +140,7 @@ for (const locale of ["en", "zh-CN"] as const) {
   }) => {
     test.setTimeout(180_000);
     const labels = sample[locale];
+    const outline = locale === "en" ? outlineEn : outlineZh;
     const violations: string[] = [];
     page.on("console", (message) => {
       if (
@@ -324,12 +321,14 @@ for (const locale of ["en", "zh-CN"] as const) {
     const row = (name: string) =>
       page.getByRole("treeitem", { name: new RegExp(name) });
     const choose = async (label: string) => {
-      await page.getByRole("button", { name: labels.actions }).click();
+      await page
+        .getByRole("button", { name: outline.nodeActions, exact: true })
+        .click();
       await page.getByRole("menuitem", { name: label }).click();
     };
-    await choose(labels.stretchStart);
+    await choose(outline.stretchStart);
     await row(labels.last).click();
-    await choose(labels.stretchEnd);
+    await choose(outline.stretchEnd);
     const lastEdit = labels.lastBody + " · " + labels.first;
     await page
       .getByRole("textbox", { name: labels.body, exact: true })
