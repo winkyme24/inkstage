@@ -1,4 +1,4 @@
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -8,20 +8,29 @@ from uuid import UUID
 from sqlalchemy import ForeignKey, Select, Uuid, event, insert, inspect, select, update
 from sqlalchemy.engine import Result
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import Mapped, ORMExecuteState, Session, mapped_column
+from sqlalchemy.orm import (
+    Mapped,
+    ORMExecuteState,
+    QueryableAttribute,
+    Session,
+    mapped_column,
+)
 from sqlalchemy.orm.interfaces import ORMOption
-from sqlalchemy.sql import operators, visitors
+from sqlalchemy.sql import operators
 from sqlalchemy.sql.ddl import ExecutableDDLElement
+from sqlalchemy.sql.dml import Insert, Update
 from sqlalchemy.sql.elements import (
     ClauseElement,
     ColumnClause,
     ColumnElement,
     Extract,
     TextClause,
+    TypeClause,
     quoted_name,
 )
 from sqlalchemy.sql.roles import OrderByRole
-from sqlalchemy.sql.selectable import TableClause
+from sqlalchemy.sql.selectable import ScalarValues, SelectBase, TableClause, Values
+from sqlalchemy.sql.sqltypes import ARRAY
 from sqlalchemy.sql.visitors import ExternallyTraversible
 
 from app.core.errors import AppError
@@ -42,6 +51,7 @@ class ProjectChildMixin(OwnedMixin):
 
 @contextmanager
 def unscoped(reason: str) -> Iterator[None]:
+    """Allow deliberate bypass. Do not start tasks that inherit this context."""
     if not reason.strip():
         raise ValueError("Unscoped access requires a reason")
     token = _scope_bypass.set(reason)
@@ -59,6 +69,54 @@ def _owned_tables() -> set[ClauseElement]:
     }
 
 
+def _row_expressions(
+    row: Mapping[Any, object] | Sequence[object],
+) -> Iterator[ClauseElement]:
+    entries = (*row, *row.values()) if isinstance(row, Mapping) else row
+    for value in entries:
+        if isinstance(value, ClauseElement):
+            yield value
+        elif isinstance(value, QueryableAttribute):
+            yield value.__clause_element__()
+
+
+def _sql_children(node: ExternallyTraversible) -> Iterator[ExternallyTraversible]:
+    yield from node.get_children()
+    # SQLAlchemy does not expose the contents of these row batches as children.
+    if isinstance(node, Insert):
+        batches = node._multi_values
+    elif isinstance(node, (Values, ScalarValues)):
+        batches = node._data
+    else:
+        return
+    for batch in batches:
+        for row in batch:
+            yield from _row_expressions(row)
+
+
+def _sql_nodes(*roots: ExternallyTraversible) -> Iterator[ExternallyTraversible]:
+    pending = list(roots)
+    visited: set[ExternallyTraversible] = set()
+    while pending:
+        node = pending.pop()
+        if node not in visited:
+            visited.add(node)
+            yield node
+            pending.extend(_sql_children(node))
+
+
+def _require_numeric_type_arguments(node: ColumnElement[Any] | TypeClause) -> None:
+    sql_type = node.type
+    while True:
+        for name in ("length", "precision", "scale", "dimensions"):
+            value = getattr(sql_type, name, None)
+            if value is not None and type(value) is not int:
+                raise RuntimeError("Numeric SQL type arguments must be integers")
+        if not isinstance(sql_type, ARRAY):
+            return
+        sql_type = sql_type.item_type
+
+
 def _require_structured_sql(nodes: tuple[ExternallyTraversible, ...]) -> None:
     mapped_tables = {mapper.local_table for mapper in Base.registry.mappers}
     for node in nodes:
@@ -71,6 +129,8 @@ def _require_structured_sql(nodes: tuple[ExternallyTraversible, ...]) -> None:
                 "Textual SQL requires unscoped access. "
                 "For count or exists, select a mapped column or use a bound literal."
             )
+        if isinstance(node, (ColumnElement, TypeClause)):
+            _require_numeric_type_arguments(node)
         table = getattr(node, "table", None)
         if (isinstance(node, TableClause) and node not in mapped_tables) or (
             isinstance(table, TableClause) and table not in mapped_tables
@@ -116,8 +176,8 @@ def _require_visible_tables(
 ) -> None:
     owned_tables = _owned_tables()
     allowed_sources = set(allowed)
-    visited = set(allowed_sources)
-    pending: list[ClauseElement] = [statement]
+    visited: set[ExternallyTraversible] = set(allowed_sources)
+    pending: list[ExternallyTraversible] = [statement]
     while pending:
         node = pending.pop()
         if node in visited:
@@ -128,7 +188,7 @@ def _require_visible_tables(
         ):
             raise RuntimeError("Composed read references an unscoped owned table")
         visited.add(node)
-        pending.extend(node.get_children())
+        pending.extend(_sql_children(node))
 
 
 async def read_from_visible[*Columns](
@@ -154,6 +214,13 @@ async def read_from_visible[*Columns](
 
 @event.listens_for(Session, "do_orm_execute")
 def require_owner_scope(state: ORMExecuteState) -> None:
+    """Check structured statements and ownership before session execution.
+
+    Repository predicates and ORM loader criteria are trusted caller code. This
+    listener does not police raw connections, detached state or custom compiler
+    hooks, including custom types and database functions that interpret SQL text.
+    Legacy bulk APIs are barred in application source by the boundary tests.
+    """
     if _scope_bypass.get() is not None:
         return
     statement = state.statement
@@ -161,13 +228,23 @@ def require_owner_scope(state: ORMExecuteState) -> None:
         raise RuntimeError("SQL statements must be structured SQLAlchemy expressions")
     if isinstance(statement, ExecutableDDLElement):
         raise RuntimeError("SQL schema statements require unscoped access")
-    nodes = tuple(visitors.iterate(statement))
+    parameters = state.parameters
+    rows = (parameters,) if isinstance(parameters, Mapping) else parameters or ()
+    parameter_expressions = (value for row in rows for value in _row_expressions(row))
+    nodes = tuple(_sql_nodes(statement, *parameter_expressions))
     _require_structured_sql(nodes)
+    if state.execution_options.get("owner_scope") is True:
+        if isinstance(statement, (Insert, Update)) and any(
+            isinstance(node, SelectBase) for node in nodes
+        ):
+            raise RuntimeError("Repository writes cannot contain sub-selects")
+        return
     if (
         state.is_relationship_load
         or state.is_column_load
-        or not (state.is_select or state.is_update or state.is_delete)
-        or state.execution_options.get("owner_scope") is True
+        or not (
+            state.is_select or state.is_insert or state.is_update or state.is_delete
+        )
     ):
         return
     owned_tables = _owned_tables()

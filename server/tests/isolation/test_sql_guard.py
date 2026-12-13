@@ -1,24 +1,31 @@
 from collections.abc import Callable
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import (
     MetaData,
+    Numeric,
+    String,
     Table,
+    cast,
     column,
     extract,
+    insert,
     literal,
     literal_column,
     select,
     table,
     text,
+    true,
     update,
+    values,
 )
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from sqlalchemy.sql import expression
 from sqlalchemy.sql.elements import ClauseElement, quoted_name
 
-from app.core.ownership import unscoped
-from app.db.models import Project
+from app.core.ownership import OwnedRepository, read_from_visible, unscoped
+from app.db.models import Project, User
 from app.db.session import make_session_factory
 
 
@@ -50,6 +57,47 @@ from app.db.session import make_session_factory
             "unquoted SQL names",
         ),
         (lambda: select(extract("year", Project.created_at)), "Textual SQL"),
+        (lambda: insert(Project), "Owned statement requires an owner scope"),
+        (
+            lambda: insert(User).from_select(["display_name"], select(Project.name)),
+            "Owned statement requires an owner scope",
+        ),
+        (
+            lambda: insert(User).returning(select(Project.name).scalar_subquery()),
+            "Owned statement requires an owner scope",
+        ),
+        (
+            lambda: insert(User).add_cte(select(Project.name).cte()),
+            "Owned statement requires an owner scope",
+        ),
+        (
+            lambda: insert(User).values([{"display_name": literal_column("1")}]),
+            "Textual SQL",
+        ),
+        (
+            lambda: select(values(User.display_name).data([(literal_column("1"),)])),
+            "Textual SQL",
+        ),
+        (
+            lambda: select(
+                values(User.display_name).data([(literal_column("1"),)]).scalar_values()
+            ),
+            "Textual SQL",
+        ),
+        (
+            lambda: insert(User).values(
+                [{"display_name": select(Project.name).scalar_subquery()}]
+            ),
+            "Owned statement requires an owner scope",
+        ),
+        (
+            lambda: select(cast(literal("sample"), String("invalid"))),
+            "Numeric SQL type arguments must be integers",
+        ),
+        (
+            lambda: select(cast(literal(1), Numeric(precision="invalid"))),
+            "Numeric SQL type arguments must be integers",
+        ),
     ],
 )
 async def test_raw_sql_forms_require_unscoped_access(
@@ -63,8 +111,42 @@ async def test_raw_sql_forms_require_unscoped_access(
 async def test_structured_select_and_explicit_sql_bypass(engine: AsyncEngine) -> None:
     async with make_session_factory(engine)() as session:
         assert await session.scalar(select(literal(1)).where(literal(2) > 1)) == 1
+        assert await session.scalar(select(cast(literal("ok"), String(2)))) == "ok"
         with unscoped("test a content-free SQL literal"):
             assert await session.scalar(select(literal_column("1"))) == 1
+
+
+async def test_repository_writes_reject_subselect_values() -> None:
+    async with AsyncSession() as session:
+        repository = OwnedRepository(session, Project, uuid4(), true())
+        value = select(literal("sample")).scalar_subquery()
+        with pytest.raises(RuntimeError, match="Repository writes cannot contain"):
+            await repository.create(name=value)
+        with pytest.raises(RuntimeError, match="Repository writes cannot contain"):
+            await repository.update(uuid4(), name=value)
+
+
+async def test_session_checks_batch_parameters() -> None:
+    async with AsyncSession() as session:
+        with pytest.raises(RuntimeError, match="Textual SQL"):
+            await session.execute(insert(User), [{"display_name": literal_column("1")}])
+
+
+async def test_composed_read_checks_values_rows() -> None:
+    async with AsyncSession() as session:
+        repository = OwnedRepository(session, Project, uuid4(), true())
+        with pytest.raises(RuntimeError, match="unscoped owned table"):
+            await read_from_visible(
+                session,
+                lambda source: select(source.c.id).where(
+                    source.c.name.in_(
+                        values(User.display_name).data(
+                            [(select(Project.name).scalar_subquery(),)]
+                        )
+                    )
+                ),
+                repository.visible_rows(),
+            )
 
 
 async def test_select_into_requires_unscoped_access(engine: AsyncEngine) -> None:
