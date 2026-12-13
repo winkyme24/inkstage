@@ -132,6 +132,7 @@ REGISTRY: dict[type[OwnedMixin], Resource] = {
                 "/api/projects/{project_id}/outline/nodes/{node_id}/move",
                 {"parent_id": None, "revision": 1},
             ),
+            ("/api/projects/{project_id}/outline/nodes/{node_id}/restore", {}),
         ),
         delete_params={"revision": 1},
     ),

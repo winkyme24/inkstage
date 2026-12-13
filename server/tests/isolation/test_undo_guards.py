@@ -74,6 +74,8 @@ def test_undo_classification_accounts_for_live_references() -> None:
         "scenes.brief",
         # Archived snapshots and adoption bookkeeping tolerate missing targets.
         "entity_revisions.snapshot",
+        # Trash anchors guide restore and do not keep a live node in place.
+        "outline_nodes.deletion",
         "assist_runs.anchor",
         "assist_runs.input",
         "assist_runs.options",
@@ -183,6 +185,7 @@ def test_revision_guard_accounts_for_existing_row_writes() -> None:
         "undo_unplace",
         "restore_anchor",
         "restore_gap",
+        "restore",
         # Visibility-only writes do not change content, state or place.
         "delete",
         "undo_remove_nodes",
@@ -276,3 +279,8 @@ async def test_content_state_and_placement_writes_advance_revisions(
         await outline.restore_gap(node_id, None, elsewhere=True)
         node = await outline.get(node_id)
         assert (node.revision, node.same_as_revision) == (raw + 4, None)
+
+        await outline.restore_anchor(node_id, "open", 1)
+        await outline.delete(node_id)
+        restored = (await outline.restore(node_id)).node
+        assert (restored.revision, restored.same_as_revision) == (raw + 6, None)
