@@ -26,8 +26,9 @@ import { ApiContext } from "./api-context";
 import { lastOpenedProject, projectPath } from "./last-project";
 import { NotifyContext } from "./notifications";
 import type { Notice, Notify } from "./notifications";
-import { screenPattern, shellRoutes } from "./routes";
+import { screenPattern, setupRoute, shellRoutes } from "./routes";
 import type { User } from "./session-types";
+import type { SetupToken } from "./setup-token";
 import { UserContext } from "./user-context";
 import styles from "./App.module.css";
 
@@ -170,10 +171,12 @@ function Shell({
   language,
   initialLocale,
   cache,
+  setupToken,
 }: {
   language: i18n;
   initialLocale: string;
   cache: QueryClient;
+  setupToken: SetupToken;
 }) {
   const { t } = useTranslation();
   const location = useLocation();
@@ -274,6 +277,8 @@ function Shell({
   );
 
   const [meta, setMeta] = useState<components["schemas"]["MetaResponse"]>();
+  const [setupUnavailable, setSetupUnavailable] = useState(false);
+  const [dismissedSetupFor, setDismissedSetupFor] = useState<string>();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -287,6 +292,7 @@ function Shell({
         });
         if (signal.aborted) return;
         setMeta(metadata);
+        if (!metadata?.setup_required) setupToken.current = undefined;
         const { data } = await api.GET("/api/auth/me", {
           signal,
           cache: "no-store",
@@ -310,7 +316,7 @@ function Shell({
 
     void bootstrap();
     return () => controller.abort();
-  }, [api, attempt, language]);
+  }, [api, attempt, language, setupToken]);
 
   useEffect(() => {
     if (
@@ -365,6 +371,23 @@ function Shell({
     void navigate("/login", { replace: true });
   }
 
+  async function accountReady(account: User) {
+    setupToken.current = undefined;
+    await language.changeLanguage(account.locale);
+    changeSession(account);
+  }
+
+  async function returnToSignIn() {
+    setupToken.current = undefined;
+    try {
+      const { data } = await api.GET("/api/meta", { cache: "no-store" });
+      setMeta(data);
+    } finally {
+      setSetupUnavailable(true);
+      void navigate("/login", { replace: true });
+    }
+  }
+
   function screen() {
     const pathname = routePath(location.pathname);
 
@@ -413,8 +436,24 @@ function Shell({
       );
     }
 
+    const setup = setupRoute();
+    const setupRequired = meta?.setup_required && !setupUnavailable;
+    if (setup && pathname === setup.path && (user || setupRequired)) {
+      return (
+        <RenderBoundary>
+          <setup.Screen
+            user={user}
+            token={setupToken}
+            accountReady={accountReady}
+            returnToSignIn={returnToSignIn}
+            dismissOffer={() => setDismissedSetupFor(user?.id)}
+          />
+        </RenderBoundary>
+      );
+    }
+
     if (!user) {
-      if (meta?.setup_required) {
+      if (setupRequired) {
         return pathname === "/setup" ? (
           <Main>
             <EmptyState
@@ -466,7 +505,13 @@ function Shell({
           projectLabel={title}
           projectMissing={projectMissing}
           signOut={<SignOut perform={signOut} />}
+          accountHint={setup && <setup.AccountHint />}
         >
+          {setup &&
+            dismissedSetupFor !== user?.id &&
+            pathname !== "/password" && (
+              <setup.Offer dismiss={() => setDismissedSetupFor(user?.id)} />
+            )}
           <Main pattern={pattern} flush>
             {region}
           </Main>
@@ -535,8 +580,17 @@ function Shell({
   );
 }
 
-export function App({ language }: { language: i18n }) {
+export function App({
+  language,
+  setupToken,
+}: {
+  language: i18n;
+  setupToken?: SetupToken;
+}) {
   const [initialLocale] = useState(language.language);
+  const [token] = useState<SetupToken>(
+    () => setupToken ?? { current: undefined },
+  );
   const [cache] = useState(
     () =>
       new QueryClient({
@@ -554,6 +608,7 @@ export function App({ language }: { language: i18n }) {
             language={language}
             initialLocale={initialLocale}
             cache={cache}
+            setupToken={token}
           />
         </RenderBoundary>
       </QueryClientProvider>

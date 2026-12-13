@@ -21,10 +21,11 @@ function Brand() {
   );
 }
 
-export function AccountHeader() {
+export function AccountHeader({ children }: { children?: ReactNode } = {}) {
   return (
     <header className={styles.header}>
       <Brand />
+      {children}
     </header>
   );
 }
@@ -49,11 +50,13 @@ export function AppFrame({
   projectLabel,
   projectMissing,
   signOut,
+  accountHint,
 }: {
   children: ReactNode;
   projectLabel?: ReactNode;
   projectMissing?: boolean;
   signOut: ReactNode;
+  accountHint?: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
   const project = useMatch("/p/:project/*")?.params.project;
@@ -103,6 +106,7 @@ export function AppFrame({
           <div className={styles.account}>
             <nav aria-label={t("shell:accountNav")} className={styles.nav}>
               {links("account")}
+              {accountHint}
             </nav>
             {signOut}
           </div>

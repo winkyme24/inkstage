@@ -1,0 +1,179 @@
+import { useEffect, useRef, useState } from "react";
+import { Link, Navigate, useNavigate } from "react-router";
+import { useTranslation } from "react-i18next";
+import { ApiError } from "../../api/errors";
+import { ErrorState, LoadingState } from "../../shared/RegionStates";
+import { AccountHeader } from "../../shell/AppFrame";
+import { registerSetupRoute } from "../../shell/routes";
+import type { SetupScreenProps } from "../../shell/routes";
+import { useSignedInUser } from "../../shell/user-context";
+import paper from "../../shell/AuthScreen.module.css";
+import { AccountStep } from "./AccountStep";
+import { KeyStep } from "./KeyStep";
+import { ProjectStep } from "./ProjectStep";
+import { useModelsAvailable, useProjectsAvailable } from "./availability";
+import styles from "./Setup.module.css";
+
+type Step = "account" | "key" | "project";
+const steps = ["account", "key", "project"] as const;
+const markers = ["①", "②", "③"];
+
+function Progress({ step, skippedKey }: { step: Step; skippedKey: boolean }) {
+  const { t } = useTranslation();
+  const labels = [
+    t("setup:accountStep"),
+    t("setup:keyStep"),
+    t("setup:projectStep"),
+  ];
+  const current = steps.indexOf(step);
+  return (
+    <ol
+      className={styles.progress}
+      aria-label={t("setup:progress")}
+      role="list"
+    >
+      {steps.map((item, index) => (
+        <li key={item} aria-current={item === step ? "step" : undefined}>
+          <span aria-hidden="true">
+            {index < current && !(item === "key" && skippedKey)
+              ? "✓"
+              : markers[index]}
+          </span>{" "}
+          {labels[index]}
+          {item === "key" && skippedKey && <small>{t("setup:skipped")}</small>}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function AccountHint() {
+  const { t } = useTranslation();
+  const user = useSignedInUser();
+  const keysAvailable = useModelsAvailable(user.id);
+  return keysAvailable.data === false ? (
+    <Link to="/me/keys">{t("setup:noModelKey")}</Link>
+  ) : null;
+}
+
+function SetupOffer({ dismiss }: { dismiss: () => void }) {
+  const { t } = useTranslation();
+  const user = useSignedInUser();
+  const key = useModelsAvailable(user.id);
+  const project = useProjectsAvailable(user.id);
+  if (key.data !== false && project.data !== false) return null;
+  return (
+    <aside className={styles.offer} aria-label={t("setup:progress")}>
+      <Link to="/setup">{t("setup:resume")}</Link>
+      <button type="button" className={styles.quiet} onClick={dismiss}>
+        {t("setup:dismiss")}
+      </button>
+    </aside>
+  );
+}
+
+function SetupScreen({
+  user,
+  token,
+  accountReady,
+  returnToSignIn,
+  dismissOffer,
+}: SetupScreenProps) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const key = useModelsAvailable(user?.id);
+  const project = useProjectsAvailable(user?.id);
+  const [active, setActive] = useState<Step>();
+  const [skippedKey, setSkippedKey] = useState(false);
+  const title = useRef<HTMLHeadingElement>(null);
+  const step = user
+    ? (active ?? (key.data === false ? "key" : "project"))
+    : "account";
+  useEffect(() => {
+    title.current?.focus();
+  }, [step]);
+  if (user && !active && key.data === true && project.data === true)
+    return <Navigate to="/projects" replace />;
+
+  const failure = key.error ?? project.error;
+  const unavailable =
+    user && !active && failure instanceof ApiError ? failure : undefined;
+  const waiting = Boolean(
+    user && !active && !unavailable && (key.isPending || project.isPending),
+  );
+  const heading =
+    step === "account"
+      ? t("setup:accountTitle")
+      : step === "key"
+        ? t("setup:keyTitle")
+        : t("setup:projectStep");
+  const description =
+    step === "account"
+      ? t("setup:accountIntro")
+      : step === "key"
+        ? t("setup:keyIntro")
+        : t("setup:projectIntro");
+  return (
+    <>
+      <AccountHeader>
+        <Progress step={step} skippedKey={skippedKey} />
+      </AccountHeader>
+      <main id="main" className={paper.setup}>
+        <section className={paper.panel}>
+          <div className={paper.intro}>
+            <h1 ref={title} tabIndex={-1}>
+              {heading}
+            </h1>
+            <p>{description}</p>
+            <img className={paper.art} src="/assets/lighthouse.svg" alt="" />
+          </div>
+          <div className={styles.content}>
+            {unavailable ? (
+              <ErrorState
+                message={unavailable.message}
+                heading="h2"
+                retry={() => {
+                  if (key.isError) void key.refetch();
+                  if (project.isError) void project.refetch();
+                }}
+              />
+            ) : waiting ? (
+              <LoadingState />
+            ) : !user ? (
+              <AccountStep
+                token={token}
+                returnToSignIn={returnToSignIn}
+                accountReady={async (account) => {
+                  setActive("key");
+                  await accountReady(account);
+                }}
+              />
+            ) : step === "key" ? (
+              <KeyStep
+                userId={user.id}
+                next={(skipped) => {
+                  setSkippedKey(skipped);
+                  if (project.data) {
+                    dismissOffer();
+                    void navigate("/projects", { replace: true });
+                  } else {
+                    setActive("project");
+                  }
+                }}
+              />
+            ) : (
+              <ProjectStep finish={dismissOffer} />
+            )}
+          </div>
+        </section>
+      </main>
+    </>
+  );
+}
+
+registerSetupRoute({
+  path: "/setup",
+  Screen: SetupScreen,
+  Offer: SetupOffer,
+  AccountHint,
+});

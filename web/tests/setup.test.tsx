@@ -1,0 +1,236 @@
+// @vitest-environment jsdom
+import "@testing-library/jest-dom/vitest";
+import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
+import { expect, it, vi } from "vitest";
+import type { components } from "../src/api/schema";
+import "../src/features/setup/setup.route";
+import { captureSetupToken } from "../src/shell/setup-token";
+import {
+  account,
+  accessible,
+  error,
+  meta,
+  mockSignedIn,
+  project,
+  renderWithProviders,
+  server,
+  url,
+  useTestServer,
+} from "./support";
+
+const launchToken = "invented-launch-token-for-tests";
+const password = "invented-password";
+const setupUrl = "/api/setup";
+const savedCredential = {
+  id: "00000000-0000-4000-8000-000000000020",
+  provider: "openai",
+  label: "Sample service",
+  base_url: null,
+  masked_key: "…demo",
+  tier_models: null,
+  priority: 0,
+  monthly_cap_usd: null,
+  status: "active",
+  created_at: "2026-01-01T00:00:00Z",
+  unreadable: false,
+  cap_unreliable: false,
+  priced: {},
+} satisfies components["schemas"]["CredentialOutput"];
+
+useTestServer();
+
+function reads(key = false, hasProject = false) {
+  server.use(
+    http.get(url("/api/me/credentials"), () =>
+      HttpResponse.json(key ? [savedCredential] : []),
+    ),
+    http.get(url("/api/projects"), () =>
+      HttpResponse.json(hasProject ? [project] : []),
+    ),
+    http.get(url("/api/model-presets"), () => HttpResponse.json([])),
+    http.get(url(`/api/projects/${project.id}`), () =>
+      HttpResponse.json(project),
+    ),
+  );
+}
+
+function freshMeta() {
+  server.use(
+    http.get(url("/api/meta"), () =>
+      HttpResponse.json({ ...meta, setup_required: true }),
+    ),
+  );
+}
+
+async function fillAccount() {
+  const user = userEvent.setup();
+  await user.type(await screen.findByLabelText("Email"), "sample@example.test");
+  await user.type(screen.getByLabelText("Display name"), "Sample author");
+  await user.type(screen.getByLabelText("Password", { exact: true }), password);
+  await user.type(screen.getByLabelText("Confirm password"), password);
+  return user;
+}
+
+it("takes the token out of the address before the router starts", () => {
+  const replaceState = vi.fn();
+  const history = { state: { idx: 0 }, replaceState } as unknown as History;
+  const location = new URL(
+    `https://example.test/setup?source=start#token=${launchToken}`,
+  ) as unknown as Location;
+  expect(captureSetupToken(location, history).current).toBe(launchToken);
+  expect(replaceState).toHaveBeenCalledWith(
+    history.state,
+    "",
+    "/setup?source=start",
+  );
+  expect(
+    captureSetupToken(
+      new URL(
+        "https://example.test/projects#token=ignored",
+      ) as unknown as Location,
+      history,
+    ).current,
+  ).toBeUndefined();
+  expect(replaceState).toHaveBeenCalledTimes(1);
+});
+
+it("offers launcher and command-line recovery when the address has no token", async () => {
+  freshMeta();
+  await renderWithProviders({ path: "/setup" });
+  expect(await screen.findByText(/create-admin/u)).toBeVisible();
+  expect(screen.queryByLabelText("Email")).not.toBeInTheDocument();
+  await accessible();
+});
+
+it("uses the server's expired-token message and removes the form", async () => {
+  freshMeta();
+  const token = { current: launchToken as string | undefined };
+  server.use(
+    http.post(url(setupUrl), () =>
+      error(
+        403,
+        "setup.token_expired",
+        "Open the setup page again from Inkstage.",
+      ),
+    ),
+  );
+  await renderWithProviders({ path: "/setup", setupToken: token });
+  const author = await fillAccount();
+  await author.click(screen.getByRole("button", { name: "Next" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Open the setup page again from Inkstage.",
+  );
+  expect(screen.queryByLabelText("Email")).not.toBeInTheDocument();
+  expect(token.current).toBeUndefined();
+});
+
+it("reloads metadata after a setup 404 and goes to sign-in", async () => {
+  const load = vi.fn(() =>
+    HttpResponse.json({ ...meta, setup_required: true }),
+  );
+  server.use(
+    http.get(url("/api/meta"), load),
+    http.post(url(setupUrl), () => error(404, "not_found")),
+  );
+  await renderWithProviders({
+    path: "/setup",
+    setupToken: { current: launchToken },
+  });
+  const author = await fillAccount();
+  await author.click(screen.getByRole("button", { name: "Next" }));
+  expect(await screen.findByRole("heading", { name: "Sign in" })).toBeVisible();
+  expect(load).toHaveBeenCalledTimes(2);
+});
+
+it("creates the account once, skips the model key, and opens the created project's outline", async () => {
+  freshMeta();
+  reads();
+  const submit = vi.fn(async ({ request }: { request: Request }) => {
+    const body = (await request.json()) as components["schemas"]["SetupInput"];
+    expect(body).toMatchObject({
+      token: launchToken,
+      email: "sample@example.test",
+      locale: "en",
+      password,
+    });
+    return HttpResponse.json(account, { status: 201 });
+  });
+  const create = vi.fn(async ({ request }: { request: Request }) => {
+    expect(await request.json()).toEqual({
+      name: "River Observatory",
+      writing_language: "zh-CN",
+    });
+    return HttpResponse.json(project, { status: 201 });
+  });
+  server.use(
+    http.post(url(setupUrl), submit),
+    http.post(url("/api/projects"), create),
+  );
+  const token = { current: launchToken as string | undefined };
+  await renderWithProviders({ path: "/", setupToken: token });
+  const author = await fillAccount();
+  await author.click(screen.getByRole("button", { name: "Next" }));
+  expect(
+    await screen.findByRole("heading", { name: "Add a model key" }),
+  ).toBeVisible();
+  expect(token.current).toBeUndefined();
+  await author.click(screen.getByRole("button", { name: "Skip for now" }));
+  expect(
+    await screen.findByRole("heading", { name: "First project" }),
+  ).toBeVisible();
+  expect(screen.getByText("Skipped", { exact: true })).toBeVisible();
+  await author.type(screen.getByLabelText("Project name"), "River Observatory");
+  await author.click(screen.getByRole("button", { name: "Create project" }));
+  expect(await screen.findByText(project.name)).toBeVisible();
+  expect(submit).toHaveBeenCalledTimes(1);
+  expect(create).toHaveBeenCalledTimes(1);
+});
+
+it("lets an existing account dismiss the offer and resume project setup without creating another account", async () => {
+  mockSignedIn();
+  reads(true);
+  const submit = vi.fn(() => error(409, "invalid_request"));
+  server.use(http.post(url(setupUrl), submit));
+  const author = userEvent.setup();
+  const opened = await renderWithProviders({ path: "/projects" });
+  expect(
+    await screen.findByRole("link", { name: "Continue first-run setup" }),
+  ).toBeVisible();
+  await author.click(screen.getByRole("button", { name: "Dismiss" }));
+  expect(
+    screen.queryByRole("link", { name: "Continue first-run setup" }),
+  ).not.toBeInTheDocument();
+  opened.unmount();
+  await renderWithProviders({ path: "/setup" });
+  expect(
+    await screen.findByRole("heading", { name: "First project" }),
+  ).toBeVisible();
+  await author.click(
+    screen.getByRole("button", { name: "Import project file" }),
+  );
+  const dialog = within(screen.getByRole("dialog"));
+  const importRequest = vi.fn(async ({ request }: { request: Request }) => {
+    expect(await request.json()).toEqual({ example: true });
+    return HttpResponse.json(
+      {
+        project_id: project.id,
+        counts: {},
+        dropped_references: [],
+      } satisfies components["schemas"]["ImportResult"],
+      { status: 201 },
+    );
+  });
+  server.use(http.post(url("/api/projects/import"), importRequest));
+  await author.upload(
+    dialog.getByLabelText("Project file"),
+    new File(['{"example":true}'], "sample.json", { type: "application/json" }),
+  );
+  await author.click(
+    dialog.getByRole("button", { name: "Import project file" }),
+  );
+  expect(await screen.findByText(project.name)).toBeVisible();
+  expect(importRequest).toHaveBeenCalledTimes(1);
+  expect(submit).not.toHaveBeenCalled();
+});

@@ -1,5 +1,7 @@
 import type { ComponentType } from "react";
 import { matchRoutes } from "react-router";
+import type { User } from "./session-types";
+import type { SetupToken } from "./setup-token";
 
 interface ShellRoute {
   path: string;
@@ -7,6 +9,31 @@ interface ShellRoute {
 }
 
 const routes = new Map<string, ShellRoute>();
+
+export interface SetupScreenProps {
+  user: User | null;
+  token: SetupToken;
+  accountReady: (user: User) => Promise<void>;
+  returnToSignIn: () => Promise<void>;
+  dismissOffer: () => void;
+}
+
+let setup:
+  | {
+      path: "/setup";
+      Screen: ComponentType<SetupScreenProps>;
+      Offer: ComponentType<{ dismiss: () => void }>;
+      AccountHint: ComponentType;
+    }
+  | undefined;
+
+export function registerSetupRoute(route: NonNullable<typeof setup>) {
+  setup = route;
+}
+
+export function setupRoute() {
+  return setup;
+}
 
 export function registerShellRoute(route: ShellRoute) {
   routes.set(route.path, route);
