@@ -1,13 +1,17 @@
 import asyncio
 import json
 from threading import Event
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from app.api import outputs
+from app.services.scene_data import ScenePlan, VersionText
+from app.services.scene_versions import SceneVersions
+from app.services.scenes import SceneStore
 from tests.accounts.test_auth import login
 from tests.isolation.test_assist import configured as configured
 from tests.isolation.test_isolation import OUTPUT_ROUTES, OUTPUTS_PATH, create_project
 from tests.isolation.test_scene_api import make_scene, path, send
+from tests.isolation.test_scenes import writer
 
 
 def novel_path(project):
@@ -117,14 +121,25 @@ async def test_registry_layout_export_and_isolation(
 
 
 async def test_export_runs_through_registry_without_blocking_health(
+    app,
     client,
     configured,
     monkeypatch,
 ):
     project = configured[1]
     endpoint = novel_path(project)
-    scene = await make_scene(client, project, placed=True)
-    await choose(client, project, scene, "Invented body")
+    paragraph = ("字" * 27 + "*[\n") * 1000
+    async with writer(app, configured) as (session, row):
+        store = SceneStore(session, row)
+        versions = SceneVersions(store)
+        for index in range(25):
+            scene = await store.import_scene(
+                ScenePlan(title=f"Sample {index}"), index, None, None
+            )
+            version = await versions.import_version(
+                scene, uuid4(), VersionText(text=paragraph), "author", "chosen", []
+            )
+            await versions.choose(scene.id, version.id)
     actual = outputs.file_output("novel")
     loop = asyncio.get_running_loop()
     started = asyncio.Event()
@@ -138,7 +153,8 @@ async def test_export_runs_through_registry_without_blocking_health(
             assert type(ctx.project_id) is UUID
             assert str(ctx.project_id) == str(project)
             assert not hasattr(ctx, "session")
-            assert ctx.assembly.scenes[0].text == "Invented body"
+            assert len(ctx.assembly.scenes) == 25
+            assert all(scene.text == paragraph for scene in ctx.assembly.scenes)
             calls.append(ctx.form)
             loop.call_soon_threadsafe(started.set)
             assert release.wait(timeout=8)
@@ -157,4 +173,7 @@ async def test_export_runs_through_registry_without_blocking_health(
         release.set()
         response = await download
     assert response.status_code == 200
+    assert (
+        json.loads(response.headers["Inkstage-Output-Report"])["characters"] == 750_000
+    )
     assert calls == ["novel"]

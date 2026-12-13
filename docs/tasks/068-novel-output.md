@@ -16,3 +16,19 @@
 ## Out of scope
 
 Word, EPUB, screenplay rendering, manuscript import, and frontend screens.
+
+## Verification
+
+On Windows, a loaded snapshot of 750,000 characters across 250 scenes rendered
+in a median of 1.20 seconds for plain text and 1.80 seconds for Markdown over
+five runs each. Peak additional traced Python allocations during rendering were
+6.54 MiB and 6.92 MiB, respectively. These measurements exclude database reads
+and the input snapshot. The route test loads 750,000 characters of chosen text
+and checks that a health request completes while its export worker is active.
+
+## Open questions
+
+- A range uses one-based chapter positions, including unnumbered chapters. It
+  keeps the title and front matter and leaves unplaced scenes for whole-book
+  exports. Report counts in the download headers describe the whole book.
+- The format registry lists screenplay with no download formats until T5.
