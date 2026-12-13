@@ -3,15 +3,20 @@ import { useTranslation } from "react-i18next";
 import { CredentialForm, useCredentialActions } from "../keys/public";
 import styles from "./Setup.module.css";
 
-export function KeyStep({ next }: { next: (skipped: boolean) => void }) {
+export type KeyProgress = "skipped" | "not-ready" | "ready";
+
+export function KeyStep({ next }: { next: (status: KeyProgress) => void }) {
   const { t } = useTranslation();
   const actions = useCredentialActions(true);
   const dirty = useRef(false);
   const [saved, setSaved] = useState(false);
+  const [passed, setPassed] = useState(false);
   const [busy, setBusy] = useState(false);
 
   function advance() {
-    if (!dirty.current || window.confirm(t("keys:discard"))) next(!saved);
+    if (!dirty.current || window.confirm(t("keys:discard"))) {
+      next(!saved ? "skipped" : passed ? "ready" : "not-ready");
+    }
   }
 
   return (
@@ -23,7 +28,15 @@ export function KeyStep({ next }: { next: (skipped: boolean) => void }) {
           dirty.current = changed;
         }}
         onBusyChange={setBusy}
-        onSaved={() => setSaved(true)}
+        onSaved={(row) => {
+          setSaved(true);
+          setPassed(false);
+          actions.onComplete(row, true, false);
+        }}
+        onComplete={(row, tested, passed) => {
+          setPassed(passed);
+          actions.onComplete(row, tested, passed);
+        }}
       />
       <div className={styles.actions}>
         {!saved && (

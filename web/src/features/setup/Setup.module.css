@@ -1,5 +1,9 @@
 @import "../../styles/breakpoints.css";
 
+.heading:focus {
+  outline: none;
+}
+
 .content {
   min-inline-size: var(--space-0);
   align-self: center;

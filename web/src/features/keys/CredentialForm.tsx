@@ -49,7 +49,11 @@ export interface CredentialFormProps {
   ) => Promise<PlaygroundResult>;
   onChanged?: () => void;
   onBusyChange?: (busy: boolean) => void;
-  onComplete?: (credential: Credential, tested: boolean) => void;
+  onComplete?: (
+    credential: Credential,
+    tested: boolean,
+    passed: boolean,
+  ) => void;
   onSaved?: (credential: Credential) => void;
   onDirtyChange?: (dirty: boolean) => void;
   onReplace?: () => void;
@@ -115,6 +119,7 @@ export function CredentialForm({
 
   const bothPassed =
     testFinished && tiers.every((tier) => results[tier]?.state === "passed");
+  const anyPassed = tiers.some((tier) => results[tier]?.state === "passed");
   const rejectedTier = tiers.find((tier) => {
     const result = results[tier];
     return result?.state === "failed" && result.rejected;
@@ -258,6 +263,7 @@ export function CredentialForm({
     signal: AbortSignal,
   ) {
     let resultRow = row;
+    let passed = false;
     setTestModels(selected);
     setResults({
       "text.fast": { state: "pending" },
@@ -268,6 +274,7 @@ export function CredentialForm({
       try {
         const result = await test(row.id, selected[tier], signal);
         if (signal.aborted) break;
+        passed = true;
         setResults((current) => ({
           ...current,
           [tier]: { state: "passed", cost: result.cost_usd },
@@ -292,7 +299,7 @@ export function CredentialForm({
         if (failure.stop) break;
       }
     }
-    return resultRow;
+    return { row: resultRow, passed };
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -338,13 +345,14 @@ export function CredentialForm({
       setReplacing(false);
       onChanged?.();
       onSaved?.(row);
+      let passed = false;
       if (shouldTest) {
         const controller = new AbortController();
         activeTest.current = controller;
         setBusy(false);
         onBusyChange?.(false);
         setTesting(true);
-        row = await runTests(
+        const tested = await runTests(
           row,
           {
             "text.fast":
@@ -355,10 +363,12 @@ export function CredentialForm({
           controller.signal,
         );
         if (!mounted.current || controller.signal.aborted) return;
+        row = tested.row;
+        passed = tested.passed;
         setSaved(row);
         setTestFinished(true);
       }
-      onComplete?.(row, shouldTest);
+      onComplete?.(row, shouldTest, passed);
     } catch (error) {
       if (error instanceof ApiError && apiMessage(error)) {
         setSaveError(error);
@@ -799,7 +809,9 @@ export function CredentialForm({
           </>
         )}
       </div>
-      {saveError && <Notice tone="warning">{saveError.message}</Notice>}
+      {saveError && Object.keys(fields).length === 0 && (
+        <Notice tone="warning">{saveError.message}</Notice>
+      )}
       <div ref={resultArea} className={styles.resultArea}>
         <div
           ref={resultRegion}
@@ -827,7 +839,11 @@ export function CredentialForm({
             testFinished &&
             tiers.some((tier) => results[tier]?.state === "failed") && (
               <p className={styles.setupResultHelp}>
-                {t("setup:keyContinueHelp")}
+                {rejectedTier
+                  ? t("setup:keyReplaceHelp")
+                  : anyPassed
+                    ? t("setup:keyContinueHelp")
+                    : t("setup:keyTestFailedHelp")}
               </p>
             )}
         </div>

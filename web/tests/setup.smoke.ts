@@ -54,8 +54,14 @@ test("starts in an empty installation and creates the first outline node", async
   });
   const initialMeta = await page.request.get(origin + "/api/meta");
   expect((await initialMeta.json()).setup_required).toBe(true);
-  await page.goto(origin + "/setup#token=" + encodeURIComponent(token));
-  await expect(page.getByRole("heading", { name: "创建账号" })).toBeVisible();
+  await page.goto(origin + "/setup");
+  const heading = page.getByRole("heading", { name: "创建账号" });
+  await expect(heading).toBeFocused();
+  await expect(heading).toHaveCSS("outline-style", "none");
+  await page.evaluate((value) => {
+    location.hash = "token=" + encodeURIComponent(value);
+  }, token);
+  await expect(page.getByLabel("邮箱")).toBeVisible();
   expect(new URL(page.url()).hash).toBe("");
   expect(
     await page.evaluate(

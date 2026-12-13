@@ -37,6 +37,7 @@ import { NotifyContext } from "./notifications";
 import type { Notice, Notify } from "./notifications";
 import { screenPattern, setupRoute, shellRoutes } from "./routes";
 import type { User } from "./session-types";
+import { watchSetupToken } from "./setup-token";
 import type { SetupToken } from "./setup-token";
 import { UserContext } from "./user-context";
 import styles from "./App.module.css";
@@ -254,6 +255,7 @@ function Shell({
   }
 
   function changeSession(nextUser: User | null) {
+    if (nextUser || identity.current) setSetupCompleted(false);
     session.current?.abort();
     session.current = new AbortController();
     cache.clear();
@@ -299,8 +301,17 @@ function Shell({
   );
 
   const [meta, setMeta] = useState<components["schemas"]["MetaResponse"]>();
-  const [setupUnavailable, setSetupUnavailable] = useState(false);
+  const [setupCompleted, setSetupCompleted] = useState(false);
+  const [, setSetupLinkVersion] = useState(0);
   const [dismissedSetupFor, setDismissedSetupFor] = useState<string>();
+
+  useEffect(
+    () =>
+      watchSetupToken(setupToken, () =>
+        setSetupLinkVersion((value) => value + 1),
+      ),
+    [setupToken],
+  );
 
   useEffect(() => {
     const controller = new AbortController();
@@ -314,7 +325,14 @@ function Shell({
         });
         if (signal.aborted) return;
         setMeta(metadata);
-        if (!metadata?.setup_required) setupToken.current = undefined;
+        if (!metadata?.setup_required) {
+          if (
+            setupToken.current &&
+            routePath(currentLocation.current.pathname) === "/setup"
+          )
+            setSetupCompleted(true);
+          setupToken.current = undefined;
+        }
         const { data } = await api.GET("/api/auth/me", {
           signal,
           cache: "no-store",
@@ -400,14 +418,40 @@ function Shell({
   }
 
   async function returnToSignIn() {
-    setupToken.current = undefined;
-    try {
-      const { data } = await api.GET("/api/meta", { cache: "no-store" });
-      setMeta(data);
-    } finally {
-      setSetupUnavailable(true);
-      void navigate("/login", { replace: true });
+    const { data: metadata } = await api.GET("/api/meta", {
+      cache: "no-store",
+    });
+    if (metadata?.setup_required) {
+      setupToken.current = undefined;
+      setMeta(metadata);
+      return;
     }
+    try {
+      const probe = createApi(
+        language,
+        () => {},
+        undefined,
+        () => session.current!.signal,
+      );
+      const { data: account } = await probe.GET("/api/auth/me", {
+        cache: "no-store",
+      });
+      if (account) {
+        await accountReady(account);
+        setMeta(metadata);
+        return;
+      }
+    } catch (error) {
+      if (
+        !(error instanceof ApiError) ||
+        error.code !== "auth.authentication_required"
+      )
+        throw error;
+    }
+    setupToken.current = undefined;
+    setMeta(metadata);
+    setSetupCompleted(true);
+    void navigate("/login", { replace: true });
   }
 
   async function signOut() {
@@ -489,7 +533,7 @@ function Shell({
     }
 
     const setup = setupRoute();
-    const setupRequired = meta?.setup_required && !setupUnavailable;
+    const setupRequired = meta?.setup_required;
     if (setup && pathname === setup.path && (user || setupRequired)) {
       return (
         <UserContext.Provider value={user}>
@@ -528,6 +572,7 @@ function Shell({
               mode="login"
               submit={signIn}
               sessionEnded={Boolean(address.current?.userId)}
+              setupCompleted={setupCompleted}
             />
           </Main>
         </>

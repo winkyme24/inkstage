@@ -11,3 +11,18 @@ export function captureSetupToken(
   history.replaceState(history.state, "", location.pathname + location.search);
   return { current };
 }
+
+export function watchSetupToken(token: SetupToken, changed: () => void) {
+  function capture() {
+    if (
+      !/^\/setup\/?$/u.test(window.location.pathname) ||
+      !window.location.hash
+    )
+      return;
+    token.current = captureSetupToken(window.location, window.history).current;
+    changed();
+  }
+  window.addEventListener("hashchange", capture);
+  capture();
+  return () => window.removeEventListener("hashchange", capture);
+}

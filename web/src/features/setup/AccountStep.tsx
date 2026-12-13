@@ -30,8 +30,8 @@ export function AccountStep({
       ])
     : {};
 
-  if (expired) return <Notice tone="warning">{expired}</Notice>;
-  if (!token.current)
+  const linkExpired = !token.current && expired;
+  if (!token.current && !linkExpired)
     return <p>{t("setup:missingToken", { command: "create-admin" })}</p>;
 
   return (
@@ -40,7 +40,8 @@ export function AccountStep({
       {...form.events}
       onSubmit={form.submit(async (values, element) => {
         setPasswordError(undefined);
-        if (!token.current) return;
+        const submittedToken = token.current;
+        if (!submittedToken) return false;
         const password = String(values.get("password") ?? "");
         if (
           Array.from(password).length < 10 ||
@@ -58,7 +59,7 @@ export function AccountStep({
         try {
           const { data } = await api.POST("/api/setup", {
             body: {
-              token: token.current,
+              token: submittedToken,
               locale,
               email: String(values.get("email") ?? "").trim(),
               display_name: String(values.get("display_name") ?? "").trim(),
@@ -74,11 +75,16 @@ export function AccountStep({
             failure instanceof ApiError &&
             failure.code === "setup.token_expired"
           ) {
-            token.current = undefined;
-            element.reset();
-            setExpired(failure.message);
+            if (token.current === submittedToken) {
+              token.current = undefined;
+              for (const name of ["password", "confirmation"]) {
+                const input = element.elements.namedItem(name);
+                if (input instanceof HTMLInputElement) input.value = "";
+              }
+              setExpired(failure.message);
+            }
+            return false;
           } else if (failure instanceof ApiError && failure.status === 404) {
-            element.reset();
             await returnToSignIn();
           } else {
             throw failure;
@@ -170,11 +176,15 @@ export function AccountStep({
           />
         )}
       />
-      {form.error && <Notice tone="warning">{form.error.message}</Notice>}
+      {linkExpired && <Notice tone="warning">{linkExpired}</Notice>}
+      {form.error && Object.keys(fields).length === 0 && (
+        <Notice tone="warning">{form.error.message}</Notice>
+      )}
       <div className={styles.actions}>
         <button
           type="submit"
           className={styles.primary}
+          disabled={Boolean(linkExpired)}
           aria-disabled={form.busy || undefined}
         >
           {form.busy ? t("patterns:saving") : t("setup:next")}

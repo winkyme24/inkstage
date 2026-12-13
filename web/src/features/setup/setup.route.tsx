@@ -10,6 +10,7 @@ import { useSignedInUser } from "../../shell/user-context";
 import paper from "../../shell/AuthScreen.module.css";
 import { AccountStep } from "./AccountStep";
 import { KeyStep } from "./KeyStep";
+import type { KeyProgress } from "./KeyStep";
 import { ProjectStep } from "./ProjectStep";
 import { useModelsAvailable, useProjectsAvailable } from "./availability";
 import styles from "./Setup.module.css";
@@ -18,7 +19,13 @@ type Step = "account" | "key" | "project";
 const steps = ["account", "key", "project"] as const;
 const markers = ["①", "②", "③"];
 
-function Progress({ step, skippedKey }: { step?: Step; skippedKey: boolean }) {
+function Progress({
+  step,
+  keyProgress,
+}: {
+  step?: Step;
+  keyProgress: KeyProgress;
+}) {
   const { t } = useTranslation();
   const labels = [
     t("setup:accountStep"),
@@ -35,12 +42,17 @@ function Progress({ step, skippedKey }: { step?: Step; skippedKey: boolean }) {
       {steps.map((item, index) => (
         <li key={item} aria-current={item === step ? "step" : undefined}>
           <span aria-hidden="true">
-            {index < current && !(item === "key" && skippedKey)
+            {index < current && (item !== "key" || keyProgress === "ready")
               ? "✓"
               : markers[index]}
           </span>{" "}
           {labels[index]}
-          {item === "key" && skippedKey && <small>{t("setup:skipped")}</small>}
+          {item === "key" && index < current && keyProgress === "skipped" && (
+            <small>{t("setup:skipped")}</small>
+          )}
+          {item === "key" && index < current && keyProgress === "not-ready" && (
+            <small>{t("setup:keyNotReady")}</small>
+          )}
         </li>
       ))}
     </ol>
@@ -82,7 +94,7 @@ function SetupScreen({
   const key = useModelsAvailable(user?.id);
   const project = useProjectsAvailable(user?.id);
   const [active, setActive] = useState<Step>();
-  const [skippedKey, setSkippedKey] = useState(false);
+  const [keyProgress, setKeyProgress] = useState<KeyProgress>();
   const title = useRef<HTMLHeadingElement>(null);
   const step = user
     ? (active ?? (key.data === false ? "key" : "project"))
@@ -128,16 +140,17 @@ function SetupScreen({
       <AccountHeader>
         <Progress
           step={loadingOrFailed ? undefined : step}
-          skippedKey={skippedKey}
+          keyProgress={keyProgress ?? (key.data ? "ready" : "not-ready")}
         />
       </AccountHeader>
       <main id="main" className={paper.setup}>
         <section className={paper.panel}>
           <div className={paper.intro}>
-            <h1 ref={title} tabIndex={-1}>
+            <h1 className={styles.heading} ref={title} tabIndex={-1}>
               {heading}
             </h1>
             {!loadingOrFailed && <p>{description}</p>}
+            {step === "account" && <p>{t("setup:passwordRecovery")}</p>}
             <img className={paper.art} src="/assets/lighthouse.svg" alt="" />
           </div>
           <div className={styles.content}>
@@ -163,8 +176,8 @@ function SetupScreen({
               />
             ) : step === "key" ? (
               <KeyStep
-                next={(skipped) => {
-                  setSkippedKey(skipped);
+                next={(status) => {
+                  setKeyProgress(status);
                   if (project.data) {
                     dismissOffer();
                     void navigate("/projects", { replace: true });

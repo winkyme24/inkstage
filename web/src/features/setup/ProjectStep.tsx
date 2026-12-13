@@ -9,7 +9,10 @@ import { Field } from "../../shared/Fields";
 import { Notice } from "../../shared/Notice";
 import { useApi } from "../../shell/api-context";
 import { projectPath } from "../../shell/last-project";
-import { rememberDroppedReferences } from "../projects/public";
+import {
+  rememberDroppedReferences,
+  writingLanguages,
+} from "../projects/public";
 import { useSetupForm } from "./useSetupForm";
 import styles from "./Setup.module.css";
 
@@ -93,7 +96,15 @@ function ImportProject({
             />
           )}
         />
-        {form.error && <Notice tone="warning">{form.error.message}</Notice>}
+        {form.error && (
+          <Notice tone="warning">
+            {form.error.code === "validation_failed"
+              ? t("projects:importInvalid")
+              : form.error.code === "import.unsupported_version"
+                ? t("projects:importUpgrade")
+                : form.error.message}
+          </Notice>
+        )}
       </form>
     </Dialog>
   );
@@ -106,6 +117,7 @@ export function ProjectStep({ finish }: { finish: () => void }) {
   const navigate = useNavigate();
   const form = useSetupForm();
   const [importing, setImporting] = useState(false);
+  const [writingLanguage, setWritingLanguage] = useState("zh-CN");
   const fields = form.error
     ? fieldErrors(form.error, i18n, ["name", "writing_language"])
     : {};
@@ -129,9 +141,10 @@ export function ProjectStep({ finish }: { finish: () => void }) {
             const { data } = await api.POST("/api/projects", {
               body: {
                 name: String(values.get("name") ?? "").trim(),
-                writing_language: String(
-                  values.get("writing_language") ?? "zh-CN",
-                ),
+                writing_language:
+                  writingLanguage === "other"
+                    ? String(values.get("custom_language") ?? "").trim()
+                    : writingLanguage,
               },
             });
             if (data) openProject(data.id);
@@ -155,23 +168,51 @@ export function ProjectStep({ finish }: { finish: () => void }) {
         />
         <Field
           label={t("setup:writingLanguage")}
-          error={fields.writing_language}
+          error={
+            writingLanguage !== "other" ? fields.writing_language : undefined
+          }
           control={(props) => (
             <select
               {...props}
               name="writing_language"
-              defaultValue="zh-CN"
+              value={writingLanguage}
               disabled={form.busy}
+              onChange={(event) =>
+                setWritingLanguage(event.currentTarget.value)
+              }
             >
-              <option value="zh-CN">{t("common:codes.Locale.zh-CN")}</option>
-              <option value="en">{t("common:codes.Locale.en")}</option>
+              {writingLanguages(t, i18n.language).map(({ code, label }) => (
+                <option key={code} value={code}>
+                  {label}
+                </option>
+              ))}
+              <option value="other">{t("projects:languages.other")}</option>
             </select>
           )}
         />
+        {writingLanguage === "other" && (
+          <Field
+            label={t("projects:writingLanguageCode")}
+            hint={t("projects:writingLanguageHint")}
+            error={fields.writing_language}
+            control={(props) => (
+              <input
+                {...props}
+                name="custom_language"
+                required
+                disabled={form.busy}
+              />
+            )}
+          />
+        )}
         <div className={styles.migration}>
-          <Notice>{t("setup:migration")}</Notice>
+          <Notice>
+            {t("setup:migration")} {t("transfer:exclusions")}
+          </Notice>
         </div>
-        {form.error && <Notice tone="warning">{form.error.message}</Notice>}
+        {form.error && Object.keys(fields).length === 0 && (
+          <Notice tone="warning">{form.error.message}</Notice>
+        )}
         <div className={styles.actions}>
           <button
             type="button"
