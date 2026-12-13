@@ -414,6 +414,24 @@
   font-weight: var(--weight-normal);
 }
 
+@media not (--breakpoint-wide-inline), not (--breakpoint-wide-block) {
+  .page[data-kind="account"][data-compact] {
+    padding-block-start: var(--pattern-section-top);
+  }
+
+  .page[data-kind="account"][data-compact] .pageHeading {
+    margin-block-end: var(--space-3);
+  }
+
+  .table[data-compact] tbody :is(th, td) {
+    padding-block: var(--space-icon);
+  }
+
+  .table[data-compact] thead th {
+    padding-block: var(--space-2);
+  }
+}
+
 .table [data-kind="number"] {
   text-align: end;
   white-space: nowrap;

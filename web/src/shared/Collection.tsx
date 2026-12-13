@@ -147,6 +147,7 @@ export function DataTable<Row>({
   rowId,
   state = "ready",
   empty,
+  compact,
 }: {
   caption: string;
   columns: readonly Column<Row>[];
@@ -154,6 +155,7 @@ export function DataTable<Row>({
   rowId: (row: Row) => string;
   state?: "loading" | "refreshing" | "ready";
   empty?: ReactNode;
+  compact?: boolean;
 }) {
   const { t } = useTranslation();
   return (
@@ -165,6 +167,7 @@ export function DataTable<Row>({
     >
       <table
         className={styles.table}
+        data-compact={compact || undefined}
         aria-busy={state === "refreshing" || undefined}
       >
         <caption>{caption}</caption>
