@@ -38,6 +38,7 @@ from app.services.outline_data import (
     Placement,
     Title,
 )
+from app.services.scenes import live_node_links
 
 type LocalCard = Annotated[str, Field(pattern=r"^new:(0|[1-9][0-9]*)$", max_length=6)]
 NODE_TOOLS = NODE_BEAT_TOOLS | {"free_question"}
@@ -163,15 +164,17 @@ def landing(
     fix_anchor: bool,
     *,
     tool: str,
+    linked: set[UUID],
 ) -> tuple[Placement, OutlineNode | None]:
     anchored = next((node for node in nodes if node.id == anchor.node_id), None)
     candidate = anchored or (span[0] if len(span) == 1 else None)
-    # Replacing a leaf gap cannot delete any of the author's existing beats.
+    # A scene keeps its linked gap, even when the outline has no beats under it.
     replace = (
         candidate
         if candidate is not None
         and candidate.state == "open"
         and not candidate.pinned
+        and candidate.id not in linked
         and not fix_anchor
         and tool not in NODE_BEAT_TOOLS
         and all(node.parent_id != candidate.id for node in nodes)
@@ -182,6 +185,14 @@ def landing(
             raise invalid_field("body.parent_id", "outline_parent_unplaced")
         if replace is not None:
             return Placement(parent_id=replace.parent_id, before_id=replace.id), replace
+        if (
+            anchored.id in linked
+            and anchored.state == "open"
+            and all(node.parent_id != anchored.id for node in nodes)
+            and tool not in NODE_BEAT_TOOLS
+            and not fix_anchor
+        ):
+            return Placement(parent_id=anchored.parent_id, before_id=anchored.id), None
         return Placement(parent_id=anchored.id), None
     return (
         Placement(
@@ -285,7 +296,15 @@ async def adopt_nodes(
     span = check_context(
         anchor, nodes, run.manifest, data.accept_changes, tool=run.tool
     )
-    placement, replaced = landing(anchor, span, nodes, data.fix_anchor, tool=run.tool)
+    candidates = {
+        value
+        for value in (anchor.node_id, span[0].id if len(span) == 1 else None)
+        if value is not None
+    }
+    linked = await live_node_links(session, project, candidates)
+    placement, replaced = landing(
+        anchor, span, nodes, data.fix_anchor, tool=run.tool, linked=linked
+    )
     effects = AdoptionEffects(schema_version=2)
     if replaced is not None:
         effects.gap_replaced = gap_effect(replaced, nodes)

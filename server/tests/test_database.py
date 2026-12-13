@@ -20,6 +20,7 @@ from sqlalchemy.exc import IntegrityError, StatementError
 from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
+from app.core.ownership import unscoped
 from app.db.base import NAMING_CONVENTION, RecordMixin
 from app.db.session import SessionDependency, make_session_factory
 from app.db.types import Nusd, UTCDateTime
@@ -60,7 +61,8 @@ async def test_types_roundtrip(engine: AsyncEngine, sample_table: None) -> None:
         identifier = row.id
         assert isinstance(identifier, UUID)
     async with factory() as session:
-        restored = await session.get(Sample, identifier)
+        with unscoped("Read the test-only type fixture"):
+            restored = await session.get(Sample, identifier)
         assert restored is not None
         assert restored.created_at == instant.astimezone(UTC)
         assert restored.created_at.tzinfo is UTC
@@ -128,7 +130,8 @@ async def test_session_commit_and_rollback(
     assert (await client.post("/test-transaction/false")).status_code == 200
     assert (await client.post("/test-transaction/true")).status_code == 404
     async with make_session_factory(engine)() as session:
-        rows = list((await session.scalars(select(Sample))).all())
+        with unscoped("Read the test-only transaction fixture"):
+            rows = list((await session.scalars(select(Sample))).all())
     assert len(rows) == 1
 
 
@@ -145,7 +148,8 @@ async def test_commit_failure_returns_error(
     assert response.status_code == 500
     assert response.json()["error"]["code"] == "internal_error"
     async with make_session_factory(engine)() as session:
-        assert list((await session.scalars(select(Sample))).all()) == []
+        with unscoped("Read the test-only transaction fixture"):
+            assert list((await session.scalars(select(Sample))).all()) == []
 
 
 def test_utc_type_none(engine: AsyncEngine) -> None:

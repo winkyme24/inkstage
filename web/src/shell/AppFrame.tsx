@@ -85,6 +85,7 @@ export function AppFrame({
   }
 
   const projectLinks = project && !projectMissing ? links("project") : [];
+  const projectActions = loadedProject ? projectHeaderActions() : [];
   return (
     <div
       className={styles.frame}
@@ -100,7 +101,10 @@ export function AppFrame({
       <a className={styles.skip} href="#main">
         {t("shell:skip")}
       </a>
-      <header className={styles.header}>
+      <header
+        className={styles.header}
+        data-project-actions={projectActions.length > 0 || undefined}
+      >
         <Brand />
         {projectLabel && (
           <span className={styles.project}>
@@ -124,12 +128,11 @@ export function AppFrame({
           <span className={styles.receiptSlot}>
             <SavedReceipt revision={savedRevision} onHeader />
           </span>
-          {loadedProject &&
-            projectHeaderActions().map(({ id, Component }) => (
-              <RenderBoundary key={id} fallback={null}>
-                <Component />
-              </RenderBoundary>
-            ))}
+          {projectActions.map(({ id, Component }) => (
+            <RenderBoundary key={id} fallback={null}>
+              <Component />
+            </RenderBoundary>
+          ))}
           <div className={styles.account}>
             <nav aria-label={t("shell:accountNav")} className={styles.nav}>
               {links("account")}

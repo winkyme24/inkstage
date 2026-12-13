@@ -29,6 +29,11 @@ from app.db.models import (
     OutlineNode,
     Project,
     ProjectRule,
+    Scene,
+    SceneCast,
+    SceneDraft,
+    SceneNode,
+    SceneVersion,
 )
 from app.db.session import make_session_factory
 from app.services.projects import project_children, project_repository
@@ -41,6 +46,7 @@ from .test_usage_isolation import METERING_REGISTRY, METERING_ROUTES
 PROJECT_BODY = {"name": "Sample project", "writing_language": "zh-Hans"}
 RULE_BODY = {"text": "Accept sample exception", "applies_to": "setting"}
 SETTINGS_PATH = "/api/projects/{project_id}/settings"
+WRITING_PATH = "/api/projects/{project_id}/writing"
 
 
 @dataclass(frozen=True)
@@ -178,6 +184,33 @@ ROUTE_ALLOW_LIST = {
     ("GET", "/redoc"): "Public ReDoc documentation.",
 }
 
+SCENES_PATH = "/api/projects/{project_id}/scenes"
+SCENE_ROUTES = {
+    (method, SCENES_PATH + suffix)
+    for method, suffix in (
+        ("GET", ""),
+        ("POST", ""),
+        ("GET", "/assembly"),
+        ("POST", "/{scene_id}/context-preview"),
+        ("GET", "/{scene_id}"),
+        ("PATCH", "/{scene_id}"),
+        ("DELETE", "/{scene_id}"),
+        ("POST", "/{scene_id}/move"),
+        ("POST", "/{scene_id}/restore"),
+        ("POST", "/{scene_id}/erase"),
+        ("GET", "/{scene_id}/draft"),
+        ("PUT", "/{scene_id}/draft"),
+        ("POST", "/{scene_id}/draft/replace"),
+        ("GET", "/{scene_id}/versions"),
+        ("POST", "/{scene_id}/versions"),
+        ("GET", "/{scene_id}/versions/{version_id}"),
+        ("PATCH", "/{scene_id}/versions/{version_id}"),
+        ("DELETE", "/{scene_id}/versions/{version_id}"),
+        ("PUT", "/{scene_id}/chosen"),
+        ("DELETE", "/{scene_id}/chosen"),
+    )
+}
+
 
 def assert_route_coverage(app: FastAPI) -> None:
     actual: set[tuple[str, str]] = set()
@@ -189,11 +222,13 @@ def assert_route_coverage(app: FastAPI) -> None:
     covered = (
         METERING_ROUTES
         | ASSIST_ROUTES
+        | SCENE_ROUTES
         | {
             ("GET", "/api/projects/{project_id}/export"),
             ("POST", "/api/projects/import"),
         }
         | {("GET", SETTINGS_PATH), ("PUT", SETTINGS_PATH)}
+        | {("GET", WRITING_PATH), ("PUT", WRITING_PATH)}
     )
     for resource in REGISTRY.values():
         covered.update(resource.routes)
@@ -226,6 +261,7 @@ def test_route_completeness_detects_unregistered_route(app: FastAPI) -> None:
 # These tables store account, authentication and platform audit infrastructure.
 # They have no creative-content owner and are deliberately excluded from isolation.
 INFRASTRUCTURE_TABLES = frozenset({"users", "sessions", "audit_log"})
+SCENE_STORE_REGISTRY = {Scene, SceneCast, SceneNode, SceneDraft, SceneVersion}
 
 
 def test_isolation_registry_covers_all_owned_models() -> None:
@@ -240,6 +276,7 @@ def test_isolation_registry_covers_all_owned_models() -> None:
         | set(METERING_REGISTRY)
         | set(HISTORY_REGISTRY)
         | ASSIST_REGISTRY
+        | SCENE_STORE_REGISTRY
     )
     owned_tables = {model.__tablename__ for model in owned}
     assert not owned_tables & INFRASTRUCTURE_TABLES
