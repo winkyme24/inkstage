@@ -11,6 +11,7 @@
     "lint": "eslint . && prettier --check .",
     "type-check": "tsc --noEmit && tsc --project tsconfig.tools.json",
     "test": "vitest run",
+    "smoke": "pnpm build && playwright test",
     "build": "vite build",
     "export:api": "node scripts/export-openapi.mjs",
     "gen:api": "openapi-typescript src/api/openapi.json -o src/api/schema.d.ts"
@@ -25,6 +26,7 @@
     "react-router": "^8.5.4"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.15",
