@@ -1,4 +1,5 @@
 import asyncio
+from random import Random
 from uuid import UUID
 
 import pytest
@@ -174,9 +175,9 @@ async def test_restore_checks_the_original_slot(
         )
         assert moved.status_code == 200, moved.text
     restored = await restore(client, outline, node)
-    if change == "one":
+    if change in {"one", "both"}:
         assert restored["parent_id"] == parent["id"]
-        assert restored["position"] < right["position"]
+        assert restored["position"] == node["position"]
     else:
         assert restored["parent_id"] is None and restored["position"] is None
 
@@ -268,16 +269,168 @@ async def test_manual_restore_protects_adopted_work_from_undo(
     assert restored["revision"] == replacement["revision"] + 1
 
     target = detail_url(project_id, adopted)
-    reason = "moved" if replace_gap else "edited"
     await assert_refused(
-        client, target, {"id": replacement["id"], "kind": "node", "reason": reason}
+        client, target, {"id": replacement["id"], "kind": "node", "reason": "edited"}
     )
     report = await undo(client, target, keep=True)
     assert report["gap"] == ("kept" if replace_gap else None)
-    assert (await trash(client, outline))["tree"] == []
-    assert (await client.post(f"{outline}/{anchor['id']}/restore")).status_code == 404
+    assert [row["id"] for row in (await trash(client, outline))["tree"]] == (
+        [anchor["id"]] if replace_gap else []
+    )
     assert (await client.get(f"{outline}/{replacement['id']}")).status_code == 200
     await delete(client, outline, restored)
     assert (await restore(client, outline, replacement))["revision"] == (
         restored["revision"] + 1
     )
+
+
+@pytest.mark.parametrize(
+    ("titles", "deletions"),
+    [
+        ("LABR", "AB"),
+        ("ABC", "CB"),
+        ("ABC", "AB"),
+        ("ABC", "ABC"),
+    ],
+)
+async def test_restore_neighbours_in_deletion_order(
+    client: AsyncClient, outline: str, titles: str, deletions: str
+) -> None:
+    originals = {title: await create(client, outline, title) for title in titles}
+    for title in deletions:
+        await delete(client, outline, originals[title])
+    for title in deletions:
+        restored = await restore(client, outline, originals[title])
+        assert restored["position"] == originals[title]["position"]
+    live = (await client.get(outline)).json()
+    assert [node["title"] for node in live["tree"]] == list(titles)
+    assert live["unplaced"] == []
+
+
+async def test_restore_uses_anchors_when_saved_position_is_now_occupied(
+    client: AsyncClient, outline: str
+) -> None:
+    left = await create(client, outline, "Left")
+    deleted = await create(client, outline, "Deleted")
+    right = await create(client, outline, "Right")
+    await delete(client, outline, deleted)
+    occupant = await create(client, outline, "Occupant", after_id=left["id"])
+    assert occupant["position"] == deleted["position"]
+    restored = await restore(client, outline, deleted)
+    assert left["position"] < restored["position"] < occupant["position"]
+    live = (await client.get(outline)).json()["tree"]
+    assert [row["id"] for row in live] == [
+        left["id"],
+        deleted["id"],
+        occupant["id"],
+        right["id"],
+    ]
+
+
+async def test_restore_chapters_with_scenes_in_deletion_order(
+    client: AsyncClient, outline: str
+) -> None:
+    first = await create(client, outline, "Part 1")
+    second = await create(client, outline, "Part 2")
+    chapters = [
+        await create(client, outline, f"Chapter {index}", parent_id=first["id"])
+        for index in range(3)
+    ]
+    scenes = [
+        await create(client, outline, "Scene", parent_id=chapter["id"])
+        for chapter in chapters
+    ]
+    for chapter in reversed(chapters[1:]):
+        await delete(client, outline, chapter)
+    for chapter in reversed(chapters[1:]):
+        restored = await restore(client, outline, chapter)
+        assert restored["parent_id"] == first["id"]
+        assert restored["position"] == chapter["position"]
+    [part_one, part_two] = (await client.get(outline)).json()["tree"]
+    assert part_two["id"] == second["id"]
+    assert [node["id"] for node in part_one["children"]] == [
+        chapter["id"] for chapter in chapters
+    ]
+    assert [node["children"][0]["id"] for node in part_one["children"]] == [
+        scene["id"] for scene in scenes
+    ]
+
+
+@pytest.mark.parametrize("seed", [22, 34, 66])
+async def test_random_restore_order_matches_sibling_model(
+    client: AsyncClient, outline: str, seed: int
+) -> None:
+    random = Random(seed)
+    originals = [await create(client, outline, f"Beat {index}") for index in range(8)]
+    current = {row["id"]: row for row in originals}
+    deleted: set[str] = set()
+    for _ in range(28):
+        node = random.choice(originals)
+        node_id = node["id"]
+        if node_id in deleted:
+            restored = await restore(client, outline, node)
+            assert restored["revision"] == current[node_id]["revision"] + 1
+            current[node_id] = restored
+            deleted.remove(node_id)
+        else:
+            await delete(client, outline, current[node_id])
+            deleted.add(node_id)
+        live = (await client.get(outline)).json()
+        assert live["unplaced"] == []
+        assert [row["id"] for row in live["tree"]] == [
+            row["id"] for row in originals if row["id"] not in deleted
+        ]
+        assert {row["id"] for row in (await trash(client, outline))["tree"]} == deleted
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+async def test_restore_retained_gap_without_interfering_with_other_undo(
+    client: AsyncClient, configured: Configured, engine: AsyncEngine, legacy: bool
+) -> None:
+    _, project_id, _, _ = configured
+    outline = outline_url(project_id)
+    anchor = await create(client, outline, "Original gap", state="open")
+    earlier = await adopt_at(
+        client,
+        configured,
+        anchor["id"],
+        [{"title": "Gap", "state": "open", "body": "Initial text"}],
+    )
+    [gap] = earlier["nodes"]
+    revised = await client.patch(
+        f"{outline}/{gap['id']}", json={"revision": 1, "body": "Author revision"}
+    )
+    assert revised.status_code == 200, revised.text
+    later = await adopt_at(client, configured, gap["id"])
+    [replacement] = later["nodes"]
+    revised_replacement = await client.patch(
+        f"{outline}/{replacement['id']}",
+        json={"revision": 1, "body": "Author replacement revision"},
+    )
+    assert revised_replacement.status_code == 200, revised_replacement.text
+    assert (await client.post(f"{outline}/{gap['id']}/restore")).status_code == 404
+
+    later_url = detail_url(project_id, later)
+    assert (await undo(client, later_url, keep=True))["gap"] == "kept"
+    if legacy:
+        await legacy_deletions(engine, outline)
+    [entry] = (await trash(client, outline, bodies=True))["tree"]
+    assert entry["id"] == gap["id"] and entry["body"] == "Author revision"
+    recovered = await restore(client, outline, gap)
+    assert recovered["body"] == entry["body"] and recovered["revision"] == 3
+    assert recovered["position"] is None
+    assert (await client.post(f"{outline}/{gap['id']}/restore")).status_code == 404
+    assert (await client.post(f"{later_url}/undo")).json()["error"]["code"] == (
+        "assist.already_undone"
+    )
+
+    earlier_url = detail_url(project_id, earlier)
+    await assert_refused(
+        client, earlier_url, {"id": gap["id"], "kind": "node", "reason": "moved"}
+    )
+    await delete(client, outline, recovered)
+    assert (await undo(client, earlier_url))["gap"] == "restored_elsewhere"
+    assert (await client.get(f"{outline}/{replacement['id']}")).json() == (
+        revised_replacement.json()
+    )
+    assert (await restore(client, outline, gap))["body"] == "Author revision"

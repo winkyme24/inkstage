@@ -154,7 +154,8 @@ class OutlineStore:
         )
 
     async def trash(self) -> list[OutlineBranch]:
-        return deleted_branches(await restorable_nodes(self._including_deleted))
+        nodes, _ = await restorable_nodes(self._including_deleted)
+        return deleted_branches(nodes)
 
     async def has_origin(self, item_id: UUID) -> bool:
         return bool(
@@ -388,7 +389,7 @@ class OutlineStore:
         root = await self._for_edit(node_id, revision)
         live = await self.list_nodes()
         subtree = outline_branches(live)[node_id]
-        deletion: dict[str, str | None] = {"kind": "assist"}
+        deletion: dict[str, str | None] = {"kind": "assist_gap"}
         root_deletion = deletion
         if not for_adoption:
             deletion = {"batch": str(uuid4())}
@@ -404,21 +405,25 @@ class OutlineStore:
 
     async def restore(self, node_id: UUID) -> OutlineBranch:
         self._require_lock()
+        nodes, retained_gaps = await restorable_nodes(self._including_deleted)
         subtree = next(
-            (branch for branch in await self.trash() if branch.node.id == node_id),
+            (branch for branch in deleted_branches(nodes) if branch.node.id == node_id),
             None,
         )
         if subtree is None:
             raise AppError("not_found", 404)
         root = subtree.node
-        placement = restore_placement(
-            root, subtree_height(subtree), await self.list_nodes()
-        )
+        placement, position = None, None
+        if node_id not in retained_gaps:
+            placement, position = restore_placement(
+                root, subtree_height(subtree), await self.list_nodes()
+            )
         # Unplaced fragments are leaves. Keep a subtree together at the end
         # of the top-level tree when its original slot cannot accept it.
         if placement is None and subtree.children:
             placement = Placement()
-        position = await self._position(placement) if placement is not None else None
+        if placement is not None and position is None:
+            position = await self._position(placement)
         order = await self._next_unplaced_order() if placement is None else None
         now = utc_now()
         for node in subtree.walk():
