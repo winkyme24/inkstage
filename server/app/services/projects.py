@@ -1,4 +1,4 @@
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterable, Sequence
 from contextlib import asynccontextmanager
 from uuid import UUID
 
@@ -43,10 +43,20 @@ class ProjectChildRepository[Child: ProjectChildMixin](OwnedRepository[Child]):
         values["project_id"] = self.project_id
         return await super().create(**values)
 
+    async def create_many(self, rows: Sequence[dict[str, object]]) -> list[Child]:
+        return await super().create_many(
+            [{**row, "project_id": self.project_id} for row in rows]
+        )
+
     async def update(self, identifier: UUID, **values: object) -> Child:
         if "project_id" in values:
             raise ValueError("A project child cannot be moved to another project")
         return await super().update(identifier, **values)
+
+    async def update_many(self, identifiers: Iterable[UUID], **values: object) -> None:
+        if "project_id" in values:
+            raise ValueError("A project child cannot be moved to another project")
+        await super().update_many(identifiers, **values)
 
 
 async def project_children[Child: ProjectChildMixin](

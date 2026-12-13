@@ -2,11 +2,12 @@ from collections.abc import AsyncIterator, Iterable, Iterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
+from itertools import batched
 from uuid import UUID, uuid4
 
-from sqlalchemy import select, true
+from sqlalchemy import case, select, true
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-from sqlalchemy.orm import load_only
+from sqlalchemy.orm import InstrumentedAttribute, load_only
 
 from app.core.errors import AppError
 from app.core.ownership import read_from_visible
@@ -29,10 +30,15 @@ from app.services.outline_data import (
     State,
 )
 from app.services.outline_order import (
+    MAX_POSITION as MAX_POSITION,
+)
+from app.services.outline_order import (
     POSITION_GAP as POSITION_GAP,
 )
 from app.services.outline_order import (
+    plan_arranged_positions,
     plan_unplaced_append,
+    positions_between,
     reserved_orders,
     unplaced_key,
 )
@@ -48,7 +54,8 @@ from app.services.projects import (
     project_writer,
 )
 
-MAX_POSITION = 2**63 - 1
+ORDER_WRITE_BATCH = 250
+PLACEMENT_WRITE_BATCH = 150
 
 
 @dataclass
@@ -60,6 +67,28 @@ class OutlineBranch:
         yield self.node
         for child in self.children:
             yield from child.walk()
+
+
+@dataclass
+class NewOutlineNode:
+    data: NodeFields
+    parent_id: UUID | None
+    position: int | None
+    path: str
+    created_at: datetime | None = None
+    unplaced_order: int | None = None
+    id: UUID = field(default_factory=uuid4, init=False)
+
+
+def node_values(data: NodeFields) -> dict[str, object]:
+    return {
+        "title": data.title,
+        "body": data.body,
+        "purpose": data.purpose,
+        "state": data.state,
+        "pinned": data.pinned,
+        "entity_ids": [str(value) for value in data.entity_ids],
+    }
 
 
 def deleted_branches(nodes: list[OutlineNode]) -> list[OutlineBranch]:
@@ -231,23 +260,14 @@ class OutlineStore:
             parent_id = parent.parent_id
         return depth
 
-    async def arrange_placement(
-        self, parent_id: UUID | None, after_id: UUID | None
-    ) -> Placement:
-        self._require_lock()
-        if after_id is not None:
-            return Placement(parent_id=parent_id, after_id=after_id)
-        first = await self._nodes.list(
-            limit=1,
-            extra=(
-                OutlineNode.parent_id == parent_id,
-                OutlineNode.position.is_not(None),
-            ),
-            order_by=(OutlineNode.position.asc(), OutlineNode.id.asc()),
-        )
-        return Placement(parent_id=parent_id, before_id=first[0].id if first else None)
-
     async def _position(self, placement: Placement, moving: UUID | None = None) -> int:
+        return (await self._positions(placement, 1, moving=moving))[0]
+
+    async def _positions(
+        self, placement: Placement, count: int, *, moving: UUID | None = None
+    ) -> list[int]:
+        if not count:
+            return []
         criteria = [
             OutlineNode.parent_id == placement.parent_id,
             OutlineNode.position.is_not(None),
@@ -272,23 +292,25 @@ class OutlineStore:
 
         lower = siblings[index - 1].position if index else 0
         assert lower is not None
-        if index == len(siblings):
-            if lower <= MAX_POSITION - POSITION_GAP:
-                return lower + POSITION_GAP
-        else:
-            upper = siblings[index].position
-            assert upper is not None
-            if upper - lower > 1:
-                return (lower + upper) // 2
+        upper = siblings[index].position if index < len(siblings) else None
+        if (positions := positions_between(lower, upper, count)) is not None:
+            return positions
 
-        now = utc_now()
-        for i, sibling in enumerate(siblings, start=1):
-            position = i * POSITION_GAP
-            if sibling.position != position:
-                await self._nodes.update(sibling.id, position=position, updated_at=now)
-        if index == len(siblings):
-            return (index + 1) * POSITION_GAP
-        return index * POSITION_GAP + POSITION_GAP // 2
+        await self._assign_orders(
+            OutlineNode.position,
+            {
+                sibling.id: i * POSITION_GAP
+                for i, sibling in enumerate(siblings, start=1)
+                if sibling.position != i * POSITION_GAP
+            },
+            updated_at=utc_now(),
+        )
+        lower = index * POSITION_GAP
+        positions = positions_between(
+            lower, None if upper is None else lower + POSITION_GAP, count
+        )
+        assert positions is not None
+        return positions
 
     async def _next_unplaced_order(
         self, *, count: int = 1, moving: UUID | None = None
@@ -321,25 +343,14 @@ class OutlineStore:
         parent_id: UUID | None,
         position: int | None,
         *,
-        path: str = "body",
-        origin_item_id: UUID | None = None,
-        created_at: datetime | None = None,
         unplaced_order: int | None = None,
     ) -> OutlineNode:
-        await self._validate_entities(data.entity_ids, path=path)
-        timestamps = {"created_at": created_at} if created_at is not None else {}
+        await self._validate_entities(data.entity_ids)
         return await self._nodes.create(
-            title=data.title,
-            body=data.body,
-            purpose=data.purpose,
-            state=data.state,
-            pinned=data.pinned,
-            entity_ids=[str(value) for value in data.entity_ids],
             parent_id=parent_id,
             position=position,
-            origin_item_id=origin_item_id,
-            **timestamps,
             unplaced_order=unplaced_order,
+            **node_values(data),
         )
 
     async def create(self, data: OutlineCreate) -> OutlineNode:
@@ -352,24 +363,36 @@ class OutlineStore:
             raise invalid_field("body.parent_id", "outline_too_deep")
         return await self._create_at(data, data.parent_id, await self._position(data))
 
-    async def create_imported(
-        self,
-        data: NodeFields,
-        parent_id: UUID | None,
-        position: int | None,
-        created_at: datetime | None,
-        *,
-        unplaced_order: int | None = None,
-    ) -> OutlineNode:
-        """Insert into a fresh outline with a validated graph and order."""
+    async def create_imported(self, nodes: list[NewOutlineNode]) -> None:
+        """Insert a bundle's validated graph in parent-first order."""
         self._require_lock()
-        return await self._create_at(
-            data,
-            parent_id,
-            position,
-            created_at=created_at,
-            unplaced_order=unplaced_order,
+        await self._insert_nodes(nodes, None)
+
+    async def _insert_nodes(
+        self, nodes: list[NewOutlineNode], origin_item_id: UUID | None
+    ) -> list[OutlineNode]:
+        known = await self._find_entities(
+            {identifier for row in nodes for identifier in row.data.entity_ids}
         )
+        values = []
+        for row in nodes:
+            for index, identifier in enumerate(row.data.entity_ids):
+                if str(identifier) not in known:
+                    raise invalid_field(
+                        f"{row.path}.entity_ids.{index}", "reference_missing"
+                    )
+            values.append(
+                {
+                    **node_values(row.data),
+                    "created_at": row.created_at or utc_now(),
+                    "id": row.id,
+                    "parent_id": row.parent_id,
+                    "position": row.position,
+                    "origin_item_id": origin_item_id,
+                    "unplaced_order": row.unplaced_order,
+                }
+            )
+        return await self._nodes.create_many(values)
 
     async def update(
         self, node_id: UUID, data: OutlinePatch, *, revision: int | None = None
@@ -388,23 +411,45 @@ class OutlineStore:
             **changes,
         )
 
-    async def _subtree(self, node: OutlineNode) -> OutlineBranch:
-        return outline_branches(await self.list_nodes())[node.id]
+    async def _descendant_levels(self, node_id: UUID) -> AsyncIterator[list[UUID]]:
+        parents = [node_id]
+        seen = {node_id}
+        while parents:
+            parents = [
+                child.id
+                for batch in batched(parents, 800)
+                for child in await self._nodes.list(
+                    limit=None,
+                    extra=(OutlineNode.parent_id.in_(batch),),
+                    options=(load_only(OutlineNode.id, raiseload=True),),
+                )
+            ]
+            if not parents:
+                return
+            if seen.intersection(parents):
+                raise RuntimeError("Live outline contains a cycle")
+            seen.update(parents)
+            yield parents
+
+    async def _subtree_height(self, node_id: UUID) -> int:
+        height = 1
+        async for _ in self._descendant_levels(node_id):
+            height += 1
+        return height
 
     async def move(
         self, node_id: UUID, data: OutlineMove, *, revision: int | None = None
     ) -> OutlineNode:
         node = await self._for_edit(node_id, revision)
-        subtree = await self._subtree(node)
+        height = await self._subtree_height(node_id)
         position = None
         unplaced_order = None
         if data.unplace:
-            if subtree.children:
+            if height > 1:
                 raise invalid_field("body.unplace", "outline_has_children")
             unplaced_order = await self._next_unplaced_order(moving=node_id)
         else:
             depth = await self._parent_depth(data.parent_id, node_id)
-            height = subtree_height(subtree)
             if depth + height > MAX_DEPTH:
                 raise invalid_field("body.parent_id", "outline_too_deep")
             position = await self._position(data, moving=node_id)
@@ -422,21 +467,46 @@ class OutlineStore:
         self, node_id: UUID, *, revision: int | None = None, for_adoption: bool = False
     ) -> None:
         root = await self._for_edit(node_id, revision)
-        live = await self.list_nodes()
-        subtree = outline_branches(live)[node_id]
         deletion: dict[str, str | None] = {"kind": "assist_gap"}
         root_deletion = deletion
         if not for_adoption:
             deletion = {"batch": str(uuid4())}
-            root_deletion = deletion | sibling_anchors(root, live)
-        now = utc_now()
-        for node in subtree.walk():
-            await self._nodes.soft_delete(
-                node.id,
-                deleted_at=now,
-                updated_at=now,
-                deletion=root_deletion if node.id == node_id else deletion,
+            siblings = (
+                await self._nodes.list(
+                    limit=None,
+                    extra=(
+                        OutlineNode.parent_id == root.parent_id,
+                        OutlineNode.position.is_not(None),
+                    ),
+                    order_by=(OutlineNode.position.asc(), OutlineNode.id.asc()),
+                    options=(
+                        load_only(
+                            OutlineNode.id,
+                            OutlineNode.parent_id,
+                            OutlineNode.position,
+                            raiseload=True,
+                        ),
+                    ),
+                )
+                if root.position is not None
+                else []
             )
+            root_deletion = deletion | sibling_anchors(root, siblings)
+        descendants = [
+            identifier
+            async for level in self._descendant_levels(node_id)
+            for identifier in level
+        ]
+        now = utc_now()
+        await self._nodes.soft_delete(
+            node_id, deleted_at=now, updated_at=now, deletion=root_deletion
+        )
+        await self._nodes.update_many(
+            descendants,
+            deleted_at=now,
+            updated_at=now,
+            deletion=deletion,
+        )
 
     async def restore(self, node_id: UUID) -> OutlineBranch:
         self._require_lock()
@@ -461,49 +531,97 @@ class OutlineStore:
             position = await self._position(placement)
         order = await self._next_unplaced_order() if placement is None else None
         now = utc_now()
-        for node in subtree.walk():
-            location = (
-                {
-                    "parent_id": placement.parent_id if placement is not None else None,
-                    "position": position,
-                    "unplaced_order": order,
-                }
-                if node.id == root.id
-                else {}
-            )
-            await self._including_deleted.update(
-                node.id,
-                deleted_at=None,
-                deletion=None,
-                updated_at=now,
-                revision=node.revision + 1,
-                same_as_revision=None,
-                **location,
-            )
+        changes = {
+            "deleted_at": None,
+            "deletion": None,
+            "updated_at": now,
+            "revision": OutlineNode.revision + 1,
+            "same_as_revision": None,
+        }
+        await self._including_deleted.update(
+            root.id,
+            parent_id=placement.parent_id if placement is not None else None,
+            position=position,
+            unplaced_order=order,
+            **changes,
+        )
+        await self._including_deleted.update_many(
+            (node.id for node in subtree.walk() if node.id != root.id), **changes
+        )
         return subtree
 
     async def undo_remove_nodes(self, ids: list[UUID]) -> None:
         """Remove exactly the classified rows without cascading to any other node."""
         self._require_lock()
         now = utc_now()
-        for node_id in ids:
-            await self._nodes.soft_delete(
-                node_id, deleted_at=now, updated_at=now, deletion={"kind": "assist"}
-            )
+        await self._nodes.update_many(
+            ids, deleted_at=now, updated_at=now, deletion={"kind": "assist"}
+        )
 
     async def undo_unplace(
-        self, node_id: UUID, order: int | None, effective_revision_before: int | None
+        self, pieces: Iterable[tuple[UUID, int | None, int | None]]
     ) -> None:
-        node = await self._for_edit(node_id, None)
-        await self._nodes.update(
-            node_id,
-            parent_id=None,
-            position=None,
-            unplaced_order=order,
-            updated_at=utc_now(),
-            revision=node.revision + 1,
-            same_as_revision=effective_revision_before,
+        self._require_lock()
+        now = utc_now()
+        # Two CASE expressions plus the ID filter use up to five binds per row.
+        for batch in batched(pieces, PLACEMENT_WRITE_BATCH):
+            await self._nodes.update_many(
+                (node_id for node_id, _, _ in batch),
+                parent_id=None,
+                position=None,
+                unplaced_order=case(
+                    {node_id: order for node_id, order, _ in batch},
+                    value=OutlineNode.id,
+                    else_=OutlineNode.unplaced_order,
+                ),
+                updated_at=now,
+                revision=OutlineNode.revision + 1,
+                same_as_revision=case(
+                    {node_id: revision for node_id, _, revision in batch},
+                    value=OutlineNode.id,
+                    else_=OutlineNode.same_as_revision,
+                ),
+            )
+
+    async def apply_arranged(
+        self,
+        live: list[OutlineNode],
+        placements: dict[UUID, tuple[UUID | None, UUID | None]],
+        gaps: list[NewOutlineNode],
+        origin_item_id: UUID,
+    ) -> list[OutlineBranch]:
+        self._require_lock()
+        positions, renumbered = plan_arranged_positions(live, placements)
+        now = utc_now()
+        await self._assign_orders(OutlineNode.position, renumbered, updated_at=now)
+        by_id = {node.id: node for node in live}
+        for batch in batched(
+            (identifier for identifier in placements if identifier in by_id),
+            PLACEMENT_WRITE_BATCH,
+        ):
+            await self._nodes.update_many(
+                batch,
+                parent_id=case(
+                    {identifier: placements[identifier][0] for identifier in batch},
+                    value=OutlineNode.id,
+                    else_=OutlineNode.parent_id,
+                ),
+                position=case(
+                    {identifier: positions[identifier] for identifier in batch},
+                    value=OutlineNode.id,
+                    else_=OutlineNode.position,
+                ),
+                unplaced_order=None,
+                updated_at=now,
+                revision=OutlineNode.revision + 1,
+                same_as_revision=None,
+            )
+        for gap in gaps:
+            gap.position = positions[gap.id]
+        by_id.update(
+            (node.id, node) for node in await self._insert_nodes(gaps, origin_item_id)
         )
+        return [OutlineBranch(by_id[identifier]) for identifier in placements]
 
     async def restore_anchor(
         self, node_id: UUID, state: State, effective_revision_before: int
@@ -520,8 +638,21 @@ class OutlineStore:
     async def assign_unplaced_orders(self, displaced: dict[UUID, int]) -> None:
         """Number legacy rows or move only the rows that reused a saved slot."""
         self._require_lock()
-        for node_id, order in displaced.items():
-            await self._nodes.update(node_id, unplaced_order=order)
+        await self._assign_orders(OutlineNode.unplaced_order, displaced)
+
+    async def _assign_orders(
+        self,
+        column: InstrumentedAttribute[int | None],
+        orders: dict[UUID, int],
+        **changes: object,
+    ) -> None:
+        for batch in batched(orders.items(), ORDER_WRITE_BATCH):
+            by_id = dict(batch)
+            await self._nodes.update_many(
+                by_id,
+                **{column.key: case(by_id, value=OutlineNode.id, else_=column)},
+                **changes,
+            )
 
     async def restore_gap(
         self, gap_id: UUID, placement: Placement | None, *, elsewhere: bool
@@ -563,9 +694,18 @@ class OutlineStore:
         if unplaced:
             return await self._create_unplaced(nodes, origin_item_id)
         depth = await self._parent_depth(placement.parent_id)
-        return await self._create_group(
-            nodes, placement, depth, "body.nodes", origin_item_id
+        planned: list[NewOutlineNode] = []
+        self._plan_group(
+            planned,
+            nodes,
+            placement.parent_id,
+            await self._positions(placement, len(nodes)),
+            depth,
+            "body.nodes",
         )
+        created = await self._insert_nodes(planned, origin_item_id)
+        roots, _ = outline_tree(created, allow_orphans=True)
+        return roots
 
     async def _create_unplaced(
         self, nodes: list[BulkNode], origin_item_id: UUID | None
@@ -573,52 +713,44 @@ class OutlineStore:
         if not nodes:
             return []
         first = await self._next_unplaced_order(count=len(nodes))
-        created = []
+        planned = []
         for index, data in enumerate(nodes):
             path = f"body.nodes.{index}"
             if data.children:
                 raise invalid_field(f"{path}.children", "outline_has_children")
-            node = await self._create_at(
-                data,
-                None,
-                None,
-                path=path,
-                origin_item_id=origin_item_id,
-                unplaced_order=first + index * POSITION_GAP,
+            planned.append(
+                NewOutlineNode(
+                    data, None, None, path, unplaced_order=first + index * POSITION_GAP
+                )
             )
-            created.append(OutlineBranch(node))
-        return created
+        return [
+            OutlineBranch(node)
+            for node in await self._insert_nodes(planned, origin_item_id)
+        ]
 
-    async def _create_group(
+    def _plan_group(
         self,
+        planned: list[NewOutlineNode],
         nodes: list[BulkNode],
-        placement: Placement,
+        parent_id: UUID | None,
+        positions: Iterable[int],
         depth: int,
         path: str,
-        origin_item_id: UUID | None,
-    ) -> list[OutlineBranch]:
+    ) -> None:
         if nodes and depth >= MAX_DEPTH:
             raise invalid_field(path, "outline_too_deep")
-        created: list[OutlineBranch] = []
-        for index, data in enumerate(nodes):
+        for index, (data, position) in enumerate(zip(nodes, positions, strict=True)):
             node_path = f"{path}.{index}"
-            node = await self._create_at(
-                data,
-                placement.parent_id,
-                await self._position(placement),
-                path=node_path,
-                origin_item_id=origin_item_id,
-            )
-            children = await self._create_group(
+            node = NewOutlineNode(data, parent_id, position, node_path)
+            planned.append(node)
+            self._plan_group(
+                planned,
                 data.children,
-                Placement(parent_id=node.id),
+                node.id,
+                (index * POSITION_GAP for index in range(1, len(data.children) + 1)),
                 depth + 1,
                 f"{node_path}.children",
-                origin_item_id,
             )
-            created.append(OutlineBranch(node, children))
-            placement = Placement(parent_id=placement.parent_id, after_id=node.id)
-        return created
 
 
 def subtree_height(subtree: OutlineBranch) -> int:

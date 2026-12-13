@@ -1,9 +1,9 @@
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import ForeignKey, Select, Uuid, event, insert, inspect, select, update
 from sqlalchemy.engine import Result
@@ -23,6 +23,7 @@ from app.core.errors import AppError
 from app.db.base import Base, RecordMixin
 
 _scope_bypass: ContextVar[str | None] = ContextVar("scope_bypass", default=None)
+_MAX_WRITE_IDS = 800
 
 
 class OwnedMixin(RecordMixin):
@@ -184,6 +185,28 @@ class OwnedRepository[Model: OwnedMixin]:
     def visible_rows(self, *extra: ColumnElement[bool]) -> VisibleRows:
         return VisibleRows(self, extra)
 
+    async def create_many(self, rows: Sequence[dict[str, object]]) -> list[Model]:
+        if not rows:
+            return []
+        # Correlate returned rows by ID so SQLite can use multi-row RETURNING.
+        ids: list[UUID] = []
+        values: list[dict[str, object]] = []
+        for row in rows:
+            identifier = row.get("id")
+            if identifier is None:
+                identifier = uuid4()
+            if not isinstance(identifier, UUID):
+                raise ValueError("An owned record requires a UUID")
+            ids.append(identifier)
+            values.append({**row, "id": identifier, "owner_id": self.owner_id})
+        result = await self.session.scalars(
+            insert(self.model).returning(self.model),
+            values,
+            execution_options={"owner_scope": True, "render_nulls": True},
+        )
+        by_id = {row.id: row for row in result}
+        return [by_id[identifier] for identifier in ids]
+
     async def list(
         self,
         *,
@@ -242,3 +265,27 @@ class OwnedRepository[Model: OwnedMixin]:
 
     async def soft_delete(self, identifier: UUID, **tombstone: object) -> None:
         await self.update(identifier, **tombstone)
+
+    async def update_many(self, identifiers: Iterable[UUID], **values: object) -> None:
+        if "owner_id" in values or "id" in values:
+            raise ValueError("An owned record's identity is immutable")
+        if not values:
+            return
+        ids = list(dict.fromkeys(identifiers))
+        for start in range(0, len(ids), _MAX_WRITE_IDS):
+            batch = ids[start : start + _MAX_WRITE_IDS]
+            result = await self.session.scalars(
+                update(self.model)
+                .where(*self.filters, self.model.id.in_(batch))
+                .values(**values)
+                .returning(self.model)
+                .execution_options(
+                    owner_scope=True,
+                    populate_existing=True,
+                    # RETURNING refreshes exactly the written rows without the
+                    # ORM's additional synchronization query.
+                    synchronize_session=False,
+                )
+            )
+            if len(result.all()) != len(batch):
+                raise AppError("not_found", 404)

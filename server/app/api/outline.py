@@ -91,6 +91,9 @@ class OutlineTree(BaseModel):
     unplaced: list[TreeNode]
 
 
+_TREE_FIELDS = tuple(name for name in NodeSummary.model_fields if name != "entities")
+
+
 def references(
     node: OutlineNode, entities: dict[str, Entity]
 ) -> list[ResolvedEntity | MissingEntity]:
@@ -111,7 +114,7 @@ async def detail(store: OutlineStore, node: OutlineNode) -> NodeDetail:
 def tree_values(
     node: OutlineNode, entities: dict[str, Entity], *, bodies: bool
 ) -> dict[str, object]:
-    values = NodeSummary.model_validate(node).model_dump()
+    values = {name: getattr(node, name) for name in _TREE_FIELDS}
     if bodies:
         values.update(body=node.body, purpose=node.purpose)
     values["entities"] = references(node, entities)
