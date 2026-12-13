@@ -526,7 +526,7 @@ class AssistService:
         scene_id: UUID,
         outcome: ScreenplayOutcome,
     ) -> None:
-        async with self.ai.meter.write.begin() as session:
+        async with self.ai.meter.completion.begin() as session:
             repo = project_runs(session, owner, project_id)
             try:
                 run = await repo.get(run_id, for_update=True)
