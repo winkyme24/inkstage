@@ -107,6 +107,28 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
+it("stages an undo against its own confirmed save before React renders it", async () => {
+  await initializeI18n("en");
+  const store = new DraftStore("sample-tab", backingStorage()().storage);
+  const first = deferred<RecordValue>();
+  const inserted = { body: "Server text with a paragraph", revision: 2 };
+  const write = vi.fn<(draft: Draft<Fields>) => Promise<RecordValue>>();
+  write.mockImplementationOnce(() => first.promise);
+  write.mockResolvedValueOnce({ ...snapshot, revision: 3 });
+  const view = editor(store, async () => inserted, write);
+  act(() => view.result.current.update("body", inserted.body));
+  const beforeConfirmation = view.result.current;
+  await act(async () => {
+    const saving = beforeConfirmation.save();
+    first.resolve(inserted);
+    expect(await saving).toBe(true);
+    beforeConfirmation.update("body", snapshot.body);
+    expect(await beforeConfirmation.save()).toBe(true);
+  });
+  expect(write.mock.calls.map(([draft]) => draft.revision)).toEqual([1, 2]);
+  expect(view.result.current.values.body).toBe(snapshot.body);
+});
+
 it("keeps the latest confirmation when an older record arrives or a draft is discarded", async () => {
   await initializeI18n("en");
   const store = new DraftStore("sample-tab", backingStorage()().storage);

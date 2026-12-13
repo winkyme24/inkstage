@@ -211,6 +211,8 @@
   "runReceiptMissing": "暂未找到这次运行。可以再查一次，也可以先核对请求再发送。",
   "runCheckAgain": "再查一次运行记录",
   "runHistory": "写作记录",
+  "runOlder": "查看更早的运行",
+  "runNoVersion": "这次没有存下新版本。",
   "runDetails": "写作记录与写法",
   "runWriting": "写版本",
   "runStop": "停止这次写作",

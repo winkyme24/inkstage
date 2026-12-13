@@ -55,6 +55,7 @@ for (const locale of ["en", "zh-CN"] as const) {
     context,
   }) => {
     test.setTimeout(180_000);
+    page.setDefaultTimeout(15_000);
     const copy = words[locale];
     await page.setViewportSize({ width: 1366, height: 768 });
     const email = process.env.INKSTAGE_SMOKE_EMAIL;
@@ -293,6 +294,24 @@ for (const locale of ["en", "zh-CN"] as const) {
         await capture(page, locale + "-05-compare-" + width);
       }
       await page.setViewportSize({ width: 1366, height: 768 });
+      const isDraftWrite = (url: URL) => url.pathname === sceneApi + "/draft";
+      let releaseDraftWrite = () => {};
+      const heldDraftWrite = new Promise<void>((resolve) => {
+        releaseDraftWrite = resolve;
+      });
+      let intercepted = false;
+      await page.route(isDraftWrite, async (route) => {
+        if (route.request().method() !== "PUT" || intercepted)
+          return route.continue();
+        intercepted = true;
+        const response = await route.fetch();
+        await heldDraftWrite;
+        await route.fulfill({ response });
+      });
+      const firstWrite = page.waitForRequest(
+        (request) =>
+          request.method() === "PUT" && isDraftWrite(new URL(request.url())),
+      );
       await page.getByRole("button", { name: copy.take }).first().click();
       await expect(
         page.getByRole("status").filter({ hasText: copy.added }),
@@ -300,21 +319,159 @@ for (const locale of ["en", "zh-CN"] as const) {
       await capture(page, locale + "-06-mixed");
       const draft = page.getByRole("textbox", { name: copy.draft });
       await expect(draft).not.toHaveValue(original);
-      const withParagraph = await draft.inputValue();
       const readDraftText = async () =>
         (await (await page.request.get(sceneApi + "/draft")).json()).text;
-      await draft.press("Control+s");
-      await expect.poll(readDraftText).toBe(withParagraph);
-      await expect(
-        page.getByRole("status").filter({
-          hasText: locale === "zh-CN" ? /已保存/u : /\bSaved\b/u,
-        }),
-      ).toBeVisible();
-      await draft.press("Control+z");
-      await expect(draft).toHaveValue(original);
-      await draft.press("Control+s");
-      await expect.poll(readDraftText).toBe(original);
+      try {
+        await draft.press("Control+s");
+        await firstWrite;
+        await draft.press("Control+z");
+        await expect(draft).toHaveValue(original);
+        await draft.press("Control+s");
+      } finally {
+        releaseDraftWrite();
+        await page.unrouteAll({ behavior: "wait" });
+      }
+      await expect.poll(readDraftText, { timeout: 10_000 }).toBe(original);
+      await expect(page.getByRole("dialog")).toBeHidden();
       if (locale === "zh-CN") {
+        await page.getByRole("button", { name: "收起来源稿" }).click();
+        const directionButton = page.getByRole("button", {
+          name: "按我的说明写一版",
+        });
+        const details = page.getByText("写作记录与写法", { exact: true });
+        const openRunDetails = async () => {
+          await expect(details).toBeVisible();
+          if (!(await directionButton.isVisible())) await details.click();
+          await expect(directionButton).toBeVisible();
+        };
+        const reviewDialog = page.getByRole("dialog");
+        const directionInput = reviewDialog.getByRole("textbox", {
+          name: "想请写手怎么写？",
+        });
+        const targetInput = reviewDialog.getByRole("spinbutton", {
+          name: "目标字数（可不填）",
+        });
+        const reviewInput = () =>
+          reviewDialog.getByRole("button", { name: copy.preview }).click();
+        const sendReviewed = () =>
+          reviewDialog.getByRole("button", { name: copy.send }).click();
+        const raiseBudget = () =>
+          reviewDialog
+            .getByRole("button", { name: /仅本场提高到 .*美元并开始/u })
+            .click();
+
+        await openRunDetails();
+        await directionButton.click();
+        await directionInput.fill("只留批注");
+        await targetInput.fill("1200");
+        await reviewInput();
+        await reviewDialog.getByRole("button", { name: "取消" }).click();
+        await directionButton.click();
+        await expect(directionInput).toHaveValue("只留批注");
+        await expect(targetInput).toHaveValue("1200");
+        await reviewInput();
+        const runEndpoint = "**" + runApi;
+        await page.route(runEndpoint, async (route) => {
+          if (route.request().method() !== "POST") return route.continue();
+          await route.fulfill({
+            status: 409,
+            json: {
+              error: {
+                code: "scenes.preview_changed",
+                message: "请重新查看发送明细。",
+                params: {},
+              },
+            },
+          });
+        });
+        await sendReviewed();
+        await expect(page.getByText("请重新查看发送明细。")).toBeVisible();
+        await page.unroute(runEndpoint);
+        await directionButton.click();
+        await expect(directionInput).toHaveValue("只留批注");
+        await expect(await page.request.post("/api/auth/logout")).toBeOK();
+        await page.reload();
+        await expect(
+          await page.request.post("/api/auth/login", {
+            data: {
+              email: email.replace("@", "+scene-runs-zh-cn@"),
+              password: `${password}-scene-runs`,
+            },
+          }),
+        ).toBeOK();
+        await page.goto(plan + "?view=compare");
+        await expect(
+          page.getByRole("combobox", { name: copy.version }),
+        ).toHaveCount(2);
+        await openRunDetails();
+        await directionButton.click();
+        await expect(directionInput).toHaveValue("只留批注");
+        await expect(targetInput).toHaveValue("1200");
+        await reviewInput();
+        await sendReviewed();
+        await raiseBudget();
+
+        const noVersion = page.getByText("这次没有存下新版本。", {
+          exact: true,
+        });
+        await expect(noVersion).toBeVisible({ timeout: 20_000 });
+        expect(
+          await noVersion.evaluate((node) => node.closest("details")),
+        ).toBeNull();
+        const outcome = noVersion.locator("..");
+        await expect(outcome.getByText(/费用 0\.00044 美元/u)).toBeVisible();
+        await expect(outcome.getByText("这一版只留下写手批注。")).toBeVisible();
+        expect(await loadVersions()).toHaveLength(2);
+
+        const firstApproaches = runs.find(
+          ({ tool }) => tool === "scene_approaches",
+        );
+        expect(firstApproaches).toBeDefined();
+        for (const note of ["拒绝这组写法", "给我一组新写法"]) {
+          await openRunDetails();
+          await page
+            .getByRole("button", { name: copy.approaches, exact: true })
+            .click();
+          await reviewDialog
+            .getByRole("textbox", { name: "给写手的备注（可不填）" })
+            .fill(note);
+          await reviewInput();
+          await sendReviewed();
+          await raiseBudget();
+          await expect
+            .poll(
+              async () => {
+                const [latest] = (await (
+                  await page.request.get(history)
+                ).json()) as Schema["RunListEntry"][];
+                return latest?.input.author_note === note
+                  ? latest.finished_at
+                  : null;
+              },
+              { timeout: 20_000 },
+            )
+            .toBeTruthy();
+          await openRunDetails();
+          await expect(
+            page.getByRole("checkbox", {
+              name: note === "拒绝这组写法" ? /窗板的响声/u : /先听檐下的响动/u,
+            }),
+          ).toBeVisible();
+        }
+        await page
+          .getByRole("combobox", { name: "写作记录" })
+          .selectOption(firstApproaches!.id);
+        await expect(
+          page.getByRole("checkbox", { name: /窗板的响声/u }),
+        ).toBeVisible();
+        await page
+          .getByRole("button", { name: /写出勾选的 3 种写法/u })
+          .click();
+        await expect(
+          reviewDialog.getByRole("heading", { name: copy.preview }),
+        ).toBeVisible();
+        await reviewDialog.getByRole("button", { name: "取消" }).click();
+
         for (const [direction, expected] of [
           ["灯下长断", 1],
           ["灯下短断", 0],

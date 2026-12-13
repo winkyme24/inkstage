@@ -1,20 +1,22 @@
 from collections.abc import AsyncIterator
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, Path, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
 from app.ai.usage_totals import CostTotals, call_cost_totals
 from app.core.auth import CurrentUser
+from app.core.errors import AppError
 from app.core.user_text import STORED_TEXT
 from app.db.models import Scene, SceneDraft, SceneVersion
 from app.db.session import SessionDependency, begin_read_snapshot
 from app.db.types import nusd_to_usd_str
+from app.services.assist.context import entities
 from app.services.entity_data import RevisionNumber, StrictFields, invalid_field
-from app.services.output_data import LayoutChange
+from app.services.output_data import LayoutChange, ScreenplayForm
 from app.services.projects import project_repository, project_writer
 from app.services.scene_adaptations import SceneAdaptations
 from app.services.scene_assembly import AssemblyReport, assemble_scenes
@@ -40,6 +42,7 @@ from app.services.scene_data import (
 )
 from app.services.scene_versions import SceneVersions
 from app.services.scenes import SceneStore
+from app.services.screenplay_reader import read_screenplay
 
 router = APIRouter(prefix="/api/projects/{project_id}/scenes")
 
@@ -535,3 +538,111 @@ async def clear_choice(
         await SceneVersions(store, format).choose(scene_id, None, deleted=deleted),
         format,
     )
+
+
+type AdaptationStatus = Literal["not_adapted", "adapted", "prose_changed"]
+ScreenplayPath = Annotated[ScreenplayForm, Path()]
+
+
+class ScreenplayState(StrictFields):
+    chosen_version_id: UUID | None = None
+    prose_version_id: UUID | None = None
+    source_version_id: UUID | None = None
+    checked_version_id: UUID | None = None
+    status: AdaptationStatus = "not_adapted"
+    unfinished: bool = False
+    draft_differs: bool = False
+    doubtful_lines: list[int] = Field(default_factory=list)
+
+
+class CheckAdaptation(StrictFields):
+    prose_version_id: UUID
+    screenplay_version_id: UUID
+
+
+async def adaptation_state(store: SceneStore, scene_id: UUID) -> ScreenplayState:
+    scene = await store.live.get(scene_id)
+    adaptations = SceneAdaptations(store.session, store.project)
+    choice = await adaptations.get(scene_id)
+    if choice is None or choice.chosen_version_id is None:
+        return ScreenplayState(prose_version_id=scene.chosen_version_id)
+    versions = SceneVersions(store, "screenplay")
+    version = await versions.get_version(scene_id, choice.chosen_version_id)
+    differs, unfinished = await versions.choice_state(scene_id)
+    cards = await entities(store.session, store.project).list(limit=None)
+    text = VersionText.model_validate(version.content, context=STORED_TEXT).text
+    people = (
+        name
+        for card in cards
+        if card.kind == "character"
+        for name in (card.name, *card.aliases)
+    )
+    reading = read_screenplay(text, people)
+    unchanged = (
+        (version.source_version_id is None and choice.checked_version_id is None)
+        or scene.chosen_version_id == version.source_version_id
+        or (
+            choice.checked_version_id is not None
+            and choice.checked_version_id == scene.chosen_version_id
+        )
+    )
+    return ScreenplayState(
+        chosen_version_id=version.id,
+        prose_version_id=scene.chosen_version_id,
+        source_version_id=version.source_version_id,
+        checked_version_id=choice.checked_version_id,
+        status="adapted" if unchanged else "prose_changed",
+        unfinished=unfinished,
+        draft_differs=differs,
+        doubtful_lines=list(reading.doubtful_lines),
+    )
+
+
+@router.get("/{scene_id}/adaptations/{form}")
+async def show_adaptation(
+    scene_id: UUID, form: ScreenplayPath, store: ReadStore
+) -> ScreenplayState:
+    return await adaptation_state(store, scene_id)
+
+
+@router.put("/{scene_id}/adaptations/{form}/chosen")
+async def choose_adaptation(
+    scene_id: UUID,
+    form: ScreenplayPath,
+    data: VersionChoice | DraftRevisionRequest,
+    store: WriteStore,
+) -> ScreenplayState:
+    versions = SceneVersions(store, form)
+    if isinstance(data, VersionChoice):
+        await versions.choose(scene_id, data.version_id)
+    else:
+        await versions.choose_draft(scene_id, data.draft_revision)
+    return await adaptation_state(store, scene_id)
+
+
+@router.delete("/{scene_id}/adaptations/{form}/chosen")
+async def clear_adaptation(
+    scene_id: UUID, form: ScreenplayPath, store: WriteStore
+) -> ScreenplayState:
+    await SceneVersions(store, form).choose(scene_id, None)
+    return await adaptation_state(store, scene_id)
+
+
+@router.post("/{scene_id}/adaptations/{form}/checked")
+async def check_adaptation(
+    scene_id: UUID,
+    form: ScreenplayPath,
+    data: CheckAdaptation,
+    store: WriteStore,
+) -> ScreenplayState:
+    scene = await store.live.get(scene_id)
+    adaptations = SceneAdaptations(store.session, store.project)
+    choice = await adaptations.get(scene_id)
+    if (
+        choice is None
+        or choice.chosen_version_id != data.screenplay_version_id
+        or scene.chosen_version_id != data.prose_version_id
+    ):
+        raise AppError("scenes.adaptation_check_conflict", 409)
+    await adaptations.check(scene_id, data.prose_version_id)
+    return await adaptation_state(store, scene_id)

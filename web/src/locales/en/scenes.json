@@ -218,6 +218,8 @@
   "runReceiptMissing": "No matching run has appeared. Check again or review the request before sending it again.",
   "runCheckAgain": "Check for the run again",
   "runHistory": "Writing runs",
+  "runOlder": "Show earlier runs",
+  "runNoVersion": "This run did not save a version.",
   "runDetails": "Writing runs and approaches",
   "runWriting": "Writing versions",
   "runStop": "Stop this run",

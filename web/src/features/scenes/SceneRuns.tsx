@@ -1,5 +1,9 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../api/errors";
 import { PrimaryAction, QuietAction } from "../../shared/Actions";
@@ -11,6 +15,7 @@ import { isActiveRun, useRunPoller } from "../../shared/useRunPoller";
 import { useApi } from "../../shell/api-context";
 import { useProject } from "../../shell/project-context";
 import { useSignedInUser } from "../../shell/user-context";
+import { useHelpDraft } from "../assist/public";
 import { sceneKeys } from "./keys";
 import {
   readSceneRun,
@@ -27,6 +32,8 @@ import styles from "./SceneRuns.module.css";
 
 type Receipt = { session: string; previous: string | null };
 type Review = { request: SceneRunRequest; receipt: Receipt };
+type SentRun = Pick<SceneRun, "id" | "input" | "tool">;
+const historyPageSize = 50;
 
 function loadReceipt(key: string): Receipt | undefined {
   try {
@@ -68,10 +75,27 @@ export function SceneRuns({
   const storageKey = `inkstage:scene-run:${account.id}:${project.id}:${scene.id}`;
   const [receipt, setReceipt] = useState(() => loadReceipt(storageKey));
   const [selected, setSelected] = useState<string>();
+  const [selectedApproach, setSelectedApproach] = useState<string>();
+  const [detailsOpen, setDetailsOpen] = useState<boolean>();
   const [intent, setIntent] = useState<"approaches" | "direction">();
-  const [instruction, setInstruction] = useState("");
   const [review, setReview] = useState<Review>();
-  const [target, setTarget] = useState("");
+  const draftScope = {
+    accountId: account.id,
+    projectId: project.id,
+    resource: "scene-run-instruction",
+  };
+  const approachesDraft = useHelpDraft<{ instruction: string }>(
+    { ...draftScope, resourceId: `${scene.id}:approaches` },
+    t("scenes:runAskApproaches"),
+  );
+  const directionDraft = useHelpDraft<{ instruction: string; target: string }>(
+    { ...draftScope, resourceId: `${scene.id}:direction` },
+    t("scenes:runAskDirection"),
+  );
+  const inputDraft = intent === "direction" ? directionDraft : approachesDraft;
+  const instruction = inputDraft.fields.instruction ?? "";
+  const defaultTarget = scene.brief.target_length?.toString() ?? "";
+  const target = directionDraft.fields.target ?? defaultTarget;
   const [budgetQuestion, setBudgetQuestion] = useState<BudgetQuestion>();
   const [failure, setFailure] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
@@ -80,20 +104,31 @@ export function SceneRuns({
   const stoppingNow = useRef(false);
 
   const historyKey = sceneKeys.runs(project.id, scene.id);
-  const history = useQuery({
+  const history = useInfiniteQuery({
     queryKey: historyKey,
-    queryFn: ({ signal }) =>
-      readSceneRuns(api, project.id, scene.id, {}, signal),
+    initialPageParam: 0,
+    queryFn: ({ pageParam, signal }) =>
+      readSceneRuns(
+        api,
+        project.id,
+        scene.id,
+        { offset: pageParam, limit: historyPageSize },
+        signal,
+      ),
+    getNextPageParam: (page, _pages, offset) =>
+      page.length === historyPageSize ? offset + historyPageSize : undefined,
   });
+  const historyRows = history.data?.pages.flat() ?? [];
+  const approachHistoryKey = [...historyKey, "approaches"];
   const approaches = useQuery({
-    queryKey: [...historyKey, "approaches"],
+    queryKey: approachHistoryKey,
     enabled: Boolean(compare),
     queryFn: ({ signal }) =>
       readSceneRuns(
         api,
         project.id,
         scene.id,
-        { tool: "scene_approaches", limit: 1 },
+        { tool: "scene_approaches", has_options: true, limit: 1 },
         signal,
       ),
   });
@@ -111,8 +146,8 @@ export function SceneRuns({
     staleTime: 0,
   });
   const found = lookup.data?.[0];
-  const newest = history.data?.[0];
-  const running = history.data?.find(isActiveRun);
+  const newest = historyRows[0];
+  const running = historyRows.find(isActiveRun);
   const currentId = selected ?? found?.id ?? running?.id ?? newest?.id;
   const progress = useRunPoller<SceneRun>({
     queryKey: sceneKeys.run(project.id, scene.id, currentId ?? ""),
@@ -120,7 +155,7 @@ export function SceneRuns({
     enabled: Boolean(currentId),
   });
   const latestApproach = approaches.data?.[0];
-  const approachId = latestApproach?.id;
+  const approachId = selectedApproach ?? latestApproach?.id;
   const approach = useQuery({
     queryKey: sceneKeys.run(project.id, scene.id, approachId ?? ""),
     enabled: Boolean(compare && approachId && approachId !== currentId),
@@ -157,13 +192,26 @@ export function SceneRuns({
     void cache.invalidateQueries({
       queryKey: sceneKeys.versions(project.id, scene.id),
     });
-    if (runStatus !== "running" && runStatus !== "queued")
+    if (runStatus !== "running" && runStatus !== "queued") {
       void cache.invalidateQueries({
         queryKey: sceneKeys.runs(project.id, scene.id),
         type: "active",
         exact: true,
       });
-  }, [cache, currentId, runStatus, position, project.id, scene.id]);
+      if (current?.tool === "scene_approaches")
+        void cache.invalidateQueries({
+          queryKey: [...sceneKeys.runs(project.id, scene.id), "approaches"],
+        });
+    }
+  }, [
+    cache,
+    currentId,
+    current?.tool,
+    runStatus,
+    position,
+    project.id,
+    scene.id,
+  ]);
 
   function remember(next?: Receipt) {
     setReceipt(next);
@@ -174,6 +222,37 @@ export function SceneRuns({
       // The project lock and previous run id still guard against a duplicate.
     }
   }
+
+  function clearAcceptedInstruction(run: SentRun) {
+    if (run.tool === "scene_approaches") {
+      approachesDraft.discardIf(
+        ({ instruction }) =>
+          (instruction?.trim() || null) === (run.input.author_note ?? null),
+      );
+    } else if (
+      run.tool === "scene_write" &&
+      typeof run.input.direction === "string"
+    ) {
+      directionDraft.discardIf(({ instruction, target }) => {
+        const length = target ?? defaultTarget;
+        return (
+          instruction?.trim() === run.input.direction &&
+          (length ? Number(length) : null) === (run.input.target_length ?? null)
+        );
+      });
+    }
+  }
+
+  const acceptRecoveredRun = useEffectEvent((run: SentRun) => {
+    clearAcceptedInstruction(run);
+    setSelected(run.id);
+    remember();
+    void cache.invalidateQueries({ queryKey: historyKey, exact: true });
+  });
+  useEffect(() => {
+    if (found && approachesDraft.ready && directionDraft.ready)
+      acceptRecoveredRun(found);
+  }, [found, approachesDraft.ready, directionDraft.ready]);
 
   const busy = Boolean(active || (running && running.id !== current?.id));
   const checking = Boolean(receipt && !found && !lookup.isSuccess);
@@ -215,8 +294,10 @@ export function SceneRuns({
         digest,
         confirmation,
       );
+      clearAcceptedInstruction(run);
       remember();
       setSelected(run.id);
+      if (request.tool === "scene_approaches") setSelectedApproach(undefined);
       setReview(undefined);
       setBudgetQuestion(undefined);
       void cache.invalidateQueries({ queryKey: historyKey });
@@ -270,25 +351,105 @@ export function SceneRuns({
   }
 
   const blocked = !history.isSuccess || busy || planDirty || checking;
+  const showRunOutcome = Boolean(
+    compare &&
+    current?.tool === "scene_write" &&
+    !active &&
+    (current.status !== "succeeded" || current.partial),
+  );
+  const runResult = current && (
+    <section className={styles.runResult}>
+      <div className={styles.actions}>
+        <h2>
+          {current.tool === "scene_approaches"
+            ? t("scenes:runAskApproaches")
+            : t("scenes:runWriting")}
+        </h2>
+        <span role="status">
+          {t(`common:codes.RunStatus.${current.status}`)}
+        </span>
+        {active && (
+          <QuietAction disabled={stopping} onClick={() => void stop()}>
+            {t("scenes:runStop")}
+          </QuietAction>
+        )}
+      </div>
+      {current.tool !== "scene_approaches" ||
+      approachRun?.id !== current.id ||
+      active ? (
+        <p>
+          <SceneRunCost {...current} active={active} />
+        </p>
+      ) : null}
+      {current.partial && (
+        <Notice tone="warning">{t("scenes:runPartial")}</Notice>
+      )}
+      {current.error_message && (
+        <Notice tone="warning">{current.error_message}</Notice>
+      )}
+      {current.tool === "scene_write" &&
+        (current.status === "failed" ||
+          (!active && current.status !== "succeeded" && !current.partial)) && (
+          <p>{t("scenes:runNoVersion")}</p>
+        )}
+      {writing &&
+        !writing.writing?.text &&
+        (writing.writing?.position ?? 1) === 1 && (
+          <section
+            aria-label={t("scenes:runQueue")}
+            className={styles.runQueue}
+          >
+            <h3>{t("scenes:runQueue")}</h3>
+            <ol>
+              {queue.map((title, index) => (
+                <li key={index} lang={project.writing_language}>
+                  {title}
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
+      {active && (!compare || !writing) && (
+        <>
+          <p>
+            {current.writing
+              ? t("scenes:runProgress", current.writing)
+              : t("scenes:runThinking")}
+          </p>
+          {current.writing?.text && (
+            <article
+              className={styles.liveText}
+              lang={project.writing_language}
+            >
+              {current.writing.text}
+            </article>
+          )}
+        </>
+      )}
+      {current.tool === "scene_write" &&
+        current.items.map(
+          (item) =>
+            typeof item.content.text === "string" && (
+              <div className={styles.remarks} key={item.id}>
+                <strong>{t("scenes:runRemarks")}</strong>
+                <p lang={project.writing_language}>{item.content.text}</p>
+              </div>
+            ),
+        )}
+    </section>
+  );
   const panel = (
     <section className={styles.runs} aria-label={t("scenes:runSection")}>
       <div className={styles.actions}>
         <PrimaryAction
-          disabled={blocked}
-          onClick={() => {
-            setInstruction("");
-            setIntent("approaches");
-          }}
+          disabled={blocked || !approachesDraft.ready}
+          onClick={() => setIntent("approaches")}
         >
           {t("scenes:runAskApproaches")}
         </PrimaryAction>
         <QuietAction
-          disabled={blocked}
-          onClick={() => {
-            setInstruction("");
-            setTarget(scene.brief.target_length?.toString() ?? "");
-            setIntent("direction");
-          }}
+          disabled={blocked || !directionDraft.ready}
+          onClick={() => setIntent("direction")}
         >
           {t("scenes:runAskDirection")}
         </QuietAction>
@@ -326,16 +487,25 @@ export function SceneRuns({
           retry={() => void history.refetch()}
         />
       )}
-      {compare && history.data && history.data.length > 1 && (
+      {compare && historyRows.length > 1 && (
         <Field
           label={t("scenes:runHistory")}
           control={(props) => (
             <select
               {...props}
               value={currentId ?? ""}
-              onChange={(event) => setSelected(event.currentTarget.value)}
+              onChange={(event) => {
+                const id = event.currentTarget.value;
+                setSelected(id);
+                setSelectedApproach(
+                  historyRows.find((entry) => entry.id === id)?.tool ===
+                    "scene_approaches"
+                    ? id
+                    : undefined,
+                );
+              }}
             >
-              {history.data.map((entry) => (
+              {historyRows.map((entry) => (
                 <option key={entry.id} value={entry.id}>
                   {entry.tool === "scene_approaches"
                     ? t("scenes:runAskApproaches")
@@ -351,6 +521,14 @@ export function SceneRuns({
           )}
         />
       )}
+      {compare && history.hasNextPage && (
+        <QuietAction
+          disabled={history.isFetchingNextPage}
+          onClick={() => void history.fetchNextPage()}
+        >
+          {t("scenes:runOlder")}
+        </QuietAction>
+      )}
       {currentId && !current && progress.isPending && <LoadingState />}
       {progress.error && (
         <ErrorState
@@ -359,80 +537,7 @@ export function SceneRuns({
           retry={() => void progress.refetch()}
         />
       )}
-      {current && (
-        <section className={styles.runResult}>
-          <div className={styles.actions}>
-            <h2>
-              {current.tool === "scene_approaches"
-                ? t("scenes:runAskApproaches")
-                : t("scenes:runWriting")}
-            </h2>
-            <span role="status">
-              {t(`common:codes.RunStatus.${current.status}`)}
-            </span>
-            {active && (
-              <QuietAction disabled={stopping} onClick={() => void stop()}>
-                {t("scenes:runStop")}
-              </QuietAction>
-            )}
-          </div>
-          {current.tool !== "scene_approaches" || !approachRun || active ? (
-            <p>
-              <SceneRunCost {...current} active={active} />
-            </p>
-          ) : null}
-          {current.partial && (
-            <Notice tone="warning">{t("scenes:runPartial")}</Notice>
-          )}
-          {current.error_message && (
-            <Notice tone="warning">{current.error_message}</Notice>
-          )}
-          {writing &&
-            !writing.writing?.text &&
-            (writing.writing?.position ?? 1) === 1 && (
-              <section
-                aria-label={t("scenes:runQueue")}
-                className={styles.runQueue}
-              >
-                <h3>{t("scenes:runQueue")}</h3>
-                <ol>
-                  {queue.map((title, index) => (
-                    <li key={index} lang={project.writing_language}>
-                      {title}
-                    </li>
-                  ))}
-                </ol>
-              </section>
-            )}
-          {active && (!compare || !writing) && (
-            <>
-              <p>
-                {current.writing
-                  ? t("scenes:runProgress", current.writing)
-                  : t("scenes:runThinking")}
-              </p>
-              {current.writing?.text && (
-                <article
-                  className={styles.liveText}
-                  lang={project.writing_language}
-                >
-                  {current.writing.text}
-                </article>
-              )}
-            </>
-          )}
-          {current.tool === "scene_write" &&
-            current.items.map(
-              (item) =>
-                typeof item.content.text === "string" && (
-                  <div className={styles.remarks} key={item.id}>
-                    <strong>{t("scenes:runRemarks")}</strong>
-                    <p lang={project.writing_language}>{item.content.text}</p>
-                  </div>
-                ),
-            )}
-        </section>
-      )}
+      {!showRunOutcome && runResult}
       {compare && approachRun && (
         <details open={!writing} className={styles.approachFold}>
           <summary>{t("scenes:runApproaches")}</summary>
@@ -507,7 +612,9 @@ export function SceneRuns({
                 rows={4}
                 maxLength={1000}
                 value={instruction}
-                onChange={(event) => setInstruction(event.currentTarget.value)}
+                onChange={(event) =>
+                  inputDraft.change({ instruction: event.currentTarget.value })
+                }
               />
             )}
           />
@@ -521,10 +628,23 @@ export function SceneRuns({
                   min={1}
                   max={8000}
                   value={target}
-                  onChange={(event) => setTarget(event.currentTarget.value)}
+                  onChange={(event) =>
+                    directionDraft.change({ target: event.currentTarget.value })
+                  }
                 />
               )}
             />
+          )}
+          {!inputDraft.stored && (
+            <Notice tone="warning">{t("assist:storageFailed")}</Notice>
+          )}
+          {inputDraft.other && (
+            <p>
+              {t("assist:otherDraft")}{" "}
+              <QuietAction onClick={inputDraft.recover}>
+                {t("assist:recover")}
+              </QuietAction>
+            </p>
           )}
         </Dialog>
       )}
@@ -546,11 +666,23 @@ export function SceneRuns({
       )}
     </section>
   );
+  const showDetails =
+    detailsOpen ?? (!hasVersions || active || Boolean(selectedApproach));
   return compare ? (
-    <details open={!hasVersions || active} className={styles.runDetails}>
-      <summary>{t("scenes:runDetails")}</summary>
-      {panel}
-    </details>
+    <>
+      {showRunOutcome && runResult}
+      <details open={showDetails} className={styles.runDetails}>
+        <summary
+          onClick={(event) => {
+            event.preventDefault();
+            setDetailsOpen(!showDetails);
+          }}
+        >
+          {t("scenes:runDetails")}
+        </summary>
+        {panel}
+      </details>
+    </>
   ) : (
     panel
   );

@@ -4,7 +4,7 @@ import { sceneParams } from "./draft-data";
 
 type Schema = components["schemas"];
 
-export type SceneRunRequest = Schema["ContextRequest"] & {
+export type SceneRunRequest = Omit<Schema["ContextRequest"], "format"> & {
   tool: "scene_approaches" | "scene_write";
 };
 export type SceneRun = Schema["RunDetail"];
@@ -27,7 +27,7 @@ export async function previewSceneRun(
       "/api/projects/{project_id}/scenes/{scene_id}/context-preview",
       {
         params: { path: sceneParams(projectId, sceneId) },
-        body,
+        body: { format: "prose", ...body },
         signal,
       },
     )
@@ -41,7 +41,9 @@ export async function readSceneRuns(
   query: {
     tool?: SceneRunRequest["tool"];
     session_id?: string;
+    has_options?: boolean;
     limit?: number;
+    offset?: number;
   },
   signal?: AbortSignal,
 ) {
@@ -87,7 +89,7 @@ export async function startSceneRun(
       body: {
         anchor: { scene_id: sceneId },
         tool,
-        input,
+        input: { format: "prose", ...input },
         session_id: sessionId,
         scene_submission: {
           previous_run_id: previousRunId,

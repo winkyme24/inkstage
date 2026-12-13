@@ -72,6 +72,11 @@ export function useHelpDraft<Fields extends DraftFields>(
     }
   }
 
+  function discardIf(matches: (fields: Partial<Fields>) => boolean) {
+    const candidate = latest.current;
+    if (candidate && matches(candidate.fields)) discard(candidate);
+  }
+
   async function save(write: (fields: Partial<Fields>) => Promise<void>) {
     const current = latest.current;
     if (!store) return;
@@ -117,6 +122,7 @@ export function useHelpDraft<Fields extends DraftFields>(
     recover,
     change,
     discard,
+    discardIf,
     save,
   };
 }

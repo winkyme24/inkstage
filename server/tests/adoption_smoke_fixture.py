@@ -210,6 +210,18 @@ class WorkbenchSmokeAdapter(AdoptionSmokeAdapter):
             request.json_schema
             and request.json_schema.get("title") == "ApproachesOutput"
         ):
+            payload = request.model_dump_json()
+            if "拒绝这组写法" in payload:
+                return TextResult(
+                    text="",
+                    usage=Usage(token_in=100, token_out=60),
+                    stop_reason="refusal",
+                )
+            titles = (
+                ("先听檐下的响动", "从敲门人写起", "让来客先开口")
+                if "给我一组新写法" in payload
+                else ("窗板的响声", "一盏没熄的灯", "先让院门开")
+            )
             return TextResult(
                 text=json.dumps(
                     {
@@ -226,9 +238,7 @@ class WorkbenchSmokeAdapter(AdoptionSmokeAdapter):
                                     "risk": "读者可能以为院子里没人。",
                                 },
                             }
-                            for index, title in enumerate(
-                                ("窗板的响声", "一盏没熄的灯", "先让院门开")
-                            )
+                            for index, title in enumerate(titles)
                         ]
                     },
                     ensure_ascii=False,
@@ -244,6 +254,15 @@ class WorkbenchSmokeAdapter(AdoptionSmokeAdapter):
         self, request: TextRequest, credential: ProviderCredential
     ) -> AsyncGenerator[TextDelta | TextResult, None]:
         payload = request.model_dump_json()
+        if "只留批注" in payload:
+            text = "\n===REMARKS===\n这一版只留下写手批注。"
+            yield TextDelta(text=text)
+            yield TextResult(
+                text=text,
+                usage=Usage(token_in=100, token_out=60),
+                stop_reason="end",
+            )
+            return
         if "灯下短断" in payload or "灯下长断" in payload:
             opening = "来客在檐下站住，敲了两下。"
             if "灯下长断" in payload:

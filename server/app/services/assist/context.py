@@ -5,7 +5,8 @@ from dataclasses import field as dataclass_field
 from typing import Self
 from uuid import UUID
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
+from sqlalchemy import ColumnElement, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.types import Message
@@ -26,6 +27,7 @@ MAX_ARRANGE_FIXED = 20
 
 class Anchor(Fields):
     scene_id: UUID | None = None
+    scene_ids: list[UUID] = Field(default_factory=list, max_length=10)
     node_id: UUID | None = None
     parent_id: UUID | None = None
     after_id: UUID | None = None
@@ -33,6 +35,12 @@ class Anchor(Fields):
 
     @model_validator(mode="after")
     def valid_shape(self) -> Self:
+        if "scene_ids" in self.model_fields_set and (
+            self.model_fields_set != {"scene_ids"}
+            or not self.scene_ids
+            or len(set(self.scene_ids)) != len(self.scene_ids)
+        ):
+            raise invalid_field("body.anchor.scene_ids", "assist_anchor_shape")
         if "scene_id" in self.model_fields_set and (
             self.scene_id is None or self.model_fields_set != {"scene_id"}
         ):
@@ -45,11 +53,25 @@ class Anchor(Fields):
 
     @property
     def kind(self) -> AnchorKind:
-        if self.scene_id is not None:
+        if self.scene_id is not None or self.scene_ids:
             return "scene"
         if self.node_id is not None:
             return "node"
         return "span" if self.model_fields_set else "outline"
+
+
+def run_scene_filter(scene_id: UUID) -> ColumnElement[bool]:
+    return or_(
+        AssistRun.anchor["scene_id"].as_string() == str(scene_id),
+        AssistRun.anchor["scene_ids"].as_string().contains(f'"{scene_id}"'),
+    )
+
+
+def anchored_scene_ids(anchor: dict[str, object]) -> list[str]:
+    values = anchor.get("scene_ids", [anchor.get("scene_id")])
+    if isinstance(values, list):
+        return [value for value in values if isinstance(value, str)]
+    return []
 
 
 async def validate_scene_anchor(
@@ -368,7 +390,7 @@ async def assemble_context(
 
     # With a single end, the same node can anchor either side of the crossing.
     place = (
-        {"place": anchor.model_dump(mode="json", exclude_none=True)}
+        {"place": anchor.model_dump(mode="json", exclude_defaults=True)}
         if run.tool == "bridge"
         and (anchor.after_id is None or anchor.before_id is None)
         else {}
