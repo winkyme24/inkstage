@@ -195,7 +195,13 @@ export function SettingsEditor({
             }
           }}
         >
-          <DraftFeedback editor={editor} busy={pending} showFailure={!failed} />
+          <DraftFeedback
+            editor={editor}
+            busy={pending}
+            failureMessage={
+              failed ? undefined : t("project-settings:settingsPaused")
+            }
+          />
           <ProjectFields
             key={resetVersion}
             value={editor.value}
@@ -225,7 +231,8 @@ export function SettingsEditor({
             }))}
           onClose={() => setConflict(undefined)}
           keepCurrent={() => {
-            editor.discard(conflict);
+            if (!editor.discard(conflict))
+              throw new Error("Draft could not be discarded");
             setResetVersion((version) => version + 1);
           }}
           keepMine={() => save(conflict)}

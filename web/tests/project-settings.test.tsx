@@ -10,6 +10,7 @@ import "../src/features/project-settings/project-settings.route";
 import {
   projectFields,
   settingsResource,
+  writeProject,
 } from "../src/features/project-settings/settings-data";
 import { initializeI18n } from "../src/locales/i18n";
 import { DraftStore, getDraftStore } from "../src/shared/draft-store";
@@ -79,8 +80,15 @@ it("updates an open editor after a background save and keeps the source of its c
   );
   const api = createApi(await initializeI18n("en"), () => {});
   const store = await getDraftStore();
+  const own = (await store.flush(account.id, api)).find(
+    (draft) => draft.scope.resource === settingsResource,
+  );
+  expect(saved.theme).toBe(original.theme);
+  if (!own) throw new Error("The manual draft was not retained");
   await act(async () => {
-    await store.flush(account.id, api);
+    await store.save(own, async () => {
+      await writeProject(api, project.id, { before, after });
+    });
   });
   await vi.waitFor(() => expect(saved.theme).toBe(after.theme));
   await vi.waitFor(() =>
@@ -263,6 +271,20 @@ it("creates and edits a scoped rule, keeps the server order, and deletes and res
   await userEvent.click(await screen.findByRole("link", { name: "Add rule" }));
   let dialog = within(await screen.findByRole("dialog"));
   fireEvent.change(dialog.getByRole("textbox", { name: "Rule" }), {
+    target: { value: "This rule was only a trial." },
+  });
+  await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+  const confirm = within(
+    await screen.findByRole("dialog", { name: "Discard these changes?" }),
+  );
+  await userEvent.click(
+    confirm.getByRole("button", { name: "Discard changes" }),
+  );
+  expect(added).toBeUndefined();
+  await userEvent.click(await screen.findByRole("link", { name: "Add rule" }));
+  dialog = within(await screen.findByRole("dialog"));
+  expect(dialog.getByRole("textbox", { name: "Rule" })).toHaveValue("");
+  fireEvent.change(dialog.getByRole("textbox", { name: "Rule" }), {
     target: { value: "The bridge closes during a flood." },
   });
   await userEvent.selectOptions(
@@ -309,3 +331,33 @@ it("creates and edits a scoped rule, keeps the server order, and deletes and res
     ),
   ).toBeVisible();
 }, 45_000);
+
+it("sign-out lists project settings still waiting for the author's save", async () => {
+  mockSettings();
+  const write = vi.fn();
+  server.use(
+    http.put(settingsUrl, () => {
+      write();
+      return HttpResponse.json(original);
+    }),
+    http.post(
+      url("/api/auth/logout"),
+      () => new HttpResponse(null, { status: 204 }),
+    ),
+  );
+  await renderWithProviders({ path });
+  const theme = await screen.findByRole("textbox", { name: "Theme" });
+  fireEvent.change(theme, { target: { value: "A garden in winter" } });
+  await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+  const dialog = within(
+    await screen.findByRole("dialog", {
+      name: "Some drafts are still unsaved",
+    }),
+  );
+  expect(dialog.getByText(project.name)).toBeVisible();
+  await userEvent.click(
+    dialog.getByRole("button", { name: "Keep drafts and sign out" }),
+  );
+  await screen.findByRole("heading", { name: "Sign in" });
+  expect(write).not.toHaveBeenCalled();
+});

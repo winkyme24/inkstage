@@ -16,7 +16,7 @@ import { useApi } from "../../shell/api-context";
 import { SavedReceipt, useSavedReceipt } from "../../shared/SavedReceipt";
 import { useProject } from "../../shell/project-context";
 import { useSignedInUser } from "../../shell/user-context";
-import { RuleEditor } from "./RuleEditor";
+import { RuleEditor, ruleScopeName } from "./RuleEditor";
 import { visibleError } from "./editor-draft";
 import { settingsKeys } from "./keys";
 import {
@@ -82,9 +82,7 @@ function RuleRow({
         <span>
           {time
             ? t("project-settings:deletedAt", { time })
-            : rule.applies_to
-              ? t(`common:codes.ReviewCheck.${rule.applies_to}`)
-              : t("project-settings:allChecks")}
+            : ruleScopeName(t, rule.applies_to)}
         </span>
         <div className={styles.actions}>
           {deleted ? (

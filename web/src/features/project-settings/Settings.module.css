@@ -35,13 +35,20 @@
 }
 
 .sectionTitle {
-  padding-inline-start: var(--space-2);
-  border-inline-start: var(--border-field-marker) solid
-    var(--color-field-marker);
   color: var(--color-action);
   font-size: var(--pattern-section-title);
   font-weight: var(--weight-strong);
   line-height: var(--leading-heading);
+}
+
+.sectionTitle::before {
+  content: "";
+  display: inline-block;
+  inline-size: var(--border-field-marker);
+  block-size: var(--pattern-section-title);
+  background: var(--color-field-marker);
+  margin-inline-end: var(--space-icon);
+  vertical-align: middle;
 }
 
 .fields legend {
@@ -140,7 +147,7 @@
 }
 
 .ruleRow {
-  padding-block: var(--space-4) var(--space-3);
+  padding-block: var(--space-card);
   border-block-start: var(--border-width) solid var(--color-border);
 }
 
@@ -152,7 +159,7 @@
   -webkit-text-stroke-width: var(--pattern-settings-rule-stroke);
   white-space: pre-wrap;
   line-break: strict;
-  margin-block-end: var(--space-2);
+  margin-block: var(--space-form-result) var(--space-result-block);
 }
 
 .ruleText:lang(en) {
@@ -188,6 +195,12 @@
   .ruleColumn {
     padding-inline-start: var(--space-0);
     border-inline-start: none;
+  }
+}
+
+@media (--breakpoint-wide-block) {
+  .ruleRow {
+    padding-block: var(--space-3);
   }
 }
 

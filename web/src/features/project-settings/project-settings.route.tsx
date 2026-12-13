@@ -13,11 +13,7 @@ import { Rules } from "./Rules";
 import { SettingsEditor } from "./SettingsEditor";
 import { visibleError } from "./editor-draft";
 import { settingsKeys } from "./keys";
-import {
-  loadSettings,
-  projectFields,
-  registerSettingsWriters,
-} from "./settings-data";
+import { loadSettings, projectFields } from "./settings-data";
 import styles from "./Settings.module.css";
 
 function SettingsPage() {
@@ -69,7 +65,6 @@ function SettingsPage() {
   );
 }
 
-registerSettingsWriters();
 registerNavigation({
   id: "settings",
   area: "project",

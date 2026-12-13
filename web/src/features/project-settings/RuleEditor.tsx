@@ -1,9 +1,10 @@
 import { PrimaryAction, QuietAction } from "../../shared/Actions";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { ApiError, fieldErrors } from "../../api/errors";
 import { ConflictDialog } from "../../shared/ConflictDialog";
-import { Dialog } from "../../shared/Dialog";
+import { DraftDialog } from "../../shared/Dialog";
 import type { DraftStore } from "../../shared/draft-store";
 import { Field, GrowingTextarea } from "../../shared/Fields";
 import { Notice } from "../../shared/Notice";
@@ -27,6 +28,13 @@ import {
 } from "./settings-data";
 import type { RuleFields } from "./settings-data";
 import styles from "./Settings.module.css";
+
+export function ruleScopeName(t: TFunction, scope: RuleFields["applies_to"]) {
+  if (scope === "knowledge") return t("project-settings:scopeKnowledge");
+  return scope
+    ? t(`common:codes.ReviewCheck.${scope}`)
+    : t("project-settings:allChecks");
+}
 
 export function RuleEditor({
   ruleId,
@@ -98,9 +106,7 @@ export function RuleEditor({
     providence: t("project-settings:scopeProvidenceHelp"),
   };
   function scopeName(scope: RuleFields["applies_to"]) {
-    return scope
-      ? t(`common:codes.ReviewCheck.${scope}`)
-      : t("project-settings:allChecks");
+    return ruleScopeName(t, scope);
   }
   function update(next: RuleFields) {
     editor.write(next);
@@ -140,40 +146,35 @@ export function RuleEditor({
 
   return (
     <>
-      <Dialog
+      <DraftDialog
         title={t("project-settings:ruleTitle")}
         open={!conflict}
         onOpenChange={(open) => {
           if (!open) close();
         }}
         busy={pending}
+        dirty={Boolean(editor.draft)}
+        discard={() => editor.discard(initial)}
         actions={
-          <>
-            <QuietAction type="button" disabled={pending} onClick={close}>
-              {t("patterns:cancel")}
+          unknownCreate ? (
+            <QuietAction
+              type="button"
+              onClick={() => {
+                setUnknownCreate(false);
+                setFailed(undefined);
+              }}
+            >
+              {t("project-settings:confirmedMissing")}
             </QuietAction>
-            {unknownCreate ? (
-              <QuietAction
-                type="button"
-                onClick={() => {
-                  setUnknownCreate(false);
-                  setFailed(undefined);
-                }}
-              >
-                {t("project-settings:confirmedMissing")}
-              </QuietAction>
-            ) : (
-              <PrimaryAction
-                type="button"
-                disabled={!ready}
-                onClick={() => form.current?.requestSubmit()}
-              >
-                {pending
-                  ? t("patterns:saving")
-                  : t("project-settings:saveRule")}
-              </PrimaryAction>
-            )}
-          </>
+          ) : (
+            <PrimaryAction
+              type="button"
+              disabled={!ready}
+              onClick={() => form.current?.requestSubmit()}
+            >
+              {pending ? t("patterns:saving") : t("project-settings:saveRule")}
+            </PrimaryAction>
+          )
         }
       >
         <form
@@ -210,7 +211,15 @@ export function RuleEditor({
             }
           }}
         >
-          <DraftFeedback editor={editor} busy={pending} showFailure={!failed} />
+          <DraftFeedback
+            editor={editor}
+            busy={pending}
+            failureMessage={
+              failed || unknownCreate
+                ? undefined
+                : t("project-settings:rulePaused")
+            }
+          />
           <Field
             label={t("project-settings:ruleText")}
             error={errors.text}
@@ -276,7 +285,7 @@ export function RuleEditor({
             <p className={styles.note}>{t("project-settings:unknownCreate")}</p>
           )}
         </form>
-      </Dialog>
+      </DraftDialog>
       {conflict && (
         <ConflictDialog
           fields={[
@@ -293,7 +302,8 @@ export function RuleEditor({
           ]}
           onClose={() => setConflict(undefined)}
           keepCurrent={() => {
-            editor.discard(conflict);
+            if (!editor.discard(conflict))
+              throw new Error("Draft could not be discarded");
             close();
           }}
           keepMine={() => save(conflict)}

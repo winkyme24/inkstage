@@ -7,6 +7,8 @@ import { test } from "./support/smoke";
 
 const labels = {
   en: {
+    discardDraft: "Discard these changes?",
+    keepEditing: "Keep editing",
     title: "Project settings",
     name: "Project name",
     draft: "Rule",
@@ -41,6 +43,8 @@ const labels = {
     newRule: "The night guard makes one round at dusk.",
   },
   "zh-CN": {
+    discardDraft: "放弃这些修改？",
+    keepEditing: "继续编辑",
     title: "项目设置",
     name: "项目名称",
     draft: "规则",
@@ -190,6 +194,14 @@ for (const locale of ["en", "zh-CN"] as const) {
           .getByRole("textbox", { name: words.draft })
           .fill(words.newRule);
         await capture(page, size, "add-rule");
+        await page.keyboard.press("Escape");
+        const discard = page.getByRole("dialog", { name: words.discardDraft });
+        await expect(discard).toBeVisible();
+        await capture(page, size, "discard-rule-draft");
+        await discard.getByRole("button", { name: words.keepEditing }).click();
+        await expect(
+          dialog.getByRole("textbox", { name: words.draft }),
+        ).toHaveValue(words.newRule);
         await dialog.getByRole("button", { name: words.saveRule }).click();
         await expect(dialog).toBeHidden();
         const row = page

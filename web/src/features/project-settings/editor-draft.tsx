@@ -94,12 +94,12 @@ export function useEditorDraft<T extends DraftValue>(
   }
 
   function discard(value: T) {
-    if (current.current && !store.discard(current.current))
-      throw new Error("Draft could not be discarded");
+    if (current.current && !store.discard(current.current)) return false;
     current.current = undefined;
     setBase(value);
     setDraft(undefined);
     setStored(true);
+    return true;
   }
 
   return {
@@ -119,11 +119,11 @@ export function useEditorDraft<T extends DraftValue>(
 export function DraftFeedback<T extends DraftValue>({
   editor,
   busy,
-  showFailure = true,
+  failureMessage,
 }: {
   editor: ReturnType<typeof useEditorDraft<T>>;
   busy?: boolean;
-  showFailure?: boolean;
+  failureMessage?: string;
 }) {
   const { t } = useTranslation();
   const [copyError, setCopyError] = useState(false);
@@ -152,8 +152,8 @@ export function DraftFeedback<T extends DraftValue>({
           {copyError && <p>{t("drafts:copyFailed")}</p>}
         </Notice>
       )}
-      {editor.draft?.failed && !busy && showFailure && (
-        <Notice tone="warning">{t("drafts:autosavePaused")}</Notice>
+      {editor.draft?.failed && !busy && failureMessage && (
+        <Notice tone="warning">{failureMessage}</Notice>
       )}
       {!editor.draft &&
         editor.others.map((entry) => (

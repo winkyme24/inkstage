@@ -1,7 +1,6 @@
 import type { Api } from "../../api/client";
 import type { components } from "../../api/schema";
 import type { Draft, DraftValue } from "../../shared/draft-store";
-import { registerDraftWriter } from "../../shared/draft-store";
 
 type Schema = components["schemas"];
 type Settings = Schema["ProjectSettings"];
@@ -306,17 +305,4 @@ export function readChange<T extends DraftValue>(draft: Draft<Change<T>>) {
   if (before === undefined || after === undefined)
     throw new Error("Incomplete settings draft");
   return { before, after };
-}
-
-export function registerSettingsWriters() {
-  registerDraftWriter(settingsResource, async (api, draft) => {
-    const change = readChange(draft as Draft<Change<ProjectFields>>);
-    if (!validProject(change.after)) throw new Error("Invalid settings draft");
-    await writeProject(api, draft.scope.projectId, change);
-  });
-  registerDraftWriter(ruleResource, async (api, draft) => {
-    const change = readChange(draft as Draft<Change<RuleFields>>);
-    if (!hasText(change.after.text, 500)) throw new Error("Invalid rule draft");
-    await writeRule(api, draft.scope.projectId, draft.scope.resourceId, change);
-  });
 }
