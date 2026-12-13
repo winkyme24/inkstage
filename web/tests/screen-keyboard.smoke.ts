@@ -81,26 +81,30 @@ test("reaches the author screens by keyboard and keeps focus through editing", a
 
   await enter(page, link(`${path}/settings`));
   const genre = page.getByRole("combobox", { name: "Genres" });
+  async function saveSettings() {
+    await expect(
+      page.getByRole("button", { name: "Save settings", exact: true }),
+    ).toBeEnabled();
+    const response = page.waitForResponse(
+      (entry) =>
+        entry.request().method() === "PUT" &&
+        new URL(entry.url()).pathname === `${api}/settings`,
+      { timeout: 10_000 },
+    );
+    await page.keyboard.press("Control+s");
+    expect((await response).ok()).toBe(true);
+    await expect(
+      page.getByRole("status").filter({ hasText: /^✓\s*Saved$/u }),
+    ).toBeVisible();
+  }
   await tabTo(page, genre);
   await page.keyboard.press("ArrowDown");
   await enter(page, page.getByRole("button", { name: "Add genre" }));
   await expect(genre).toBeFocused();
-  const settingsSaved = page.waitForResponse(
-    (response) =>
-      ["PUT", "PATCH"].includes(response.request().method()) &&
-      new URL(response.url()).pathname === `${api}/settings`,
-  );
-  await page.keyboard.press("Control+s");
-  expect((await settingsSaved).ok()).toBe(true);
+  await saveSettings();
   await enter(page, page.getByRole("button", { name: /^Remove /u }));
   await expect(genre).toBeFocused();
-  const genreRemoved = page.waitForResponse(
-    (response) =>
-      ["PUT", "PATCH"].includes(response.request().method()) &&
-      new URL(response.url()).pathname === `${api}/settings`,
-  );
-  await page.keyboard.press("Control+s");
-  expect((await genreRemoved).ok()).toBe(true);
+  await saveSettings();
 
   await enter(page, link(`${path}/scenes`));
   await enter(page, page.getByRole("button", { name: "Write", exact: true }));
