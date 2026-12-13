@@ -1899,6 +1899,28 @@
         ],
         "type": "string"
       },
+      "DoubtfulScreenplayLines": {
+        "properties": {
+          "lines": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "scene_id": {
+            "format": "uuid",
+            "title": "Scene Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scene_id",
+          "lines"
+        ],
+        "title": "DoubtfulScreenplayLines",
+        "type": "object"
+      },
       "DraftResponse": {
         "additionalProperties": false,
         "properties": {
@@ -3629,7 +3651,8 @@
       "HeadingKind": {
         "enum": [
           "chapter",
-          "volume"
+          "volume",
+          "episode"
         ],
         "type": "string"
       },
@@ -4929,6 +4952,13 @@
             "title": "File Hash",
             "type": "string"
           },
+          "front_matter": {
+            "items": {
+              "$ref": "#/components/schemas/PlannedFrontMatter"
+            },
+            "title": "Front Matter",
+            "type": "array"
+          },
           "heading_candidates": {
             "items": {
               "$ref": "#/components/schemas/HeadingCandidate"
@@ -4969,6 +4999,7 @@
         "required": [
           "import_id",
           "scenes",
+          "front_matter",
           "kind",
           "encoding",
           "sample",
@@ -6100,7 +6131,9 @@
       "OutputInput": {
         "enum": [
           "scenes",
-          "layout"
+          "layout",
+          "speakers",
+          "prose_choice"
         ],
         "type": "string"
       },
@@ -6123,6 +6156,13 @@
               "$ref": "#/components/schemas/ContentsChapter"
             },
             "title": "Contents",
+            "type": "array"
+          },
+          "doubtful_lines": {
+            "items": {
+              "$ref": "#/components/schemas/DoubtfulScreenplayLines"
+            },
+            "title": "Doubtful Lines",
             "type": "array"
           },
           "draft_differs": {
@@ -6179,12 +6219,28 @@
             "$ref": "#/components/schemas/MissingText",
             "default": "placeholder"
           },
+          "not_adapted": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Not Adapted",
+            "type": "array"
+          },
           "not_chosen": {
             "items": {
               "format": "uuid",
               "type": "string"
             },
             "title": "Not Chosen",
+            "type": "array"
+          },
+          "prose_changed": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Prose Changed",
             "type": "array"
           },
           "punctuation": {
@@ -6317,9 +6373,54 @@
         "title": "Placement",
         "type": "object"
       },
+      "PlannedFrontMatter": {
+        "additionalProperties": false,
+        "properties": {
+          "characters": {
+            "title": "Characters",
+            "type": "integer"
+          },
+          "entry_id": {
+            "title": "Entry Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "entry_id",
+          "characters"
+        ],
+        "title": "PlannedFrontMatter",
+        "type": "object"
+      },
       "PlannedScene": {
         "additionalProperties": false,
         "properties": {
+          "book_heading": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Book Heading"
+          },
+          "book_volume": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Book Volume"
+          },
+          "characters": {
+            "title": "Characters",
+            "type": "integer"
+          },
           "entry_id": {
             "title": "Entry Id",
             "type": "integer"
@@ -6350,7 +6451,8 @@
           "part",
           "parts",
           "position",
-          "place"
+          "place",
+          "characters"
         ],
         "title": "PlannedScene",
         "type": "object"
@@ -7352,6 +7454,13 @@
             "format": "uuid",
             "title": "Project Id",
             "type": "string"
+          },
+          "scene_outcomes": {
+            "items": {
+              "$ref": "#/components/schemas/ScreenplaySceneOutcome"
+            },
+            "title": "Scene Outcomes",
+            "type": "array"
           },
           "session_id": {
             "anyOf": [
@@ -8958,6 +9067,26 @@
         "title": "ScreenplayNoRoom",
         "type": "object"
       },
+      "ScreenplayOutcome": {
+        "enum": [
+          "pending",
+          "running",
+          "saved",
+          "unfinished",
+          "refused",
+          "empty",
+          "unavailable",
+          "failed",
+          "cancelled",
+          "interrupted",
+          "not_started",
+          "left_out",
+          "no_room",
+          "over_budget",
+          "skipped"
+        ],
+        "type": "string"
+      },
       "ScreenplayPreview": {
         "additionalProperties": false,
         "properties": {
@@ -9025,6 +9154,36 @@
           "budget_every_run"
         ],
         "title": "ScreenplayPreview",
+        "type": "object"
+      },
+      "ScreenplaySceneOutcome": {
+        "properties": {
+          "outcome": {
+            "$ref": "#/components/schemas/ScreenplayOutcome"
+          },
+          "scene_id": {
+            "format": "uuid",
+            "title": "Scene Id",
+            "type": "string"
+          },
+          "version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version Id"
+          }
+        },
+        "required": [
+          "scene_id",
+          "outcome"
+        ],
+        "title": "ScreenplaySceneOutcome",
         "type": "object"
       },
       "ScreenplayScenePreview": {

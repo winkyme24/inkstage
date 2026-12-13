@@ -69,6 +69,7 @@
   "export.scene_unplaced_report": "Unplaced",
   "export.contents": "Contents",
   "export.untitled": "Untitled",
+  "export.screenplay_speakers": "Cast",
   "export.scene_placeholder": "[Missing text: {title}]",
   "export.scene_draft_differs": "The working draft differs from the chosen text. The export uses the chosen text.",
   "export.scene_unfinished": "Not finished",
