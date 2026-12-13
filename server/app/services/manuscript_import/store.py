@@ -1,11 +1,16 @@
-from collections.abc import Callable
-from uuid import UUID, uuid4
+import json
+from collections import defaultdict
+from datetime import datetime
+from uuid import UUID
 
 from app.core.errors import AppError
 from app.core.user_text import STORED_TEXT
+from app.db.base import utc_now
+from app.db.models import SceneVersion
+from app.services.entity_data import StrictFields
 from app.services.manuscript_import.data import (
     ImportedManuscript,
-    ManuscriptEntryKind,
+    ManuscriptImportSummary,
     Prepared,
     RemovedManuscript,
 )
@@ -17,7 +22,7 @@ from app.services.output_data import (
 )
 from app.services.output_grouping import chapters
 from app.services.output_layouts import Layout, OutputLayouts
-from app.services.scene_data import SceneBrief, VersionText, hash_text
+from app.services.scene_data import SceneBrief, hash_text
 from app.services.scene_versions import SceneVersions
 from app.services.scenes import SceneStore
 
@@ -73,76 +78,139 @@ def _changed_memberships(
     return sorted(notices, key=lambda notice: order[notice.scene_id])
 
 
-async def confirm_manuscript(
-    store: SceneStore,
-    prepared: Prepared,
-    after_scene_id: UUID | None,
-    fallback_title: Callable[[ManuscriptEntryKind, int], str],
+class Receipt(StrictFields):
+    created_at: datetime
+    chapter_count: int
+    changes: list[LayoutChange]
+    front_hash: str | None = None
+    front_count: int = 0
+
+
+def _front_digest(entries: list[str]) -> str:
+    return hash_text(json.dumps(entries, ensure_ascii=False, separators=(",", ":")))
+
+
+def _receipt(
+    import_id: UUID, data: Receipt, records: list[SceneVersion], prepared: Prepared
 ) -> ImportedManuscript:
-    import_id = uuid4()
+    return ImportedManuscript(
+        import_id=import_id,
+        scene_ids=[record.scene_id for record in records],
+        report=prepared.preview.report,
+        layout_changes=data.changes,
+    )
+
+
+async def list_manuscripts(store: SceneStore) -> list[ManuscriptImportSummary]:
+    groups: dict[UUID, list[SceneVersion]] = defaultdict(list)
+    for record in await SceneVersions(store).manuscript_records():
+        assert record.import_id is not None
+        groups[record.import_id].append(record)
+    live = {row.id for row in await store.list_scenes()}
+    result: list[ManuscriptImportSummary] = []
+    for import_key, value in (
+        await OutputLayouts(store.session, store.project).manuscript_receipts()
+    ).items():
+        import_id = UUID(import_key)
+        receipt = Receipt.model_validate(value)
+        records = groups[import_id]
+        result.append(
+            ManuscriptImportSummary(
+                import_id=import_id,
+                created_at=receipt.created_at,
+                chapter_count=receipt.chapter_count,
+                scene_count=len(records),
+                remaining_scene_count=sum(row.scene_id in live for row in records),
+            )
+        )
+    return sorted(
+        result, key=lambda entry: (entry.created_at, entry.import_id), reverse=True
+    )
+
+
+async def confirm_manuscript(
+    store: SceneStore, prepared: Prepared
+) -> ImportedManuscript:
+    import_id = prepared.preview.import_id
     layouts = OutputLayouts(store.session, store.project)
-    previous = await layouts.get("novel")
-    before = await _reading_order(store)
-    positions = await store.manuscript_positions(len(prepared.chapters), after_scene_id)
-    scenes: list[UUID] = []
-    marks: list[LayoutMark] = []
     versions = SceneVersions(store)
-    for number, (position, chapter) in enumerate(
-        zip(positions, prepared.chapters, strict=True), 1
-    ):
-        scene = await store.manuscript_scene(
-            chapter.title or fallback_title(chapter.kind, number), position
-        )
-        mark = LayoutMark(
-            scene_id=scene.id,
-            start="continue"
-            if chapter.continuation
-            else ("volume" if chapter.volume_heading is not None else "chapter"),
-            heading=chapter.heading,
-            volume_heading=chapter.volume_heading,
-            numbered=chapter.numbered,
-        )
-        await versions.choose_imported_text(
-            scene,
-            VersionText.model_validate({"text": chapter.text}, context=STORED_TEXT),
+    receipts = await layouts.manuscript_receipts()
+    if (previous_receipt := receipts.get(str(import_id))) is not None:
+        return _receipt(
             import_id,
-            mark_digest(mark),
+            Receipt.model_validate(previous_receipt),
+            await versions.manuscript_records(import_id),
+            prepared,
         )
-        scenes.append(scene.id)
-        marks.append(mark)
-    novel_settings = previous.settings
-    assert isinstance(novel_settings, NovelLayoutSettings)
-    settings = novel_settings.model_copy(
-        update={
-            "imported_front_matter": [
-                *novel_settings.imported_front_matter,
-                *prepared.front_matter,
-            ],
-        }
+    previous = await layouts.get("novel")
+    settings = previous.settings
+    assert isinstance(settings, NovelLayoutSettings)
+    front = [*settings.imported_front_matter, *prepared.front_matter]
+    if len(front) > 20 or any(len(entry) > 30_000 for entry in front):
+        raise AppError("import.front_matter_limit", 422)
+    settings = settings.model_copy(update={"imported_front_matter": front})
+    before = await _reading_order(store)
+    positions = await store.manuscript_positions(
+        len(prepared.chapters), prepared.preview.choices.after_scene_id
     )
-    updated, _ = await layouts.save(
-        "novel",
-        settings,
-        [*previous.marks, *marks],
-        previous.revision,
+    await store.all.create_many(
+        [
+            {
+                "id": mark.scene_id,
+                "title": item.title,
+                "narrative_pos": position,
+                "status": "draft",
+                "brief": SceneBrief().model_dump(mode="json"),
+            }
+            for mark, item, position in zip(
+                prepared.marks, prepared.preview.scenes, positions, strict=True
+            )
+        ]
     )
-    layout_changes = _changed_memberships(
+    await versions.choose_imported_texts(prepared.versions)
+    marks = [*previous.marks, *prepared.marks]
+    updated = Layout(settings, marks)
+    notices = _changed_memberships(
         before, previous, await _reading_order(store), updated
+    )
+    # The report and heading text are never persisted as part of a receipt.
+    changes = [
+        notice.model_copy(update={"chapter": None, "volume": None})
+        for notice in notices
+    ]
+    receipt = Receipt(
+        created_at=utc_now(),
+        chapter_count=sum(
+            item.part == 1
+            for item in prepared.preview.scenes
+            if item.entry_id in prepared.numbered_entries
+        ),
+        changes=changes,
+        front_hash=_front_digest(prepared.front_matter)
+        if prepared.front_matter
+        else None,
+        front_count=len(prepared.front_matter),
+    )
+    receipts[str(import_id)] = receipt.model_dump(mode="json")
+    await layouts.save(
+        "novel", settings, marks, previous.revision, manuscript_receipts=receipts
     )
     return ImportedManuscript(
         import_id=import_id,
-        scene_ids=scenes,
+        scene_ids=[mark.scene_id for mark in prepared.marks],
         report=prepared.preview.report,
-        layout_changes=layout_changes,
+        layout_changes=changes,
     )
 
 
 async def remove_manuscript(store: SceneStore, import_id: UUID) -> RemovedManuscript:
     versions = SceneVersions(store)
     records = await versions.manuscript_records(import_id)
-    if not records:
-        raise AppError("not_found", 404)
     layouts = OutputLayouts(store.session, store.project)
+    receipts = await layouts.manuscript_receipts()
+    raw_receipt = receipts.get(str(import_id))
+    if not records and raw_receipt is None:
+        raise AppError("not_found", 404)
     previous = await layouts.get("novel")
     before = await _reading_order(store)
     marks = {mark.scene_id: mark for mark in previous.marks}
@@ -153,6 +221,10 @@ async def remove_manuscript(store: SceneStore, import_id: UUID) -> RemovedManusc
     removed: list[UUID] = []
     kept: list[UUID] = []
     changes: list[LayoutChange] = []
+    linked = await store.scenes_with_manuscript_links(
+        [record.scene_id for record in records]
+    )
+    other_writing = await versions.scenes_with_other_writing(records)
     for record in records:
         scene = live.get(record.scene_id)
         if scene is None:
@@ -170,28 +242,53 @@ async def remove_manuscript(store: SceneStore, import_id: UUID) -> RemovedManusc
             or mark_digest(mark) != record.manifest.get("import_mark_hash")
             or SceneBrief.model_validate(scene.brief, context=STORED_TEXT)
             != SceneBrief()
-            or await store.has_manuscript_links(scene.id)
-            or await versions.has_other_writing(scene.id, record.id)
+            or scene.id in linked
+            or scene.id in other_writing
         ):
             kept.append(scene.id)
         else:
             removed.append(scene.id)
-    if removed:
+    settings = previous.settings
+    assert isinstance(settings, NovelLayoutSettings)
+    new_settings = settings
+    if raw_receipt is not None:
+        receipt = Receipt.model_validate(raw_receipt)
+        front = settings.imported_front_matter
+        matches = [
+            index
+            for index in range(len(front) - receipt.front_count + 1)
+            if receipt.front_hash is not None
+            and _front_digest(front[index : index + receipt.front_count])
+            == receipt.front_hash
+        ]
+        if len(matches) == 1:
+            start = matches[0]
+            new_settings = settings.model_copy(
+                update={
+                    "imported_front_matter": [
+                        *front[:start],
+                        *front[start + receipt.front_count :],
+                    ]
+                },
+            )
+            receipts[str(import_id)] = receipt.model_copy(
+                update={"front_hash": None, "front_count": 0},
+            ).model_dump(mode="json")
+    if removed or new_settings != settings:
         removed_ids = set(removed)
-        await layouts.save(
+        now = utc_now()
+        await store.live.update_many(
+            removed, deleted_at=now, updated_at=now, revision=2
+        )
+        new_layout, _ = await layouts.save(
             "novel",
-            previous.settings,
+            new_settings,
             [mark for mark in previous.marks if mark.scene_id not in removed_ids],
             previous.revision,
+            manuscript_receipts=receipts,
         )
-        for identifier in removed:
-            await store.delete(identifier, live[identifier].revision)
-            changes.extend(store.layout_changes)
-        new_layout = await layouts.get("novel")
-        changes.extend(
-            _changed_memberships(
-                before, previous, await _reading_order(store), new_layout
-            )
+        changes = _changed_memberships(
+            before, previous, await _reading_order(store), new_layout
         )
     return RemovedManuscript(
         removed_scene_ids=removed,

@@ -17,10 +17,12 @@ from app.services.manuscript_import.word_numbering import (
     WordNumbers,
     WordStyles,
     attribute,
+    symbol,
     value,
 )
 
 R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
 TEXT = {"t", "delText", "instrText", "delInstrText"}
 NOTES: dict[str, ManuscriptFinding] = {
     "footnote": "footnote",
@@ -43,8 +45,34 @@ def tail_text(node: Element) -> str:
     return tail if tail.strip() else ""
 
 
+def _symbol_text(node: Element) -> str | None:
+    raw = attribute(node, "char") or ""
+    if (
+        not raw
+        or len(raw) > 4
+        or any(letter not in "0123456789ABCDEFabcdef" for letter in raw)
+    ):
+        return None
+    return symbol(attribute(node, "font"), int(raw, 16))
+
+
+def _children_of(node: Element) -> list[Element] | Element:
+    if node.tag != MC + "AlternateContent":
+        return node
+    # The Choice and Fallback encode one representation of the same item.
+    # Prefer the portable representation when present.
+    branch = node.find(MC + "Fallback")
+    if branch is None:
+        branch = node.find(MC + "Choice")
+    return list(branch) if branch is not None else []
+
+
 def extra_text(node: Element) -> list[str]:
     tag = tag_name(node)
+    if node.tag == W + "noBreakHyphen":
+        return ["‑"]
+    if node.tag == W + "sym":
+        return [_symbol_text(node) or "\ufffc"]
     if tag == "fldSimple":
         return [instruction] if (instruction := attribute(node, "instr")) else []
     if tag in {"docPr", "cNvPr", "shape", "imagedata"}:
@@ -63,7 +91,7 @@ def literal_text(element: Element) -> str:
     def walk(node: Element) -> None:
         pieces.append(own_text(node))
         pieces.extend(extra_text(node))
-        for child in node:
+        for child in _children_of(node):
             walk(child)
             pieces.append(tail_text(child))
 
@@ -80,6 +108,7 @@ def note_text(note: Element) -> str:
 
 @dataclass
 class FieldState:
+    place: SourcePlace
     visible: bool = False
     result: bool = False
     named: bool = False
@@ -133,6 +162,7 @@ class WordReader:
         self.fields: list[FieldState] = []
         self.blocks: list[Block] = []
         self.paragraph = 0
+        self.join_next = False
 
     def _place(self) -> SourcePlace:
         self.paragraph += 1
@@ -140,7 +170,7 @@ class WordReader:
 
     def _words(self, paragraph: Paragraph, text: str) -> None:
         if any(not field.visible for field in self.fields):
-            paragraph.report("field_instruction", counted=characters(text))
+            paragraph.omit("field_instruction", text)
             self.fields[-1].named = True
             return
         if text:
@@ -158,7 +188,7 @@ class WordReader:
             case "begin":
                 if len(self.fields) >= 96:
                     raise AppError("import.word_limits", 422)
-                self.fields.append(FieldState())
+                self.fields.append(FieldState(paragraph.place))
             case "separate" if self.fields:
                 self.fields[-1].visible = True
             case "end" if self.fields:
@@ -195,7 +225,10 @@ class WordReader:
             )
             for parent in parents:
                 if parent is not None and (item := parent.find(W + name)) is not None:
-                    return attribute(item, "val") not in {
+                    setting = (attribute(item, "val") or "").casefold()
+                    if name == "color" and setting in {"000000", "000"}:
+                        return False
+                    return setting not in {
                         "false",
                         "0",
                         "off",
@@ -222,7 +255,7 @@ class WordReader:
                 paragraph.omit("text_box", literal_text(element))
                 return
             ordinary.extend([own_text(element), *extra_text(element)])
-            for child in element:
+            for child in _children_of(element):
                 collect(child)
                 ordinary.append(tail_text(child))
 
@@ -232,13 +265,16 @@ class WordReader:
     def _children(self, paragraph: Paragraph, node: Element) -> None:
         if text := own_text(node):
             paragraph.omit("unknown_element", text, tag_name(node))
-        for child in node:
+        for child in _children_of(node):
             self.inline(paragraph, child)
             if text := tail_text(child):
                 paragraph.omit("unknown_element", text, tag_name(node))
 
     def inline(self, paragraph: Paragraph, node: Element) -> None:
         tag = tag_name(node)
+        if node.tag == MC + "AlternateContent":
+            self._children(paragraph, node)
+            return
         if not node.tag.startswith(W):
             paragraph.omit("unknown_element", literal_text(node), tag)
             return
@@ -275,6 +311,18 @@ class WordReader:
                     detail=attribute(node, "anchor") or node.get(R + "id"),
                 )
                 self._children(paragraph, node)
+            case "noBreakHyphen":
+                self._words(paragraph, "‑")
+            case "sym":
+                glyph = _symbol_text(node)
+                if glyph is not None:
+                    self._words(paragraph, glyph)
+                else:
+                    font = (attribute(node, "font") or "?")[:100]
+                    code = (attribute(node, "char") or "?")[:16]
+                    paragraph.report(
+                        "undefined_symbol", detail=f"{font}: {code}", counted=1
+                    )
             case "br" | "cr":
                 self._words(paragraph, "\n")
                 paragraph.report("manual_break")
@@ -288,7 +336,7 @@ class WordReader:
                     paragraph.added += 1
             case "ruby":
                 base = node.find(W + "rubyBase")
-                for child in node:
+                for child in _children_of(node):
                     if child is base:
                         self._children(paragraph, child)
                     elif tag_name(child) == "rt":
@@ -351,7 +399,7 @@ class WordReader:
                 cells.append(current)
             if current is not None:
                 current.extend([own_text(element), *extra_text(element)])
-            for child in element:
+            for child in _children_of(element):
                 read_cells(child, current)
                 if current is not None:
                     current.append(tail_text(child))
@@ -381,17 +429,29 @@ class WordReader:
         self._children(paragraph, node)
         if contents:
             paragraph.report("contents")
-        self.blocks.append(
-            Block(
-                "".join(paragraph.parts),
-                paragraph.place,
-                characters(literal_text(node)) + paragraph.attached,
-                paragraph.added,
-                style,
-                contents,
-                paragraph.findings,
-            )
+        removed_mark = node.find(f"{W}pPr/{W}rPr/{W}del") is not None
+        if removed_mark:
+            paragraph.report("tracked_change", detail="deleted_paragraph_mark")
+        block = Block(
+            "".join(paragraph.parts),
+            paragraph.place,
+            characters(literal_text(node)) + paragraph.attached,
+            paragraph.added,
+            style,
+            contents,
+            paragraph.findings,
         )
+        if self.join_next and self.blocks and self.blocks[-1].structural:
+            previous = self.blocks[-1]
+            previous.text += block.text
+            previous.source += block.source
+            previous.added += block.added
+            previous.findings.extend(block.findings)
+        else:
+            if removed_mark and not block.text:
+                block.structural = False
+            self.blocks.append(block)
+        self.join_next = removed_mark
 
     def _outside(self, paragraph: Paragraph) -> None:
         if paragraph.findings:
@@ -410,10 +470,10 @@ class WordReader:
             paragraph = Paragraph(self._place())
             paragraph.omit("unknown_element", text, tag_name(node))
             self._outside(paragraph)
-        for child in node:
+        for child in _children_of(node):
             if child.tag == W + "p":
                 self._paragraph(child)
-            elif child.tag in {W + "sdt", W + "sdtContent"}:
+            elif child.tag in {W + "sdt", W + "sdtContent", MC + "AlternateContent"}:
                 self.body(child)
             else:
                 paragraph = Paragraph(self._place())
@@ -446,7 +506,19 @@ def read_word(data: bytes) -> Decoded:
     ):
         raise AppError("import.word_invalid", 422)
     styles, numbers = archive.read(PARTS[1]), archive.read(PARTS[2])
-    source = characters(literal_text(document))
+
+    # Count independently from rendering, without building a second manuscript string.
+    def count_text(node: Element) -> int:
+        return (
+            characters(own_text(node))
+            + sum(map(characters, extra_text(node)))
+            + sum(
+                count_text(child) + characters(tail_text(child))
+                for child in _children_of(node)
+            )
+        )
+
+    source = count_text(document)
     findings: list[Finding] = []
     notes = {}
     for part, node in zip(PARTS[1:3], (styles, numbers), strict=True):
@@ -506,8 +578,8 @@ def read_word(data: bytes) -> Decoded:
         )
     reader = WordReader(WordStyles(styles), WordNumbers(numbers), notes)
     reader.body(body)
-    for _ in reader.fields:
-        findings.append(Finding(kind="empty_field", place=SourcePlace(part=PARTS[0])))
+    for state in reader.fields:
+        findings.append(Finding(kind="empty_field", place=state.place))
     for (kind, identifier), (place, text) in reader.notes.items():
         findings.append(
             Finding(

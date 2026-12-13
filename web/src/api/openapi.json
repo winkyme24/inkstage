@@ -4166,6 +4166,13 @@
       "ManuscriptFinding": {
         "enum": [
           "contents",
+          "encoding_mark",
+          "encoding_unreadable",
+          "encoding_replacement",
+          "markdown_marker",
+          "doubtful_heading",
+          "heading_break",
+          "undefined_symbol",
           "undefined_number",
           "added_number",
           "emphasis",
@@ -4193,6 +4200,42 @@
           "sections"
         ],
         "type": "string"
+      },
+      "ManuscriptImportSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "chapter_count": {
+            "title": "Chapter Count",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "import_id": {
+            "format": "uuid",
+            "title": "Import Id",
+            "type": "string"
+          },
+          "remaining_scene_count": {
+            "title": "Remaining Scene Count",
+            "type": "integer"
+          },
+          "scene_count": {
+            "title": "Scene Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "import_id",
+          "created_at",
+          "chapter_count",
+          "scene_count",
+          "remaining_scene_count"
+        ],
+        "title": "ManuscriptImportSummary",
+        "type": "object"
       },
       "ManuscriptKind": {
         "enum": [
@@ -4229,6 +4272,11 @@
             "title": "File Hash",
             "type": "string"
           },
+          "import_id": {
+            "format": "uuid",
+            "title": "Import Id",
+            "type": "string"
+          },
           "kind": {
             "$ref": "#/components/schemas/ManuscriptKind"
           },
@@ -4242,12 +4290,21 @@
             "title": "Sample",
             "type": "array"
           },
+          "scenes": {
+            "items": {
+              "$ref": "#/components/schemas/PlannedScene"
+            },
+            "title": "Scenes",
+            "type": "array"
+          },
           "token": {
             "title": "Token",
             "type": "string"
           }
         },
         "required": [
+          "import_id",
+          "scenes",
           "kind",
           "encoding",
           "sample",
@@ -5225,6 +5282,44 @@
           }
         },
         "title": "Placement",
+        "type": "object"
+      },
+      "PlannedScene": {
+        "additionalProperties": false,
+        "properties": {
+          "entry_id": {
+            "title": "Entry Id",
+            "type": "integer"
+          },
+          "part": {
+            "title": "Part",
+            "type": "integer"
+          },
+          "parts": {
+            "title": "Parts",
+            "type": "integer"
+          },
+          "place": {
+            "$ref": "#/components/schemas/SourcePlace"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entry_id",
+          "title",
+          "part",
+          "parts",
+          "position",
+          "place"
+        ],
+        "title": "PlannedScene",
         "type": "object"
       },
       "PlaygroundInput": {
@@ -7545,6 +7640,17 @@
       "SourcePlace": {
         "additionalProperties": false,
         "properties": {
+          "column": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Column"
+          },
           "end": {
             "anyOf": [
               {
@@ -11786,6 +11892,48 @@
       }
     },
     "/api/projects/{project_id}/manuscript-import": {
+      "get": {
+        "operationId": "list_imports_api_projects__project_id__manuscript_import_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ManuscriptImportSummary"
+                  },
+                  "title": "Response List Imports Api Projects  Project Id  Manuscript Import Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Imports"
+      },
       "post": {
         "operationId": "confirm_api_projects__project_id__manuscript_import_post",
         "parameters": [

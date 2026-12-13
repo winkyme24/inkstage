@@ -189,6 +189,7 @@ ROUTE_ALLOW_LIST = {
 SCENES_PATH = "/api/projects/{project_id}/scenes"
 IMPORT_PATH = "/api/projects/{project_id}/manuscript-import"
 MANUSCRIPT_ROUTES = {
+    ("GET", IMPORT_PATH),
     ("POST", IMPORT_PATH + "/preview"),
     ("POST", IMPORT_PATH),
     ("DELETE", IMPORT_PATH + "/{import_id}"),

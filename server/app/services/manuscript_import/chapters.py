@@ -22,12 +22,14 @@ from app.services.manuscript_import.data import (
 )
 
 NUM = "0-9０-９一二三四五六七八九十百千万零〇两壹贰叁肆伍陆柒捌玖拾佰仟"
-VOLUME = re.compile(rf"^(?:第[{NUM}]+[卷部]|卷[{NUM}]+)(?=$|[^卷部])")
+VOLUME = re.compile(rf"^(?:第[{NUM}]+[卷部]|卷[{NUM}]+)")
 CHAPTER = re.compile(
-    rf"^(?:第[{NUM}]+[章回]|Chapter\s+[0-9]+|楔子|引子|序章|序(?=\s|$)|尾声|后记|番外)",
+    rf"^(?:第[{NUM}]+[章回]|Chapter\s+[0-9]+|楔子|引子|序章|序言|序|尾声|后记|番外)",
     re.IGNORECASE,
 )
-SECTION = re.compile(rf"^(?:第[{NUM}]+节|[（(][{NUM}]+[）)]|[{NUM}]+、|[0-9]+\.$)")
+SECTION = re.compile(rf"^(?:第[{NUM}]+节|[（(][{NUM}]+[）)]|[{NUM}]+、|[0-9]+\.)")
+DELIMITERS = "：:、.．·-—"
+SENTENCE_END = "。．.，,！？!?｡"
 MARKDOWN = re.compile(r"^\s{0,3}(#{1,6})[ \t]+(.+)$")
 
 type Heading = Literal["volume", "chapter", "section"]
@@ -54,88 +56,151 @@ def heading_text(text: str, markdown: bool) -> tuple[str, int | None]:
     return text.strip(), None
 
 
-def _literal_heading(text: str, marker: str | None) -> Heading | None:
-    if len(text) > 200 or "\n" in text or not text:
-        return None
-    if marker is not None and text == marker:
-        return "chapter"
-    if VOLUME.match(text):
-        return "volume"
-    if CHAPTER.match(text):
-        return "chapter"
-    if SECTION.match(text) or re.fullmatch(r"[0-9]+[.、]", text):
-        return "section"
-    return None
+def _literal_heading(text: str, *, styled: bool = False) -> tuple[Heading | None, bool]:
+    patterns: tuple[tuple[re.Pattern[str], Heading], ...] = (
+        (VOLUME, "volume"),
+        (CHAPTER, "chapter"),
+        (SECTION, "section"),
+    )
+    for pattern, kind in patterns:
+        match = pattern.match(text)
+        if not match:
+            continue
+        rest = text[match.end() :]
+        separated = not rest or rest[0].isspace() or rest[0] in DELIMITERS
+        if styled or (
+            len(text) <= 40
+            and "\n" not in text
+            and (
+                separated
+                or (kind == "section" and match[0].endswith(("、", ".", "）", ")")))
+            )
+            and (
+                not text.endswith(tuple(SENTENCE_END))
+                or (kind == "section" and not rest)
+            )
+        ):
+            return kind, False
+        return None, True
+    return None, False
 
 
 def _heading_kinds(
     decoded: Decoded, choices: ImportChoices
-) -> tuple[dict[int, Heading], int]:
+) -> tuple[dict[int, Heading], list[int]]:
     if choices.one_chapter:
-        return {}, 0
+        return {}, []
     headings: dict[int, Heading] = {}
     levels: dict[int, int] = {}
     explicit_markers: set[int] = set()
+    markdown = decoded.kind == "markdown"
     for index, block in enumerate(decoded.blocks):
         if block.contents or not block.structural:
             continue
-        text, markdown_level = heading_text(block.text, decoded.kind == "markdown")
-        explicit = _literal_heading(text, choices.marker)
-        if choices.marker is not None and text == choices.marker:
+        title, markdown_level = heading_text(block.text, markdown)
+        depth = block.style_level if block.style_level is not None else markdown_level
+        if choices.marker is not None and title == choices.marker:
             explicit_markers.add(index)
-        if explicit is not None:
-            headings[index] = explicit
-        if explicit not in {"volume", "section"} and (
-            block.style_level is not None or markdown_level is not None
-        ):
-            depth = (
-                block.style_level if block.style_level is not None else markdown_level
-            )
-            assert depth is not None
+            headings[index] = "chapter"
+            continue
+        kind, doubtful = _literal_heading(title, styled=depth is not None)
+        if doubtful:
+            block.findings.append(Finding(kind="doubtful_heading", place=block.place))
+        if kind is not None:
+            headings[index] = kind
+        elif depth is not None:
             levels[index] = depth
+
+    # A standalone Markdown H1 immediately before the chapter list is a title.
+    if markdown and levels:
+        first = next(iter(levels))
+        next_line = next(
+            (
+                index
+                for index in range(first + 1, len(decoded.blocks))
+                if decoded.blocks[index].text.strip()
+            ),
+            None,
+        )
+        if (
+            levels[first] == 0
+            and next_line is not None
+            and (next_line in headings or levels.get(next_line, 0) > 0)
+        ):
+            del levels[first]
     if levels:
         minimum = min(levels.values())
         headings.update(
             {
                 index: "chapter" if depth == minimum else "section"
                 for index, depth in levels.items()
-                if index not in headings
             }
         )
 
-    # A run of plausible chapter names with no intervening text is kept in
-    # the document. A volume followed by a chapter is a normal boundary.
+    heading_names = {
+        index: heading_text(decoded.blocks[index].text, markdown)[0].casefold()
+        for index in headings
+    }
+    last = {heading_names[index]: index for index in sorted(heading_names)}
     run: list[int] = []
     for index, block in enumerate(decoded.blocks):
-        if headings.get(index) == "chapter" and index not in explicit_markers:
+        if (
+            headings.get(index) in {"volume", "chapter"}
+            and index not in explicit_markers
+        ):
             run.append(index)
-            continue
-        if block.text.strip():
-            _contents(decoded, headings, run)
+        elif block.structural and block.text.strip():
+            _contents(decoded, headings, run, heading_names, last)
             run = []
-    _contents(decoded, headings, run)
+    _contents(decoded, headings, run, heading_names, last)
 
     sections = [index for index, kind in headings.items() if kind == "section"]
     if choices.sections_as_chapters or "chapter" not in headings.values():
         headings.update({index: "chapter" for index in sections})
-        return headings, 0
-    return {index: kind for index, kind in headings.items() if kind != "section"}, len(
-        sections
-    )
+        return headings, []
+    return {
+        index: kind for index, kind in headings.items() if kind != "section"
+    }, sections
 
 
-def _contents(decoded: Decoded, headings: dict[int, Heading], run: list[int]) -> None:
+def _contents(
+    decoded: Decoded,
+    headings: dict[int, Heading],
+    run: list[int],
+    names: dict[int, str],
+    last: dict[str, int],
+) -> None:
     if len(run) < 2:
         return
-    first = decoded.blocks[run[0]]
-    first.findings.append(
-        Finding(kind="contents", place=first.place, occurrences=len(run))
-    )
-    for index in run:
+    repeated = any(last[names[index]] > run[-1] for index in run)
+    if not repeated and sum(headings[index] == "chapter" for index in run) < 2:
+        return
+    contents = run if repeated else run[:-1]
+    for index in contents:
+        block = decoded.blocks[index]
+        block.findings.append(Finding(kind="contents", place=block.place))
         del headings[index]
 
 
-def _entries(decoded: Decoded, choices: ImportChoices) -> tuple[list[Entry], int]:
+def _normalize_heading(block: Block, markdown: bool) -> None:
+    if markdown and (match := MARKDOWN.match(block.text)):
+        prefix = block.text[match.start(1) : match.start(2)]
+        block.text = block.text[: match.start(1)] + match[2]
+        block.findings.append(
+            Finding(
+                kind="markdown_marker",
+                place=block.place,
+                text=prefix,
+                characters=len(prefix),
+            )
+        )
+    if "\n" in block.text:
+        block.added += block.text.count("\n")
+        block.text = block.text.replace("\n", " ")
+        block.findings.append(Finding(kind="heading_break", place=block.place))
+
+
+def _entries(decoded: Decoded, choices: ImportChoices) -> tuple[list[Entry], list[int]]:
     headings, sections = _heading_kinds(decoded, choices)
     if not headings:
         return [Entry("chapter", body=decoded.blocks)], sections
@@ -143,6 +208,8 @@ def _entries(decoded: Decoded, choices: ImportChoices) -> tuple[list[Entry], int
     current = Entry("front")
     for index, block in enumerate(decoded.blocks):
         kind = headings.get(index)
+        if kind is not None:
+            _normalize_heading(block, decoded.kind == "markdown")
         if kind == "volume":
             if current.blocks():
                 entries.append(current)
@@ -214,6 +281,12 @@ def _pieces(chapter: Chapter, findings: list[Finding]) -> list[Chapter]:
         else:
             boundary = max(body.rfind(mark, start, upper) for mark in "。！？.!?；;")
             end = boundary + 1 if boundary >= start else upper
+            while end < upper and body[end] in "」』”’）》】":
+                end += 1
+            if end == upper and body[end] in "」』”’）》】" and end > start + 1:
+                end -= 1
+                while end > start + 1 and body[end] in "」』”’）》】":
+                    end -= 1
             forced.append(end)
             next_start = end
         result.append(_piece(chapter, body[start:end], continuation=bool(result)))
@@ -240,6 +313,7 @@ def _piece(chapter: Chapter, text: str, *, continuation: bool) -> Chapter:
         chapter.place,
         continuation,
         chapter.kind,
+        chapter.entry_id,
     )
 
 
@@ -267,23 +341,18 @@ def plan_chapters(
             selected_in_volume = False
     previews: list[EntryPreview] = []
     findings = list(decoded.findings)
-    if sections:
-        findings.append(
-            Finding(
-                kind="sections",
-                place=SourcePlace(part="document"),
-                occurrences=sections,
-            )
-        )
+    for source_index in sections:
+        section = decoded.blocks[source_index]
+        section.findings.append(Finding(kind="sections", place=section.place))
     chapters: list[Chapter] = []
     front: list[str] = []
-    pending_volume: tuple[str, SourcePlace] | None = None
+    pending_volume: tuple[str, SourcePlace, int] | None = None
     pending_body: str | None = None
 
     def flush_volume() -> None:
         nonlocal pending_volume, pending_body
         if pending_volume is not None:
-            heading, place = pending_volume
+            heading, place, entry_id = pending_volume
             chapters.append(
                 Chapter(
                     _title(heading, pending_body or "", decoded.kind == "markdown"),
@@ -293,6 +362,7 @@ def plan_chapters(
                     False,
                     place,
                     kind="volume_head",
+                    entry_id=entry_id,
                 )
             )
         pending_volume = None
@@ -413,13 +483,14 @@ def plan_chapters(
                 previous.numbered,
                 previous.place,
                 kind=previous.kind,
+                entry_id=previous.entry_id,
             )
             pending_volume = None
             pending_body = None
             continue
         if volume is not None and index not in omitted_volumes:
             flush_volume()
-            pending_volume = volume, place
+            pending_volume = volume, place, index
         if choice.placement == "omit":
             continue
         if choice.placement == "front_matter":
@@ -441,6 +512,7 @@ def plan_chapters(
                 numbered,
                 place,
                 kind=entry.kind,
+                entry_id=index,
             )
         )
         pending_volume = None
@@ -461,7 +533,7 @@ def plan_chapters(
         difference_outside_entries=total.difference
         - sum(entry.figures.difference for entry in previews),
         findings=findings,
-        sections_inside_chapters=sections,
+        sections_inside_chapters=len(sections),
         entries=previews,
     )
     return previews, report, chapters, front

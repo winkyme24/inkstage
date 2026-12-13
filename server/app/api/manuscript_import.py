@@ -1,4 +1,4 @@
-from asyncio import Semaphore
+from asyncio import Semaphore, timeout
 from uuid import UUID
 
 from fastapi import APIRouter, Request
@@ -11,12 +11,17 @@ from app.db.session import SessionDependency
 from app.services.manuscript_import.data import (
     ImportedManuscript,
     ManuscriptEntryKind,
+    ManuscriptImportSummary,
     ManuscriptPreview,
     Prepared,
     RemovedManuscript,
 )
 from app.services.manuscript_import.prepare import prepare
-from app.services.manuscript_import.store import confirm_manuscript, remove_manuscript
+from app.services.manuscript_import.store import (
+    confirm_manuscript,
+    list_manuscripts,
+    remove_manuscript,
+)
 from app.services.manuscript_import.upload import MAX_REQUEST, Upload
 from app.services.projects import project_repository, project_writer
 from app.services.scenes import SceneStore
@@ -63,31 +68,47 @@ async def _body(request: Request) -> bytearray:
         if (len(digits), digits) > (len(limit), limit):
             raise AppError("import.manuscript_too_large", 413)
     data = bytearray()
-    async for chunk in request.stream():
-        if len(data) + len(chunk) > MAX_REQUEST:
-            raise AppError("import.manuscript_too_large", 413)
-        data.extend(chunk)
+    try:
+        async with timeout(30):
+            async for chunk in request.stream():
+                if len(data) + len(chunk) > MAX_REQUEST:
+                    raise AppError("import.manuscript_too_large", 413)
+                data.extend(chunk)
+    except TimeoutError:
+        raise AppError("import.upload_timeout", 408) from None
     return data
 
 
 async def _prepare(
     request: Request,
     project_id: UUID,
-    owner: UUID,
+    user: CurrentUser,
     *,
     confirming: bool = False,
 ) -> tuple[Prepared, Upload]:
     data = await _body(request)
     key: bytes = request.app.state.manuscript_key
-    return await run_in_threadpool(
-        prepare,
-        data,
-        request.headers.get("content-type", ""),
-        key,
-        owner,
-        project_id,
-        confirming=confirming,
-    )
+
+    def title(kind: ManuscriptEntryKind, number: int) -> str:
+        return translate(
+            request.app.state.messages,
+            f"import.title_{kind}",
+            user.locale,
+            {"number": number},
+        )
+
+    slots: Semaphore = request.app.state.manuscript_slots
+    async with slots:
+        return await run_in_threadpool(
+            prepare,
+            data,
+            request.headers.get("content-type", ""),
+            key,
+            user.id,
+            project_id,
+            fallback_title=title,
+            confirming=confirming,
+        )
 
 
 @router.post("/preview", openapi_extra=request_schema())
@@ -99,10 +120,8 @@ async def preview(
 ) -> ManuscriptPreview:
     await project_repository(session, user.id).get(project_id)
     await session.commit()
-    slots: Semaphore = request.app.state.manuscript_slots
-    async with slots:
-        prepared, _ = await _prepare(request, project_id, user.id)
-        return prepared.preview
+    prepared, _ = await _prepare(request, project_id, user)
+    return prepared.preview
 
 
 @router.post("", status_code=201, openapi_extra=request_schema(confirm=True))
@@ -114,27 +133,21 @@ async def confirm(
 ) -> ImportedManuscript:
     await project_repository(session, user.id).get(project_id)
     await session.commit()
-    slots: Semaphore = request.app.state.manuscript_slots
-    async with slots:
-        prepared, upload = await _prepare(request, project_id, user.id, confirming=True)
+    prepared, _ = await _prepare(request, project_id, user, confirming=True)
+    async with project_writer(
+        request.app.state.write_session_factory, user.id, project_id
+    ) as (writer, project):
+        return await confirm_manuscript(SceneStore(writer, project), prepared)
 
-        def title(kind: ManuscriptEntryKind, number: int) -> str:
-            return translate(
-                request.app.state.messages,
-                f"import.title_{kind}",
-                user.locale,
-                {"number": number},
-            )
 
-        async with project_writer(
-            request.app.state.write_session_factory, user.id, project_id
-        ) as (writer, project):
-            return await confirm_manuscript(
-                SceneStore(writer, project),
-                prepared,
-                upload.choices.after_scene_id,
-                title,
-            )
+@router.get("")
+async def list_imports(
+    project_id: UUID,
+    user: CurrentUser,
+    session: SessionDependency,
+) -> list[ManuscriptImportSummary]:
+    project = await project_repository(session, user.id).get(project_id)
+    return await list_manuscripts(SceneStore(session, project))
 
 
 @router.delete("/{import_id}")

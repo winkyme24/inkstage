@@ -4,7 +4,7 @@ from enum import Enum, auto
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import true
+from sqlalchemy import case, true
 from sqlalchemy.orm import defer
 
 from app.core.errors import AppError
@@ -19,6 +19,7 @@ from app.db.models import (
     OutlineNode,
     ProjectRule,
     Scene,
+    SceneAdaptation,
     SceneCast,
     SceneDraft,
     SceneVersion,
@@ -612,49 +613,61 @@ class SceneVersions:
             updated_at=now,
         )
 
-    async def choose_imported_text(
-        self,
-        scene: Scene,
-        text: VersionText,
-        import_id: UUID,
-        mark_hash: str,
-    ) -> None:
+    async def choose_imported_texts(self, rows: list[dict[str, object]]) -> None:
         assert self.format == "prose"
-        version = await self._insert_version(
-            scene,
-            text,
-            "imported",
-            "imported",
-            [],
-            title=scene.title,
-            import_id=import_id,
-            import_mark_hash=mark_hash,
-        )
-        await self.store.all.update(
-            scene.id, chosen_version_id=version.id, updated_at=utc_now()
-        )
+        records = await self._manuscripts().create_many(rows)
+        for start in range(0, len(records), 200):
+            chosen = {row.scene_id: row.id for row in records[start : start + 200]}
+            await self.store.all.update_many(
+                chosen,
+                chosen_version_id=case(chosen, value=Scene.id),
+            )
 
-    async def manuscript_records(self, import_id: UUID) -> list[SceneVersion]:
-        return await ProjectChildRepository(
+    def _manuscripts(self) -> ProjectChildRepository[SceneVersion]:
+        return ProjectChildRepository(
             self.store.session,
             SceneVersion,
             self.store.project,
-            (SceneVersion.format == "prose") & (SceneVersion.import_id == import_id),
-        ).list(limit=None, options=(defer(SceneVersion.content, raiseload=True),))
-
-    async def has_other_writing(self, scene_id: UUID, version_id: UUID) -> bool:
-        for format in VERSION_FORMATS:
-            versions = SceneVersions(self.store, format)
-            if await versions._versions(scene_id, erased=True).list(
-                limit=1,
-                extra=(SceneVersion.id != version_id,),
-                options=(defer(SceneVersion.content, raiseload=True),),
-            ) or await versions._drafts(scene_id).list(limit=1):
-                return True
-        adaptation = await SceneAdaptations(self.store.session, self.store.project).get(
-            scene_id
+            (SceneVersion.format == "prose") & SceneVersion.import_id.is_not(None),
         )
-        return adaptation is not None
+
+    async def manuscript_records(
+        self, import_id: UUID | None = None
+    ) -> list[SceneVersion]:
+        return await self._manuscripts().list(
+            limit=None,
+            extra=() if import_id is None else (SceneVersion.import_id == import_id,),
+            options=(defer(SceneVersion.content, raiseload=True),),
+        )
+
+    async def scenes_with_other_writing(self, records: list[SceneVersion]) -> set[UUID]:
+        imported = {record.scene_id: record.id for record in records}
+        blocked: set[UUID] = set()
+        for start in range(0, len(records), 200):
+            ids = [record.scene_id for record in records[start : start + 200]]
+            versions = await ProjectChildRepository(
+                self.store.session, SceneVersion, self.store.project, true()
+            ).list(
+                limit=None,
+                extra=(SceneVersion.scene_id.in_(ids),),
+                options=(defer(SceneVersion.content, raiseload=True),),
+            )
+            drafts = await ProjectChildRepository(
+                self.store.session, SceneDraft, self.store.project, true()
+            ).list(
+                limit=None,
+                extra=(SceneDraft.scene_id.in_(ids),),
+                options=(defer(SceneDraft.text, raiseload=True),),
+            )
+            adaptations = await ProjectChildRepository(
+                self.store.session, SceneAdaptation, self.store.project, true()
+            ).list(limit=None, extra=(SceneAdaptation.scene_id.in_(ids),))
+            blocked.update(
+                row.scene_id for row in versions if imported[row.scene_id] != row.id
+            )
+            blocked.update(row.scene_id for row in drafts)
+            blocked.update(row.scene_id for row in adaptations)
+        return blocked
 
     async def set_note(
         self,

@@ -24,7 +24,6 @@ from app.services.scene_data import (
     SceneBrief,
     ScenePlan,
     ScenePlanPatch,
-    SceneTitle,
     Writing,
 )
 
@@ -370,21 +369,19 @@ class SceneStore:
             await self.all.update(scene.id, narrative_pos=position)
         return [(index + offset + 1) * POSITION_GAP for offset in range(count)]
 
-    async def manuscript_scene(self, title: SceneTitle, position: int) -> Scene:
-        # Imported text has no outline links or cast. The caller chooses its
-        # version and writes its marks in the enclosing project transaction.
-        return await self.all.create(
-            title=title,
-            narrative_pos=position,
-            status="draft",
-            brief=SceneBrief().model_dump(mode="json"),
-        )
-
-    async def has_manuscript_links(self, scene_id: UUID) -> bool:
-        return bool(
-            await self._cast.list(limit=1, extra=(SceneCast.scene_id == scene_id,))
-            or await self._links.list(limit=1, extra=(SceneNode.scene_id == scene_id,))
-        )
+    async def scenes_with_manuscript_links(self, scene_ids: list[UUID]) -> set[UUID]:
+        linked: set[UUID] = set()
+        for start in range(0, len(scene_ids), 200):
+            batch = scene_ids[start : start + 200]
+            cast = await self._cast.list(
+                limit=None, extra=(SceneCast.scene_id.in_(batch),)
+            )
+            nodes = await self._links.list(
+                limit=None, extra=(SceneNode.scene_id.in_(batch),)
+            )
+            linked.update(row.scene_id for row in cast)
+            linked.update(row.scene_id for row in nodes)
+        return linked
 
     async def import_scenes(self, records: list[ImportedScene]) -> list[Scene]:
         """Bulk-create scene plans in the new project's import transaction."""

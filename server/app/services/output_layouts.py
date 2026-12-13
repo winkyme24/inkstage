@@ -45,6 +45,9 @@ class ImportedLayout:
     created_at: datetime | None
 
 
+_MANUSCRIPT_RECEIPTS = "_manuscript_receipts"
+
+
 class OutputLayouts:
     def __init__(self, session: AsyncSession, project: Project) -> None:
         self.session = session
@@ -64,13 +67,28 @@ class OutputLayouts:
         if row is None:
             return Layout(settings_type(), [])
         return Layout(
-            settings_type.model_validate(row.settings, context=STORED_TEXT),
+            settings_type.model_validate(
+                {
+                    key: value
+                    for key, value in row.settings.items()
+                    if key != _MANUSCRIPT_RECEIPTS
+                },
+                context=STORED_TEXT,
+            ),
             [
                 LayoutMark.model_validate(mark, context=STORED_TEXT)
                 for mark in row.marks
             ],
             row.revision,
         )
+
+    @staticmethod
+    def _manuscript_receipts(row: OutputLayout | None) -> dict[str, object]:
+        stored = row.settings.get(_MANUSCRIPT_RECEIPTS) if row is not None else None
+        return dict(stored) if isinstance(stored, dict) else {}
+
+    async def manuscript_receipts(self) -> dict[str, object]:
+        return self._manuscript_receipts((await self._rows()).get("novel"))
 
     async def get(self, form: OutputForm) -> Layout:
         layout = self._layout((await self._rows()).get(form), form)
@@ -111,9 +129,15 @@ class OutputLayouts:
         row: OutputLayout | None,
         layout: Layout,
         records: dict[UUID, ActRecord],
+        manuscript_receipts: dict[str, object] | None = None,
     ) -> None:
+        settings = layout.settings.model_dump(mode="json")
+        if manuscript_receipts is None:
+            manuscript_receipts = self._manuscript_receipts(row)
+        if manuscript_receipts:
+            settings[_MANUSCRIPT_RECEIPTS] = manuscript_receipts
         values = {
-            "settings": layout.settings.model_dump(mode="json"),
+            "settings": settings,
             "marks": [mark.model_dump(mode="json") for mark in layout.marks],
             "act_records": [
                 record.model_dump(mode="json") for record in records.values()
@@ -137,6 +161,8 @@ class OutputLayouts:
         settings: LayoutSettings,
         marks: list[LayoutMark],
         revision: int,
+        *,
+        manuscript_receipts: dict[str, object] | None = None,
     ) -> tuple[Layout, list[LayoutChange]]:
         from app.services.scenes import check_revision
 
@@ -191,7 +217,7 @@ class OutputLayouts:
                     )
                 )
         layout = Layout(settings, list(submitted.values()), revision + 1)
-        await self._write(form, row, layout, records)
+        await self._write(form, row, layout, records, manuscript_receipts)
         return layout, notices
 
     @staticmethod
