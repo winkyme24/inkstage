@@ -21,9 +21,9 @@ def scene(number, text, *, title=None, placed=True):
 def context(scenes, *, marks=(), settings=None, report=None):
     excluded = {mark.scene_id for mark in marks if mark.left_out}
     return OutputContext(
-        UUID(int=200),
         UUID(int=201),
         "Example book",
+        "zh-CN",
         "novel",
         settings or NovelLayoutSettings(),
         marks,
@@ -32,10 +32,12 @@ def context(scenes, *, marks=(), settings=None, report=None):
             report or AssemblyReport(),
             tuple(item.id for item in scenes),
         ),
-        "Unplaced scenes",
-        "【此处缺：{title}】",
-        "Contents",
-        "Untitled",
+        {
+            "unplaced": "Unplaced scenes",
+            "missing_text": "【此处缺：{title}】",
+            "contents": "Contents",
+            "untitled": "Untitled",
+        },
     )
 
 

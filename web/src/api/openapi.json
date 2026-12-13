@@ -5092,9 +5092,6 @@
       "OutputInfo": {
         "properties": {
           "capabilities": {
-            "default": [
-              "text"
-            ],
             "items": {
               "$ref": "#/components/schemas/OutputCapability"
             },
@@ -5124,19 +5121,31 @@
             "$ref": "#/components/schemas/OutputForm"
           },
           "inputs": {
-            "default": [],
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/OutputInput"
             },
             "title": "Inputs",
             "type": "array"
+          },
+          "text_format": {
+            "$ref": "#/components/schemas/VersionFormat"
           }
         },
         "required": [
-          "id"
+          "id",
+          "inputs",
+          "text_format",
+          "capabilities"
         ],
         "title": "OutputInfo",
         "type": "object"
+      },
+      "OutputInput": {
+        "enum": [
+          "scenes",
+          "layout"
+        ],
+        "type": "string"
       },
       "OutputReport": {
         "properties": {

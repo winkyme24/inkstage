@@ -44,6 +44,9 @@ async def test_registry_layout_export_and_isolation(
         ("novel", ["txt", "markdown", "docx", "epub"]),
         ("screenplay", []),
     ]
+    assert [item["text_format"] for item in registry] == ["prose", "screenplay"]
+    assert all(item["inputs"] == ["scenes", "layout"] for item in registry)
+    assert all(item["capabilities"] == [] for item in registry)
     endpoint = novel_path(project)
     scene = await make_scene(client, project, "Example title", placed=True)
     await choose(client, project, scene, "Invented chosen text\n\n    deeper")
@@ -210,6 +213,8 @@ async def test_export_runs_through_registry_without_blocking_health(
             assert get_ident() != request_thread
             assert str(ctx.project_id) == str(project)
             assert not hasattr(ctx, "session")
+            assert not hasattr(ctx, "user_id")
+            assert ctx.writing_language == "zh-Hans"
             assert len(ctx.assembly.scenes) == 25
             assert all(scene.text == paragraph for scene in ctx.assembly.scenes)
             calls.append(ctx.form)
@@ -264,7 +269,9 @@ async def test_context_only_delivers_declared_inputs_and_omits_excluded_scenes(
     assert report["draft_differs"] == []
 
     class ScenesOnly:
-        info = OutputInfo(id="novel", inputs=("scenes",))
+        info = OutputInfo(
+            id="novel", inputs=("scenes",), text_format="prose", capabilities=()
+        )
 
         def report(self, ctx):
             assert ctx.settings is None and ctx.marks == () and ctx.project_name == ""
@@ -275,7 +282,9 @@ async def test_context_only_delivers_declared_inputs_and_omits_excluded_scenes(
             return OutputReport()
 
     class LayoutOnly:
-        info = OutputInfo(id="novel", inputs=("layout",))
+        info = OutputInfo(
+            id="novel", inputs=("layout",), text_format="prose", capabilities=()
+        )
 
         def report(self, ctx):
             assert ctx.settings.form == "novel" and ctx.assembly is None

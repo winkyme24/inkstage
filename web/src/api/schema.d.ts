@@ -2731,12 +2731,7 @@ export interface components {
         OutputForm: "novel" | "screenplay";
         /** OutputInfo */
         OutputInfo: {
-            /**
-             * Capabilities
-             * @default [
-             *       "text"
-             *     ]
-             */
+            /** Capabilities */
             capabilities: components["schemas"]["OutputCapability"][];
             /** Feature */
             feature?: string | null;
@@ -2746,12 +2741,12 @@ export interface components {
              */
             formats: components["schemas"]["FileFormat"][];
             id: components["schemas"]["OutputForm"];
-            /**
-             * Inputs
-             * @default []
-             */
-            inputs: string[];
+            /** Inputs */
+            inputs: components["schemas"]["OutputInput"][];
+            text_format: components["schemas"]["VersionFormat"];
         };
+        /** @enum {string} */
+        OutputInput: "scenes" | "layout";
         /** OutputReport */
         OutputReport: {
             /** Chapters */

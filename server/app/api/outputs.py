@@ -1,4 +1,5 @@
 import json
+from types import MappingProxyType
 from typing import Annotated
 from uuid import UUID
 
@@ -18,6 +19,7 @@ from app.outputs.contracts import (
     OutputInfo,
     OutputReport,
     OutputScenes,
+    OutputWord,
 )
 from app.outputs.registry import file_output, output_modules
 from app.services.entity_data import StrictFields, invalid_field
@@ -35,6 +37,12 @@ from app.services.scenes import SceneStore
 router = APIRouter(prefix="/api")
 _project_outputs = "/projects/{project_id}/outputs/{form}"
 FormPath = Annotated[OutputForm, Path()]
+_OUTPUT_WORD_KEYS: dict[OutputWord, str] = {
+    "unplaced": "export.scene_unplaced",
+    "missing_text": "export.scene_placeholder",
+    "contents": "export.contents",
+    "untitled": "export.untitled",
+}
 
 
 class LayoutRequest(StrictFields):
@@ -89,8 +97,7 @@ async def save_layout(
 
 async def read_context(
     project_id: UUID,
-    form: OutputForm,
-    inputs: tuple[str, ...],
+    info: OutputInfo,
     request: Request,
     user: CurrentUser,
     session: SessionDependency,
@@ -98,38 +105,40 @@ async def read_context(
     await begin_read_snapshot(session)
     project = await project_repository(session, user.id).get(project_id)
     layout = (
-        await OutputLayouts(session, project).get(form)
-        if "layout" in inputs or "scenes" in inputs
+        await OutputLayouts(session, project).get(info.id)
+        if "layout" in info.inputs or "scenes" in info.inputs
         else None
     )
     assembly = None
-    if "scenes" in inputs and layout is not None:
+    if "scenes" in info.inputs and layout is not None:
         selected = await assemble_scenes(
             SceneStore(session, project),
             include_text=True,
-            format="prose" if form == "novel" else "screenplay",
+            format=info.text_format,
             excluded=frozenset(mark.scene_id for mark in layout.marks if mark.left_out),
         )
         assembly = OutputScenes(
             tuple(selected.scenes), selected.report, tuple(selected.titles)
         )
-    public_layout = layout if "layout" in inputs else None
+    public_layout = layout if "layout" in info.inputs else None
     messages = request.app.state.messages
     language = (
         "zh-CN" if project.writing_language.lower().split("-")[0] == "zh" else "en"
     )
     context = OutputContext(
-        user.id,
         project.id,
         project.name if public_layout else "",
-        form,
+        project.writing_language,
+        info.id,
         public_layout.settings if public_layout else None,
         tuple(public_layout.marks) if public_layout else (),
         assembly,
-        translate(messages, "export.scene_unplaced", language, {}),
-        translate(messages, "export.scene_placeholder", language, {}),
-        translate(messages, "export.contents", language, {}),
-        translate(messages, "export.untitled", language, {}),
+        MappingProxyType(
+            {
+                word: translate(messages, message, language, {})
+                for word, message in _OUTPUT_WORD_KEYS.items()
+            }
+        ),
     )
     await session.commit()
     return context
@@ -144,9 +153,7 @@ async def output_report(
     session: SessionDependency,
 ) -> OutputReport:
     output = file_output(form)
-    context = await read_context(
-        project_id, form, output.info.inputs, request, user, session
-    )
+    context = await read_context(project_id, output.info, request, user, session)
     return await run_in_threadpool(output.report, context)
 
 
@@ -186,9 +193,7 @@ async def export_output(
     output = file_output(form)
     if format not in output.info.formats:
         raise invalid_field("query.format", "export_format")
-    context = await read_context(
-        project_id, form, output.info.inputs, request, user, session
-    )
+    context = await read_context(project_id, output.info, request, user, session)
     rendered = await run_in_threadpool(
         output.render, context, format, ExportOptions(first, last, split)
     )

@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Literal, Protocol
 from uuid import UUID
@@ -6,8 +7,11 @@ from pydantic import BaseModel, Field
 
 from app.services.output_data import LayoutMark, LayoutSettings, OutputForm
 from app.services.scene_assembly import AssemblyReport, AssemblyScene
+from app.services.scene_data import VersionFormat
 
 type FileFormat = Literal["txt", "markdown", "docx", "epub"]
+type OutputInput = Literal["scenes", "layout"]
+type OutputWord = Literal["unplaced", "missing_text", "contents", "untitled"]
 type OutputCapability = Literal["text"]
 type HeadingKind = Literal["chapter", "volume"]
 type HeadingNumberIssue = Literal["repeated", "skipped", "unreadable"]
@@ -20,8 +24,9 @@ EPUB_MEDIA_TYPE = "application/epub+zip"
 class OutputInfo(BaseModel):
     id: OutputForm
     feature: str | None = None
-    inputs: tuple[str, ...] = ()
-    capabilities: tuple[OutputCapability, ...] = ("text",)
+    inputs: tuple[OutputInput, ...]
+    text_format: VersionFormat
+    capabilities: tuple[OutputCapability, ...]
     formats: tuple[FileFormat, ...] = ()
 
 
@@ -36,17 +41,14 @@ class OutputScenes:
 class OutputContext:
     """Owner-scoped read snapshot, detached before rendering."""
 
-    user_id: UUID
     project_id: UUID
     project_name: str
+    writing_language: str
     form: OutputForm
     settings: LayoutSettings | None
     marks: tuple[LayoutMark, ...]
     assembly: OutputScenes | None
-    unplaced_heading: str
-    missing_text: str
-    contents_heading: str
-    untitled_heading: str
+    words: Mapping[OutputWord, str]
 
 
 @dataclass(frozen=True)

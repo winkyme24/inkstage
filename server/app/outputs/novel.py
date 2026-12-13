@@ -256,6 +256,8 @@ class NovelOutput:
     info = OutputInfo(
         id="novel",
         inputs=("scenes", "layout"),
+        text_format="prose",
+        capabilities=(),
         formats=("txt", "markdown", "docx", "epub"),
     )
 
@@ -363,7 +365,7 @@ def publication(
             sections.append(Section("volume", heading, 1, []))
         body = []
         for separate, text, indent in chapter_texts(
-            settings, marks, chapter, ctx.missing_text
+            settings, marks, chapter, ctx.words["missing_text"]
         ):
             if separate and settings.scene_break == "empty_line":
                 body.append(Paragraph(""))
@@ -374,7 +376,7 @@ def publication(
             Section("chapter", chapter.heading, 2 if chapter.volume else 1, body)
         )
     if unplaced:
-        sections.append(Section("unplaced", ctx.unplaced_heading, 1, []))
+        sections.append(Section("unplaced", ctx.words["unplaced"], 1, []))
         sections.extend(
             Section(
                 "scene",
@@ -397,8 +399,8 @@ def publication(
         settings.author,
         front,
         sections,
-        ctx.contents_heading,
-        ctx.untitled_heading,
+        ctx.words["contents"],
+        ctx.words["untitled"],
         settings.word_chapter_page_break,
     )
 
@@ -455,13 +457,13 @@ def render_book(
             writer.heading(heading, 2)
         writer.heading(chapter.heading, 3 if chapter.volume else 2)
         for separate, text, indent in chapter_texts(
-            settings, marks, chapter, ctx.missing_text
+            settings, marks, chapter, ctx.words["missing_text"]
         ):
             if separate:
                 writer.break_scene()
             writer.text(text, indent=indent)
     if unplaced:
-        writer.heading(ctx.unplaced_heading, 2)
+        writer.heading(ctx.words["unplaced"], 2)
         for scene in unplaced:
             writer.heading(scene.title, 3)
             if scene.text is not None:

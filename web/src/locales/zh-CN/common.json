@@ -297,6 +297,10 @@
     "OutputCapability": {
       "text": "文字"
     },
+    "OutputInput": {
+      "scenes": "场景",
+      "layout": "排版"
+    },
     "ScreenplayKind": {
       "film": "电影",
       "series": "连续剧",
