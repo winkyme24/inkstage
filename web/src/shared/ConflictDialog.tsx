@@ -21,6 +21,7 @@ export function ConflictDialog({
   title,
   note,
   lang,
+  archived,
 }: {
   fields: ComparisonField[];
   onClose: () => void;
@@ -30,6 +31,14 @@ export function ConflictDialog({
   title?: string;
   note?: string;
   lang?: string;
+  archived?: {
+    description: string;
+    later: string;
+    mine: string;
+    other: string;
+    keepMine: string;
+    keepOther: string;
+  };
 }) {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
@@ -70,6 +79,31 @@ export function ConflictDialog({
     });
   }
 
+  function comparison(side: "mine" | "current") {
+    if (archived) {
+      return fields.map((field) => (
+        <div
+          className={styles.prose}
+          lang={lang}
+          tabIndex={0}
+          key={field.label}
+        >
+          {field[side]}
+        </div>
+      ));
+    }
+    return (
+      <dl>
+        {fields.map((field, index) => (
+          <div key={index}>
+            <dt>{field.label}</dt>
+            <dd lang={lang}>{field[side]}</dd>
+          </div>
+        ))}
+      </dl>
+    );
+  }
+
   return (
     <Dialog
       open
@@ -77,53 +111,50 @@ export function ConflictDialog({
       busy={busy}
       initialFocus={cancel}
       title={deleted?.title ?? title ?? t("drafts:conflict")}
-      description={deleted?.description ?? t("drafts:conflictHelp")}
+      description={
+        deleted?.description ??
+        archived?.description ??
+        t("drafts:conflictHelp")
+      }
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
       actions={
         <>
           <QuietAction ref={cancel} disabled={busy} onClick={onClose}>
-            {t("patterns:cancel")}
+            {archived?.later ?? t("patterns:cancel")}
           </QuietAction>
           {keepCurrent && (
             <QuietAction disabled={busy} onClick={() => void act(keepCurrent)}>
-              {t("drafts:keepCurrent")}
+              {archived?.keepOther ?? t("drafts:keepCurrent")}
             </QuietAction>
           )}
-          <QuietAction disabled={busy} onClick={() => void copy()}>
-            {deleted ? t("drafts:copy") : t("drafts:copyKeepCurrent")}
-          </QuietAction>
+          {!archived && (
+            <QuietAction disabled={busy} onClick={() => void copy()}>
+              {deleted ? t("drafts:copy") : t("drafts:copyKeepCurrent")}
+            </QuietAction>
+          )}
           <PrimaryAction disabled={busy} onClick={() => void act(keepMine)}>
-            {deleted?.restoreLabel ?? t("drafts:keepMine")}
+            {deleted?.restoreLabel ??
+              archived?.keepMine ??
+              t("drafts:keepMine")}
           </PrimaryAction>
         </>
       }
     >
       {note && <p>{note}</p>}
-      <div className={styles.compare}>
+      <div
+        className={styles.compare}
+        data-archived={Boolean(archived) || undefined}
+      >
         <section>
-          <h3>{t("drafts:mine")}</h3>
-          <dl>
-            {fields.map(({ label, mine }, index) => (
-              <div key={index}>
-                <dt>{label}</dt>
-                <dd lang={lang}>{mine}</dd>
-              </div>
-            ))}
-          </dl>
+          <h3>{archived?.mine ?? t("drafts:mine")}</h3>
+          {comparison("mine")}
         </section>
         {!deleted && (
           <section>
-            <h3>{t("drafts:current")}</h3>
-            <dl>
-              {fields.map(({ label, current }, index) => (
-                <div key={index}>
-                  <dt>{label}</dt>
-                  <dd lang={lang}>{current}</dd>
-                </div>
-              ))}
-            </dl>
+            <h3>{archived?.other ?? t("drafts:current")}</h3>
+            {comparison("current")}
           </section>
         )}
       </div>

@@ -34,6 +34,7 @@ class Assembly:
     scenes: list[AssemblyScene]
     report: AssemblyReport
     titles: dict[UUID, str]
+    chosen_char_counts: dict[UUID, int | None]
 
 
 async def assemble_scenes(
@@ -79,10 +80,9 @@ async def assemble_scenes(
                 scenes.c.title,
                 scenes.c.narrative_pos,
                 version.c.id.label("version_id"),
+                version.c.char_count,
                 version.c.stop,
-                (
-                    (draft.c.text_hash != version.c.text_hash) & (draft.c.text != "")
-                ).label("draft_differs"),
+                (draft.c.text_hash != version.c.text_hash).label("draft_differs"),
                 *([text.label("text")] if include_text else []),
             )
             .select_from(source)
@@ -128,4 +128,9 @@ async def assemble_scenes(
             report.unfinished.append(row.id)
         if placed or row.version_id is not None:
             assembled.append(AssemblyScene(row.id, row.title, placed, row.get("text")))
-    return Assembly(assembled, report, {row.id: row.title for row in rows})
+    return Assembly(
+        assembled,
+        report,
+        {row.id: row.title for row in rows},
+        {row.id: row.char_count for row in rows},
+    )

@@ -131,9 +131,18 @@ class SceneVersion(ProjectChildMixin, Base):
         CheckConstraint("char_count >= 0", name="char_count"),
         CheckConstraint("length(note) <= 200", name="note_length"),
         Index("ix_scene_versions_scene_created", "scene_id", "created_at", "id"),
+        Index(
+            "ix_scene_versions_number",
+            "scene_id",
+            "format",
+            "version_number",
+            unique=True,
+        ),
     )
 
     scene_id: Mapped[UUID]
+    # Imported provenance placeholders stand for erased sources without a version.
+    version_number: Mapped[int | None]
     origin: Mapped[str] = mapped_column(String(16))
     saved_as: Mapped[str] = mapped_column(String(16))
     parent_ids: Mapped[list[str]] = mapped_column(JSON(none_as_null=True))

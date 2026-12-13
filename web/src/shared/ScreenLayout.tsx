@@ -141,6 +141,10 @@ export function EditorFrame({
   onSave,
   actions,
   children,
+  headingClassName,
+  headingLeading,
+  bodyClassName,
+  secondarySave = false,
   columns = 1,
 }: {
   title?: string;
@@ -150,6 +154,10 @@ export function EditorFrame({
   onSave?: () => void;
   actions?: ReactNode;
   children: ReactNode;
+  headingClassName?: string;
+  headingLeading?: ReactNode;
+  bodyClassName?: string;
+  secondarySave?: boolean;
 }) {
   const { t } = useTranslation();
   const composing = useRef(false);
@@ -191,7 +199,11 @@ export function EditorFrame({
       }}
     >
       {metadata && title && <h1 className={styles.editorTitle}>{title}</h1>}
-      <div className={styles.editorHeading}>
+      <div
+        className={[styles.editorHeading, headingClassName]
+          .filter(Boolean)
+          .join(" ")}
+      >
         {metadata ? (
           <div className={styles.editorMetadata}>
             {metadata.path}
@@ -202,6 +214,7 @@ export function EditorFrame({
           title && <h2>{title}</h2>
         )}
         <div className={styles.headerActions}>
+          {headingLeading}
           {status.state !== "idle" && (
             <span
               className={styles.saveStatus}
@@ -233,11 +246,11 @@ export function EditorFrame({
             </button>
           )}
           {actions}
-          {onSave && status.state !== "idle" && (
+          {onSave && (status.state !== "idle" || secondarySave) && (
             <button
               type="button"
-              className={styles.primary}
-              disabled={status.state === "saving"}
+              className={secondarySave ? undefined : styles.primary}
+              disabled={status.state === "saving" || status.state === "idle"}
               onClick={onSave}
             >
               {t("patterns:save")}
@@ -245,7 +258,10 @@ export function EditorFrame({
           )}
         </div>
       </div>
-      <div className={styles.editorBody} data-columns={columns}>
+      <div
+        className={[styles.editorBody, bodyClassName].filter(Boolean).join(" ")}
+        data-columns={columns}
+      >
         {children}
       </div>
     </section>
