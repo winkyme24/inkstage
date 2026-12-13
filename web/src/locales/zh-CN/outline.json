@@ -27,5 +27,9 @@
   "add": "添加节点",
   "titleRequired": "请输入标题。",
   "notFound": "找不到节点",
-  "selectFirst": "前往第一个节点"
+  "selectFirst": "前往第一个节点",
+  "deletedDraft": "此节点已删除",
+  "deletedDraftHelp": "草稿仍在。你可以复制它，或另存为未安放节点。",
+  "saveUnplaced": "另存为未安放节点",
+  "onlyChangedFields": "保留草稿只保存你改过的字段。"
 }

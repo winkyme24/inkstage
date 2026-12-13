@@ -1,4 +1,12 @@
 import type { Api } from "../api/client";
+import { ApiError } from "../api/errors";
+
+export function isConfirmedDraftRefusal(error: unknown) {
+  return (
+    error instanceof ApiError &&
+    (error.status === 422 || error.code === "revision_conflict")
+  );
+}
 
 export type DraftScope = {
   accountId: string;
@@ -66,6 +74,7 @@ function browserStorage(name: "localStorage" | "sessionStorage") {
 export class DraftStore {
   private readonly volatile = new Map<string, Draft>();
   private readonly removed = new Set<string>();
+  private readonly retryRequired = new Map<string, boolean>();
   private readonly pending = new Map<
     string,
     { version: string; work: Promise<void> }
@@ -103,9 +112,9 @@ export class DraftStore {
     revision: number,
     title: string,
     fields: Partial<Fields>,
+    requireRetry = false,
   ): { draft: Draft<Fields>; stored: boolean } {
     const key = draftKey({ scope, tabId: this.tabId, revision });
-    const previous = this.read(key);
     const draft = {
       scope,
       tabId: this.tabId,
@@ -113,7 +122,9 @@ export class DraftStore {
       title,
       fields,
       version: randomId(),
-      retryRequired: previous?.retryRequired ?? false,
+      retryRequired:
+        requireRetry ||
+        (this.retryRequired.get(key) ?? this.read(key)?.retryRequired ?? false),
     };
     return { draft, stored: this.persist(key, draft) };
   }
@@ -126,6 +137,7 @@ export class DraftStore {
     const key = draftKey(draft);
     if (this.read(key)?.version !== draft.version) return false;
     this.volatile.delete(key);
+    this.retryRequired.delete(key);
     try {
       this.storage?.removeItem(key);
     } catch {
@@ -149,6 +161,13 @@ export class DraftStore {
       .then(write)
       .then(() => {
         this.discard(draft);
+      })
+      .catch((error: unknown) => {
+        if (isConfirmedDraftRefusal(error)) {
+          const current = this.read(key);
+          if (current) this.persist(key, { ...current, retryRequired: false });
+        }
+        throw error;
       })
       .finally(() => {
         this.pending.delete(key);
@@ -191,6 +210,7 @@ export class DraftStore {
   }
 
   private persist(key: string, draft: Draft): boolean {
+    this.retryRequired.set(key, draft.retryRequired);
     this.removed.delete(key);
     try {
       if (this.storage) {

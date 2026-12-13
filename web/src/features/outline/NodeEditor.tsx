@@ -6,6 +6,7 @@ import { ConflictDialog } from "../../shared/ConflictDialog";
 import { Field, GrowingTextarea } from "../../shared/Fields";
 import { Notice } from "../../shared/Notice";
 import { EditorFrame } from "../../shared/ScreenLayout";
+import { isConfirmedDraftRefusal } from "../../shared/draft-store";
 import type { Draft, DraftScope, DraftStore } from "../../shared/draft-store";
 import { useApi } from "../../shell/api-context";
 import {
@@ -31,8 +32,15 @@ function editable(node: NodeDetail): Editable {
   return { title, body, purpose, state, pinned };
 }
 
-function sameFields(a: Partial<Editable>, b: Editable) {
-  return editableFields.every((field) => a[field] === b[field]);
+function remainingFields(
+  changes: Partial<Editable>,
+  saved: Editable,
+): Partial<Editable> {
+  return Object.fromEntries(
+    Object.entries(changes).filter(
+      ([field, value]) => saved[field as keyof Editable] !== value,
+    ),
+  );
 }
 
 export function NodeEditor({
@@ -68,7 +76,11 @@ export function NodeEditor({
   const adopted = useRef<Draft<Editable> | undefined>(undefined);
   const [stored, setStored] = useState(() => !draft || store.isStored(draft));
   const [status, setStatus] = useState<SaveStatus>(
-    draft ? { state: "unsaved" } : { state: "idle" },
+    draft?.retryRequired
+      ? { state: "failed", reason: t("drafts:autosavePaused") }
+      : draft
+        ? { state: "unsaved" }
+        : { state: "idle" },
   );
   const [conflict, setConflict] = useState<Conflict | undefined>(() =>
     deleted && draft ? "deleted" : undefined,
@@ -79,6 +91,7 @@ export function NodeEditor({
   const composing = useRef(false);
   const pending = useRef(false);
   const autoBlocked = useRef(deleted || Boolean(draft?.retryRequired));
+  const resumeOnEdit = useRef(false);
   const form = useRef<HTMLDivElement>(null);
   const values = { ...editable(base), ...draft?.fields };
 
@@ -112,7 +125,6 @@ export function NodeEditor({
     const clean = typeof input === "string" ? cleanText(input) : input;
     if (clean !== input) setRemovedControls(true);
     const edited = {
-      ...editable(base),
       ...current.current?.fields,
       [field]: clean,
     };
@@ -125,7 +137,11 @@ export function NodeEditor({
     publish(result.draft);
     setStored(result.stored);
     setErrors((previous) => ({ ...previous, [field]: "" }));
-    setStatus({ state: "unsaved" });
+    if (resumeOnEdit.current && !deleted) {
+      autoBlocked.current = false;
+      resumeOnEdit.current = false;
+    }
+    if (!autoBlocked.current) setStatus({ state: "unsaved" });
     setTiming((value) => value + 1);
     if ((field === "state" || field === "pinned") && !autoBlocked.current)
       void save(false);
@@ -147,14 +163,16 @@ export function NodeEditor({
     setErrors({});
     setRemovedControls(false);
     autoBlocked.current = false;
+    resumeOnEdit.current = false;
   }
 
   function saved(next: NodeDetail, snapshot: Draft<Editable>) {
     const newer = current.current;
+    const remaining = newer && remainingFields(newer.fields, editable(next));
     if (!newer || newer.version === snapshot.version) {
       reset(next);
       setStatus({ state: "saved" });
-    } else if (sameFields(newer.fields, editable(next))) {
+    } else if (!remaining || !Object.keys(remaining).length) {
       store.discard(newer);
       reset(next);
       setStatus({ state: "saved" });
@@ -163,7 +181,7 @@ export function NodeEditor({
         scope,
         next.revision,
         newer.title,
-        newer.fields,
+        remaining,
       );
       if (updated.stored) store.discard(newer);
       setBase(next);
@@ -211,13 +229,18 @@ export function NodeEditor({
       if (next) saved(next, snapshot);
     } catch (failure) {
       autoBlocked.current = true;
+      resumeOnEdit.current = isConfirmedDraftRefusal(failure);
       if (failure instanceof DOMException && failure.name === "AbortError")
         return;
       const reason =
         failure instanceof ApiError
           ? failure.message
           : t("drafts:actionFailed");
-      setStatus({ state: "failed", reason, onRetry: () => void save(true) });
+      setStatus({
+        state: "failed",
+        reason: `${reason} ${t("drafts:autosavePaused")}`,
+        onRetry: () => void save(true),
+      });
       setStored(store.isStored(snapshot));
       if (failure instanceof ApiError) {
         setErrors(fieldErrors(failure, i18n, editableFields));
@@ -271,11 +294,17 @@ export function NodeEditor({
       candidate.revision,
       candidate.title,
       candidate.fields,
+      candidate.retryRequired,
     );
     publish(restored.draft);
     setStored(restored.stored);
-    setStatus({ state: "unsaved" });
+    setStatus(
+      candidate.retryRequired
+        ? { state: "failed", reason: t("drafts:autosavePaused") }
+        : { state: "unsaved" },
+    );
     autoBlocked.current = true;
+    resumeOnEdit.current = !candidate.retryRequired;
     setCandidates((entries) =>
       entries.filter((entry) => entry.version !== candidate.version),
     );
@@ -488,6 +517,19 @@ export function NodeEditor({
       {conflict && (
         <ConflictDialog
           fields={comparison()}
+          lang={language}
+          note={
+            conflict === "deleted" ? undefined : t("outline:onlyChangedFields")
+          }
+          deleted={
+            conflict === "deleted"
+              ? {
+                  title: t("outline:deletedDraft"),
+                  description: t("outline:deletedDraftHelp"),
+                  restoreLabel: t("outline:saveUnplaced"),
+                }
+              : undefined
+          }
           onClose={() => setConflict(undefined)}
           keepMine={
             conflict === "deleted"

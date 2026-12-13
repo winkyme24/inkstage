@@ -477,3 +477,24 @@ test("card picker keeps long names, missing selections and keyboard order under 
   ).toBe(true);
   expect(violations).toEqual([]);
 });
+
+test("keeps conflict actions reachable with 30,000 characters at 1366 by 768", async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const violations = await openFixture(page, request, "?lang=en&long-conflict");
+  const dialog = page.getByRole("dialog", { name: "This version has changed" });
+  await expect(dialog).toBeVisible();
+  const mine = dialog.locator("dd").first();
+  expect((await mine.textContent())?.length).toBe(30_000);
+  const scrolls = await dialog.evaluate(
+    (element) => element.scrollHeight > element.clientHeight,
+  );
+  expect(scrolls).toBe(true);
+  const keep = dialog.getByRole("button", { name: "Keep my draft" });
+  await keep.focus();
+  await expect(keep).toBeFocused();
+  await expect(keep).toBeInViewport();
+  expect(violations).toEqual([]);
+});
