@@ -1,4 +1,5 @@
 import json
+from datetime import UTC, datetime
 from uuid import UUID
 
 from httpx import AsyncClient
@@ -22,11 +23,19 @@ async def test_context_span_caps_and_manifest(
         rules = ProjectChildRepository(
             session, ProjectRule, project, ProjectRule.deleted_at.is_(None)
         )
-        general = await rules.create(text="Sample general rule")
-        relevant = await rules.create(
-            text="Sample tool rule", applies_to="free_question"
+        general = await rules.create(
+            text="Sample general rule", created_at=datetime(2026, 1, 1, tzinfo=UTC)
         )
-        targeted = await rules.create(text="Sample setting rule", applies_to="setting")
+        relevant = await rules.create(
+            text="Sample tool rule",
+            applies_to="free_question",
+            created_at=datetime(2026, 1, 2, tzinfo=UTC),
+        )
+        targeted = await rules.create(
+            text="Sample setting rule",
+            applies_to="setting",
+            created_at=datetime(2026, 1, 3, tzinfo=UTC),
+        )
 
         cards = entities(session, project)
         selected = await cards.create(

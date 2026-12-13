@@ -301,6 +301,37 @@ async def test_arrange_spreads_fixed_nodes_in_tree_order_and_includes_pins(
     assert all(right - left in {3, 4} for left, right in pairwise(indices))
 
 
+@pytest.mark.parametrize("fixed_count", [20, 21])
+async def test_arrange_fixed_context_at_limit(client, configured, fixed_count):
+    _, project_id, fake, _ = configured
+    fragment = await make_node(client, project_id, "Loose fragment", unplaced=True)
+    response = await client.post(
+        f"{outline_url(project_id)}/bulk",
+        json={
+            "nodes": [
+                {"title": f"Fixed scene {index}", "state": "fixed", "body": BODY}
+                for index in range(fixed_count)
+            ]
+            + [{"title": "Destination", "pinned": True, "body": BODY}]
+        },
+    )
+    assert response.status_code == 201, response.text
+    nodes = response.json()
+    fixed_ids = [row["id"] for row in nodes[:-1]]
+
+    _, run = await run_arrange(client, configured, [ordering([piece(fragment)])])
+    assert run["status"] == "succeeded" and not run["partial"], run
+    placed = sent_surroundings(fake)["placed"]
+    assert len(placed) == 21
+    assert placed[-1]["id"] == nodes[-1]["id"] and placed[-1]["pinned"]
+    assert all(row["body"] == BODY for row in placed)
+    sent_fixed_ids = [row["id"] for row in placed[:-1]]
+    assert sent_fixed_ids == [
+        node_id for node_id in fixed_ids if node_id in sent_fixed_ids
+    ]
+    assert (sent_fixed_ids[0], sent_fixed_ids[-1]) == (fixed_ids[0], fixed_ids[-1])
+
+
 async def test_arrange_ideas_context_is_scoped_capped_and_optional(client, configured):
     owner, project_id, fake, ai = configured
     first = await make_node(client, project_id, "One piece", unplaced=True)
