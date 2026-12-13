@@ -10,6 +10,7 @@ import {
   entryChoices,
   headingChoices,
   headingLocation,
+  originalEntry,
   listManuscriptImports,
   previewManuscript,
   removeManuscript,
@@ -43,6 +44,13 @@ type Replacement = {
   entries: readonly Entry[];
   candidates: readonly HeadingCandidate[];
 };
+
+function originalEntries({ selection, preview }: Checked) {
+  const edits = new Map(entryChoices(selection).map((item) => [item.id, item]));
+  return preview.entries.map((entry) =>
+    originalEntry(entry, edits.get(entry.id), preview.report.findings),
+  );
+}
 
 function matchingEntries(old: Replacement, fresh: readonly Entry[]) {
   const identity = (entry: Entry) =>
@@ -107,6 +115,7 @@ export function useManuscriptImport(
   const [uncertain, setUncertain] = useState<"confirm" | "remove">();
   const activeWrite = useRef(false);
   const files = useRef(new WeakMap<File, string>());
+  const fileDigests = useRef(new WeakMap<File, string>());
   const awaitingHash = useRef(new WeakSet<File>());
   const [optionsStored, setOptionsStored] = useState(true);
   const enabled = attempt > 0 && !receipt && !uncertain;
@@ -141,7 +150,7 @@ export function useManuscriptImport(
         before?.selection.file === failed.file &&
         before.selection.encoding === failed.encoding &&
         before.selection.rules === failed.rules
-          ? before.preview.entries
+          ? originalEntries(before)
           : [],
     };
     replacementFile.current = undefined;
@@ -165,9 +174,10 @@ export function useManuscriptImport(
       try {
         const upload = await readImportFile(
           selection.file,
-          files.current.get(selection.file),
+          fileDigests.current.get(selection.file),
         );
         if (controller.signal.aborted) return;
+        if (upload.hash) fileDigests.current.set(selection.file, upload.hash);
         if (!files.current.has(selection.file)) {
           const { hash } = upload;
           if (hash) {
@@ -415,7 +425,7 @@ export function useManuscriptImport(
         try {
           ({ file: upload } = await readImportFile(
             current.selection.file,
-            preview.file_hash,
+            fileDigests.current.get(current.selection.file),
           ));
         } catch (error) {
           if (error instanceof ImportFileChanged)

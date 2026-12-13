@@ -63,6 +63,33 @@ export function headingLocation({
   return JSON.stringify([part, line ?? null, paragraph ?? null]);
 }
 
+export function originalEntry(
+  entry: Entry,
+  choice: EntryChoice | undefined,
+  findings: readonly Finding[],
+): Entry {
+  if (choice?.heading == null && choice?.volume_heading == null) return entry;
+  const corrections = findings.filter(
+    (item) => item.kind === "corrected_heading" && item.entry_id === entry.id,
+  );
+  const volume =
+    choice.volume_heading == null
+      ? undefined
+      : corrections.find(
+          (item) =>
+            headingLocation(item.place) === headingLocation(entry.place),
+        );
+  const chapter =
+    choice.heading == null
+      ? undefined
+      : corrections.find((item) => item !== volume);
+  return {
+    ...entry,
+    heading: chapter?.text ?? entry.heading,
+    volume_heading: volume?.text ?? entry.volume_heading,
+  };
+}
+
 export function headingChoices({ encoding, headingsByEncoding }: Selection) {
   return headingsByEncoding?.[encoding ?? "auto"] ?? [];
 }

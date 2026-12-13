@@ -87,6 +87,12 @@ export function PlanTable({
       : [],
   );
   const sceneCharacters = plan.reduce((sum, item) => sum + item.characters, 0);
+  const chapterCharacters = new Map<number, number>();
+  for (const item of plan)
+    chapterCharacters.set(
+      item.entry_id,
+      (chapterCharacters.get(item.entry_id) ?? 0) + item.characters,
+    );
   const frontCharacters = frontMatter.reduce(
     (sum, item) => sum + item.characters,
     0,
@@ -161,6 +167,15 @@ export function PlanTable({
                         count: item.characters,
                       })
                     : t("manuscript-import:noBodyText")}
+                  {item.parts > 1 && (
+                    <div>
+                      {t("manuscript-import:chapterTotal", {
+                        count:
+                          chapterCharacters.get(item.entry_id) ??
+                          item.characters,
+                      })}
+                    </div>
+                  )}
                 </td>
                 <td>{place(item.place)}</td>
               </tr>

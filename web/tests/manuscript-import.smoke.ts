@@ -301,8 +301,10 @@ test("reviews doubtful splits in a 500-chapter manuscript at both design sizes",
   const title = (id: number) => `第${id}章 灯标${id}`;
   const text = Array.from({ length: 500 }, (_, index) => {
     const id = index + 1;
-    const nearHeading = doubt.includes(id) ? `第${id}章旁的灯记着涨潮。\n` : "";
-    return `${title(id)}\n${nearHeading}${id === 27 ? (sample + "\n").repeat(2800) : sample}\n\n`;
+    const nearHeading = doubt.includes(id)
+      ? `\n第${1000 + id}章旁的灯记着涨潮。`
+      : "";
+    return `${title(id)}\n${id === 27 ? (sample + "\n").repeat(2800) : sample}${nearHeading}\n\n`;
   }).join("");
   const buffer = Buffer.from(text);
   try {

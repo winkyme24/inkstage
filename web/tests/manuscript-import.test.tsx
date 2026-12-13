@@ -707,9 +707,27 @@ it("asks for the file again after a read failure before confirmation and keeps m
   const confirm = vi.fn(() => HttpResponse.error());
   let fileHash = "old-file-hash";
   server.use(
-    http.post(`${endpoint}/preview`, () =>
-      HttpResponse.json(preview({ fileHash })),
-    ),
+    http.post(`${endpoint}/preview`, async ({ request }) => {
+      const form = await request.formData();
+      const options = JSON.parse(
+        String(form.get("choices")),
+      ) as Schema["ImportChoices"];
+      const heading = options.entries?.[0]?.heading;
+      const result = preview({
+        fileHash,
+        entries: [{ ...first, heading: heading ?? first.heading }],
+      });
+      if (heading)
+        result.report.findings.push({
+          kind: "corrected_heading",
+          entry_id: first.id,
+          place: first.place,
+          text: first.heading,
+          occurrences: 1,
+          characters: first.heading.length,
+        });
+      return HttpResponse.json(result);
+    }),
     http.post(endpoint, confirm),
   );
   await renderWithProviders({ path });

@@ -345,7 +345,11 @@ export function ManuscriptImport({
               heading="h2"
               message={flow.checkError.message}
               retry={retryPreview}
-            />
+            >
+              <QuietAction onClick={() => setStep(0)}>
+                {t("manuscript-import:changeFile")}
+              </QuietAction>
+            </ErrorState>
           )}
           {importStep > 0 && importStep < 5 && !preview && flow.checking && (
             <LoadingState />
@@ -382,13 +386,14 @@ export function ManuscriptImport({
                         <select
                           {...props}
                           value={selection.encoding ?? ""}
-                          onChange={(event) =>
+                          onChange={(event) => {
+                            setChapterPage(0);
                             choose({
                               ...selection,
                               encoding: (event.target.value || undefined) as
                                 Encoding | undefined,
-                            })
-                          }
+                            });
+                          }}
                         >
                           <option value="">
                             {preview?.encoding && !previewSelection?.encoding

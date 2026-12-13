@@ -8,6 +8,7 @@ import {
   entryChoices,
   headingChoices,
   headingLocation,
+  originalEntry,
 } from "./api";
 import type {
   DoubtfulHeadings,
@@ -254,9 +255,15 @@ export function Chapters({
   }
   function edit(id: number, changes: Partial<EntryChoice>) {
     const entry = preview.entries.find((item) => item.id === id);
-    if (changes.heading === entry?.heading)
+    if (!entry) return;
+    const original = originalEntry(
+      entry,
+      choices.get(id),
+      preview.report.findings,
+    );
+    if (changes.heading === original.heading)
       changes = { ...changes, heading: null };
-    if (changes.volume_heading === entry?.volume_heading)
+    if (changes.volume_heading === original.volume_heading)
       changes = { ...changes, volume_heading: null };
     choices.set(id, {
       id,
