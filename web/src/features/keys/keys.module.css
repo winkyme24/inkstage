@@ -28,6 +28,11 @@
   color: var(--pattern-danger);
 }
 
+.warning {
+  white-space: normal;
+  text-align: start;
+}
+
 .success {
   color: var(--color-success-text);
 }

@@ -162,6 +162,10 @@ for (const sample of [
       });
       await page.reload();
       await expect(page.getByText("Repair sample")).toBeVisible();
+      const modelsHeading = page.getByRole("columnheader").nth(1);
+      expect((await modelsHeading.boundingBox())?.width ?? 0).toBeGreaterThan(
+        140,
+      );
       await capture("needs-attention");
       await page.unroute(listPath);
       await page.reload();

@@ -220,6 +220,7 @@ function KeysScreen() {
               {
                 id: "models",
                 label: t("keys:models"),
+                widthPercent: 24,
                 cell: (row) => (
                   <ul className={styles.modelList}>
                     <li>
@@ -236,6 +237,7 @@ function KeysScreen() {
               {
                 id: "priority",
                 label: t("keys:priority"),
+                widthPercent: 7,
                 kind: "number",
                 cell: (row) =>
                   new Intl.NumberFormat(i18n.language).format(row.priority),
@@ -243,6 +245,7 @@ function KeysScreen() {
               {
                 id: "cap",
                 label: t("keys:cap"),
+                widthPercent: 14,
                 kind: "number",
                 cell: (row) => (
                   <>
@@ -259,6 +262,7 @@ function KeysScreen() {
               {
                 id: "status",
                 label: t("keys:status"),
+                widthPercent: 12,
                 cell: (row) => (
                   <div>
                     {row.status === "active" && !row.unreadable && (
@@ -290,6 +294,7 @@ function KeysScreen() {
               {
                 id: "actions",
                 label: t("keys:actions"),
+                widthPercent: 11,
                 kind: "actions",
                 cell: (row) => {
                   const repair = row.unreadable || row.status === "invalid";
