@@ -1,0 +1,26 @@
+Inkstage on Windows
+
+1. Extract the entire ZIP to a folder you can write to. Open that folder
+   and double-click “Start Inkstage”. Your browser opens on this computer.
+   On the first start, create an account. Keep the Inkstage window open
+   while you work. Close it to stop. If you close the browser tab, double-click
+   “Start Inkstage” again to reopen it.
+
+2. Your work lives in %LOCALAPPDATA%\Inkstage\data. Paste that address
+   into File Explorer to find it. Settings are under the same Inkstage
+   folder in “config”. Keep the data folder on this computer.
+
+3. Double-click “Back up” and choose where to save a copy, such as a USB
+   drive. You can do this while working. The copy contains your database.
+   The key file stays on this computer, so on a new computer enter your
+   model keys again. Double-click “Reset password” to set a new admin password.
+
+4. To upgrade, close Inkstage, extract the new ZIP to a new folder, and
+   start it there. Your work and settings stay in the same Inkstage folder.
+   Keep a backup before upgrading.
+
+Windows may warn that this ZIP or its programs are unsigned. Confirm that
+you obtained the ZIP from the Inkstage project and verify the published
+checksum if one is supplied. For that trusted copy, Windows may offer
+“More info” and then “Run anyway”. You can decline a firewall prompt for
+the default local installation.

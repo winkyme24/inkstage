@@ -1,0 +1,457 @@
+"""Exercise the unpacked Windows artifact with throwaway program and home folders."""
+
+import argparse
+import ast
+import ctypes
+import json
+import os
+import re
+import secrets
+import socket
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+import uuid
+import zipfile
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
+from ctypes import wintypes
+from pathlib import Path
+from urllib.error import URLError
+from urllib.parse import urljoin, urlsplit
+
+TIMEOUT = 90
+ROOT = Path(os.environ["SystemRoot"]) if os.name == "nt" else Path()
+CMD = ROOT / "System32/cmd.exe"
+POWERSHELL = ROOT / "System32/WindowsPowerShell/v1.0/powershell.exe"
+
+
+def console(pid: int, close: bool) -> None:
+    """Attach from a detached subprocess so this cannot touch the caller's console."""
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.AttachConsole.argtypes = (wintypes.DWORD,)
+    kernel.AttachConsole.restype = wintypes.BOOL
+    kernel.GetConsoleWindow.restype = wintypes.HWND
+    kernel.CreateFileW.argtypes = (
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    )
+    kernel.CreateFileW.restype = wintypes.HANDLE
+    kernel.GetConsoleMode.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+    kernel.GetConsoleMode.restype = wintypes.BOOL
+    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+    if not kernel.AttachConsole(pid):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        if close:
+            user = ctypes.WinDLL("user32", use_last_error=True)
+            user.PostMessageW.argtypes = (
+                wintypes.HWND,
+                wintypes.UINT,
+                wintypes.WPARAM,
+                wintypes.LPARAM,
+            )
+            user.PostMessageW.restype = wintypes.BOOL
+            window = kernel.GetConsoleWindow()
+            if not window or not user.PostMessageW(window, 0x0010, 0, 0):  # WM_CLOSE
+                raise RuntimeError("Could not close the launcher console.")
+            return
+        handle = kernel.CreateFileW("CONIN$", 0x80000000, 3, None, 3, 0, None)
+        try:
+            mode = wintypes.DWORD()
+            if not kernel.GetConsoleMode(handle, ctypes.byref(mode)):
+                raise ctypes.WinError(ctypes.get_last_error())
+            if mode.value & 0x40:
+                raise RuntimeError("Quick Edit remains enabled.")
+        finally:
+            kernel.CloseHandle(handle)
+    finally:
+        kernel.FreeConsole()
+
+
+@contextmanager
+def offline(programs: list[Path], enabled: bool) -> Iterator[None]:
+    """On the disposable CI machine block package interpreters outside loopback."""
+    if not enabled:
+        yield
+        return
+    rules = []
+    base = [str(POWERSHELL), "-NoProfile", "-NonInteractive", "-Command"]
+    try:
+        for program in programs:
+            env = {
+                **os.environ,
+                "INKSTAGE_TEST_FIREWALL_NAME": f"InkstagePackage-{uuid.uuid4()}",
+                "INKSTAGE_TEST_FIREWALL_IMAGE": str(program / "python/python.exe"),
+            }
+            subprocess.run(
+                [
+                    *base,
+                    "$ErrorActionPreference = 'Stop'; "
+                    "New-NetFirewallRule -Name $env:INKSTAGE_TEST_FIREWALL_NAME "
+                    "-DisplayName $env:INKSTAGE_TEST_FIREWALL_NAME "
+                    "-Program $env:INKSTAGE_TEST_FIREWALL_IMAGE -Direction Outbound "
+                    "-Action Block -RemoteAddress "
+                    "@('0.0.0.0-126.255.255.255','128.0.0.0-255.255.255.255',"
+                    "'::2-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff') | Out-Null",
+                ],
+                env=env,
+                check=True,
+            )
+            rules.append(env)
+        yield
+    finally:
+        for env in rules:
+            subprocess.run(
+                [
+                    *base,
+                    "$ErrorActionPreference = 'Stop'; "
+                    "Remove-NetFirewallRule -Name $env:INKSTAGE_TEST_FIREWALL_NAME",
+                ],
+                env=env,
+                check=True,
+            )
+
+
+class Installation:
+    def __init__(self, scratch: Path) -> None:
+        scratch.mkdir()
+        self.scratch = scratch
+        self.home = scratch / "Local profile" / "Inkstage"
+        self.database = self.home / "data/inkstage.db"
+        self.lock = self.home / "config/launch.lock"
+        self.browser = scratch / "browser.txt"
+        (scratch / "browser.cmd").write_text(
+            "@echo off\n>>browser.txt echo %~1\n", encoding="ascii"
+        )
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
+        self.origin = f"http://127.0.0.1:{port}"
+        self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        self.password = secrets.token_urlsafe(20)
+        self.email = "author@example.test"
+        self.env = {
+            name: value
+            for name, value in os.environ.items()
+            if not name.upper().startswith(("INKSTAGE_", "PYTHON", "UV_"))
+        }
+        self.env.update(
+            LOCALAPPDATA=str(self.home.parent),
+            APPDATA=str(scratch / "Roaming profile"),
+            USERPROFILE=str(scratch / "User profile"),
+            PATH=str(ROOT / "System32"),
+            INKSTAGE_PORT=str(port),
+            BROWSER="cmd.exe /d /c browser.cmd %s",
+        )
+        self.processes: list[subprocess.Popen[bytes]] = []
+
+    def request(self, path: str, data: dict | None = None, cookie: str = ""):
+        headers = {"Origin": self.origin, "Cookie": cookie}
+        payload = None
+        if data is not None:
+            payload = json.dumps(data).encode()
+            headers["Content-Type"] = "application/json"
+        request = urllib.request.Request(self.origin + path, payload, headers)
+        return self.opener.open(request, timeout=2)
+
+    def json(self, path: str, data: dict | None = None, cookie: str = "") -> dict:
+        with self.request(path, data, cookie) as response:
+            return json.load(response)
+
+    def entry(
+        self, program: Path, name: str, args: str = ""
+    ) -> subprocess.Popen[bytes]:
+        assert (program / name).is_file()
+        startup = subprocess.STARTUPINFO()
+        startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        startup.wShowWindow = subprocess.SW_HIDE
+        log = self.scratch / f"entry-{len(self.processes)}.log"
+        with log.open("wb") as stream:
+            process = subprocess.Popen(
+                f'"{CMD}" /d /s /c ""{program / name}" {args}"',
+                cwd=self.scratch,
+                env=self.env,
+                stdout=stream,
+                stderr=subprocess.STDOUT,
+                startupinfo=startup,
+                creationflags=subprocess.CREATE_NEW_CONSOLE,
+            )
+        self.processes.append(process)
+        return process
+
+    def urls(self) -> list[str]:
+        if not self.browser.is_file():
+            return []
+        return self.browser.read_text(encoding="ascii").splitlines()
+
+    def start(self, program: Path) -> tuple[subprocess.Popen[bytes], dict, float]:
+        previous = len(self.urls())
+        before = time.perf_counter()
+        process = self.entry(program, "Start Inkstage.cmd")
+        deadline = before + TIMEOUT
+        while time.perf_counter() < deadline and process.poll() is None:
+            try:
+                if self.lock.is_file() and len(self.urls()) > previous:
+                    self.json("/api/health")
+                    return (
+                        process,
+                        json.loads(self.lock.read_bytes()),
+                        time.perf_counter() - before,
+                    )
+            except (URLError, OSError):
+                pass
+            time.sleep(0.05)
+        # Launcher output contains no setup token, session or password.
+        log = self.scratch / f"entry-{len(self.processes) - 1}.log"
+        output = log.read_text("utf-8", errors="replace")
+        raise RuntimeError(f"Package startup timed out or exited: {output}")
+
+    def signup(self, instance: dict) -> tuple[str, str]:
+        data = {
+            "token": instance["setup_token"],
+            "email": self.email,
+            "password": self.password,
+            "display_name": "Sample",
+            "locale": "en",
+        }
+        with self.request("/api/setup", data) as response:
+            assert response.status == 201
+            cookie = response.headers["Set-Cookie"].split(";")[0]
+            return json.load(response)["id"], cookie
+
+    def login(self) -> str:
+        data = {"email": self.email, "password": self.password}
+        with self.request("/api/auth/login", data) as response:
+            assert response.status == 200
+            return response.headers["Set-Cookie"].split(";")[0]
+
+    @staticmethod
+    def console(pid: int, action: str) -> None:
+        subprocess.run(
+            [sys.executable, __file__, "--console", str(pid), action],
+            timeout=10,
+            check=True,
+            creationflags=subprocess.DETACHED_PROCESS,
+        )
+
+    def stop(self, process: subprocess.Popen[bytes], pid: int) -> None:
+        self.console(pid, "close")
+        process.wait(timeout=15)
+        assert not self.lock.exists(), (
+            "The launcher did not clean up its lock on close."
+        )
+        try:
+            self.json("/api/health")
+        except URLError:
+            return
+        raise AssertionError("The server still answers after closing its window.")
+
+    def cleanup(self) -> None:
+        for process in self.processes:
+            if process.poll() is None:
+                subprocess.run(
+                    [
+                        str(ROOT / "System32/taskkill.exe"),
+                        "/PID",
+                        str(process.pid),
+                        "/T",
+                        "/F",
+                    ],
+                    check=False,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                process.wait(timeout=10)
+
+
+def verify_setup_page(installation: Installation, instance: dict) -> None:
+    expected = f"{installation.origin}/setup#token={instance['setup_token']}"
+    assert instance["setup_token"] and installation.urls()[-1] == expected
+    assert installation.json("/api/meta")["setup_required"] is True
+    with installation.request("/setup") as response:
+        assert response.headers.get_content_type() == "text/html"
+        page = response.read().decode()
+    assert '<div id="root">' in page
+    assets = re.findall(r'(?:src|href)="([^"]+)"', page)
+    assert any(asset.endswith(".js") for asset in assets)
+    for asset in assets:
+        url = urlsplit(urljoin(installation.origin, asset))
+        assert f"{url.scheme}://{url.netloc}" == installation.origin
+        with installation.request(url.path) as response:
+            assert response.status == 200 and response.read(1)
+
+
+def seed_running(installation: Installation, owner: str, cookie: str) -> str:
+    project = installation.json(
+        "/api/projects", {"name": "Sample", "writing_language": "en"}, cookie
+    )["id"]
+    identifier, action = uuid.uuid4().hex, uuid.uuid4().hex
+    owner, project = uuid.UUID(owner).hex, uuid.UUID(project).hex
+    # Seed the same persisted state as an in-flight request, without any provider call.
+    with closing(sqlite3.connect(installation.database)) as connection, connection:
+        connection.execute("PRAGMA foreign_keys=ON")
+        connection.execute(
+            "INSERT INTO actions (id, owner_id, project_id, type, status, created_at) "
+            "VALUES (?, ?, ?, 'assist.free_question', 'running', CURRENT_TIMESTAMP)",
+            (action, owner, project),
+        )
+        connection.execute(
+            "INSERT INTO assist_runs (id, owner_id, project_id, action_id, "
+            "tool, status, anchor, input, options, manifest, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, 'free_question', 'running', '{}', '{}', '{}', '{}', "
+            "CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+            (identifier, owner, project, action),
+        )
+    return identifier
+
+
+def row(path: Path, sql: str, args: tuple[str, ...] = ()) -> tuple:
+    with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as connection:
+        result = connection.execute(sql, args).fetchone()
+        assert result is not None
+        return result
+
+
+def migration_fixture(program: Path) -> tuple[str, str]:
+    """Create the pre-release upgrade fixture. B8 has no previous published ZIP."""
+    migrations = program / "server/app/db/migrations/versions"
+    previous = {}
+    for file in migrations.glob("*.py"):
+        assignments = {
+            node.targets[0].id: ast.literal_eval(node.value)
+            for node in ast.parse(file.read_text(encoding="utf-8")).body
+            if isinstance(node, ast.Assign)
+            and isinstance(node.targets[0], ast.Name)
+            and node.targets[0].id in {"revision", "down_revision"}
+        }
+        if "revision" in assignments:
+            previous[assignments["revision"]] = (assignments["down_revision"], file)
+    (head,) = set(previous) - {parent for parent, _ in previous.values()}
+    old_revision, removed = previous[head]
+    assert old_revision
+    removed.unlink()
+    metadata = program / "server/pyproject.toml"
+    original = metadata.read_text(encoding="utf-8")
+    fixture = re.sub(r'(?m)^version = ".*"$', 'version = "0.0.0"', original, count=1)
+    assert fixture != original
+    metadata.write_text(fixture, encoding="utf-8")
+    return old_revision, head
+
+
+def files(program: Path) -> set[Path]:
+    return {path.relative_to(program) for path in program.rglob("*") if path.is_file()}
+
+
+def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) -> None:
+    old_revision, head_revision = migration_fixture(older)
+    originals = {program: files(program) for program in (current, older)}
+    fresh = Installation(scratch / "新用户 home")
+    upgrade = Installation(scratch / "升级 home")
+    try:
+        with offline([current, older], block_outbound):
+            primary, instance, elapsed = fresh.start(current)
+            print(
+                f"Cold start to health and browser request: {elapsed:.2f} seconds",
+                flush=True,
+            )
+            verify_setup_page(fresh, instance)
+            duplicate = fresh.entry(current, "Start Inkstage.cmd")
+            assert duplicate.wait(timeout=TIMEOUT) == 0
+            assert primary.poll() is None and len(fresh.urls()) == 2
+            assert fresh.urls()[0] == fresh.urls()[1]
+            assert json.loads(fresh.lock.read_bytes())["pid"] == instance["pid"]
+            fresh.console(instance["pid"], "mode")
+            assert fresh.json("/api/health")["status"] == "ok"
+
+            owner, cookie = fresh.signup(instance)
+            identifier = seed_running(fresh, owner, cookie)
+            fresh.stop(primary, instance["pid"])
+            assert row(
+                fresh.database,
+                "SELECT status FROM assist_runs WHERE id=?",
+                (identifier,),
+            ) == ("interrupted",)
+
+            restarted, next_instance, _ = fresh.start(current)
+            assert fresh.json("/api/meta")["setup_required"] is False
+            assert fresh.json("/api/auth/me", cookie=fresh.login())["id"] == owner
+            backup_dir = fresh.scratch / "备份 copies"
+            assert (
+                fresh.entry(current, "Back up.cmd", f'--to "{backup_dir}"').wait(
+                    timeout=TIMEOUT
+                )
+                == 0
+            )
+            (backup,) = backup_dir.glob("*.db")
+            assert row(backup, "PRAGMA integrity_check") == ("ok",)
+            assert row(backup, "SELECT id FROM users") == (uuid.UUID(owner).hex,)
+            assert (
+                fresh.entry(current, "Reset password.cmd", "--help").wait(
+                    timeout=TIMEOUT
+                )
+                == 0
+            )
+            fresh.stop(restarted, next_instance["pid"])
+
+            old_process, old_instance, _ = upgrade.start(older)
+            assert upgrade.json("/api/meta")["version"] == "0.0.0"
+            old_owner, _ = upgrade.signup(old_instance)
+            upgrade.stop(old_process, old_instance["pid"])
+            assert row(upgrade.database, "SELECT version_num FROM alembic_version") == (
+                old_revision,
+            )
+            new_process, new_instance, _ = upgrade.start(current)
+            assert (
+                upgrade.json("/api/auth/me", cookie=upgrade.login())["id"] == old_owner
+            )
+            assert row(upgrade.database, "SELECT version_num FROM alembic_version") == (
+                head_revision,
+            )
+            (before_upgrade,) = (upgrade.home / "data/backups").glob("*.db")
+            assert row(before_upgrade, "SELECT version_num FROM alembic_version") == (
+                old_revision,
+            )
+            upgrade.stop(new_process, new_instance["pid"])
+            for program, existing in originals.items():
+                assert files(program) == existing, (
+                    "Runtime wrote files into the program folder."
+                )
+    finally:
+        fresh.cleanup()
+        upgrade.cleanup()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("archive", nargs="?", type=Path)
+    parser.add_argument("--block-outbound", action="store_true")
+    parser.add_argument("--console", nargs=2)
+    args = parser.parse_args()
+    if args.console:
+        pid, action = args.console
+        console(int(pid), action == "close")
+        return
+    if args.archive is None:
+        parser.error("Supply the package ZIP.")
+    with tempfile.TemporaryDirectory(prefix="inkstage-test-") as temporary:
+        scratch = Path(temporary)
+        with zipfile.ZipFile(args.archive) as archive:
+            current = scratch / "墨台 新版"
+            older = scratch / "墨台 旧版"
+            archive.extractall(current)
+            archive.extractall(older)
+        exercise(current / "Inkstage", older / "Inkstage", scratch, args.block_outbound)
+    print("Windows package acceptance passed.", flush=True)
+
+
+if __name__ == "__main__":
+    main()

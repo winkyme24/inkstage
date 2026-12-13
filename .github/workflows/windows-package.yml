@@ -1,0 +1,58 @@
+name: Windows package
+
+on:
+  push:
+    paths: &package_paths
+      - ".github/workflows/windows-package.yml"
+      - "packaging/windows/**"
+      - "server/app/**"
+      - "server/alembic.ini"
+      - "server/config/**"
+      - "server/pyproject.toml"
+      - "server/uv.lock"
+      - "web/**"
+      - "LICENSE"
+  pull_request:
+    paths: *package_paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22.22.0"
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        with:
+          version: "0.13.9"
+          python-version: "3.12.16"
+      - name: Build the portable ZIP
+        run: |
+          $packageOutput = Join-Path $env:RUNNER_TEMP package
+          uv run --no-project --python 3.12.16 python packaging/windows/build.py --output $packageOutput
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $zip = Get-Item -Path (Join-Path $packageOutput 'Inkstage-*-Windows-x64.zip')
+          "INKSTAGE_ARCHIVE=$($zip.FullName)" >> $env:GITHUB_ENV
+          $hash = (Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $($zip.Name)" | Set-Content -Encoding ascii -LiteralPath "$($zip.FullName).sha256"
+          "Package ZIP: $($zip.Length) bytes" >> $env:GITHUB_STEP_SUMMARY
+      - name: Test unpacked package offline
+        run: |
+          uv run --no-project --python 3.12.16 python packaging/windows/acceptance.py $env:INKSTAGE_ARCHIVE --block-outbound
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Inkstage-Windows-x64
+          path: ${{ runner.temp }}/package/
+          if-no-files-found: error
