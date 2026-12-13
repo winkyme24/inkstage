@@ -71,7 +71,7 @@ const labels = {
     ],
     newRule: "夜班保安在天黑时巡楼一次。",
   },
-};
+} as const;
 
 async function capture(page: Page, name: string, state: string) {
   const directory = process.env.INKSTAGE_SETTINGS_SCREENSHOTS;
