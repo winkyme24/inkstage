@@ -16,6 +16,7 @@ from app.services.assist.adoption_records import (
     Effect,
     GapReplaced,
     Location,
+    NodeCreated,
     project_adoptions,
 )
 from app.services.entities import EntityStore, references
@@ -24,8 +25,10 @@ from app.services.outline import OutlineStore
 from app.services.outline_data import MAX_DEPTH, OutlinePatch, Placement
 from app.services.projects import ProjectChildRepository
 
-type Kind = Literal["node", "card", "piece", "anchor", "gap"]
-type Reason = Literal["edited", "moved", "has_children", "referenced", "replaced"]
+type UndoEffectKind = Literal["node", "card", "piece", "anchor", "gap"]
+type UndoEffectReason = Literal[
+    "edited", "moved", "has_children", "referenced", "replaced"
+]
 type AnchorOutcome = Literal["restored", "shared", "kept", "gone"]
 type GapOutcome = Literal["restored", "restored_elsewhere", "kept", "gone"]
 type GapParent = Literal["root", "present", "gone", "unplaced", "depth_limit"]
@@ -37,25 +40,28 @@ class UndoRequest(Effect):
 
 class KeptEffect(Effect):
     id: UUID
-    kind: Kind
-    reason: Reason
+    kind: UndoEffectKind
+    reason: UndoEffectReason
     replacing_adoption_id: UUID | None = None
 
 
 class EffectPreview(Effect):
     id: UUID | None
-    kind: Kind
+    kind: UndoEffectKind
     status: Literal["untouched", "changed", "gone"]
-    reason: Reason | None = None
+    reason: UndoEffectReason | None = None
     replacing_adoption_id: UUID | None = None
 
     @classmethod
-    def gone(cls, kind: Kind, identifier: UUID | None) -> Self:
+    def gone(cls, kind: UndoEffectKind, identifier: UUID | None) -> Self:
         return cls(id=identifier, kind=kind, status="gone")
 
     @classmethod
     def classify(
-        cls, identifier: UUID, kind: Kind, reason: Reason | None = None
+        cls,
+        identifier: UUID,
+        kind: UndoEffectKind,
+        reason: UndoEffectReason | None = None,
     ) -> Self:
         return cls(
             id=identifier,
@@ -74,20 +80,30 @@ class EffectPreview(Effect):
         )
 
 
-class UndoPreview(Effect):
-    effects: list[EffectPreview]
-    gap_parent: GapParent | None
+class GapDestination(Effect):
+    unplaced: bool
+    parent_id: UUID | None
+    after_id: UUID | None
+    before_id: UUID | None
+
+
+class UndoOutcome(Effect):
+    anchor: AnchorOutcome | None
+    gap: GapOutcome | None
+    gap_destination: GapDestination | None = None
     complete: bool
 
 
-class UndoReport(Effect):
+class UndoPreview(UndoOutcome):
+    effects: list[EffectPreview]
+    gap_parent: GapParent | None
+
+
+class UndoReport(UndoOutcome):
     removed_node_ids: list[UUID]
     removed_entity_ids: list[UUID]
     unplaced_node_ids: list[UUID]
     kept: list[KeptEffect]
-    anchor: AnchorOutcome | None
-    gap: GapOutcome | None
-    complete: bool
 
 
 @dataclass(frozen=True)
@@ -128,13 +144,9 @@ def replaced_nodes(
         gap = record.effects.gap_replaced
         if gap is None or (node := nodes.get(gap.node_id)) is None:
             continue
-        if (
-            node.deleted_at is not None
-            and node.deleted_at <= record.row.created_at
-            and (
-                record.row.undone_at is None
-                or (record.row.undo_report or {}).get("gap") == "kept"
-            )
+        if node.deleted_at is not None and (
+            record.row.undone_at is None
+            or (record.row.undo_report or {}).get("gap") == "kept"
         ):
             replaced[node.id] = record.row.id
     return replaced
@@ -142,7 +154,7 @@ def replaced_nodes(
 
 def revision_reason(
     node: OutlineNode, revision: int, location: Location | None
-) -> Reason | None:
+) -> UndoEffectReason | None:
     if node.revision == revision:
         return None
     if location is not None and (
@@ -154,7 +166,7 @@ def revision_reason(
 
 def replaced_preview(
     node_id: UUID,
-    kind: Kind,
+    kind: UndoEffectKind,
     replaced: dict[UUID, UUID],
     known: dict[UUID, OutlineNode],
 ) -> EffectPreview:
@@ -326,19 +338,19 @@ def anchor_plan(
         ):
             source, source_time = other, record.row.created_at
 
-    edited = (
-        node.state != "fixed"
-        or (fix.revision_after is None and source is None)
-        or (fix.revision_after is not None and node.revision != fix.revision_after)
-        or (source is not None and node.revision != source.revision_after)
-    )
+    # Classify against this request's snapshot. Restoring an inherited state
+    # separately requires that the older change is still untouched.
+    baseline = fix.revision_after
+    if baseline is None and source is not None:
+        baseline = source.revision_after
+    edited = node.state != "fixed" or node.revision != baseline
     preview = EffectPreview.classify(node.id, "anchor", "edited" if edited else None)
     blocked = any(source_time is None or time >= source_time for time in kept_times)
     if edited or keep_place or blocked:
         return AnchorPlan(preview, "kept", blocked_by_kept=blocked)
     if shared:
         return AnchorPlan(preview, "shared")
-    if source is not None:
+    if source is not None and node.revision == source.revision_after:
         return AnchorPlan(preview, "restored", restore=source)
     return AnchorPlan(preview, "kept")
 
@@ -358,6 +370,51 @@ def gap_parent(parent_id: UUID | None, live: dict[UUID, OutlineNode]) -> GapPare
     return "depth_limit" if depth >= MAX_DEPTH else "present"
 
 
+def neighbour_stand_in(
+    original: UUID | None,
+    siblings: dict[UUID, OutlineNode],
+    replacements: dict[UUID, list[list[NodeCreated]]],
+    original_gaps: dict[UUID, UUID],
+    *,
+    earlier: bool,
+) -> OutlineNode | None:
+    visited: set[UUID] = set()
+
+    def resolve(node_id: UUID) -> list[OutlineNode]:
+        if node_id in visited:
+            return []
+        visited.add(node_id)
+        if node_id in siblings:
+            return [siblings[node_id]]
+        candidates: list[OutlineNode] = []
+        for created in replacements.get(node_id, []):
+            for effect in created:
+                sibling = siblings.get(effect.id)
+                if sibling is not None and (
+                    revision_reason(sibling, effect.revision, effect.location)
+                    == "moved"
+                ):
+                    continue
+                candidates.extend(resolve(effect.id))
+            if candidates:
+                break
+        if node_id in original_gaps:
+            candidates.extend(resolve(original_gaps[node_id]))
+        return candidates
+
+    if original is None:
+        return None
+    candidates = resolve(original)
+    if not candidates:
+        return None
+    return (max if earlier else min)(candidates, key=sibling_key)
+
+
+def sibling_key(node: OutlineNode) -> tuple[int, UUID]:
+    assert node.position is not None
+    return node.position, node.id
+
+
 def gap_plan(
     gap: GapReplaced,
     adoption_id: UUID,
@@ -365,6 +422,7 @@ def gap_plan(
     replaced: dict[UUID, UUID],
     keep_place: bool,
     known: dict[UUID, OutlineNode],
+    history: list[History],
 ) -> GapPlan:
     parent = gap_parent(gap.parent_id, live)
     if gap.node_id in live:
@@ -380,22 +438,53 @@ def gap_plan(
     if parent not in ("root", "present"):
         return GapPlan(preview, "restored_elsewhere", parent)
     siblings = {
-        node.id: (node.position, node.id)
+        node.id: node
         for node in live.values()
         if node.parent_id == gap.parent_id and node.position is not None
     }
+    replacements: dict[UUID, list[list[NodeCreated]]] = defaultdict(list)
+    original_gaps: dict[UUID, UUID] = {}
+    for record in reversed(history):
+        replaced_gap = record.effects.gap_replaced
+        if replaced_gap is not None:
+            replacements[replaced_gap.node_id].append(record.effects.nodes_created)
+            for effect in record.effects.nodes_created:
+                original_gaps[effect.id] = replaced_gap.node_id
     previous = (
         siblings.get(gap.previous_sibling_id) if gap.previous_sibling_id else None
     )
     following = siblings.get(gap.next_sibling_id) if gap.next_sibling_id else None
+    previous_stand_in = (
+        neighbour_stand_in(
+            gap.previous_sibling_id, siblings, replacements, original_gaps, earlier=True
+        )
+        if previous is None
+        else None
+    )
+    following_stand_in = (
+        neighbour_stand_in(
+            gap.next_sibling_id, siblings, replacements, original_gaps, earlier=False
+        )
+        if following is None
+        else None
+    )
     placement = Placement(parent_id=gap.parent_id)
     if previous is not None:
-        placement.after_id = gap.previous_sibling_id
+        placement.after_id = previous.id
     elif following is not None:
-        placement.before_id = gap.next_sibling_id
-    elsewhere = (previous is None and following is None and bool(siblings)) or (
-        previous is not None and following is not None and previous > following
-    )
+        placement.before_id = following.id
+    elif previous_stand_in is not None:
+        placement.after_id = previous_stand_in.id
+    elif following_stand_in is not None:
+        placement.before_id = following_stand_in.id
+    earlier = previous or previous_stand_in
+    later = following or following_stand_in
+    elsewhere = False
+    if earlier is None and later is None and siblings:
+        placement.after_id = max(siblings.values(), key=sibling_key).id
+        elsewhere = True
+    if earlier is not None and later is not None:
+        elsewhere = sibling_key(earlier) > sibling_key(later)
     return GapPlan(
         preview, "restored_elsewhere" if elsewhere else "restored", parent, placement
     )
@@ -475,6 +564,7 @@ async def plan_undo(
             replaced,
             keep_place,
             nodes,
+            history,
         )
         if effects.gap_replaced is not None
         else None
@@ -490,20 +580,33 @@ async def plan_undo(
         and (anchor is None or not anchor.blocked_by_kept)
         and (gap is None or gap.outcome != "restored_elsewhere")
     )
+    destination = None
+    if gap is not None and gap.outcome in ("restored", "restored_elsewhere"):
+        placement = gap.placement
+        destination = GapDestination(
+            unplaced=placement is None,
+            parent_id=placement.parent_id if placement else None,
+            after_id=placement.after_id if placement else None,
+            before_id=placement.before_id if placement else None,
+        )
+    outcome = UndoOutcome(
+        anchor=anchor.outcome if anchor else None,
+        gap=gap.outcome if gap else None,
+        gap_destination=destination,
+        complete=complete,
+    )
     report = UndoReport(
+        **outcome.model_dump(),
         removed_node_ids=removed,
         removed_entity_ids=untouched_ids(cards_preview),
         unplaced_node_ids=untouched_ids(pieces_preview),
         kept=kept,
-        anchor=anchor.outcome if anchor else None,
-        gap=gap.outcome if gap else None,
-        complete=complete,
     )
     return UndoPlan(
         UndoPreview(
+            **outcome.model_dump(),
             effects=[entry for entry in previews if entry.id is not None],
             gap_parent=gap.parent if gap and gap.preview.id is not None else None,
-            complete=complete,
         ),
         report,
         anchor,
@@ -529,7 +632,11 @@ async def undo_adoption(
                 "kept": [
                     entry.model_dump(mode="json", exclude_none=True)
                     for entry in report.kept
-                ]
+                ],
+                **plan.preview.model_dump(
+                    mode="json",
+                    include={"anchor", "gap", "gap_destination", "complete"},
+                ),
             },
         )
 

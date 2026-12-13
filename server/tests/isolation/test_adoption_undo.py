@@ -41,9 +41,18 @@ async def adopt_at(client, configured, anchor, nodes=None, *, fix=False):
 
 
 async def undo(client, url, *, keep=False):
+    preview = (await client.get(url)).json()["preview"]
     reply = await client.post(f"{url}/undo", json={"keep_edited": keep})
     assert reply.status_code == 200, reply.text
-    return reply.json()
+    report = reply.json()
+    assert outcomes(preview) == outcomes(report)
+    return report
+
+
+def outcomes(payload):
+    return {
+        key: payload[key] for key in ("anchor", "gap", "gap_destination", "complete")
+    }
 
 
 async def assert_refused(client, url, *kept):
@@ -62,7 +71,9 @@ async def assert_refused(client, url, *kept):
     assert reply.status_code == 409, reply.text
     assert reply.json()["error"]["code"] == "assist.adoption_edited"
     assert reply.json()["error"]["params"]["kept"] == list(kept)
+    assert outcomes(reply.json()["error"]["params"]) == outcomes(detail["preview"])
     assert (await client.get(url)).json() == detail
+    return detail["preview"]
 
 
 @pytest.mark.parametrize("change", ["edited", "moved", "has_children"])
@@ -262,6 +273,58 @@ async def test_edited_anchor_is_never_reset(client, configured):
     assert (await client.get(anchor_url)).json() == reply.json()
 
 
+@pytest.mark.parametrize("reopen", [True, False])
+async def test_preview_shows_shared_anchor_after_an_author_edit(
+    client, configured, reopen
+):
+    _, project_id, _, _ = configured
+    anchor = await make_node(client, project_id, "Anchor", state="open")
+    await adopt_at(client, configured, anchor, fix=True)
+    anchor_url = f"{outline_url(project_id)}/{anchor}"
+    edit = {"state": "open"} if reopen else {"title": "Revised original"}
+    assert (
+        await client.patch(anchor_url, json={**edit, "revision": 2})
+    ).status_code == 200
+    later = await adopt_at(client, configured, anchor, fix=True)
+    target = detail_url(project_id, later)
+    preview = (await client.get(target)).json()["preview"]
+    assert preview["anchor"] == "shared" and preview["complete"]
+    assert all(entry["status"] == "untouched" for entry in preview["effects"])
+    assert (await undo(client, target))["anchor"] == "shared"
+    assert (await client.get(anchor_url)).json()["state"] == "fixed"
+
+
+async def test_conflict_announces_that_keeping_a_node_keeps_the_gap_deleted(
+    client,
+    configured,
+):
+    _, project_id, _, _ = configured
+    original = await make_node(client, project_id, "Original gap", state="open")
+    adopted = await adopt_at(
+        client,
+        configured,
+        original,
+        [
+            {"title": "First replacement"},
+            {"title": "Second replacement"},
+        ],
+    )
+    kept, removed = [node["id"] for node in adopted["nodes"]]
+    outline = outline_url(project_id)
+    edit = await client.patch(
+        f"{outline}/{kept}", json={"title": "Kept", "revision": 1}
+    )
+    assert edit.status_code == 200
+    target = detail_url(project_id, adopted)
+    preview = await assert_refused(
+        client, target, {"id": kept, "kind": "node", "reason": "edited"}
+    )
+    assert preview["gap"] == "kept" and preview["gap_destination"] is None
+    report = await undo(client, target, keep=True)
+    assert report["removed_node_ids"] == [removed]
+    assert (await client.get(f"{outline}/{original}")).status_code == 404
+
+
 @pytest.mark.parametrize("change", ["moved", "has_children"])
 async def test_changed_piece_stays_placed(client, configured, change):
     _, project_id, _, _ = configured
@@ -359,6 +422,12 @@ async def test_replaced_gap_restores_same_row(client, configured, placement):
         assert await outline_snapshot(client, project_id) == before
     else:
         assert report["gap"] == "restored_elsewhere" and not report["complete"]
+        assert report["gap_destination"] == {
+            "unplaced": True,
+            "parent_id": None,
+            "after_id": None,
+            "before_id": None,
+        }
         assert (
             restored["revision"] == 2
             and restored["position"] is None
@@ -389,6 +458,12 @@ async def test_gap_falls_back_to_next_sibling_then_end(client, configured, both_
         [new, original] if both_gone else [original, right, new]
     )
     assert report["gap"] == ("restored_elsewhere" if both_gone else "restored")
+    assert report["gap_destination"] == {
+        "unplaced": False,
+        "parent_id": None,
+        "after_id": new if both_gone else None,
+        "before_id": None if both_gone else right,
+    }
     restored = next(node for node in nodes if node["id"] == original)
     assert restored["revision"] == (2 if both_gone else 1)
 

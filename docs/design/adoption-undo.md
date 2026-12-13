@@ -123,13 +123,30 @@ The same holds for `arrange` followed by `bridge` on one of the gaps that `arran
 
 So there is one ordering rule, and it is advice, not a refusal: **undo the later adoption first.** The 409 carries the id of the adoption that replaced the node, so the client can offer exactly that.
 
+**Two adoptions replaced neighbouring gaps.** This is not a dependency: neither adoption changed anything the other created, so neither undo answers the 409 and the order does not matter. Each gap records the other place as a neighbour, in whatever form it had at the time, and the stand-in rule above finds that place again. Example: siblings G1, G2, R; adoption 1 replaces G1 with N1, adoption 2 replaces G2 with N2. Undo 1 first puts G1 before N2; undo 2 first puts G2 after N1; after both, in either order, the outline is G1, G2, R with both revisions unchanged.
+
 ### What undo does
 1. **Created nodes** that are untouched are soft-deleted. A changed node stays, and so do its ancestors. A `replaced` node is left as it is, deleted, for the adoption that replaced it to bring back.
 2. **Created cards** are decided after the nodes. An untouched card is soft-deleted. A changed card stays; in particular a card that a kept node of this adoption still refers to stays.
 3. **Placed pieces** are handled in reverse order of application, so that a piece placed under another piece is dealt with first. An untouched piece becomes unplaced again with its earlier `unplaced_order`. A changed piece stays where the author has it.
 4. **The place itself** — the anchor's state and the replaced gap — is restored only when the undo is **complete for nodes**: every created node is now removed or was already gone. A `replaced` node is neither. If any node of the adoption is kept, the place stays as the adoption left it, because something still fills it.
    - **The anchor.** While another active adoption has a recorded `fix_anchor` request on the same node, the anchor keeps its state and the report says `shared`. When the last active adoption with such a request is undone, the state goes back to the `state_before` held by the record that changed it, provided the anchor is untouched since that change. An undone record can pass on its `state_before` only when its report says `shared`. A `kept` decision in that sequence takes precedence over a shared request because a partial undo deliberately left the anchor fixed.
-   - **The gap** comes back as the same row with the same id and revision: after its recorded earlier sibling if that node is still a live child of the recorded parent; else before its recorded later sibling on the same condition; else as the last child of the recorded parent. If the parent is gone, unplaced or at the depth limit, the gap comes back unplaced. A gap that returns anywhere but its recorded place gets a new revision, like any moved node.
+   - **The gap** comes back as the same row with the same id. Its place is the first of these that applies:
+     1. after its recorded earlier sibling, if that node is a live child of the recorded parent;
+     2. before its recorded later sibling, on the same condition;
+     3. after the stand-in for its recorded earlier sibling;
+     4. before the stand-in for its recorded later sibling;
+     5. as the last child of the recorded parent.
+
+     If the parent is gone, unplaced or at the depth limit, the gap comes back unplaced.
+
+     **Stand-ins.** A recorded neighbour that is not a live child of the recorded parent may have been taken out by an adoption or by an undo, and what took its place stands in for it:
+     - If a record of the project names the neighbour as its replaced gap, the nodes that adoption created that are live children of the recorded parent stand in, except one its own record shows as `moved`. When several records name it, the newest that yields a stand-in is used.
+     - If the neighbour is a node an adoption created and that adoption replaced a gap, that gap stands in when it is a live child of the recorded parent.
+
+     A candidate that is itself not a live child is followed in the same two ways, each node at most once, so a chain of replacements and undos is followed to its end. Of several stand-ins, the last in the present order stands for an earlier sibling and the first for a later sibling. It does not matter whether the other adoption is active or undone.
+
+     **Recorded place.** Places 1 to 4 are the gap's recorded place, and so is place 5 when the parent has no other live child. The gap then keeps its revision and the report says `restored`. In every other case, including coming back unplaced, and when both neighbours were found (as they are or through stand-ins) but the earlier one now stands after the later one, the report says `restored_elsewhere`, the gap gets a new revision like any moved node, and the undo is not complete.
 5. The record gets `undone_at` and its report; the item's `state` goes back to `open`.
 
 ### When something was changed
@@ -196,7 +213,7 @@ Under `/api/projects/{project_id}/assist`. All error answers use the standard en
 - `GET /adoptions` — newest first; filters `active` and `item_id`; paged. Each entry: `id`, `item_id`, `run_id` (null when the run is erased), `tool`, `created_at`, `undone_at`, and counts: `nodes_created`, `cards_created`, `pieces_placed`, `anchor_fixed`, `gap_replaced`.
 - `GET /adoptions/{id}` — the entry and the effect ids that resolve within the project, including soft-deleted rows. While it is active, the **preview** gives each resolved effect its status (`untouched`, `changed`, or `gone`) and says whether an undo now would be complete. A changed effect gives a reason (`edited`, `moved`, `has_children`, `referenced`, or `replaced` with the replacing adoption's id). The gap response reports its parent's status, distinguishing a top-level gap from a missing parent. For an undone record, the detail includes its report.
 - `POST /adoptions/{id}/undo` — body `{keep_edited?: bool}`, default false. `200` with the report: `removed_node_ids`, `removed_entity_ids`, `unplaced_node_ids`, `kept` (id, kind, reason), `anchor` (`restored`, `shared`, `kept`, `gone` or null) and `gap` (`restored`, `restored_elsewhere`, `kept`, `gone` or null), and `complete`.
-  - `409 assist.adoption_edited` with `params.kept` when something was changed and `keep_edited` is false.
+  - `409 assist.adoption_edited` with `params.kept` when something was changed and `keep_edited` is false. The preview and the 409 both include the planned `anchor`, `gap`, `gap_destination`, and `complete` values for the undo. `gap_destination` is null if the gap will stay where it is or is gone. Otherwise it gives `unplaced`, `parent_id`, and the placement's `after_id` or `before_id`, and the successful report includes the same destination.
   - `409 assist.already_undone`.
 - `PATCH /runs/{run_id}/items/{item_id}` — as section 7.
 

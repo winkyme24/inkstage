@@ -209,6 +209,16 @@ async def test_every_adopting_tool_writes_one_record(
     assert undone.status_code == 200, undone.text
     assert undone.json()["complete"]
     assert await outline_snapshot(client, project_id) == before
+    async with ai.meter.read() as session:
+        store = await OutlineStore.for_project(session, owner, project_id)
+        assert (await store.get(UUID(left))).revision == (
+            3 if tool in BEAT_TOOLS else 1
+        )
+        assert (await store.get(UUID(right))).revision == 1
+        for placed_piece in expected["pieces_placed"]:
+            node = await store.get(UUID(placed_piece["node_id"]))
+            assert node.revision == placed_piece["revision_after"] + 1
+            assert node.unplaced_order == placed_piece["unplaced_order_before"]
     assert set(undone.json()["removed_node_ids"]) == {
         effect["id"] for effect in expected["nodes_created"]
     }
