@@ -55,7 +55,12 @@ async def app_error_handler(request: Request, exc: Exception) -> JSONResponse:
 async def validation_handler(request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, RequestValidationError)
     fields = [
-        {"field": ".".join(str(part) for part in error["loc"]), "type": error["type"]}
+        {
+            "field": ".".join(str(part) for part in error["loc"])
+            .encode("utf-8", errors="replace")
+            .decode("utf-8"),
+            "type": error["type"],
+        }
         for error in exc.errors()
     ]
     return error_response(
