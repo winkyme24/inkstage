@@ -1,132 +1,197 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useId, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { fieldErrors } from "../../api/errors";
 import { Dialog } from "../../shared/Dialog";
+import type { Draft, DraftStore } from "../../shared/draft-store";
 import { Field, GrowingTextarea, TagInput } from "../../shared/Fields";
 import { Notice } from "../../shared/Notice";
 import { ErrorState, LoadingState } from "../../shared/RegionStates";
 import { useApi } from "../../shell/api-context";
-import { useNotify } from "../../shell/notifications";
 import { useProject } from "../../shell/project-context";
+import type { EditFields } from "./idea-drafts";
+import {
+  editResource,
+  IdeaDraftFeedback,
+  sendEdit,
+  useIdeaDraft,
+  useIdeaDraftStore,
+  withPendingTag,
+} from "./idea-drafts";
 import type { Idea } from "./idea-helpers";
 import {
   hasDraftText,
   ideaTextLimit,
   outcomeUnknown,
   useCompositionGuard,
-  useDraftReloadVeto,
   useRefreshIdeas,
   visibleFailure,
 } from "./idea-helpers";
 import { ideasKey } from "./keys";
 import styles from "./Ideas.module.css";
 
-function EditForm({ idea, close }: { idea: Idea; close: () => void }) {
+function EditForm({
+  idea,
+  close,
+  saved,
+  store,
+}: {
+  idea: Idea;
+  close: () => void;
+  saved: () => void;
+  store: DraftStore;
+}) {
   const { t, i18n } = useTranslation();
   const api = useApi();
   const { id, writing_language: language } = useProject();
   const refresh = useRefreshIdeas();
-  const notify = useNotify();
-  const [draft, setDraft] = useState(() => ({
+  const initial = {
     text: idea.text,
     tags: idea.tags,
-  }));
-  const [tagDraft, setTagDraft] = useState("");
-  const guard = useCompositionGuard();
-  useDraftReloadVeto(
-    draft.text !== idea.text || draft.tags !== idea.tags || Boolean(tagDraft),
+    pendingTag: "",
+    baseText: idea.text,
+    baseTags: idea.tags,
+  };
+  const draft = useIdeaDraft<EditFields>(
+    store,
+    editResource,
+    idea.id,
+    t("ideas:edit"),
   );
-
+  const value = { ...initial, ...draft.draft?.fields };
+  const input = useRef<HTMLTextAreaElement>(null);
+  const submitting = useRef(false);
+  const form = useId();
+  const composition = useCompositionGuard();
   const save = useMutation({
-    mutationFn: () =>
-      api.PATCH("/api/projects/{project_id}/ideas/{idea_id}", {
-        params: { path: { project_id: id, idea_id: idea.id } },
-        body: { text: draft.text, tags: draft.tags },
-      }),
+    mutationFn: (snapshot: Draft<EditFields>) =>
+      draft.save(snapshot, () => sendEdit(api, id, idea.id, snapshot)),
     async onSuccess() {
+      saved();
       close();
-      notify.saved();
       await refresh();
     },
     onError(error) {
       if (outcomeUnknown(error)) void refresh();
     },
+    onSettled() {
+      submitting.current = false;
+    },
   });
   const failure = visibleFailure(save.error);
-  const fields = failure ? fieldErrors(failure, i18n, ["text", "tags"]) : {};
+  const errors = failure ? fieldErrors(failure, i18n, ["text", "tags"]) : {};
+  const nextTags = withPendingTag(value.tags, value.pendingTag);
+  const tagsInvalid =
+    nextTags.length > 20 || nextTags.some((tag) => !hasDraftText(tag, 50));
+  const changed =
+    value.text !== value.baseText ||
+    JSON.stringify(nextTags) !== JSON.stringify(value.baseTags);
+  const ready = Boolean(
+    draft.draft &&
+    changed &&
+    hasDraftText(value.text, ideaTextLimit) &&
+    !tagsInvalid &&
+    !save.isPending,
+  );
+  function update(change: Partial<EditFields>) {
+    draft.write({ ...initial, ...draft.current.current?.fields, ...change });
+    if (save.isError) save.reset();
+  }
+
   return (
     <Dialog
       title={t("ideas:edit")}
       open
       onOpenChange={(open) => !open && close()}
       busy={save.isPending}
+      initialFocus={input}
+      actions={
+        <>
+          {draft.draft && (
+            <button
+              type="button"
+              className={styles.quiet}
+              disabled={save.isPending}
+              onClick={draft.clear}
+            >
+              {t("ideas:discardDraft")}
+            </button>
+          )}
+          <button
+            type="button"
+            className={styles.quiet}
+            onClick={close}
+            disabled={save.isPending}
+          >
+            {t("patterns:cancel")}
+          </button>
+          <button
+            type="submit"
+            form={form}
+            className={styles.primary}
+            disabled={!ready}
+          >
+            {save.isPending ? t("patterns:saving") : t("patterns:save")}
+          </button>
+        </>
+      }
     >
       <form
+        id={form}
         className={styles.form}
-        {...guard.events}
+        {...composition.events}
         onKeyDown={(event) => {
           if (
-            guard.blocksEnter(event) &&
+            composition.blocksEnter(event) &&
             !(event.target instanceof HTMLTextAreaElement)
-          ) {
+          )
             event.preventDefault();
-          }
         }}
         onSubmit={(event) => {
           event.preventDefault();
+          const snapshot = draft.current.current;
           if (
-            !guard.composing.current &&
-            !save.isPending &&
-            hasDraftText(draft.text, ideaTextLimit)
-          ) {
-            save.mutate();
-          }
+            !snapshot ||
+            !ready ||
+            composition.composing.current ||
+            submitting.current
+          )
+            return;
+          submitting.current = true;
+          save.mutate(snapshot);
         }}
       >
+        <IdeaDraftFeedback draft={draft} fallback={initial} />
         <Field
           label={t("ideas:text")}
-          error={fields.text}
+          error={errors.text}
           manuscript
           control={(props) => (
             <GrowingTextarea
               {...props}
+              ref={input}
               lang={language}
-              value={draft.text}
+              value={value.text}
               limit={ideaTextLimit}
               readOnly={save.isPending}
-              onChange={(text) =>
-                setDraft((previous) => ({ ...previous, text }))
-              }
+              onChange={(text) => update({ text })}
             />
           )}
         />
         <TagInput
           label={t("ideas:tags")}
-          tags={draft.tags}
-          draft={tagDraft}
-          onDraftChange={setTagDraft}
-          onChange={(tags) => setDraft((previous) => ({ ...previous, tags }))}
+          tags={value.tags}
+          draft={value.pendingTag}
+          onDraftChange={(pendingTag) => update({ pendingTag })}
+          onChange={(tags) => update({ tags, pendingTag: "" })}
           disabled={save.isPending}
-          error={fields.tags}
+          error={
+            errors.tags ?? (tagsInvalid ? t("ideas:tagLimits") : undefined)
+          }
         />
-        {failure && !Object.keys(fields).length && (
+        {failure && !Object.keys(errors).length && (
           <Notice tone="warning">{failure.message}</Notice>
         )}
-        <div className={styles.actions}>
-          <button type="button" onClick={close} disabled={save.isPending}>
-            {t("patterns:cancel")}
-          </button>
-          <button
-            type="submit"
-            className={styles.primary}
-            disabled={
-              save.isPending || !hasDraftText(draft.text, ideaTextLimit)
-            }
-          >
-            {save.isPending ? t("patterns:saving") : t("patterns:save")}
-          </button>
-        </div>
       </form>
     </Dialog>
   );
@@ -135,15 +200,20 @@ function EditForm({ idea, close }: { idea: Idea; close: () => void }) {
 export function IdeaEdit({
   ideaId,
   close,
+  saved,
 }: {
   ideaId: string;
   close: () => void;
+  saved: () => void;
 }) {
   const { t } = useTranslation();
   const api = useApi();
+  const store = useIdeaDraftStore();
+  const refresh = useRefreshIdeas();
   const { id } = useProject();
   const query = useQuery({
     queryKey: ideasKey.detail(id, ideaId),
+    refetchOnMount: "always",
     queryFn: async ({ signal }) =>
       (
         await api.GET("/api/projects/{project_id}/ideas/{idea_id}", {
@@ -152,16 +222,43 @@ export function IdeaEdit({
         })
       ).data,
   });
-  if (query.data)
-    return <EditForm key={ideaId} idea={query.data} close={close} />;
   const failure = visibleFailure(query.error);
+  if (store && query.data && query.isFetchedAfterMount && !failure) {
+    return (
+      <EditForm
+        key={ideaId}
+        idea={query.data}
+        store={store}
+        close={close}
+        saved={saved}
+      />
+    );
+  }
   return (
     <Dialog
       title={t("ideas:edit")}
       open
       onOpenChange={(open) => !open && close()}
     >
-      {failure ? (
+      {failure?.status === 404 ? (
+        <Notice
+          tone="warning"
+          action={
+            <button
+              type="button"
+              className={styles.quiet}
+              onClick={() => {
+                void refresh();
+                close();
+              }}
+            >
+              {t("ideas:refreshPool")}
+            </button>
+          }
+        >
+          {t("ideas:ideaGone")}
+        </Notice>
+      ) : failure ? (
         <ErrorState
           heading="h3"
           message={failure.message}

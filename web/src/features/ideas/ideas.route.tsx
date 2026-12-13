@@ -1,16 +1,17 @@
-import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import type { MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate, useParams, useSearchParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import type { components } from "../../api/schema";
 import { Pagination, SelectionList } from "../../shared/Collection";
-import { Field, SearchField } from "../../shared/Fields";
+import { SearchField } from "../../shared/Fields";
 import {
   EmptyState,
   ErrorState,
   LoadingState,
 } from "../../shared/RegionStates";
-import { ProjectPage, SubNavigation } from "../../shared/ScreenLayout";
+import { ProjectPage } from "../../shared/ScreenLayout";
 import { useApi } from "../../shell/api-context";
 import {
   registerNavigation,
@@ -22,6 +23,7 @@ import { ConvertIdea } from "./ConvertIdea";
 import { IdeaEdit } from "./IdeaEdit";
 import { DeletedIdeaRow, IdeaRow } from "./IdeaRows";
 import { HeaderIdeaCapture, QuickCapture } from "./QuickCapture";
+import { registerIdeaWriters } from "./idea-drafts";
 import { ideaPath, pageSize, visibleFailure } from "./idea-helpers";
 import type { Idea } from "./idea-helpers";
 import type { IdeaFilters } from "./keys";
@@ -34,13 +36,27 @@ const defaultFilters: IdeaFilters = { status: "loose", tag: "", q: "" };
 function IdeaFiltersPanel({
   filters,
   change,
+  trashed,
 }: {
   filters: IdeaFilters;
   change: (filters: IdeaFilters) => void;
+  trashed: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const api = useApi();
   const { id, writing_language: language } = useProject();
+  const path = ideaPath(id);
+  const navigate = useNavigate();
+  const [search, setSearch] = useState(filters.q);
+  const [composing, setComposing] = useState(false);
+  useEffect(() => {
+    if (composing || search === filters.q) return;
+    const timer = window.setTimeout(
+      () => change({ ...filters, q: search }),
+      250,
+    );
+    return () => window.clearTimeout(timer);
+  }, [change, composing, filters, search]);
   const tags = useQuery({
     queryKey: ideasKey.tags(id),
     queryFn: async ({ signal }) =>
@@ -50,42 +66,59 @@ function IdeaFiltersPanel({
           signal,
         })
       ).data,
+    enabled: !trashed,
   });
   const failure = visibleFailure(tags.error);
   const number = new Intl.NumberFormat(i18n.resolvedLanguage ?? i18n.language);
   return (
     <div className={styles.filters}>
-      <SearchField
-        label={t("ideas:search")}
-        value={filters.q}
-        onChange={(q) => change({ ...filters, q })}
-      />
-      <Field
-        label={t("ideas:status")}
-        control={(props) => (
-          <select
-            {...props}
-            value={filters.status}
-            onChange={(event) => {
-              const status = statuses.find(
-                (value) => value === event.target.value,
-              );
-              if (status) change({ ...filters, status });
+      <h2>{t("ideas:title")}</h2>
+      {!trashed && (
+        <div
+          onCompositionStart={() => setComposing(true)}
+          onCompositionEnd={() => setComposing(false)}
+        >
+          <SearchField
+            label={t("ideas:search")}
+            value={search}
+            onChange={setSearch}
+          />
+        </div>
+      )}
+      <nav className={styles.views} aria-label={t("ideas:view")}>
+        {statuses.map((status) => (
+          <button
+            key={status}
+            type="button"
+            aria-pressed={!trashed && filters.status === status}
+            onClick={() => {
+              change({ ...filters, status });
+              if (trashed) void navigate(path);
             }}
           >
-            {statuses.map((status) => (
-              <option key={status} value={status}>
-                {t(`common:codes.StatusFilter.${status}`)}
-              </option>
-            ))}
-          </select>
-        )}
-      />
-      <h2>{t("ideas:tags")}</h2>
-      {filters.tag && (
-        <button type="button" onClick={() => change({ ...filters, tag: "" })}>
-          {t("ideas:clearTag")}
-        </button>
+            {t(`common:codes.StatusFilter.${status}`)}
+          </button>
+        ))}
+        <Link
+          to={`${path}?view=trash`}
+          aria-current={trashed ? "page" : undefined}
+        >
+          {t("ideas:recentlyDeleted")}
+        </Link>
+      </nav>
+      {!trashed && (
+        <>
+          <h2>{t("ideas:tags")}</h2>
+          {filters.tag && (
+            <button
+              type="button"
+              onClick={() => change({ ...filters, tag: "" })}
+            >
+              {t("ideas:clearTag")}
+            </button>
+          )}
+          <p className={styles.note}>{t("ideas:tagCounts")}</p>
+        </>
       )}
       {failure ? (
         <ErrorState
@@ -126,6 +159,7 @@ function IdeaCollection({
   setOffset,
   convert,
   conversions,
+  receipt,
 }: {
   filters: IdeaFilters;
   trashed: boolean;
@@ -133,10 +167,33 @@ function IdeaCollection({
   setOffset: (offset: number) => void;
   convert: (idea: Idea) => void;
   conversions: ReadonlyMap<string, Idea>;
+  receipt: (message: string) => void;
 }) {
   const { t } = useTranslation();
   const api = useApi();
   const { id } = useProject();
+  const lastClick = useRef<{
+    action: string;
+    x: number;
+    y: number;
+    time: number;
+  }>(undefined);
+  function allowAction(action: string, event: MouseEvent) {
+    if (event.detail === 0) return true;
+    if (event.detail > 1) return false;
+    const { clientX: x, clientY: y } = event;
+    const time = performance.now();
+    const last = lastClick.current;
+    if (
+      last?.action === action &&
+      last.x === x &&
+      last.y === y &&
+      time - last.time < 500
+    )
+      return false;
+    lastClick.current = { action, x, y, time };
+    return true;
+  }
   const query = useQuery({
     queryKey: trashed
       ? ideasKey.trash(id, offset)
@@ -159,18 +216,23 @@ function IdeaCollection({
           signal,
         })
       ).data,
+    placeholderData: keepPreviousData,
   });
+  const lastData = useRef(query.data);
+  useEffect(() => {
+    if (query.data) lastData.current = query.data;
+  }, [query.data]);
+  const data = query.data ?? lastData.current;
   const failure = visibleFailure(query.error);
-  if (failure)
-    return (
-      <ErrorState
-        heading="h2"
-        message={failure.message}
-        retry={() => void query.refetch()}
-      />
-    );
-  if (!query.data) return <LoadingState />;
-  const entries = query.data.slice(0, pageSize);
+  const error = failure && (
+    <ErrorState
+      heading="h2"
+      message={failure.message}
+      retry={() => void query.refetch()}
+    />
+  );
+  if (!data) return error || <LoadingState />;
+  const entries = data.slice(0, pageSize);
   const deleted = entries.filter(
     (idea): idea is components["schemas"]["DeletedIdeaOutput"] =>
       "deleted_at" in idea,
@@ -180,11 +242,17 @@ function IdeaCollection({
       aria-label={trashed ? t("ideas:recentlyDeleted") : t("ideas:results")}
       aria-busy={query.isFetching || undefined}
     >
+      {error}
       {entries.length ? (
         <ul className={styles.ideas} role="list">
           {trashed
             ? deleted.map((idea) => (
-                <DeletedIdeaRow key={idea.id} idea={idea} />
+                <DeletedIdeaRow
+                  key={idea.id}
+                  idea={idea}
+                  receipt={receipt}
+                  allowAction={allowAction}
+                />
               ))
             : entries.map((idea) => (
                 <IdeaRow
@@ -192,6 +260,8 @@ function IdeaCollection({
                   idea={idea}
                   convert={() => convert(idea)}
                   resuming={conversions.has(idea.id)}
+                  receipt={receipt}
+                  allowAction={allowAction}
                 />
               ))}
         </ul>
@@ -204,14 +274,14 @@ function IdeaCollection({
           }
         />
       )}
-      {(offset > 0 || query.data.length > pageSize) && (
+      {(offset > 0 || data.length > pageSize) && (
         <Pagination
           page={offset / pageSize + 1}
           onPrevious={
             offset > 0 ? () => setOffset(offset - pageSize) : undefined
           }
           onNext={
-            query.data.length > pageSize
+            data.length > pageSize
               ? () => setOffset(offset + pageSize)
               : undefined
           }
@@ -233,42 +303,49 @@ function IdeasPage() {
   const [trashOffset, setTrashOffset] = useState(0);
   const [conversions, setConversions] = useState(() => new Map<string, Idea>());
   const [openConversion, setOpenConversion] = useState<string>();
+  const [receipt, setReceipt] = useState<{
+    message: string;
+    trashed: boolean;
+  }>();
   const path = ideaPath(id);
   return (
     <ProjectPage
-      title={t("ideas:title")}
+      title={t(trashed ? "ideas:recentlyDeleted" : "ideas:quickCapture")}
       sidebar={
-        trashed ? undefined : (
-          <IdeaFiltersPanel
-            filters={filters}
-            change={(next) => {
-              setFilters(next);
-              setIdeasOffset(0);
-            }}
-          />
-        )
-      }
-      subNavigation={
-        <SubNavigation
-          label={t("ideas:view")}
-          items={[
-            { href: path, label: t("ideas:pool"), current: !trashed },
-            {
-              href: `${path}?view=trash`,
-              label: t("ideas:recentlyDeleted"),
-              current: trashed,
-            },
-          ]}
+        <IdeaFiltersPanel
+          filters={filters}
+          trashed={trashed}
+          change={(next) => {
+            setFilters(next);
+            setIdeasOffset(0);
+          }}
         />
       }
+      actions={
+        !trashed && (
+          <span className={styles.note}>{t("ideas:captureKeys")}</span>
+        )
+      }
     >
-      {!trashed && <QuickCapture />}
+      <QuickCapture
+        visible={!trashed}
+        filtered={Boolean(
+          filters.q || filters.tag || filters.status === "discarded",
+        )}
+      />
+      {receipt?.trashed === trashed && (
+        <p className={styles.receipt} role="status">
+          {receipt.message}
+        </p>
+      )}
       <IdeaCollection
+        key={trashed ? "trash" : "pool"}
         filters={filters}
         trashed={trashed}
         offset={trashed ? trashOffset : ideasOffset}
         setOffset={trashed ? setTrashOffset : setIdeasOffset}
         conversions={conversions}
+        receipt={(message) => setReceipt({ message, trashed })}
         convert={(selected) => {
           if (!conversions.has(selected.id)) {
             setConversions(new Map(conversions).set(selected.id, selected));
@@ -281,6 +358,7 @@ function IdeasPage() {
           key={selected.id}
           idea={selected}
           open={openConversion === selected.id}
+          saved={() => setReceipt({ message: t("ideas:converted"), trashed })}
           close={(keepRecord) => {
             setOpenConversion(undefined);
             if (!keepRecord) {
@@ -294,7 +372,12 @@ function IdeasPage() {
         />
       ))}
       {idea && !trashed && (
-        <IdeaEdit ideaId={idea} close={() => void navigate(path)} />
+        <IdeaEdit
+          key={idea}
+          ideaId={idea}
+          close={() => void navigate(path)}
+          saved={() => setReceipt({ message: t("ideas:edited"), trashed })}
+        />
       )}
     </ProjectPage>
   );
@@ -308,6 +391,7 @@ registerNavigation({
   order: 30,
 });
 registerShellRoute({ path: "/p/:project/ideas/:idea?", Component: IdeasPage });
+registerIdeaWriters();
 registerProjectHeaderAction({
   id: "capture-idea",
   order: 30,

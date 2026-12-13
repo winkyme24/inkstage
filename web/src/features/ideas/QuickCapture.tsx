@@ -1,49 +1,84 @@
 import { useMutation } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { fieldErrors } from "../../api/errors";
 import { Dialog } from "../../shared/Dialog";
-import { Field, GrowingTextarea } from "../../shared/Fields";
 import { Notice } from "../../shared/Notice";
+import type { Draft, DraftStore } from "../../shared/draft-store";
 import { useApi } from "../../shell/api-context";
-import { useNotify } from "../../shell/notifications";
 import { useProject } from "../../shell/project-context";
 import {
   hasDraftText,
   ideaTextLimit,
   outcomeUnknown,
   useCompositionGuard,
-  useDraftReloadVeto,
   useRefreshIdeas,
   visibleFailure,
 } from "./idea-helpers";
+import {
+  captureResource,
+  IdeaDraftFeedback,
+  sendCapture,
+  useIdeaDraft,
+  useIdeaDraftStore,
+} from "./idea-drafts";
 import styles from "./Ideas.module.css";
 
-export function QuickCapture({ inHeader = false }: { inHeader?: boolean }) {
+export function QuickCapture(props: {
+  inHeader?: boolean;
+  visible?: boolean;
+  filtered?: boolean;
+}) {
+  const store = useIdeaDraftStore();
+  return store ? <CaptureForm store={store} {...props} /> : null;
+}
+
+function CaptureForm({
+  store,
+  inHeader = false,
+  visible = true,
+  filtered = false,
+}: {
+  store: DraftStore;
+  inHeader?: boolean;
+  visible?: boolean;
+  filtered?: boolean;
+}) {
   const { t, i18n } = useTranslation();
   const api = useApi();
   const { id, writing_language: language } = useProject();
   const refresh = useRefreshIdeas();
-  const notify = useNotify();
   const input = useRef<HTMLTextAreaElement>(null);
-  const [text, setText] = useState("");
+  const formId = useId();
+  const inputId = useId();
+  const hintId = useId();
   const [open, setOpen] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const submitting = useRef(false);
+  const draft = useIdeaDraft<{ text: string }>(
+    store,
+    captureResource,
+    inHeader ? "header" : "page",
+    t("ideas:quickCapture"),
+  );
+  const text = draft.draft?.fields.text ?? "";
   const composition = useCompositionGuard();
-  useDraftReloadVeto(Boolean(text));
+  useEffect(() => {
+    if (!visible) setSaved(false);
+  }, [visible]);
   const save = useMutation({
-    mutationFn: (value: string) =>
-      api.POST("/api/projects/{project_id}/ideas", {
-        params: { path: { project_id: id } },
-        body: { text: value.trim() },
-      }),
+    mutationFn: (snapshot: Draft<{ text: string }>) =>
+      draft.save(snapshot, () => sendCapture(api, id, snapshot)),
     async onSuccess() {
-      setText("");
       setOpen(false);
-      notify.saved();
+      setSaved(true);
       await refresh();
     },
     onError(error) {
       if (outcomeUnknown(error)) void refresh();
+    },
+    onSettled() {
+      submitting.current = false;
     },
   });
   const failure = visibleFailure(save.error);
@@ -52,11 +87,39 @@ export function QuickCapture({ inHeader = false }: { inHeader?: boolean }) {
     : undefined;
   const ready = !save.isPending && hasDraftText(text, ideaTextLimit);
   function submit() {
-    if (ready && !composition.composing.current) save.mutate(text);
+    const snapshot = draft.current.current;
+    if (
+      !snapshot ||
+      !ready ||
+      composition.composing.current ||
+      submitting.current
+    )
+      return;
+    submitting.current = true;
+    setSaved(false);
+    save.mutate(snapshot);
   }
 
+  const saveButton = (
+    <button
+      type="submit"
+      form={formId}
+      className={styles.primary}
+      disabled={!ready}
+    >
+      {save.isPending ? t("patterns:saving") : t("patterns:save")}
+    </button>
+  );
+  const message =
+    failure && !textError
+      ? failure.message
+      : !save.isPending && !save.isError && draft.draft?.retryRequired
+        ? t("ideas:checkLastSave")
+        : undefined;
+  const count = Array.from(text).length;
   const form = (
     <form
+      id={formId}
       className={styles.capture}
       {...composition.events}
       onSubmit={(event) => {
@@ -64,58 +127,109 @@ export function QuickCapture({ inHeader = false }: { inHeader?: boolean }) {
         submit();
       }}
     >
-      <Field
-        label={t("ideas:captureField")}
-        hint={t("ideas:captureKeys")}
-        error={textError}
-        manuscript
-        control={(props) => (
-          <GrowingTextarea
-            {...props}
-            ref={input}
-            lang={language}
-            value={text}
-            limit={ideaTextLimit}
-            readOnly={save.isPending}
-            onChange={(next) => {
-              setText(next);
-              if (save.isError) save.reset();
-            }}
-            onKeyDown={(event) => {
-              if (composition.blocksEnter(event)) return;
-              if (event.key === "Enter" && !event.shiftKey) {
-                event.preventDefault();
-                if (!event.repeat) submit();
-              }
-            }}
-          />
+      <IdeaDraftFeedback draft={draft} fallback={{ text: "" }} />
+      <label className={styles.visuallyHidden} htmlFor={inputId}>
+        {t("ideas:captureField")}
+      </label>
+      <div className={styles.captureControls}>
+        <textarea
+          id={inputId}
+          ref={input}
+          name="text"
+          rows={1}
+          lang={language}
+          value={text}
+          readOnly={save.isPending}
+          aria-describedby={hintId}
+          aria-invalid={textError ? true : undefined}
+          onChange={(event) => {
+            const next = event.target.value;
+            if (next) draft.write({ text: next });
+            else draft.clear();
+            setSaved(false);
+            if (save.isError) save.reset();
+          }}
+          onKeyDown={(event) => {
+            if (composition.blocksEnter(event)) return;
+            if (event.key === "Enter" && !event.shiftKey) {
+              event.preventDefault();
+              if (!event.repeat) submit();
+            }
+          }}
+        />
+        {!inHeader && saveButton}
+      </div>
+      <div id={hintId} className={styles.captureHint}>
+        {inHeader && <span>{t("ideas:captureKeys")}</span>}
+        {count >= 3600 && (
+          <span>
+            {t("patterns:characterCount", {
+              length: count,
+              limit: ideaTextLimit,
+            })}
+          </span>
         )}
-      />
-      <button type="submit" className={styles.primary} disabled={!ready}>
-        {save.isPending ? t("patterns:saving") : t("patterns:save")}
-      </button>
-      {failure && !textError && (
-        <Notice tone="warning">{failure.message}</Notice>
-      )}
+        {textError && <p role="alert">{textError}</p>}
+      </div>
+      {message && <Notice tone="warning">{message}</Notice>}
     </form>
   );
 
-  if (!inHeader) return form;
+  if (!inHeader)
+    return (
+      <>
+        <div hidden={!visible}>{form}</div>
+        {!visible && failure && (
+          <Notice tone="warning">
+            {t("ideas:pendingCaptureFailed")} {failure.message}
+          </Notice>
+        )}
+        {visible && saved && (
+          <p className={styles.receipt} role="status">
+            {filtered ? t("ideas:capturedFiltered") : t("ideas:captured")}
+          </p>
+        )}
+      </>
+    );
   return (
-    <Dialog
-      title={t("ideas:quickCapture")}
-      open={open}
-      onOpenChange={setOpen}
-      busy={save.isPending}
-      initialFocus={input}
-      trigger={
-        <button type="button" className={styles.headerAction}>
-          {t("ideas:quickCapture")}
-        </button>
-      }
-    >
-      {form}
-    </Dialog>
+    <div className={styles.headerCapture}>
+      <Dialog
+        title={t("ideas:quickCapture")}
+        open={open}
+        onOpenChange={(next) => {
+          if (next) setSaved(false);
+          setOpen(next);
+        }}
+        busy={save.isPending}
+        initialFocus={input}
+        trigger={
+          <button type="button" className={styles.headerAction}>
+            <span aria-hidden="true">＋ </span>
+            {t("ideas:quickCapture")}
+          </button>
+        }
+        actions={
+          <>
+            <button
+              type="button"
+              className={styles.quiet}
+              disabled={save.isPending}
+              onClick={() => setOpen(false)}
+            >
+              {t("patterns:cancel")}
+            </button>
+            {saveButton}
+          </>
+        }
+      >
+        {form}
+      </Dialog>
+      {saved && !open && (
+        <span className={styles.headerReceipt} role="status">
+          {t("ideas:captured")}
+        </span>
+      )}
+    </div>
   );
 }
 

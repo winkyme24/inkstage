@@ -1,12 +1,12 @@
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
+import type { MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import type { components } from "../../api/schema";
 import { ConfirmDialog } from "../../shared/Dialog";
 import { Notice } from "../../shared/Notice";
 import { useApi } from "../../shell/api-context";
-import { useNotify } from "../../shell/notifications";
 import { useProject } from "../../shell/project-context";
 import type { Idea } from "./idea-helpers";
 import {
@@ -16,6 +16,11 @@ import {
   visibleFailure,
 } from "./idea-helpers";
 import styles from "./Ideas.module.css";
+
+type RowActions = {
+  allowAction: (action: string, event: MouseEvent) => boolean;
+  receipt: (message: string) => void;
+};
 
 function IdeaText({ idea }: { idea: Idea }) {
   const { t } = useTranslation();
@@ -41,16 +46,17 @@ export function IdeaRow({
   idea,
   convert,
   resuming,
+  allowAction,
+  receipt,
 }: {
   idea: Idea;
   convert: () => void;
   resuming: boolean;
-}) {
+} & RowActions) {
   const { t } = useTranslation();
   const api = useApi();
   const { id, writing_language: language } = useProject();
   const refresh = useRefreshIdeas();
-  const notify = useNotify();
   const [deleting, setDeleting] = useState(false);
   const params = { path: { project_id: id, idea_id: idea.id } };
   const status = useMutation({
@@ -60,7 +66,9 @@ export function IdeaRow({
         body: { status: idea.status === "loose" ? "discarded" : "loose" },
       }),
     async onSuccess() {
-      notify.saved();
+      receipt(
+        t(idea.status === "loose" ? "ideas:discarded" : "ideas:broughtBack"),
+      );
       await refresh();
     },
     onError(error) {
@@ -72,7 +80,7 @@ export function IdeaRow({
       api.DELETE("/api/projects/{project_id}/ideas/{idea_id}", { params }),
     async onSuccess() {
       setDeleting(false);
-      notify.saved();
+      receipt(t("ideas:deleted"));
       await refresh(true);
     },
     onError(error) {
@@ -92,7 +100,9 @@ export function IdeaRow({
           role="list"
         >
           {idea.tags.map((tag) => (
-            <li key={tag}>{tag}</li>
+            <li key={tag}>
+              <span aria-hidden="true">·</span> {tag}
+            </li>
           ))}
         </ul>
         <div className={styles.actions}>
@@ -100,7 +110,9 @@ export function IdeaRow({
           <button
             type="button"
             disabled={status.isPending}
-            onClick={() => status.mutate()}
+            onClick={(event) => {
+              if (allowAction(idea.status, event)) status.mutate();
+            }}
           >
             {idea.status === "loose"
               ? t("ideas:discard")
@@ -119,7 +131,11 @@ export function IdeaRow({
             description={t("ideas:deleteDescription")}
             confirmLabel={t("ideas:delete")}
             destructive
-            trigger={<button type="button">{t("ideas:delete")}</button>}
+            trigger={
+              <button type="button" className={styles.deleteAction}>
+                {t("ideas:delete")}
+              </button>
+            }
             onConfirm={async () => {
               try {
                 await remove.mutateAsync();
@@ -141,21 +157,22 @@ export function IdeaRow({
 
 export function DeletedIdeaRow({
   idea,
+  allowAction,
+  receipt,
 }: {
   idea: components["schemas"]["DeletedIdeaOutput"];
-}) {
+} & RowActions) {
   const { t, i18n } = useTranslation();
   const api = useApi();
   const { id } = useProject();
   const refresh = useRefreshIdeas();
-  const notify = useNotify();
   const restore = useMutation({
     mutationFn: () =>
       api.POST("/api/projects/{project_id}/ideas/{idea_id}/restore", {
         params: { path: { project_id: id, idea_id: idea.id } },
       }),
     async onSuccess() {
-      notify.saved();
+      receipt(t("ideas:restored"));
       await refresh(true);
     },
     onError(error) {
@@ -175,7 +192,9 @@ export function DeletedIdeaRow({
         <button
           type="button"
           disabled={restore.isPending}
-          onClick={() => restore.mutate()}
+          onClick={(event) => {
+            if (allowAction("restore", event)) restore.mutate();
+          }}
         >
           {t("ideas:restore")}
         </button>

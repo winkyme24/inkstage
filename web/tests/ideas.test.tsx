@@ -1,7 +1,12 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
 import { QueryClient } from "@tanstack/react-query";
-import { fireEvent, screen, within } from "@testing-library/react";
+import {
+  fireEvent,
+  screen,
+  waitForElementToBeRemoved,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterEach, expect, it, vi } from "vitest";
@@ -100,9 +105,7 @@ it("requests text, status, and tag filters and shows the server's tag count", as
   fireEvent.change(screen.getByRole("searchbox", { name: "Search ideas" }), {
     target: { value: "kite" },
   });
-  fireEvent.change(screen.getByLabelText("Status"), {
-    target: { value: "discarded" },
-  });
+  await userEvent.click(screen.getByRole("button", { name: "Discarded" }));
   await userEvent.click(screen.getByRole("button", { name: "roof" }));
   await vi.waitFor(() =>
     expect(query).toHaveBeenLastCalledWith("kite", "discarded", ["roof"]),
@@ -177,8 +180,10 @@ it("edits an idea and leaves the author's draft in place on failure", async () =
   expect(input).toHaveValue("A revised draft.");
   expect(patch).toHaveBeenCalledWith({
     text: "A revised draft.",
-    tags: ["roof"],
   });
+  await userEvent.click(
+    within(dialog).getByRole("button", { name: "Discard draft" }),
+  );
 });
 
 it("retries just the idea update after an unplaced node has been created", async () => {
@@ -297,12 +302,12 @@ it("discards and brings back an idea, then deletes and restores it", async () =>
   await renderWithProviders({ path });
   await userEvent.click(await screen.findByRole("button", { name: "Discard" }));
   await screen.findByText("No matching ideas");
-  await userEvent.selectOptions(screen.getByLabelText("Status"), "discarded");
+  await userEvent.click(screen.getByRole("button", { name: "Discarded" }));
   await userEvent.click(
     await screen.findByRole("button", { name: "Bring back" }),
   );
   await screen.findByText("No matching ideas");
-  await userEvent.selectOptions(screen.getByLabelText("Status"), "loose");
+  await userEvent.click(screen.getByRole("button", { name: "Loose" }));
   await userEvent.click(
     await screen.findByRole("button", { name: "Delete idea" }),
   );
@@ -316,6 +321,134 @@ it("discards and brings back an idea, then deletes and restores it", async () =>
     await screen.findByRole("button", { name: "Restore idea" }),
   );
   expect(await screen.findByText("No recently deleted ideas")).toBeVisible();
-  await userEvent.click(screen.getByRole("link", { name: "Ideas" }));
+  await userEvent.click(screen.getByRole("button", { name: "Loose" }));
   expect(await screen.findByText(idea.text)).toBeVisible();
+});
+
+it("reopens with saved text and keeps a pending tag after closing the edit dialog", async () => {
+  list();
+  let current = idea;
+  const writes = vi.fn();
+  server.use(
+    http.get(detailUrl, () => HttpResponse.json(current)),
+    http.patch(detailUrl, async ({ request }) => {
+      const body = (await request.json()) as components["schemas"]["IdeaPatch"];
+      writes(body);
+      current = {
+        ...current,
+        text: body.text ?? current.text,
+        tags: body.tags ?? current.tags,
+      };
+      return HttpResponse.json(current);
+    }),
+    http.get(ideasUrl, () => HttpResponse.json([current])),
+  );
+  await renderWithProviders({ path });
+  async function openEdit() {
+    await userEvent.click(
+      await screen.findByRole("link", { name: "Edit idea" }),
+    );
+    const input = await screen.findByRole("textbox", { name: "Idea text" });
+    return { input, dialog: within(screen.getByRole("dialog")) };
+  }
+  const first = await openEdit();
+  fireEvent.change(first.input, {
+    target: { value: "A kite catches in a clock tower." },
+  });
+  await userEvent.click(first.dialog.getByRole("button", { name: "Save" }));
+  await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  const second = await openEdit();
+  expect(second.input).toHaveValue(current.text);
+  expect(second.dialog.getByRole("button", { name: "Save" })).toBeDisabled();
+  fireEvent.change(second.dialog.getByRole("textbox", { name: "Tags" }), {
+    target: { value: "tower" },
+  });
+  await userEvent.keyboard("{Escape}");
+  const third = await openEdit();
+  expect(third.dialog.getByRole("textbox", { name: "Tags" })).toHaveValue(
+    "tower",
+  );
+  await userEvent.click(third.dialog.getByRole("button", { name: "Save" }));
+  await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(writes.mock.calls).toEqual([
+    [{ text: "A kite catches in a clock tower." }],
+    [{ tags: ["roof", "tower"] }],
+  ]);
+});
+
+it("keeps capture text across views and remounts and reports a save that fails in trash", async () => {
+  list([]);
+  let fail: () => void = () => {};
+  const pending = new Promise<void>((resolve) => {
+    fail = resolve;
+  });
+  const save = vi.fn();
+  server.use(
+    http.post(ideasUrl, async ({ request }) => {
+      save(await request.json());
+      await pending;
+      return error(422, "sample_failure", "The server refused this idea.");
+    }),
+  );
+  const first = await renderWithProviders({ path });
+  const input = await screen.findByRole("textbox", { name: "New idea" });
+  fireEvent.change(input, {
+    target: { value: "The observatory reopens at dawn." },
+  });
+  await userEvent.click(screen.getByRole("link", { name: "Recently deleted" }));
+  await userEvent.click(screen.getByRole("button", { name: "Loose" }));
+  expect(await screen.findByRole("textbox", { name: "New idea" })).toHaveValue(
+    "The observatory reopens at dawn.",
+  );
+  first.unmount();
+  await renderWithProviders({ path });
+  expect(await screen.findByRole("textbox", { name: "New idea" })).toHaveValue(
+    "The observatory reopens at dawn.",
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
+  await userEvent.click(screen.getByRole("link", { name: "Recently deleted" }));
+  fail();
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "The server refused this idea.",
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Loose" }));
+  const recovered = await screen.findByRole("textbox", { name: "New idea" });
+  expect(recovered).toHaveValue("The observatory reopens at dawn.");
+  fireEvent.change(recovered, { target: { value: "" } });
+});
+
+it("ignores a repeated click when another idea moves under the pointer", async () => {
+  const second = {
+    ...idea,
+    id: "00000000-0000-4000-8000-000000000007",
+    text: "A bell rings across the orchard.",
+  };
+  list([idea, second]);
+  let rows = [idea, second];
+  const patch = vi.fn();
+  server.use(
+    http.get(ideasUrl, () => HttpResponse.json(rows)),
+    http.patch(`${ideasUrl}/:id`, ({ params }) => {
+      patch(params.id);
+      rows = rows.filter((row) => row.id !== params.id);
+      return HttpResponse.json({ ...idea, status: "discarded" });
+    }),
+  );
+  await renderWithProviders({ path });
+  const first = await screen.findByText(idea.text);
+  const removed = waitForElementToBeRemoved(first);
+  const mouse = { detail: 1, clientX: 650, clientY: 400 };
+  fireEvent.click(
+    within(first.closest("li")!).getByRole("button", { name: "Discard" }),
+    mouse,
+  );
+  await removed;
+  fireEvent.click(screen.getByRole("button", { name: "Discard" }), mouse);
+  fireEvent.click(screen.getByRole("button", { name: "Discard" }), {
+    ...mouse,
+    detail: 2,
+  });
+  expect(patch.mock.calls).toEqual([[idea.id]]);
+  expect(screen.getByText(second.text)).toBeVisible();
 });
