@@ -230,7 +230,7 @@ it("keeps a failed quick capture in the header dialog and ignores Enter during c
   fireEvent.compositionEnd(input);
   await userEvent.type(input, "{Enter}", { skipClick: true });
   expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-    "The idea could not be saved.",
+    "The previous save may have gone through.",
   );
   expect(input).toHaveValue(draft);
   expect(save).toHaveBeenCalledOnce();

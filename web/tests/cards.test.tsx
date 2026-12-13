@@ -507,7 +507,7 @@ it("leaves an unconfirmed creation in drafts without sending a second request", 
   fireEvent.click(save);
 
   expect(
-    await screen.findByText(/The creation could not be confirmed\./u),
+    await screen.findByText(/This card may already exist/u),
   ).toBeVisible();
   expect(name).toHaveValue("Unconfirmed card");
   expect(save).toBeDisabled();

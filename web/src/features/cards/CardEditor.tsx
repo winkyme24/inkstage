@@ -211,8 +211,8 @@ export function CardEditor({
   const names = new Map(
     referenceIds.map((id, index) => [
       id,
-      references[index].data?.name ??
-        t(references[index].isError ? "cards:missing" : "common:loading"),
+      references[index]?.data?.name ??
+        t(references[index]?.isError ? "cards:missing" : "common:loading"),
     ]),
   );
   const name = (id: unknown, missing?: unknown) =>
