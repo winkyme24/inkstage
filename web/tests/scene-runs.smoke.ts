@@ -300,15 +300,20 @@ for (const locale of ["en", "zh-CN"] as const) {
       await capture(page, locale + "-06-mixed");
       const draft = page.getByRole("textbox", { name: copy.draft });
       await expect(draft).not.toHaveValue(original);
+      const withParagraph = await draft.inputValue();
+      const readDraftText = async () =>
+        (await (await page.request.get(sceneApi + "/draft")).json()).text;
+      await draft.press("Control+s");
+      await expect.poll(readDraftText).toBe(withParagraph);
+      await expect(
+        page.getByRole("status").filter({
+          hasText: locale === "zh-CN" ? /已保存/u : /\bSaved\b/u,
+        }),
+      ).toBeVisible();
       await draft.press("Control+z");
       await expect(draft).toHaveValue(original);
       await draft.press("Control+s");
-      await expect
-        .poll(
-          async () =>
-            (await (await page.request.get(sceneApi + "/draft")).json()).text,
-        )
-        .toBe(original);
+      await expect.poll(readDraftText).toBe(original);
       if (locale === "zh-CN") {
         for (const [direction, expected] of [
           ["灯下长断", 1],
