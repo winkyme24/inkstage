@@ -1,0 +1,104 @@
+@import "../../styles/breakpoints.css";
+
+.workspace {
+  min-inline-size: var(--space-0);
+}
+
+.sceneHeader,
+.paperHeading,
+.historyFooter {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.sceneHeader {
+  position: sticky;
+  inset-block-start: var(--space-0);
+  z-index: var(--layer-header);
+  align-items: center;
+  min-block-size: var(--size-header);
+  padding-inline: var(--scene-main-inset);
+  margin-block-end: var(--space-3);
+  background: var(--color-header);
+  color: var(--color-brand);
+}
+
+.sceneHeader h1 {
+  margin: var(--space-0);
+  font-size: var(--scene-involved-title);
+}
+
+.sceneHeader button,
+.sceneHeader button:hover {
+  color: var(--color-nav);
+  background: var(--fill-transparent);
+}
+
+.sceneHeader button:focus-visible {
+  outline-color: var(--color-focus-on-header);
+}
+
+.sceneHeader > :last-child {
+  margin-inline-start: auto;
+}
+
+.paper {
+  inline-size: min(100%, var(--scene-notes-measure));
+  margin-inline: auto;
+  padding-inline: var(--space-2);
+}
+
+.paperHeading {
+  justify-content: space-between;
+  margin-block: var(--space-3);
+  color: var(--color-action);
+  font-size: var(--scene-small-label);
+}
+
+.paperHeading label {
+  padding-inline-start: var(--space-2);
+  border-inline-start: var(--scene-section-mark) solid var(--color-field-marker);
+  font-size: var(--pattern-section-title);
+  font-weight: var(--weight-strong);
+}
+
+.manuscript,
+.versionText {
+  color: var(--color-manuscript);
+  font-family: var(--font-story);
+  font-size: var(--scene-notes-font);
+  line-height: var(--pattern-ruled-leading);
+  overflow-wrap: anywhere;
+}
+
+.manuscript {
+  display: block;
+  inline-size: 100%;
+  min-block-size: var(--size-prose-editor);
+  padding: var(--space-0);
+  border: var(--space-0);
+  border-radius: var(--space-0);
+  background: var(--pattern-ruled-background);
+  background-attachment: var(--pattern-ruled-attachment);
+  resize: vertical;
+  -webkit-text-stroke-width: var(--pattern-ruled-stroke);
+}
+
+.versionText {
+  max-block-size: var(--size-prose-editor);
+  overflow: auto;
+  white-space: pre-wrap;
+  background: var(--color-background);
+  padding-inline: var(--space-2);
+}
+
+.history {
+  padding: var(--space-3) var(--scene-main-inset);
+}
+
+.historyFooter {
+  justify-content: flex-end;
+  margin-block-start: var(--space-2);
+}

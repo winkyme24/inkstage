@@ -48,12 +48,16 @@ export function ScenePlan({
   store,
   onSaved,
   onRename,
+  onWrite,
+  onDelete,
 }: {
   scene: Scene;
   nodes: Awaited<ReturnType<typeof loadOutline>>;
   store: DraftStore;
   onSaved: (saved: Scene) => void;
   onRename: () => void;
+  onWrite: () => void;
+  onDelete: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const api = useApi();
@@ -248,7 +252,16 @@ export function ScenePlan({
             {scene.title}
           </h1>
           <div className={styles.actions}>
+            {scene.chosen_version_id && <span>{t("scenes:chosen")}</span>}
+            {scene.chosen_unfinished && <span>{t("scenes:unfinished")}</span>}
             <QuietAction onClick={onRename}>{t("scenes:rename")}</QuietAction>
+            <QuietAction
+              destructive
+              disabled={Boolean(form.draft)}
+              onClick={onDelete}
+            >
+              {t("scenes:delete")}
+            </QuietAction>
             <span className={styles.planReceipt} role="status">
               {form.busy
                 ? t("patterns:saving")
@@ -271,7 +284,9 @@ export function ScenePlan({
         </div>
         <div className={styles.planTabs}>
           <h2 className={styles.planHeading}>{t("scenes:plan")}</h2>
+          <QuietAction onClick={onWrite}>{t("scenes:editDraft")}</QuietAction>
         </div>
+        {scene.draft_differs && <Notice>{t("scenes:draftDiffersHelp")}</Notice>}
         <form
           className={styles.planForm}
           {...form.composition}

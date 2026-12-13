@@ -28,6 +28,10 @@
   z-index: var(--layer-header);
 }
 
+.frame:has([data-prose-focus]) > .header {
+  display: none;
+}
+
 .header,
 .rightGroup,
 .account,
