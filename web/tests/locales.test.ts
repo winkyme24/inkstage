@@ -4,6 +4,7 @@ import openapi from "../src/api/openapi.json";
 import { initializeI18n, resources } from "../src/locales/i18n";
 import { navigationEntries } from "../src/shell/navigation";
 import "../src/shell/ProjectsLanding";
+import "../src/register-features";
 import {
   apiCodeKeys,
   localeKeys,
@@ -29,6 +30,12 @@ const expected = sortedKeys([
 ]);
 
 describe("locale coverage", () => {
+  it("leaves registered core navigation ungated", () => {
+    const entries = navigationEntries();
+    expect(entries.length).toBeGreaterThan(0);
+    expect(entries.every((entry) => !("feature" in entry))).toBe(true);
+  });
+
   it("includes every namespace in both locales", () => {
     expect(Object.keys(resources["zh-CN"]).sort()).toEqual(
       Object.keys(resources.en).sort(),

@@ -41,6 +41,7 @@ def _inspect_outbound_url(
         or "#" in url
         or "\\" in url
         or "%" in host
+        or host.endswith("..")
         or port == 0
     ):
         raise error

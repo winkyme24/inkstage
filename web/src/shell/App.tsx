@@ -1,9 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { i18n } from "i18next";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { I18nextProvider, useTranslation } from "react-i18next";
 import {
   Link,
+  matchPath,
   Navigate,
   Route,
   Routes,
@@ -17,11 +19,17 @@ import { EmptyState, ErrorState, LoadingState } from "../shared/RegionStates";
 import { WarningMark } from "../shared/WarningMark";
 import { AccountHeader, AppFrame } from "./AppFrame";
 import { AuthScreen } from "./AuthScreen";
+import { Notices } from "./Notices";
+import { ProjectScope } from "./ProjectScope";
 import "./ProjectsLanding";
 import { RenderBoundary } from "./RenderBoundary";
 import { ApiContext } from "./api-context";
-import { shellRoutes } from "./routes";
+import { lastOpenedProject, projectPath } from "./last-project";
+import { NotifyContext } from "./notifications";
+import type { Notice, Notify } from "./notifications";
+import { screenPattern, shellRoutes } from "./routes";
 import type { User } from "./session-types";
+import { UserContext } from "./user-context";
 import styles from "./App.module.css";
 
 const projectsPath = "/projects";
@@ -29,6 +37,11 @@ const publicPaths = new Set(["/login", "/password", "/setup", "/"]);
 
 function routePath(pathname: string) {
   return pathname.replace(/\/+$/u, "") || "/";
+}
+
+function noticeScreen(pathname: string) {
+  const project = matchPath("/p/:project/*", pathname)?.params.project;
+  return `${project ?? ""}:${screenPattern(pathname)}`;
 }
 
 function focusMain() {
@@ -77,11 +90,10 @@ function SignOut({ perform }: { perform: () => Promise<void> }) {
   );
 }
 
-function RegisteredScreen() {
+function RegisteredScreen({ pattern }: { pattern: string }) {
   const { t } = useTranslation();
-  const { pathname } = useLocation();
   return (
-    <RenderBoundary key={pathname}>
+    <RenderBoundary key={pattern}>
       <Routes>
         {shellRoutes().map(({ path, Component }) => (
           <Route key={path} path={path} element={<Component />} />
@@ -103,16 +115,19 @@ function RegisteredScreen() {
 
 function Main({
   children,
+  pattern,
   account = false,
 }: {
-  children: React.ReactNode;
+  children: ReactNode;
+  pattern?: string;
   account?: boolean;
 }) {
   const main = useRef<HTMLElement>(null);
   const { pathname } = useLocation();
+  const focusKey = pattern ?? pathname;
   useEffect(() => {
     main.current?.focus();
-  }, [pathname]);
+  }, [focusKey]);
   return (
     <main
       ref={main}
@@ -147,6 +162,11 @@ function OriginError({ publicUrl }: { publicUrl?: string | null }) {
   );
 }
 
+function sessionHome(userId: string) {
+  const projectId = lastOpenedProject(userId);
+  return projectId ? projectPath(projectId) : projectsPath;
+}
+
 function Shell({
   language,
   initialLocale,
@@ -167,7 +187,38 @@ function Shell({
   const currentLocation = useRef(location);
   currentLocation.current = location;
   const [originMismatch, setOriginMismatch] = useState(false);
-  const [toast, setToast] = useState<string>();
+  const [notices, setNotices] = useState<Notice[]>([]);
+  const noticeId = useRef(0);
+  const notify = useMemo<Notify>(() => {
+    function publish(details: Omit<Notice, "id">) {
+      const notice = { ...details, id: ++noticeId.current };
+      setNotices((current) => [
+        ...(notice.undo ? current : current.filter((item) => item.undo)),
+        notice,
+      ]);
+    }
+    return {
+      saved: () =>
+        publish({
+          message: t("shell:saved"),
+          savedOn: noticeScreen(currentLocation.current.pathname),
+        }),
+      adopted: (undo) => publish({ message: t("shell:adopted"), undo }),
+      // Calls throw to their caller. A notice is opt-in when it owns the error.
+      couldNotSave: (error) => {
+        if (
+          error?.code === "auth.authentication_required" ||
+          error?.code === "auth.password_change_required" ||
+          error?.code === "auth.origin_not_allowed"
+        )
+          return;
+        publish({
+          message: error?.message ?? t("shell:couldNotSave"),
+          failure: true,
+        });
+      },
+    };
+  }, [t]);
   const [attempt, setAttempt] = useState(0);
   const [startupError, setStartupError] = useState<ApiError>();
   const [ready, setReady] = useState(false);
@@ -185,7 +236,7 @@ function Shell({
     cache.clear();
     identity.current = nextUser;
     setUser(nextUser);
-    setToast(undefined);
+    setNotices([]);
   }
 
   const [api] = useState(() =>
@@ -216,11 +267,6 @@ function Shell({
           error.code === "auth.origin_not_allowed"
         ) {
           setOriginMismatch(true);
-        } else if (
-          error.code === "unexpected" ||
-          error.code === "internal_error"
-        ) {
-          setToast(error.message);
         }
       },
       undefined,
@@ -304,7 +350,7 @@ function Shell({
     const destination =
       address.current?.userId === current.id
         ? address.current.path
-        : projectsPath;
+        : sessionHome(current.id);
     address.current = undefined;
     const unrestricted = { ...current, must_change_password: false };
     identity.current = unrestricted;
@@ -398,39 +444,94 @@ function Shell({
       const destination =
         address.current?.userId === user.id
           ? address.current.path
-          : projectsPath;
+          : sessionHome(user.id);
       return <Navigate replace to={destination} />;
     }
+
+    const projectId = matchPath("/p/:project/*", pathname)?.params.project;
+    const pattern =
+      pathname === "/password" ? pathname : screenPattern(pathname);
+    const content =
+      pathname === "/password" ? (
+        <AuthScreen mode="password" submit={changePassword} />
+      ) : (
+        <RegisteredScreen pattern={pattern} />
+      );
+    function frame(
+      region: ReactNode,
+      title?: ReactNode,
+      projectMissing = false,
+    ) {
+      return (
+        <AppFrame
+          projectLabel={title}
+          projectMissing={projectMissing}
+          signOut={<SignOut perform={signOut} />}
+        >
+          <Main pattern={pattern} account={pathname === "/password"}>
+            {region}
+          </Main>
+        </AppFrame>
+      );
+    }
+
     return (
-      <AppFrame signOut={<SignOut perform={signOut} />}>
-        <Main account={pathname === "/password"}>
-          {pathname === "/password" ? (
-            <AuthScreen mode="password" submit={changePassword} />
-          ) : (
-            <RegisteredScreen />
-          )}
-        </Main>
-      </AppFrame>
+      <UserContext.Provider value={user}>
+        {projectId ? (
+          <ProjectScope projectId={projectId} frame={frame}>
+            {content}
+          </ProjectScope>
+        ) : (
+          frame(content)
+        )}
+      </UserContext.Provider>
     );
+  }
+
+  const activeNoticeScreen = noticeScreen(location.pathname);
+  useEffect(() => {
+    setNotices((current) =>
+      current.some(
+        (notice) => notice.savedOn && notice.savedOn !== activeNoticeScreen,
+      )
+        ? current.filter(
+            (notice) =>
+              !notice.savedOn || notice.savedOn === activeNoticeScreen,
+          )
+        : current,
+    );
+  }, [activeNoticeScreen]);
+
+  function dismissNotice(id: number) {
+    document.getElementById("main")?.focus({ preventScroll: true });
+    setNotices((current) => current.filter((notice) => notice.id !== id));
+  }
+
+  async function undoNotice(notice: Notice) {
+    const signal = session.current?.signal;
+    dismissNotice(notice.id);
+    try {
+      await notice.undo?.();
+    } catch (error) {
+      if (
+        signal?.aborted ||
+        (error instanceof DOMException && error.name === "AbortError")
+      )
+        return;
+      notify.couldNotSave(error instanceof ApiError ? error : undefined);
+    }
   }
 
   return (
     <ApiContext.Provider value={api}>
-      {screen()}
-      {toast && !originMismatch && (
-        <aside className={styles.toast} aria-label={t("common:problem")}>
-          <p role="status">{toast}</p>
-          <button
-            type="button"
-            onClick={() => {
-              focusMain();
-              setToast(undefined);
-            }}
-          >
-            {t("common:dismiss")}
-          </button>
-        </aside>
-      )}
+      <NotifyContext.Provider value={notify}>{screen()}</NotifyContext.Provider>
+      <Notices
+        notices={
+          user && !user.must_change_password && !originMismatch ? notices : []
+        }
+        dismiss={dismissNotice}
+        undo={(notice) => void undoNotice(notice)}
+      />
     </ApiContext.Provider>
   );
 }

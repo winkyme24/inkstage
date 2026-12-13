@@ -1,0 +1,17 @@
+{
+  "close": "Close",
+  "cancel": "Cancel",
+  "pagination": "Pagination",
+  "previous": "Previous page",
+  "next": "Next page",
+  "page": "Page {{page}}",
+  "empty": "Nothing to show yet.",
+  "clearSearch": "Clear search",
+  "removeTag": "Remove tag {{tag}}",
+  "addTag": "Add tag",
+  "saving": "Saving",
+  "saved": "Saved",
+  "unsaved": "Not saved",
+  "save": "Save",
+  "characterCount": "{{length}} / {{limit}} characters"
+}

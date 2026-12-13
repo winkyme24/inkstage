@@ -105,14 +105,14 @@ A tool that cannot run on the current selection is shown disabled with the reaso
 - **Finding** (`stress_test`) — check, severity, problem, suggestion, and the node or nodes it concerns; choosing a finding selects those nodes in the tree.
 - **Ordering** (`arrange`) — shown as a preview of the outline with the moves applied, each move with its reason; leftovers and idea notes listed below.
 
-The options of a run are listed one under another with their titles, flavour, node count and first reason visible, and one can be opened in full. Every item can be given a state (`dismissed`, `ignored`, `fixed`) and a note; these are the author's record and are saved with `PATCH …/items/{id}`. The client never sets `picked` itself: whether an item was adopted is read from its adoption record.
+On wide windows the options of a run are side by side. They stack in order on narrow windows. Each card shows the title, flavour, node count and first reason, and one option can be opened in full. Every item can be given a state (`dismissed`, `ignored`, `fixed`) and a note; these are the author's record and are saved with `PATCH …/items/{id}`. The client never sets `picked` itself: whether an item was adopted is read from its adoption record.
 
 **Adoption comes with undo, not before it.** Adopting is the one act by which a model's proposal becomes part of the story, and until `docs/design/adoption-undo.md` is built it can only be reversed by hand. So no control that adopts is shipped before the undo endpoint is merged (section 13: F9 depends on it). Before that, the author can run every tool, read and annotate the results, and send an option to the idea pool.
 
 Adoption is a visible two-step act: *review, then write*.
 
 1. The author opens an option for adoption. Its nodes become an editable draft: change text, state, pins and cards, delete a node, reorder.
-2. Proposed cards (`enrich_cast`) are shown with the nodes and can be edited or left out; nodes refer to a not-yet-created card by its local key (`new:0`).
+2. Adopting an `enrich_cast` figure creates exactly one card. The author can edit that card before confirming, and draft nodes refer to it by its local key (`new:0`).
 3. The dialog says where the nodes will land (see the table in section 5). Confirming sends `POST …/adopt`. On success the new nodes are highlighted in the tree, and the result carries a visible **undo**.
 4. `assist.outline_changed` (409): the interface names the nodes that changed since the run started and asks once whether to adopt anyway; yes re-sends with `accept_changes: true`.
 5. `assist.anchor_changed` (409): adoption is impossible at that place. The draft is kept; the author can send it to the idea pool or run the tool again. The client does not write the nodes by another route, because that would bypass the adoption record.
@@ -175,17 +175,17 @@ The playground as a free-form screen is not in the first version; nothing here n
 
 ### 4.6 Usage
 
-The month's totals by key and by model, and the list of actions with their calls. Every total is shown as "known cost, plus *n* calls of unknown cost"; an unknown is never drawn as zero. Amounts arrive as decimal strings and are displayed as they are; the client does no arithmetic on money (G5b adds the month's grand total on the server). Deleted keys are not returned by the credentials list, so the summary must carry each key's label itself (G5b).
+The month's totals by key and by model, and the list of actions with their calls. Every total is shown as "known cost, plus *n* calls of unknown cost"; an unknown is never drawn as zero. Amounts arrive as decimal strings and are displayed as they are; the client does no arithmetic on money. The Task 030 usage API supplies the month total and the labels of deleted keys (G5b).
 
 ### 4.7 Import and export
 
 Export: Markdown or bundle; whole project, one node with its subtree, or selected cards. The file is downloaded by the browser from `GET …/export`. The screen says what is never exported (keys, usage, adoption records).
 
-Import: a bundle is imported from the project list and always becomes a **new** project; the result screen lists dropped references. Outline text from elsewhere is pasted on the outline screen through `import_outline`. The transfer screen points to both so the author finds them from either side.
+Import: a bundle is imported from the project list and always becomes a **new** project; the result screen lists dropped references, using names found in the bundle, or the field name and short id when no bundle name is available. Outline text from elsewhere is pasted on the outline screen through `import_outline`. The transfer screen points to both so the author finds them from either side.
 
 ### 4.8 Deleting, and the trash
 
-Today nothing deleted can be brought back through the API. Deleting an outline node removes its whole subtree, which is the delete most likely to hurt, so **restoring a node or subtree ships with deleting one** (G8a, with F7): after a delete the interface offers "put it back", and a "recently deleted" list for the outline keeps it reachable. For cards, ideas, rules and projects the delete dialog says that the interface cannot bring them back yet and, for a project, offers "export first"; their trash view comes last (G8b).
+Deleting an outline node removes its whole subtree. The outline UI ships with a way to restore a node or subtree (G8a, with F7): after deletion the interface offers "put it back" and keeps the subtree in "recently deleted". Cards, ideas, rules and projects have paged trash lists and restore endpoints (G8b). Their trash views land in F16. A project deletion dialog also offers "export first".
 
 ### 4.9 The place kept for the scene workbench
 
@@ -240,7 +240,7 @@ The stack in `AGENTS.md` stays. Within it the shell fixes these libraries, so sc
 | Server state, caching, polling | TanStack Query |
 | Typed HTTP | `openapi-typescript` (build time) and `openapi-fetch` |
 | Translations | i18next, react-i18next |
-| Accessible primitives (dialog, menu, popover, tabs) | one unstyled primitives library, chosen in the first shell PR |
+| Accessible primitives | Radix for dialogs. Shared action menus use the native popover top layer and provide keyboard navigation. |
 | Tests | Vitest, Testing Library, MSW, `vitest-axe`; Playwright for the smoke test |
 
 No global state library: server state lives in the query cache, the rest in the URL and in component state. No CSS framework is fixed here; styles are plain CSS over design tokens, so the chosen visual direction is a token set and a component skin, not a rewrite. Adding any other runtime dependency needs a line in the task file.
@@ -257,7 +257,7 @@ No global state library: server state lives in the query cache, the rest in the 
 ### 6.4 API client and types
 
 - `server` exports its OpenAPI document with a command (`python -m app.cli openapi`, G5a), written to `web/src/api/openapi.json` and **committed**. `pnpm gen:api` turns it into `web/src/api/schema.d.ts`, also committed.
-- CI fails when either file is stale: the server job regenerates the document and diffs it; the web job regenerates the types and diffs them. A backend PR that changes the API therefore shows the change in a reviewable file, and the frontend build breaks where it is affected.
+- The web CI job regenerates the document and the types, then checks both files for changes. A backend PR that changes the API therefore shows the change in a reviewable file, and the frontend build breaks where it is affected.
 - All calls go through one `api` object built on those types. Screens never call `fetch`.
 - Several routes return untyped objects today (entities, usage, playground, and the `content` of assist items). G5a gives them response models and publishes the per-tool item schemas. Until then the client declares the few missing types by hand in one file, `api/untyped.ts`, which G5a deletes.
 - The client adds `Accept-Language` from the interface language (it matters before sign-in; afterwards the server uses the account's locale).
@@ -268,9 +268,9 @@ No global state library: server state lives in the query cache, the rest in the 
 Every non-2xx answer is parsed into one `ApiError {status, code, message, params}`. A response that is not the envelope (a proxy page, a network failure) becomes `code: "network"` or `"unexpected"` with a local message.
 
 - **Behaviour is chosen by `code`, text by `message`.** The server's message is already in the user's language and is shown as it is. The client holds its own text only for what the server cannot say: network failure; the field-level `type` values in `validation_failed` (`params.errors[{field, type}]`); and the provider causes inside `ai.all_credentials_failed` (`params.errors`), which are class names. These are mapped in `locales/*/errors.json` with a general fallback.
-- Where an error is shown: field errors on the field; a failed save beside the save control, with the draft kept; a failed load in the region that failed, with retry; anything unexpected as a toast plus the error boundary for render failures. A `404` on a project or node shows "not found" in place and a way back; it is also what another user's record answers, and the client treats the two alike.
+- Show field errors on the field, a failed save beside the control with the draft kept, and a failed load in its region with retry. Unexpected errors use the same placement. Use a notice when it is the only feedback and the error boundary for render failures. A `404` on a project or node shows "not found" in place and a way back; it is also what another user's record answers, and the client treats the two alike.
 - Codes with their own handling: the three `auth.*` codes above, `revision_conflict` (6.7), `assist.outline_changed`, `assist.anchor_changed`, `assist.already_adopted`, `assist.not_adoptable`, `assist.adoption_edited`, `assist.too_many_runs` (the start button explains that two runs are already going), `ai.no_credential_for_tier` and `ai.no_usable_credentials` (a link to the keys screen), `ai.all_credentials_failed` (4.5), `import.too_large`, `import.unsupported_version`.
-- For `ai.no_usable_credentials`, `params.unreadable > 0` means a candidate key could not be read. The keys screen identifies the unreadable credentials by their `unreadable` flag.
+- Model calls skip unreadable keys. If no key is usable, `ai.no_usable_credentials` reports their count in `params.unreadable`. The keys screen identifies them by their `unreadable` flag.
 - Nothing the author wrote is put into an error report, a console log or an analytics call. There is no telemetry.
 
 ### 6.6 Locales
@@ -350,7 +350,7 @@ Checked and found sufficient: export and import, the outline tree in one request
 
 ## 8. First-run setup
 
-Reached automatically while `meta.setup_required` is true, that is, while the database holds no account at all. Three steps, each of which can be left and resumed; only the first is required.
+Enter account setup automatically while `meta.setup_required` is true. After account creation, offer step 2 again while there is no key and step 3 again while there is no project, including after a restart. Both remaining steps can be skipped. A resumed flow never creates the account again.
 
 1. **Account.** Interface language (Chinese preselected from the browser), email, display name, password twice (at least 10 characters). The screen explains that the email is only a sign-in name on this machine and that nothing is sent anywhere. Sends `POST /api/setup`.
 2. **A model key.** The form and behaviour of section 4.5: choose a preset or "other (OpenAI-compatible)", paste the key, confirm the two models, **Save and test**. Each model's result is shown on its own line. A failed test leaves the key saved and marked "did not pass", with **Replace the key** beside it. A note states where the key is stored, that it is encrypted with the master key on this machine, and what a lost master key means (section 9.4).
@@ -447,7 +447,7 @@ Both halves of G11 are required for this section's promise. Until G11 is merged 
 
 **Nothing here blocks hosting.** A hosted server sets `INKSTAGE_PUBLIC_URL=https://…`, runs behind a proxy, uses PostgreSQL through `INKSTAGE_DATABASE_URL`, takes its master key from its secret store instead of a file, and configures no setup token. The web app has no address built in. What hosting still needs is already listed elsewhere and unchanged: the login rate limit and lockout redesign, the admin console API, API tokens.
 
-**Development.** `pnpm dev` runs Vite with `/api` proxied to the server. The browser's origin is then the Vite address, so the developer's `.env` adds it to `INKSTAGE_ALLOWED_ORIGINS`. The web README says so.
+**Development.** Develop screens against the built app served by FastAPI so the API and the frontend share an origin. `pnpm dev` starts Vite for frontend tooling without an API proxy.
 
 ### 9.6 Backup, upgrade, migration
 
@@ -595,6 +595,7 @@ One line is one PR. **Review** follows `docs/workflow.md` rule 2: "final" means 
 | F2a | Shell core: API client and error handler, session and route guards, sign-in, password change, app frame with the navigation registry and the features seam, loading / empty / error components, the first smoke test | F1 | **final** |
 | F2b | Account screen with language switch; project list with create, rename, delete and project-file import | F2a | coordinator |
 | F2c | The skin: token set and component styles from the chosen visual direction | F2a; the owner's choice (section 14) | coordinator |
+| F2d | Shared screen patterns for the remaining pages ([Task 036](../tasks/036-web-patterns.md)) | F2a, F2c | coordinator |
 | F4 | Model keys: form with presets, save and test, replace, unreadable keys, cap warnings | F2a, B5 (B6 for presets) | coordinator |
 | F3 | Setup screens: account, key (the F4 form), first project | F2a, F4, B3, B4 | coordinator |
 | F5 | Usage | F2a, B2 | coordinator |
@@ -613,7 +614,7 @@ One line is one PR. **Review** follows `docs/workflow.md` rule 2: "final" means 
 
 **What can start together.** B0, U1, B1, B2, B3, B5, B6 and F1 have no dependency on one another. B4 follows B3; B7 follows B3 and B4. After F2a: F2b, F4, F5, F6, F12, F13, F14 and F15 are independent of one another. The outline chain is the critical path: F6 → F7, and F6 → F8 → F9 → F10 / F11; F7 and F8 run side by side.
 
-**Visual direction.** The owner has chosen the skin for F2c. F1 and F2a use neutral tokens, and screen tasks use the approved visual roles as F2c lands.
+**Visual direction.** F2c sets the visual roles. F2d supplies the [shared patterns](visual-screens.md#一共用组件) so feature tasks can implement their own screens without separate dialog, table or editor patterns.
 
 **First usable point for the owner:** the Windows package (B8) with F2a, F2b, F4, F3, F6, F7 and F8: double-click, create the account, add a key, build an outline by hand, ask every tool and read what it says, send options to the idea pool. **Adoption follows with F9**, as soon as U2 is merged; U1 and U2 start at the same time as everything else so that the interval is short.
 
@@ -807,7 +808,7 @@ To bring other texts into line once this is approved:
 - `server/README.md`: the trial guide creates only a `user` account; say how that work moves into the package (section 8).
 
 Cut from the first version, to be picked up when real use asks for them:
-- comparing options side by side; a side view of cards and ideas beside the outline;
+- a side view of cards and ideas beside the outline;
 - drag and drop in the tree; shortcuts beyond moving, saving and adding;
 - automatic merging of edits that touch different fields;
 - windowing for very large outlines, with a measured target;

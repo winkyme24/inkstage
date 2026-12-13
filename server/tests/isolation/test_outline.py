@@ -106,7 +106,7 @@ async def test_outline_tree_and_parked_nodes(
         assert value not in caplog.text
 
 
-async def test_unplaced_append_and_renumber(
+async def test_unplaced_append_and_exhaustion_without_renumbering(
     client: AsyncClient, outline: str, engine: AsyncEngine
 ) -> None:
     first = await create(client, outline, "First piece", unplaced=True)
@@ -128,6 +128,34 @@ async def test_unplaced_append_and_renumber(
                 .where(table.c.id == UUID(placed["id"]))
                 .values(unplaced_order=POSITION_GAP)
             )
+
+    response = await client.post(
+        f"{outline}/{placed['id']}/move",
+        json={"unplace": True, "revision": placed["revision"]},
+    )
+    assert response.status_code == 500
+    assert response.json()["error"]["code"] == "internal_error"
+    rows = (await client.get(outline)).json()["unplaced"]
+    assert [row["id"] for row in rows] == [first["id"], second["id"]]
+    async with engine.begin() as conn:
+        assert dict(
+            (
+                await conn.execute(
+                    select(table.c.id, table.c.unplaced_order).where(
+                        table.c.project_id == project_id
+                    )
+                )
+            ).all()
+        ) == {
+            UUID(first["id"]): POSITION_GAP,
+            UUID(second["id"]): MAX_POSITION,
+            UUID(placed["id"]): None,
+        }
+        await conn.execute(
+            update(table)
+            .where(table.c.id == UUID(second["id"]))
+            .values(unplaced_order=2 * POSITION_GAP)
+        )
 
     response = await client.post(
         f"{outline}/{placed['id']}/move",

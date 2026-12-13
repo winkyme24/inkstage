@@ -149,6 +149,15 @@ def test_empty_environment_uses_public_url_defaults(
     assert configured.cookie_secure is False
 
 
+def test_empty_environment_preserves_dotenv_value(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    dotenv = tmp_path / "settings.env"
+    dotenv.write_text("INKSTAGE_ALLOW_PRIVATE_BASE_URLS=true\n", encoding="utf-8")
+    monkeypatch.setenv("INKSTAGE_ALLOW_PRIVATE_BASE_URLS", "")
+    assert Settings(_env_file=dotenv).allow_private_base_urls is True
+
+
 @pytest.mark.parametrize(
     "url",
     [

@@ -3,11 +3,9 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router";
 import { initializeI18n } from "./locales/i18n";
 import { App } from "./shell/App";
+import "./register-features";
 import "./styles/tokens.css";
 import "./styles/base.css";
-
-// Feature modules register their routes and navigation when the app starts.
-import.meta.glob("./features/**/*.route.tsx", { eager: true });
 
 const i18n = await initializeI18n(navigator.language);
 

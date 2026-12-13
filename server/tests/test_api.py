@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
 from httpx import AsyncClient
 from pydantic import HttpUrl
 from sqlalchemy.exc import OperationalError
@@ -110,6 +111,25 @@ async def test_validation_redacts_input(app: FastAPI, client: AsyncClient) -> No
         }
     }
     assert "private-manuscript" not in response.text
+
+
+async def test_validation_response_replaces_surrogates_in_field_names(
+    app: FastAPI, client: AsyncClient
+) -> None:
+    @app.get("/test-malformed-location")
+    async def invalid() -> None:
+        # Some validators reject malformed keys before returning a field location.
+        raise RequestValidationError(
+            [{"loc": ("body", "field\ud800"), "type": "extra_forbidden"}]
+        )
+
+    response = await client.get("/test-malformed-location")
+    assert response.status_code == 422, response.text
+    error = response.json()["error"]
+    assert error["code"] == "validation_failed"
+    assert error["params"]["errors"] == [
+        {"field": "body.field?", "type": "extra_forbidden"}
+    ]
 
 
 async def test_unhandled_redacts_content(
