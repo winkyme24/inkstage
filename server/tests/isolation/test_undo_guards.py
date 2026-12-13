@@ -1,8 +1,9 @@
 import ast
 import inspect
 from typing import Any
+from uuid import UUID
 
-from sqlalchemy import JSON, true
+from sqlalchemy import JSON, Uuid, true
 
 from app.db.base import Base
 from app.db.models import OutlineNode
@@ -23,6 +24,17 @@ from tests.isolation.test_assist import configured as configured
 def test_undo_classification_accounts_for_live_references() -> None:
     targets = {"outline_nodes", "entities"}
     tables = Base.metadata.tables
+    assert {
+        f"{table.name}.{column.name}"
+        for table in tables.values()
+        for column in table.columns
+        if isinstance(column.type, Uuid)
+        and column.name.endswith(
+            ("node_id", "entity_id", "gap_id", "anchor_id", "card_id")
+        )
+        and not column.foreign_keys
+        and not column.primary_key
+    } == set()
     assert {
         (table.name, fk.parent.name, fk.column.table.name, fk.column.name)
         for table in tables.values()
@@ -107,19 +119,36 @@ def test_card_reference_fields_are_all_accounted_for() -> None:
 
 def updating_methods(store: type) -> set[str]:
     tree = ast.parse(inspect.getsource(store))
-    return {
-        method.name
-        for method in ast.walk(tree)
-        if isinstance(method, ast.AsyncFunctionDef)
-        and any(
+    fields = {"_nodes", "_entities", "_including_deleted"}
+    methods = set()
+    for method in ast.walk(tree):
+        if not isinstance(method, ast.AsyncFunctionDef):
+            continue
+        aliases = {
+            target.id
+            for assignment in ast.walk(method)
+            if isinstance(assignment, ast.Assign)
+            and isinstance(assignment.value, ast.Attribute)
+            and assignment.value.attr in fields
+            and isinstance(assignment.value.value, ast.Name)
+            and assignment.value.value.id == "self"
+            for target in assignment.targets
+            if isinstance(target, ast.Name)
+        }
+        if any(
             isinstance(call, ast.Call)
             and isinstance(call.func, ast.Attribute)
             and call.func.attr in {"update", "soft_delete"}
-            and isinstance(call.func.value, ast.Attribute)
-            and call.func.value.attr in {"_nodes", "_entities", "_including_deleted"}
+            and (
+                isinstance(call.func.value, ast.Attribute)
+                and call.func.value.attr in fields
+                or isinstance(call.func.value, ast.Name)
+                and call.func.value.id in aliases
+            )
             for call in ast.walk(method)
-        )
-    }
+        ):
+            methods.add(method.name)
+    return methods
 
 
 def test_revision_guard_accounts_for_existing_row_writes() -> None:
@@ -134,10 +163,20 @@ def test_revision_guard_accounts_for_existing_row_writes() -> None:
         "undo_remove_nodes",
         # Sibling renumbering preserves logical order and effective revisions.
         "_position",
-        "_next_unplaced_order",
+        "_renumber_unplaced",
         "resolve_unplaced_ties",
     }
     assert updating_methods(EntityStore) == {"replace", "delete"}
+
+
+class AliasedOutlineStore(OutlineStore):
+    async def aliased_write(self, node_id: UUID) -> None:
+        repo = self._nodes
+        await repo.update(node_id, position=1)
+
+
+def test_revision_guard_sees_locally_aliased_repository_writes() -> None:
+    assert updating_methods(AliasedOutlineStore) == {"aliased_write"}
 
 
 async def test_content_state_and_placement_writes_advance_revisions(

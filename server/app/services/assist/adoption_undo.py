@@ -21,7 +21,7 @@ from app.services.assist.adoption_records import (
 )
 from app.services.entities import EntityStore, references
 from app.services.entity_data import EntityKind, parse_data
-from app.services.outline import OutlineStore
+from app.services.outline import OutlineStore, UnplacedTies, plan_unplaced_ties
 from app.services.outline_data import MAX_DEPTH, Placement
 from app.services.projects import ProjectChildRepository
 
@@ -145,6 +145,7 @@ class UndoPlan:
     report: UndoReport
     anchor: AnchorPlan | None
     gap: GapPlan | None
+    unplaced_ties: UnplacedTies
 
 
 def replaced_nodes(
@@ -550,6 +551,7 @@ async def plan_undo(
                     OutlineNode.id,
                     OutlineNode.parent_id,
                     OutlineNode.position,
+                    OutlineNode.unplaced_order,
                     OutlineNode.state,
                     OutlineNode.revision,
                     OutlineNode.same_as_revision,
@@ -571,6 +573,42 @@ async def plan_undo(
     removed_set = set(removed)
     pieces_preview = classify_pieces(
         effects, live, children, replaced, removed_set, nodes
+    )
+    unplaced_ids = untouched_ids(pieces_preview)
+    returning = {
+        piece.node_id: piece.unplaced_order_before
+        for piece in effects.pieces_placed
+        if piece.node_id in unplaced_ids
+    }
+    reserved: set[int] = set()
+    prior_returns: set[UUID] = set()
+    if returning:
+        for record in history:
+            if record.row.id == current.row.id or not record.effects.pieces_placed:
+                continue
+            if record.row.undone_at is None:
+                reserved.update(
+                    piece.unplaced_order_before
+                    for piece in record.effects.pieces_placed
+                    if piece.unplaced_order_before is not None
+                )
+            elif (prior := record.report) is not None:
+                prior_returns.update(
+                    piece.node_id
+                    for piece in record.effects.pieces_placed
+                    if piece.node_id in prior.unplaced_node_ids
+                    and (node := live.get(piece.node_id)) is not None
+                    and node.unplaced_order == piece.unplaced_order_before
+                    and (
+                        not prior.complete
+                        or node.effective_revision == piece.effective_revision_before
+                    )
+                )
+    unplaced_ties = plan_unplaced_ties(
+        (node for node_id, node in live.items() if node_id not in removed_set),
+        returning,
+        reserved,
+        prior_returns,
     )
     cards_preview = await classify_cards(
         session,
@@ -605,6 +643,7 @@ async def plan_undo(
     kept = [entry.kept() for entry in previews if entry.status == "changed"]
     complete = (
         not kept
+        and not unplaced_ties.uncertain
         and (anchor is None or not anchor.blocked_by_kept)
         and (gap is None or gap.outcome != "restored_elsewhere")
     )
@@ -627,7 +666,7 @@ async def plan_undo(
         **outcome.model_dump(),
         removed_node_ids=removed,
         removed_entity_ids=untouched_ids(cards_preview),
-        unplaced_node_ids=untouched_ids(pieces_preview),
+        unplaced_node_ids=unplaced_ids,
         kept=kept,
     )
     return UndoPlan(
@@ -639,6 +678,7 @@ async def plan_undo(
         report,
         anchor,
         gap,
+        unplaced_ties,
     )
 
 
@@ -677,10 +717,13 @@ async def undo_adoption(
     for node_id in report.unplaced_node_ids:
         piece = before[node_id]
         await outline.undo_unplace(
-            node_id, piece.unplaced_order_before, piece.effective_revision_before
+            node_id,
+            piece.unplaced_order_before,
+            None
+            if node_id in plan.unplaced_ties.uncertain
+            else piece.effective_revision_before,
         )
-    if report.unplaced_node_ids:
-        await outline.resolve_unplaced_ties(set(report.unplaced_node_ids))
+    await outline.resolve_unplaced_ties(plan.unplaced_ties.displaced)
     if plan.anchor is not None and (restore := plan.anchor.restore) is not None:
         await outline.restore_anchor(
             restore.node_id, restore.state_before, restore.effective_revision_before

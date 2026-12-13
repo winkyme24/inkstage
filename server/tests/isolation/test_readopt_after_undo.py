@@ -1,10 +1,14 @@
+from itertools import permutations
 from uuid import UUID
 
+import pytest
 from httpx import AsyncClient
+from sqlalchemy import true
 
+from app.db.models import OutlineNode
 from app.services.assist.adoption_records import project_adoptions
-from app.services.outline import OutlineStore
-from app.services.projects import project_writer
+from app.services.outline import MAX_POSITION, POSITION_GAP, OutlineStore
+from app.services.projects import ProjectChildRepository, project_writer
 from tests.isolation.test_adoption import item_path, make_node, outline_url, proposal
 from tests.isolation.test_adoption_records import Configured, outline_snapshot, records
 from tests.isolation.test_adoption_undo import adopt_at, detail_url, post_adoption, undo
@@ -115,3 +119,144 @@ async def test_unplaced_order_tie_prioritizes_the_returning_piece(
         assert len({row.unplaced_order for row in rows}) == len(rows)
         assert [row.revision for row in rows] == [1, 3, 1]
         assert [row.effective_revision for row in rows] == [1, 1, 1]
+
+
+async def arrange_piece(
+    client: AsyncClient, configured: Configured, node_id: str
+) -> str:
+    moves = [piece(node_id)]
+    path, run = await run_arrange(client, configured, [ordering(moves)])
+    adopted = await post_adoption(client, item_path(path, run["items"][0]), moves=moves)
+    return detail_url(configured[1], adopted)
+
+
+async def unplaced_orders(configured: Configured) -> dict[str, int | None]:
+    owner, project_id, _, ai = configured
+    async with ai.meter.read() as session:
+        store = await OutlineStore.for_project(session, owner, project_id)
+        return {
+            str(node.id): node.unplaced_order
+            for node in await store.list_nodes()
+            if node.position is None
+        }
+
+
+async def place_by_hand(client: AsyncClient, project_id: UUID, node_id: str) -> None:
+    reply = await client.post(
+        f"{outline_url(project_id)}/{node_id}/move",
+        json={"revision": 1, "parent_id": None},
+    )
+    assert reply.status_code == 200, reply.text
+
+
+async def assert_unplaced(client: AsyncClient, project_id: UUID, *ids: str) -> None:
+    tree = (await client.get(outline_url(project_id))).json()
+    assert [node["id"] for node in tree["unplaced"]] == list(ids)
+
+
+async def test_reused_order_does_not_renumber_another_active_adoptions_slot(
+    client: AsyncClient, configured: Configured
+) -> None:
+    project_id = configured[1]
+    x, a, b, c = [
+        await make_node(client, project_id, title, unplaced=True) for title in "XABC"
+    ]
+    await place_by_hand(client, project_id, x)
+    first = await arrange_piece(client, configured, a)
+    second = await arrange_piece(client, configured, c)
+    w = await make_node(client, project_id, "W", unplaced=True)
+    assert await unplaced_orders(configured) == {
+        b: 3 * POSITION_GAP,
+        w: 4 * POSITION_GAP,
+    }
+    assert (await undo(client, second))["complete"]
+    assert await unplaced_orders(configured) == {
+        b: 3 * POSITION_GAP,
+        c: 4 * POSITION_GAP,
+        w: 4 * POSITION_GAP + 1,
+    }
+    assert (await undo(client, first))["complete"]
+    await assert_unplaced(client, project_id, a, b, c, w)
+    assert (await unplaced_orders(configured))[a] == 2 * POSITION_GAP
+
+
+@pytest.mark.parametrize("order", list(permutations("ACD")))
+async def test_multiple_arrange_undos_keep_their_slots_in_every_order(
+    client: AsyncClient, configured: Configured, order: tuple[str, ...]
+) -> None:
+    project_id = configured[1]
+    ids = {
+        name: await make_node(client, project_id, name, unplaced=True)
+        for name in "XABCD"
+    }
+    await place_by_hand(client, project_id, ids["X"])
+    targets = {
+        name: await arrange_piece(client, configured, ids[name]) for name in "ADC"
+    }
+    ids["W"] = await make_node(client, project_id, "W", unplaced=True)
+    ids["Y"] = await make_node(client, project_id, "Y", unplaced=True)
+    live = set("BWY")
+    for name in order:
+        assert (await undo(client, targets[name]))["complete"]
+        live.add(name)
+        await assert_unplaced(
+            client, project_id, *(ids[key] for key in "ABCWDY" if key in live)
+        )
+    assert await unplaced_orders(configured) == {
+        ids["A"]: 2 * POSITION_GAP,
+        ids["B"]: 3 * POSITION_GAP,
+        ids["C"]: 4 * POSITION_GAP,
+        ids["W"]: 4 * POSITION_GAP + 1,
+        ids["D"]: 5 * POSITION_GAP,
+        ids["Y"]: 5 * POSITION_GAP + 1,
+    }
+
+
+async def set_unplaced_order(configured: Configured, node_id: str, order: int) -> None:
+    owner, project_id, _, ai = configured
+    async with project_writer(ai.meter.write, owner, project_id) as (session, project):
+        repo = ProjectChildRepository(session, OutlineNode, project, true())
+        await repo.update(UUID(node_id), unplaced_order=order)
+
+
+@pytest.mark.parametrize("later_first", [False, True])
+async def test_general_renumbering_translates_active_adoptions_saved_slots(
+    client: AsyncClient, configured: Configured, later_first: bool
+) -> None:
+    project_id = configured[1]
+    x, a, b, c, tail = [
+        await make_node(client, project_id, title, unplaced=True) for title in "XABCT"
+    ]
+    await place_by_hand(client, project_id, x)
+    first = await arrange_piece(client, configured, a)
+    second = await arrange_piece(client, configured, c)
+    await set_unplaced_order(configured, tail, MAX_POSITION)
+    new = await make_node(client, project_id, "New", unplaced=True)
+    assert await unplaced_orders(configured) == {
+        b: 2 * POSITION_GAP,
+        tail: 4 * POSITION_GAP,
+        new: 5 * POSITION_GAP,
+    }
+    order = (second, first) if later_first else (first, second)
+    for target in order:
+        assert (await undo(client, target))["complete"]
+    await assert_unplaced(client, project_id, a, b, c, tail, new)
+
+
+async def test_dense_order_tie_is_incomplete_without_moving_other_pieces(
+    client: AsyncClient, configured: Configured
+) -> None:
+    project_id = configured[1]
+    a = await make_node(client, project_id, "A", unplaced=True)
+    target = await arrange_piece(client, configured, a)
+    w = await make_node(client, project_id, "W", unplaced=True)
+    near = await make_node(client, project_id, "Near", unplaced=True)
+    await set_unplaced_order(configured, near, POSITION_GAP + 1)
+    report = await undo(client, target)
+    assert not report["complete"]
+    assert report["unplaced_node_ids"] == [a]
+    assert await unplaced_orders(configured) == {
+        a: POSITION_GAP,
+        w: POSITION_GAP,
+        near: POSITION_GAP + 1,
+    }

@@ -71,9 +71,11 @@ async def test_0013_adds_and_drops_equivalence_without_changing_saved_runs(
                 )
             ).one() == (1, None)
         adopted = await post_adoption(client, endpoint, **body)
-        assert (await undo(client, detail_url(project_id, adopted)))["complete"]
+        first_report = await undo(client, detail_url(project_id, adopted))
+        assert first_report["complete"]
         readopted = await post_adoption(client, endpoint, **body)
-        assert (await undo(client, detail_url(project_id, readopted)))["complete"]
+        second_report = await undo(client, detail_url(project_id, readopted))
+        assert second_report["complete"]
         await application_engine.dispose()
         await engine.dispose()
         await asyncio.to_thread(command.downgrade, config, "0012")
@@ -86,9 +88,20 @@ async def test_0013_adds_and_drops_equivalence_without_changing_saved_runs(
                     )
                 )
             ).one() == (5, "open")
+            history = AssistAdoption.__table__
+            stored = dict(
+                (await conn.execute(select(history.c.id, history.c.undo_report))).all()
+            )
+            assert stored == {
+                UUID(adopted["adoption"]["id"]): first_report,
+                UUID(readopted["adoption"]["id"]): second_report,
+            }
     finally:
         await engine.dispose()
         await asyncio.to_thread(command.upgrade, config, "head")
+    reply = await client.post(endpoint, json=body)
+    assert reply.status_code == 409
+    assert reply.json()["error"]["code"] == "assist.anchor_changed"
 
 
 async def test_0010_preserves_existing_nodes_and_idea_verification(
