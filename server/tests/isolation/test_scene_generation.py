@@ -680,7 +680,9 @@ async def test_refusal_skips_one_call_and_deleted_scene_keeps_next(
     )
     try:
         await see_progress(client, run_url, 2)
-        await send(client, "DELETE", scene_url, status=204, params={"revision": 1})
+        assert await send(client, "DELETE", scene_url, params={"revision": 1}) == {
+            "layout_changes": []
+        }
     finally:
         held.set()
     result = await terminal(client, run_url)

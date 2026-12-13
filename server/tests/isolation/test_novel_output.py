@@ -1,7 +1,7 @@
 import asyncio
 import json
 from threading import Event
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 from app.api import outputs
 from app.services.scene_data import ScenePlan, VersionText
@@ -47,7 +47,8 @@ async def test_registry_layout_export_and_isolation(
     )
     layout = await send(client, "GET", f"{endpoint}/layout")
     assert layout["revision"] == 0
-    assert "handoffs" not in layout["settings"]
+    assert layout["settings"]["form"] == "novel"
+    assert "act_records" not in layout and "act_records" not in layout["settings"]
     layout["settings"]["paragraph_indent"] = False
     write = {
         "settings": layout["settings"],
@@ -60,6 +61,13 @@ async def test_registry_layout_export_and_isolation(
     assert saved["revision"] == 1
     assert await send(client, "GET", f"{endpoint}/layout") == saved
     await send(client, "PUT", f"{endpoint}/layout", status=409, json=write)
+    await send(
+        client,
+        "PUT",
+        f"{endpoint}/layout",
+        status=422,
+        json={**write, "revision": 1, "act_records": []},
+    )
 
     other_project = await create_project(client)
     other_scene = await make_scene(client, other_project, placed=True)
@@ -97,7 +105,27 @@ async def test_registry_layout_export_and_isolation(
         status=422,
     )
     screenplay = OUTPUTS_PATH.format(project_id=project, form="screenplay")
-    assert (await send(client, "GET", f"{screenplay}/layout"))["revision"] == 0
+    screenplay_layout = await send(client, "GET", f"{screenplay}/layout")
+    assert screenplay_layout["revision"] == 0
+    assert screenplay_layout["settings"]["form"] == "screenplay"
+    assert screenplay_layout["settings"]["episode_word"] == "集"
+    screenplay_write = {
+        "settings": {**screenplay_layout["settings"], "scene_numbering": "per_episode"},
+        "revision": 0,
+        "marks": [],
+    }
+    saved_screenplay = await send(
+        client, "PUT", f"{screenplay}/layout", json=screenplay_write
+    )
+    assert saved_screenplay["settings"] == screenplay_write["settings"]
+    assert await send(client, "GET", f"{screenplay}/layout") == saved_screenplay
+    await send(
+        client,
+        "PUT",
+        f"{endpoint}/layout",
+        status=422,
+        json={**screenplay_write, "revision": 1},
+    )
     await send(
         client, "GET", f"{screenplay}/export", params={"format": "txt"}, status=404
     )
@@ -150,13 +178,12 @@ async def test_export_runs_through_registry_without_blocking_health(
         info = actual.info
 
         def render(self, ctx, format, options):
-            assert type(ctx.project_id) is UUID
+            loop.call_soon_threadsafe(started.set)
             assert str(ctx.project_id) == str(project)
             assert not hasattr(ctx, "session")
             assert len(ctx.assembly.scenes) == 25
             assert all(scene.text == paragraph for scene in ctx.assembly.scenes)
             calls.append(ctx.form)
-            loop.call_soon_threadsafe(started.set)
             assert release.wait(timeout=8)
             return actual.render(ctx, format, options)
 

@@ -654,7 +654,6 @@
           "\u7ae0",
           "\u56de",
           "\u8282",
-          "\u96c6",
           "none"
         ],
         "type": "string"
@@ -2475,6 +2474,13 @@
         "title": "EntitySnapshot",
         "type": "object"
       },
+      "EpisodeWord": {
+        "enum": [
+          "\u96c6",
+          "none"
+        ],
+        "type": "string"
+      },
       "ExplanatoryText": {
         "maxLength": 4000,
         "minLength": 1,
@@ -3659,6 +3665,14 @@
       "LayoutChange": {
         "additionalProperties": false,
         "properties": {
+          "affected_scene_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Affected Scene Ids",
+            "type": "array"
+          },
           "chapter": {
             "anyOf": [
               {
@@ -3731,8 +3745,10 @@
           "volume_transferred",
           "volume_empty",
           "volume_changed",
-          "chapter_restored",
-          "volume_restored",
+          "marks_restored",
+          "start_retained",
+          "volume_closed",
+          "volume_moved",
           "scene_joined",
           "chapter_changed",
           "break_added"
@@ -3849,107 +3865,6 @@
         "title": "LayoutMark",
         "type": "object"
       },
-      "LayoutOptions": {
-        "additionalProperties": false,
-        "properties": {
-          "allow_voice_over": {
-            "default": false,
-            "title": "Allow Voice Over",
-            "type": "boolean"
-          },
-          "author": {
-            "default": "",
-            "title": "Author",
-            "type": "string"
-          },
-          "chapter_word": {
-            "$ref": "#/components/schemas/ChapterWord",
-            "default": "\u7ae0"
-          },
-          "empty_line_between_paragraphs": {
-            "default": false,
-            "title": "Empty Line Between Paragraphs",
-            "type": "boolean"
-          },
-          "imported_front_matter": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Imported Front Matter",
-            "type": "array"
-          },
-          "missing_text": {
-            "$ref": "#/components/schemas/MissingText",
-            "default": "placeholder"
-          },
-          "note": {
-            "default": "",
-            "maxLength": 1000,
-            "title": "Note",
-            "type": "string"
-          },
-          "numerals": {
-            "$ref": "#/components/schemas/HeadingNumerals",
-            "default": "chinese"
-          },
-          "paragraph_indent": {
-            "default": true,
-            "title": "Paragraph Indent",
-            "type": "boolean"
-          },
-          "scene_break": {
-            "$ref": "#/components/schemas/SceneBreak",
-            "default": "empty_line"
-          },
-          "scene_numbering": {
-            "$ref": "#/components/schemas/SceneNumbering",
-            "default": "continuous"
-          },
-          "schema_version": {
-            "const": 1,
-            "default": 1,
-            "title": "Schema Version",
-            "type": "integer"
-          },
-          "screenplay_kind": {
-            "$ref": "#/components/schemas/ScreenplayKind",
-            "default": "series"
-          },
-          "starting_number": {
-            "default": 1,
-            "minimum": 1.0,
-            "title": "Starting Number",
-            "type": "integer"
-          },
-          "synopsis": {
-            "default": "",
-            "maxLength": 2000,
-            "title": "Synopsis",
-            "type": "string"
-          },
-          "text_encoding": {
-            "$ref": "#/components/schemas/TextEncoding",
-            "default": "utf-8"
-          },
-          "title": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Title"
-          },
-          "volume_word": {
-            "$ref": "#/components/schemas/VolumeWord",
-            "default": "\u5377"
-          }
-        },
-        "title": "LayoutOptions",
-        "type": "object"
-      },
       "LayoutRequest": {
         "additionalProperties": false,
         "properties": {
@@ -3967,7 +3882,7 @@
             "type": "integer"
           },
           "settings": {
-            "$ref": "#/components/schemas/LayoutOptions"
+            "$ref": "#/components/schemas/LayoutSettings"
           }
         },
         "required": [
@@ -4002,7 +3917,7 @@
             "type": "integer"
           },
           "settings": {
-            "$ref": "#/components/schemas/LayoutOptions"
+            "$ref": "#/components/schemas/LayoutSettings"
           }
         },
         "required": [
@@ -4013,6 +3928,23 @@
         ],
         "title": "LayoutResponse",
         "type": "object"
+      },
+      "LayoutSettings": {
+        "discriminator": {
+          "mapping": {
+            "novel": "#/components/schemas/NovelLayoutSettings",
+            "screenplay": "#/components/schemas/ScreenplayLayoutSettings"
+          },
+          "propertyName": "form"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/NovelLayoutSettings"
+          },
+          {
+            "$ref": "#/components/schemas/ScreenplayLayoutSettings"
+          }
+        ]
       },
       "LayoutStart": {
         "enum": [
@@ -4529,6 +4461,102 @@
           "expected_note"
         ],
         "title": "NotePatch",
+        "type": "object"
+      },
+      "NovelForm": {
+        "const": "novel",
+        "type": "string"
+      },
+      "NovelLayoutSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "author": {
+            "default": "",
+            "title": "Author",
+            "type": "string"
+          },
+          "chapter_word": {
+            "$ref": "#/components/schemas/ChapterWord",
+            "default": "\u7ae0"
+          },
+          "empty_line_between_paragraphs": {
+            "default": false,
+            "title": "Empty Line Between Paragraphs",
+            "type": "boolean"
+          },
+          "form": {
+            "$ref": "#/components/schemas/NovelForm",
+            "default": "novel"
+          },
+          "imported_front_matter": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Imported Front Matter",
+            "type": "array"
+          },
+          "missing_text": {
+            "$ref": "#/components/schemas/MissingText",
+            "default": "placeholder"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 1000,
+            "title": "Note",
+            "type": "string"
+          },
+          "numerals": {
+            "$ref": "#/components/schemas/HeadingNumerals",
+            "default": "chinese"
+          },
+          "paragraph_indent": {
+            "default": true,
+            "title": "Paragraph Indent",
+            "type": "boolean"
+          },
+          "scene_break": {
+            "$ref": "#/components/schemas/SceneBreak",
+            "default": "empty_line"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "starting_number": {
+            "default": 1,
+            "minimum": 1.0,
+            "title": "Starting Number",
+            "type": "integer"
+          },
+          "synopsis": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Synopsis",
+            "type": "string"
+          },
+          "text_encoding": {
+            "$ref": "#/components/schemas/TextEncoding",
+            "default": "utf-8"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "volume_word": {
+            "$ref": "#/components/schemas/VolumeWord",
+            "default": "\u5377"
+          }
+        },
+        "title": "NovelLayoutSettings",
         "type": "object"
       },
       "NumberNotice": {
@@ -7493,6 +7521,10 @@
         "title": "SceneWriteRemarks",
         "type": "object"
       },
+      "ScreenplayForm": {
+        "const": "screenplay",
+        "type": "string"
+      },
       "ScreenplayKind": {
         "enum": [
           "film",
@@ -7500,6 +7532,92 @@
           "short_series"
         ],
         "type": "string"
+      },
+      "ScreenplayLayoutSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "adaptation_notes": {
+            "default": "",
+            "maxLength": 1000,
+            "title": "Adaptation Notes",
+            "type": "string"
+          },
+          "allow_voice_over": {
+            "default": false,
+            "title": "Allow Voice Over",
+            "type": "boolean"
+          },
+          "author": {
+            "default": "",
+            "title": "Author",
+            "type": "string"
+          },
+          "episode_word": {
+            "$ref": "#/components/schemas/EpisodeWord",
+            "default": "\u96c6"
+          },
+          "form": {
+            "$ref": "#/components/schemas/ScreenplayForm",
+            "default": "screenplay"
+          },
+          "missing_text": {
+            "$ref": "#/components/schemas/MissingText",
+            "default": "placeholder"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 1000,
+            "title": "Note",
+            "type": "string"
+          },
+          "numerals": {
+            "$ref": "#/components/schemas/HeadingNumerals",
+            "default": "chinese"
+          },
+          "scene_numbering": {
+            "$ref": "#/components/schemas/SceneNumbering",
+            "default": "continuous"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "screenplay_kind": {
+            "$ref": "#/components/schemas/ScreenplayKind",
+            "default": "series"
+          },
+          "starting_number": {
+            "default": 1,
+            "minimum": 1.0,
+            "title": "Starting Number",
+            "type": "integer"
+          },
+          "synopsis": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Synopsis",
+            "type": "string"
+          },
+          "text_encoding": {
+            "$ref": "#/components/schemas/TextEncoding",
+            "default": "utf-8"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "title": "ScreenplayLayoutSettings",
+        "type": "object"
       },
       "Sentence": {
         "maxLength": 280,

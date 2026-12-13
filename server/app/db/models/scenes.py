@@ -206,6 +206,9 @@ class OutputLayout(ProjectChildMixin, Base):
     form: Mapped[str] = mapped_column(String(16))
     settings: Mapped[dict[str, object]] = mapped_column(JSON(none_as_null=True))
     marks: Mapped[list[dict[str, object]]] = mapped_column(JSON(none_as_null=True))
+    act_records: Mapped[list[dict[str, object]]] = mapped_column(
+        JSON(none_as_null=True), default=list
+    )
     revision: Mapped[int] = mapped_column(server_default="1")
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
 

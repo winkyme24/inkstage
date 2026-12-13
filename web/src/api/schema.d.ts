@@ -1366,7 +1366,7 @@ export interface components {
             scene_id: string;
         };
         /** @enum {string} */
-        ChapterWord: "章" | "回" | "节" | "集" | "none";
+        ChapterWord: "章" | "回" | "节" | "none";
         /** Citation */
         Citation: {
             locator?: components["schemas"]["CardText"] | null;
@@ -1972,6 +1972,8 @@ export interface components {
             /** Summary */
             summary: string | null;
         };
+        /** @enum {string} */
+        EpisodeWord: "集" | "none";
         ExplanatoryText: string;
         /** @enum {string} */
         ExportFormat: "markdown" | "bundle";
@@ -2294,6 +2296,8 @@ export interface components {
         };
         /** LayoutChange */
         LayoutChange: {
+            /** Affected Scene Ids */
+            affected_scene_ids?: string[];
             /** Chapter */
             chapter?: string | null;
             code: components["schemas"]["LayoutChangeCode"];
@@ -2311,7 +2315,7 @@ export interface components {
             volume?: string | null;
         };
         /** @enum {string} */
-        LayoutChangeCode: "chapter_transferred" | "volume_transferred" | "volume_empty" | "volume_changed" | "chapter_restored" | "volume_restored" | "scene_joined" | "chapter_changed" | "break_added";
+        LayoutChangeCode: "chapter_transferred" | "volume_transferred" | "volume_empty" | "volume_changed" | "marks_restored" | "start_retained" | "volume_closed" | "volume_moved" | "scene_joined" | "chapter_changed" | "break_added";
         /** LayoutChanges */
         LayoutChanges: {
             /** Layout Changes */
@@ -2343,77 +2347,13 @@ export interface components {
             /** Volume Title */
             volume_title?: string | null;
         };
-        /** LayoutOptions */
-        LayoutOptions: {
-            /**
-             * Allow Voice Over
-             * @default false
-             */
-            allow_voice_over: boolean;
-            /**
-             * Author
-             * @default
-             */
-            author: string;
-            /** @default 章 */
-            chapter_word: components["schemas"]["ChapterWord"];
-            /**
-             * Empty Line Between Paragraphs
-             * @default false
-             */
-            empty_line_between_paragraphs: boolean;
-            /** Imported Front Matter */
-            imported_front_matter?: string[];
-            /** @default placeholder */
-            missing_text: components["schemas"]["MissingText"];
-            /**
-             * Note
-             * @default
-             */
-            note: string;
-            /** @default chinese */
-            numerals: components["schemas"]["HeadingNumerals"];
-            /**
-             * Paragraph Indent
-             * @default true
-             */
-            paragraph_indent: boolean;
-            /** @default empty_line */
-            scene_break: components["schemas"]["SceneBreak"];
-            /** @default continuous */
-            scene_numbering: components["schemas"]["SceneNumbering"];
-            /**
-             * Schema Version
-             * @default 1
-             * @constant
-             */
-            schema_version: 1;
-            /** @default series */
-            screenplay_kind: components["schemas"]["ScreenplayKind"];
-            /**
-             * Starting Number
-             * @default 1
-             */
-            starting_number: number;
-            /**
-             * Synopsis
-             * @default
-             */
-            synopsis: string;
-            /** @default utf-8 */
-            text_encoding: components["schemas"]["TextEncoding"];
-            /** Title */
-            title?: string | null;
-            /** @default 卷 */
-            volume_word: components["schemas"]["VolumeWord"];
-        };
         /** LayoutRequest */
         LayoutRequest: {
             /** Marks */
             marks: components["schemas"]["LayoutMark"][];
             /** Revision */
             revision: number;
-            settings: components["schemas"]["LayoutOptions"];
+            settings: components["schemas"]["LayoutSettings"];
         };
         /** LayoutResponse */
         LayoutResponse: {
@@ -2423,8 +2363,9 @@ export interface components {
             marks: components["schemas"]["LayoutMark"][];
             /** Revision */
             revision: number;
-            settings: components["schemas"]["LayoutOptions"];
+            settings: components["schemas"]["LayoutSettings"];
         };
+        LayoutSettings: components["schemas"]["NovelLayoutSettings"] | components["schemas"]["ScreenplayLayoutSettings"];
         /** @enum {string} */
         LayoutStart: "chapter" | "volume" | "join" | "continue";
         /** Leftover */
@@ -2585,6 +2526,68 @@ export interface components {
             /** Expected Note */
             expected_note: string | null;
             note: components["schemas"]["SceneNote"] | null;
+        };
+        /** @constant */
+        NovelForm: "novel";
+        /** NovelLayoutSettings */
+        NovelLayoutSettings: {
+            /**
+             * Author
+             * @default
+             */
+            author: string;
+            /** @default 章 */
+            chapter_word: components["schemas"]["ChapterWord"];
+            /**
+             * Empty Line Between Paragraphs
+             * @default false
+             */
+            empty_line_between_paragraphs: boolean;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            form: "novel";
+            /** Imported Front Matter */
+            imported_front_matter?: string[];
+            /** @default placeholder */
+            missing_text: components["schemas"]["MissingText"];
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /** @default chinese */
+            numerals: components["schemas"]["HeadingNumerals"];
+            /**
+             * Paragraph Indent
+             * @default true
+             */
+            paragraph_indent: boolean;
+            /** @default empty_line */
+            scene_break: components["schemas"]["SceneBreak"];
+            /**
+             * Schema Version
+             * @default 1
+             * @constant
+             */
+            schema_version: 1;
+            /**
+             * Starting Number
+             * @default 1
+             */
+            starting_number: number;
+            /**
+             * Synopsis
+             * @default
+             */
+            synopsis: string;
+            /** @default utf-8 */
+            text_encoding: components["schemas"]["TextEncoding"];
+            /** Title */
+            title?: string | null;
+            /** @default 卷 */
+            volume_word: components["schemas"]["VolumeWord"];
         };
         /** NumberNotice */
         NumberNotice: {
@@ -3536,8 +3539,68 @@ export interface components {
             /** Text */
             text: string;
         };
+        /** @constant */
+        ScreenplayForm: "screenplay";
         /** @enum {string} */
         ScreenplayKind: "film" | "series" | "short_series";
+        /** ScreenplayLayoutSettings */
+        ScreenplayLayoutSettings: {
+            /**
+             * Adaptation Notes
+             * @default
+             */
+            adaptation_notes: string;
+            /**
+             * Allow Voice Over
+             * @default false
+             */
+            allow_voice_over: boolean;
+            /**
+             * Author
+             * @default
+             */
+            author: string;
+            /** @default 集 */
+            episode_word: components["schemas"]["EpisodeWord"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            form: "screenplay";
+            /** @default placeholder */
+            missing_text: components["schemas"]["MissingText"];
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /** @default chinese */
+            numerals: components["schemas"]["HeadingNumerals"];
+            /** @default continuous */
+            scene_numbering: components["schemas"]["SceneNumbering"];
+            /**
+             * Schema Version
+             * @default 1
+             * @constant
+             */
+            schema_version: 1;
+            /** @default series */
+            screenplay_kind: components["schemas"]["ScreenplayKind"];
+            /**
+             * Starting Number
+             * @default 1
+             */
+            starting_number: number;
+            /**
+             * Synopsis
+             * @default
+             */
+            synopsis: string;
+            /** @default utf-8 */
+            text_encoding: components["schemas"]["TextEncoding"];
+            /** Title */
+            title?: string | null;
+        };
         Sentence: string;
         /** SetupInput */
         SetupInput: {

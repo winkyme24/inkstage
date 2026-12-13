@@ -114,6 +114,7 @@ def upgrade() -> None:
         sa.Column("form", sa.String(16), nullable=False),
         sa.Column("settings", sa.JSON(none_as_null=True), nullable=False),
         sa.Column("marks", sa.JSON(none_as_null=True), nullable=False),
+        sa.Column("act_records", sa.JSON(none_as_null=True), nullable=False),
         sa.Column("revision", sa.Integer(), server_default="1", nullable=False),
         sa.Column("updated_at", UTCDateTime(), nullable=False),
         *child_constraints("output_layouts"),
@@ -173,7 +174,8 @@ def downgrade() -> None:
         if op.get_bind().scalar(sa.text(f"SELECT 1 FROM {table}{clause} LIMIT 1")):
             raise RuntimeError(
                 "Downgrade would discard text output data. "
-                "Preserve it in a project bundle before using an older schema."
+                "Keep a version 3 project bundle for a compatible Inkstage version. "
+                "An older Inkstage cannot read that bundle."
             )
     op.drop_table("scene_adaptations")
     op.drop_table("output_layouts")

@@ -18,7 +18,7 @@ from app.outputs.contracts import (
 )
 from app.outputs.headings import HeadingCounter
 from app.services.entity_data import invalid_field
-from app.services.output_data import LayoutSettings, ReadingScene
+from app.services.output_data import NovelLayoutSettings, ReadingScene
 from app.services.output_grouping import chapters
 from app.services.scene_assembly import AssemblyScene
 from app.services.text_markdown import (
@@ -49,6 +49,7 @@ class NovelPlan:
 
 def analyse(ctx: OutputContext) -> NovelPlan:
     settings = ctx.settings
+    assert isinstance(settings, NovelLayoutSettings)
     report = OutputReport(**ctx.assembly.report.model_dump())
     marks = {mark.scene_id: mark for mark in ctx.marks}
     scenes = ctx.assembly.scenes
@@ -58,17 +59,6 @@ def analyse(ctx: OutputContext) -> NovelPlan:
         "novel",
     )
     live_ids = ctx.assembly.titles.keys()
-    transferred = {item.original.scene_id for item in settings.handoffs if item.chapter}
-    transferred_volumes = {
-        item.original.scene_id
-        for item in settings.handoffs
-        if any(
-            transfer.after.start == "volume"
-            and (group := groups.get(transfer.after.scene_id)) is not None
-            and group.volume == transfer.after.scene_id
-            for transfer in item.transfers
-        )
-    }
     report.left_out = [
         scene_id
         for scene_id in live_ids
@@ -88,14 +78,11 @@ def analyse(ctx: OutputContext) -> NovelPlan:
                 )
             )
         )
-        and mark.scene_id not in transferred
     ]
     report.empty_volumes = [
         mark.scene_id
         for mark in ctx.marks
-        if mark.start == "volume"
-        and mark.scene_id not in groups
-        and mark.scene_id not in transferred_volumes
+        if mark.start == "volume" and mark.scene_id not in groups
     ]
 
     def check_text(value: str, field_name: str, scene_id: UUID | None = None) -> int:
@@ -191,7 +178,7 @@ def analyse(ctx: OutputContext) -> NovelPlan:
 
 
 class BookWriter:
-    def __init__(self, format: FileFormat, settings: LayoutSettings) -> None:
+    def __init__(self, format: FileFormat, settings: NovelLayoutSettings) -> None:
         self.markdown = format == "markdown"
         self.settings = settings
         self.buffer = StringIO()
@@ -321,6 +308,7 @@ def render_book(
     previous_volume: UUID | None = None,
 ) -> bytes:
     settings = ctx.settings
+    assert isinstance(settings, NovelLayoutSettings)
     writer = BookWriter(format, settings)
     if front:
         writer.heading(

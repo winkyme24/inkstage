@@ -8,7 +8,6 @@ from starlette.concurrency import run_in_threadpool
 
 from app.core.auth import CurrentUser
 from app.core.i18n import translate
-from app.core.user_text import STORED_TEXT
 from app.db.session import SessionDependency, WriteSession, begin_read_snapshot
 from app.outputs.contracts import (
     ExportOptions,
@@ -22,7 +21,6 @@ from app.services.entity_data import StrictFields, invalid_field
 from app.services.output_data import (
     LayoutChange,
     LayoutMark,
-    LayoutOptions,
     LayoutSettings,
     OutputForm,
 )
@@ -37,7 +35,7 @@ FormPath = Annotated[OutputForm, Path()]
 
 
 class LayoutRequest(StrictFields):
-    settings: LayoutOptions
+    settings: LayoutSettings
     marks: list[LayoutMark]
     revision: Annotated[StrictInt, Field(ge=0, le=2**31 - 1)]
 
@@ -48,9 +46,7 @@ class LayoutResponse(LayoutRequest):
 
 def layout_response(layout: Layout, changes: list[LayoutChange]) -> LayoutResponse:
     return LayoutResponse(
-        settings=LayoutOptions.model_validate(
-            layout.settings.model_dump(exclude={"handoffs"}), context=STORED_TEXT
-        ),
+        settings=layout.settings,
         marks=layout.marks,
         revision=layout.revision,
         layout_changes=changes,
@@ -83,7 +79,7 @@ async def save_layout(
         project_id, for_update=True
     )
     layout, changes = await OutputLayouts(session, project).save(
-        form, LayoutSettings(**data.settings.model_dump()), data.marks, data.revision
+        form, data.settings, data.marks, data.revision
     )
     return layout_response(layout, changes)
 

@@ -7,7 +7,7 @@ import pytest
 from app.outputs.contracts import ExportOptions, OutputContext
 from app.outputs.headings import authored_number, chinese_number
 from app.outputs.registry import file_output
-from app.services.output_data import LayoutMark, LayoutSettings
+from app.services.output_data import LayoutMark, NovelLayoutSettings
 from app.services.scene_assembly import Assembly, AssemblyReport, AssemblyScene
 
 
@@ -21,7 +21,7 @@ def context(scenes, *, marks=(), settings=None, report=None):
         UUID(int=201),
         "Example book",
         "novel",
-        settings or LayoutSettings(),
+        settings or NovelLayoutSettings(),
         marks,
         Assembly(
             scenes, report or AssemblyReport(), {item.id: item.title for item in scenes}
@@ -91,7 +91,7 @@ def test_headings_use_independent_counts_and_keep_exact_author_text():
     start = file_output("novel").render(
         context(
             [scene(1, "Text")],
-            settings=LayoutSettings(starting_number=20, numerals="arabic"),
+            settings=NovelLayoutSettings(starting_number=20, numerals="arabic"),
         ),
         "txt",
         ExportOptions(),
@@ -100,7 +100,7 @@ def test_headings_use_independent_counts_and_keep_exact_author_text():
     bare = file_output("novel").render(
         context(
             [scene(1, "Text")],
-            settings=LayoutSettings(chapter_word="none", starting_number=20),
+            settings=NovelLayoutSettings(chapter_word="none", starting_number=20),
         ),
         "txt",
         ExportOptions(),
@@ -122,7 +122,7 @@ def test_plain_and_markdown_keep_lines_indents_and_join(indent):
     ctx = context(
         data,
         marks=marks,
-        settings=LayoutSettings(paragraph_indent=indent, scene_break="mark"),
+        settings=NovelLayoutSettings(paragraph_indent=indent, scene_break="mark"),
     )
     prefix = "　　" if indent else ""
     output = file_output("novel")
@@ -165,7 +165,7 @@ def test_report_names_all_issues_and_omitted_characters_without_blocking_export(
         data,
         marks=marks,
         report=base_report,
-        settings=LayoutSettings(text_encoding="gb18030", note="Note\uffff"),
+        settings=NovelLayoutSettings(text_encoding="gb18030", note="Note\uffff"),
     )
     output = file_output("novel")
     download = output.render(ctx, "txt", ExportOptions())
@@ -225,7 +225,7 @@ def test_range_and_split_archive_use_reading_order_without_unplaced_in_ranges():
 def test_extra_paragraph_spacing_does_not_expand_existing_empty_lines():
     ctx = context(
         [scene(1, "First\nSecond\n\nThird"), scene(2, None)],
-        settings=LayoutSettings(
+        settings=NovelLayoutSettings(
             paragraph_indent=False,
             empty_line_between_paragraphs=True,
             missing_text="omit",

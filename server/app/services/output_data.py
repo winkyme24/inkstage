@@ -1,21 +1,24 @@
 from dataclasses import dataclass
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import Field, StrictInt
+from pydantic import Field, StrictInt, model_validator
 
 from app.core.user_text import UserText
 from app.services.entity_data import StrictFields
 
 type OutputForm = Literal["novel", "screenplay"]
+type NovelForm = Literal["novel"]
+type ScreenplayForm = Literal["screenplay"]
 type LayoutStart = Literal["chapter", "volume", "join", "continue"]
-type ChapterWord = Literal["章", "回", "节", "集", "none"]
-type VolumeWord = Literal["卷", "部", "none"]
 type HeadingNumerals = Literal["chinese", "arabic"]
-type SceneBreak = Literal["empty_line", "mark", "none"]
 type MissingText = Literal["placeholder", "omit"]
 type TextEncoding = Literal["utf-8", "gb18030"]
+type ChapterWord = Literal["章", "回", "节", "none"]
+type VolumeWord = Literal["卷", "部", "none"]
+type SceneBreak = Literal["empty_line", "mark", "none"]
 type ScreenplayKind = Literal["film", "series", "short_series"]
+type EpisodeWord = Literal["集", "none"]
 type SceneNumbering = Literal["continuous", "per_episode"]
 OUTPUT_FORMS: tuple[OutputForm, ...] = ("novel", "screenplay")
 type LayoutChangeCode = Literal[
@@ -23,8 +26,10 @@ type LayoutChangeCode = Literal[
     "volume_transferred",
     "volume_empty",
     "volume_changed",
-    "chapter_restored",
-    "volume_restored",
+    "marks_restored",
+    "start_retained",
+    "volume_closed",
+    "volume_moved",
     "scene_joined",
     "chapter_changed",
     "break_added",
@@ -39,6 +44,7 @@ class LayoutChange(StrictFields):
     previous_scene_id: UUID | None = None
     chapter: str | None = None
     volume: str | None = None
+    affected_scene_ids: list[UUID] = Field(default_factory=list)
 
 
 class LayoutMark(StrictFields):
@@ -53,52 +59,85 @@ class LayoutMark(StrictFields):
     left_out: bool = False
 
 
-class Transfer(StrictFields):
-    before: LayoutMark | None
-    after: LayoutMark
-
-
-class Handoff(StrictFields):
-    original: LayoutMark
+class Neighbours(StrictFields):
     left: UUID | None
     right: UUID | None
-    transfers: list[Transfer]
-    chapter: bool
-    volume: bool
+
+
+class MarkChange(StrictFields):
+    scene_id: UUID
+    before: LayoutMark | None
+    after: LayoutMark | None
+
+    @model_validator(mode="after")
+    def check_marks(self) -> Self:
+        if self.before == self.after or any(
+            mark.scene_id != self.scene_id for mark in (self.before, self.after) if mark
+        ):
+            raise ValueError("Act record marks must change the named scene's mark")
+        return self
+
+
+class ActRecord(StrictFields):
+    scene_id: UUID
+    before: Neighbours | None
+    after: Neighbours | None
+    marks: Annotated[list[MarkChange], Field(min_length=1)]
+
+    @model_validator(mode="after")
+    def unique_marks(self) -> Self:
+        if len({mark.scene_id for mark in self.marks}) != len(self.marks):
+            raise ValueError("An act record must name each changed mark once")
+        return self
 
     def scene_ids(self) -> set[UUID]:
         return {
-            self.original.scene_id,
-            *(identifier for identifier in (self.left, self.right) if identifier),
-            *(item.after.scene_id for item in self.transfers),
-            *(item.before.scene_id for item in self.transfers if item.before),
+            self.scene_id,
+            *(
+                identifier
+                for position in (self.before, self.after)
+                if position is not None
+                for identifier in (position.left, position.right)
+                if identifier is not None
+            ),
+            *(mark.scene_id for mark in self.marks),
         }
 
 
-class LayoutOptions(StrictFields):
+class CommonLayoutSettings(StrictFields):
     schema_version: Literal[1] = 1
     title: UserText | None = None
     author: UserText = ""
     synopsis: Annotated[UserText, Field(max_length=2000)] = ""
     note: Annotated[UserText, Field(max_length=1000)] = ""
-    imported_front_matter: list[UserText] = Field(default_factory=list)
-    chapter_word: ChapterWord = "章"
     numerals: HeadingNumerals = "chinese"
     starting_number: Annotated[StrictInt, Field(ge=1)] = 1
+    missing_text: MissingText = "placeholder"
+    text_encoding: TextEncoding = "utf-8"
+
+
+class NovelLayoutSettings(CommonLayoutSettings):
+    form: NovelForm = "novel"
+    imported_front_matter: list[UserText] = Field(default_factory=list)
+    chapter_word: ChapterWord = "章"
     volume_word: VolumeWord = "卷"
     scene_break: SceneBreak = "empty_line"
     paragraph_indent: bool = True
     empty_line_between_paragraphs: bool = False
-    missing_text: MissingText = "placeholder"
-    text_encoding: TextEncoding = "utf-8"
+
+
+class ScreenplayLayoutSettings(CommonLayoutSettings):
+    form: ScreenplayForm = "screenplay"
     screenplay_kind: ScreenplayKind = "series"
     allow_voice_over: bool = False
+    adaptation_notes: Annotated[UserText, Field(max_length=1000)] = ""
+    episode_word: EpisodeWord = "集"
     scene_numbering: SceneNumbering = "continuous"
 
 
-class LayoutSettings(LayoutOptions):
-    # Remember the exact handoff so undo survives a restart or a bundle round trip.
-    handoffs: list[Handoff] = Field(default_factory=list)
+type LayoutSettings = Annotated[
+    NovelLayoutSettings | ScreenplayLayoutSettings, Field(discriminator="form")
+]
 
 
 @dataclass(frozen=True)

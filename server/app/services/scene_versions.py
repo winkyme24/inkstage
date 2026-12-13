@@ -25,6 +25,7 @@ from app.db.models import (
 )
 from app.services.assist.runs import complete, erase, project_runs
 from app.services.entity_data import invalid_field
+from app.services.output_layouts import OutputLayouts
 from app.services.projects import ProjectChildRepository
 from app.services.scene_adaptations import SceneAdaptations
 from app.services.scene_data import (
@@ -629,6 +630,9 @@ class SceneVersions:
         scene = await self.store.trash.get(scene_id, for_update=True)
         if revision is not None:
             check_revision(scene.revision, revision)
+        await OutputLayouts(self.store.session, self.store.project).erase_act_records(
+            scene_id
+        )
         brief = SceneBrief.model_validate(scene.brief, context=STORED_TEXT)
         brief = brief.model_copy(update={"notes": "", "reveals": ""})
         await self.store.trash.update(

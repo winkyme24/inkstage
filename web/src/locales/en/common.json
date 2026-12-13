@@ -235,20 +235,31 @@
     "LayoutChangeCode": {
       "break_added": "A scene break was added",
       "chapter_changed": "Chapter membership changed",
-      "chapter_restored": "Chapter start restored",
       "chapter_transferred": "Chapter start moved",
+      "marks_restored": "Grouping marks restored",
       "scene_joined": "Scene joined a chapter",
+      "start_retained": "The chapter or volume start stayed where it was",
       "volume_changed": "Volume membership changed",
+      "volume_closed": "Volume closed",
       "volume_empty": "Volume has no chapters",
-      "volume_restored": "Volume start restored",
+      "volume_moved": "Volume moved with its chapter",
       "volume_transferred": "Volume start moved"
     },
     "ChapterWord": {
       "章": "Chapter",
       "回": "Episode",
       "节": "Section",
-      "none": "No chapter word",
-      "集": "Episode"
+      "none": "No chapter word"
+    },
+    "EpisodeWord": {
+      "集": "Episode",
+      "none": "No episode word"
+    },
+    "NovelForm": {
+      "novel": "Novel"
+    },
+    "ScreenplayForm": {
+      "screenplay": "Screenplay"
     },
     "FileFormat": {
       "txt": "Plain text",
