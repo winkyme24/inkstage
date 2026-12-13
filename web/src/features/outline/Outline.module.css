@@ -1,7 +1,107 @@
+@import "../../styles/breakpoints.css";
+
+.workspace {
+  display: grid;
+  grid-template-columns: var(--size-tree-panel) minmax(0, 1fr);
+  min-block-size: calc(100dvh - var(--size-header));
+  margin: calc(-1 * var(--space-main));
+}
+
+.sidebar {
+  min-inline-size: 0;
+  background: var(--color-tree-surface);
+  border-inline-end: var(--border-width) solid var(--color-border);
+}
+
+.work {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  padding-inline: var(--space-workspace);
+}
+
+.detailsFrame {
+  display: grid;
+  flex: 1;
+}
+
 .treePane {
   max-block-size: calc(100dvh - var(--size-header));
   overflow: auto;
-  padding: var(--space-1);
+  padding: var(--space-details-inline) var(--space-3);
+}
+
+.heading,
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.heading h1,
+.heading h2 {
+  margin: var(--space-0);
+  font-family: var(--font-heading);
+  font-size: var(--text-heading);
+}
+
+.controls {
+  justify-content: end;
+  padding-block-start: var(--space-2);
+}
+
+.quiet,
+.quiet:hover,
+.nodeActions > div > button,
+.nodeActions > div > button:hover {
+  border: none;
+  background: transparent;
+  color: var(--color-action);
+  padding-inline: var(--space-1);
+  text-decoration: underline;
+  text-underline-offset: var(--offset-focus);
+}
+
+.filters {
+  display: grid;
+  gap: var(--space-2);
+  padding-block: var(--space-2);
+}
+
+.filters label {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.filters label:last-of-type {
+  display: flex;
+}
+
+.trashList {
+  padding: var(--space-0);
+  list-style: none;
+}
+
+.trashList > li {
+  padding-block: var(--space-3);
+  border-block-end: var(--border-width) solid var(--color-border);
+}
+
+.trashBranch {
+  margin-block: var(--space-2);
+}
+
+@media (--breakpoint-stacked) {
+  .workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sidebar {
+    border-inline-end: none;
+    border-block-end: var(--border-width) solid var(--color-border);
+  }
 }
 
 .unplaced {

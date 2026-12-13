@@ -1,9 +1,10 @@
 .tree {
   display: grid;
-  gap: var(--space-1);
+  gap: 0;
 }
 
 .row {
+  position: relative;
   display: flex;
   cursor: pointer;
   align-items: center;
@@ -16,6 +17,24 @@
   border-inline-start: var(--border-tree-current) solid transparent;
   border-radius: var(--radius-row);
   background: transparent;
+}
+
+.row:not([aria-level="1"])::before {
+  position: absolute;
+  inset-inline-start: calc(-1 * var(--space-tree-indent) / 2);
+  inset-block: 0 50%;
+  inline-size: calc(var(--space-tree-indent) / 2);
+  border-inline-start: var(--border-tree-line) solid var(--color-tree-line);
+  border-block-end: var(--border-tree-line) solid var(--color-tree-line);
+  content: "";
+}
+
+.row:not([aria-level="1"]):not([data-range])::after {
+  position: absolute;
+  inset-inline-start: calc(-1 * var(--space-tree-indent) / 2);
+  inset-block: 50% 0;
+  border-inline-start: var(--border-tree-line) solid var(--color-tree-line);
+  content: "";
 }
 
 .row[aria-level="2"] {
@@ -42,6 +61,61 @@
   border-inline-start-color: var(--color-tree-selected-marker);
   background: var(--color-tree-selected);
   font-weight: var(--weight-strong);
+}
+
+.row[data-range] {
+  position: relative;
+  border-inline-start: var(--border-tree-current-in-range) solid
+    var(--color-range-line);
+  border-radius: 0;
+  background: var(--color-range-end);
+}
+
+.row[data-range="between"] {
+  background: var(--color-range-middle);
+}
+
+.row[data-range][aria-selected="true"] {
+  background: var(--color-tree-selected);
+}
+
+.row[data-range] .branch::before {
+  content: "";
+  display: block;
+  inline-size: var(--size-range-endpoint);
+  block-size: var(--size-range-endpoint);
+  border-radius: 50%;
+  background: var(--color-range-line);
+}
+
+.row[data-range]::after {
+  position: absolute;
+  inset-inline-start: calc(
+    var(--space-tree-heading-inline) + var(--size-range-endpoint) / 2
+  );
+  inset-block: 0;
+  inline-size: var(--border-range-line);
+  background: var(--color-range-line);
+  content: "";
+}
+
+.row[data-range="start"]::after {
+  inset-block-start: 50%;
+}
+
+.row[data-range="end"]::after {
+  inset-block-end: 50%;
+}
+
+.row[data-range] .branch {
+  position: relative;
+  z-index: 1;
+}
+
+.row[data-range="between"][data-state="open"] .branch::before {
+  border: var(--border-gap) dashed var(--color-range-gap-border);
+  border-radius: var(--radius-range-gap);
+  background: var(--color-range-gap-fill);
 }
 
 .title {

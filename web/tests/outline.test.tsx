@@ -61,6 +61,36 @@ function mockOutline(tree = outline) {
 
 useTestServer();
 
+it("refreshes a stale move and keeps the draft without repeating the write", async () => {
+  mockOutline();
+  const move = vi.fn(() => error(409, "revision_conflict", "The node changed"));
+  server.use(http.post(`${endpoint}/${first.id}/move`, move));
+  await renderWithProviders({ path: `${root}?node=${first.id}` });
+  const body = await screen.findByRole("textbox", { name: "Body" });
+  fireEvent.compositionStart(body);
+  fireEvent.change(body, { target: { value: "My unsaved body" } });
+
+  await userEvent.click(screen.getByRole("button", { name: "Node actions" }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "Move node" }));
+  const dialog = screen.getByRole("dialog", { name: "Move node" });
+  await userEvent.selectOptions(
+    within(dialog).getByRole("combobox", { name: "Destination" }),
+    "$root",
+  );
+  await userEvent.click(
+    within(dialog).getByRole("button", { name: "Move node" }),
+  );
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+    "The node changed",
+  );
+  await userEvent.click(
+    within(dialog).getByRole("button", { name: "Move node" }),
+  );
+  expect(move).toHaveBeenCalledOnce();
+  await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  expect(body).toHaveValue("My unsaved body");
+});
+
 it("shows load and load failure in the outline region", async () => {
   mockProject();
   let release: () => void = () => {};

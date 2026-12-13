@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, fieldErrors } from "../../api/errors";
 import { ConflictDialog } from "../../shared/ConflictDialog";
@@ -8,6 +9,8 @@ import { Notice } from "../../shared/Notice";
 import { EditorFrame } from "../../shared/ScreenLayout";
 import type { Draft, DraftScope, DraftStore } from "../../shared/draft-store";
 import { useApi } from "../../shell/api-context";
+import type { CardPickerSelection } from "../../shared/CardPicker";
+import { OutlinePicker } from "./OutlinePicker";
 import {
   addNode,
   cleanText,
@@ -31,8 +34,14 @@ function editable(node: NodeDetail): Editable {
   return { title, body, purpose, state, pinned };
 }
 
-function sameFields(a: Partial<Editable>, b: Editable) {
-  return editableFields.every((field) => a[field] === b[field]);
+function sameFields(a: Partial<Editable>, b: NodeDetail) {
+  return editableFields.every((field) =>
+    field === "entity_ids"
+      ? a.entity_ids === undefined ||
+        JSON.stringify(a.entity_ids) ===
+          JSON.stringify((b.entities ?? []).map(({ id }) => id))
+      : a[field] === b[field],
+  );
 }
 
 export function NodeEditor({
@@ -43,6 +52,7 @@ export function NodeEditor({
   editIntent,
   select,
   deleted = false,
+  actions,
 }: {
   node: NodeDetail;
   scope: DraftScope;
@@ -51,6 +61,7 @@ export function NodeEditor({
   editIntent?: EditIntent;
   select: (id: string) => void;
   deleted?: boolean;
+  actions?: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
   const api = useApi();
@@ -75,6 +86,8 @@ export function NodeEditor({
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [removedControls, setRemovedControls] = useState(false);
+  const [picker, setPicker] = useState(false);
+  const [pickedCards, setPickedCards] = useState<CardPickerSelection[]>([]);
   const [timing, setTiming] = useState(0);
   const composing = useRef(false);
   const pending = useRef(false);
@@ -154,7 +167,7 @@ export function NodeEditor({
     if (!newer || newer.version === snapshot.version) {
       reset(next);
       setStatus({ state: "saved" });
-    } else if (sameFields(newer.fields, editable(next))) {
+    } else if (sameFields(newer.fields, next)) {
       store.discard(newer);
       reset(next);
       setStatus({ state: "saved" });
@@ -183,6 +196,10 @@ export function NodeEditor({
     );
     void cache.invalidateQueries({
       queryKey: outlineKeys.tree(scope.projectId),
+      exact: true,
+    });
+    void cache.invalidateQueries({
+      queryKey: outlineKeys.contents(scope.projectId),
       exact: true,
     });
   }
@@ -318,7 +335,27 @@ export function NodeEditor({
         mine: pin(values.pinned),
         current: pin(server.pinned),
       },
+      ...(values.entity_ids
+        ? [
+            {
+              label: t("outline:involved"),
+              mine: cardSelection(values.entity_ids)
+                .map((card) => card.name ?? card.id)
+                .join(" · "),
+              current: (server.entities ?? [])
+                .map((card) => ("name" in card ? card.name : card.id))
+                .join(" · "),
+            },
+          ]
+        : []),
     ];
+  }
+
+  function cardSelection(ids: string[]): CardPickerSelection[] {
+    const known = new Map(
+      [...(node.entities ?? []), ...pickedCards].map((card) => [card.id, card]),
+    );
+    return ids.map((id) => known.get(id) ?? { id, missing: true });
   }
 
   async function recoverDeleted() {
@@ -352,153 +389,187 @@ export function NodeEditor({
   }
 
   return (
-    <EditorFrame
-      title={t("outline:node")}
-      status={
-        stored
-          ? status
-          : { state: "failed", reason: t("outline:storageFailed") }
-      }
-      onSave={() => (conflict ? setConflict(conflict) : void save(true))}
-      actions={
-        draft &&
-        status.state !== "saving" && (
-          <button type="button" onClick={() => discard()}>
-            {t("outline:discardDraft")}
-          </button>
-        )
-      }
-    >
-      {!draft &&
-        candidates
-          .filter((entry) => entry.tabId !== store.tabId)
-          .map((entry) => (
-            <Notice
-              key={entry.version}
-              action={
-                <button type="button" onClick={() => openDraft(entry)}>
-                  {t("outline:openDraft")}
-                </button>
-              }
-            >
-              {t("outline:earlierDraft")}
-            </Notice>
-          ))}
-      {removedControls && <Notice>{t("outline:controlsRemoved")}</Notice>}
-      <div
-        className={styles.fields}
-        ref={form}
-        onCompositionStart={() => {
-          composing.current = true;
-        }}
-        onCompositionEnd={() => {
-          composing.current = false;
-          setTiming((value) => value + 1);
-        }}
-        onBlur={() => void save(false)}
+    <div className={styles.editor}>
+      <EditorFrame
+        title={t("outline:node")}
+        status={
+          stored
+            ? status
+            : { state: "failed", reason: t("outline:storageFailed") }
+        }
+        onSave={() => (conflict ? setConflict(conflict) : void save(true))}
+        actions={
+          <>
+            {actions}
+            {!deleted && (
+              <button
+                className={styles.quiet}
+                type="button"
+                onClick={() => setPicker(true)}
+              >
+                {t("outline:editCards")}
+              </button>
+            )}
+            {draft && status.state !== "saving" && (
+              <button type="button" onClick={() => discard()}>
+                {t("outline:discardDraft")}
+              </button>
+            )}
+          </>
+        }
       >
-        <Field
-          label={t("outline:title")}
-          manuscript
-          error={errors.title}
-          hint={
-            Array.from(values.title).length >= 180
-              ? t("patterns:characterCount", {
-                  length: Array.from(values.title).length,
-                  limit: 200,
-                })
-              : undefined
-          }
-          control={(props) => (
-            <input
-              {...props}
-              name="title"
-              lang={language}
-              value={values.title}
-              onChange={(event) => update("title", event.target.value)}
-            />
-          )}
-        />
-        <Field
-          label={t("outline:body")}
-          manuscript
-          error={errors.body}
-          control={(props) => (
-            <GrowingTextarea
-              {...props}
-              className={styles.body}
-              name="body"
-              lang={language}
-              limit={4000}
-              value={values.body ?? ""}
-              onChange={(value) => update("body", value)}
-            />
-          )}
-        />
-        <Field
-          label={t("outline:purpose")}
-          manuscript
-          error={errors.purpose}
-          control={(props) => (
-            <GrowingTextarea
-              {...props}
-              className={styles.purpose}
-              name="purpose"
-              lang={language}
-              limit={1000}
-              value={values.purpose ?? ""}
-              onChange={(value) => update("purpose", value)}
-            />
-          )}
-        />
-        <Field
-          label={t("outline:state")}
-          error={errors.state}
-          control={(props) => (
-            <select
-              {...props}
-              name="state"
-              value={values.state}
-              onChange={(event) =>
-                update("state", event.target.value as Editable["state"])
-              }
-            >
-              {states.map((state) => (
-                <option key={state} value={state}>
-                  {t(`common:codes.State.${state}`)}
-                </option>
-              ))}
-            </select>
-          )}
-        />
-        <Field
-          label={t("outline:pin")}
-          error={errors.pinned}
-          control={(props) => (
-            <input
-              {...props}
-              type="checkbox"
-              name="pinned"
-              checked={values.pinned}
-              onChange={(event) => update("pinned", event.target.checked)}
-            />
-          )}
-        />
-      </div>
-      {conflict && (
-        <ConflictDialog
-          fields={comparison()}
-          onClose={() => setConflict(undefined)}
-          keepMine={
-            conflict === "deleted"
-              ? recoverDeleted
-              : () => save(true, conflict.revision)
-          }
-          keepCurrent={
-            conflict === "deleted" ? undefined : () => discard(conflict)
-          }
-        />
-      )}
-    </EditorFrame>
+        {!draft &&
+          candidates
+            .filter((entry) => entry.tabId !== store.tabId)
+            .map((entry) => (
+              <Notice
+                key={entry.version}
+                action={
+                  <button type="button" onClick={() => openDraft(entry)}>
+                    {t("outline:openDraft")}
+                  </button>
+                }
+              >
+                {t("outline:earlierDraft")}
+              </Notice>
+            ))}
+        {removedControls && <Notice>{t("outline:controlsRemoved")}</Notice>}
+        <div
+          className={styles.fields}
+          ref={form}
+          onCompositionStart={() => {
+            composing.current = true;
+          }}
+          onCompositionEnd={() => {
+            composing.current = false;
+            setTiming((value) => value + 1);
+          }}
+          onBlur={() => void save(false)}
+        >
+          <Field
+            label={t("outline:title")}
+            className={styles.titleField}
+            manuscript
+            error={errors.title}
+            hint={
+              Array.from(values.title).length >= 180
+                ? t("patterns:characterCount", {
+                    length: Array.from(values.title).length,
+                    limit: 200,
+                  })
+                : undefined
+            }
+            control={(props) => (
+              <input
+                {...props}
+                name="title"
+                lang={language}
+                value={values.title}
+                onChange={(event) => update("title", event.target.value)}
+              />
+            )}
+          />
+          <Field
+            label={t("outline:body")}
+            className={styles.manuscript}
+            manuscript
+            error={errors.body}
+            control={(props) => (
+              <GrowingTextarea
+                {...props}
+                className={styles.body}
+                name="body"
+                lang={language}
+                limit={4000}
+                value={values.body ?? ""}
+                onChange={(value) => update("body", value)}
+              />
+            )}
+          />
+          <Field
+            label={t("outline:purpose")}
+            className={styles.manuscript}
+            manuscript
+            error={errors.purpose}
+            control={(props) => (
+              <GrowingTextarea
+                {...props}
+                className={styles.purpose}
+                name="purpose"
+                lang={language}
+                limit={1000}
+                value={values.purpose ?? ""}
+                onChange={(value) => update("purpose", value)}
+              />
+            )}
+          />
+          <Field
+            label={t("outline:state")}
+            className={styles.nodeState}
+            error={errors.state}
+            control={(props) => (
+              <select
+                {...props}
+                name="state"
+                value={values.state}
+                onChange={(event) =>
+                  update("state", event.target.value as Editable["state"])
+                }
+              >
+                {states.map((state) => (
+                  <option key={state} value={state}>
+                    {t(`common:codes.State.${state}`)}
+                  </option>
+                ))}
+              </select>
+            )}
+          />
+          <Field
+            label={t("outline:pin")}
+            className={styles.nodePin}
+            error={errors.pinned}
+            control={(props) => (
+              <input
+                {...props}
+                type="checkbox"
+                name="pinned"
+                checked={values.pinned}
+                onChange={(event) => update("pinned", event.target.checked)}
+              />
+            )}
+          />
+        </div>
+        {conflict && (
+          <ConflictDialog
+            fields={comparison()}
+            onClose={() => setConflict(undefined)}
+            keepMine={
+              conflict === "deleted"
+                ? recoverDeleted
+                : () => save(true, conflict.revision)
+            }
+            keepCurrent={
+              conflict === "deleted" ? undefined : () => discard(conflict)
+            }
+          />
+        )}
+        {picker && !deleted && (
+          <OutlinePicker
+            project={scope.projectId}
+            close={() => setPicker(false)}
+            selected={cardSelection(
+              values.entity_ids ?? (node.entities ?? []).map(({ id }) => id),
+            )}
+            change={(cards) => {
+              setPickedCards(cards);
+              update(
+                "entity_ids",
+                cards.map(({ id }) => id),
+              );
+            }}
+          />
+        )}
+      </EditorFrame>
+    </div>
   );
 }

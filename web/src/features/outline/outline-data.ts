@@ -1,6 +1,7 @@
 import type { Api } from "../../api/client";
 import type { components } from "../../api/schema";
 import type { Draft, DraftScope } from "../../shared/draft-store";
+import type { Placement } from "./structure";
 
 export type NodeDetail = components["schemas"]["NodeDetail"];
 export type TreeNode = components["schemas"]["TreeNode"];
@@ -8,13 +9,14 @@ export type OutlineData = components["schemas"]["OutlineTree"];
 export type Editable = Pick<
   NodeDetail,
   "title" | "body" | "purpose" | "state" | "pinned"
->;
+> & { entity_ids?: string[] };
 export const editableFields = [
   "title",
   "body",
   "purpose",
   "state",
   "pinned",
+  "entity_ids",
 ] as const;
 export const states = ["fixed", "rough", "open"] as const;
 export const nodeResource = "outline-node";
@@ -71,11 +73,13 @@ export async function addNode(
   project: string,
   values: Partial<Editable> & { title: string },
   unplaced = false,
+  placement?: Placement,
 ) {
   const { data } = await api.POST("/api/projects/{project_id}/outline/nodes", {
     params: { path: { project_id: project } },
     body: {
       ...values,
+      ...placement,
       pinned: values.pinned ?? false,
       state: values.state ?? "rough",
       unplaced,
