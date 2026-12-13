@@ -2731,7 +2731,9 @@
       "FileFormat": {
         "enum": [
           "txt",
-          "markdown"
+          "markdown",
+          "docx",
+          "epub"
         ],
         "type": "string"
       },
@@ -4108,6 +4110,18 @@
           "default_locale": {
             "$ref": "#/components/schemas/Locale"
           },
+          "official_prices_as_of": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Official Prices As Of"
+          },
           "public_url": {
             "anyOf": [
               {
@@ -4623,6 +4637,11 @@
           "volume_word": {
             "$ref": "#/components/schemas/VolumeWord",
             "default": "\u5377"
+          },
+          "word_chapter_page_break": {
+            "default": true,
+            "title": "Word Chapter Page Break",
+            "type": "boolean"
           }
         },
         "title": "NovelLayoutSettings",
@@ -5104,9 +5123,6 @@
       "OutputInfo": {
         "properties": {
           "capabilities": {
-            "default": [
-              "text"
-            ],
             "items": {
               "$ref": "#/components/schemas/OutputCapability"
             },
@@ -5136,19 +5152,31 @@
             "$ref": "#/components/schemas/OutputForm"
           },
           "inputs": {
-            "default": [],
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/OutputInput"
             },
             "title": "Inputs",
             "type": "array"
+          },
+          "text_format": {
+            "$ref": "#/components/schemas/VersionFormat"
           }
         },
         "required": [
-          "id"
+          "id",
+          "inputs",
+          "text_format",
+          "capabilities"
         ],
         "title": "OutputInfo",
         "type": "object"
+      },
+      "OutputInput": {
+        "enum": [
+          "scenes",
+          "layout"
+        ],
+        "type": "string"
       },
       "OutputReport": {
         "properties": {
@@ -12621,6 +12649,18 @@
         "responses": {
           "200": {
             "content": {
+              "application/epub+zip": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
               "application/zip": {
                 "schema": {
                   "format": "binary",

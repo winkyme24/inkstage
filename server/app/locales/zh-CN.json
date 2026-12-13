@@ -25,6 +25,8 @@
   "export.scenes": "场景",
   "export.scene_not_chosen": "尚未选用文本",
   "export.scene_unplaced": "尚未排入阅读顺序",
+  "export.contents": "目录",
+  "export.untitled": "无标题",
   "export.scene_placeholder": "【此处缺：{title}】",
   "export.scene_draft_differs": "工作稿与选用文本不同。选用工作稿后即可导出。",
   "export.scene_unfinished": "选用文本尚未写完",

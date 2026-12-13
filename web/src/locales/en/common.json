@@ -4,6 +4,7 @@
   "retry": "Try again",
   "dismiss": "Dismiss",
   "title": "Inkstage",
+  "officialPricingBasis": "Estimates use official prices as of {{date}}. Very long prompts, Fast mode selected in your provider’s project, and regional endpoints can cost more. The provider’s bill is final.",
   "codes": {
     "EstimateSource": {
       "scene_calls": "Earlier scene calls",
@@ -267,7 +268,9 @@
     },
     "FileFormat": {
       "txt": "Plain text",
-      "markdown": "Markdown"
+      "markdown": "Markdown",
+      "docx": "Word",
+      "epub": "EPUB"
     },
     "HeadingKind": {
       "chapter": "Chapter",
@@ -294,6 +297,10 @@
     },
     "OutputCapability": {
       "text": "Text"
+    },
+    "OutputInput": {
+      "scenes": "Scenes",
+      "layout": "Layout"
     },
     "ScreenplayKind": {
       "film": "Film",
