@@ -59,6 +59,7 @@ function ImportProject({
       <form
         id={id}
         className={styles.fields}
+        noValidate
         {...form.events}
         onSubmit={form.submit(async () => {
           if (!file) return false;

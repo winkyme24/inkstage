@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 import type { MouseEvent, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { QuietAction } from "./Actions";
 import { CardStamp } from "./VisualPieces";
 import styles from "./ScreenPatterns.module.css";
 
@@ -8,12 +9,14 @@ type Paging = {
   page: number;
   onPrevious?: () => void;
   onNext?: () => void;
+  quiet?: boolean;
 };
 
-export function Pagination({ page, onPrevious, onNext }: Paging) {
+export function Pagination({ page, onPrevious, onNext, quiet }: Paging) {
   const { t } = useTranslation();
   const number = useRef<HTMLSpanElement>(null);
   const lastControl = useRef<HTMLButtonElement>(null);
+  const Action = quiet ? QuietAction : "button";
   useLayoutEffect(() => {
     if (lastControl.current && !lastControl.current.isConnected) {
       if (document.activeElement === document.body) number.current?.focus();
@@ -27,19 +30,23 @@ export function Pagination({ page, onPrevious, onNext }: Paging) {
     callback();
   }
   return (
-    <nav className={styles.paging} aria-label={t("patterns:pagination")}>
+    <nav
+      className={styles.paging}
+      aria-label={t("patterns:pagination")}
+      data-quiet={quiet || undefined}
+    >
       {onPrevious && (
-        <button type="button" onClick={(event) => turn(event, onPrevious)}>
+        <Action type="button" onClick={(event) => turn(event, onPrevious)}>
           {t("patterns:previous")}
-        </button>
+        </Action>
       )}
       <span aria-current="page" ref={number} tabIndex={-1}>
         {t("patterns:page", { page })}
       </span>
       {onNext && (
-        <button type="button" onClick={(event) => turn(event, onNext)}>
+        <Action type="button" onClick={(event) => turn(event, onNext)}>
           {t("patterns:next")}
-        </button>
+        </Action>
       )}
     </nav>
   );
@@ -48,6 +55,7 @@ export function Pagination({ page, onPrevious, onNext }: Paging) {
 type ListRow = {
   id: string;
   title: string;
+  language?: string;
   stamp?: string;
   description?: ReactNode;
   meta?: ReactNode;
@@ -113,13 +121,16 @@ export function SelectionList({
                     <button
                       type="button"
                       className={styles.listTitle}
+                      lang={row.language}
                       aria-current={row.id === selectedId || undefined}
                       onClick={() => onSelect(row.id)}
                     >
                       {row.title}
                     </button>
                   ) : (
-                    <p className={styles.listTitle}>{row.title}</p>
+                    <p className={styles.listTitle} lang={row.language}>
+                      {row.title}
+                    </p>
                   )}
                   {row.description && (
                     <div className={styles.listMeta}>{row.description}</div>
