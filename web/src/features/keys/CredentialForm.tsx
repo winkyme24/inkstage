@@ -277,7 +277,11 @@ export function CredentialForm({
         passed = true;
         setResults((current) => ({
           ...current,
-          [tier]: { state: "passed", cost: result.cost_usd },
+          [tier]: {
+            state: "passed",
+            cost: result.cost_usd,
+            proxyReached: result.proxy_reached,
+          },
         }));
       } catch (error) {
         if (
@@ -293,6 +297,11 @@ export function CredentialForm({
             state: "failed",
             reason: failure.reason,
             rejected: failure.rejected,
+            proxyFailure: failure.proxyFailure,
+            proxyReached:
+              typeof error.params.proxy_reached === "boolean"
+                ? error.params.proxy_reached
+                : undefined,
           },
         }));
         if (failure.rejected) resultRow = { ...row, status: "invalid" };
@@ -669,6 +678,7 @@ export function CredentialForm({
               const failed =
                 result?.state === "failed" &&
                 !result.rejected &&
+                !result.proxyFailure &&
                 models[tier].trim() === testModels[tier];
               const resultId = id + tier;
               return (

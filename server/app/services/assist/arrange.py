@@ -86,7 +86,7 @@ class ArrangeOutput(OutlineInput):
 
 
 class ArrangeAdoption(OutlineInput):
-    moves: list[Move] = Field(max_length=MAX_MOVES)
+    moves: list[Move] = Field(min_length=1, max_length=MAX_MOVES)
     accept_changes: bool = False
 
 

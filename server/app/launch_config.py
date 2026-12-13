@@ -56,6 +56,10 @@ class LaunchConfig:
         )
         if settings.master_keys is not None:
             os.environ["INKSTAGE_MASTER_KEYS"] = settings.master_keys
+        if settings.outbound_proxy is not None:
+            os.environ["INKSTAGE_OUTBOUND_PROXY"] = str(settings.outbound_proxy)
+        else:
+            os.environ.pop("INKSTAGE_OUTBOUND_PROXY", None)
         if setup_token:
             os.environ["INKSTAGE_SETUP_TOKEN"] = setup_token
         else:
@@ -155,6 +159,13 @@ def configure(*, load_keys: bool = True, prepare_data: bool = True) -> LaunchCon
         proxy = local.get("proxy", False)
         if type(proxy) is not bool:
             raise ValueError
+        if "outbound_proxy" not in explicit and "outbound_proxy" in local:
+            address = local["outbound_proxy"]
+            if not isinstance(address, str):
+                raise ValueError
+            settings.outbound_proxy = Settings.model_validate(
+                {"outbound_proxy": address or None}
+            ).outbound_proxy
         for field in ("models_file", "pricing_file", "presets_file"):
             candidate = directory / (field.removesuffix("_file") + ".yaml")
             if field not in explicit and candidate.is_file():
@@ -217,19 +228,45 @@ def configure(*, load_keys: bool = True, prepare_data: bool = True) -> LaunchCon
 
 
 def save_port(config: LaunchConfig, port: int) -> None:
-    path = config.directory / "launch.toml"
+    _save_local_setting(config.directory / "launch.toml", "port", port)
+
+
+def save_outbound_proxy(address: str) -> str | None:
+    address = address.replace("：", ":").replace("／", "/").strip()
+    if address.lower().startswith("socks"):
+        raise LaunchError("proxy_socks")
+    if address and "://" not in address:
+        address = "http://" + address
+    try:
+        proxy = Settings.model_validate(
+            {"outbound_proxy": address or None}
+        ).outbound_proxy
+    except ValueError:
+        raise LaunchError("proxy_invalid") from None
+    directory, _, _ = _layout()
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    _save_local_setting(
+        directory / "launch.toml", "outbound_proxy", str(proxy) if proxy else ""
+    )
+    if proxy is None:
+        return None
+    return f"{proxy.scheme}://{proxy.host}:{proxy.port}"
+
+
+def _save_local_setting(path: Path, name: str, value: str | int) -> None:
     try:
         content = path.read_text(encoding="utf-8")
     except FileNotFoundError:
         content = ""
     # Local settings are top-level. Keep the user's other keys and comments intact.
+    assignment = f"{name} = {json.dumps(value, ensure_ascii=False)}"
     content, replaced = re.subn(
-        r"(?m)^\s*port\s*=.*$", f"port = {port}", content, count=1
+        rf"(?m)^[ \t]*{name}[ \t]*=.*$", lambda _: assignment, content, count=1
     )
     if not replaced:
-        content = f"port = {port}\n" + content
+        content = assignment + "\n" + content
     try:
-        if tomllib.loads(content).get("port") != port:
+        if tomllib.loads(content).get(name) != value:
             raise ValueError
     except ValueError:
         raise LaunchError("config", path=path) from None

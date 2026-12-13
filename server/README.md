@@ -218,12 +218,13 @@ To verify with your own provider account:
 
 1. From `server/`, install the locked dependencies and apply migrations with
    `uv sync --locked` and `uv run alembic upgrade head`.
-2. Copy `config/models.example.yaml` and `config/pricing.example.yaml` to
-   `config/models.yaml` and `config/pricing.yaml`. Replace the model placeholders
-   with current model IDs and enter prices as quoted USD per million units.
-   Set `INKSTAGE_MODELS_FILE=config/models.yaml` and
-   `INKSTAGE_PRICING_FILE=config/pricing.yaml`. The default catalogue examples
-   are for development, and their placeholder model IDs are never sent.
+2. Copy `config/models.example.yaml` to `config/models.yaml`, replace the model
+   placeholders with current model IDs and set `INKSTAGE_MODELS_FILE=config/models.yaml`.
+   The default catalogue's placeholder model IDs are never sent.
+   The shipped `config/pricing.yaml` covers the suggested models in the presets.
+   To use custom rates, copy `config/pricing.example.yaml` to a separate file,
+   enter prices as quoted USD per million units and point `INKSTAGE_PRICING_FILE`
+   to that file.
 3. Configure the master key and local browser origin as described above, start
    the server, then sign in. Add a dedicated test key through
    `POST /api/me/credentials`. Use `anthropic` for Claude, `openai` for
@@ -265,9 +266,9 @@ missing. No prompt or model output is stored in the metering tables.
 2. 把 `config/models.example.yaml` 复制为 `config/models.yaml`，把
    `text.fast` 和 `text.strong` 下的占位模型换成你实际能用的模型 ID，删除
    未使用的条目。将 `INKSTAGE_MODELS_FILE` 设为 `config/models.yaml`。
-   要看到已知费用，还需复制 `config/pricing.example.yaml` 为
-   `config/pricing.yaml`，填入对应模型的价格，并将
-   `INKSTAGE_PRICING_FILE` 指向它。
+   程序随附的 `config/pricing.yaml` 包含预设型号的价格。若要使用自定义价格，
+   可将 `config/pricing.example.yaml` 另存为新文件，填入对应型号的价格，
+   再将 `INKSTAGE_PRICING_FILE` 指向该文件。
 3. 运行 `uv run alembic upgrade head`，再运行
    `uv run python -m app.cli create-user --email writer@example.test --role user`。
    换成自己的邮箱，按提示输入初始密码。用

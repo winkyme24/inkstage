@@ -20,11 +20,13 @@ Word, EPUB, screenplay rendering, manuscript import, and frontend screens.
 ## Verification
 
 On Windows, a loaded snapshot of 750,000 characters across 250 scenes rendered
-in a median of 1.20 seconds for plain text and 1.80 seconds for Markdown over
-five runs each. Peak additional traced Python allocations during rendering were
-6.54 MiB and 6.92 MiB, respectively. These measurements exclude database reads
-and the input snapshot. The route test loads 750,000 characters of chosen text
-and checks that a health request completes while its export worker is active.
+in a median of 0.59 seconds for plain text and 0.28 seconds for Markdown over
+three runs each. A Markdown snapshot with long internal runs of spaces took
+0.11 seconds across three runs. Separate traced runs measured 5.95, 5.98, and
+5.75 MiB of peak additional Python allocations, respectively. These measurements
+exclude database reads and the input snapshot. The route test loads 750,000
+characters of chosen text and checks that a health request completes while its
+export worker is active.
 
 ## Open questions
 

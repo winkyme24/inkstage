@@ -89,7 +89,9 @@ class CompatibleAdapter:
     async def generate_text(
         self, request: TextRequest, credential: ProviderCredential
     ) -> TextResult:
-        with map_sdk_failures(credential):
+        with map_sdk_failures(
+            credential, through_proxy=self.settings.outbound_proxy is not None
+        ):
             async with await self.http(credential) as http:
                 async with self.client(
                     credential, http
@@ -121,7 +123,9 @@ class CompatibleAdapter:
     async def stream_text(
         self, request: TextRequest, credential: ProviderCredential
     ) -> AsyncGenerator[TextDelta | TextResult, None]:
-        with map_sdk_failures(credential):
+        with map_sdk_failures(
+            credential, through_proxy=self.settings.outbound_proxy is not None
+        ):
             async with await self.http(credential) as http:
                 reason: object = None
                 refused = False

@@ -19,6 +19,7 @@ import { Dialog } from "../shared/Dialog";
 import { getDraftStore } from "../shared/draft-store";
 import type { Draft } from "../shared/draft-store";
 import { Notice as InlineNotice } from "../shared/Notice";
+import { PricingDateContext } from "../shared/pricing-date";
 import {
   EmptyState,
   ErrorState,
@@ -683,7 +684,13 @@ function Shell({
 
   return (
     <ApiContext.Provider value={api}>
-      <NotifyContext.Provider value={notify}>{screen()}</NotifyContext.Provider>
+      <NotifyContext.Provider value={notify}>
+        <PricingDateContext.Provider
+          value={meta?.official_prices_as_of ?? null}
+        >
+          {screen()}
+        </PricingDateContext.Provider>
+      </NotifyContext.Provider>
       {signOutDrafts && (
         <Dialog
           open

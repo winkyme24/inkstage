@@ -622,6 +622,9 @@ it.each(viewCases)(
     if (tool === "import_outline") {
       expect(await screen.findByDisplayValue(text)).toBeVisible();
       expect(screen.getByRole("button", { name: /^Adopt$/u })).toBeEnabled();
+    } else if (tool === "arrange") {
+      expect((await screen.findAllByText(text))[0]).toBeVisible();
+      expect(screen.getByRole("button", { name: /^Adopt$/u })).toBeEnabled();
     } else {
       expect(await screen.findByText(text)).toBeVisible();
       expect(screen.queryByRole("button", { name: /^Adopt$/u })).toBeNull();

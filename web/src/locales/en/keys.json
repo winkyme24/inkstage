@@ -61,6 +61,8 @@
   "testPrompt": "Reply with just OK.",
   "testing": "Testing…",
   "testResults": "Model test results",
+  "proxyReached": "The outbound proxy responded.",
+  "proxyUnconfirmed": "Could not confirm that the outbound proxy responded.",
   "notTested": "Not tested",
   "passedUnknown": "Passed · Cost unknown",
   "passedCost": "Passed · ${{cost}}",

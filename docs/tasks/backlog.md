@@ -8,21 +8,14 @@ Nothing here is to be implemented until it becomes a numbered task file. The not
 
 The order of work is in `docs/workflow.md`, "Current sequence". The working scope of this phase, set by the coordinator from the owner's goal of stopping before text becomes pictures, is finished text: a novel and a screenplay.
 
-### Make adoption safe
-- **Task 019**: `arrange` context fixes from the PR #47 review. Coordinator review only.
-- **Adoption record and undo**: `docs/design/adoption-undo.md`. Three steps, each one PR with an architect final review. Step 1 also fixes the `picked` defect described in its section 7. Step 2 (undo) is dispatched directly after step 1.
-- **Task 020** (built, PR #50, in review) covers the two items below. Coordinator review only.
-- **Outline writes check the revision.** `PATCH`, move and delete of an outline node take the `revision` the client last saw and answer 409 when the node has changed since, as entity writes already do. Without it, a second tab or a slow screen silently overwrites a newer edit. Required before the outline screen is built.
-- **Export says when a bundle is too large to import.** Import limits the number of records (Task 015) and the file size; export has no limit, so a large project can be exported into a file that cannot be imported again, and the author learns it only at import. The export must still contain everything; it also reports which import limits the file exceeds. This matters more now that an alternative plot line is made by export and import.
-
 ### Frontend shell and one-command start
-Login, settings (keys, usage), project list, then the outline screens. Starting the program with one command: a Windows package that needs no Docker comes first, then `docker compose up` for self-hosting. The design is `docs/design/frontend.md` (PR #49, in review). Visual design is done by three models together (`docs/workflow.md`, Roles).
+The browser screens and portable Windows build are on main. The remaining Help flows, Docker packaging, and the accessibility pass and Chinese user guide are tracked in [the frontend build order](../design/frontend.md#13-build-order).
 
 ### Minimal writing workbench
-Scenes, versions, choosing, editing and a finished text per scene, without facts or knowledge. Allowed before the extraction experiment, on the conditions in `docs/design/story-layer.md` section 11. Designed in `docs/design/scene-workbench.md`; tasks are cut from its section 14. Its first table task also puts scenes, versions and their links to outline nodes into the bundle. `ideas.placed_scene_id` and the `placed` status are not part of that task: they wait until ideas are placed on scenes (follow-up in that design).
+The scene planner, writing settings, and backend for drafts, versions and scene writing are on main. The browser editors and run views follow [the workbench build order](../design/scene-workbench.md#14-build-order).
 
 ### Text outputs
-The novel module, the import of existing chapters, then the screenplay module. Designed in `docs/design/text-outputs.md`, with the output-module registry (`extension-points.md` section 4) and the shared grouping of scenes into chapters and episodes (`story-layer.md` section 10, decision 2); tasks are cut from its section 12, beginning with T0 (the tables and bundle version 3). Left for later there: Fountain and Final Draft (after the owner has seen a first screenplay in Word), PDF, covers, importing EPUB.
+The layout stores and bundle version 3 are on main. The novel renderers, manuscript import and screenplay work follow [the text output build order](../design/text-outputs.md#12-build-order).
 
 ### Extraction experiment
 `docs/design/story-layer.md` section 8. Needs no code. It now gates `facts`, `scene_refs`, `knowledge_events` and `threads`, and the scene status `final`, not the `scenes` table (section 11 of that document).
@@ -37,6 +30,65 @@ The novel module, the import of existing chapters, then the screenplay module. D
   - Step 5: Task 017 (`stress_test`, `flesh_out`) and Task 018 (`arrange`, with the explicit order column for unplaced nodes).
 - Not done from that design: steps 6–8, postponed (see "Decisions made on 2026-12-13").
 - Merging a bundle into an existing project, and importing cards from free text, are left for later.
+- Adoption records, undo and readoption are merged ([#54](https://github.com/winkyme24/inkstage/pull/54), [#60](https://github.com/winkyme24/inkstage/pull/60), [#65](https://github.com/winkyme24/inkstage/pull/65)). Outline revision checks and the oversized-bundle report are merged in [#50](https://github.com/winkyme24/inkstage/pull/50).
+- The [task index](README.md) links the merged tasks and the work still open.
+
+## Open follow-ups from the December reviews
+
+### Reliability, transactions and data
+
+- **Cancel active work on project deletion** ([#69](https://github.com/winkyme24/inkstage/pull/69)). Deletion interrupts the run and stops subsequent attempts, but lets an active provider attempt finish.
+- **Order imported rules** ([#52](https://github.com/winkyme24/inkstage/pull/52)). Preserve bundle order when rule timestamps are missing or equal.
+- **Exported text rejected on reimport** ([#50](https://github.com/winkyme24/inkstage/pull/50)). Decide how a bundle should represent stored control characters that the import validators reject, even when the bundle is within the size limits.
+- **Deleted-card summaries** ([#69](https://github.com/winkyme24/inkstage/pull/69)). Return titles and the metadata needed to restore a card without loading and returning its full content.
+- **Bulk layout writes** ([#101](https://github.com/winkyme24/inkstage/pull/101)). Make a save that leaves out many scenes at once fast while retaining grouping notices and exact reversals.
+- **Save layout notices in the output screen** ([#101](https://github.com/winkyme24/inkstage/pull/101), [#107](https://github.com/winkyme24/inkstage/pull/107)). Show the notices and offer to return an opening mark through the ordinary layout save.
+- **Outline trash paging and read cost** ([#66](https://github.com/winkyme24/inkstage/pull/66), [#88](https://github.com/winkyme24/inkstage/pull/88)). Bound the rows read when paging deleted roots and profile full-outline reads separately if serial tests reproduce the higher list latency.
+- **Guard maintenance** ([#65](https://github.com/winkyme24/inkstage/pull/65), [#83](https://github.com/winkyme24/inkstage/pull/83)). Extend coverage of revision-changing writes only when the tests can track repositories reliably, and review SQLAlchemy compilation and traversal behavior when upgrading it.
+
+### Adoption and assist
+
+- **Describe the capped context accurately** ([#52](https://github.com/winkyme24/inkstage/pull/52)). Update the next arrange prompt revision to explain that the full-text context can contain fewer fragments than the input list.
+- **Adoption preview reads** ([#60](https://github.com/winkyme24/inkstage/pull/60), [#65](https://github.com/winkyme24/inkstage/pull/65)). Replace the project write lock on the detail read with a consistent snapshot when both databases can provide the required view.
+- **Old placement values on undo** ([#60](https://github.com/winkyme24/inkstage/pull/60), [#65](https://github.com/winkyme24/inkstage/pull/65)). Decide how to handle two older adoptions with the same saved order value and document the legacy exception. Distinguishing renumbering from a move also needs stable movement or neighbor history.
+- **Deleted nodes referring to a created card** ([#69](https://github.com/winkyme24/inkstage/pull/69)). Revisit whether undo should remove a card that could still be needed if the author restores nodes from trash.
+- **Adoption receipts and reuse** ([#108](https://github.com/winkyme24/inkstage/pull/108)). Highlight new outline rows after adoption and offer the edited wording as a starting point after undo.
+- **Help layout at high zoom** ([#100](https://github.com/winkyme24/inkstage/pull/100)). Give Help enough space at 150% zoom while preserving keyboard and reading order.
+- **Erased runs and manifests** ([#85](https://github.com/winkyme24/inkstage/pull/85)). Decide whether retained version manifests should keep instruction hashes after a run is erased.
+
+### Accounts, provider settings and packaging
+
+- **Bind credential ciphertext to its row** ([#53](https://github.com/winkyme24/inkstage/pull/53), [#58](https://github.com/winkyme24/inkstage/pull/58)). Bind it to the credential ID, owner, provider and URL on both creation and replacement. Decide whether to record when a key was replaced while keeping its usage history and cap.
+- **Provider setup diagnostics** ([#59](https://github.com/winkyme24/inkstage/pull/59)). Give self-hosters consistent startup errors for invalid presets, model catalogue, pricing and policy entries. Keep existing preset translation keys if gaps later move to per-language text.
+- **Provider URL and preset contracts** ([#59](https://github.com/winkyme24/inkstage/pull/59)). Cover abbreviated numeric hosts in offline validation and consider separating the file schema from the API response. Plan the xAI Responses path before the Chat Completions endpoint is retired.
+- **Setup audit and coordination** ([#64](https://github.com/winkyme24/inkstage/pull/64)). Record whether the initial admin came from the launcher setup or CLI, and settle how setup coordinates with concurrent CLI account creation on PostgreSQL.
+- **Setup write-lock timing** ([#64](https://github.com/winkyme24/inkstage/pull/64)). Check how to reject invalid setup tokens before holding the SQLite write lock without weakening the single-account guarantee.
+- **Model-key cap wording** ([#78](https://github.com/winkyme24/inkstage/pull/78)). Make unreliable cap warnings visible even when a tier has no model, and explain what the known cost total can tell the author.
+- **Media types and routing dependency** ([#56](https://github.com/winkyme24/inkstage/pull/56)). Add explicit GIF and WOFF types when the web build serves those assets, and recheck the private Starlette routing helper when upgrading it.
+- **Portable package size and startup time** ([#91](https://github.com/winkyme24/inkstage/pull/91)). Measure bytecode compilation and which bundled CPython components can be trimmed on slower machines.
+
+### Browser workflows and accessibility
+
+- **Later outline and transfer features** ([#49](https://github.com/winkyme24/inkstage/pull/49)). The frontend design's follow-ups cover side-by-side comparison, a side view, drag and drop, automatic merge, large-outline windowing, bundle history, more shortcuts and a playground screen.
+- **Frontend lint and translated errors** ([#55](https://github.com/winkyme24/inkstage/pull/55)). Add React Hooks checks, strengthen error-translation coverage and check computed locale keys against their full namespace and prefix.
+- **Session and browser shell polish** ([#61](https://github.com/winkyme24/inkstage/pull/61)). Revalidate account identity across tabs, give screens their own document titles and consider a Vite development proxy.
+- **Shared component keyboard behavior** ([#72](https://github.com/winkyme24/inkstage/pull/72), [#77](https://github.com/winkyme24/inkstage/pull/77)). Add menu type-ahead, finish screen-specific two-column layouts and decide where Escape needs confirmation for unsaved selections.
+- **Short and zoomed layouts** ([#68](https://github.com/winkyme24/inkstage/pull/68), [#81](https://github.com/winkyme24/inkstage/pull/81)). Recheck the illustration height, and make the selected-card export view fit at 1366×768 on Windows during F17.
+- **Transfer copy and filenames** ([#81](https://github.com/winkyme24/inkstage/pull/81)). Use the project name in download filenames and include localized genre, target form and strictness in the Markdown.
+- **Outline draft keyboard order** ([#87](https://github.com/winkyme24/inkstage/pull/87)). Make Discard draft reachable by keyboard while the draft is still unsaved.
+- **Idea-pool continuity** ([#89](https://github.com/winkyme24/inkstage/pull/89)). Carry focus forward after removal, restore sidebar state after navigation and show verification details once their supported shapes are defined.
+- **Project settings and rules** ([#93](https://github.com/winkyme24/inkstage/pull/93)). Keep genre editing and keyboard save focused, correct the first-save and ended-session notices, and align the tool wording in F17. Server revisions and author-defined rule ordering are separate decisions.
+- **Card editor and deletion** ([#103](https://github.com/winkyme24/inkstage/pull/103)). Decide where relations and extra fields belong, and warn before removing a card still referenced by the outline.
+- **Ambiguous scene creation** ([#96](https://github.com/winkyme24/inkstage/pull/96)). Reload the scene list after a create whose outcome is unknown so the author can see whether it succeeded.
+- **Scene planner polish** ([#102](https://github.com/winkyme24/inkstage/pull/102)). Improve direct placement and focus after moves, and explain missing links, missing cards and the hidden side of a reveal card. Confirm style-sample removal, validate empty samples and migrate the scene-name editor to the shared dialog.
+
+### Workbench and text output trials
+
+- **Later writing tools** ([#74](https://github.com/winkyme24/inkstage/pull/74)). Decide from the trial whether to add live text over SSE, seam smoothing, selection-based revision, a difference view or summaries of distant scenes.
+- **Long projects and scene ideas** ([#74](https://github.com/winkyme24/inkstage/pull/74)). Measure the 20 MB bundle limit on a book with many versions, and design how to place an idea on a scene.
+- **Earlier prose in model requests** ([#98](https://github.com/winkyme24/inkstage/pull/98)). Compare the cost and usefulness of sending whole paragraphs in plain text with the current JSON strings after the owner's trial.
+- **Manuscript import review screen** ([#80](https://github.com/winkyme24/inkstage/pull/80), [#86](https://github.com/winkyme24/inkstage/pull/86)). Apply the settled accounting for front matter, corrected headings and acknowledged differences, and update the report when the author changes chapter choices.
+- **Later formats and screenplay features** ([#80](https://github.com/winkyme24/inkstage/pull/80)). PDF, an EPUB cover, EPUB import, Fountain and Final Draft remain separate work. Revisit adaptation across scenes, episode outlines, and rich text only after the relevant trial.
 
 ### Extension points
 `docs/design/extension-points.md` is **approved** (2026-12-11). Step 1 (loader, routes, features endpoint, isolation registry) comes **later than the frontend shell** (decided 2026-12-13): it is built with the first thing that needs an extension, the hosted service or the first closed module. Nothing in this phase is an extension, so the loader would return empty lists and give the author nothing. The shell builds only the two frontend seams now: the navigation registry and the features hook, which answers "nothing registered" without a request. Step 2 (`Payer`) when work on the hosted service starts. Both steps get an architect final review.
@@ -77,9 +129,8 @@ Built as a closed extension, outside this repository, attached through the `Paye
 - Operator top-up limits need a per-day total as well as a per-transaction cap.
 - Runtime-editable prices need price history; today's `unit_price_per_million` on each usage line already keeps past records correct.
 
-### Provider presets
-- In the key settings, offer named presets for common OpenAI-compatible providers (for example DeepSeek, xAI Grok, Google Gemini's OpenAI-compatible endpoint) that fill in `base_url` and suggested `tier_models`. Presets are data shipped in `server/config/` and editable by self-hosters; the credential is still stored as `openai_compatible`.
-- Each preset documents its known gaps (prompt caching, usage fields, reasoning controls). The model layer keeps recording unknown usage as null (`AGENTS.md` rule 7).
+### Provider extensions
+- The shipped presets remain editable data. Each preset documents its known gaps, and the model layer keeps recording unknown usage as null (`AGENTS.md` rule 7).
 - A native adapter for a provider (for example Google's own API) is a separate task, cut only when a compatibility gap actually hurts.
 - Task 004 review: the `openai_compatible` adapter must use the Chat Completions endpoint, which these providers support, not the newer Responses API.
 - A preset's `base_url` goes through exactly the same validation as a hand-typed one, at save time and at call time (architect, tasks 005–007 review).
@@ -148,12 +199,9 @@ The plan document is at v0.4 and reflects everything above. Where the plan and t
 ## Follow-ups from code review (coordinator)
 
 - **Expired sessions** (from Task 002): rows past `expires_at` are never purged. Delete them on login or with a CLI command.
-- **Allowed origins** (from Task 002): `INKSTAGE_ALLOWED_ORIGINS` defaults to empty, so browser writes are refused until it is set. The frontend/Docker task must set or derive it (e.g. from a public URL setting) and document it.
 - **Profile locale error** (from Task 002): `PATCH /api/me` with an unsupported locale should return `validation_failed` with the field in `params`, like other validation errors.
 - **Lockout used against the owner** (architect, Task 002): anyone who knows the admin's email can keep it locked out. Before exposing the server to other users: key the throttle on email + client address or use growing delays instead of hard lockout, and add a CLI command to clear a lock.
 - **Unauthenticated argon2 work** (architect, Task 002): the Docker/deploy task puts a per-address rate limit in front of `/api/auth/login`.
-- **SQLite write contention** (architect, Task 002): deferred `BEGIN` can fail the read-to-write upgrade under concurrent writers. Task 004 decides between `BEGIN IMMEDIATE` for writing requests and a retry.
-- **Trash and restore for entities** (architect, tasks 005–007 review; for the frontend task): soft-deleted entities have no undelete endpoint yet. Add a trash view and restore with the frontend.
 - **Managing super admins** (architect, Task 002): the admin-console task hard-requires `admin` for these routes; no configurable permission.
 - **Forced password change** (architect, Task 002): reject reusing the current password.
 - **Relationships to owned models** (from Task 003) — **decided**: no `relationship()` from a non-owned model to an owned model. The rule is in `AGENTS.md` rule 3 (PR #9) and enforced by the metadata test added in PR #8.
@@ -173,7 +221,6 @@ The plan document is at v0.4 and reflects everything above. Where the plan and t
 
 ## Follow-ups from the Task 004 review (architect)
 
-- **Ordinary write requests on SQLite** still start with a deferred `BEGIN`; use the immediate session factory for non-GET requests on SQLite.
 - **Cap check cost:** aggregate in SQL (sum of known costs plus a count of unknown-cost calls) before the workbench makes thousands of calls a month.
 - **403 is not always a dead key:** only 401 marks a credential `invalid`; a 403 (model not enabled, region, WAF) fails over without invalidating.
 - **Pinned address fallback:** try the validated addresses in order on connect failure, not only the first (IPv6 that resolves but does not route).
