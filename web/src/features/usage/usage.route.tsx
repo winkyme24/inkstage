@@ -78,7 +78,7 @@ function MonthlyTables({
             id: "model",
             label: t("usage:model"),
             kind: "rowHeader",
-            widthPercent: 48,
+            widthPercent: 56,
             cell: (row) => (
               <>
                 {t(`common:codes.Provider.${row.provider}`)} · <wbr />
