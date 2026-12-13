@@ -829,7 +829,7 @@ export function Outline() {
               <button
                 className={styles.quiet}
                 type="button"
-                disabled={undoing}
+                aria-disabled={undoing || undefined}
                 onClick={() => void undoRemoval()}
               >
                 {t("outline:putBack")}
