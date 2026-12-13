@@ -12,6 +12,11 @@
     "string_too_long": "请输入更少字符。",
     "string_pattern_mismatch": "请检查此项的格式。",
     "value_error": "请检查此项包含的字符。",
+    "assist_anchor_shape": "请在脉络中选择适合这个工具的位置。",
+    "assist_anchor_order": "请将选段的起点放在终点前面。",
+    "assist_purpose_required": "使用此工具前，请填写脉络节点的用意。",
+    "assist_nothing_to_arrange": "请先添加一个未安放的脉络节点，再请求排序。",
+    "reference_missing": "所选内容已不在这个位置，或已被移除。",
     "other": "请检查此项。"
   },
   "provider": {
