@@ -1,0 +1,262 @@
+// @vitest-environment jsdom
+import "@testing-library/jest-dom/vitest";
+import { fireEvent, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
+import { expect, it, vi } from "vitest";
+import type { components } from "../src/api/schema";
+import "../src/features/project-settings/project-settings.route";
+import {
+  accessible,
+  error,
+  mockProject,
+  project,
+  renderWithProviders,
+  server,
+  url,
+  useTestServer,
+} from "./support";
+
+type Settings = components["schemas"]["ProjectSettings"];
+type Rule = components["schemas"]["ProjectRuleOutput"];
+const path = `/p/${project.id}/settings`;
+const projectUrl = url(`/api/projects/${project.id}`);
+const settingsUrl = `${projectUrl}/settings`;
+const rulesUrl = `${projectUrl}/rules`;
+const original: Settings = {
+  schema_version: 2,
+  theme: "How a town adapts",
+  genres: ["mystery"],
+  tags: ["orchard"],
+  target_forms: ["novel"],
+  rigour: { logic: "medium", setting: "medium" },
+};
+
+useTestServer();
+
+function mockSettings() {
+  mockProject();
+  server.use(
+    http.get(settingsUrl, () => HttpResponse.json(original)),
+    http.get(rulesUrl, () => HttpResponse.json([])),
+  );
+}
+
+it("keeps the project settings frame available during loading and retries a failed read", async () => {
+  mockSettings();
+  let finish: () => void = () => {};
+  const pending = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  server.use(
+    http.get(settingsUrl, async () => {
+      await pending;
+      return error(500, "sample_failure", "The settings could not be loaded.");
+    }),
+  );
+  await renderWithProviders({ path });
+  expect(
+    await screen.findByRole("heading", { name: "Project settings" }),
+  ).toBeVisible();
+  expect(
+    within(screen.getByRole("main")).getAllByText(/Loading/u).length,
+  ).toBeGreaterThan(0);
+  finish();
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "The settings could not be loaded.",
+  );
+  mockSettings();
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(
+    await screen.findByRole("textbox", { name: "Project name" }),
+  ).toHaveValue(project.name);
+});
+
+it("loads the project and saves identity and the complete settings document", async () => {
+  mockSettings();
+  let identity = project;
+  let settings = original;
+  const write = vi.fn();
+  server.use(
+    http.get(projectUrl, () => HttpResponse.json(identity)),
+    http.patch(projectUrl, async ({ request }) => {
+      const data = (await request.json()) as Partial<typeof project>;
+      identity = { ...identity, ...data };
+      return HttpResponse.json(identity);
+    }),
+    http.get(settingsUrl, () => HttpResponse.json(settings)),
+    http.put(settingsUrl, async ({ request }) => {
+      settings = (await request.json()) as Settings;
+      write(settings);
+      return HttpResponse.json(settings);
+    }),
+  );
+  await renderWithProviders({ path });
+  const name = await screen.findByRole("textbox", { name: "Project name" });
+  expect(name).toHaveValue(project.name);
+  expect(await screen.findByText("No author’s rules yet")).toBeVisible();
+  fireEvent.change(name, { target: { value: "Orchard at dawn" } });
+  const theme = screen.getByRole("textbox", { name: "Theme" });
+  fireEvent.compositionStart(theme);
+  fireEvent.change(theme, {
+    target: { value: "Who gets to tell a town’s history" },
+  });
+  fireEvent.submit(theme.closest("form")!);
+  expect(write).not.toHaveBeenCalled();
+  fireEvent.compositionEnd(theme);
+  await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
+  await vi.waitFor(() => expect(identity.name).toBe("Orchard at dawn"));
+  await vi.waitFor(() =>
+    expect(write).toHaveBeenCalledWith({
+      ...original,
+      genre_other: null,
+      theme: "Who gets to tell a town’s history",
+    }),
+  );
+  expect(
+    await within(screen.getByRole("banner")).findByText("Orchard at dawn"),
+  ).toBeVisible();
+  await accessible();
+}, 30_000);
+
+it("retains a rejected settings edit and compares the current value before overwriting", async () => {
+  mockSettings();
+  let settings = original;
+  const write = vi.fn();
+  server.use(
+    http.get(settingsUrl, () => HttpResponse.json(settings)),
+    http.put(settingsUrl, async ({ request }) => {
+      const incoming = (await request.json()) as Settings;
+      write(incoming);
+      if (write.mock.calls.length === 1)
+        return error(422, "validation_failed", "This change was rejected.");
+      settings = incoming;
+      return HttpResponse.json(settings);
+    }),
+  );
+  const view = await renderWithProviders({ path });
+  const theme = await screen.findByRole("textbox", { name: "Theme" });
+  fireEvent.change(theme, { target: { value: "An inherited promise" } });
+  await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "This change was rejected.",
+  );
+  settings = { ...original, theme: "A town forgets its old promise" };
+  view.unmount();
+  await renderWithProviders({ path });
+  expect(await screen.findByRole("textbox", { name: "Theme" })).toHaveValue(
+    "An inherited promise",
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(
+    within(dialog).getByText("A town forgets its old promise"),
+  ).toBeVisible();
+  expect(write).toHaveBeenCalledOnce();
+  await userEvent.click(
+    within(dialog).getByRole("button", { name: "Keep my draft" }),
+  );
+  await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(2));
+}, 30_000);
+
+it("creates and edits a scoped rule, keeps the server order, and deletes and restores it", async () => {
+  mockSettings();
+  const sample = {
+    project_id: project.id,
+    applies_to: null,
+    created_at: project.created_at,
+    updated_at: project.updated_at,
+  };
+  const first: Rule = {
+    ...sample,
+    id: "00000000-0000-4000-8000-000000000010",
+    text: "Track the location of the brass key.",
+  };
+  const nextId = "00000000-0000-4000-8000-000000000011";
+  let added: Rule | undefined;
+  let deleted = false;
+  const patch = vi.fn();
+  server.use(
+    http.get(rulesUrl, ({ request }) => {
+      const trash = new URL(request.url).searchParams.get("deleted") === "true";
+      return HttpResponse.json(
+        trash
+          ? deleted && added
+            ? [{ ...added, deleted_at: project.updated_at }]
+            : []
+          : added && !deleted
+            ? [added, first]
+            : [first],
+      );
+    }),
+    http.post(rulesUrl, async ({ request }) => {
+      const body = (await request.json()) as Pick<Rule, "text" | "applies_to">;
+      added = { ...sample, id: nextId, ...body };
+      return HttpResponse.json(added, { status: 201 });
+    }),
+    http.patch(`${rulesUrl}/${nextId}`, async ({ request }) => {
+      const body = (await request.json()) as Pick<Rule, "text" | "applies_to">;
+      patch(body);
+      added = { ...sample, id: nextId, ...body };
+      return HttpResponse.json(added);
+    }),
+    http.delete(`${rulesUrl}/${nextId}`, () => {
+      deleted = true;
+      return new HttpResponse(null, { status: 204 });
+    }),
+    http.post(`${rulesUrl}/${nextId}/restore`, () => {
+      deleted = false;
+      return HttpResponse.json(added);
+    }),
+  );
+  await renderWithProviders({ path });
+  await screen.findByRole("textbox", { name: "Project name" });
+  await userEvent.click(await screen.findByRole("link", { name: "Add rule" }));
+  let dialog = within(await screen.findByRole("dialog"));
+  fireEvent.change(dialog.getByRole("textbox", { name: "Rule" }), {
+    target: { value: "The bridge closes during a flood." },
+  });
+  await userEvent.selectOptions(
+    dialog.getByRole("combobox", { name: "Applies to" }),
+    "setting",
+  );
+  await userEvent.click(dialog.getByRole("button", { name: "Save rule" }));
+  const created = await screen.findByText("The bridge closes during a flood.");
+  const collection = created.closest("ul")!;
+  expect(
+    within(collection)
+      .getAllByRole("listitem")
+      .map((row) => row.querySelector("p")?.textContent),
+  ).toEqual([created.textContent, first.text]);
+  await userEvent.click(
+    within(created.closest("li")!).getByRole("link", { name: "Edit" }),
+  );
+  dialog = within(await screen.findByRole("dialog"));
+  const text = await dialog.findByRole("textbox", { name: "Rule" });
+  fireEvent.change(text, {
+    target: { value: "The bridge closes when the river covers its marker." },
+  });
+  await userEvent.click(dialog.getByRole("button", { name: "Save rule" }));
+  const updated = await screen.findByText(
+    "The bridge closes when the river covers its marker.",
+  );
+  expect(patch).toHaveBeenCalledWith({
+    text: updated.textContent,
+    applies_to: "setting",
+  });
+  await userEvent.click(
+    within(updated.closest("li")!).getByRole("button", { name: "Delete" }),
+  );
+  dialog = within(await screen.findByRole("dialog"));
+  await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
+  await vi.waitFor(() => expect(updated).not.toBeInTheDocument());
+  await userEvent.click(screen.getByRole("link", { name: "Recently deleted" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Restore" }));
+  expect(await screen.findByText("No recently deleted rules")).toBeVisible();
+  await userEvent.click(screen.getByRole("link", { name: "Back to rules" }));
+  expect(
+    await screen.findByText(
+      "The bridge closes when the river covers its marker.",
+    ),
+  ).toBeVisible();
+}, 45_000);

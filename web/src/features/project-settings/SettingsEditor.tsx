@@ -4,21 +4,39 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, fieldErrors } from "../../api/errors";
 import { keys } from "../../api/keys";
+import { PrimaryAction } from "../../shared/Actions";
 import { ConflictDialog } from "../../shared/ConflictDialog";
 import type { DraftStore } from "../../shared/draft-store";
 import { Notice } from "../../shared/Notice";
+import { SavedReceipt, useSavedReceipt } from "../../shared/SavedReceipt";
 import { ProjectPage } from "../../shared/ScreenLayout";
 import { useApi } from "../../shell/api-context";
 import { useProject } from "../../shell/project-context";
 import { useSignedInUser } from "../../shell/user-context";
 import { ProjectFields } from "./ProjectFields";
-import { DraftFeedback, aborted, useEditorDraft, visibleError } from "./editor-draft";
+import {
+  DraftFeedback,
+  aborted,
+  useEditorDraft,
+  visibleError,
+} from "./editor-draft";
 import { settingsKeys } from "./keys";
-import { equal, readChange, SettingsConflict, settingsResource, validProject, writeProject } from "./settings-data";
+import {
+  equal,
+  readChange,
+  SettingsConflict,
+  settingsResource,
+  validProject,
+  writeProject,
+} from "./settings-data";
 import type { ProjectFields as Values } from "./settings-data";
 import styles from "./Settings.module.css";
 
-export function SettingsEditor({ initial, store, rules }: {
+export function SettingsEditor({
+  initial,
+  store,
+  rules,
+}: {
   initial: Values;
   store: DraftStore;
   rules: ReactNode;
@@ -31,11 +49,17 @@ export function SettingsEditor({ initial, store, rules }: {
   const form = useId();
   const composing = useRef(false);
   const saving = useRef(false);
-  const editor = useEditorDraft(store, { accountId, projectId: id, resource: settingsResource, resourceId: id }, initial, name);
+  const editor = useEditorDraft(
+    store,
+    { accountId, projectId: id, resource: settingsResource, resourceId: id },
+    initial,
+    name,
+  );
   const [pending, setPending] = useState(false);
-  const [saved, setSaved] = useState(false);
+  const receipt = useSavedReceipt();
   const [failed, setFailed] = useState<unknown>();
   const [conflict, setConflict] = useState<Values>();
+  const [resetVersion, setResetVersion] = useState(0);
   const labels = {
     name: t("project-settings:name"),
     writing_language: t("project-settings:language"),
@@ -49,9 +73,16 @@ export function SettingsEditor({ initial, store, rules }: {
   };
   const fields = Object.keys(labels) as (keyof Values)[];
   const failure = visibleError(failed);
-  const errors = failure ? fieldErrors(failure, i18n, [...fields, "rigour.logic", "rigour.setting"]) : {};
-  const message = failure?.message ?? (failed instanceof Error && !(failed instanceof ApiError) && !aborted(failed)
-    ? t("drafts:actionFailed") : undefined);
+  const errors = failure
+    ? fieldErrors(failure, i18n, [...fields, "rigour.logic", "rigour.setting"])
+    : {};
+  const message =
+    failure?.message ??
+    (failed instanceof Error &&
+    !(failed instanceof ApiError) &&
+    !aborted(failed)
+      ? t("drafts:actionFailed")
+      : undefined);
   const ready = Boolean(editor.draft && validProject(editor.value) && !pending);
 
   async function save(compared?: Values) {
@@ -67,7 +98,7 @@ export function SettingsEditor({ initial, store, rules }: {
       });
       editor.reset(confirmed, true);
       setConflict(undefined);
-      setSaved(true);
+      receipt.saved();
     } catch (error) {
       if (error instanceof SettingsConflict) setConflict(error.latest);
       else if (!compared) setFailed(error);
@@ -82,9 +113,16 @@ export function SettingsEditor({ initial, store, rules }: {
   }
 
   function compareLabel(values: Values, field: keyof Values) {
-    if (field === "genres") return values.genres.map((code) => t(`common:codes.Genre.${code}`)).join(t("project-settings:separator"));
-    if (field === "target_forms") return values.target_forms.map((code) => t(`common:codes.TargetForm.${code}`)).join(t("project-settings:separator"));
-    if (field === "logic" || field === "setting") return t(`common:codes.Rigour.${values[field]}`);
+    if (field === "genres")
+      return values.genres
+        .map((code) => t(`common:codes.Genre.${code}`))
+        .join(t("project-settings:separator"));
+    if (field === "target_forms")
+      return values.target_forms
+        .map((code) => t(`common:codes.TargetForm.${code}`))
+        .join(t("project-settings:separator"));
+    if (field === "logic" || field === "setting")
+      return t(`common:codes.Rigour.${values[field]}`);
     return values[field];
   }
 
@@ -92,26 +130,52 @@ export function SettingsEditor({ initial, store, rules }: {
     <ProjectPage
       layout="centered"
       title={t("project-settings:title")}
-      actions={<>
-        <span className={styles.receipt} data-saved={saved || undefined} role="status">
-          {pending ? t("patterns:saving") : editor.draft ? t("patterns:unsaved") : saved ? t("project-settings:saved") : ""}
-        </span>
-        <button type="submit" form={form} className={styles.primary} disabled={!ready}>{t("project-settings:saveSettings")}</button>
-      </>}
+      actions={
+        <>
+          {pending || editor.draft ? (
+            <span className={styles.receipt} role="status">
+              {pending ? t("patterns:saving") : t("patterns:unsaved")}
+            </span>
+          ) : (
+            <SavedReceipt revision={receipt.revision} />
+          )}
+          <PrimaryAction type="submit" form={form} disabled={!ready}>
+            {t("project-settings:saveSettings")}
+          </PrimaryAction>
+        </>
+      }
     >
       <div className={styles.columns}>
         <form
           id={form}
           className={styles.projectForm}
-          onSubmit={(event) => { event.preventDefault(); void save(); }}
-          onCompositionStart={() => { composing.current = true; }}
-          onCompositionEnd={() => { composing.current = false; }}
+          onSubmit={(event) => {
+            event.preventDefault();
+            void save();
+          }}
+          onCompositionStart={() => {
+            composing.current = true;
+          }}
+          onCompositionEnd={() => {
+            composing.current = false;
+          }}
           onKeyDown={(event) => {
-            const composingNow = composing.current || event.nativeEvent.isComposing || event.keyCode === 229;
-            if (composingNow && event.key === "Enter" && !(event.target instanceof HTMLTextAreaElement)) {
+            const composingNow =
+              composing.current ||
+              event.nativeEvent.isComposing ||
+              event.keyCode === 229;
+            if (
+              composingNow &&
+              event.key === "Enter" &&
+              !(event.target instanceof HTMLTextAreaElement)
+            ) {
               event.preventDefault();
             }
-            if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s" && !composingNow) {
+            if (
+              (event.ctrlKey || event.metaKey) &&
+              event.key.toLowerCase() === "s" &&
+              !composingNow
+            ) {
               event.preventDefault();
               if (!event.repeat) void save();
             }
@@ -119,29 +183,37 @@ export function SettingsEditor({ initial, store, rules }: {
         >
           <DraftFeedback editor={editor} busy={pending} />
           <ProjectFields
+            key={resetVersion}
             value={editor.value}
             update={(field, next) => {
               editor.write({ ...editor.value, [field]: next });
-              setSaved(false);
+              receipt.clear();
               setFailed(undefined);
             }}
             errors={errors}
             disabled={pending}
           />
-          {message && !Object.keys(errors).length && <Notice tone="warning">{message}</Notice>}
+          {message && !Object.keys(errors).length && (
+            <Notice tone="warning">{message}</Notice>
+          )}
           <p className={styles.note}>{t("project-settings:simultaneous")}</p>
         </form>
         <div className={styles.ruleColumn}>{rules}</div>
       </div>
       {conflict && (
         <ConflictDialog
-          fields={fields.filter((field) => !equal(editor.value[field], conflict[field])).map((field) => ({
-            label: labels[field],
-            mine: compareLabel(editor.value, field),
-            current: compareLabel(conflict, field),
-          }))}
+          fields={fields
+            .filter((field) => !equal(editor.value[field], conflict[field]))
+            .map((field) => ({
+              label: labels[field],
+              mine: compareLabel(editor.value, field),
+              current: compareLabel(conflict, field),
+            }))}
           onClose={() => setConflict(undefined)}
-          keepCurrent={() => editor.reset(conflict, false)}
+          keepCurrent={() => {
+            editor.reset(conflict, false);
+            setResetVersion((version) => version + 1);
+          }}
           keepMine={() => save(conflict)}
         />
       )}

@@ -30,29 +30,81 @@ export const newRuleId = "new";
 export const pageSize = 12;
 
 export const genres = [
-  "wuxia", "xianxia", "xuanhuan", "fantasy", "scifi", "apocalypse",
-  "infinite_flow", "system", "suspense", "mystery", "thriller", "horror",
-  "supernatural", "crime", "history", "alt_history", "intrigue", "palace",
-  "military", "espionage", "urban", "workplace", "business", "family",
-  "youth", "literary", "biography", "romance", "sweet_romance", "angst",
-  "lgbtq", "comedy", "time_travel", "rebirth", "esports", "sports",
-  "light_novel", "children", "other",
+  "wuxia",
+  "xianxia",
+  "xuanhuan",
+  "fantasy",
+  "scifi",
+  "apocalypse",
+  "infinite_flow",
+  "system",
+  "suspense",
+  "mystery",
+  "thriller",
+  "horror",
+  "supernatural",
+  "crime",
+  "history",
+  "alt_history",
+  "intrigue",
+  "palace",
+  "military",
+  "espionage",
+  "urban",
+  "workplace",
+  "business",
+  "family",
+  "youth",
+  "literary",
+  "biography",
+  "romance",
+  "sweet_romance",
+  "angst",
+  "lgbtq",
+  "comedy",
+  "time_travel",
+  "rebirth",
+  "esports",
+  "sports",
+  "light_novel",
+  "children",
+  "other",
 ] as const satisfies readonly Genre[];
 export const targetForms = [
-  "novel", "film", "audio_drama", "web_serial", "short_drama",
-  "series", "animation", "comic",
+  "novel",
+  "film",
+  "audio_drama",
+  "web_serial",
+  "short_drama",
+  "series",
+  "animation",
+  "comic",
 ] as const satisfies readonly TargetForm[];
-export const rigours = ["high", "medium", "low"] as const satisfies readonly Rigour[];
-export const checks = ["logic", "setting", "knowledge", "motive", "providence"] as const satisfies readonly ReviewCheck[];
+export const rigours = [
+  "high",
+  "medium",
+  "low",
+] as const satisfies readonly Rigour[];
+export const checks = [
+  "logic",
+  "setting",
+  "knowledge",
+  "motive",
+  "providence",
+] as const satisfies readonly ReviewCheck[];
 
 export type Change<T extends DraftValue> = { before: T; after: T };
 
 export class SettingsConflict extends Error {
-  constructor(readonly latest: ProjectFields) { super("Project settings changed"); }
+  constructor(readonly latest: ProjectFields) {
+    super("Project settings changed");
+  }
 }
 
 export class RuleConflict extends Error {
-  constructor(readonly latest: RuleFields | null) { super("Project rule changed"); }
+  constructor(readonly latest: RuleFields | null) {
+    super("Project rule changed");
+  }
 }
 
 export function settingsPath(id: string, ruleId?: string) {
@@ -81,10 +133,16 @@ export function validProject(form: ProjectFields) {
 }
 
 function tagsOf(text: string) {
-  return text.split(/[,，、]/u).map((tag) => tag.trim()).filter(Boolean);
+  return text
+    .split(/[,，、]/u)
+    .map((tag) => tag.trim())
+    .filter(Boolean);
 }
 
-export function projectFields(project: Identity, settings: Settings): ProjectFields {
+export function projectFields(
+  project: Identity,
+  settings: Settings,
+): ProjectFields {
   return {
     name: project.name,
     writing_language: project.writing_language,
@@ -116,7 +174,8 @@ function document(form: ProjectFields): Settings {
 
 export async function loadSettings(api: Api, id: string, signal?: AbortSignal) {
   const response = await api.GET("/api/projects/{project_id}/settings", {
-    params: { path: { project_id: id } }, signal,
+    params: { path: { project_id: id } },
+    signal,
   });
   if (!response.data) throw new Error("Missing settings document");
   return response.data;
@@ -124,7 +183,9 @@ export async function loadSettings(api: Api, id: string, signal?: AbortSignal) {
 
 async function latestProject(api: Api, id: string) {
   const [project, settings] = await Promise.all([
-    api.GET("/api/projects/{identifier}", { params: { path: { identifier: id } } }),
+    api.GET("/api/projects/{identifier}", {
+      params: { path: { identifier: id } },
+    }),
     loadSettings(api, id),
   ]);
   if (!project.data) throw new Error("Missing project");
@@ -144,8 +205,10 @@ export async function writeProject(
   const currentDocument = document(latest);
   const identityChanged = !equal(identity(before), identity(after));
   const documentChanged = !equal(document(before), document(after));
-  const writeIdentity = identityChanged && !equal(currentIdentity, identity(after));
-  const writeDocument = documentChanged && !equal(currentDocument, document(after));
+  const writeIdentity =
+    identityChanged && !equal(currentIdentity, identity(after));
+  const writeDocument =
+    documentChanged && !equal(currentDocument, document(after));
   if (
     (writeIdentity && !equal(currentIdentity, identity(known))) ||
     (writeDocument && !equal(currentDocument, document(known)))
@@ -156,14 +219,16 @@ export async function writeProject(
   let confirmedDocument = currentDocument;
   if (writeIdentity) {
     const { data } = await api.PATCH("/api/projects/{identifier}", {
-      params: { path: { identifier: id } }, body: identity(after),
+      params: { path: { identifier: id } },
+      body: identity(after),
     });
     if (!data) throw new Error("Missing saved project");
     confirmedIdentity = data;
   }
   if (writeDocument) {
     const { data } = await api.PUT("/api/projects/{project_id}/settings", {
-      params: { path: { project_id: id } }, body: document(after),
+      params: { path: { project_id: id } },
+      body: document(after),
     });
     if (!data) throw new Error("Missing saved settings");
     confirmedDocument = data;
@@ -175,9 +240,19 @@ export function ruleFields(rule: Rule): RuleFields {
   return { text: rule.text, applies_to: rule.applies_to };
 }
 
-export async function loadRules(api: Api, projectId: string, offset: number, deleted: boolean, signal?: AbortSignal, limit = pageSize + 1) {
+export async function loadRules(
+  api: Api,
+  projectId: string,
+  offset: number,
+  deleted: boolean,
+  signal?: AbortSignal,
+  limit = pageSize + 1,
+) {
   const { data } = await api.GET("/api/projects/{project_id}/rules", {
-    params: { path: { project_id: projectId }, query: { offset, deleted, limit } },
+    params: {
+      path: { project_id: projectId },
+      query: { offset, deleted, limit },
+    },
     signal,
   });
   if (!data) throw new Error("Missing project rules");
@@ -188,7 +263,14 @@ export async function findRule(api: Api, projectId: string, ruleId: string) {
   // There is no rule detail route. Stop scanning as soon as the rule is found.
   const limit = 100;
   for (let offset = 0; ; offset += limit) {
-    const page = await loadRules(api, projectId, offset, false, undefined, limit);
+    const page = await loadRules(
+      api,
+      projectId,
+      offset,
+      false,
+      undefined,
+      limit,
+    );
     const rule = page.find(({ id }) => id === ruleId);
     if (rule) return ruleFields(rule);
     if (page.length < limit) return null;
@@ -196,7 +278,11 @@ export async function findRule(api: Api, projectId: string, ruleId: string) {
 }
 
 export async function writeRule(
-  api: Api, projectId: string, ruleId: string, change: Change<RuleFields>, compared?: RuleFields,
+  api: Api,
+  projectId: string,
+  ruleId: string,
+  change: Change<RuleFields>,
+  compared?: RuleFields,
 ) {
   if (ruleId === newRuleId) {
     await api.POST("/api/projects/{project_id}/rules", {
@@ -207,7 +293,8 @@ export async function writeRule(
   }
   const latest = await findRule(api, projectId, ruleId);
   if (latest && equal(latest, change.after)) return;
-  if (!latest || !equal(latest, compared ?? change.before)) throw new RuleConflict(latest);
+  if (!latest || !equal(latest, compared ?? change.before))
+    throw new RuleConflict(latest);
   await api.PATCH("/api/projects/{project_id}/rules/{rule_id}", {
     params: { path: { project_id: projectId, rule_id: ruleId } },
     body: change.after,
@@ -216,7 +303,8 @@ export async function writeRule(
 
 export function readChange<T extends DraftValue>(draft: Draft<Change<T>>) {
   const { before, after } = draft.fields;
-  if (before === undefined || after === undefined) throw new Error("Incomplete settings draft");
+  if (before === undefined || after === undefined)
+    throw new Error("Incomplete settings draft");
   return { before, after };
 }
 
