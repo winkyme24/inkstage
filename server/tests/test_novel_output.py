@@ -205,7 +205,12 @@ def test_range_and_split_archive_use_reading_order_without_unplaced_in_ranges():
         scene(3, "Third body"),
         scene(4, "Unplaced body", placed=False),
     ]
-    ctx = context(data)
+    ctx = context(
+        data,
+        marks=(
+            LayoutMark(scene_id=data[0].id, start="volume", volume_heading="A volume"),
+        ),
+    )
     output = file_output("novel")
     download = output.render(ctx, "txt", ExportOptions(first=2, last=3, split=True))
     with ZipFile(BytesIO(download.content)) as archive:
@@ -214,3 +219,19 @@ def test_range_and_split_archive_use_reading_order_without_unplaced_in_ranges():
     assert "第二章" in first and "Second body" in first
     assert "第三章" in last and "Third body" in last
     assert "First body" not in first and "Unplaced body" not in last
+    assert "A volume" in first and "A volume" not in last
+
+
+def test_extra_paragraph_spacing_does_not_expand_existing_empty_lines():
+    ctx = context(
+        [scene(1, "First\nSecond\n\nThird"), scene(2, None)],
+        settings=LayoutSettings(
+            paragraph_indent=False,
+            empty_line_between_paragraphs=True,
+            missing_text="omit",
+        ),
+    )
+    book = file_output("novel").render(ctx, "txt", ExportOptions())
+    assert b"First\r\n\r\nSecond\r\n\r\nThird" in book.content
+    assert "【此处缺".encode() not in book.content
+    assert book.report.empty_chapters == [UUID(int=2)]
