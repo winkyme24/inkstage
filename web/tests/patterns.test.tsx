@@ -5,10 +5,11 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router";
 import { I18nextProvider } from "react-i18next";
@@ -43,6 +44,36 @@ import {
 } from "../src/shared/ScreenLayout";
 
 afterEach(cleanup);
+
+it("can return focus to a replacement after a dialog closes", async () => {
+  function Surface() {
+    const [open, setOpen] = useState(false);
+    const next = useRef<HTMLButtonElement>(null);
+    return (
+      <>
+        <button type="button" onClick={() => setOpen(true)}>
+          Open
+        </button>
+        <button type="button" ref={next}>
+          Replacement
+        </button>
+        <Dialog
+          open={open}
+          onOpenChange={setOpen}
+          title="Change"
+          restoreFocus={() => next.current}
+        />
+      </>
+    );
+  }
+  await show("en", <Surface />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Open" }));
+  await user.keyboard("{Escape}");
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Replacement" })).toHaveFocus(),
+  );
+});
 
 async function show(locale: "en" | "zh-CN", children: ReactNode) {
   const language = await initializeI18n(locale);
