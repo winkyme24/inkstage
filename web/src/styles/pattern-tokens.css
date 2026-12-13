@@ -40,9 +40,13 @@
   --pattern-search-gap: 14px;
   --pattern-editor-gap: 15px;
   --pattern-editor-columns: repeat(2, minmax(0, 1fr));
+  --pattern-split-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  --pattern-split-border: var(--border-width);
+  --pattern-split-inset: 2.5vw;
   --pattern-editor-placeholder: 8rem;
   --pattern-editor-meta-height: 40px;
   --pattern-editor-meta-gap: 9px;
+  --pattern-state-select-height: 24px;
   --pattern-editor-text-top: 4.6vh;
   --pattern-editor-text-bottom: 2vh;
   --pattern-outline-title-size: clamp(34px, 2.5vw, 48px);
@@ -142,6 +146,9 @@
 @media (max-width: 1100px) {
   :root {
     --pattern-editor-columns: minmax(0, 1fr);
+    --pattern-split-columns: minmax(0, 1fr);
+    --pattern-split-border: var(--space-0);
+    --pattern-split-inset: var(--space-0);
   }
 }
 
