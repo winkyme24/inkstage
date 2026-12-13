@@ -259,7 +259,9 @@ it("renames only the name, deletes, forgets the remembered project and restores 
   expect(within(removal).getByText(/restore it later/u)).toBeVisible();
   expect(
     within(removal).getByRole("button", { name: "Export project file first" }),
-  ).toBeVisible();
+  ).toHaveAccessibleDescription(
+    "The exported project file leaves out model keys, usage, help runs and their results, adoption records, and recently deleted items.",
+  );
   await user.click(
     within(removal).getByRole("button", { name: "Delete project" }),
   );

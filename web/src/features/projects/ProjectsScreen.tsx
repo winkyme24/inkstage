@@ -457,6 +457,7 @@ function ProjectDeletionDialog({
 }) {
   const { t } = useTranslation();
   const api = useApi();
+  const exportNote = useId();
   const [error, setError] = useState<string>();
   const [exporting, setExporting] = useState(false);
 
@@ -534,6 +535,7 @@ function ProjectDeletionDialog({
       beforeConfirm={
         !restoring && (
           <QuietAction
+            aria-describedby={exportNote}
             aria-disabled={exporting || undefined}
             onClick={() => void exportBundle()}
           >
@@ -542,6 +544,11 @@ function ProjectDeletionDialog({
         )
       }
     >
+      {!restoring && (
+        <p id={exportNote} className={styles.exportNote}>
+          {t("projects:exportExclusions")}
+        </p>
+      )}
       {error && <Notice tone="warning">{error}</Notice>}
     </ConfirmDialog>
   );

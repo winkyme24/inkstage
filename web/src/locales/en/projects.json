@@ -13,6 +13,7 @@
   "delete": "Delete project",
   "deleteDescription": "This project will leave the active list. You can restore it later from Recently deleted projects.",
   "exportFirst": "Export project file first",
+  "exportExclusions": "The exported project file leaves out model keys, usage, help runs and their results, adoption records, and recently deleted items.",
   "exporting": "Exporting…",
   "restore": "Restore",
   "restoreNamed": "Restore {{name}}",

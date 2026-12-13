@@ -13,6 +13,7 @@
   "delete": "删除项目",
   "deleteDescription": "这个项目将从列表移除。以后可以在「最近删除的项目」中恢复。",
   "exportFirst": "先导出项目包",
+  "exportExclusions": "导出的项目包不包含模型密钥、用量、求助记录及结果、采纳记录和最近删除的内容。",
   "exporting": "正在导出…",
   "restore": "恢复",
   "restoreNamed": "恢复「{{name}}」",
