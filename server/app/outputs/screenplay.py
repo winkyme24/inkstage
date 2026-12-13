@@ -269,7 +269,7 @@ def plain_paragraphs(book: Publication) -> Iterable[str]:
         yield from (paragraph.text for paragraph in book.front)
     for section in book.sections:
         yield ""
-        if section.kind != "script":
+        if section.heading is not None:
             yield section.heading
         yield from (paragraph.text for paragraph in section.body)
 
@@ -322,7 +322,7 @@ class ScreenplayOutput:
                 sections.append(
                     Section(
                         "script" if episode.heading is None else "chapter",
-                        episode.heading or "",
+                        episode.heading,
                         1,
                         body,
                     )

@@ -32,7 +32,12 @@ from app.services.scene_budget import (
     project_budget,
     scene_spend,
 )
-from app.services.scene_context import CallBlock, PreparedScene, Prompt
+from app.services.scene_context import (
+    CallBlock,
+    PreparedScene,
+    Prompt,
+    scene_context_digest,
+)
 from app.services.scene_context_data import (
     ContextBlock,
     ContextSizePreview,
@@ -290,6 +295,7 @@ async def prepare_screenplay_calls(
                 call,
                 ContextSizePreview(
                     context_size="standard",
+                    context_digest=scene_context_digest((), (call,)),
                     available=True,
                     common_characters=0,
                     limit=characters,

@@ -32,6 +32,7 @@ def test_scene_version_writes_are_limited_to_the_store():
         "db/migrations/versions/0016_output_tables.py",
         "db/migrations/versions/0018_scene_version_numbers.py",
         "services/bundle_scenes.py",
+        "services/manuscript_import/store.py",
         "services/scene_adaptations.py",
         "services/scene_assembly.py",
         "services/scene_context.py",

@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import select, true
+from sqlalchemy import case, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
@@ -339,6 +339,67 @@ class SceneStore:
         return await self._create(
             plan, position, created_at=created_at, deleted_at=deleted_at
         )
+
+    async def manuscript_positions(
+        self,
+        count: int,
+        after_id: UUID | None,
+    ) -> tuple[list[Scene], int, list[int]]:
+        """Reserve consecutive positions while the caller holds the project lock."""
+        ordered = await self._placed()
+        index = len(ordered)
+        if after_id is not None:
+            anchor = await self.manuscript_anchor(after_id)
+            index = next(i + 1 for i, row in enumerate(ordered) if row.id == anchor.id)
+        lower = (ordered[index - 1].narrative_pos or 0) if index else 0
+        upper = (
+            (ordered[index].narrative_pos or 0)
+            if index < len(ordered)
+            else MAX_POSITION + 1
+        )
+        step = min(POSITION_GAP, (upper - lower - 1) // max(1, count))
+        if not count or step:
+            return (
+                ordered,
+                index,
+                [lower + step * (offset + 1) for offset in range(count)],
+            )
+        if (len(ordered) + count) * POSITION_GAP > MAX_POSITION:
+            raise AppError("internal_error", 500)
+        for start in range(0, len(ordered), 200):
+            positions = {
+                scene.id: (offset + 1 + (count if offset >= index else 0))
+                * POSITION_GAP
+                for offset, scene in enumerate(ordered[start : start + 200], start)
+            }
+            await self.all.update_many(
+                positions, narrative_pos=case(positions, value=Scene.id)
+            )
+        return (
+            ordered,
+            index,
+            [(index + offset + 1) * POSITION_GAP for offset in range(count)],
+        )
+
+    async def manuscript_anchor(self, after_id: UUID) -> Scene:
+        anchor = await self.live.get(after_id)
+        if anchor.narrative_pos is None:
+            raise invalid_field("body.choices.after_scene_id", "reference_missing")
+        return anchor
+
+    async def scenes_with_manuscript_links(self, scene_ids: list[UUID]) -> set[UUID]:
+        linked: set[UUID] = set()
+        for start in range(0, len(scene_ids), 200):
+            batch = scene_ids[start : start + 200]
+            cast = await self._cast.list(
+                limit=None, extra=(SceneCast.scene_id.in_(batch),)
+            )
+            nodes = await self._links.list(
+                limit=None, extra=(SceneNode.scene_id.in_(batch),)
+            )
+            linked.update(row.scene_id for row in cast)
+            linked.update(row.scene_id for row in nodes)
+        return linked
 
     async def import_scenes(self, records: list[ImportedScene]) -> list[Scene]:
         """Bulk-create scene plans in the new project's import transaction."""
