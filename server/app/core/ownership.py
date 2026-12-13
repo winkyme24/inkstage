@@ -9,6 +9,7 @@ from sqlalchemy import ForeignKey, Select, Uuid, event, insert, inspect, select,
 from sqlalchemy.engine import Result
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, ORMExecuteState, Session, mapped_column
+from sqlalchemy.orm.interfaces import ORMOption
 from sqlalchemy.sql import visitors
 from sqlalchemy.sql.elements import ClauseElement, ColumnElement, TextClause
 from sqlalchemy.sql.roles import OrderByRole
@@ -182,6 +183,7 @@ class OwnedRepository[Model: OwnedMixin]:
         extra: tuple[ColumnElement[bool], ...] = (),
         newest_first: bool = False,
         order_by: tuple[OrderByRole, ...] = (),
+        options: tuple[ORMOption, ...] = (),
     ) -> list[Model]:
         created_at, identifier = self.model.created_at, self.model.id
         order = (
@@ -191,6 +193,7 @@ class OwnedRepository[Model: OwnedMixin]:
         )
         rows = await self.session.scalars(
             self._select_visible(*extra)
+            .options(*options)
             .order_by(*(order_by or order))
             .offset(offset)
             .limit(limit)

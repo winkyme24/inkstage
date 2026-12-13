@@ -10,7 +10,7 @@ from app.ai.router import AiRouter
 from app.db.models import ModelCall
 from app.services.assist.tools import read_prompt
 from tests.isolation.test_adoption import item_path, make_node, outline_url
-from tests.isolation.test_assist import PREFIX, Script
+from tests.isolation.test_assist import PREFIX, Script, enqueue
 from tests.isolation.test_assist import configured as configured
 from tests.isolation.test_outline_assist_tools import (
     options,
@@ -165,8 +165,10 @@ async def test_whole_outline_here_contains_only_placed_nodes_up_to_cap(
     assert run["manifest"]["surroundings"] == placed[:200]
 
 
-async def test_empty_and_unanchorable_findings(client, configured):
-    _, project, _, _ = configured
+async def test_empty_and_unanchorable_findings(
+    client: AsyncClient, configured: tuple[UUID, UUID, Script, AiRouter]
+) -> None:
+    _, project, fake, _ = configured
     left = await make_node(client, project, "First")
     right = await make_node(client, project, "Second")
     unknown = str(uuid4())
@@ -184,7 +186,15 @@ async def test_empty_and_unanchorable_findings(client, configured):
             False,
         ),
     ):
-        _, run = await run_tool(client, configured, "stress_test", {}, items)
+        fake.response = json.dumps({"items": items})
+        queued = await enqueue(client, project, tool="stress_test", anchor={}, input={})
+        run_id = UUID(queued["id"])
+        # A run removed from the runner has already finished.
+        if task := fake.app.state.runner._tasks.get(run_id):
+            await task
+        response = await client.get(f"{PREFIX.format(project_id=project)}/{run_id}")
+        assert response.status_code == 200, response.text
+        run = response.json()
         assert run["status"] == "succeeded" and run["partial"] is partial
         assert [item["content"] for item in run["items"]] == [
             item["content"] for item in expected

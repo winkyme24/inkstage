@@ -1,6 +1,6 @@
 import secrets
 from datetime import timedelta
-from typing import Annotated, Literal
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Request, Response
@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validat
 from sqlalchemy import delete, select
 
 from app.core.auth import COOKIE_NAME, CurrentUser
-from app.core.config import Settings
+from app.core.config import Locale, Settings
 from app.core.errors import AppError
 from app.core.permissions import Role
 from app.core.security import LoginThrottle, Passwords, token_digest
@@ -23,7 +23,6 @@ Email = Annotated[
     UserText, Field(min_length=3, max_length=254, pattern=r"^[^@\s]+@[^@\s]+$")
 ]
 Password = Annotated[UserText, Field(min_length=10, max_length=1024)]
-type Locale = Literal["en", "zh-CN"]
 
 
 class LoginInput(BaseModel):

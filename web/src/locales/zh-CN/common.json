@@ -12,6 +12,12 @@
       "node": "大纲节点",
       "span": "大纲区段"
     },
+    "AnchorOutcome": {
+      "gone": "锚点已不存在",
+      "kept": "保留锚点",
+      "restored": "已恢复锚点",
+      "shared": "与另一次采纳共用锚点"
+    },
     "CallStatus": {
       "ok": "已完成",
       "error": "失败",
@@ -33,6 +39,11 @@
       "active": "已启用",
       "disabled": "已停用",
       "invalid": "未通过"
+    },
+    "EffectStatus": {
+      "changed": "已改动",
+      "gone": "已不存在",
+      "untouched": "未改动"
     },
     "EntityKind": {
       "character": "人物",
@@ -71,6 +82,19 @@
       "hard": "严重",
       "soft": "一般",
       "minor": "轻微"
+    },
+    "GapOutcome": {
+      "gone": "空位已不存在",
+      "kept": "保持空位现状",
+      "restored": "已恢复空位",
+      "restored_elsewhere": "空位已恢复至其他位置"
+    },
+    "GapParent": {
+      "depth_limit": "已达深度上限",
+      "gone": "父节点已不存在",
+      "present": "父节点仍在",
+      "root": "顶层",
+      "unplaced": "父节点未定位"
     },
     "Genre": {
       "alt_history": "架空历史",
@@ -228,6 +252,20 @@
       "enrich_cast": "丰富群像",
       "stress_test": "推演检查",
       "arrange": "排序"
+    },
+    "UndoEffectKind": {
+      "anchor": "锚点",
+      "card": "卡片",
+      "gap": "空位",
+      "node": "节点",
+      "piece": "片段"
+    },
+    "UndoEffectReason": {
+      "edited": "已编辑",
+      "has_children": "有子节点",
+      "moved": "已移动",
+      "referenced": "仍被引用",
+      "replaced": "已被另一次采纳替换"
     },
     "Unit": {
       "token_in": "输入词元",
