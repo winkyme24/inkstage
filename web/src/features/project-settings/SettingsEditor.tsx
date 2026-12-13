@@ -49,14 +49,24 @@ export function SettingsEditor({
   const form = useId();
   const composing = useRef(false);
   const saving = useRef(false);
+  const receipt = useSavedReceipt();
   const editor = useEditorDraft(
     store,
     { accountId, projectId: id, resource: settingsResource, resourceId: id },
     initial,
     name,
+    (settled) => {
+      if (!saving.current) {
+        refresh();
+        if (settled) {
+          setFailed(undefined);
+          setConflict(undefined);
+          receipt.saved();
+        }
+      }
+    },
   );
   const [pending, setPending] = useState(false);
-  const receipt = useSavedReceipt();
   const [failed, setFailed] = useState<unknown>();
   const [conflict, setConflict] = useState<Values>();
   const [resetVersion, setResetVersion] = useState(0);
@@ -85,6 +95,12 @@ export function SettingsEditor({
       : undefined);
   const ready = Boolean(editor.draft && validProject(editor.value) && !pending);
 
+  function refresh() {
+    void cache.invalidateQueries({ queryKey: keys.project(id) });
+    void cache.invalidateQueries({ queryKey: keys.projects });
+    void cache.invalidateQueries({ queryKey: settingsKeys.document(id) });
+  }
+
   async function save(compared?: Values) {
     const draft = editor.draft;
     if (!draft || !ready || composing.current || saving.current) return;
@@ -96,7 +112,7 @@ export function SettingsEditor({
       await store.save(draft, async () => {
         confirmed = await writeProject(api, id, readChange(draft), compared);
       });
-      editor.reset(confirmed);
+      editor.confirm(confirmed);
       setConflict(undefined);
       receipt.saved();
     } catch (error) {
@@ -106,9 +122,7 @@ export function SettingsEditor({
     } finally {
       saving.current = false;
       setPending(false);
-      void cache.invalidateQueries({ queryKey: keys.project(id) });
-      void cache.invalidateQueries({ queryKey: keys.projects });
-      void cache.invalidateQueries({ queryKey: settingsKeys.document(id) });
+      refresh();
     }
   }
 
@@ -181,7 +195,7 @@ export function SettingsEditor({
             }
           }}
         >
-          <DraftFeedback editor={editor} busy={pending} />
+          <DraftFeedback editor={editor} busy={pending} showFailure={!failed} />
           <ProjectFields
             key={resetVersion}
             value={editor.value}
@@ -211,7 +225,7 @@ export function SettingsEditor({
             }))}
           onClose={() => setConflict(undefined)}
           keepCurrent={() => {
-            editor.reset(conflict);
+            editor.discard(conflict);
             setResetVersion((version) => version + 1);
           }}
           keepMine={() => save(conflict)}

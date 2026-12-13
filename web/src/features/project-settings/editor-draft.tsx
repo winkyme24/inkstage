@@ -16,6 +16,7 @@ export function useEditorDraft<T extends DraftValue>(
   scope: DraftScope,
   initial: T,
   title: string,
+  onSaved: (settled: boolean) => void,
 ) {
   const list = () => store.list(scope.accountId, scope) as Draft<Change<T>>[];
   const [base, setBase] = useState(initial);
@@ -26,8 +27,45 @@ export function useEditorDraft<T extends DraftValue>(
     list().filter((entry) => entry.tabId !== store.tabId),
   );
   const [stored, setStored] = useState(() => !draft || store.isStored(draft));
+  const current = useRef(draft);
+  const saved = useRef(onSaved);
+  saved.current = onSaved;
   const latestScope = useRef(scope);
   latestScope.current = scope;
+  const { accountId, projectId, resource, resourceId } = scope;
+  useEffect(
+    () =>
+      store.subscribe(
+        (event) => {
+          const own = current.current;
+          if (!own || event.draft.tabId !== store.tabId) return;
+          if (event.kind === "saved") {
+            if (
+              event.draft.version !== own.version &&
+              event.previousVersion !== own.version
+            )
+              return;
+            const confirmed = (event.draft as Draft<Change<T>>).fields.after;
+            if (confirmed !== undefined) setBase(confirmed);
+            const next = event.current as Draft<Change<T>> | undefined;
+            current.current = next;
+            setDraft(next);
+            setStored(!next || store.isStored(next));
+            saved.current(!next);
+          } else if (
+            event.kind === "failed" &&
+            event.draft.version === own.version
+          ) {
+            const failed = event.draft as Draft<Change<T>>;
+            current.current = failed;
+            setDraft(failed);
+            setStored(store.isStored(failed));
+          }
+        },
+        { accountId, projectId, resource, resourceId },
+      ),
+    [accountId, projectId, resource, resourceId, store],
+  );
   useEffect(() => {
     function refresh() {
       const current = latestScope.current;
@@ -40,9 +78,10 @@ export function useEditorDraft<T extends DraftValue>(
     return () => window.removeEventListener("storage", refresh);
   }, [store]);
 
-  function write(after: T, before = draft?.fields.before ?? base) {
+  function write(after: T, before = current.current?.fields.before ?? base) {
     // The API has no revision. The draft carries its real starting values.
     const result = store.write<Change<T>>(scope, 0, title, { before, after });
+    current.current = result.draft;
     setDraft(result.draft);
     setStored(result.stored);
     return result.draft;
@@ -54,8 +93,10 @@ export function useEditorDraft<T extends DraftValue>(
     write(after, before);
   }
 
-  function reset(value: T) {
-    if (draft) store.discard(draft);
+  function discard(value: T) {
+    if (current.current && !store.discard(current.current))
+      throw new Error("Draft could not be discarded");
+    current.current = undefined;
     setBase(value);
     setDraft(undefined);
     setStored(true);
@@ -68,16 +109,21 @@ export function useEditorDraft<T extends DraftValue>(
     stored,
     write,
     open,
-    reset,
+    discard,
+    confirm(value: T) {
+      if (!current.current) setBase(value);
+    },
   };
 }
 
 export function DraftFeedback<T extends DraftValue>({
   editor,
   busy,
+  showFailure = true,
 }: {
   editor: ReturnType<typeof useEditorDraft<T>>;
   busy?: boolean;
+  showFailure?: boolean;
 }) {
   const { t } = useTranslation();
   const [copyError, setCopyError] = useState(false);
@@ -105,6 +151,9 @@ export function DraftFeedback<T extends DraftValue>({
           {t("project-settings:localDraftFailed")}
           {copyError && <p>{t("drafts:copyFailed")}</p>}
         </Notice>
+      )}
+      {editor.draft?.failed && !busy && showFailure && (
+        <Notice tone="warning">{t("drafts:autosavePaused")}</Notice>
       )}
       {!editor.draft &&
         editor.others.map((entry) => (

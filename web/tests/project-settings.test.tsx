@@ -1,16 +1,18 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { fireEvent, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { expect, it, vi } from "vitest";
+import { createApi } from "../src/api/client";
 import type { components } from "../src/api/schema";
 import "../src/features/project-settings/project-settings.route";
 import {
   projectFields,
   settingsResource,
 } from "../src/features/project-settings/settings-data";
-import { DraftStore } from "../src/shared/draft-store";
+import { initializeI18n } from "../src/locales/i18n";
+import { DraftStore, getDraftStore } from "../src/shared/draft-store";
 import {
   account,
   accessible,
@@ -48,7 +50,7 @@ function mockSettings() {
   );
 }
 
-it("saves a copy of a draft from another window with its source intact", async () => {
+it("updates an open editor after a background save and keeps the source of its copied draft", async () => {
   mockSettings();
   let saved = original;
   server.use(
@@ -75,7 +77,11 @@ it("saves a copy of a draft from another window with its source intact", async (
   expect(screen.getByRole("textbox", { name: "Theme" })).toHaveValue(
     after.theme,
   );
-  await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
+  const api = createApi(await initializeI18n("en"), () => {});
+  const store = await getDraftStore();
+  await act(async () => {
+    await store.flush(account.id, api);
+  });
   await vi.waitFor(() => expect(saved.theme).toBe(after.theme));
   await vi.waitFor(() =>
     expect(

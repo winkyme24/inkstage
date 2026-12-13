@@ -49,15 +49,21 @@ export function RuleEditor({
   const api = useApi();
   const { id, name, writing_language: language } = useProject();
   const { id: accountId } = useSignedInUser();
+  const saving = useRef(false);
   const editor = useEditorDraft(
     store,
     { accountId, projectId: id, resource: ruleResource, resourceId: ruleId },
     initial,
     name,
+    (settled) => {
+      if (!saving.current) {
+        refresh();
+        if (settled) setFailed(undefined);
+      }
+    },
   );
   const form = useRef<HTMLFormElement>(null);
   const composing = useRef(false);
-  const saving = useRef(false);
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState<unknown>();
   const [conflict, setConflict] = useState<RuleFields>();
@@ -110,7 +116,7 @@ export function RuleEditor({
       await store.save(draft, () =>
         writeRule(api, id, ruleId, readChange(draft), compared),
       );
-      editor.reset(value);
+      editor.confirm(value);
       saved();
     } catch (error) {
       if (error instanceof RuleConflict) {
@@ -204,7 +210,7 @@ export function RuleEditor({
             }
           }}
         >
-          <DraftFeedback editor={editor} busy={pending} />
+          <DraftFeedback editor={editor} busy={pending} showFailure={!failed} />
           <Field
             label={t("project-settings:ruleText")}
             error={errors.text}
@@ -287,7 +293,7 @@ export function RuleEditor({
           ]}
           onClose={() => setConflict(undefined)}
           keepCurrent={() => {
-            editor.reset(conflict);
+            editor.discard(conflict);
             close();
           }}
           keepMine={() => save(conflict)}
