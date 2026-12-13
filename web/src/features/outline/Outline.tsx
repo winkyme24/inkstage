@@ -1109,7 +1109,7 @@ export function Outline() {
           )}
         />
         <WrittenAs
-          key={selected}
+          key={"written-as:" + selected}
           nodeId={selected}
           sceneIds={node.data.scene_ids ?? []}
           beforeCreate={async () => {

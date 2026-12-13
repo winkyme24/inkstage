@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { components } from "../src/api/schema";
@@ -69,8 +69,12 @@ async function setup(page: Page, locale: keyof typeof labels) {
   return ((await result.json()) as components["schemas"]["ProjectOutput"]).id;
 }
 
-async function confirm(page: Page, label: string) {
-  await page.getByRole("button", { name: label, exact: true }).click();
+async function confirm(
+  page: Page,
+  label: string,
+  scope: Page | Locator = page,
+) {
+  await scope.getByRole("button", { name: label, exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: label, exact: true }).click();
   await expect(dialog).toBeHidden();
@@ -133,7 +137,11 @@ for (const locale of ["en", "zh-CN"] as const) {
       await page.keyboard.press("Escape");
       await confirm(page, words.delete);
       await page.getByRole("button", { name: words.trash }).click();
-      await confirm(page, words.restore);
+      await confirm(
+        page,
+        words.restore,
+        page.getByRole("table", { name: words.trash }),
+      );
       await page.goto(chosen);
       await expect(draft).toHaveValue(updated);
       await page.getByRole("button", { name: words.back }).click();

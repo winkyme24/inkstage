@@ -34,6 +34,7 @@ export function RecentlyDeletedScenes({
     scene: SceneSummary;
   }>();
   const [failure, setFailure] = useState<string>();
+  const [erased, setErased] = useState<string>();
   const deleted = useQuery({
     queryKey: sceneKeys.deleted(project.id),
     queryFn: ({ signal }) => listDeletedScenes(api, project.id, signal),
@@ -49,6 +50,11 @@ export function RecentlyDeletedScenes({
         <h1>{t("scenes:recentlyDeleted")}</h1>
         <QuietAction onClick={onBack}>{t("scenes:back")}</QuietAction>
       </div>
+      {erased && (
+        <Notice tone="success">
+          {t("scenes:eraseReceipt", { title: erased })}
+        </Notice>
+      )}
       {deleted.isPending ? (
         <LoadingState />
       ) : deleted.error ? (
@@ -133,6 +139,7 @@ export function RecentlyDeletedScenes({
             try {
               if (action.kind === "erase") {
                 await eraseScene(api, project.id, action.scene);
+                setErased(action.scene.title);
                 await deleted.refetch();
               } else {
                 const restored = await restoreScene(
