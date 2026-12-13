@@ -15,6 +15,8 @@ from app.db.models import Entity, OutlineNode, Project, Scene, SceneCast, SceneN
 from app.services.entity_data import invalid_field
 from app.services.outline import OutlineStore, outline_tree
 from app.services.outline_order import POSITION_GAP
+from app.services.output_data import LayoutChange
+from app.services.output_layouts import OutputLayouts
 from app.services.projects import ProjectChildRepository, project_repository
 from app.services.scene_data import (
     CastEntry,
@@ -125,6 +127,8 @@ class SceneStore:
         self._cast = ProjectChildRepository(session, SceneCast, project, true())
         self._links = ProjectChildRepository(session, SceneNode, project, true())
         self._nodes = OutlineStore(session, project)
+        self._layouts = OutputLayouts(session, project)
+        self.layout_changes: list[LayoutChange] = []
 
     async def lock(self, *, include_deleted: bool = False) -> Project:
         return await project_repository(
@@ -316,8 +320,13 @@ class SceneStore:
         self, plan: ScenePlan, *, place: bool = False, before_id: UUID | None = None
     ) -> Scene:
         await self.lock()
+        before = await self._layouts.snapshot()
         position = await self._placement(place=place, before_id=before_id)
-        return await self._create(plan, position)
+        row = await self._create(plan, position)
+        self.layout_changes = await self._layouts.scene_changed(
+            before, row.id, act="create"
+        )
+        return row
 
     async def import_scene(
         self,
@@ -363,6 +372,7 @@ class SceneStore:
 
     async def create_from_node(self, node_id: UUID) -> Scene:
         await self.lock()
+        before = await self._layouts.snapshot()
         node = await self._nodes.get(node_id)
         outline = [row.id for row in await self._outline_order()]
         earlier = set(outline[: outline.index(node_id) + 1])
@@ -380,10 +390,14 @@ class SceneStore:
                 limit=None, extra=(Entity.id.in_(card_ids), Entity.kind == "character")
             )
         ]
-        return await self._create(
+        row = await self._create(
             ScenePlan(title=node.title, cast=cast, outline_node_ids=[node.id]),
             position,
         )
+        self.layout_changes = await self._layouts.scene_changed(
+            before, row.id, act="create"
+        )
+        return row
 
     async def _placed(self, *, excluding: UUID | None = None) -> list[Scene]:
         return await self.all.list(
@@ -423,15 +437,20 @@ class SceneStore:
         await self.lock()
         scene = await self.live.get(scene_id, for_update=True)
         check_revision(scene.revision, revision)
+        before = await self._layouts.snapshot()
         position = await self._placement(
             place=place, before_id=before_id, excluding=scene_id
         )
-        return await self.live.update(
+        row = await self.live.update(
             scene_id,
             narrative_pos=position,
             revision=revision + 1,
             updated_at=utc_now(),
         )
+        self.layout_changes = await self._layouts.scene_changed(
+            before, row.id, act="move"
+        )
+        return row
 
     async def _placement(
         self, *, place: bool, before_id: UUID | None, excluding: UUID | None = None
@@ -525,9 +544,13 @@ class SceneStore:
         await self.lock()
         scene = await self.live.get(scene_id, for_update=True)
         check_revision(scene.revision, revision)
+        before = await self._layouts.snapshot()
         now = utc_now()
         await self.live.update(
             scene_id, deleted_at=now, updated_at=now, revision=revision + 1
+        )
+        self.layout_changes = await self._layouts.scene_changed(
+            before, scene_id, act="delete"
         )
 
     async def restore(self, scene_id: UUID, *, revision: int | None = None) -> Scene:
@@ -535,9 +558,14 @@ class SceneStore:
         scene = await self.trash.get(scene_id, for_update=True)
         if revision is not None:
             check_revision(scene.revision, revision)
-        return await self.trash.update(
+        before = await self._layouts.snapshot()
+        row = await self.trash.update(
             scene_id, deleted_at=None, updated_at=utc_now(), revision=scene.revision + 1
         )
+        self.layout_changes = await self._layouts.scene_changed(
+            before, scene_id, act="restore"
+        )
+        return row
 
     async def set_budget(self, scene_id: UUID, budget_nusd: int | None) -> Scene:
         await self.lock()

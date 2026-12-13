@@ -131,7 +131,9 @@ async def test_scene_drafts_conflicts_choices_and_erase(client, configured, capl
         json={"revision": 4, "version_id": choice_id},
     )
     assert not (await send(client, "GET", url))["draft_differs"]
-    assert await send(client, "DELETE", url, status=204, params={"revision": 2}) is None
+    assert await send(client, "DELETE", url, params={"revision": 2}) == {
+        "layout_changes": []
+    }
     await send(client, "GET", url, status=404)
     assert (await send(client, "GET", url, params={"deleted": True}))["revision"] == 3
     assert (await send(client, "GET", f"{outline}/{node_id}"))["scene_ids"] == []
@@ -144,7 +146,7 @@ async def test_scene_drafts_conflicts_choices_and_erase(client, configured, capl
     await send(
         client, "PUT", draft, json={"revision": 5, "text": "Prose after restore"}
     )
-    await send(client, "DELETE", url, status=204, params={"revision": 4})
+    await send(client, "DELETE", url, params={"revision": 4})
     await send(client, "POST", f"{url}/erase", status=409, json={"revision": 3})
     await send(client, "DELETE", f"{url}/chosen", params={"deleted": True})
     await send(client, "DELETE", f"{archive}/{choice_id}", status=204)
@@ -153,7 +155,7 @@ async def test_scene_drafts_conflicts_choices_and_erase(client, configured, capl
     )
     await send(client, "POST", f"{url}/restore", json={"revision": 5})
     assert (await send(client, "GET", draft))["text"] == "Prose after restore"
-    await send(client, "DELETE", url, status=204, params={"revision": 6})
+    await send(client, "DELETE", url, params={"revision": 6})
     await send(client, "POST", f"{url}/erase", status=204, json={"revision": 7})
     assert not await send(client, "GET", archive, params={"deleted": True})
     await send(client, "POST", f"{url}/restore", json={"revision": 8})
@@ -402,7 +404,7 @@ async def test_conflict_retries_empty_draft_deleted_preview_and_note_guard(
     save = await send(
         client, "PUT", f"{url}/draft", json={"revision": 2, "text": "More prose"}
     )
-    await send(client, "DELETE", url, status=204, params={"revision": 1})
+    await send(client, "DELETE", url, params={"revision": 1})
     await send(client, "GET", f"{url}/draft", status=404)
     assert await send(client, "GET", f"{url}/draft", params={"deleted": True}) == save
 

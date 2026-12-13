@@ -491,19 +491,19 @@ No scene, version, draft or prompt text is ever logged (rule 1).
 
 One PR each. "Final" means architect final review after the coordinator's. F-numbers and B-numbers are those of `frontend.md` section 13.
 
-| # | Task | Needs | Review |
-| --- | --- | --- | --- |
-| S1a | Tables and migration; stores for scenes, cast, node links, versions, drafts, with the five moments, origins, erasure and the immutability guard; bundle version 2 with import; the adoption and undo changes of section 8 with their guard tests and the two document edits of section 7. No routes | — | **final** (tables, ownership, bundle, guards) |
-| S1b | Routes for all of the above; choosing; the conflict path; delete, restore and erase; the assembly and its report; Markdown; isolation for every route | S1a | **final** (removal and restore of the author's text) |
-| S2 | The `writing` endpoint; context assembly with both sizes, the caps, the reveal lines of D9 and the manifest; `context-preview` without the estimate | S1b | **final** (what is sent to a provider) |
-| S3a | `scene_approaches` and `scene_write`: prompt files from the appendix, the run executor, streaming with the text in the poll, unfinished versions, orderly shutdown, unknown usage for unfinished streams, per-version cost, the README sentence; measured figures for one scene in the PR | S2 | **final** (money, prompts) |
-| S3b | The estimate and the budget question | S3a | **final** (money) |
-| S4 | `scene_revise` and `scene_continue` | S3a | coordinator |
-| V1 | Mock-ups of the three views and the states, from the brief; the owner approves | — | owner |
-| F-S0 | Route and navigation entry; scene list with create, rename and reorder; plan view (links, cast, place, notes, reveals); the writing settings with the style samples | F2a, S1b | coordinator |
-| F-S1 | Working draft with the draft store; the two-window conflict; save as a version, choose, history; "draft differs" and the export report; delete, restore and erase; "written as" on the outline. With a two-window smoke test | F-S0, F6, F7 | coordinator |
-| F-S2 | Approaches, runs with text arriving, compare, paragraph picking, what is sent, cost, the budget question | F-S1, F8, S3b | coordinator |
-| F-S3 | Revise and continue on screen, with unchanged paragraphs marked | F-S2, S4 | coordinator |
+| # | Task | Needs | Review | Status on main |
+| --- | --- | --- | --- | --- |
+| S1a | Tables and migration; stores for scenes, cast, node links, versions, drafts, with the five moments, origins, erasure and the immutability guard; bundle version 2 with import; the adoption and undo changes of section 8 with their guard tests and the two document edits of section 7. No routes | — | **final** (tables, ownership, bundle, guards) | Done ([#85](https://github.com/winkyme24/inkstage/pull/85)) |
+| S1b | Routes for all of the above; choosing; the conflict path; delete, restore and erase; the assembly and its report; Markdown; isolation for every route | S1a | **final** (removal and restore of the author's text) | Done ([#96](https://github.com/winkyme24/inkstage/pull/96)) |
+| S2 | The `writing` endpoint; context assembly with both sizes, the caps, the reveal lines of D9 and the manifest; `context-preview` without the estimate | S1b | **final** (what is sent to a provider) | Done ([#98](https://github.com/winkyme24/inkstage/pull/98)) |
+| S3a | `scene_approaches` and `scene_write`: prompt files from the appendix, the run executor, streaming with the text in the poll, unfinished versions, orderly shutdown, unknown usage for unfinished streams, per-version cost, the README sentence; measured figures for one scene in the PR | S2 | **final** (money, prompts) | Done ([#99](https://github.com/winkyme24/inkstage/pull/99)) |
+| S3b | The estimate and the budget question | S3a | **final** (money) | Done ([#105](https://github.com/winkyme24/inkstage/pull/105)) |
+| S4 | `scene_revise` and `scene_continue` | S3a | coordinator | Open ([#109](https://github.com/winkyme24/inkstage/pull/109)) |
+| V1 | Mock-ups of the three views and the states, from the brief; the owner approves | — | owner | Done (approved mock-ups) |
+| F-S0 | Route and navigation entry; scene list with create, rename and reorder; plan view (links, cast, place, notes, reveals); the writing settings with the style samples | F2a, S1b | coordinator | Done ([#102](https://github.com/winkyme24/inkstage/pull/102)) |
+| F-S1 | Working draft with the draft store; the two-window conflict; save as a version, choose, history; "draft differs" and the export report; delete, restore and erase; "written as" on the outline. With a two-window smoke test | F-S0, F6, F7 | coordinator | Open ([#111](https://github.com/winkyme24/inkstage/pull/111)) |
+| F-S2 | Approaches, runs with text arriving, compare, paragraph picking, what is sent, cost, the budget question | F-S1, F8, S3b | coordinator | Open |
+| F-S3 | Revise and continue on screen, with unchanged paragraphs marked | F-S2, S4 | coordinator | Open |
 
 **What can start before the interface's F6 to F8 are done:**
 

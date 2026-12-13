@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy import event
 
 from app.ai.metering import actions
+from app.core.errors import AppError
 from app.db.base import utc_now
 from app.db.models import OutlineNode, ProjectRule, Scene
 from app.services.assist.runs import project_runs, run_items
@@ -641,7 +642,19 @@ async def test_call_templates_and_draft_snapshot_are_ready_before_dispatch(
         scene = await store.create(ScenePlan(title="River crossing"))
         versions = SceneVersions(store)
         await versions.save_draft(scene.id, 0, DraftText(text="The gate is closed."))
+        screenplays = SceneVersions(store, "screenplay")
+        screenplay = await screenplays.save_draft(
+            scene.id, 0, DraftText(text="Screenplay sample.")
+        )
+        screenplay_version = await screenplays.snapshot_draft(
+            scene.id, screenplay.revision, "kept"
+        )
         prompts = load_scene_prompts()
+        wrong_base = ContextRequest(
+            tool="scene_continue", base_version_id=screenplay_version.id
+        )
+        with pytest.raises(AppError, match="not_found"):
+            await prepare_context(store, scene.id, wrong_base, prompts)
         direction = ContextRequest(
             tool="scene_write", direction="At the gate", target_length=731
         )
@@ -661,6 +674,12 @@ async def test_call_templates_and_draft_snapshot_are_ready_before_dispatch(
         )
         (base,) = await versions.history(scene.id)
         assert base.saved_as == "base"
+        assert base.format == "prose"
+        assert base.content["text"] == "The gate is closed."
+        assert [row.id for row in await screenplays.history(scene.id)] == [
+            screenplay_version.id
+        ]
+        assert (await screenplays.get_draft(scene.id)).text == "Screenplay sample."
         assert run["standard"].manifest_for_call(0).base_version_id == base.id
         assert read["standard"].calls[0].block == run["standard"].calls[0].block
         assert (

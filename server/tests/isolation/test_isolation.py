@@ -27,9 +27,11 @@ from app.db.models import (
     EntityRevision,
     Idea,
     OutlineNode,
+    OutputLayout,
     Project,
     ProjectRule,
     Scene,
+    SceneAdaptation,
     SceneCast,
     SceneDraft,
     SceneNode,
@@ -179,12 +181,20 @@ ROUTE_ALLOW_LIST = {
     ("POST", "/api/auth/logout"): "Ends the current session.",
     ("POST", "/api/auth/password"): "Updates the current account's password.",
     ("PATCH", "/api/me"): "Updates current account preferences.",
+    ("GET", "/api/outputs"): "Returns only registered output modules and formats.",
     ("GET", "/openapi.json"): "Public API schema.",
     ("GET", "/docs"): "Public Swagger documentation.",
     ("GET", "/redoc"): "Public ReDoc documentation.",
 }
 
 SCENES_PATH = "/api/projects/{project_id}/scenes"
+OUTPUTS_PATH = "/api/projects/{project_id}/outputs/{form}"
+OUTPUT_ROUTES = {
+    ("GET", OUTPUTS_PATH + "/layout"),
+    ("PUT", OUTPUTS_PATH + "/layout"),
+    ("GET", OUTPUTS_PATH + "/report"),
+    ("GET", OUTPUTS_PATH + "/export"),
+}
 SCENE_ROUTES = {
     (method, SCENES_PATH + suffix)
     for method, suffix in (
@@ -223,6 +233,7 @@ def assert_route_coverage(app: FastAPI) -> None:
         METERING_ROUTES
         | ASSIST_ROUTES
         | SCENE_ROUTES
+        | OUTPUT_ROUTES
         | {
             ("GET", "/api/projects/{project_id}/export"),
             ("POST", "/api/projects/import"),
@@ -261,7 +272,15 @@ def test_route_completeness_detects_unregistered_route(app: FastAPI) -> None:
 # These tables store account, authentication and platform audit infrastructure.
 # They have no creative-content owner and are deliberately excluded from isolation.
 INFRASTRUCTURE_TABLES = frozenset({"users", "sessions", "audit_log"})
-SCENE_STORE_REGISTRY = {Scene, SceneCast, SceneNode, SceneDraft, SceneVersion}
+SCENE_STORE_REGISTRY = {
+    Scene,
+    SceneCast,
+    SceneNode,
+    SceneDraft,
+    SceneVersion,
+    OutputLayout,
+    SceneAdaptation,
+}
 
 
 def test_isolation_registry_covers_all_owned_models() -> None:

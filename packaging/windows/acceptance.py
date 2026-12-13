@@ -26,11 +26,31 @@ from pathlib import Path
 from urllib.error import URLError
 from urllib.parse import urljoin, urlsplit
 
-from layout import BACKUP, BUILD, README_EN, README_ZH, RESET, RESTORE, START
+from build import write_wrappers
+from layout import (
+    BACKUP,
+    BUILD,
+    METADATA,
+    PAYLOAD_PREFIX,
+    README_EN,
+    README_ZH,
+    RESET,
+    RESTORE,
+    START,
+)
 
 TIMEOUT = 180
 ROOT = Path(os.environ["SystemRoot"]) if os.name == "nt" else Path()
 CMD = ROOT / "System32/cmd.exe"
+
+
+def payload(program: Path) -> Path:
+    marker = program / BUILD
+    if not marker.is_file():
+        return program
+    revision = marker.read_text(encoding="utf-8").splitlines()[1]
+    return program / f"{PAYLOAD_PREFIX}{revision[:12]}"
+
 
 _BROWSER_RECORDER = """
 import hashlib
@@ -49,6 +69,25 @@ record = [f"{url.scheme}://{url.netloc}", url.path,
           hashlib.sha256(url.fragment.encode()).hexdigest()]
 with Path(__file__).with_name("browser.jsonl").open("a", encoding="ascii") as output:
     output.write(json.dumps(record) + "\\n")
+"""
+
+_BACKUP_PICKER = """
+import sys
+from pathlib import Path
+from runpy import run_path
+from tkinter import filedialog
+
+entry, selection = sys.argv[1:]
+
+def pick(*, parent, title, mustexist):
+    assert parent.tk.call("info", "patchlevel")
+    assert title and mustexist
+    assert not selection or Path(selection).is_dir()
+    return selection
+
+filedialog.askdirectory = pick
+sys.argv = [entry, "backup"]
+run_path(entry, run_name="__main__")
 """
 
 
@@ -106,7 +145,8 @@ def offline(programs: list[Path], enabled: bool) -> Iterator[None]:
     if enabled:
         source = Path(__file__).with_name("network_guard.py")
         for program in programs:
-            site = program / "python/Lib/site-packages"
+            runtime = payload(program)
+            site = runtime / "python/Lib/site-packages"
             shutil.copyfile(source, site / "_inkstage_test_offline.py")
             (site / "inkstage-test-offline.pth").write_text(
                 "import _inkstage_test_offline\n", encoding="ascii"
@@ -114,7 +154,7 @@ def offline(programs: list[Path], enabled: bool) -> Iterator[None]:
             # Exercise the guard with a synthetic event. It never creates a socket.
             subprocess.run(
                 [
-                    str(program / "python/python.exe"),
+                    str(runtime / "python/python.exe"),
                     "-I",
                     "-B",
                     "-c",
@@ -189,7 +229,7 @@ class Installation:
         startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
         startup.wShowWindow = subprocess.SW_HIDE
         log = self.scratch / f"entry-{len(self.processes)}.log"
-        python = (program / "python/python.exe").as_posix()
+        python = (payload(program) / "python/python.exe").as_posix()
         browser = f'"{python}" -I -B "{self.recorder.as_posix()}" %s'
         with log.open("wb") as stream:
             process = subprocess.Popen(
@@ -277,6 +317,30 @@ class Installation:
         with self.request("/api/auth/login", data) as response:
             assert response.status == 200
             return response.headers["Set-Cookie"].split(";")[0]
+
+    def backup_from_picker(self, program: Path, folder: Path | None = None) -> str:
+        # Drive the launcher around the modal dialog using the shipped Tk runtime.
+        runtime = payload(program)
+        return subprocess.run(
+            [
+                str(runtime / "python/python.exe"),
+                "-I",
+                "-B",
+                "-X",
+                "utf8",
+                "-c",
+                _BACKUP_PICKER,
+                str(runtime / "entry.py"),
+                str(folder) if folder else "",
+            ],
+            cwd=program,
+            env=self.env,
+            capture_output=True,
+            encoding="utf-8",
+            timeout=TIMEOUT,
+            check=True,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        ).stdout
 
     @staticmethod
     def console(pid: int, action: str) -> None:
@@ -393,7 +457,8 @@ def row(path: Path, sql: str, args: tuple[str, ...] = ()) -> tuple:
 
 def migration_fixture(program: Path) -> tuple[str, str]:
     """Create the pre-release upgrade fixture. B8 has no previous published ZIP."""
-    migrations = program / "server/app/db/migrations/versions"
+    runtime = payload(program)
+    migrations = runtime / "server/app/db/migrations/versions"
     previous = {}
     for file in migrations.glob("*.py"):
         assignments = {
@@ -410,8 +475,16 @@ def migration_fixture(program: Path) -> tuple[str, str]:
     assert old_revision
     removed.unlink()
     build_file = program / BUILD
-    version = build_file.read_text(encoding="utf-8").splitlines()[0]
-    build_file.write_text(f"{version}\n{'0' * 40}\n", encoding="utf-8")
+    version, revision = build_file.read_text(encoding="utf-8").splitlines()
+    # Distinct full build IDs, with the same on-disk prefix in separate test folders.
+    old_build = revision[:12] + "0" * 28
+    build_file.write_text(f"{version}\n{old_build}\n", encoding="utf-8")
+    manifest = runtime / METADATA
+    metadata = json.loads(manifest.read_bytes())
+    metadata["build_id"] = old_build
+    del metadata["files"][removed.relative_to(runtime).as_posix()]
+    manifest.write_text(json.dumps(metadata), encoding="utf-8")
+    write_wrappers(program, runtime)
     return old_revision, head
 
 
@@ -422,25 +495,38 @@ def files(program: Path) -> set[Path]:
 def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) -> None:
     for name in (START, BACKUP, RESTORE, RESET, README_EN, README_ZH, BUILD):
         assert (current / name).is_file(), f"Explorer did not preserve {name}"
-    licences = current / "Licenses"
+    runtime = payload(current)
+    for omitted in ("ensurepip", "idlelib", "site-packages/pip", "test"):
+        assert not (runtime / "python/Lib" / omitted).exists()
+    assert not list((runtime / "python/tcl").glob("tk*/demos"))
+    assert not list((runtime / "python/DLLs").glob("_test*.pyd"))
+    assert (runtime / "server/app/__pycache__/launch.cpython-312.pyc").is_file()
+    with zipfile.ZipFile(runtime / "python/python312.zip") as stdlib:
+        assert "encodings/__init__.pyc" in stdlib.namelist()
+    with zipfile.ZipFile(runtime / "python/Lib/site-packages/packages.zip") as wheels:
+        assert "anthropic/__init__.pyc" in wheels.namelist()
+        assert "openai/__init__.pyc" in wheels.namelist()
+        assert any(name.endswith(".dist-info/METADATA") for name in wheels.namelist())
+    licences = runtime / "Licenses"
     inventory = dict(
         line.split(": ", 1)
         for line in (licences / "Native files.txt").read_text("utf-8").splitlines()
     )
     assert inventory.keys() == {
         path.as_posix()
-        for path in files(current)
+        for path in files(runtime)
         if path.suffix.lower() in {".dll", ".pyd"}
     }
     for notices in inventory.values():
         assert all((licences / notice).stat().st_size for notice in notices.split(", "))
-    assert (current / "server/web/index.html").is_file()
+    index = runtime / "server/web/index.html"
+    assert index.is_file()
     assert {
         "policy.yaml",
         "models.example.yaml",
         "pricing.example.yaml",
         "presets.yaml",
-    } <= {file.name for file in (current / "server/config").iterdir()}
+    } <= {file.name for file in (runtime / "server/config").iterdir()}
     old_revision, head_revision = migration_fixture(older)
     fresh = Installation(scratch / "新用户 home")
     upgrade = Installation(scratch / "升级 home")
@@ -449,8 +535,24 @@ def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) ->
         unextracted.mkdir()
         shutil.copyfile(current / START, unextracted / START)
         warning = fresh.verify_error_pause(unextracted, START, "")
-        assert "请先把压缩包解压到一个文件夹，再双击启动" in warning
-        assert "Extract the ZIP to a folder first" in warning
+        assert (
+            "墨台文件夹不完整" in warning
+            and "This Inkstage folder is incomplete" in warning
+        )
+        kept = index.rename(index.with_suffix(".held"))
+        try:
+            warning = fresh.verify_error_pause(current, START, "")
+            assert "This Inkstage folder is incomplete" in warning, warning
+            assert str(current.resolve()).casefold() in warning.casefold(), warning
+        finally:
+            kept.rename(index)
+        leftover = current / "server"
+        leftover.mkdir()
+        try:
+            warning = fresh.verify_error_pause(current, START, "")
+            assert "contains another Inkstage build" in warning, warning
+        finally:
+            leftover.rmdir()
         with offline([current, older], block_outbound):
             originals = {program: files(program) for program in (current, older)}
             primary, instance, elapsed = fresh.start(current)
@@ -486,12 +588,11 @@ def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) ->
             assert fresh.json("/api/meta")["setup_required"] is False
             assert fresh.json("/api/auth/me", cookie=fresh.login())["id"] == owner
             backup_dir = fresh.scratch / "备份 copies"
-            assert (
-                fresh.entry(current, BACKUP, f'--to "{backup_dir}"').wait(
-                    timeout=TIMEOUT
-                )
-                == 0
-            )
+            backup_dir.mkdir()
+            cancellation = fresh.backup_from_picker(current)
+            assert "Nothing was saved" in cancellation or "没有保存备份" in cancellation
+            assert not list(backup_dir.iterdir())
+            fresh.backup_from_picker(current, backup_dir)
             (backup,) = backup_dir.glob("*.db")
             assert row(backup, "PRAGMA integrity_check") == ("ok",)
             assert row(backup, "SELECT id FROM users") == (uuid.UUID(owner).hex,)
@@ -521,7 +622,8 @@ def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) ->
             assert instance["build_id"] != old_instance["build_id"]
             warning = upgrade.verify_error_pause(current, START, "")
             assert (
-                "older Inkstage build is open" in warning or "旧版墨台还开着" in warning
+                "Another Inkstage build is open" in warning
+                or "另一个版本的墨台还开着" in warning
             )
             assert old_process.poll() is None and len(upgrade.browser_records()) == 1
             # This fixture pairs the current code with the previous schema.
@@ -538,7 +640,9 @@ def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) ->
             assert row(upgrade.database, "SELECT version_num FROM alembic_version") == (
                 head_revision,
             )
-            (before_upgrade,) = (upgrade.home / "data/backups").glob("*.db")
+            (before_upgrade,) = (upgrade.home / "data/backups").glob(
+                "inkstage-upgrade-*.db"
+            )
             assert row(before_upgrade, "SELECT version_num FROM alembic_version") == (
                 old_revision,
             )
@@ -573,6 +677,10 @@ def main() -> None:
             current = scratch / "墨台 新版"
             older = scratch / "墨台 旧版"
             members = [member for member in archive.infolist() if not member.is_dir()]
+            assert len(members) < 3000, (
+                "The Windows ZIP exceeds the Explorer file limit for this package."
+            )
+            unpacking = time.perf_counter()
             subprocess.run(
                 [
                     str(ROOT / "System32/WindowsPowerShell/v1.0/powershell.exe"),
@@ -587,6 +695,10 @@ def main() -> None:
                 ],
                 check=True,
                 timeout=TIMEOUT + 30,
+            )
+            print(
+                f"Explorer extraction: {time.perf_counter() - unpacking:.2f} seconds",
+                flush=True,
             )
             archive.extractall(older)
         exercise(current / "Inkstage", older / "Inkstage", scratch, args.block_outbound)
