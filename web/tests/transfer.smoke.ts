@@ -106,13 +106,19 @@ for (const { locale, width, height, messages, byKeyboard } of layouts) {
     ).toBeVisible();
     await expect(page.getByText(messages.exclusions)).toBeVisible();
     await snapshot(page, `${prefix}-whole-project`);
-    const exportRegion = page.getByRole("region", { name: messages.export });
+    const exportRegion = page.getByRole("region", {
+      name: messages.export.replace("{{name}}", name),
+    });
     const importRegion = page.getByRole("region", {
       name: messages.import,
       exact: true,
     });
     const exportBox = await exportRegion.boundingBox();
     const importBox = await importRegion.boundingBox();
+    const contentWidth =
+      (importBox?.x ?? 0) + (importBox?.width ?? 0) - (exportBox?.x ?? 0);
+    expect(contentWidth).toBeCloseTo(width === 1366 ? 1160 : 1340, 0);
+    expect(exportBox?.x).toBeCloseTo((width - contentWidth) / 2, 0);
     expect((exportBox?.width ?? 0) / (importBox?.width ?? 1)).toBeCloseTo(
       1.15,
       2,
@@ -126,28 +132,45 @@ for (const { locale, width, height, messages, byKeyboard } of layouts) {
       await page.setViewportSize({ width, height });
     }
 
-    const markdown = page.getByRole("radio", { name: messages.markdown });
-    if (byKeyboard) await markdown.press("Space");
-    else await markdown.click();
+    const format = page.getByRole("combobox", { name: messages.format });
+    const scope = page.getByRole("combobox", { name: messages.scope });
+    await expect(format).toHaveCSS("height", "40px");
+    await expect(scope).toHaveCSS("height", "40px");
+    const markdownDownload = page.getByRole("link", {
+      name: messages.downloadMarkdown,
+    });
+    async function expectInitialView(control: Locator) {
+      await page.evaluate(() => window.scrollTo(0, 0));
+      const bounds = await control.boundingBox();
+      expect(bounds).not.toBeNull();
+      expect((bounds?.y ?? height) + (bounds?.height ?? 0)).toBeLessThanOrEqual(
+        height,
+      );
+    }
+    if (byKeyboard) await format.press("End");
+    else await format.selectOption("markdown");
+    await expect(format).toHaveValue("markdown");
+    await expectInitialView(markdownDownload);
     const mdEvent = page.waitForEvent("download");
     await activate(page.getByRole("link", { name: messages.downloadMarkdown }));
     expect((await mdEvent).suggestedFilename()).toBe("inkstage-project.md");
-    const nodeScope = page.getByRole("radio", { name: messages.oneNode });
-    if (byKeyboard) await nodeScope.press("Space");
-    else await nodeScope.click();
+    if (byKeyboard) await scope.press("ArrowDown");
+    else await scope.selectOption("node");
+    await expect(scope).toHaveValue("node");
     await expect(
       page.getByRole("button", { name: messages.downloadMarkdown }),
     ).toBeDisabled();
     await activate(page.getByRole("button", { name: chapter }));
+    await expectInitialView(markdownDownload);
     await snapshot(page, `${prefix}-node-selected`);
     const nodeEvent = page.waitForEvent("download");
     await activate(page.getByRole("link", { name: messages.downloadMarkdown }));
     const subtree = await nodeEvent;
     expect(subtree.suggestedFilename()).toBe("inkstage-node.md");
     expect(await readFile(await subtree.path(), "utf8")).toContain(beat);
-    const cardScope = page.getByRole("radio", { name: messages.chosenCards });
-    if (byKeyboard) await cardScope.press("Space");
-    else await cardScope.click();
+    if (byKeyboard) await scope.press("End");
+    else await scope.selectOption("entities");
+    await expect(scope).toHaveValue("entities");
     await expect(
       page.getByRole("button", { name: messages.downloadMarkdown }),
     ).toBeDisabled();
@@ -155,6 +178,7 @@ for (const { locale, width, height, messages, byKeyboard } of layouts) {
       .getByRole("combobox", { name: messages.cardKind })
       .selectOption("place");
     await activate(page.getByRole("button", { name: chosenCard }));
+    await expectInitialView(markdownDownload);
     await snapshot(page, `${prefix}-cards-selected`);
     const cardDownload = page.waitForEvent("download");
     await activate(page.getByRole("link", { name: messages.downloadMarkdown }));
@@ -163,23 +187,21 @@ for (const { locale, width, height, messages, byKeyboard } of layouts) {
     const cardContent = await readFile(await cards.path(), "utf8");
     expect(cardContent).toContain(chosenCard);
     expect(cardContent).not.toContain(omittedCard);
-    const wholeProject = page.getByRole("radio", {
-      name: messages.wholeProject,
-    });
-    if (byKeyboard) await wholeProject.press("Space");
-    else await wholeProject.click();
-
-    const bundle = page.getByRole("radio", { name: messages.bundle });
+    if (byKeyboard) await scope.press("Home");
+    else await scope.selectOption("project");
     const history = page.getByRole("checkbox", { name: messages.history });
     if (byKeyboard) {
-      await bundle.press("Space");
+      await format.press("Home");
       await history.press("Space");
     } else {
-      await bundle.click();
+      await format.selectOption("bundle");
       await history.check();
     }
     await activate(page.getByRole("button", { name: messages.checkFile }));
     await expect(page.getByText(messages.ready)).toBeVisible();
+    await expectInitialView(
+      page.getByRole("link", { name: messages.downloadBundle }),
+    );
     const jsonEvent = page.waitForEvent("download");
     await activate(page.getByRole("link", { name: messages.downloadBundle }));
     expect((await jsonEvent).suggestedFilename()).toBe("inkstage-project.json");
@@ -208,7 +230,9 @@ for (const { locale, width, height, messages, byKeyboard } of layouts) {
       `/api/projects/${copied.project_id}`,
     );
     expect(await copyResponse.json()).toMatchObject({ name: copyName });
-    await expect(page.getByText(messages.copyCreated)).toBeVisible();
+    await expect(
+      page.getByText(messages.copyCreated.replace("{{name}}", copyName)),
+    ).toBeVisible();
     await snapshot(page, `${prefix}-copy-created`);
   });
 }

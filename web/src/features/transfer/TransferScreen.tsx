@@ -2,8 +2,9 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { ApiError } from "../../api/errors";
+import { PrimaryAction, PrimaryLink } from "../../shared/Actions";
 import type { CardPickerSelection } from "../../shared/CardPicker";
-import { FormSection } from "../../shared/Fields";
+import { Field } from "../../shared/Fields";
 import { Notice } from "../../shared/Notice";
 import { ErrorState } from "../../shared/RegionStates";
 import { ProjectPage } from "../../shared/ScreenLayout";
@@ -61,13 +62,6 @@ function BundleDownload({
 
   return (
     <div className={styles.download}>
-      <button
-        type="button"
-        aria-disabled={check.state === "working" || undefined}
-        onClick={() => void inspect()}
-      >
-        {t("transfer:checkFile")}
-      </button>
       {check.state === "working" && (
         <span role="status">{t("transfer:checking")}</span>
       )}
@@ -78,22 +72,30 @@ function BundleDownload({
           retry={() => void inspect()}
         />
       )}
-      {check.state === "ready" && (
-        <>
-          {check.exceeds ? (
-            <Notice tone="warning">{t("transfer:tooLarge")}</Notice>
-          ) : (
-            <Notice>{t("transfer:ready")}</Notice>
-          )}
-          <a
-            className={styles.primaryLink}
-            href={exportAddress(projectId, options)}
+      {check.state === "ready" &&
+        (check.exceeds ? (
+          <Notice tone="warning">{t("transfer:tooLarge")}</Notice>
+        ) : (
+          <Notice>{t("transfer:ready")}</Notice>
+        ))}
+      <div className={styles.actions}>
+        <PrimaryAction
+          className={check.state === "ready" ? styles.secondary : undefined}
+          aria-disabled={check.state === "working" || undefined}
+          onClick={() => void inspect()}
+        >
+          {t("transfer:checkFile")}
+        </PrimaryAction>
+        {check.state === "ready" && (
+          <PrimaryLink
+            to={exportAddress(projectId, options)}
+            reloadDocument
             download
           >
             {t("transfer:downloadBundle")}
-          </a>
-        </>
-      )}
+          </PrimaryLink>
+        )}
+      </div>
     </div>
   );
 }
@@ -102,7 +104,7 @@ export function TransferScreen() {
   const { t } = useTranslation();
   const { id, name } = useProject();
   return (
-    <ProjectPage title={t("transfer:title")}>
+    <ProjectPage title={t("transfer:title")} layout="centered">
       <TransferContent key={id} projectId={id} projectName={name} />
     </ProjectPage>
   );
@@ -116,8 +118,6 @@ function TransferContent({
   projectName: string;
 }) {
   const { t } = useTranslation();
-  const radioName = useId();
-  const scopeName = useId();
   const selectionHint = useId();
   const [format, setFormat] = useState<ExportOptions["format"]>("bundle");
   const [scope, setScope] = useState<Destination["scope"]>("project");
@@ -135,60 +135,52 @@ function TransferContent({
     format,
     history: format === "bundle" && history,
   };
-  const address = options && exportAddress(projectId, options);
   return (
     <div className={styles.columns}>
       <section className={styles.section} aria-labelledby="transfer-export">
-        <h2 id="transfer-export">{t("transfer:export")}</h2>
-        <FormSection title={t("transfer:format")}>
-          <label className={styles.choice}>
-            <input
-              type="radio"
-              name={radioName}
-              checked={format === "bundle"}
-              onChange={() => setFormat("bundle")}
-            />
-            {t("transfer:bundle")}
-          </label>
-          <label className={styles.choice}>
-            <input
-              type="radio"
-              name={radioName}
-              checked={format === "markdown"}
-              onChange={() => setFormat("markdown")}
-            />
-            {t("transfer:markdown")}
-          </label>
-        </FormSection>
-        <FormSection title={t("transfer:scope")}>
-          <label className={styles.choice}>
-            <input
-              type="radio"
-              name={scopeName}
-              checked={scope === "project"}
-              onChange={() => setScope("project")}
-            />
-            {t("transfer:wholeProject")}
-          </label>
-          <label className={styles.choice}>
-            <input
-              type="radio"
-              name={scopeName}
-              checked={scope === "node"}
-              onChange={() => setScope("node")}
-            />
-            {t("transfer:oneNode")}
-          </label>
-          <label className={styles.choice}>
-            <input
-              type="radio"
-              name={scopeName}
-              checked={scope === "entities"}
-              onChange={() => setScope("entities")}
-            />
-            {t("transfer:chosenCards")}
-          </label>
-        </FormSection>
+        <h2 id="transfer-export">
+          {t("transfer:export", { name: projectName })}
+        </h2>
+        <div className={styles.fields}>
+          <Field
+            label={t("transfer:format")}
+            control={(props) => (
+              <select
+                {...props}
+                value={format}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  if (next === "bundle" || next === "markdown") setFormat(next);
+                }}
+              >
+                <option value="bundle">{t("transfer:bundle")}</option>
+                <option value="markdown">{t("transfer:markdown")}</option>
+              </select>
+            )}
+          />
+          <Field
+            label={t("transfer:scope")}
+            control={(props) => (
+              <select
+                {...props}
+                value={scope}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  if (
+                    next === "project" ||
+                    next === "node" ||
+                    next === "entities"
+                  )
+                    setScope(next);
+                }}
+              >
+                <option value="project">{t("transfer:wholeProject")}</option>
+                <option value="node">{t("transfer:oneNode")}</option>
+                <option value="entities">{t("transfer:chosenCards")}</option>
+              </select>
+            )}
+          />
+        </div>
         {scope === "node" && (
           <div className={styles.picker}>
             <NodeSelection
@@ -215,47 +207,60 @@ function TransferContent({
             {t("transfer:history")}
           </label>
         )}
-        <p>{t("transfer:exclusions")}</p>
+        <div className={styles.exclusions}>
+          <Notice>{t("transfer:exclusions")}</Notice>
+        </div>
         {!options ? (
           <div className={styles.download}>
-            <button type="button" disabled aria-describedby={selectionHint}>
-              {format === "bundle"
-                ? t("transfer:downloadBundle")
-                : t("transfer:downloadMarkdown")}
-            </button>
             <p id={selectionHint}>
               {scope === "entities"
                 ? t("transfer:chooseCards")
                 : t("transfer:chooseNode")}
             </p>
+            <div className={styles.actions}>
+              <button type="button" disabled aria-describedby={selectionHint}>
+                {format === "bundle"
+                  ? t("transfer:downloadBundle")
+                  : t("transfer:downloadMarkdown")}
+              </button>
+            </div>
           </div>
         ) : format === "bundle" ? (
           <BundleDownload
-            key={address}
+            key={exportAddress(projectId, options)}
             projectId={projectId}
             options={options}
           />
         ) : (
-          <a className={styles.primaryLink} href={address} download>
-            {t("transfer:downloadMarkdown")}
-          </a>
+          <div className={styles.actions}>
+            <PrimaryLink
+              to={exportAddress(projectId, options)}
+              reloadDocument
+              download
+            >
+              {t("transfer:downloadMarkdown")}
+            </PrimaryLink>
+          </div>
         )}
       </section>
       <section className={styles.section} aria-labelledby="transfer-import">
         <h2 id="transfer-import">{t("transfer:import")}</h2>
-        <div>
-          <h3>
-            <Link to="/projects">{t("transfer:projectImport")}</Link>
-          </h3>
+        <div className={styles.importInstructions}>
+          <h3>{t("transfer:bundle")}</h3>
           <p>{t("transfer:projectImportHelp")}</p>
+          <Link className={styles.secondaryLink} to="/projects">
+            {t("transfer:projectImport")}
+          </Link>
         </div>
-        <div>
-          <h3>
-            <Link to={`/p/${encodeURIComponent(projectId)}`}>
-              {t("transfer:outlineImport")}
-            </Link>
-          </h3>
+        <div className={styles.importInstructions}>
+          <h3>{t("transfer:existingOutline")}</h3>
           <p>{t("transfer:outlineImportHelp")}</p>
+          <Link
+            className={styles.secondaryLink}
+            to={`/p/${encodeURIComponent(projectId)}`}
+          >
+            {t("transfer:outlineImport")}
+          </Link>
         </div>
         <CopyProject projectId={projectId} projectName={projectName} />
       </section>

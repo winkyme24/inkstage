@@ -5,6 +5,7 @@ import { Link } from "react-router";
 import { ApiError, fieldErrors } from "../../api/errors";
 import { keys } from "../../api/keys";
 import type { components } from "../../api/schema";
+import { PrimaryLink } from "../../shared/Actions";
 import { ConfirmDialog } from "../../shared/Dialog";
 import { Field } from "../../shared/Fields";
 import { Notice } from "../../shared/Notice";
@@ -15,6 +16,7 @@ import {
   CopyOutcomeUnknown,
   isSessionError,
 } from "./api";
+import styles from "./TransferScreen.module.css";
 
 export function CopyProject({
   projectId,
@@ -32,7 +34,9 @@ export function CopyProject({
   const [nameError, setNameError] = useState<string>();
   const [unknown, setUnknown] = useState(false);
   const [copying, setCopying] = useState(false);
-  const [result, setResult] = useState<components["schemas"]["ImportResult"]>();
+  const [result, setResult] = useState<
+    components["schemas"]["ImportResult"] & { name: string }
+  >();
 
   useEffect(() => {
     if (!open || !name) return;
@@ -70,7 +74,7 @@ export function CopyProject({
     setCopying(true);
     try {
       const copied = await copyProject(api, projectId, title);
-      setResult(copied);
+      setResult({ ...copied, name: title });
       setOpen(false);
       void cache.invalidateQueries({ queryKey: keys.projects });
     } catch (failure) {
@@ -96,7 +100,7 @@ export function CopyProject({
   }
 
   return (
-    <div>
+    <div className={styles.copy}>
       <ConfirmDialog
         title={t("transfer:copyTitle")}
         description={t("transfer:copyDescription")}
@@ -136,16 +140,16 @@ export function CopyProject({
         )}
       </ConfirmDialog>
       {result && (
-        <>
+        <div className={styles.copyReceipt}>
           <Notice
             tone="success"
             action={
-              <Link to={`/p/${encodeURIComponent(result.project_id)}`}>
+              <PrimaryLink to={`/p/${encodeURIComponent(result.project_id)}`}>
                 {t("transfer:openCopy")}
-              </Link>
+              </PrimaryLink>
             }
           >
-            {t("transfer:copyCreated")}
+            {t("transfer:copyCreated", { name: result.name })}
           </Notice>
           {!!result.dropped_references.length && (
             <Notice tone="warning">
@@ -166,7 +170,7 @@ export function CopyProject({
               </ul>
             </Notice>
           )}
-        </>
+        </div>
       )}
     </div>
   );

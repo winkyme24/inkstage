@@ -41,7 +41,10 @@ test("downloads Markdown from the GET address and points to both import screens"
   expect(
     screen.getByRole("link", { name: "Import an existing outline" }),
   ).toHaveAttribute("href", `/p/${project.id}`);
-  await user.click(screen.getByRole("radio", { name: "Markdown" }));
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "File format" }),
+    "markdown",
+  );
   expect(screen.queryByRole("checkbox", { name: /history/ })).toBeNull();
   const link = screen.getByRole("link", { name: "Download Markdown" });
   expect(link).toHaveAttribute(
@@ -148,7 +151,10 @@ const outline = {
 test("selects an outline node in tree order and exports its subtree", async () => {
   server.use(http.get(url(outlinePath), () => HttpResponse.json(outline)));
   const user = await renderTransfer();
-  await user.click(screen.getByRole("radio", { name: "One outline node" }));
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "Export scope" }),
+    "node",
+  );
   expect(
     screen.getByRole("button", { name: "Download project file" }),
   ).toBeDisabled();
@@ -163,7 +169,10 @@ test("selects an outline node in tree order and exports its subtree", async () =
   await user.type(search, "lantern");
   expect(list.queryByRole("button", { name: "Old Station" })).toBeNull();
   await user.click(list.getByRole("button", { name: "Find the Lantern" }));
-  await user.click(screen.getByRole("radio", { name: "Markdown" }));
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "File format" }),
+    "markdown",
+  );
   expect(
     screen.getByRole("link", { name: "Download Markdown" }),
   ).toHaveAttribute(
@@ -174,6 +183,11 @@ test("selects an outline node in tree order and exports its subtree", async () =
   expect(
     list.getByRole("button", { name: "Find the Lantern" }),
   ).toHaveAttribute("aria-current", "true");
+  await user.click(screen.getByRole("button", { name: "Clear selection" }));
+  expect(search).toHaveFocus();
+  expect(
+    screen.getByRole("button", { name: "Download Markdown" }),
+  ).toBeDisabled();
   await accessible();
 });
 
@@ -193,7 +207,10 @@ test("announces loading and recovers from an outline read failure to an empty li
     );
   server.use(http.get(url(outlinePath), load));
   const user = await renderTransfer();
-  await user.click(screen.getByRole("radio", { name: "One outline node" }));
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "Export scope" }),
+    "node",
+  );
   const region = within(screen.getByRole("region", { name: "Outline nodes" }));
   expect(region.getByRole("status", { name: "Loading…" })).toBeVisible();
   finish?.(error(404, "not_found", "Sample outline unavailable"));
@@ -271,7 +288,10 @@ test("keeps chosen cards across searches and repeats each card ID in both export
   });
   server.use(http.get(url(cardsPath), load), http.get(url(exportPath), probe));
   const user = await renderTransfer();
-  await user.click(screen.getByRole("radio", { name: "Chosen cards" }));
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "Export scope" }),
+    "entities",
+  );
   expect(
     screen.getByRole("button", { name: "Download project file" }),
   ).toBeDisabled();
@@ -330,7 +350,10 @@ test("pages card search using a look-ahead row and can recover from a failed pag
   });
   server.use(http.get(url(cardsPath), load));
   const user = await renderTransfer();
-  await user.click(screen.getByRole("radio", { name: "Chosen cards" }));
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "Export scope" }),
+    "entities",
+  );
   await user.click(
     await screen.findByRole("button", { name: /^Harbor card 1$/u }),
   );
@@ -386,6 +409,7 @@ test("creates a named copy through the import route", async () => {
   expect(
     await screen.findByRole("link", { name: "Open the copy" }),
   ).toHaveAttribute("href", `/p/${copyId}`);
+  expect(screen.getByText("Created “Another plot”.")).toBeVisible();
   expect(upload).toHaveBeenCalledTimes(1);
 });
 

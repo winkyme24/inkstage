@@ -1,14 +1,16 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../api/errors";
 import type { components } from "../../api/schema";
+import { QuietAction } from "../../shared/Actions";
 import { SelectionList } from "../../shared/Collection";
 import { SearchField } from "../../shared/Fields";
 import { ErrorState } from "../../shared/RegionStates";
 import { useApi } from "../../shell/api-context";
 import { isSessionError } from "./api";
 import { transferKeys } from "./keys";
+import styles from "./TransferScreen.module.css";
 
 type Node = components["schemas"]["TreeNode"];
 
@@ -33,6 +35,7 @@ export function NodeSelection({
 }) {
   const { t } = useTranslation();
   const api = useApi();
+  const searchField = useRef<HTMLDivElement>(null);
   const [search, setSearch] = useState("");
   const outline = useQuery({
     queryKey: transferKeys.outline(projectId),
@@ -68,15 +71,27 @@ export function NodeSelection({
   return (
     <>
       <p>{t("transfer:nodeHelp")}</p>
-      <SearchField
-        label={t("transfer:nodeSearch")}
-        value={search}
-        onChange={setSearch}
-      />
+      <div ref={searchField}>
+        <SearchField
+          label={t("transfer:nodeSearch")}
+          value={search}
+          onChange={setSearch}
+        />
+      </div>
       {selected && (
-        <p role="status">
-          {t("transfer:selectedNode", { title: selected.title })}
-        </p>
+        <div className={styles.selection}>
+          <p role="status">
+            {t("transfer:selectedNode", { title: selected.title })}
+          </p>
+          <QuietAction
+            onClick={() => {
+              searchField.current?.querySelector("input")?.focus();
+              onSelect(undefined);
+            }}
+          >
+            {t("transfer:clearNode")}
+          </QuietAction>
+        </div>
       )}
       {outline.isError && !isSessionError(outline.error) ? (
         <ErrorState
@@ -91,10 +106,8 @@ export function NodeSelection({
       ) : (
         <SelectionList
           label={t("transfer:nodes")}
-          rows={matches.map(({ id, title, depth }) => ({
-            id,
-            title: "\u2002".repeat(depth) + title,
-          }))}
+          rows={matches}
+          layout="outline"
           selectedId={selectedId}
           onSelect={onSelect}
           state={

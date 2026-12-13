@@ -1,18 +1,18 @@
 .columns {
   display: grid;
   grid-template-columns: var(--pattern-split-columns);
-  align-items: start;
   gap: var(--space-column);
 }
 
 .section {
   display: grid;
-  justify-items: start;
+  min-inline-size: var(--space-0);
   align-content: start;
   gap: var(--pattern-editor-gap);
 }
 
 .section + .section {
+  gap: var(--space-0);
   border-inline-start: var(--pattern-split-border) solid var(--color-border);
   padding-inline-start: var(--pattern-split-inset);
 }
@@ -21,45 +21,109 @@
   margin-block-end: var(--space-0);
 }
 
-.section h3 {
+.section h2 {
+  display: flex;
+  align-items: baseline;
+  gap: var(--pattern-editor-meta-gap);
+  color: var(--color-action);
   font-family: var(--font-body);
-  font-size: var(--text-control);
+  font-size: var(--pattern-section-title);
+  line-height: var(--leading-heading);
+  overflow-wrap: anywhere;
 }
 
-.choice {
+.section h2::before {
+  content: "";
+  flex: none;
+  align-self: center;
+  inline-size: var(--border-field-marker);
+  block-size: var(--pattern-section-title);
+  background: var(--color-field-marker);
+}
+
+.section + .section h2 {
+  margin-block-end: var(--pattern-section-after);
+}
+
+.fields,
+.download {
+  display: grid;
+  gap: var(--pattern-editor-gap);
+  min-inline-size: var(--space-0);
+}
+
+.fields select,
+.picker :is(input[type="search"], select) {
+  block-size: var(--size-control);
+}
+
+.choice,
+.selection {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: var(--space-2);
 }
 
-.download {
-  display: grid;
-  justify-items: start;
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: var(--space-2);
+}
+
+.exclusions > div,
+.download > div[data-tone] {
+  margin-block-end: var(--space-0);
 }
 
 .picker {
   display: grid;
-  justify-self: stretch;
   gap: var(--space-2);
   min-inline-size: var(--space-0);
+  --pattern-search-gap: var(--space-2);
 }
 
-.primaryLink {
+.importInstructions,
+.copy {
+  border-block-start: var(--border-width) solid var(--color-border);
+  padding-block: var(--space-3);
+}
+
+.importInstructions h3 {
+  font-size: var(--pattern-manuscript-text);
+}
+
+.importInstructions p {
+  margin-block: calc(var(--space-2) * 0.75) var(--pattern-input-inline);
+  font-family: var(--font-story);
+  font-size: var(--pattern-empty-description);
+  line-height: var(--pattern-empty-description-leading);
+}
+
+.importInstructions p:lang(en) {
+  font-family: var(--font-heading-latin);
+}
+
+.secondaryLink,
+.actions .secondary {
   display: inline-flex;
   align-items: center;
   min-block-size: var(--size-control);
   padding: var(--space-2) var(--space-button-inline);
-  border: var(--border-width) solid var(--color-action);
-  border-radius: var(--radius-row);
-  color: var(--color-on-action);
-  background: var(--color-action);
-  font-size: var(--text-control);
+  border: var(--border-width) solid var(--color-control-border);
+  border-radius: var(--radius-control);
+  background: var(--color-proposal-surface);
+  color: var(--color-action);
   font-weight: var(--weight-strong);
   text-decoration: none;
 }
 
-.primaryLink:hover {
-  background: var(--color-action-hover);
-  text-decoration: underline;
+.secondaryLink:hover,
+.actions .secondary:hover {
+  background: var(--pattern-list-hover);
+}
+
+.copyReceipt {
+  margin-block-start: var(--space-form-field);
 }
