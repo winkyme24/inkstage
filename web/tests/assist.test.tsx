@@ -168,10 +168,14 @@ it("loads an open run, shows all reasons, and leaves the note when its save fail
     expect(screen.getAllByText(text)[0]).toBeVisible();
   }
   expect(screen.queryByRole("button", { name: /^adopt/i })).toBeNull();
-  const input = screen.getByRole("textbox", { name: "Note" });
+  await user.click(screen.getByRole("button", { name: "Record" }));
+  const dialog = await screen.findByRole("dialog", {
+    name: "Record this result",
+  });
+  const input = within(dialog).getByRole("textbox", { name: "Note" });
   await waitFor(() => expect(input).toBeEnabled());
   await user.type(input, "Ask about the watchman.");
-  await user.click(screen.getByRole("button", { name: "Save note" }));
+  await user.click(within(dialog).getByRole("button", { name: "Save" }));
   expect(await screen.findByText("The note could not be saved.")).toBeVisible();
   expect(input).toHaveValue("Ask about the watchman.");
   expect(patch).toHaveBeenCalledTimes(1);
@@ -208,6 +212,75 @@ it("shows a finding with a selectable node and explains a terminal interruption"
     screen.getByRole("treeitem", { name: new RegExp(node.title) }),
   ).toHaveAttribute("aria-selected", "true");
   await accessible(container);
+});
+
+it("stages a valid decision and note together and keeps adoption read-only", async () => {
+  mount();
+  const run = runDetail(project.id, {
+    items: [
+      item("sample-run", { id: "finding", kind: "finding" }),
+      item("sample-run", { id: "question", kind: "question" }),
+      item("sample-run", { id: "verdict", kind: "verdict" }),
+      item("sample-run", { id: "answer", kind: "answer" }),
+      item("sample-run", { id: "proposal", kind: "proposal" }),
+      item("sample-run", {
+        id: "option",
+        kind: "option",
+        adoption_id: "adoption",
+      }),
+    ],
+  });
+  const patch = vi.fn(async ({ request }: { request: Request }) => {
+    expect(await request.json()).toEqual({ state: "fixed", note: "Checked." });
+    return HttpResponse.json({
+      ...run.items[0],
+      state: "fixed",
+      note: "Checked.",
+    });
+  });
+  server.use(
+    http.get(runsPath + "/" + run.id, () => HttpResponse.json(run)),
+    http.patch(runsPath + "/" + run.id + "/items/finding", patch),
+  );
+  const user = userEvent.setup();
+  await renderWithProviders({ path: root + "?run=" + run.id });
+  const buttons = await screen.findAllByRole("button", { name: "Record" });
+  const choices = [
+    ["open", "ignored", "fixed"],
+    ["open", "answered"],
+    [],
+    ["open", "dismissed"],
+    ["open", "dismissed"],
+    [],
+  ];
+  for (const [index, button] of buttons.entries()) {
+    await user.click(button);
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog)
+        .queryAllByRole<HTMLOptionElement>("option")
+        .map(({ value }) => value),
+    ).toEqual(choices[index]);
+    if (index === 0) {
+      const state = within(dialog).getByRole("combobox", { name: "Decision" });
+      await waitFor(() => expect(state).toBeEnabled());
+      await user.selectOptions(state, "fixed");
+      fireEvent.change(within(dialog).getByRole("textbox", { name: "Note" }), {
+        target: { value: "Checked." },
+      });
+    }
+    if (index === 5) expect(within(dialog).getByText("Adopted")).toBeVisible();
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(patch).not.toHaveBeenCalled();
+  }
+  await user.click(buttons[0]!);
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByRole("textbox", { name: "Note" })).toHaveValue(
+    "Checked.",
+  );
+  await user.click(within(dialog).getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(dialog).not.toBeInTheDocument());
 });
 
 it("shows local loading, catalogue failure, and empty history states", async () => {

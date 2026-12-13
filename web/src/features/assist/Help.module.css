@@ -247,6 +247,33 @@
   max-inline-size: var(--size-workspace-main);
 }
 
+.resultActions,
+.recordActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.resultActions {
+  justify-content: space-between;
+  margin-block-start: var(--space-3);
+}
+
+.resultActions:is([data-kind="option"], [data-kind="proposal"]) {
+  border-block-start: var(--border-width) solid var(--color-border);
+  padding-block-start: var(--space-result-block);
+}
+
+.recordActions {
+  margin-inline-start: auto;
+}
+
+.recordFields {
+  display: grid;
+  gap: var(--pattern-heading-gap);
+}
+
 .warning {
   color: var(--color-error-text);
 }

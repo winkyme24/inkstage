@@ -1,28 +1,31 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Api } from "../../api/client";
 import { ApiError, fieldErrors } from "../../api/errors";
 import { keys } from "../../api/keys";
 import type { components } from "../../api/schema";
 import { ConfirmDialog } from "../../shared/Dialog";
-import { Field } from "../../shared/Fields";
+import { Field, GrowingTextarea } from "../../shared/Fields";
 import { Notice } from "../../shared/Notice";
-import type { Draft } from "../../shared/draft-store";
 import { useApi } from "../../shell/api-context";
 import { useSignedInUser } from "../../shell/user-context";
 import { runKeys } from "./keys";
-import { type Item, runPath } from "./queries";
+import { type Item, type Run, runPath } from "./queries";
 import { useHelpDraft } from "./useHelpDraft";
 import styles from "./Help.module.css";
 
-const editableStates = [
-  "open",
-  "dismissed",
-  "ignored",
-  "fixed",
-  "answered",
-] as const;
+type EditableState = Exclude<Item["state"], "picked">;
+
+// The state a tool produces is not necessarily available as an author action.
+const editableStates = {
+  answer: ["open", "dismissed"],
+  option: ["open", "dismissed"],
+  proposal: ["open", "dismissed"],
+  finding: ["open", "ignored", "fixed"],
+  question: ["open", "answered"],
+  verdict: ["open"],
+} as const satisfies Record<Item["kind"], readonly EditableState[]>;
 export const noteResource = "assist-item-note";
 
 export async function patchItem(
@@ -44,17 +47,19 @@ export async function patchItem(
   return data;
 }
 
-export async function saveItemNote(api: Api, draft: Draft) {
-  const [run, item] = draft.scope.resourceId.split(":");
-  if (!run || !item || typeof draft.fields.note !== "string")
-    throw new Error("Invalid assist note draft");
-  await patchItem(api, draft.scope.projectId, run, item, {
-    note: draft.fields.note,
-  });
-}
-
 function failureText(error: unknown, fallback: string) {
   return error instanceof ApiError ? error.message : fallback;
+}
+
+function stateLabel(
+  t: ReturnType<typeof useTranslation>["t"],
+  kind: Item["kind"],
+  state: EditableState,
+) {
+  if (kind === "finding" && state === "open") return t("assist:findingOpen");
+  if (kind === "finding" && state === "fixed") return t("assist:findingFixed");
+  if (kind === "question" && state === "open") return t("assist:questionOpen");
+  return t(`common:codes.ItemState.${state}`);
 }
 
 export function ItemControls({
@@ -66,16 +71,120 @@ export function ItemControls({
   projectId: string;
   title: string;
 }) {
+  const { t } = useTranslation();
+  const api = useApi();
+  const cache = useQueryClient();
+  const [recording, setRecording] = useState(false);
+  const [idea, setIdea] = useState(false);
+  const [dismissing, setDismissing] = useState(false);
+  const [error, setError] = useState<unknown>();
+  const adopted = Boolean(item.adoption_id);
+  const proposal = item.kind === "option" || item.kind === "proposal";
+  const refresh = () =>
+    cache.invalidateQueries({
+      queryKey: runKeys.detail(projectId, item.run_id),
+    });
+
+  async function dismiss() {
+    setDismissing(true);
+    setError(undefined);
+    try {
+      await patchItem(api, projectId, item.run_id, item.id, {
+        state: "dismissed",
+      });
+    } catch (failure) {
+      if (!(failure instanceof DOMException && failure.name === "AbortError"))
+        setError(failure);
+    } finally {
+      await refresh();
+      setDismissing(false);
+    }
+  }
+
+  return (
+    <div className={styles.resultActions} data-kind={item.kind}>
+      {proposal && (
+        <div className={styles.links}>
+          {!adopted && item.state !== "dismissed" && (
+            <button
+              type="button"
+              className={styles.quiet}
+              disabled={dismissing}
+              onClick={() => void dismiss()}
+            >
+              {t("assist:dismiss")}
+            </button>
+          )}
+          <button
+            type="button"
+            className={styles.quiet}
+            onClick={() => setIdea(true)}
+          >
+            {t("assist:sendIdea")}
+          </button>
+        </div>
+      )}
+      <div className={styles.recordActions}>
+        <button
+          type="button"
+          className={styles.quiet}
+          disabled={dismissing}
+          onClick={() => setRecording(true)}
+        >
+          {t("assist:record")}
+        </button>
+        {(adopted || (item.kind !== "finding" && item.state !== "picked")) && (
+          <span className={styles.metadata}>
+            {adopted
+              ? t("assist:adopted")
+              : stateLabel(t, item.kind, item.state as EditableState)}
+          </span>
+        )}
+      </div>
+      {error !== undefined && (
+        <Notice tone="warning">
+          {failureText(error, t("errors:writeOutcomeUnknown"))}
+        </Notice>
+      )}
+      {recording && (
+        <RecordItem
+          projectId={projectId}
+          item={item}
+          title={title}
+          close={() => setRecording(false)}
+        />
+      )}
+      {idea && (
+        <SendIdea
+          projectId={projectId}
+          item={item}
+          title={title}
+          close={() => setIdea(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+function RecordItem({
+  item,
+  projectId,
+  title,
+  close,
+}: {
+  item: Item;
+  projectId: string;
+  title: string;
+  close: () => void;
+}) {
   const { t, i18n } = useTranslation();
   const user = useSignedInUser();
   const api = useApi();
   const cache = useQueryClient();
   const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
-  const [idea, setIdea] = useState(false);
-  const [discarding, setDiscarding] = useState(false);
-  const pending = useRef(false);
-  const draft = useHelpDraft<{ note: string }>(
+  const [tooLong, setTooLong] = useState(false);
+  const draft = useHelpDraft<{ note: string; state: EditableState }>(
     {
       accountId: user.id,
       projectId,
@@ -84,83 +193,125 @@ export function ItemControls({
     },
     title,
   );
-  const refresh = () =>
-    cache.invalidateQueries({
-      queryKey: runKeys.detail(projectId, item.run_id),
-    });
-  const noteError =
+  const states: readonly EditableState[] = editableStates[item.kind];
+  const editable = !item.adoption_id && states.length > 1;
+  const state =
+    states.find((choice) => choice === (draft.fields.state ?? item.state)) ??
+    "open";
+  const note = draft.fields.note ?? item.note ?? "";
+  const errors =
     error instanceof ApiError
-      ? fieldErrors(error, i18n, ["note"]).note
-      : undefined;
+      ? fieldErrors(error, i18n, ["state", "note"])
+      : {};
 
-  async function write(task: () => Promise<void>) {
-    if (pending.current) return;
-    pending.current = true;
-    setBusy(true);
+  async function save() {
+    if (!draft.ready) return false;
+    if (Array.from(note).length > 500) {
+      setTooLong(true);
+      return false;
+    }
     setError(undefined);
+    setBusy(true);
     try {
-      await task();
+      let saved: Item | undefined;
+      await draft.save(async () => {
+        saved = await patchItem(
+          api,
+          projectId,
+          item.run_id,
+          item.id,
+          editable ? { state, note } : { note },
+        );
+      });
+      if (saved) {
+        const updated = saved;
+        cache.setQueryData<Run>(
+          runKeys.detail(projectId, item.run_id),
+          (run) =>
+            run && "items" in run
+              ? {
+                  ...run,
+                  items: run.items.map((row) =>
+                    row.id === updated.id ? updated : row,
+                  ),
+                }
+              : run,
+        );
+      }
+      close();
     } catch (failure) {
       if (!(failure instanceof DOMException && failure.name === "AbortError"))
         setError(failure);
+      return false;
     } finally {
-      await refresh();
-      pending.current = false;
       setBusy(false);
+      void cache.invalidateQueries({
+        queryKey: runKeys.detail(projectId, item.run_id),
+      });
     }
   }
+
   return (
-    <section className={styles.noteForm} aria-label={t("assist:itemRecord")}>
-      <h3 className={styles.section}>{t("assist:itemRecord")}</h3>
-      {item.state === "picked" || item.adoption_id ? (
-        <p>{t("common:codes.ItemState.picked")}</p>
-      ) : (
-        <Field
-          label={t("assist:itemState")}
-          control={({ id, ...props }) => (
-            <select
-              {...props}
-              id={id}
-              disabled={busy}
-              value={item.state}
-              onChange={(event) => {
-                const state = editableStates.find(
-                  (value) => value === event.target.value,
-                );
-                if (state)
-                  void write(async () => {
-                    await patchItem(api, projectId, item.run_id, item.id, {
-                      state,
-                    });
-                  });
-              }}
-            >
-              {editableStates.map((state) => (
-                <option key={state} value={state}>
-                  {t(`common:codes.ItemState.${state}`)}
-                </option>
-              ))}
-            </select>
-          )}
-        />
-      )}
-      <Field
-        label={t("assist:itemNote")}
-        error={noteError}
-        control={(props) => (
-          <textarea
-            {...props}
-            rows={3}
-            maxLength={500}
-            value={draft.fields.note ?? item.note ?? ""}
-            disabled={busy || !draft.ready}
-            onChange={(event) => {
-              draft.change({ note: event.target.value });
-              setError(undefined);
-            }}
+    <ConfirmDialog
+      open
+      title={
+        item.kind === "finding"
+          ? t("assist:recordFinding")
+          : t("assist:recordOption")
+      }
+      onOpenChange={(open) => {
+        if (!open) close();
+      }}
+      confirmLabel={t("assist:saveNote")}
+      onConfirm={save}
+    >
+      <div className={styles.recordFields}>
+        {item.adoption_id && <p>{t("assist:adopted")}</p>}
+        {editable && (
+          <Field
+            label={t("assist:itemState")}
+            error={errors.state}
+            control={(props) => (
+              <select
+                {...props}
+                disabled={busy || !draft.ready}
+                value={state}
+                onChange={(event) => {
+                  const value = states.find(
+                    (choice) => choice === event.target.value,
+                  );
+                  if (value) draft.change({ state: value });
+                  setError(undefined);
+                }}
+              >
+                {states.map((choice) => (
+                  <option key={choice} value={choice}>
+                    {stateLabel(t, item.kind, choice)}
+                  </option>
+                ))}
+              </select>
+            )}
           />
         )}
-      />
+        <Field
+          label={t("assist:itemNote")}
+          error={errors.note ?? (tooLong ? t("assist:noteTooLong") : undefined)}
+          control={(props) => (
+            <GrowingTextarea
+              {...props}
+              variant="compact"
+              value={note}
+              limit={500}
+              disabled={busy || !draft.ready}
+              onChange={(value) => {
+                draft.change({ note: value });
+                setError(undefined);
+                setTooLong(false);
+              }}
+            />
+          )}
+        />
+      </div>
       {!draft.stored && (
         <Notice tone="warning">{t("assist:storageFailed")}</Notice>
       )}
@@ -179,75 +330,27 @@ export function ItemControls({
           </button>
         </p>
       )}
-      {error !== undefined && !noteError && (
+      {draft.changed && (
+        <button
+          type="button"
+          className={styles.quiet}
+          disabled={busy}
+          onClick={() => {
+            draft.discard();
+            setError(undefined);
+          }}
+        >
+          {t("assist:discard")}
+        </button>
+      )}
+      {error !== undefined && !errors.note && !errors.state && (
         <Notice tone="warning">
           {failureText(error, t("errors:writeOutcomeUnknown"))}
         </Notice>
       )}
-      <div className={styles.links}>
-        <button
-          type="button"
-          className={styles.quiet}
-          disabled={busy || !draft.changed}
-          onClick={() =>
-            void write(() =>
-              draft.save(async ({ note }) => {
-                await patchItem(api, projectId, item.run_id, item.id, { note });
-              }),
-            )
-          }
-        >
-          {t("assist:saveNote")}
-        </button>
-        {draft.changed && (
-          <button
-            type="button"
-            className={styles.quiet}
-            disabled={busy}
-            onClick={() => setDiscarding(true)}
-          >
-            {t("assist:discard")}
-          </button>
-        )}
-        {item.kind === "option" && (
-          <button
-            type="button"
-            className={styles.quiet}
-            disabled={busy}
-            onClick={() => setIdea(true)}
-          >
-            {t("assist:sendIdea")}
-          </button>
-        )}
-      </div>
-      {discarding && (
-        <ConfirmDialog
-          open
-          title={t("assist:discard")}
-          description={t("assist:discardHelp")}
-          onOpenChange={(open) => {
-            if (!open) setDiscarding(false);
-          }}
-          confirmLabel={t("assist:discard")}
-          destructive
-          onConfirm={() => {
-            draft.discard();
-            setDiscarding(false);
-          }}
-        />
-      )}
-      {idea && (
-        <SendIdea
-          projectId={projectId}
-          item={item}
-          title={title}
-          close={() => setIdea(false)}
-        />
-      )}
-    </section>
+    </ConfirmDialog>
   );
 }
-
 function SendIdea({
   projectId,
   item,
