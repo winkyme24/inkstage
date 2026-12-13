@@ -4,7 +4,7 @@ import { Translation } from "react-i18next";
 import { ErrorState } from "../shared/RegionStates";
 
 export class RenderBoundary extends Component<
-  { children: ReactNode },
+  { children: ReactNode; fallback?: ReactNode },
   { failed: boolean }
 > {
   state = { failed: false };
@@ -14,6 +14,9 @@ export class RenderBoundary extends Component<
   }
 
   render() {
+    if (this.state.failed && this.props.fallback !== undefined) {
+      return this.props.fallback;
+    }
     return this.state.failed ? (
       <Translation>
         {(t) => (
