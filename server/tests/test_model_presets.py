@@ -25,6 +25,11 @@ presets:
             "https://models.example.test/v1", "http://models.example.test/v1"
         ),
         SAMPLE.replace("models.example.test", "127.0.0.1"),
+        SAMPLE.replace("models.example.test", "localhost"),
+        SAMPLE.replace("models.example.test", "models.LOCALHOST."),
+        SAMPLE.replace("models.example.test", "localhost.localdomain"),
+        SAMPLE.replace("models.example.test", "127.1"),
+        SAMPLE.replace("models.example.test", "2130706433"),
         SAMPLE.replace("models.example.test", "[fe80::1]"),
         SAMPLE.replace("openai_compatible", "unknown_provider"),
         SAMPLE.replace("openai_compatible", "openai"),
@@ -41,14 +46,16 @@ def test_invalid_presets_file(content: str, tmp_path: Path) -> None:
         load_presets(path, load_messages(), allow_private=False)
 
 
-def test_presets_accept_configured_private_url(tmp_path: Path) -> None:
+@pytest.mark.parametrize("host", ["127.0.0.1", "localhost", "127.1"])
+def test_presets_accept_configured_private_url(tmp_path: Path, host: str) -> None:
     path = tmp_path / "presets.yaml"
-    url = "http://127.0.0.1:8000/v1"
+    url = f"http://{host}:8000/v1"
     path.write_text(
         SAMPLE.replace("https://models.example.test/v1", url), encoding="utf-8"
     )
     (preset,) = load_presets(path, load_messages(), allow_private=True)
     assert preset.base_url == url
+    assert preset.tier_models.strong is None
 
 
 async def test_startup_loads_override_without_dns(

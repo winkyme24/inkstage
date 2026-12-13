@@ -8,7 +8,7 @@ presets:
       text.fast: claude-haiku-5-5
       text.strong: claude-opus-5-5
     gaps:
-      - model_presets.reasoning_controls
+      - model_presets.missing_usage
 
   - name: OpenAI
     provider: openai
@@ -16,8 +16,7 @@ presets:
       text.fast: gpt-6-luna
       text.strong: gpt-6.3-astra
     gaps:
-      - model_presets.openai_cache_and_stop
-      - model_presets.reasoning_controls
+      - model_presets.missing_usage
 
   - name: DeepSeek
     provider: openai_compatible
@@ -26,19 +25,17 @@ presets:
       text.fast: deepseek-flash
       text.strong: deepseek-v4-pro
     gaps:
-      - model_presets.deepseek_cache_usage
-      - model_presets.reasoning_controls
       - model_presets.missing_usage
 
   - name: xAI Grok
     provider: openai_compatible
     base_url: https://api.x.ai/v1
     tier_models:
+      text.fast: grok-4.7
       text.strong: grok-4.7
     gaps:
+      - model_presets.grok_same_model
       - model_presets.grok_chat
-      - model_presets.grok_fast_and_cache
-      - model_presets.reasoning_controls
       - model_presets.missing_usage
 
   - name: Google Gemini
@@ -46,8 +43,8 @@ presets:
     base_url: https://generativelanguage.googleapis.com/v1beta/openai/
     tier_models:
       text.fast: gemini-4-hydrogen
-      text.strong: gemini-4-neon
+      text.strong: gemini-4-hydrogen
     gaps:
-      - model_presets.gemini_cache
-      - model_presets.reasoning_controls
+      - model_presets.gemini_same_model
+      - model_presets.gemini_neon_paid
       - model_presets.missing_usage

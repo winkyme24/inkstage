@@ -18,6 +18,17 @@ def ipv4_payloads(address: ipaddress.IPv6Address) -> tuple[ipaddress.IPv4Address
     return ()
 
 
+def _is_loopback_host(host: str) -> bool:
+    name = host.rstrip(".")
+    if name in {"localhost", "localhost.localdomain"} or name.endswith(".localhost"):
+        return True
+    try:
+        # The OS can also interpret legacy IPv4 spellings as addresses.
+        return ipaddress.IPv4Address(socket.inet_aton(name)).is_loopback
+    except OSError:
+        return False
+
+
 def _inspect_outbound_url(
     url: str, allow_private: bool
 ) -> tuple[str, int, ipaddress.IPv4Address | ipaddress.IPv6Address | None]:
@@ -47,6 +58,8 @@ def _inspect_outbound_url(
     try:
         address = ipaddress.ip_address(host)
     except ValueError:
+        if not allow_private and _is_loopback_host(host):
+            raise error from None
         return host, port, None
     _validate_addresses([address], allow_private)
     return host, port, address
@@ -79,7 +92,8 @@ def _validate_addresses(
 
 
 def validate_outbound_url_offline(url: str, *, allow_private: bool = False) -> None:
-    """Validate URL syntax and literal addresses without resolving hostnames."""
+    """Check syntax, literal addresses, and known loopback names without DNS."""
+    # Ordinary hostnames still need DNS validation when saved and before use.
     _inspect_outbound_url(url, allow_private)
 
 
