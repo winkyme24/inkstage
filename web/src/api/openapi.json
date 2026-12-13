@@ -477,6 +477,7 @@
               "$ref": "#/components/schemas/Move"
             },
             "maxItems": 500,
+            "minItems": 1,
             "title": "Moves",
             "type": "array"
           }
@@ -889,6 +890,9 @@
             "title": "Price Unavailable",
             "type": "boolean"
           },
+          "pricing_status": {
+            "$ref": "#/components/schemas/ScenePricingStatus"
+          },
           "selected_size": {
             "$ref": "#/components/schemas/Size"
           },
@@ -914,6 +918,7 @@
           "active_runs",
           "budget_unreliable",
           "price_unavailable",
+          "pricing_status",
           "budget_every_run",
           "budget_usd",
           "includes_earlier_reveals"
@@ -1710,6 +1715,17 @@
             "format": "date-time",
             "title": "Deleted At",
             "type": "string"
+          },
+          "effective_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective Revision"
           },
           "entities": {
             "items": {
@@ -2719,7 +2735,9 @@
       "FileFormat": {
         "enum": [
           "txt",
-          "markdown"
+          "markdown",
+          "docx",
+          "epub"
         ],
         "type": "string"
       },
@@ -3459,7 +3477,7 @@
           },
           "content": {
             "additionalProperties": true,
-            "description": "See Answer or OptionContent for free_question, OptionContent for bridge and ground_emotion, JustifyContent for justify, GapReading or FigureContent for enrich_cast, FindingContent for stress_test, FleshOutContent for flesh_out, Ordering for arrange, and ImportedOutlineContent for import_outline, and SceneApproach for scene_approaches and SceneWriteRemarks for scene_write. Erased items can contain an empty object.",
+            "description": "See Answer or OptionContent for free_question, OptionContent for bridge and ground_emotion, JustifyContent for justify, GapReading or FigureContent for enrich_cast, FindingContent for stress_test, FleshOutContent for flesh_out, Ordering for arrange, and ImportedOutlineContent for import_outline, and SceneApproach for scene_approaches and SceneWriteRemarks for scene writer runs. Erased items can contain an empty object.",
             "title": "Content",
             "type": "object"
           },
@@ -4096,6 +4114,18 @@
           "default_locale": {
             "$ref": "#/components/schemas/Locale"
           },
+          "official_prices_as_of": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Official Prices As Of"
+          },
           "public_url": {
             "anyOf": [
               {
@@ -4611,6 +4641,11 @@
           "volume_word": {
             "$ref": "#/components/schemas/VolumeWord",
             "default": "\u5377"
+          },
+          "word_chapter_page_break": {
+            "default": true,
+            "title": "Word Chapter Page Break",
+            "type": "boolean"
           }
         },
         "title": "NovelLayoutSettings",
@@ -5092,9 +5127,6 @@
       "OutputInfo": {
         "properties": {
           "capabilities": {
-            "default": [
-              "text"
-            ],
             "items": {
               "$ref": "#/components/schemas/OutputCapability"
             },
@@ -5124,19 +5156,31 @@
             "$ref": "#/components/schemas/OutputForm"
           },
           "inputs": {
-            "default": [],
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/OutputInput"
             },
             "title": "Inputs",
             "type": "array"
+          },
+          "text_format": {
+            "$ref": "#/components/schemas/VersionFormat"
           }
         },
         "required": [
-          "id"
+          "id",
+          "inputs",
+          "text_format",
+          "capabilities"
         ],
         "title": "OutputInfo",
         "type": "object"
+      },
+      "OutputInput": {
+        "enum": [
+          "scenes",
+          "layout"
+        ],
+        "type": "string"
       },
       "OutputReport": {
         "properties": {
@@ -7472,6 +7516,14 @@
         "title": "ScenePatch",
         "type": "object"
       },
+      "ScenePricingStatus": {
+        "enum": [
+          "priced",
+          "missing_price",
+          "no_usable_key"
+        ],
+        "type": "string"
+      },
       "SceneRevision": {
         "additionalProperties": false,
         "properties": {
@@ -7955,7 +8007,9 @@
           "stress_test",
           "flesh_out",
           "scene_approaches",
-          "scene_write"
+          "scene_write",
+          "scene_revise",
+          "scene_continue"
         ],
         "type": "string"
       },
@@ -8012,6 +8066,17 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "effective_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective Revision"
           },
           "entities": {
             "items": {
@@ -12630,6 +12695,18 @@
         "responses": {
           "200": {
             "content": {
+              "application/epub+zip": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
               "application/zip": {
                 "schema": {
                   "format": "binary",

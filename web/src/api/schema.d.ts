@@ -1441,6 +1441,7 @@ export interface components {
             output_cap_tokens: number;
             /** Price Unavailable */
             price_unavailable: boolean;
+            pricing_status: components["schemas"]["ScenePricingStatus"];
             selected_size: components["schemas"]["Size"];
             /** Sizes */
             sizes: components["schemas"]["ContextSizePreview"][];
@@ -1739,6 +1740,8 @@ export interface components {
              * Format: date-time
              */
             deleted_at: string;
+            /** Effective Revision */
+            effective_revision?: number | null;
             /** Entities */
             entities?: (components["schemas"]["ResolvedEntity"] | components["schemas"]["MissingEntity"])[];
             /**
@@ -2036,7 +2039,7 @@ export interface components {
             name: components["schemas"]["Title"];
         };
         /** @enum {string} */
-        FileFormat: "txt" | "markdown";
+        FileFormat: "txt" | "markdown" | "docx" | "epub";
         /** @enum {string} */
         FindingCheck: "logic" | "motive" | "knowledge" | "setting" | "providence" | "thread" | "earned";
         /** FindingContent */
@@ -2229,7 +2232,7 @@ export interface components {
             agreement: string | null;
             /**
              * Content
-             * @description See Answer or OptionContent for free_question, OptionContent for bridge and ground_emotion, JustifyContent for justify, GapReading or FigureContent for enrich_cast, FindingContent for stress_test, FleshOutContent for flesh_out, Ordering for arrange, and ImportedOutlineContent for import_outline, and SceneApproach for scene_approaches and SceneWriteRemarks for scene_write. Erased items can contain an empty object.
+             * @description See Answer or OptionContent for free_question, OptionContent for bridge and ground_emotion, JustifyContent for justify, GapReading or FigureContent for enrich_cast, FindingContent for stress_test, FleshOutContent for flesh_out, Ordering for arrange, and ImportedOutlineContent for import_outline, and SceneApproach for scene_approaches and SceneWriteRemarks for scene writer runs. Erased items can contain an empty object.
              */
             content: {
                 [key: string]: unknown;
@@ -2418,6 +2421,8 @@ export interface components {
         /** MetaResponse */
         MetaResponse: {
             default_locale: components["schemas"]["Locale"];
+            /** Official Prices As Of */
+            official_prices_as_of?: string | null;
             /** Public Url */
             public_url: string | null;
             /** Setup Required */
@@ -2603,6 +2608,11 @@ export interface components {
             title?: string | null;
             /** @default 卷 */
             volume_word: components["schemas"]["VolumeWord"];
+            /**
+             * Word Chapter Page Break
+             * @default true
+             */
+            word_chapter_page_break: boolean;
         };
         /** NumberNotice */
         NumberNotice: {
@@ -2726,12 +2736,7 @@ export interface components {
         OutputForm: "novel" | "screenplay";
         /** OutputInfo */
         OutputInfo: {
-            /**
-             * Capabilities
-             * @default [
-             *       "text"
-             *     ]
-             */
+            /** Capabilities */
             capabilities: components["schemas"]["OutputCapability"][];
             /** Feature */
             feature?: string | null;
@@ -2741,12 +2746,12 @@ export interface components {
              */
             formats: components["schemas"]["FileFormat"][];
             id: components["schemas"]["OutputForm"];
-            /**
-             * Inputs
-             * @default []
-             */
-            inputs: string[];
+            /** Inputs */
+            inputs: components["schemas"]["OutputInput"][];
+            text_format: components["schemas"]["VersionFormat"];
         };
+        /** @enum {string} */
+        OutputInput: "scenes" | "layout";
         /** OutputReport */
         OutputReport: {
             /** Chapters */
@@ -3501,6 +3506,8 @@ export interface components {
             revision: components["schemas"]["RevisionNumber"];
             title?: components["schemas"]["SceneTitle"] | null;
         };
+        /** @enum {string} */
+        ScenePricingStatus: "priced" | "missing_price" | "no_usable_key";
         /** SceneRevision */
         SceneRevision: {
             revision: components["schemas"]["RevisionNumber"];
@@ -3683,7 +3690,7 @@ export interface components {
         Tier: "fast" | "strong";
         Title: string;
         /** @enum {string} */
-        ToolCode: "arrange" | "import_outline" | "free_question" | "bridge" | "justify" | "ground_emotion" | "enrich_cast" | "stress_test" | "flesh_out" | "scene_approaches" | "scene_write";
+        ToolCode: "arrange" | "import_outline" | "free_question" | "bridge" | "justify" | "ground_emotion" | "enrich_cast" | "stress_test" | "flesh_out" | "scene_approaches" | "scene_write" | "scene_revise" | "scene_continue";
         /** ToolOutput */
         ToolOutput: {
             /** Anchors */
@@ -3704,6 +3711,8 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Effective Revision */
+            effective_revision?: number | null;
             /** Entities */
             entities?: (components["schemas"]["ResolvedEntity"] | components["schemas"]["MissingEntity"])[];
             /**
@@ -6045,6 +6054,8 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/epub+zip": string;
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": string;
                     "application/zip": string;
                     "text/markdown": string;
                     "text/plain": string;

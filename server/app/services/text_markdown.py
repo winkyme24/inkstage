@@ -1,7 +1,9 @@
+import re
 from collections.abc import Iterator
 
-FILE_NONCHARACTERS = "\ufffe\uffff"
-_DROP = str.maketrans("", "", FILE_NONCHARACTERS)
+_INVALID_FILE_CHARACTER = re.compile(
+    r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x84\x86-\x9f\ufffe\uffff]"
+)
 _INLINE = str.maketrans({char: "\\" + char for char in "\\`*_[<&~"})
 _HEADING = {**_INLINE, ord("#"): r"\#"}
 _EDGE_WHITESPACE = (
@@ -11,7 +13,11 @@ _EDGE_WHITESPACE = (
 
 
 def file_text(text: str) -> str:
-    return text.translate(_DROP)
+    return _INVALID_FILE_CHARACTER.sub("", text).replace("\x85", "\n")
+
+
+def invalid_file_character_count(text: str) -> int:
+    return sum(1 for _ in _INVALID_FILE_CHARACTER.finditer(text))
 
 
 def text_lines(text: str) -> list[str]:

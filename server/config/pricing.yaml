@@ -1,0 +1,60 @@
+# Official text list prices in USD per 1,000,000 tokens.
+# Standard rates for short prompts and global endpoints, with default cache TTLs.
+# Long prompts, Fast mode selected in the provider's project, and regional
+# endpoints can cost more. DeepSeek uses peak rates at all hours.
+# Set INKSTAGE_PRICING_FILE to use an operator's own price table.
+official_prices_as_of: 2026-12-13
+anthropic:
+  # 2026-12-13 https://platform.claude.com/docs/en/about-claude/pricing#model-pricing
+  # Global Standard up to 100,000 prompt tokens, default 5m cache writes.
+  claude-haiku-5-5:
+    token_in: "0.10"
+    token_cache_write: "0.125"
+    token_cache_read: "0.01"
+    token_out: "0.50"
+  # 2026-12-13 https://platform.claude.com/docs/en/about-claude/pricing#model-pricing
+  # Global Standard, default 5m cache writes.
+  claude-opus-5-5:
+    token_in: "4.00"
+    token_cache_write: "5.00"
+    token_cache_read: "0.20"
+    token_out: "20.00"
+openai:
+  # 2026-12-13 https://developers.openai.com/api/docs/pricing
+  # Global Standard, short context, default 30m cache writes (both OpenAI models).
+  gpt-6-luna:
+    token_in: "0.10"
+    token_cache_write: "0.125"
+    token_cache_read: "0.01"
+    token_out: "0.50"
+  # 2026-12-13 https://developers.openai.com/api/docs/pricing
+  gpt-6.3-astra:
+    token_in: "8.00"
+    token_cache_write: "10.00"
+    token_cache_read: "0.40"
+    token_out: "40.00"
+openai_compatible:
+  # 2026-12-13 https://api-docs.deepseek.com/quick_start/pricing/
+  # Peak rates. The uncached input rate is the cache miss rate.
+  deepseek-flash:
+    token_in: "0.30"
+    token_cache_read: "0.006"
+    token_out: "1.20"
+  # 2026-12-13 https://api-docs.deepseek.com/quick_start/pricing/
+  # Peak rates.
+  deepseek-v4-pro:
+    token_in: "1.32"
+    token_cache_read: "0.044"
+    token_out: "3.96"
+  # 2026-12-13 https://docs.grok.com/developers/pricing#text-api
+  # Global Standard below 200,000 prompt tokens.
+  grok-4.7:
+    token_in: "2.00"
+    token_cache_read: "0.50"
+    token_out: "6.00"
+  # 2026-12-13 https://aistudio.google.com/docs/pricing#gemini-4-hydrogen
+  # Paid Standard tier, implicit cache reads.
+  gemini-4-hydrogen:
+    token_in: "1.50"
+    token_cache_read: "0.075"
+    token_out: "7.50"

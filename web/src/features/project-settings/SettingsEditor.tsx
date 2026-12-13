@@ -1,3 +1,4 @@
+import { cacheConfirmedRecord } from "../../shared/record-cache";
 import { useQueryClient } from "@tanstack/react-query";
 import { useId, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -25,6 +26,7 @@ import {
   fieldEdit,
   hasText,
   latestProject,
+  settingsDocument,
   settingsResource,
   tagsOf,
   track,
@@ -87,6 +89,21 @@ export function SettingsEditor({
         ...accepted.current,
         ...acceptedFields(draft.fields, confirmed),
       };
+      cacheConfirmedRecord(
+        cache,
+        settingsKeys.document(id),
+        settingsDocument(confirmed),
+      );
+      cacheConfirmedRecord<ReturnType<typeof useProject>>(
+        cache,
+        keys.project(id),
+        (project) =>
+          project && {
+            ...project,
+            name: confirmed.name,
+            writing_language: confirmed.writing_language,
+          },
+      );
       return confirmed;
     },
     errorFields(error) {
@@ -136,7 +153,7 @@ export function SettingsEditor({
   );
 
   function refresh() {
-    void cache.invalidateQueries({ queryKey: keys.project(id) });
+    void cache.invalidateQueries({ queryKey: keys.project(id), exact: true });
     void cache.invalidateQueries({ queryKey: keys.projects });
     void cache.invalidateQueries({ queryKey: settingsKeys.document(id) });
     receipt.saved();

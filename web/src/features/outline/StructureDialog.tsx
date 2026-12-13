@@ -1,3 +1,4 @@
+import { cacheVersionedRecord } from "../../shared/record-cache";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -125,7 +126,11 @@ export function StructureDialog({
               t("errors:writeOutcomeUnknown"),
             );
           id = restored.data.id;
-          cache.setQueryData(outlineKeys.node(project, id), restored.data);
+          cacheVersionedRecord(
+            cache,
+            outlineKeys.node(project, id),
+            restored.data,
+          );
           break;
         }
         case "unplace":

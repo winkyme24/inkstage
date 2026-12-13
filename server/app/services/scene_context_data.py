@@ -13,11 +13,13 @@ type SceneTool = Literal[
     "scene_approaches", "scene_write", "scene_revise", "scene_continue"
 ]
 type EstimateSource = Literal["scene_calls", "outline_runs"]
+type ScenePricingStatus = Literal["priced", "missing_price", "no_usable_key"]
 
-# The remaining scene tools can be previewed but do not enqueue runs yet.
 SCENE_RUN_TOOLS: dict[str, tuple[Tier, str]] = {
     "scene_approaches": ("fast", "scene.approaches"),
     "scene_write": ("strong", "scene.writer"),
+    "scene_revise": ("strong", "scene.writer"),
+    "scene_continue": ("strong", "scene.writer"),
 }
 
 
@@ -54,7 +56,7 @@ class ContextRequest(StrictFields):
                 )
                 if self.tool == "scene_revise":
                     valid = valid and self.instruction is not None
-        if not valid:
+        if not valid or (self.instruction is not None and not self.instruction.strip()):
             raise ValueError("Context inputs do not match the scene tool")
         if len(set(self.approach_item_ids)) != len(self.approach_item_ids):
             raise ValueError("Approach ids must be unique")
@@ -98,6 +100,7 @@ class ContextPreview(StrictFields):
     active_runs: int
     budget_unreliable: bool
     price_unavailable: bool
+    pricing_status: ScenePricingStatus
     budget_every_run: bool
     budget_usd: str
     includes_earlier_reveals: bool

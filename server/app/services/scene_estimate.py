@@ -1,7 +1,7 @@
 from collections import defaultdict
 from dataclasses import dataclass
 from fractions import Fraction
-from math import ceil
+from math import ceil, floor
 from typing import Any, cast
 from uuid import UUID
 
@@ -13,6 +13,7 @@ from app.ai.catalogue import Provider, line_cost
 from app.ai.metering import calls, usage
 from app.ai.router import AiRouter, Pair
 from app.ai.types import Unit
+from app.core.errors import AppError
 from app.core.ownership import read_from_visible
 from app.db.models import AssistRun, ModelCall, UsageEvent
 from app.db.types import nusd_to_usd_str
@@ -23,6 +24,7 @@ from app.services.scene_context_data import (
     ContextSizePreview,
     EstimateSource,
     SceneCostEstimate,
+    ScenePricingStatus,
     SceneTool,
 )
 from app.services.scenes import SceneStore
@@ -35,6 +37,7 @@ class RateSample:
     output_rate: Fraction
     output_characters: int
     target_output_characters: int | None = None
+    cut_short: bool = False
 
 
 @dataclass(frozen=True)
@@ -54,20 +57,62 @@ class EstimatePricing:
 
 async def scene_pricing(
     ai: AiRouter, store: SceneStore, tool: SceneTool
-) -> EstimatePricing | None:
-    tier, role = SCENE_RUN_TOOLS.get(tool, ("strong", "scene.writer"))
+) -> tuple[EstimatePricing | None, ScenePricingStatus]:
+    tier, role = SCENE_RUN_TOOLS[tool]
     project = store.project
     pair = await ai.estimate_pair(store.session, project.owner_id, tier, role)
     if pair is None:
-        return None
+        return None, "no_usable_key"
+    pricing = pair_pricing(ai, tool, pair)
+    if not price_available(pricing):
+        return None, "missing_price"
+    return pricing, "priced"
+
+
+def pair_pricing(ai: AiRouter, tool: SceneTool, pair: Pair) -> EstimatePricing:
     prices = ai.meter.prices.get(cast(Provider, pair.provider), {}).get(pair.model, {})
-    cached = pair.provider == "anthropic" and tier == "strong"
-    required: set[Unit] = {"token_in", "token_out"}
-    if cached:
-        required.update(("token_cache_write", "token_cache_read"))
-    if not required.issubset(prices):
-        return None
+    cached = pair.supports_cache_marks and tool != "scene_approaches"
     return EstimatePricing(pair, prices, cached)
+
+
+def price_available(pricing: EstimatePricing) -> bool:
+    required: set[Unit] = {"token_in", "token_out"}
+    if pricing.cache_prefix:
+        required.update(("token_cache_write", "token_cache_read"))
+    return required.issubset(pricing.prices)
+
+
+async def revise_quote(
+    ai: AiRouter, store: SceneStore, length: int
+) -> tuple[int, EstimateRates | None, ScenePricingStatus]:
+    tier, role = SCENE_RUN_TOOLS["scene_revise"]
+    pairs = [
+        pair
+        async for pair in ai.usable_pairs(
+            store.session, store.project.owner_id, tier, role
+        )
+    ]
+    rates = (
+        await rates_for_scene(store, pair_pricing(ai, "scene_revise", pairs[0]))
+        if pairs
+        else None
+    )
+    rate = max(row.output_rate for row in rates.samples) if rates else Fraction(3, 2)
+    buffered_rate = rate * Fraction(6, 5)
+    needed = ceil(length * buffered_rate) + 1000
+    largest = max((ai.output_limit(pair) for pair in pairs), default=0)
+    if needed > largest:
+        limit = max(0, floor((largest - 1000) / buffered_rate))
+        raise AppError("scenes.revise_no_room", 409, {"limit": limit, "length": length})
+    pair = next(pair for pair in pairs if ai.output_limit(pair) >= needed)
+    pricing = pair_pricing(ai, "scene_revise", pair)
+    if not price_available(pricing):
+        return needed, None, "missing_price"
+    if (pair.provider, pair.model) != (pairs[0].provider, pairs[0].model):
+        # Keep the cap computed from the primary route's observations. A cost
+        # estimate for the selected model needs that model's own measurements.
+        rates = await rates_for_scene(store, pricing)
+    return needed, rates, "priced"
 
 
 async def rates_for_scene(
@@ -140,6 +185,7 @@ async def rates_for_scene(
             Fraction(output_tokens, sample.output_characters),
             sample.output_characters,
             sample.target_output_characters,
+            sample.cut_short if sample.cut_short is not None else output_tokens >= 8192,
         )
         (scenes if run_tool.startswith("scene_") else outlines).append(observed)
     samples = scenes or outlines
@@ -164,20 +210,26 @@ def estimate_cost(
         return None
     samples = rates.samples
     outputs = [row.output_characters for row in samples if row.tool == tool]
+    low_characters: int | Fraction
     if tool == "scene_approaches":
         outputs = outputs or [row.output_characters for row in samples]
         low_characters, high_characters = min(outputs), max(outputs)
     else:
-        low_characters = output_characters
         comparable = [row for row in samples if row.tool == tool]
-        overrun = max(
+        deviations = [
+            row.output_characters - row.target_output_characters
+            for row in comparable
+            if row.target_output_characters is not None
+        ]
+        completion = min(
             (
-                row.output_characters - row.target_output_characters
+                Fraction(row.output_characters, row.target_output_characters)
                 for row in comparable
-                if row.target_output_characters is not None
+                if row.target_output_characters is not None and not row.cut_short
             ),
-            default=0,
+            default=Fraction(1),
         )
+        low_characters = min(Fraction(1), completion) * output_characters
         old_length = max(
             (
                 row.output_characters
@@ -186,7 +238,9 @@ def estimate_cost(
             ),
             default=0,
         )
-        high_characters = max(output_characters + max(overrun, 0), old_length)
+        high_characters = max(
+            output_characters + max(0, max(deviations, default=0)), old_length
+        )
     ends = []
     for input_rate, output_rate, characters, choose, cache_price in (
         (
