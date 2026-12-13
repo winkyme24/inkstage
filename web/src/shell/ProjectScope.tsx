@@ -5,7 +5,7 @@ import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../api/errors";
 import { keys } from "../api/keys";
-import { ErrorState, LoadingState } from "../shared/RegionStates";
+import { ErrorState, LoadingState, StatusFrame } from "../shared/RegionStates";
 import { useApi } from "./api-context";
 import { forgetProject, rememberProject } from "./last-project";
 import { ProjectContext } from "./project-context";
@@ -50,14 +50,16 @@ export function ProjectScope({
   let framed: ReactNode;
   if (error && (!data || missing)) {
     framed = frame(
-      <ErrorState
-        message={malformed ? t("shell:projectNotFound") : error.message}
-        retry={missing ? undefined : () => void refetch()}
-      >
-        <p>
-          <Link to="/projects">{t("shell:projects")}</Link>
-        </p>
-      </ErrorState>,
+      <StatusFrame>
+        <ErrorState
+          message={malformed ? t("shell:projectNotFound") : error.message}
+          retry={missing ? undefined : () => void refetch()}
+        >
+          <p>
+            <Link to="/projects">{t("shell:projects")}</Link>
+          </p>
+        </ErrorState>
+      </StatusFrame>,
       undefined,
       missing,
     );
@@ -67,7 +69,11 @@ export function ProjectScope({
       <span lang={data.writing_language}>{data.name}</span>,
     );
   } else {
-    framed = frame(<LoadingState />);
+    framed = frame(
+      <StatusFrame>
+        <LoadingState />
+      </StatusFrame>,
+    );
   }
   return (
     <ProjectContext.Provider

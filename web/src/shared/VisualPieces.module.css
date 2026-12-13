@@ -53,6 +53,7 @@
   position: relative;
   display: inline-flex;
   align-items: center;
+  min-block-size: var(--pattern-state-select-height);
 }
 
 .stateSelect :is(.mark, .gapMark) {
@@ -65,6 +66,7 @@
   position: absolute;
   inset: var(--space-0);
   inline-size: 100%;
+  block-size: 100%;
   opacity: 0;
 }
 
