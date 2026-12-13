@@ -265,7 +265,7 @@ async def test_scene_routes_are_all_isolated(client, configured, account_factory
         if template.endswith("/versions"):
             return {"json": {"draft_revision": 1}}
         if template.endswith("/{version_id}"):
-            return {"json": {"note": "Denied"}}
+            return {"json": {"note": "Denied", "expected_note": None}}
         return {"json": {"revision": 1}}
 
     async def deny_in(target, same_owner):
