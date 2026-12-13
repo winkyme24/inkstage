@@ -585,6 +585,38 @@ it("resumes autosave after an open dialog closes without another edit", async ()
   }
 });
 
+it("automatically retries a confirmed database refusal after a pause", async () => {
+  await initializeI18n("zh-CN");
+  vi.useFakeTimers();
+  const store = new DraftStore("current", backingStorage()().storage);
+  const saved = { body: "Sample revised text", revision: 2 };
+  const load = vi.fn(async () => snapshot);
+  const write = vi
+    .fn()
+    .mockRejectedValueOnce(new ApiError(503, "database_busy", "Busy"))
+    .mockResolvedValueOnce(saved);
+  const view = editor(store, load, write, snapshot, { automatic: true });
+  try {
+    act(() => view.result.current.update("body", saved.body));
+    await act(async () => vi.advanceTimersByTimeAsync(2500));
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(own(store)?.retryRequired).toBe(false);
+    expect(view.result.current.status).toMatchObject({
+      state: "failed",
+      reason: "墨台正忙，稍后会自动再存。",
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(write).toHaveBeenCalledTimes(1);
+    await act(async () => vi.advanceTimersByTimeAsync(2000));
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(load).not.toHaveBeenCalled();
+    expect(own(store)).toBeUndefined();
+  } finally {
+    view.unmount();
+    vi.useRealTimers();
+  }
+});
+
 it("waits for a structural revision change before flushing the edited record", async () => {
   await initializeI18n("en");
   const store = new DraftStore("current", backingStorage()().storage);

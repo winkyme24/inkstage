@@ -5,12 +5,11 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.projects import Limit, Offset
 from app.core.auth import CurrentUser
 from app.core.user_text import UserText
-from app.db.session import SessionDependency
+from app.db.session import SessionDependency, WriteSessions
 from app.services.ideas import (
     IdeaCreate,
     IdeaPatch,
@@ -56,7 +55,7 @@ async def write_store(
     project_id: UUID, user: CurrentUser, request: Request, session: SessionDependency
 ) -> AsyncIterator[IdeaStore]:
     await session.commit()
-    factory: async_sessionmaker[AsyncSession] = request.app.state.write_session_factory
+    factory: WriteSessions = request.app.state.write_session_factory
     async with idea_writer(factory, user.id, project_id) as store:
         yield store
 

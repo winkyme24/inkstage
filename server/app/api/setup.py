@@ -11,6 +11,7 @@ from app.core.errors import AppError
 from app.core.permissions import Role
 from app.core.security import Passwords
 from app.core.user_text import UserText
+from app.db.session import SessionDependency, write_session
 from app.services.accounts import accounts_exist, create_account
 
 router = APIRouter()
@@ -40,6 +41,7 @@ async def setup(
     data: SetupInput,
     request: Request,
     response: Response,
+    reader: SessionDependency,
 ) -> UserOutput:
     settings: Settings = request.app.state.settings
     passwords: Passwords = request.app.state.passwords
@@ -48,8 +50,9 @@ async def setup(
         raise AppError("setup.token_expired", 403)
     if data.locale not in settings.supported_locales:
         raise AppError("validation_failed", 422)
-    factory: async_sessionmaker[AsyncSession] = request.app.state.write_session_factory
-    async with factory.begin() as session:
+    # The identity dependency may have looked up a stale browser cookie.
+    await reader.commit()
+    async with write_session(request) as session:
         # Recheck after SQLite takes its write lock. A setup may have just completed.
         if await accounts_exist(session):
             raise AppError("not_found", 404)
