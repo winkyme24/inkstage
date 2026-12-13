@@ -36,6 +36,7 @@ class Assembly:
     report: AssemblyReport
     titles: dict[UUID, str]
     chosen_char_counts: dict[UUID, int | None]
+    placed_ids: tuple[UUID, ...]
     prose_changed: tuple[UUID, ...] = ()
 
 
@@ -154,5 +155,6 @@ async def assemble_scenes(
         report=report,
         titles={row.id: row.title for row in rows},
         chosen_char_counts={row.id: row.char_count for row in rows},
+        placed_ids=tuple(row.id for row in rows if row.narrative_pos is not None),
         prose_changed=tuple(changed),
     )

@@ -11,6 +11,7 @@ type DialogProps = {
   onOpenChange: (open: boolean) => void;
   title: string;
   description?: string;
+  descriptionClassName?: string;
   trigger?: ReactElement;
   children?: ReactNode;
   actions?: ReactNode;
@@ -25,6 +26,7 @@ export function Dialog({
   onOpenChange,
   title,
   description,
+  descriptionClassName,
   trigger,
   children,
   actions,
@@ -96,7 +98,9 @@ export function Dialog({
               </RadixDialog.Close>
             </div>
             {description && (
-              <RadixDialog.Description>{description}</RadixDialog.Description>
+              <RadixDialog.Description className={descriptionClassName}>
+                {description}
+              </RadixDialog.Description>
             )}
             {scrollBody ? (
               <div className={styles.dialogBody}>{children}</div>

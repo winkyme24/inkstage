@@ -192,12 +192,16 @@ export async function deleteScene(
   project: string,
   scene: SceneSummary,
 ) {
-  await api.DELETE("/api/projects/{project_id}/scenes/{scene_id}", {
-    params: {
-      path: sceneParams(project, scene.id),
-      query: { revision: scene.revision },
+  const { data } = await api.DELETE(
+    "/api/projects/{project_id}/scenes/{scene_id}",
+    {
+      params: {
+        path: sceneParams(project, scene.id),
+        query: { revision: scene.revision },
+      },
     },
-  });
+  );
+  return data?.layout_changes ?? [];
 }
 
 export async function restoreScene(

@@ -1,11 +1,11 @@
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal, Protocol
 from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from app.services.output_data import LayoutMark, LayoutSettings, OutputForm
+from app.services.output_data import LayoutMark, LayoutSettings, MissingText, OutputForm
 from app.services.scene_assembly import AssemblyReport, AssemblyScene
 from app.services.scene_data import VersionFormat
 
@@ -37,6 +37,7 @@ class OutputScenes:
     scenes: tuple[AssemblyScene, ...]
     report: AssemblyReport
     live_ids: tuple[UUID, ...]
+    placed_ids: tuple[UUID, ...]
 
 
 @dataclass(frozen=True)
@@ -51,7 +52,8 @@ class OutputContext:
     marks: tuple[LayoutMark, ...]
     assembly: OutputScenes | None
     words: Mapping[OutputWord, str]
-    speakers: tuple[str, ...] = ()
+    layout_revision: int | None = None
+    speakers: Mapping[str, str] = field(default_factory=dict)
     prose_changed: tuple[UUID, ...] = ()
 
 
@@ -60,6 +62,8 @@ class ExportOptions:
     first: int | None = None
     last: int | None = None
     split: bool = False
+    first_scene: UUID | None = None
+    last_scene: UUID | None = None
 
 
 class NumberNotice(BaseModel):
@@ -94,6 +98,14 @@ class DoubtfulScreenplayLines(BaseModel):
     lines: list[int]
 
 
+class ContentsChapter(BaseModel):
+    scene_id: UUID
+    heading: str
+    volume_id: UUID | None
+    volume_heading: str | None
+    scenes: list[UUID]
+
+
 class OutputReport(AssemblyReport):
     left_out: list[UUID] = Field(default_factory=list)
     stranded_marks: list[UUID] = Field(default_factory=list)
@@ -107,11 +119,15 @@ class OutputReport(AssemblyReport):
     not_adapted: list[UUID] = Field(default_factory=list)
     prose_changed: list[UUID] = Field(default_factory=list)
     doubtful_lines: list[DoubtfulScreenplayLines] = Field(default_factory=list)
+    contents: list[ContentsChapter] = Field(default_factory=list)
+    layout_revision: int | None = None
+    missing_text: MissingText = "placeholder"
 
     def counts(self) -> dict[str, int]:
         return {
             field: len(value) if isinstance(value, list) else value
             for field, value in self
+            if field not in {"contents", "layout_revision", "missing_text"}
         }
 
 
@@ -126,7 +142,9 @@ class RenderedOutput:
 class FileOutput(Protocol):
     info: OutputInfo
 
-    def report(self, ctx: OutputContext) -> OutputReport: ...
+    def report(
+        self, ctx: OutputContext, options: ExportOptions | None = None
+    ) -> OutputReport: ...
 
     def render(
         self, ctx: OutputContext, format: FileFormat, options: ExportOptions

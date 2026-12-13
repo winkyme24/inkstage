@@ -38,6 +38,7 @@
   "export.scenes": "场",
   "export.scene_not_chosen": "还没选定",
   "export.scene_unplaced": "尚未排入阅读顺序",
+  "export.range_changed": "首尾章节已换位，或所选场已不是章首。请重新选择导出范围。",
   "export.scene_unplaced_report": "未安放",
   "export.contents": "目录",
   "export.untitled": "无标题",

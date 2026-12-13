@@ -103,7 +103,11 @@ def paragraphs(text: str, *, indent: bool = False) -> list[Paragraph]:
 
 
 def archive_entry(
-    archive: ZipFile, name: str, content: str, *, compression: int = ZIP_DEFLATED
+    archive: ZipFile,
+    name: str,
+    content: str | bytes,
+    *,
+    compression: int = ZIP_DEFLATED,
 ) -> None:
     # ZipInfo uses the ZIP epoch. Use the same platform flag on every host.
     entry = ZipInfo(name)

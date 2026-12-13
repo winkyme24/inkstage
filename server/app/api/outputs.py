@@ -1,6 +1,8 @@
 import json
+import re
 from types import MappingProxyType
 from typing import Annotated
+from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import APIRouter, Path, Query, Request, Response
@@ -122,7 +124,10 @@ async def read_context(
             include_prose_choice="prose_choice" in info.inputs,
         )
         assembly = OutputScenes(
-            tuple(selected.scenes), selected.report, tuple(selected.titles)
+            tuple(selected.scenes),
+            selected.report,
+            tuple(selected.titles),
+            selected.placed_ids,
         )
         prose_changed = selected.prose_changed
     public_layout = layout if "layout" in info.inputs else None
@@ -144,10 +149,13 @@ async def read_context(
                 for word, message in _OUTPUT_WORD_KEYS.items()
             }
         ),
-        await screenplay_speakers(session, project)
-        if "speakers" in info.inputs
-        else (),
-        prose_changed,
+        layout_revision=public_layout.revision if public_layout else None,
+        speakers=MappingProxyType(
+            await screenplay_speakers(session, project)
+            if "speakers" in info.inputs
+            else {}
+        ),
+        prose_changed=prose_changed,
     )
     await session.commit()
     return context
@@ -160,10 +168,25 @@ async def output_report(
     request: Request,
     user: CurrentUser,
     session: SessionDependency,
+    include_contents: bool = False,
+    format: Annotated[FileFormat | None, Query()] = None,
+    first: Annotated[int | None, Query(alias="from", ge=1)] = None,
+    last: Annotated[int | None, Query(alias="to", ge=1)] = None,
+    split: bool = False,
+    first_scene: UUID | None = None,
+    last_scene: UUID | None = None,
 ) -> OutputReport:
     output = file_output(form)
+    if format is not None and format not in output.info.formats:
+        raise invalid_field("query.format", "export_format")
+    if split and format != "txt":
+        raise invalid_field("query.split", "export_format")
     context = await read_context(project_id, output.info, request, user, session)
-    return await run_in_threadpool(output.report, context)
+    options = ExportOptions(first, last, split, first_scene, last_scene)
+    report = await run_in_threadpool(output.report, context, options)
+    if not include_contents:
+        report.contents = []
+    return report
 
 
 @router.get(
@@ -198,19 +221,33 @@ async def export_output(
     first: Annotated[int | None, Query(alias="from", ge=1)] = None,
     last: Annotated[int | None, Query(alias="to", ge=1)] = None,
     split: bool = False,
+    first_scene: UUID | None = None,
+    last_scene: UUID | None = None,
 ) -> Response:
     output = file_output(form)
     if format not in output.info.formats:
         raise invalid_field("query.format", "export_format")
     context = await read_context(project_id, output.info, request, user, session)
     rendered = await run_in_threadpool(
-        output.render, context, format, ExportOptions(first, last, split)
+        output.render,
+        context,
+        format,
+        ExportOptions(first, last, split, first_scene, last_scene),
     )
+    title = context.settings.title if context.settings is not None else None
+    safe_title = re.sub(
+        r'[<>:"/\\|?*\x00-\x1f\ufffe\uffff]', "_", title or context.project_name
+    )
+    safe_title = safe_title[:120].strip().strip(".").strip()
+    disposition = f'attachment; filename="{rendered.filename}"'
+    if safe_title:
+        suffix = rendered.filename.rsplit(".", 1)[-1]
+        disposition += f"; filename*=UTF-8''{quote(f'{safe_title}.{suffix}', safe='')}"
     return Response(
         rendered.content,
         media_type=rendered.media_type,
         headers={
-            "Content-Disposition": f'attachment; filename="{rendered.filename}"',
+            "Content-Disposition": disposition,
             "Cache-Control": "private, no-store",
             "Inkstage-Output-Report": json.dumps(
                 rendered.report.counts(), separators=(",", ":")

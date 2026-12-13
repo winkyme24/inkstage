@@ -164,6 +164,7 @@ async def test_handwritten_screenplay_tracks_prose_from_when_it_was_chosen(
     assert "等候" not in str(report)
     exported = await client.get(f"{output}/export", params={"format": "txt"})
     assert exported.status_code == 200
+    assert "人物：苇青" in exported.text
     assert "阿苇（低声）：灯还亮。" in exported.text
     assert "墙上写着：等候。" in exported.text
     assert "The light went out." not in exported.text

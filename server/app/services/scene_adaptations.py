@@ -11,18 +11,22 @@ from app.services.projects import ProjectChildRepository, project_repository
 
 async def screenplay_speakers(
     session: AsyncSession, project: Project
-) -> tuple[str, ...]:
+) -> dict[str, str]:
     cards = await ProjectChildRepository(
         session,
         Entity,
         project,
         Entity.deleted_at.is_(None) & (Entity.kind == "character"),
     ).list(
-        limit=None, options=(load_only(Entity.name, Entity.aliases, raiseload=True),)
+        limit=None,
+        options=(load_only(Entity.name, Entity.aliases, raiseload=True),),
     )
-    return tuple(
-        dict.fromkeys(name for card in cards for name in (card.name, *card.aliases))
-    )
+    names = {card.name: card.name for card in cards}
+    for card in cards:
+        for alias in card.aliases:
+            if names.setdefault(alias, card.name) != card.name:
+                names[alias] = alias
+    return names
 
 
 def prose_has_changed(
