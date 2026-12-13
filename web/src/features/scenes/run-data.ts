@@ -4,10 +4,32 @@ import { sceneParams } from "./draft-data";
 
 type Schema = components["schemas"];
 
-export type SceneRunRequest = Omit<Schema["ContextRequest"], "format"> & {
-  tool: "scene_approaches" | "scene_write";
-};
+export type SceneRunRequest = Omit<Schema["ContextRequest"], "format">;
 export type SceneRun = Schema["RunDetail"];
+export type SceneEditTool = "scene_revise" | "scene_continue";
+export type SceneEditBase = {
+  title: string;
+  text: string;
+  reference: { base_version_id: string } | { draft_revision: number };
+};
+export type SceneEdit = SceneEditBase & { tool: SceneEditTool };
+
+export function isSceneEdit(tool: string): tool is SceneEditTool {
+  return tool === "scene_revise" || tool === "scene_continue";
+}
+
+export function sceneToolLabel(tool: string) {
+  switch (tool) {
+    case "scene_approaches":
+      return "scenes:runAskApproaches";
+    case "scene_revise":
+      return "scenes:reviseText";
+    case "scene_continue":
+      return "scenes:continueText";
+    default:
+      return "scenes:runWriting";
+  }
+}
 export type SendPreview = Schema["ContextPreview"];
 export type SendSize = Schema["ContextSizePreview"];
 export type SendScope = Schema["Size"];

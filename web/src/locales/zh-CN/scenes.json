@@ -1,4 +1,13 @@
 {
+  "reviseText": "照说明改写",
+  "continueText": "接着写",
+  "reviseOriginal": "重新改写原文",
+  "editBase": "原文 · {{title}}",
+  "editInstruction": "说明",
+  "continueInstruction": "说明（可不填）",
+  "editRunBusy": "本场正在进行另一项写作，请等它结束后再预览。",
+  "editUnchanged": "未改",
+  "editChanged": "有改动",
   "editDraft": "改稿",
   "workingDraft": "工作稿",
   "chosenLength_other": "{{count}} 个字符",

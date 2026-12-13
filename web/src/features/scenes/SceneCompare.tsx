@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PrimaryAction, QuietAction } from "../../shared/Actions";
 import { Field } from "../../shared/Fields";
@@ -13,7 +13,8 @@ import { useApi } from "../../shell/api-context";
 import { useProject } from "../../shell/project-context";
 import { loadVersion } from "./draft-data";
 import type { SceneVersion } from "./draft-data";
-import type { SceneRun } from "./run-data";
+import { isSceneEdit, readSceneRun } from "./run-data";
+import type { SceneEdit, SceneRun } from "./run-data";
 import { sceneKeys } from "./keys";
 import type { Scene } from "./scene-data";
 import { SceneRunCost } from "./SceneRunPreview";
@@ -25,6 +26,7 @@ type CompareActions = {
   replace: (version: SceneVersion) => void;
   clear: () => void;
   take: (version: SceneVersion, paragraph: string) => Promise<boolean>;
+  startEdit?: (edit: SceneEdit) => void;
 };
 
 export function SceneCompare({
@@ -32,6 +34,7 @@ export function SceneCompare({
   versions,
   mixing,
   live,
+  acceptedEdit,
   destination,
   ...actions
 }: CompareActions & {
@@ -39,6 +42,7 @@ export function SceneCompare({
   versions: SceneVersion[];
   mixing: boolean;
   live?: SceneRun;
+  acceptedEdit?: { runId: string; base: SceneEdit };
   destination: string;
 }) {
   const { t } = useTranslation();
@@ -46,17 +50,27 @@ export function SceneCompare({
   const [left, setLeft] = useState<string>();
   const [right, setRight] = useState<string>();
   const [active, setActive] = useState<"left" | "right">("left");
+  const liveBaseId = live?.input.base_version_id;
+  const draftBase =
+    live?.id &&
+    live.id === acceptedEdit?.runId &&
+    "draft_revision" in acceptedEdit.base.reference
+      ? acceptedEdit.base
+      : undefined;
   const first = live
-    ? versions.find(({ run_id }) => run_id === live.id)
-    : (versions.find(({ id }) => id === left) ?? versions[0]);
+    ? (versions.find(({ id }) => id === liveBaseId) ??
+      versions.find(({ run_id }) => run_id === live.id))
+    : (versions.find(({ id }) => id === left) ??
+      versions.find(
+        ({ run_id }) => acceptedEdit && run_id === acceptedEdit.runId,
+      ) ??
+      versions[0]);
   const second = live
     ? undefined
     : (versions.find(({ id }) => id === right && id !== first?.id) ??
+      versions.find(({ id }) => id === first?.parent_ids[0]) ??
       versions.find(({ id }) => id !== first?.id));
-  useEffect(() => {
-    if (!live && first && left !== first.id) setLeft(first.id);
-    if (!live && second && right !== second.id) setRight(second.id);
-  }, [first, second, left, right, live]);
+  const hasFirst = Boolean(first || draftBase);
   if (!first && !live)
     return (
       <EmptyState
@@ -71,13 +85,15 @@ export function SceneCompare({
       data-mixing={mixing || undefined}
       aria-label={t("scenes:runCompare")}
     >
-      {first && (second || live) && (
+      {hasFirst && (second || live) && (
         <div className={styles.compareSwitch}>
           <QuietAction
             aria-pressed={active === "left"}
             onClick={() => setActive("left")}
           >
-            {t("scenes:versionNumber", { number: first.version_number })}
+            {first
+              ? t("scenes:versionNumber", { number: first.version_number })
+              : draftBase?.title}
           </QuietAction>
           <QuietAction
             aria-pressed={active === "right"}
@@ -91,8 +107,26 @@ export function SceneCompare({
       )}
       <div
         className={styles.pages}
-        data-single={(!second && (!live || !first)) || undefined}
+        data-single={(!second && (!live || !hasFirst)) || undefined}
       >
+        {!first && draftBase && (
+          <div className={styles.side} data-current={active === "left"}>
+            <article className={styles.versionPage}>
+              <header>
+                <h3>{t("scenes:editBase", { title: draftBase.title })}</h3>
+              </header>
+              <div
+                className={styles.reading}
+                role="region"
+                aria-label={draftBase.title}
+                tabIndex={0}
+                lang={project.writing_language}
+              >
+                {draftBase.text}
+              </div>
+            </article>
+          </div>
+        )}
         {(
           [
             { side: "left", version: first, select: setLeft },
@@ -135,8 +169,16 @@ export function SceneCompare({
                   key={version.id}
                   scene={scene}
                   version={version}
+                  parent={versions.find(
+                    ({ id }) => id === version.parent_ids[0],
+                  )}
                   destination={destination}
                   {...actions}
+                  showBase={(id) => {
+                    if (side === "left") setRight(id);
+                    else setLeft(id);
+                    setActive(side === "left" ? "right" : "left");
+                  }}
                   take={(source, paragraph) => {
                     setActive(side);
                     return actions.take(source, paragraph);
@@ -148,7 +190,7 @@ export function SceneCompare({
         {live && (
           <div
             className={styles.side}
-            data-current={!first || active === "right"}
+            data-current={!hasFirst || active === "right"}
           >
             <article className={styles.versionPage} data-origin="generated">
               <header>
@@ -185,15 +227,20 @@ export function SceneCompare({
 function ReadingPage({
   scene,
   version,
+  parent,
   choose,
   replace,
   clear,
   take,
+  startEdit,
+  showBase,
   destination,
 }: CompareActions & {
   scene: Scene;
   version: SceneVersion;
+  parent?: SceneVersion;
   destination: string;
+  showBase: (id: string) => void;
 }) {
   const { t } = useTranslation();
   const api = useApi();
@@ -205,6 +252,21 @@ function ReadingPage({
     queryFn: ({ signal }) =>
       loadVersion(api, project.id, scene.id, version.id, signal),
   });
+  const parentId = version.parent_ids[0];
+  const run = useQuery({
+    queryKey: sceneKeys.run(project.id, scene.id, version.run_id ?? ""),
+    enabled: Boolean(version.run_id && parentId),
+    queryFn: ({ signal }) =>
+      readSceneRun(api, project.id, version.run_id!, signal),
+  });
+  const tool = run.data?.tool;
+  const revised = tool === "scene_revise";
+  const base = useQuery({
+    queryKey: sceneKeys.version(project.id, scene.id, parentId ?? ""),
+    enabled: Boolean(tool && isSceneEdit(tool) && parent),
+    queryFn: ({ signal }) =>
+      loadVersion(api, project.id, scene.id, parentId!, signal),
+  });
   const chosen = version.id === scene.chosen_version_id;
   const number = t("scenes:versionNumber", { number: version.version_number });
   const title = version.title
@@ -215,6 +277,16 @@ function ReadingPage({
   const tabbable =
     focusedParagraph ?? paragraphs.findIndex((paragraph) => paragraph.trim());
   const remarks = data.data?.content.remarks;
+  const original = parent && !base.error ? base.data?.content : undefined;
+  const originalParagraphs =
+    revised && original ? new Set(original.text.split("\n")) : undefined;
+  const baseNumber =
+    parent && t("scenes:versionNumber", { number: parent.version_number });
+  const parentTitle = parent?.title
+    ? t("scenes:numberAndTitle", { number: baseNumber, title: parent.title })
+    : baseNumber;
+  const baseTitle = tool && isSceneEdit(tool) ? parentTitle : undefined;
+  const cutRevision = revised && Boolean(version.stop);
   return (
     <article className={styles.versionPage} data-origin={version.origin}>
       <header>
@@ -238,8 +310,16 @@ function ReadingPage({
             {t("scenes:unfinished")} · {t(`common:codes.Stop.${version.stop}`)}
           </Notice>
         )}
+        {baseTitle && parentId && (
+          <QuietAction onClick={() => showBase(parentId)}>
+            {t("scenes:editBase", { title: baseTitle })}
+          </QuietAction>
+        )}
         {remarks && (
-          <details className={styles.remarks} open={!remarks.includes("\n")}>
+          <details
+            className={styles.remarks}
+            open={Boolean(tool && isSceneEdit(tool)) || !remarks.includes("\n")}
+          >
             <summary>{t("scenes:runRemarks")}</summary>
             <p lang={project.writing_language}>{remarks}</p>
           </details>
@@ -304,11 +384,69 @@ function ReadingPage({
                 {inserted === index ? "✓" : "+"}
               </QuietAction>
             )}
-            <p lang={project.writing_language}>{paragraph || "\u00a0"}</p>
+            <div>
+              {originalParagraphs && paragraph.trim() && (
+                <span
+                  className={styles.paragraphStatus}
+                  data-unchanged={originalParagraphs.has(paragraph)}
+                >
+                  {t(
+                    originalParagraphs.has(paragraph)
+                      ? "scenes:editUnchanged"
+                      : "scenes:editChanged",
+                  )}
+                </span>
+              )}
+              <p lang={project.writing_language}>{paragraph || "\u00a0"}</p>
+            </div>
           </div>
         ))}
       </div>
       <footer className={styles.versionFoot}>
+        {startEdit &&
+          data.data?.content.text.trim() &&
+          (!version.run_id || !parentId || run.isSuccess) && (
+            <div className={styles.editActions}>
+              {cutRevision
+                ? original &&
+                  baseTitle &&
+                  parentId && (
+                    <QuietAction
+                      onClick={() =>
+                        startEdit({
+                          tool: "scene_revise",
+                          title: baseTitle,
+                          text: original.text,
+                          reference: { base_version_id: parentId },
+                        })
+                      }
+                    >
+                      {t("scenes:reviseOriginal")}
+                    </QuietAction>
+                  )
+                : (["scene_revise", "scene_continue"] as const).map(
+                    (editTool) => (
+                      <QuietAction
+                        key={editTool}
+                        onClick={() =>
+                          startEdit({
+                            tool: editTool,
+                            title,
+                            text: data.data.content.text,
+                            reference: { base_version_id: version.id },
+                          })
+                        }
+                      >
+                        {t(
+                          editTool === "scene_revise"
+                            ? "scenes:reviseText"
+                            : "scenes:continueText",
+                        )}
+                      </QuietAction>
+                    ),
+                  )}
+            </div>
+          )}
         <span>{t("scenes:runTakeDestination", { destination })}</span>
         {inserted !== undefined && (
           <span role="status">{t("scenes:runParagraphTaken")}</span>

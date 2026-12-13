@@ -10,7 +10,12 @@ import { useApi } from "../../shell/api-context";
 import { useProject } from "../../shell/project-context";
 import { sceneKeys } from "./keys";
 import { previewSceneRun } from "./run-data";
-import type { SceneRunRequest, SendScope, SendSize } from "./run-data";
+import type {
+  SceneEditBase,
+  SceneRunRequest,
+  SendScope,
+  SendSize,
+} from "./run-data";
 import { loadOutline, loadScenes } from "./scene-data";
 import styles from "./SceneRuns.module.css";
 
@@ -93,10 +98,30 @@ export function Estimate({ size }: { size: SendSize }) {
   );
 }
 
+export function EditBaseText({ base }: { base: SceneEditBase }) {
+  const { t } = useTranslation();
+  const project = useProject();
+  const title = t("scenes:editBase", { title: base.title });
+  return (
+    <section className={styles.editBase}>
+      <h3>{title}</h3>
+      <div
+        role="region"
+        aria-label={title}
+        tabIndex={0}
+        lang={project.writing_language}
+      >
+        {base.text}
+      </div>
+    </section>
+  );
+}
+
 export function SceneRunPreview({
   sceneId,
   revision,
   request,
+  base,
   submitting,
   budgetQuestion,
   close,
@@ -105,6 +130,7 @@ export function SceneRunPreview({
   sceneId: string;
   revision: number;
   request: SceneRunRequest;
+  base?: SceneEditBase;
   submitting: boolean;
   budgetQuestion?: BudgetQuestion;
   close: () => void;
@@ -333,7 +359,12 @@ export function SceneRunPreview({
         </>
       }
     >
-      {query.error ? (
+      {base && <EditBaseText base={base} />}
+      {query.error instanceof ApiError &&
+      (query.error.code === "scenes.revise_no_room" ||
+        query.error.code === "scenes.continuation_no_room") ? (
+        <Notice tone="warning">{query.error.message}</Notice>
+      ) : query.error ? (
         <ErrorState
           heading="h3"
           message={query.error.message}
@@ -494,6 +525,11 @@ export function SceneRunPreview({
           {request.author_note && (
             <p>
               {t("scenes:runApproachNote")} {request.author_note}
+            </p>
+          )}
+          {request.instruction && (
+            <p lang={project.writing_language}>
+              {t("scenes:editInstruction")} {request.instruction}
             </p>
           )}
         </>

@@ -18,21 +18,28 @@ import { useSignedInUser } from "../../shell/user-context";
 import { useHelpDraft } from "../assist/public";
 import { sceneKeys } from "./keys";
 import {
+  isSceneEdit,
   readSceneRun,
   readSceneRuns,
   previewSceneRun,
   startSceneRun,
   stopSceneRun,
+  sceneToolLabel,
 } from "./run-data";
-import type { SceneRun, SceneRunRequest } from "./run-data";
+import type { SceneEdit, SceneRun, SceneRunRequest } from "./run-data";
 import type { Scene } from "./scene-data";
-import { Estimate, SceneRunCost, SceneRunPreview } from "./SceneRunPreview";
+import {
+  EditBaseText,
+  Estimate,
+  SceneRunCost,
+  SceneRunPreview,
+} from "./SceneRunPreview";
 import type { BudgetQuestion } from "./SceneRunPreview";
 import styles from "./SceneRuns.module.css";
 
 type Receipt = { session: string; previous: string | null };
 type Review = { request: SceneRunRequest; receipt: Receipt };
-type SentRun = Pick<SceneRun, "id" | "created_at" | "input" | "tool">;
+export type SentRun = Pick<SceneRun, "id" | "created_at" | "input" | "tool">;
 type RunHint = Omit<SentRun, "input">;
 const historyPageSize = 50;
 
@@ -60,6 +67,10 @@ export function SceneRuns({
   planDirty = false,
   onCompare,
   onWriting,
+  edit,
+  onEditClose,
+  onEditAccepted,
+  editOnly,
 }: {
   scene: Scene;
   compare?: boolean;
@@ -67,6 +78,10 @@ export function SceneRuns({
   planDirty?: boolean;
   onCompare?: () => void;
   onWriting?: (run: SceneRun | undefined) => void;
+  edit?: SceneEdit;
+  onEditClose?: () => void;
+  onEditAccepted?: (run: SentRun) => void;
+  editOnly?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const api = useApi();
@@ -93,6 +108,16 @@ export function SceneRuns({
     { ...draftScope, resourceId: `${scene.id}:direction` },
     t("scenes:runAskDirection"),
   );
+  const reviseDraft = useHelpDraft<{ instruction: string }>(
+    { ...draftScope, resourceId: `${scene.id}:revise` },
+    t("scenes:reviseText"),
+  );
+  const continueDraft = useHelpDraft<{ instruction: string }>(
+    { ...draftScope, resourceId: `${scene.id}:continue` },
+    t("scenes:continueText"),
+  );
+  const editDraft = edit?.tool === "scene_revise" ? reviseDraft : continueDraft;
+  const editInstruction = editDraft.fields.instruction ?? "";
   const inputDraft = intent === "direction" ? directionDraft : approachesDraft;
   const instruction = inputDraft.fields.instruction ?? "";
   const defaultTarget = scene.brief.target_length?.toString() ?? "";
@@ -176,8 +201,9 @@ export function SceneRuns({
     ? isActiveRun(progress.data)
     : isActiveRun(running);
   const current = progress.data;
-  const writing =
-    active && current?.tool === "scene_write" ? current : undefined;
+  const writesProse =
+    current && (current.tool === "scene_write" || isSceneEdit(current.tool));
+  const writing = active && writesProse ? current : undefined;
   const approachIds = Array.isArray(writing?.input.approach_item_ids)
     ? writing.input.approach_item_ids.filter(
         (value): value is string => typeof value === "string",
@@ -250,6 +276,12 @@ export function SceneRuns({
           (length ? Number(length) : null) === (run.input.target_length ?? null)
         );
       });
+    } else if (isSceneEdit(run.tool)) {
+      const draft = run.tool === "scene_revise" ? reviseDraft : continueDraft;
+      draft.discardIf(
+        ({ instruction }) =>
+          (instruction?.trim() || null) === (run.input.instruction ?? null),
+      );
     }
   }
 
@@ -263,11 +295,27 @@ export function SceneRuns({
     setSelected(run.id);
     remember();
     void cache.invalidateQueries({ queryKey: historyKey, exact: true });
+    if (editOnly && isSceneEdit(run.tool)) {
+      onEditAccepted?.(run);
+      onEditClose?.();
+    }
   });
   useEffect(() => {
-    if (found && approachesDraft.ready && directionDraft.ready)
+    if (
+      found &&
+      approachesDraft.ready &&
+      directionDraft.ready &&
+      reviseDraft.ready &&
+      continueDraft.ready
+    )
       acceptRecoveredRun(found);
-  }, [found, approachesDraft.ready, directionDraft.ready]);
+  }, [
+    found,
+    approachesDraft.ready,
+    directionDraft.ready,
+    reviseDraft.ready,
+    continueDraft.ready,
+  ]);
 
   const busy = Boolean(active || (running && running.id !== current?.id));
   const checking = Boolean(receipt && !found && !lookup.isSuccess);
@@ -317,7 +365,12 @@ export function SceneRuns({
       setReview(undefined);
       setBudgetQuestion(undefined);
       void cache.invalidateQueries({ queryKey: historyKey });
-      onCompare?.();
+      if (isSceneEdit(run.tool)) {
+        onEditAccepted?.(run);
+        onEditClose?.();
+      } else {
+        onCompare?.();
+      }
     } catch (error) {
       const message =
         error instanceof ApiError
@@ -369,18 +422,14 @@ export function SceneRuns({
   const blocked = !history.isSuccess || busy || planDirty || checking;
   const showRunOutcome = Boolean(
     compare &&
-    current?.tool === "scene_write" &&
+    writesProse &&
     !active &&
     (current.status !== "succeeded" || current.partial),
   );
   const runResult = current && (
     <section className={styles.runResult}>
       <div className={styles.actions}>
-        <h2>
-          {current.tool === "scene_approaches"
-            ? t("scenes:runAskApproaches")
-            : t("scenes:runWriting")}
-        </h2>
+        <h2>{t(sceneToolLabel(current.tool))}</h2>
         <span role="status">
           {t(`common:codes.RunStatus.${current.status}`)}
         </span>
@@ -410,7 +459,7 @@ export function SceneRuns({
             {t("scenes:runApproachesReady")}
           </Notice>
         )}
-      {current.tool === "scene_write" &&
+      {writesProse &&
         (current.status === "failed" ||
           (!active && current.status !== "succeeded" && !current.partial)) && (
           <p>{t("scenes:runNoVersion")}</p>
@@ -449,7 +498,7 @@ export function SceneRuns({
           )}
         </>
       )}
-      {current.tool === "scene_write" &&
+      {writesProse &&
         current.items.map(
           (item) =>
             typeof item.content.text === "string" && (
@@ -530,9 +579,7 @@ export function SceneRuns({
             >
               {historyRows.map((entry) => (
                 <option key={entry.id} value={entry.id}>
-                  {entry.tool === "scene_approaches"
-                    ? t("scenes:runAskApproaches")
-                    : t("scenes:runWriting")}
+                  {t(sceneToolLabel(entry.tool))}
                   {" · "}
                   {new Intl.DateTimeFormat(i18n.language, {
                     dateStyle: "medium",
@@ -671,11 +718,110 @@ export function SceneRuns({
           )}
         </Dialog>
       )}
+    </section>
+  );
+  const editDialogs = (
+    <>
+      {edit && !review && (
+        <Dialog
+          open
+          wide
+          scrollBody
+          title={t(sceneToolLabel(edit.tool))}
+          onOpenChange={(open) => {
+            if (!open) onEditClose?.();
+          }}
+          actions={
+            <>
+              <QuietAction onClick={onEditClose}>
+                {t("patterns:cancel")}
+              </QuietAction>
+              <PrimaryAction
+                disabled={
+                  blocked ||
+                  !editDraft.ready ||
+                  (edit.tool === "scene_revise" && !editInstruction.trim())
+                }
+                onClick={() =>
+                  openReview({
+                    tool: edit.tool,
+                    ...edit.reference,
+                    instruction: editInstruction.trim() || null,
+                  })
+                }
+              >
+                {t("scenes:runPreview")}
+              </PrimaryAction>
+            </>
+          }
+        >
+          <EditBaseText base={edit} />
+          <Field
+            label={t(
+              edit.tool === "scene_revise"
+                ? "scenes:editInstruction"
+                : "scenes:continueInstruction",
+            )}
+            control={(props) => (
+              <textarea
+                {...props}
+                rows={4}
+                maxLength={2000}
+                value={editInstruction}
+                onChange={(event) =>
+                  editDraft.change({ instruction: event.currentTarget.value })
+                }
+              />
+            )}
+          />
+          {busy && <Notice tone="warning">{t("scenes:editRunBusy")}</Notice>}
+          {failure && <Notice tone="warning">{failure}</Notice>}
+          {receipt && !found && (
+            <Notice
+              tone="warning"
+              action={
+                <QuietAction
+                  disabled={lookup.isFetching}
+                  onClick={() => void lookup.refetch()}
+                >
+                  {t("scenes:runCheckAgain")}
+                </QuietAction>
+              }
+            >
+              {lookup.error?.message ??
+                t(
+                  lookup.isSuccess
+                    ? "scenes:runReceiptMissing"
+                    : "scenes:runOutcomeUnknown",
+                )}
+            </Notice>
+          )}
+          {history.error && (
+            <ErrorState
+              heading="h3"
+              message={history.error.message}
+              retry={() => void history.refetch()}
+            />
+          )}
+          {!editDraft.stored && (
+            <Notice tone="warning">{t("assist:storageFailed")}</Notice>
+          )}
+          {editDraft.other && (
+            <p>
+              {t("assist:otherDraft")}{" "}
+              <QuietAction onClick={editDraft.recover}>
+                {t("assist:recover")}
+              </QuietAction>
+            </p>
+          )}
+        </Dialog>
+      )}
       {review && (
         <SceneRunPreview
           sceneId={scene.id}
           revision={scene.revision}
           request={review.request}
+          base={isSceneEdit(review.request.tool) ? edit : undefined}
           submitting={submitting}
           budgetQuestion={budgetQuestion}
           close={() => {
@@ -687,7 +833,7 @@ export function SceneRuns({
           }
         />
       )}
-    </section>
+    </>
   );
   const showDetails =
     detailsOpen ??
@@ -696,8 +842,10 @@ export function SceneRuns({
       current?.tool === "scene_approaches" ||
       (current === undefined && newestKnown?.tool === "scene_approaches") ||
       Boolean(selectedApproach));
+  if (editOnly) return editDialogs;
   return compare ? (
     <>
+      {editDialogs}
       {showRunOutcome && runResult}
       <details open={showDetails} className={styles.runDetails}>
         <summary
@@ -712,7 +860,10 @@ export function SceneRuns({
       </details>
     </>
   ) : (
-    panel
+    <>
+      {panel}
+      {editDialogs}
+    </>
   );
 }
 

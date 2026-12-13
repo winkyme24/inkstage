@@ -535,6 +535,11 @@ export function Scenes() {
             onSceneSaved={update}
             comparing={comparing}
             readingOrder={scenes}
+            onCompare={() =>
+              void navigate(
+                scenePath(project.id, detail.data!.id) + "?view=compare",
+              )
+            }
             onCompareScene={(id) =>
               void navigate(scenePath(project.id, id) + "?view=compare")
             }

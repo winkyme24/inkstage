@@ -1,4 +1,13 @@
 {
+  "reviseText": "Revise with instructions",
+  "continueText": "Continue writing",
+  "reviseOriginal": "Revise the original again",
+  "editBase": "Original · {{title}}",
+  "editInstruction": "Instructions",
+  "continueInstruction": "Instructions (optional)",
+  "editRunBusy": "Another run is in progress for this scene. You can preview this request when it ends.",
+  "editUnchanged": "Unchanged",
+  "editChanged": "Changed",
   "editDraft": "Write",
   "workingDraft": "Working draft",
   "chosenLength_one": "{{count}} character",
