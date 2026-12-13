@@ -218,11 +218,14 @@ function BookEditor({
         return t("book:export.epub");
     }
   };
-  const blankHeading = Boolean(markDraft && selection?.kind !== "join" && (
-    (markDraft.heading != null && !markDraft.heading.trim()) ||
-    (markDraft.start === "volume" && markDraft.volume_heading != null &&
-      !markDraft.volume_heading.trim())
-  ));
+  const blankHeading = Boolean(
+    markDraft &&
+    selection?.kind !== "join" &&
+    ((markDraft.heading != null && !markDraft.heading.trim()) ||
+      (markDraft.start === "volume" &&
+        markDraft.volume_heading != null &&
+        !markDraft.volume_heading.trim())),
+  );
   const markFor = (sceneId: string): Mark =>
     marks.get(sceneId) ?? { scene_id: sceneId, left_out: false };
 
