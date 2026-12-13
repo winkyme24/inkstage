@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from typing import Literal, Self, cast
 from uuid import UUID
 
+from pydantic import Field, model_validator
 from sqlalchemy import true
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
@@ -22,7 +23,12 @@ from app.services.assist.adoption_records import (
 from app.services.entities import EntityStore, references
 from app.services.entity_data import EntityKind, parse_data
 from app.services.outline import OutlineStore
-from app.services.outline_data import MAX_DEPTH, OutlinePatch, Placement
+from app.services.outline_data import MAX_DEPTH, Placement
+from app.services.outline_order import (
+    UnplacedRestore,
+    plan_unplaced_restore,
+    reserved_orders,
+)
 from app.services.projects import ProjectChildRepository
 
 type UndoEffectKind = Literal["node", "card", "piece", "anchor", "gap"]
@@ -92,6 +98,7 @@ class UndoOutcome(Effect):
     anchor: AnchorOutcome | None
     gap: GapOutcome | None
     gap_destination: GapDestination | None = None
+    unplaced_elsewhere_node_ids: list[UUID] = Field(default_factory=list)
     complete: bool
 
 
@@ -107,10 +114,30 @@ class UndoReport(UndoOutcome):
     kept: list[KeptEffect]
 
 
+class StoredUndoReport(UndoReport):
+    # Reports written by step 2 omitted the version.
+    schema_version: Literal[1, 2] = 1
+
+    @model_validator(mode="after")
+    def check_version(self) -> Self:
+        if (
+            self.schema_version == 1
+            and "unplaced_elsewhere_node_ids" in self.model_fields_set
+        ):
+            raise ValueError("Version 1 undo reports contain a version 2 field")
+        return self
+
+
 @dataclass(frozen=True)
 class History:
     row: AssistAdoption
     effects: AdoptionEffects
+
+    @property
+    def report(self) -> StoredUndoReport | None:
+        if self.row.undo_report is None:
+            return None
+        return StoredUndoReport.model_validate(self.row.undo_report)
 
 
 @dataclass(frozen=True)
@@ -135,6 +162,7 @@ class UndoPlan:
     report: UndoReport
     anchor: AnchorPlan | None
     gap: GapPlan | None
+    unplaced: UnplacedRestore
 
 
 def replaced_nodes(
@@ -145,9 +173,11 @@ def replaced_nodes(
         gap = record.effects.gap_replaced
         if gap is None or (node := nodes.get(gap.node_id)) is None:
             continue
-        if node.deleted_at is not None and (
-            record.row.undone_at is None
-            or (record.row.undo_report or {}).get("gap") == "kept"
+        if node.deleted_at is None:
+            continue
+        report = record.report
+        if record.row.undone_at is None or (
+            report is not None and report.gap == "kept"
         ):
             replaced[node.id] = record.row.id
     return replaced
@@ -156,7 +186,7 @@ def replaced_nodes(
 def revision_reason(
     node: OutlineNode, revision: int, location: Location | None
 ) -> UndoEffectReason | None:
-    if node.revision == revision:
+    if node.effective_revision == revision:
         return None
     if location is not None and (
         node.parent_id != location.parent_id or node.position != location.position
@@ -326,7 +356,8 @@ def anchor_plan(
         other = record.effects.anchor_fix
         if record.row.id == current.row.id or other is None or other.node_id != node.id:
             continue
-        outcome = (record.row.undo_report or {}).get("anchor")
+        report = record.report
+        outcome = report.anchor if report else None
         active = record.row.undone_at is None
         shared |= active
         if outcome == "kept" and record.row.undone_at is not None:
@@ -344,14 +375,14 @@ def anchor_plan(
     baseline = fix.revision_after
     if baseline is None and source is not None:
         baseline = source.revision_after
-    edited = node.state != "fixed" or node.revision != baseline
+    edited = node.state != "fixed" or node.effective_revision != baseline
     preview = EffectPreview.classify(node.id, "anchor", "edited" if edited else None)
     blocked = any(source_time is None or time >= source_time for time in kept_times)
     if edited or keep_place or blocked:
         return AnchorPlan(preview, "kept", blocked_by_kept=blocked)
     if shared:
         return AnchorPlan(preview, "shared")
-    if source is not None and node.revision == source.revision_after:
+    if source is not None and node.effective_revision == source.revision_after:
         return AnchorPlan(preview, "restored", restore=source)
     return AnchorPlan(preview, "kept")
 
@@ -482,7 +513,20 @@ def gap_plan(
     later = following or following_stand_in
     elsewhere = False
     if earlier is None and later is None and siblings:
-        placement.after_id = max(siblings.values(), key=sibling_key).id
+        old_position = known[gap.node_id].position
+        ordered = sorted(siblings.values(), key=sibling_key)
+        following_position = next(
+            (
+                sibling
+                for sibling in ordered
+                if old_position is not None and sibling_key(sibling)[0] > old_position
+            ),
+            None,
+        )
+        if following_position is None:
+            placement.after_id = ordered[-1].id
+        else:
+            placement.before_id = following_position.id
         elsewhere = True
     if earlier is not None and later is not None:
         elsewhere = sibling_key(earlier) > sibling_key(later)
@@ -524,8 +568,10 @@ async def plan_undo(
                     OutlineNode.id,
                     OutlineNode.parent_id,
                     OutlineNode.position,
+                    OutlineNode.unplaced_order,
                     OutlineNode.state,
                     OutlineNode.revision,
+                    OutlineNode.same_as_revision,
                     OutlineNode.deleted_at,
                     OutlineNode.entity_ids,
                     raiseload=True,
@@ -544,6 +590,20 @@ async def plan_undo(
     removed_set = set(removed)
     pieces_preview = classify_pieces(
         effects, live, children, replaced, removed_set, nodes
+    )
+    unplaced_ids = untouched_ids(pieces_preview)
+    returning = [
+        piece for piece in effects.pieces_placed if piece.node_id in unplaced_ids
+    ]
+    unplaced = plan_unplaced_restore(
+        (node for node_id, node in live.items() if node_id not in removed_set),
+        returning,
+        reserved_orders(
+            piece
+            for record in history
+            if record.row.undone_at is None
+            for piece in record.effects.pieces_placed
+        ),
     )
     cards_preview = await classify_cards(
         session,
@@ -578,6 +638,7 @@ async def plan_undo(
     kept = [entry.kept() for entry in previews if entry.status == "changed"]
     complete = (
         not kept
+        and not unplaced.elsewhere
         and (anchor is None or not anchor.blocked_by_kept)
         and (gap is None or gap.outcome != "restored_elsewhere")
     )
@@ -594,13 +655,14 @@ async def plan_undo(
         anchor=anchor.outcome if anchor else None,
         gap=gap.outcome if gap else None,
         gap_destination=destination,
+        unplaced_elsewhere_node_ids=unplaced.elsewhere,
         complete=complete,
     )
     report = UndoReport(
         **outcome.model_dump(),
         removed_node_ids=removed,
         removed_entity_ids=untouched_ids(cards_preview),
-        unplaced_node_ids=untouched_ids(pieces_preview),
+        unplaced_node_ids=unplaced_ids,
         kept=kept,
     )
     return UndoPlan(
@@ -612,6 +674,7 @@ async def plan_undo(
         report,
         anchor,
         gap,
+        unplaced,
     )
 
 
@@ -636,7 +699,13 @@ async def undo_adoption(
                 ],
                 **plan.preview.model_dump(
                     mode="json",
-                    include={"anchor", "gap", "gap_destination", "complete"},
+                    include={
+                        "anchor",
+                        "gap",
+                        "gap_destination",
+                        "unplaced_elsewhere_node_ids",
+                        "complete",
+                    },
                 ),
             },
         )
@@ -646,13 +715,21 @@ async def undo_adoption(
     cards = EntityStore.from_project(session, project, locked=True)
     for card_id in report.removed_entity_ids:
         await cards.delete(card_id)
-    before = {
-        piece.node_id: piece.unplaced_order_before for piece in effects.pieces_placed
-    }
+    before = {piece.node_id: piece for piece in effects.pieces_placed}
+    await outline.assign_unplaced_orders(plan.unplaced.moved)
     for node_id in report.unplaced_node_ids:
-        await outline.undo_unplace(node_id, before[node_id])
+        piece = before[node_id]
+        await outline.undo_unplace(
+            node_id,
+            plan.unplaced.orders[node_id],
+            None
+            if node_id in plan.unplaced.elsewhere
+            else piece.effective_revision_before,
+        )
     if plan.anchor is not None and (restore := plan.anchor.restore) is not None:
-        await outline.update(restore.node_id, OutlinePatch(state=restore.state_before))
+        await outline.restore_anchor(
+            restore.node_id, restore.state_before, restore.effective_revision_before
+        )
     if plan.gap is not None and plan.gap.outcome in ("restored", "restored_elsewhere"):
         assert effects.gap_replaced is not None
         await outline.restore_gap(
@@ -667,7 +744,9 @@ async def undo_adoption(
     await repo.update(
         row.id,
         undone_at=now,
-        undo_report=report.model_dump(mode="json"),
+        undo_report=StoredUndoReport(
+            schema_version=2, **report.model_dump()
+        ).model_dump(mode="json"),
         updated_at=now,
     )
     return report
