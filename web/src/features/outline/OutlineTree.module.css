@@ -129,7 +129,8 @@
   flex: none;
 }
 
-.row[data-range] {
+.row[data-range],
+.row[data-range]:hover {
   position: relative;
   box-shadow: inset var(--border-tree-current-in-range) var(--space-0)
     var(--color-range-line);
@@ -143,11 +144,6 @@
 
 .row[data-range][aria-selected="true"] {
   background: var(--color-tree-selected);
-  box-shadow:
-    inset var(--border-tree-current-in-range) var(--space-0)
-      var(--color-range-line),
-    inset var(--border-tree-current) var(--space-0)
-      var(--color-tree-selected-marker);
 }
 
 .rangeLine {
