@@ -19,3 +19,17 @@ Test every T1 transition and its notice, unchanged grouping, format and owner bo
 ## Out of scope
 
 Output modules, manuscript import, and model calls.
+
+## Bundle version 3
+
+Layouts carry settings, marks, and the handoffs needed to restore grouping after
+a scene operation. Bundle import remaps those scene references. A missing mark
+or handoff is dropped and reported. Each scene carries its prose choice,
+format-tagged versions, both drafts, and its screenplay adaptation. The source
+and checked version references are remapped with the other version references.
+Erased sources travel as identifiers and a report entry. Their text and the
+private import identifier are absent.
+
+Smaller bundles retain the existing protection for versions previously chosen
+or carrying an author note. They also retain current adaptation choices and the
+prose sources referenced by the screenplay material they keep.

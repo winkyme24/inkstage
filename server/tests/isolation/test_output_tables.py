@@ -8,11 +8,15 @@ from sqlalchemy import true
 
 from app.core.config import SERVER_DIR
 from app.core.errors import AppError
-from app.db.models import SceneVersion
+from app.db.models import OutputLayout, SceneAdaptation, SceneVersion
 from app.services.bundle_import import import_project, parse_bundle
 from app.services.output_data import LayoutMark, LayoutSettings
 from app.services.output_layouts import OutputLayouts
-from app.services.projects import ProjectChildRepository, project_writer
+from app.services.projects import (
+    ProjectChildRepository,
+    project_repository,
+    project_writer,
+)
 from app.services.scene_adaptations import SceneAdaptations
 from app.services.scene_assembly import assemble_scenes
 from app.services.scene_data import DraftText, ScenePlan, VersionText
@@ -21,6 +25,62 @@ from app.services.scenes import SceneStore
 from tests.isolation.test_assist import configured as configured
 from tests.isolation.test_scene_retention import bundle_for
 from tests.isolation.test_scenes import writer
+
+
+async def test_layout_and_adaptation_resolve_only_project_scenes(
+    app, configured, account_factory
+):
+    other = await account_factory()
+    async with app.state.write_session_factory.begin() as session:
+        project = await project_repository(session, other.id).create(
+            name="Other project", writing_language="en"
+        )
+        hidden = await SceneStore(session, project).create(
+            ScenePlan(title="Other scene")
+        )
+        hidden_version = await SceneVersions(
+            SceneStore(session, project), "screenplay"
+        ).import_version(
+            hidden,
+            uuid4(),
+            VersionText(text="Invented other script"),
+            "author",
+            "kept",
+            [],
+        )
+    async with writer(app, configured) as (session, project):
+        store = SceneStore(session, project)
+        scene = await store.create(ScenePlan(title="Own scene"))
+        layouts = OutputLayouts(session, project)
+        with pytest.raises(AppError, match="validation_failed"):
+            await layouts.save(
+                "novel", LayoutSettings(), [LayoutMark(scene_id=hidden.id)], 0
+            )
+        with pytest.raises(AppError, match="not_found"):
+            await SceneAdaptations(session, project).choose(scene.id, hidden_version.id)
+        with pytest.raises(AppError, match="not_found"):
+            await SceneAdaptations(session, project).get(hidden.id)
+        # Simulate a dangling mark without pointing at another owner's scene.
+        missing = uuid4()
+        await ProjectChildRepository(session, OutputLayout, project, true()).create(
+            form="novel",
+            settings=LayoutSettings().model_dump(mode="json"),
+            marks=[
+                LayoutMark(scene_id=missing, start="chapter").model_dump(mode="json")
+            ],
+        )
+        assert not (await layouts.get("novel")).marks
+        exported = await bundle_for(session, project)
+        assert not exported.layouts[0].marks
+        assert [drop.target for drop in exported.dropped_references] == [missing]
+
+
+def test_output_models_add_no_adoption_undo_references():
+    for model in (OutputLayout, SceneAdaptation):
+        targets = {
+            key.referred_table.name for key in model.__table__.foreign_key_constraints
+        }
+        assert targets <= {"projects", "users", "scenes", "scene_versions"}
 
 
 @pytest.mark.parametrize("erased_source", [False, True])
@@ -108,6 +168,14 @@ async def test_bundle_v3_keeps_layouts_formats_and_source(
             await prose.erase_version(scene.id, source.id)
         complete = await bundle_for(session, project)
         assert any(row.id == omitted.id for row in complete.scenes[0].versions)
+        complete_import = await import_project(
+            session,
+            project.owner_id,
+            parse_bundle(complete.model_dump_json().encode()),
+            name="Full copy",
+        )
+        assert complete_import.counts["scene_versions"] == (3 if erased_source else 4)
+        assert complete_import.counts["scene_drafts"] == 2
         small = await bundle_for(session, project, small=True)
         assert small.format_version == 3 and small.omitted_generated_versions == 1
         assert {row.id for row in small.scenes[0].versions} == (

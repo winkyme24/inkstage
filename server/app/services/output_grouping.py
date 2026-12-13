@@ -25,7 +25,7 @@ def included(
     return [
         scene
         for scene in order
-        if not marks.get(scene.id, LayoutMark(scene_id=scene.id)).left_out
+        if (mark := marks.get(scene.id)) is None or not mark.left_out
     ]
 
 
@@ -102,6 +102,8 @@ def revise_grouping(
         leader: UUID | None = None,
         chapter: str | None = None,
         volume: str | None = None,
+        *,
+        previous: UUID | None = None,
     ) -> None:
         notices.append(
             LayoutChange(
@@ -109,23 +111,48 @@ def revise_grouping(
                 code=code,
                 scene_id=scene_id,
                 other_scene_id=leader,
+                previous_scene_id=previous,
                 chapter=chapter,
                 volume=volume,
             )
         )
 
+    def finish(aliases: dict[UUID, UUID]) -> list[LayoutChange]:
+        reported: set[UUID] = set()
+        for identifier, chapter in chapters(after, marks, form).items():
+            old_chapter = old_groups.get(identifier)
+            if (
+                identifier == scene_id
+                or old_chapter is None
+                or chapter.first in reported
+            ):
+                continue
+            volume = chapter.volume
+            original_volume = (
+                aliases.get(volume, volume) if volume is not None else None
+            )
+            if original_volume != old_chapter.volume:
+                reported.add(chapter.first)
+                notices.append(
+                    LayoutChange(
+                        form=form,
+                        code="volume_changed",
+                        scene_id=chapter.first,
+                        other_scene_id=volume,
+                        chapter=chapter.name,
+                        volume=volume_title(volume),
+                    )
+                )
+        return notices
+
     remembered = history.get(scene_id)
-    if (
-        placed
-        and remembered is not None
-        and (
-            not old
-            or (left, right) == (remembered.left, remembered.right)
-            or (right is not None and right == remembered.right)
-        )
-    ):
+    original_place = remembered is not None and (
+        (left, right) == (remembered.left, remembered.right)
+        or (right is not None and right == remembered.right)
+    )
+    if placed and remembered is not None and (not old or original_place):
         del history[scene_id]
-        if all(
+        if (original_place or not remembered.transfers) and all(
             marks.get(item.after.scene_id) == item.after
             for item in remembered.transfers
         ):
@@ -143,7 +170,18 @@ def revise_grouping(
                 announce(
                     "volume_restored", scene_id, restored.name, volume_title(scene_id)
                 )
-            return notices
+            volume_holder = next(
+                (
+                    item.after.scene_id
+                    for item in remembered.transfers
+                    if item.after.start == "volume"
+                ),
+                None,
+            )
+            restored_from = (
+                {scene_id: volume_holder} if volume_holder is not None else {}
+            )
+            return finish(restored_from)
         # Leave the edited holder alone and use the receiving chapter or volume.
         remembered_mark = remembered.original
         if remembered.chapter:
@@ -167,7 +205,7 @@ def revise_grouping(
             receiving.name,
             volume_title(receiving.volume),
         )
-        return notices
+        return finish({})
 
     transfers: list[Transfer] = []
 
@@ -196,6 +234,10 @@ def revise_grouping(
             copied["start"] = "volume" if old_volume == scene_id else "chapter"
             if original.heading is None and original.title is None:
                 copied["title"] = old.name
+            if old_volume == scene_id and not (
+                original.volume_heading or original.volume_title
+            ):
+                copied["volume_title"] = titles[scene_id]
             transfer(following[0], **copied)
             chapter_transferred = True
             volume_transferred = old_volume == scene_id
@@ -257,13 +299,13 @@ def revise_grouping(
         succeeding = old_groups.get(right) if right is not None else None
         inside = preceding is not None and preceding == succeeding
         joined = original.start in {"join", "continue"}
-        if not (empty_volume or volume_transferred) and (inside or joined):
+        if inside or (joined and not (empty_volume or volume_transferred)):
             mark = marks.get(scene_id, LayoutMark(scene_id=scene_id))
             start = "join" if left is not None else "chapter"
             if mark.start != "continue" or left != prior[0]:
                 marks[scene_id] = mark.model_copy(update={"start": start})
             result = chapters(after, marks, form)[scene_id]
-            if inside and not same_chapter:
+            if inside and preceding != old:
                 announce("scene_joined", result.first, result.name)
             elif (
                 joined
@@ -278,17 +320,31 @@ def revise_grouping(
             ):
                 announce("volume_changed", left, old.name, volume_title(destination))
 
+    old_previous = dict(zip(old_order, [None, *old_order], strict=False))
+    new_previous = dict(zip(new_order, [None, *new_order], strict=False))
     for identifier in new_order:
         previous = old_marks.get(identifier)
         if previous is None or previous.start != "continue":
             continue
         if identifier not in old_groups or identifier not in marks:
             continue
-        old_left = neighbors(old_order, identifier)[0]
-        new_left = neighbors(new_order, identifier)[0]
+        old_left = old_previous[identifier]
+        new_left = new_previous[identifier]
         if old_left == new_left or marks[identifier].start not in {"continue", "join"}:
             continue
         marks[identifier] = marks[identifier].model_copy(update={"start": "join"})
         group = chapters(after, marks, form)[identifier]
-        announce("break_added", identifier, group.name, volume_title(group.volume))
-    return notices
+        announce(
+            "break_added",
+            identifier,
+            group.name,
+            volume_title(group.volume),
+            previous=new_left,
+        )
+    return finish(
+        {
+            item.after.scene_id: scene_id
+            for item in transfers
+            if item.after.start == "volume"
+        }
+    )

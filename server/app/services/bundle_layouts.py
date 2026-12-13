@@ -19,7 +19,7 @@ async def export_layouts(
     for form, row in (await store._rows()).items():
         layout = store._layout(row)
         layouts.append(
-            BundleLayout(
+            BundleLayout.model_construct(
                 id=row.id,
                 form=form,
                 created_at=row.created_at,

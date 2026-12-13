@@ -143,10 +143,11 @@ def test_only_chapter_keeps_volume_and_restores_unless_holder_changed():
     # Explicitly start the volume that follows, so two is a one-chapter volume.
     marks[three.id] = mark(three, "volume", volume_title="Following volume")
     changes = revise_grouping("novel", two.id, before, after, marks, history)
-    assert codes(changes) == ["volume_empty"]
+    assert codes(changes) == ["volume_empty", "volume_changed"]
     assert marks[two.id].volume_title == "Only volume"
     assert codes(revise_grouping("novel", two.id, after, before, marks, history)) == [
-        "volume_restored"
+        "volume_restored",
+        "volume_changed",
     ]
 
     marks = by_id(mark(two, "volume", volume_title="Saved volume"))
@@ -158,6 +159,39 @@ def test_only_chapter_keeps_volume_and_restores_unless_holder_changed():
     ]
     assert marks[three.id].volume_title == "Changed volume"
     assert chapters(before, marks, "novel")[two.id].volume is None
+
+
+@pytest.mark.parametrize("left_out", [False, True])
+def test_only_chapter_can_leave_an_empty_volume(left_out):
+    first, second, third = original = reading(3)
+    marks = by_id(
+        mark(second, "volume", volume_title="Empty volume"), mark(third, "volume")
+    )
+    history = {}
+    after = original if left_out else [first, third]
+    changes = revise_grouping(
+        "novel",
+        second.id,
+        original,
+        after,
+        marks,
+        history,
+        left_out=True if left_out else None,
+    )
+    assert codes(changes) == ["volume_empty"]
+    assert changes[0].volume == "Empty volume"
+    assert marks[second.id].volume_title == "Empty volume"
+    assert codes(
+        revise_grouping(
+            "novel",
+            second.id,
+            after,
+            original,
+            marks,
+            history,
+            left_out=False if left_out else None,
+        )
+    ) == ["volume_restored"]
 
 
 def test_front_boundary_and_inserting_between_continued_pieces():
@@ -186,6 +220,38 @@ def test_move_whole_chapter_within_volume_is_silent():
     after = [one, three, two]
     assert not revise_grouping("novel", three.id, before, after, marks, {})
     assert marks == old_marks
+
+
+def test_joined_scene_moved_to_boundary_uses_the_earlier_chapter():
+    one, two, three, four = before = reading(4)
+    marks = by_id(mark(three, "chapter"), mark(four, "join"))
+    after = [one, two, four, three]
+    changes = revise_grouping("novel", four.id, before, after, marks, {})
+    assert codes(changes) == ["chapter_changed"]
+    assert changes[0].other_scene_id == two.id
+    assert chapters(after, marks, "novel")[four.id].first == two.id
+
+
+def test_chapter_moved_before_first_volume_has_no_volume():
+    one, two, three = before = reading(3)
+    marks = by_id(mark(one, "volume", volume_title="First volume"))
+    after = [two, one, three]
+    changes = revise_grouping("novel", two.id, before, after, marks, {})
+    assert codes(changes) == ["volume_changed"]
+    assert changes[0].volume is None
+    grouped = chapters(after, marks, "novel")
+    assert grouped[two.id].volume is None
+    assert grouped[three.id].volume == one.id
+
+
+def test_moved_continuation_becomes_an_ordinary_join():
+    one, two, three, four = before = reading(4)
+    marks = by_id(mark(two, "continue"), mark(three, "join"), mark(four, "chapter"))
+    after = [one, three, four, two]
+    changes = revise_grouping("novel", two.id, before, after, marks, {})
+    assert codes(changes) == ["chapter_changed", "break_added"]
+    assert marks[two.id].start == "join"
+    assert changes[1].other_scene_id == two.id
 
 
 async def test_scene_routes_return_notices_and_update_layout_revision(

@@ -27,6 +27,7 @@ class LayoutChange(StrictFields):
     code: LayoutChangeCode
     scene_id: UUID
     other_scene_id: UUID | None = None
+    previous_scene_id: UUID | None = None
     chapter: str | None = None
     volume: str | None = None
 

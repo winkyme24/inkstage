@@ -527,6 +527,7 @@ class SceneVersions:
         created_at: datetime | None = None,
         ever_chosen: bool = False,
         source_version_id: UUID | None = None,
+        import_id: UUID | None = None,
     ) -> SceneVersion:
         # The bundle importer scopes preallocated parent ids to this scene.
         return await self._insert_version(
@@ -543,6 +544,7 @@ class SceneVersions:
             created_at=created_at,
             ever_chosen=ever_chosen,
             source_version_id=source_version_id,
+            import_id=import_id,
         )
 
     async def import_draft(

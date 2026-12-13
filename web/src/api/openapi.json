@@ -3614,19 +3614,7 @@
             "title": "Chapter"
           },
           "code": {
-            "enum": [
-              "chapter_transferred",
-              "volume_transferred",
-              "volume_empty",
-              "volume_changed",
-              "chapter_restored",
-              "volume_restored",
-              "scene_joined",
-              "chapter_changed",
-              "break_added"
-            ],
-            "title": "Code",
-            "type": "string"
+            "$ref": "#/components/schemas/LayoutChangeCode"
           },
           "form": {
             "$ref": "#/components/schemas/OutputForm"
@@ -3642,6 +3630,18 @@
               }
             ],
             "title": "Other Scene Id"
+          },
+          "previous_scene_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Scene Id"
           },
           "scene_id": {
             "format": "uuid",
@@ -3667,6 +3667,20 @@
         ],
         "title": "LayoutChange",
         "type": "object"
+      },
+      "LayoutChangeCode": {
+        "enum": [
+          "chapter_transferred",
+          "volume_transferred",
+          "volume_empty",
+          "volume_changed",
+          "chapter_restored",
+          "volume_restored",
+          "scene_joined",
+          "chapter_changed",
+          "break_added"
+        ],
+        "type": "string"
       },
       "LayoutChanges": {
         "additionalProperties": false,
@@ -4308,7 +4322,8 @@
           "generated",
           "author",
           "edited",
-          "mixed"
+          "mixed",
+          "imported"
         ],
         "type": "string"
       },
@@ -6021,7 +6036,8 @@
           "chosen",
           "before_replace",
           "conflict",
-          "base"
+          "base",
+          "imported"
         ],
         "type": "string"
       },
@@ -7902,6 +7918,9 @@
               }
             ]
           },
+          "format": {
+            "$ref": "#/components/schemas/VersionFormat"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -7959,6 +7978,18 @@
             "title": "Scene Id",
             "type": "string"
           },
+          "source_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Version Id"
+          },
           "stop": {
             "anyOf": [
               {
@@ -7984,6 +8015,8 @@
         "required": [
           "id",
           "scene_id",
+          "format",
+          "source_version_id",
           "origin",
           "saved_as",
           "parent_ids",
@@ -7999,6 +8032,13 @@
         ],
         "title": "VersionDetail",
         "type": "object"
+      },
+      "VersionFormat": {
+        "enum": [
+          "prose",
+          "screenplay"
+        ],
+        "type": "string"
       },
       "VersionSummary": {
         "properties": {
@@ -8020,6 +8060,9 @@
                 "type": "null"
               }
             ]
+          },
+          "format": {
+            "$ref": "#/components/schemas/VersionFormat"
           },
           "id": {
             "format": "uuid",
@@ -8068,6 +8111,18 @@
             "title": "Scene Id",
             "type": "string"
           },
+          "source_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Version Id"
+          },
           "stop": {
             "anyOf": [
               {
@@ -8093,6 +8148,8 @@
         "required": [
           "id",
           "scene_id",
+          "format",
+          "source_version_id",
           "origin",
           "saved_as",
           "parent_ids",
@@ -11811,6 +11868,20 @@
               ],
               "title": "Scene Id"
             }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "prose",
+              "enum": [
+                "prose",
+                "screenplay"
+              ],
+              "title": "Format",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -12048,6 +12119,20 @@
               "title": "Deleted",
               "type": "boolean"
             }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "prose",
+              "enum": [
+                "prose",
+                "screenplay"
+              ],
+              "title": "Format",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -12094,6 +12179,20 @@
             "schema": {
               "format": "uuid",
               "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "prose",
+              "enum": [
+                "prose",
+                "screenplay"
+              ],
+              "title": "Format",
               "type": "string"
             }
           }
@@ -12234,6 +12333,20 @@
               "title": "Deleted",
               "type": "boolean"
             }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "prose",
+              "enum": [
+                "prose",
+                "screenplay"
+              ],
+              "title": "Format",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -12280,6 +12393,20 @@
             "schema": {
               "format": "uuid",
               "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "prose",
+              "enum": [
+                "prose",
+                "screenplay"
+              ],
+              "title": "Format",
               "type": "string"
             }
           }
@@ -12340,6 +12467,20 @@
             "schema": {
               "format": "uuid",
               "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "prose",
+              "enum": [
+                "prose",
+                "screenplay"
+              ],
+              "title": "Format",
               "type": "string"
             }
           }
@@ -12601,6 +12742,20 @@
               "title": "Deleted",
               "type": "boolean"
             }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "prose",
+              "enum": [
+                "prose",
+                "screenplay"
+              ],
+              "title": "Format",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -12651,6 +12806,20 @@
             "schema": {
               "format": "uuid",
               "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "prose",
+              "enum": [
+                "prose",
+                "screenplay"
+              ],
+              "title": "Format",
               "type": "string"
             }
           }
@@ -12749,6 +12918,20 @@
               "title": "Project Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "prose",
+              "enum": [
+                "prose",
+                "screenplay"
+              ],
+              "title": "Format",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -12810,6 +12993,20 @@
               "title": "Deleted",
               "type": "boolean"
             }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "prose",
+              "enum": [
+                "prose",
+                "screenplay"
+              ],
+              "title": "Format",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -12866,6 +13063,20 @@
             "schema": {
               "format": "uuid",
               "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "default": "prose",
+              "enum": [
+                "prose",
+                "screenplay"
+              ],
+              "title": "Format",
               "type": "string"
             }
           }
