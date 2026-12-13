@@ -135,6 +135,37 @@ async def test_reader_deadline_kills_process_before_the_refusal(
     await post_preview(client, path, "Sample")
 
 
+async def test_imported_version_is_first_in_numbered_history(
+    client, manuscript_project
+):
+    root = manuscript_project[2]
+    path = f"{root}/manuscript-import"
+    source = "Chapter 1\nOpening words."
+    preview = await post_preview(client, path, source)
+    imported = await client.post(path, files=files(source, token=preview["token"]))
+    assert imported.status_code == 201, imported.text
+    scene_id = imported.json()["scene_ids"][0]
+    scene = f"{root}/scenes/{scene_id}"
+
+    versions = await client.get(f"{scene}/versions")
+    assert versions.status_code == 200, versions.text
+    assert [
+        (version["origin"], version["version_number"]) for version in versions.json()
+    ] == [("imported", 1)]
+    draft = await client.put(
+        f"{scene}/draft", json={"revision": 0, "text": "Edited words."}
+    )
+    assert draft.status_code == 200, draft.text
+    saved = await client.post(
+        f"{scene}/versions", json={"draft_revision": draft.json()["revision"]}
+    )
+    assert saved.status_code == 201, saved.text
+    assert saved.json()["version_number"] == 2
+    history = await client.get(f"{scene}/versions")
+    assert history.status_code == 200, history.text
+    assert [version["version_number"] for version in history.json()] == [2, 1]
+
+
 async def test_preview_confirm_binds_exact_file_choices_project_and_owner(
     app, client, account_factory, manuscript_project
 ):
@@ -734,12 +765,14 @@ async def test_large_manuscript_benchmark(client, manuscript_project, word):
     running = True
     phase = "preview"
     save_times = {"preview": [], "confirm": [], "remove": []}
+    save_started = {name: asyncio.Event() for name in save_times}
 
     async def ticker():
         revision = 1
         while running:
             request_phase = phase
             started = perf_counter()
+            save_started[request_phase].set()
             response = await client.put(
                 draft, json={"revision": revision, "text": f"Sample {revision}"}
             )
@@ -753,6 +786,7 @@ async def test_large_manuscript_benchmark(client, manuscript_project, word):
     if trace:
         tracemalloc.start()
     try:
+        await asyncio.wait_for(save_started[phase].wait(), timeout=30)
         started = perf_counter()
         preview = await post_preview(client, path, payload, **options)
         preview_time = perf_counter() - started
@@ -760,6 +794,7 @@ async def test_large_manuscript_benchmark(client, manuscript_project, word):
         if trace:
             tracemalloc.reset_peak()
         phase = "confirm"
+        await asyncio.wait_for(save_started[phase].wait(), timeout=30)
         started = perf_counter()
         confirmed = await client.post(
             path, files=files(payload, token=preview["token"], **options)
@@ -769,6 +804,7 @@ async def test_large_manuscript_benchmark(client, manuscript_project, word):
         assert confirmed.status_code == 201, confirmed.text
         assert len(confirmed.json()["scene_ids"]) == 100
         phase = "remove"
+        await asyncio.wait_for(save_started[phase].wait(), timeout=30)
         started = perf_counter()
         removed = await client.delete(f"{path}/{confirmed.json()['import_id']}")
         remove_time = perf_counter() - started

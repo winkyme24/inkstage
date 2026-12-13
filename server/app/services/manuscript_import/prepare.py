@@ -132,6 +132,7 @@ def prepare(
             versions.append(
                 {
                     "format": "prose",
+                    "version_number": 1,
                     "origin": "imported",
                     "saved_as": "imported",
                     "parent_ids": [],
