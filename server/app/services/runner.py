@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from collections.abc import Coroutine
+from collections.abc import Coroutine, Iterable
 from typing import Any, Literal
 from uuid import UUID
 
@@ -27,6 +27,14 @@ class Runner:
 
     def stop_status(self, run_id: UUID) -> Literal["cancelled", "interrupted"]:
         return self._stops.get(run_id, "interrupted")
+
+    def is_stopping(self, run_id: UUID) -> bool:
+        return run_id in self._stops
+
+    def interrupt_after_attempt(self, run_ids: Iterable[UUID]) -> None:
+        for run_id in run_ids:
+            if run_id in self._tasks:
+                self._stops.setdefault(run_id, "interrupted")
 
     async def cancel(self, run_id: UUID) -> None:
         await self._stop([run_id], "cancelled")

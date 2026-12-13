@@ -42,6 +42,7 @@ function PageFrame({
   return (
     <div
       className={styles.page}
+      data-page-frame=""
       data-kind={kind}
       data-layout={layout}
       data-sidebar={Boolean(sidebar) || undefined}
