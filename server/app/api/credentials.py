@@ -26,7 +26,7 @@ from app.core.net import validate_outbound_url
 from app.core.user_text import UserText, reject_controls
 from app.db.base import utc_now
 from app.db.models.credentials import Credential
-from app.db.session import SessionDependency
+from app.db.session import SessionDependency, WriteSession, write_session
 from app.db.types import nusd_to_usd_str, usd_to_nusd
 from app.services.credentials import CredentialRepository, decrypt_key
 
@@ -222,6 +222,7 @@ async def create_credential(
 ) -> CredentialOutput:
     if (data.provider == "openai_compatible") != (data.base_url is not None):
         raise AppError("credentials.invalid_base_url", 422)
+    await session.commit()
     if data.base_url is not None:
         settings: Settings = request.app.state.settings
         await validate_outbound_url(
@@ -232,12 +233,12 @@ async def create_credential(
     keyring: MultiFernet = request.app.state.keyring
     values = data.storage_values()
     values.pop("label")
-    repository = CredentialRepository(session, user.id)
-    row = await repository.add(
-        data.label,
-        **values,
-        **encrypt_key(data.key, keyring),
-    )
+    async with write_session(request) as writer:
+        row = await CredentialRepository(writer, user.id).add(
+            data.label,
+            **values,
+            **encrypt_key(data.key, keyring),
+        )
     ai: AiRouter = request.app.state.ai
     return CredentialOutput.from_row(row, keyring, ai.meter.prices)
 
@@ -248,7 +249,7 @@ async def update_credential(
     data: CredentialPatch,
     request: Request,
     user: CurrentUser,
-    session: SessionDependency,
+    session: WriteSession,
 ) -> CredentialOutput:
     repository = CredentialRepository(session, user.id)
     values = data.storage_values()
@@ -267,6 +268,6 @@ async def update_credential(
 async def revoke_credential(
     identifier: UUID,
     user: CurrentUser,
-    session: SessionDependency,
+    session: WriteSession,
 ) -> None:
     await CredentialRepository(session, user.id).revoke(identifier)

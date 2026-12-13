@@ -11,7 +11,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, ORMExecuteState, Session, mapped_column
 from sqlalchemy.orm.interfaces import ORMOption
 from sqlalchemy.sql import visitors
-from sqlalchemy.sql.elements import ClauseElement, ColumnElement, TextClause
+from sqlalchemy.sql.elements import (
+    ClauseElement,
+    ColumnClause,
+    ColumnElement,
+    TextClause,
+)
 from sqlalchemy.sql.roles import OrderByRole
 
 from app.core.errors import AppError
@@ -104,7 +109,11 @@ def require_owner_scope(state: ORMExecuteState) -> None:
     if not isinstance(statement, ClauseElement):
         return
     nodes = tuple(visitors.iterate(statement))
-    if any(isinstance(node, TextClause) for node in nodes):
+    if any(
+        isinstance(node, TextClause)
+        or (isinstance(node, ColumnClause) and node.is_literal)
+        for node in nodes
+    ):
         raise RuntimeError("Textual SQL requires unscoped access")
     if (
         state.is_relationship_load

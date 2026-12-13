@@ -1,0 +1,13 @@
+{
+  "search": "Search cards",
+  "searchClipped": "Search uses the first {{limit}} characters.",
+  "refreshing": "Updating card results…",
+  "noResults": "No cards match this search.",
+  "selectionCount": "{{selected}} of {{limit}} cards selected.",
+  "limitReached": "Remove a card before adding another.",
+  "replaceSelection": "Choosing another card replaces this one.",
+  "selectedCards": "Selected cards",
+  "missing": "Missing reference",
+  "remove": "Remove {{title}}",
+  "create": "Create a new card"
+}
