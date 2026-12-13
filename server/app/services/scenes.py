@@ -1,3 +1,4 @@
+from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
@@ -15,7 +16,14 @@ from app.services.entity_data import invalid_field
 from app.services.outline import OutlineStore, outline_tree
 from app.services.outline_order import POSITION_GAP
 from app.services.projects import ProjectChildRepository, project_repository
-from app.services.scene_data import CastEntry, SceneBrief, ScenePlan, Writing
+from app.services.scene_data import (
+    CastEntry,
+    MissingSceneCards,
+    SceneBrief,
+    ScenePlan,
+    ScenePlanPatch,
+    Writing,
+)
 
 MAX_POSITION = 2**63 - 1
 
@@ -129,18 +137,34 @@ class SceneStore:
             order_by=(Scene.narrative_pos.asc().nulls_last(), Scene.id.asc()),
         )
 
-    async def outline_node_ids(self, scene_id: UUID) -> list[UUID]:
-        await self.live.get(scene_id)
-        linked = {
-            row.node_id
-            for row in await self._links.list(
-                limit=None, extra=(SceneNode.scene_id == scene_id,)
-            )
-        }
-        return [node.id for node in await self._outline_order() if node.id in linked]
+    async def outline_node_ids(
+        self, scene_id: UUID, *, deleted: bool = False
+    ) -> list[UUID]:
+        await (self.trash if deleted else self.live).get(scene_id)
+        return (await self.outline_links({scene_id})).get(scene_id, [])
 
-    async def plan(self, scene_id: UUID) -> ScenePlan:
-        scene = await self.live.get(scene_id)
+    async def outline_links(self, scene_ids: set[UUID]) -> dict[UUID, list[UUID]]:
+        if not scene_ids:
+            return {}
+        linked = defaultdict(list)
+        for row in await self._links.list(
+            limit=None, extra=(SceneNode.scene_id.in_(scene_ids),)
+        ):
+            linked[row.node_id].append(row.scene_id)
+        result: dict[UUID, list[UUID]] = defaultdict(list)
+        for node in await self._outline_order():
+            for identifier in linked[node.id]:
+                result[identifier].append(node.id)
+        return result
+
+    async def plan(self, scene_id: UUID, *, deleted: bool = False) -> ScenePlan:
+        plan, _ = await self.plan_with_missing(scene_id, deleted=deleted)
+        return plan
+
+    async def plan_with_missing(
+        self, scene_id: UUID, *, deleted: bool = False
+    ) -> tuple[ScenePlan, MissingSceneCards]:
+        scene = await (self.trash if deleted else self.live).get(scene_id)
         brief = SceneBrief.model_validate(scene.brief, context=STORED_TEXT)
         cast = await self._cast.list(
             limit=None, extra=(SceneCast.scene_id == scene_id,)
@@ -155,7 +179,7 @@ class SceneStore:
                 limit=None, extra=(Entity.id.in_(card_ids),)
             )
         }
-        return ScenePlan.model_validate(
+        plan = ScenePlan.model_validate(
             {
                 "title": scene.title,
                 "place_id": scene.place_id
@@ -176,9 +200,25 @@ class SceneStore:
                     for member in cast
                     if kinds.get(member.character_id) == "character"
                 ],
-                "outline_node_ids": await self.outline_node_ids(scene_id),
+                "outline_node_ids": (await self.outline_links({scene_id})).get(
+                    scene_id, []
+                ),
             },
             context=STORED_TEXT,
+        )
+        return plan, MissingSceneCards(
+            place_id=scene.place_id if plan.place_id is None else None,
+            pov_id=brief.pov_id if plan.brief.pov_id is None else None,
+            cast=[
+                member.character_id
+                for member in cast
+                if kinds.get(member.character_id) != "character"
+            ],
+            extra_card_ids=[
+                identifier
+                for identifier in brief.extra_card_ids
+                if identifier not in kinds
+            ],
         )
 
     async def _outline_order(self) -> list[OutlineNode]:
@@ -211,11 +251,14 @@ class SceneStore:
             raise invalid_field(f"body.{field}", "reference_missing")
 
     async def _set_links(self, scene_id: UUID, plan: ScenePlan) -> None:
+        await self._set_node_links(scene_id, set(plan.outline_node_ids))
+        await self._set_cast(scene_id, plan.cast)
+
+    async def _set_node_links(self, scene_id: UUID, wanted: set[UUID]) -> None:
         existing = await self._links.list(
             limit=None, extra=(SceneNode.scene_id == scene_id,)
         )
         old = {row.node_id for row in existing}
-        wanted = set(plan.outline_node_ids)
         # A whole-plan save cannot unlink a tombstone the editor did not see.
         live = ProjectChildRepository(
             self.session, OutlineNode, self.project, OutlineNode.deleted_at.is_(None)
@@ -230,13 +273,15 @@ class SceneStore:
             )
         for node_id in wanted - old:
             await self._links.create(scene_id=scene_id, node_id=node_id)
+
+    async def _set_cast(self, scene_id: UUID, members: list[CastEntry]) -> None:
         old_cast = {
             row.character_id: row
             for row in await self._cast.list(
                 limit=None, extra=(SceneCast.scene_id == scene_id,)
             )
         }
-        wanted_cast = {member.character_id for member in plan.cast}
+        wanted_cast = {member.character_id for member in members}
         obsolete_cast = await self._cards.list(
             limit=None, extra=(Entity.id.in_(old_cast.keys() - wanted_cast),)
         )
@@ -245,7 +290,7 @@ class SceneStore:
                 (SceneCast.scene_id == scene_id)
                 & SceneCast.character_id.in_([row.id for row in obsolete_cast])
             )
-        for member in plan.cast:
+        for member in members:
             old_member = old_cast.get(member.character_id)
             if old_member is None:
                 await self._cast.create(scene_id=scene_id, **member.model_dump())
@@ -409,19 +454,43 @@ class SceneStore:
     async def update_plan(
         self, scene_id: UUID, revision: int, plan: ScenePlan
     ) -> Scene:
+        changes = ScenePlanPatch.model_validate(plan.model_dump(), context=STORED_TEXT)
+        return await self.patch_plan(scene_id, revision, changes)
+
+    async def patch_plan(
+        self, scene_id: UUID, revision: int, changes: ScenePlanPatch
+    ) -> Scene:
         await self.lock()
         scene = await self.live.get(scene_id, for_update=True)
         check_revision(scene.revision, revision)
+        fields = changes.model_fields_set - {"revision"}
+        if not fields:
+            return scene
+        plan = ScenePlan(
+            title=changes.title or scene.title,
+            place_id=changes.place_id,
+            brief=changes.brief or SceneBrief(),
+            cast=changes.cast or [],
+            outline_node_ids=changes.outline_node_ids or [],
+        )
         await self._valid_plan(plan)
-        plan = await self._preserve_hidden_cards(scene, plan)
-        await self._set_links(scene_id, plan)
+        if fields & {"brief", "place_id"}:
+            plan = await self._preserve_hidden_cards(scene, plan)
+        if "outline_node_ids" in fields:
+            await self._set_node_links(scene_id, set(plan.outline_node_ids))
+        if "cast" in fields:
+            await self._set_cast(scene_id, plan.cast)
+        values = plan.model_dump(include=fields - {"cast", "outline_node_ids"})
+        if changes.brief is not None:
+            previous = SceneBrief.model_validate(scene.brief, context=STORED_TEXT)
+            brief_fields = changes.brief.model_fields_set
+            stored_brief = previous.model_dump(mode="json")
+            stored_brief.update(
+                plan.brief.model_dump(mode="json", include=brief_fields)
+            )
+            values["brief"] = stored_brief
         return await self.live.update(
-            scene_id,
-            title=plan.title,
-            place_id=plan.place_id,
-            brief=plan.brief.model_dump(mode="json"),
-            revision=revision + 1,
-            updated_at=utc_now(),
+            scene_id, **values, revision=revision + 1, updated_at=utc_now()
         )
 
     async def _preserve_hidden_cards(self, scene: Scene, plan: ScenePlan) -> ScenePlan:
@@ -463,9 +532,11 @@ class SceneStore:
             scene_id, deleted_at=now, updated_at=now, revision=revision + 1
         )
 
-    async def restore(self, scene_id: UUID) -> Scene:
+    async def restore(self, scene_id: UUID, *, revision: int | None = None) -> Scene:
         await self.lock()
         scene = await self.trash.get(scene_id, for_update=True)
+        if revision is not None:
+            check_revision(scene.revision, revision)
         return await self.trash.update(
             scene_id, deleted_at=None, updated_at=utc_now(), revision=scene.revision + 1
         )

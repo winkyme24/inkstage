@@ -133,6 +133,11 @@ async def test_outline_statement_budget(app, client, configured, size, scene_lin
     assert len(restored.json()["children"]) == 190
     assert all(node["revision"] == 2 for node in restored.json()["children"])
     if scene_links:
+        assert restored.json()["scene_ids"] == [str(scene_id)]
+        assert all(
+            node["scene_ids"] == [str(scene_id)] for node in restored.json()["children"]
+        )
+    if scene_links:
         async with project_writer(writer, owner, project) as (session, row):
             assert (
                 set(await SceneStore(session, row).outline_node_ids(scene_id))

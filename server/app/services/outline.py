@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from itertools import batched
+from typing import cast
 from uuid import UUID, uuid4
 
 from sqlalchemy import case, select, true
@@ -16,6 +17,7 @@ from app.db.models.assist import AssistAdoption
 from app.db.models.entities import Entity
 from app.db.models.outline import OutlineNode
 from app.db.models.projects import Project
+from app.db.models.scenes import Scene, SceneNode
 from app.services.assist.adoption_records import AdoptionEffects, project_adoptions
 from app.services.entity_data import invalid_field
 from app.services.outline_data import (
@@ -144,6 +146,7 @@ class OutlineStore:
     def __init__(
         self, session: AsyncSession, project: Project, *, locked: bool = False
     ) -> None:
+        self._project = project
         self._nodes = ProjectChildRepository(
             session, OutlineNode, project, OutlineNode.deleted_at.is_(None)
         )
@@ -169,6 +172,32 @@ class OutlineStore:
 
     async def get(self, node_id: UUID) -> OutlineNode:
         return await self._nodes.get(node_id)
+
+    async def resolve_scene_links(
+        self, nodes: Iterable[OutlineNode]
+    ) -> dict[UUID, list[UUID]]:
+        identifiers = {node.id for node in nodes if node.deleted_at is None}
+        if not identifiers:
+            return {}
+        session, project = self._nodes.session, self._project
+        link = ProjectChildRepository(session, SceneNode, project, true())
+        scene = ProjectChildRepository(
+            session, Scene, project, Scene.deleted_at.is_(None)
+        )
+        rows = await read_from_visible(
+            session,
+            lambda links, scenes: (
+                select(links.c.node_id, scenes.c.id)
+                .join(scenes, scenes.c.id == links.c.scene_id)
+                .order_by(scenes.c.narrative_pos.asc().nulls_last(), scenes.c.id.asc())
+            ),
+            link.visible_rows(SceneNode.node_id.in_(identifiers)),
+            scene.visible_rows(),
+        )
+        result: dict[UUID, list[UUID]] = {}
+        for node_id, scene_id in rows:
+            result.setdefault(cast(UUID, node_id), []).append(cast(UUID, scene_id))
+        return result
 
     async def node_titles(self, ids: set[UUID]) -> dict[UUID, str]:
         if not ids:
