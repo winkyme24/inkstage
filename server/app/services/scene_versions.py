@@ -218,6 +218,7 @@ class SceneVersions:
         ever_chosen: bool = False,
         source_version_id: UUID | None = None,
         import_id: UUID | None = None,
+        import_mark_hash: str | None = None,
     ) -> SceneVersion:
         await self._validate_source(scene.id, source_version_id)
         row = await self._versions(scene.id).create(
@@ -239,7 +240,13 @@ class SceneVersions:
             run_id=run.id if run else None,
             action_id=run.action_id if run else None,
             call_id=manifest.call_id if manifest else None,
-            manifest=manifest.model_dump(mode="json") if manifest else {},
+            manifest=(
+                {"import_mark_hash": import_mark_hash}
+                if import_mark_hash is not None
+                else manifest.model_dump(mode="json")
+                if manifest
+                else {}
+            ),
             **({"created_at": created_at} if created_at is not None else {}),
             **({"id": identifier} if identifier is not None else {}),
         )
@@ -565,6 +572,50 @@ class SceneVersions:
             scene, VersionText(text=""), "author", "kept", [], identifier=identifier
         )
         await self._wipe(scene.id, identifier)
+
+    async def choose_imported_text(
+        self,
+        scene: Scene,
+        text: VersionText,
+        import_id: UUID,
+        mark_hash: str,
+    ) -> None:
+        assert self.format == "prose"
+        version = await self._insert_version(
+            scene,
+            text,
+            "imported",
+            "imported",
+            [],
+            title=scene.title,
+            import_id=import_id,
+            import_mark_hash=mark_hash,
+        )
+        await self.store.all.update(
+            scene.id, chosen_version_id=version.id, updated_at=utc_now()
+        )
+
+    async def manuscript_records(self, import_id: UUID) -> list[SceneVersion]:
+        return await ProjectChildRepository(
+            self.store.session,
+            SceneVersion,
+            self.store.project,
+            (SceneVersion.format == "prose") & (SceneVersion.import_id == import_id),
+        ).list(limit=None, options=(defer(SceneVersion.content, raiseload=True),))
+
+    async def has_other_writing(self, scene_id: UUID, version_id: UUID) -> bool:
+        for format in VERSION_FORMATS:
+            versions = SceneVersions(self.store, format)
+            if await versions._versions(scene_id, erased=True).list(
+                limit=1,
+                extra=(SceneVersion.id != version_id,),
+                options=(defer(SceneVersion.content, raiseload=True),),
+            ) or await versions._drafts(scene_id).list(limit=1):
+                return True
+        adaptation = await SceneAdaptations(self.store.session, self.store.project).get(
+            scene_id
+        )
+        return adaptation is not None
 
     async def set_note(
         self,

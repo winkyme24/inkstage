@@ -1,0 +1,467 @@
+import re
+from dataclasses import dataclass, field
+from typing import Literal
+
+from app.core.errors import AppError
+from app.services.entity_data import invalid_field
+from app.services.manuscript_import.data import (
+    MAX_ENTRIES,
+    MAX_VERSION,
+    Block,
+    Chapter,
+    Decoded,
+    EntryChoice,
+    EntryPreview,
+    Figures,
+    Finding,
+    ImportChoices,
+    ImportReport,
+    ManuscriptEntryKind,
+    SourcePlace,
+    characters,
+)
+
+NUM = "0-9０-９一二三四五六七八九十百千万零〇两壹贰叁肆伍陆柒捌玖拾佰仟"
+VOLUME = re.compile(rf"^(?:第[{NUM}]+[卷部]|卷[{NUM}]+)(?=$|[^卷部])")
+CHAPTER = re.compile(
+    rf"^(?:第[{NUM}]+[章回]|Chapter\s+[0-9]+|楔子|引子|序章|序(?=\s|$)|尾声|后记|番外)",
+    re.IGNORECASE,
+)
+SECTION = re.compile(rf"^(?:第[{NUM}]+节|[（(][{NUM}]+[）)]|[{NUM}]+、|[0-9]+\.$)")
+MARKDOWN = re.compile(r"^\s{0,3}(#{1,6})[ \t]+(.+)$")
+
+type Heading = Literal["volume", "chapter", "section"]
+
+
+@dataclass
+class Entry:
+    kind: ManuscriptEntryKind
+    heading: Block | None = None
+    volume: Block | None = None
+    body: list[Block] = field(default_factory=list)
+
+    def blocks(self) -> list[Block]:
+        return [
+            block
+            for block in (self.volume, self.heading, *self.body)
+            if block is not None
+        ]
+
+
+def heading_text(text: str, markdown: bool) -> tuple[str, int | None]:
+    if markdown and (match := MARKDOWN.match(text)):
+        return match[2].strip(), len(match[1]) - 1
+    return text.strip(), None
+
+
+def _literal_heading(text: str, marker: str | None) -> Heading | None:
+    if len(text) > 200 or "\n" in text or not text:
+        return None
+    if marker is not None and text == marker:
+        return "chapter"
+    if VOLUME.match(text):
+        return "volume"
+    if CHAPTER.match(text):
+        return "chapter"
+    if SECTION.match(text) or re.fullmatch(r"[0-9]+[.、]", text):
+        return "section"
+    return None
+
+
+def _heading_kinds(
+    decoded: Decoded, choices: ImportChoices
+) -> tuple[dict[int, Heading], int]:
+    if choices.one_chapter:
+        return {}, 0
+    headings: dict[int, Heading] = {}
+    levels: dict[int, int] = {}
+    explicit_markers: set[int] = set()
+    for index, block in enumerate(decoded.blocks):
+        if block.contents or not block.structural:
+            continue
+        text, markdown_level = heading_text(block.text, decoded.kind == "markdown")
+        explicit = _literal_heading(text, choices.marker)
+        if choices.marker is not None and text == choices.marker:
+            explicit_markers.add(index)
+        if explicit is not None:
+            headings[index] = explicit
+        if explicit not in {"volume", "section"} and (
+            block.style_level is not None or markdown_level is not None
+        ):
+            depth = (
+                block.style_level if block.style_level is not None else markdown_level
+            )
+            assert depth is not None
+            levels[index] = depth
+    if levels:
+        minimum = min(levels.values())
+        headings.update(
+            {
+                index: "chapter" if depth == minimum else "section"
+                for index, depth in levels.items()
+                if index not in headings
+            }
+        )
+
+    # A run of plausible chapter names with no intervening text is kept in
+    # the document. A volume followed by a chapter is a normal boundary.
+    run: list[int] = []
+    for index, block in enumerate(decoded.blocks):
+        if headings.get(index) == "chapter" and index not in explicit_markers:
+            run.append(index)
+            continue
+        if block.text.strip():
+            _contents(decoded, headings, run)
+            run = []
+    _contents(decoded, headings, run)
+
+    sections = [index for index, kind in headings.items() if kind == "section"]
+    if choices.sections_as_chapters or "chapter" not in headings.values():
+        headings.update({index: "chapter" for index in sections})
+        return headings, 0
+    return {index: kind for index, kind in headings.items() if kind != "section"}, len(
+        sections
+    )
+
+
+def _contents(decoded: Decoded, headings: dict[int, Heading], run: list[int]) -> None:
+    if len(run) < 2:
+        return
+    first = decoded.blocks[run[0]]
+    first.findings.append(
+        Finding(kind="contents", place=first.place, occurrences=len(run))
+    )
+    for index in run:
+        del headings[index]
+
+
+def _entries(decoded: Decoded, choices: ImportChoices) -> tuple[list[Entry], int]:
+    headings, sections = _heading_kinds(decoded, choices)
+    if not headings:
+        return [Entry("chapter", body=decoded.blocks)], sections
+    entries: list[Entry] = []
+    current = Entry("front")
+    for index, block in enumerate(decoded.blocks):
+        kind = headings.get(index)
+        if kind == "volume":
+            if current.blocks():
+                entries.append(current)
+            current = Entry("volume_head", volume=block)
+        elif kind == "chapter":
+            if current.kind == "volume_head" and not any(
+                item.structural for item in current.body
+            ):
+                current.kind = "chapter"
+                current.heading = block
+            else:
+                if current.blocks():
+                    entries.append(current)
+                current = Entry("chapter", heading=block)
+        else:
+            current.body.append(block)
+    if current.blocks():
+        entries.append(current)
+    if len(entries) > MAX_ENTRIES:
+        raise AppError("import.chapter_limit", 422, {"count": len(entries)})
+    return entries, sections
+
+
+def _credited(block: Block) -> int:
+    return characters(block.text) - block.added
+
+
+def _body(entry: Entry) -> str | None:
+    paragraphs = [block.text for block in entry.body if block.structural]
+    return "\n".join(paragraphs) if paragraphs else None
+
+
+def _title(heading: str | None, body: str, markdown: bool) -> str | None:
+    if heading:
+        display, _ = heading_text(heading, markdown)
+        marker = (
+            CHAPTER.match(display) or SECTION.match(display) or VOLUME.match(display)
+        )
+        short = display[marker.end() :].strip(" \t—:：、.　") if marker else display
+        if title := short or display or heading.strip():
+            return title[:200]
+    return next(
+        (line.strip()[:200] for line in body.splitlines() if line.strip()), None
+    )
+
+
+def _figures(source: int, kept: int, reported: int, added: int) -> Figures:
+    return Figures(
+        source=source,
+        kept=kept,
+        reported=reported,
+        added=added,
+        difference=source - kept - reported,
+    )
+
+
+def _pieces(chapter: Chapter, findings: list[Finding]) -> list[Chapter]:
+    body = chapter.text
+    if len(body) <= MAX_VERSION:
+        return [chapter]
+    result: list[Chapter] = []
+    start = 0
+    forced: list[int] = []
+    while len(body) - start > MAX_VERSION:
+        upper = start + MAX_VERSION
+        end = body.rfind("\n", start + 1, upper + 1)
+        if end >= 0:
+            next_start = end + 1
+        else:
+            boundary = max(body.rfind(mark, start, upper) for mark in "。！？.!?；;")
+            end = boundary + 1 if boundary >= start else upper
+            forced.append(end)
+            next_start = end
+        result.append(_piece(chapter, body[start:end], continuation=bool(result)))
+        start = next_start
+    result.append(_piece(chapter, body[start:], continuation=True))
+    for offset in forced:
+        findings.append(
+            Finding(
+                kind="paragraph_cut",
+                place=chapter.place,
+                detail=str(offset),
+            )
+        )
+    return result
+
+
+def _piece(chapter: Chapter, text: str, *, continuation: bool) -> Chapter:
+    return Chapter(
+        chapter.title,
+        text,
+        None if continuation else chapter.heading,
+        None if continuation else chapter.volume_heading,
+        chapter.numbered,
+        chapter.place,
+        continuation,
+        chapter.kind,
+    )
+
+
+def _combine(*paragraphs: str | None) -> str:
+    return "\n".join(value for value in paragraphs if value is not None)
+
+
+def plan_chapters(
+    decoded: Decoded,
+    choices: ImportChoices,
+) -> tuple[list[EntryPreview], ImportReport, list[Chapter], list[str]]:
+    entries, sections = _entries(decoded, choices)
+    selected = {entry.id: entry for entry in choices.entries}
+    if any(index > len(entries) for index in selected):
+        raise invalid_field("body.choices.entries", "reference_missing")
+    omitted_volumes: set[int] = set()
+    selected_in_volume = False
+    for index in range(len(entries), 0, -1):
+        choice = selected.get(index)
+        if choice is None or choice.placement != "omit":
+            selected_in_volume = True
+        if entries[index - 1].volume is not None:
+            if not selected_in_volume:
+                omitted_volumes.add(index)
+            selected_in_volume = False
+    previews: list[EntryPreview] = []
+    findings = list(decoded.findings)
+    if sections:
+        findings.append(
+            Finding(
+                kind="sections",
+                place=SourcePlace(part="document"),
+                occurrences=sections,
+            )
+        )
+    chapters: list[Chapter] = []
+    front: list[str] = []
+    pending_volume: tuple[str, SourcePlace] | None = None
+    pending_body: str | None = None
+
+    def flush_volume() -> None:
+        nonlocal pending_volume, pending_body
+        if pending_volume is not None:
+            heading, place = pending_volume
+            chapters.append(
+                Chapter(
+                    _title(heading, pending_body or "", decoded.kind == "markdown"),
+                    pending_body or "",
+                    None,
+                    heading,
+                    False,
+                    place,
+                    kind="volume_head",
+                )
+            )
+        pending_volume = None
+        pending_body = None
+
+    for index, entry in enumerate(entries, 1):
+        parts = entry.blocks()
+        place = parts[0].place if parts else SourcePlace(part="text", line=1)
+        choice = selected.get(index, EntryChoice(id=index))
+        if (
+            (choice.placement == "front_matter" and entry.kind != "front")
+            or (choice.placement == "prepend" and entry.kind != "volume_head")
+            or (choice.merge and not chapters)
+            or (choice.volume_heading is not None and entry.volume is None)
+        ):
+            raise invalid_field("body.choices.entries", "manuscript_choice")
+        body = _body(entry)
+        heading = entry.heading.text if entry.heading is not None else None
+        volume = entry.volume.text if entry.volume is not None else None
+        entry_findings = [
+            item.model_copy(update={"entry_id": index})
+            for block in parts
+            for item in block.findings
+        ]
+        credited = sum(_credited(block) for block in parts)
+        added = sum(block.added for block in parts)
+        if choice.placement == "omit":
+            excluded = [
+                block
+                for block in parts
+                if block is not entry.volume or index in omitted_volumes
+            ]
+            if excluded:
+                amount = sum(_credited(block) for block in excluded)
+                entry_findings.append(
+                    Finding(
+                        kind="excluded",
+                        place=excluded[0].place.model_copy(
+                            update={
+                                "end": excluded[-1].place.line
+                                or excluded[-1].place.paragraph,
+                            }
+                        ),
+                        entry_id=index,
+                        text=(
+                            _combine(volume, heading)
+                            if index in omitted_volumes
+                            else heading
+                        ),
+                        characters=amount,
+                    )
+                )
+                credited -= amount
+                added -= sum(block.added for block in excluded)
+        for block, original_heading, corrected in (
+            (
+                entry.volume,
+                volume,
+                choice.volume_heading if index not in omitted_volumes else None,
+            ),
+            (
+                entry.heading,
+                heading,
+                choice.heading if choice.placement != "omit" else None,
+            ),
+        ):
+            if corrected is None or corrected == original_heading:
+                continue
+            if block is not None:
+                amount = _credited(block)
+                entry_findings.append(
+                    Finding(
+                        kind="corrected_heading",
+                        place=block.place,
+                        entry_id=index,
+                        text=original_heading,
+                        characters=amount,
+                    )
+                )
+                credited -= amount
+                added -= block.added
+            added += characters(corrected)
+            if block is not None and block is entry.volume:
+                volume = corrected
+            else:
+                heading = corrected
+
+        figures = _figures(
+            sum(block.source for block in parts),
+            credited,
+            sum(item.characters for item in entry_findings),
+            added,
+        )
+        previews.append(
+            EntryPreview(
+                id=index,
+                kind=entry.kind,
+                heading=heading,
+                volume_heading=volume,
+                first_line=(body or "").partition("\n")[0][:240],
+                place=place,
+                figures=figures,
+            )
+        )
+        findings.extend(entry_findings)
+
+        if choice.merge:
+            previous = chapters[-1]
+            if volume is not None:
+                flush_volume()
+                previous = chapters[-1]
+            inherited = pending_volume[0] if pending_volume is not None else None
+            chapters[-1] = Chapter(
+                previous.title,
+                _combine(previous.text, inherited, pending_body, volume, heading, body),
+                previous.heading,
+                previous.volume_heading,
+                previous.numbered,
+                previous.place,
+                kind=previous.kind,
+            )
+            pending_volume = None
+            pending_body = None
+            continue
+        if volume is not None and index not in omitted_volumes:
+            flush_volume()
+            pending_volume = volume, place
+        if choice.placement == "omit":
+            continue
+        if choice.placement == "front_matter":
+            front.append(_combine(heading, body))
+            continue
+        if choice.placement == "prepend":
+            pending_body = _combine(heading, body)
+            continue
+        volume_heading = pending_volume[0] if pending_volume is not None else None
+        numbered = entry.kind == "chapter"
+        chapters.append(
+            Chapter(
+                _title(
+                    heading or volume_heading, body or "", decoded.kind == "markdown"
+                ),
+                _combine(pending_body, body),
+                heading,
+                volume_heading,
+                numbered,
+                place,
+                kind=entry.kind,
+            )
+        )
+        pending_volume = None
+        pending_body = None
+    flush_volume()
+    chapters = [piece for chapter in chapters for piece in _pieces(chapter, findings)]
+    total = _figures(
+        decoded.source,
+        sum(entry.figures.kept for entry in previews),
+        sum(item.characters for item in findings),
+        sum(entry.figures.added for entry in previews),
+    )
+    report = ImportReport(
+        figures=total,
+        entries_with_difference=[
+            entry.id for entry in previews if entry.figures.difference
+        ],
+        difference_outside_entries=total.difference
+        - sum(entry.figures.difference for entry in previews),
+        findings=findings,
+        sections_inside_chapters=sections,
+        entries=previews,
+    )
+    return previews, report, chapters, front

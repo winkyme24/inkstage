@@ -23,6 +23,7 @@ from app.services.scene_data import (
     SceneBrief,
     ScenePlan,
     ScenePlanPatch,
+    SceneTitle,
     Writing,
 )
 
@@ -313,6 +314,51 @@ class SceneStore:
         # Import owns the newly inserted project in its enclosing transaction.
         return await self._create(
             plan, position, created_at=created_at, deleted_at=deleted_at
+        )
+
+    async def manuscript_positions(
+        self,
+        count: int,
+        after_id: UUID | None,
+    ) -> list[int]:
+        """Reserve consecutive positions while the caller holds the project lock."""
+        ordered = await self._placed()
+        index = len(ordered)
+        if after_id is not None:
+            anchor = await self.live.get(after_id)
+            if anchor.narrative_pos is None:
+                raise invalid_field("body.choices.after_scene_id", "reference_missing")
+            index = next(i + 1 for i, row in enumerate(ordered) if row.id == anchor.id)
+        lower = (ordered[index - 1].narrative_pos or 0) if index else 0
+        upper = (
+            (ordered[index].narrative_pos or 0)
+            if index < len(ordered)
+            else MAX_POSITION + 1
+        )
+        step = min(POSITION_GAP, (upper - lower - 1) // max(1, count))
+        if not count or step:
+            return [lower + step * (offset + 1) for offset in range(count)]
+        if (len(ordered) + count) * POSITION_GAP > MAX_POSITION:
+            raise AppError("internal_error", 500)
+        for offset, scene in enumerate(ordered):
+            position = (offset + 1 + (count if offset >= index else 0)) * POSITION_GAP
+            await self.all.update(scene.id, narrative_pos=position)
+        return [(index + offset + 1) * POSITION_GAP for offset in range(count)]
+
+    async def manuscript_scene(self, title: SceneTitle, position: int) -> Scene:
+        # Imported text has no outline links or cast. The caller chooses its
+        # version and writes its marks in the enclosing project transaction.
+        return await self.all.create(
+            title=title,
+            narrative_pos=position,
+            status="draft",
+            brief=SceneBrief().model_dump(mode="json"),
+        )
+
+    async def has_manuscript_links(self, scene_id: UUID) -> bool:
+        return bool(
+            await self._cast.list(limit=1, extra=(SceneCast.scene_id == scene_id,))
+            or await self._links.list(limit=1, extra=(SceneNode.scene_id == scene_id,))
         )
 
     async def create_from_node(self, node_id: UUID) -> Scene:

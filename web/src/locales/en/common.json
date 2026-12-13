@@ -243,6 +243,58 @@
       "volume_restored": "Volume start restored",
       "volume_transferred": "Volume start moved"
     },
+    "ManuscriptKind": {
+      "text": "Plain text",
+      "markdown": "Markdown",
+      "word": "Word"
+    },
+    "ManuscriptEncoding": {
+      "utf-8": "UTF-8",
+      "utf-16": "UTF-16",
+      "utf-16-le": "UTF-16 little-endian",
+      "utf-16-be": "UTF-16 big-endian",
+      "gb18030": "GB18030",
+      "big5": "Big5"
+    },
+    "ManuscriptEntryKind": {
+      "chapter": "Chapter",
+      "front": "Before the first chapter",
+      "volume_head": "At the head of a volume"
+    },
+    "EntryPlacement": {
+      "scene": "Create a scene",
+      "front_matter": "Front matter",
+      "prepend": "Prepend to the first chapter",
+      "omit": "Leave out"
+    },
+    "ManuscriptFinding": {
+      "contents": "Possible contents list",
+      "undefined_number": "Unsupported automatic number",
+      "added_number": "Automatic number written out",
+      "emphasis": "Emphasis",
+      "footnote": "Footnote",
+      "endnote": "Endnote",
+      "comment": "Comment",
+      "table": "Table",
+      "object": "Drawing or object",
+      "text_box": "Text box",
+      "ruby": "Ruby annotation",
+      "tracked_change": "Tracked change",
+      "deleted_text": "Deleted or moved text",
+      "hidden_text": "Hidden text",
+      "manual_break": "Manual line break",
+      "link": "Link",
+      "field_instruction": "Field instruction",
+      "empty_field": "Field with no stored result",
+      "header_footer": "Header or footer",
+      "control_break": "Control character made into a line break",
+      "control_removed": "Removed control character",
+      "unknown_element": "Unrecognised element",
+      "paragraph_cut": "Long paragraph cut",
+      "corrected_heading": "Original heading",
+      "excluded": "Left out by choice",
+      "sections": "Sections kept in their chapters"
+    },
     "OutputForm": {
       "novel": "Novel",
       "screenplay": "Screenplay"
