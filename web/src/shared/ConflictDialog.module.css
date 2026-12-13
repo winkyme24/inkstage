@@ -1,0 +1,29 @@
+@import "../styles/breakpoints.css";
+
+.compare {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: var(--pattern-editor-gap);
+}
+
+.compare dd {
+  margin-inline-start: var(--space-0);
+  margin-block-end: var(--space-3);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--font-story);
+  font-size: var(--pattern-empty-description);
+  line-height: var(--pattern-empty-description-leading);
+}
+
+.compare dt {
+  font-size: var(--text-result);
+  font-weight: var(--weight-strong);
+}
+
+@media (--breakpoint-stacked) {
+  .compare {
+    grid-auto-flow: row;
+  }
+}
