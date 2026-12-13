@@ -3045,6 +3045,7 @@ export interface components {
                 [key: string]: unknown;
             };
             options?: components["schemas"]["RunOptions"];
+            scene_submission?: components["schemas"]["SceneSubmission"] | null;
             /** Session Id */
             session_id?: string | null;
             /** Tool */
@@ -3507,6 +3508,11 @@ export interface components {
         };
         /** @enum {string} */
         SceneStatus: "idea" | "draft";
+        /** SceneSubmission */
+        SceneSubmission: {
+            /** Previous Run Id */
+            previous_run_id: string | null;
+        };
         /** SceneSummary */
         SceneSummary: {
             /** Chosen Char Count */
@@ -4925,6 +4931,7 @@ export interface operations {
                 tool?: components["schemas"]["ToolCode"] | string | null;
                 status?: components["schemas"]["RunStatus"] | null;
                 session_id?: string | null;
+                scene_id?: string | null;
                 offset?: number;
                 limit?: number;
             };

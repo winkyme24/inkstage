@@ -17,6 +17,7 @@
   "scenes.budget_no_price": "This run's model price is unavailable, so unpriced usage will not count toward the budget.",
   "scenes.budget_confirmation_stale": "This budget confirmation no longer applies. A run may already have started. Check the scene's runs.",
   "scenes.budget_confirmation_used": "A run already started with this confirmation. Open that run to check its progress.",
+  "scenes.submission_changed": "The writing runs for this scene have changed. Check the latest run before starting another.",
   "scenes.continuation_no_room": "The base has reached the {limit}-character version limit. Choose a shorter base to continue.",
   "scenes.extra_remarks_delimiter": "The model added an extra remarks divider. Text before the last divider was kept as prose.",
   "scenes.approaches_shortened": "One or more approaches were shortened to fit the length limit.",

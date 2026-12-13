@@ -3,7 +3,7 @@ import json
 import re
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import event
@@ -147,6 +147,45 @@ async def get_options(client, project, scene_id):
     result = await terminal(client, url)
     assert result["status"] == "succeeded"
     return [row["id"] for row in result["items"]]
+
+
+async def test_scene_submission_replays_receipt_and_refuses_stale_preview(
+    app, client, configured
+):
+    adapter = setup(app, configured, [Shot("Rain reached the wooden sill.")])
+    project = configured[1]
+    scene = await make_scene(client, project)
+    endpoint = PREFIX.format(project_id=project)
+    first = {
+        "anchor": {"scene_id": scene["id"]},
+        "tool": "scene_write",
+        "input": {"direction": "Follow the rain."},
+        "session_id": str(uuid4()),
+        "scene_submission": {"previous_run_id": None},
+    }
+    a, b = await asyncio.gather(
+        send(client, "POST", endpoint, json=first, status=202),
+        send(client, "POST", endpoint, json=first, status=202),
+    )
+    assert a["id"] == b["id"]
+    result = await terminal(client, f"{endpoint}/{a['id']}")
+    assert result["status"] == "succeeded"
+    other_window = await send(
+        client,
+        "POST",
+        endpoint,
+        json={**first, "session_id": str(uuid4())},
+        status=409,
+    )
+    assert other_window["error"]["code"] == "scenes.submission_changed"
+    assert other_window["error"]["params"]["run_id"] == a["id"]
+    found = await send(
+        client,
+        "GET",
+        f"{endpoint}?scene_id={scene['id']}&session_id={first['session_id']}",
+    )
+    assert [row["id"] for row in found] == [a["id"]]
+    assert len(adapter.requests) == 1
 
 
 def test_runtime_prompts_match_the_appendix():

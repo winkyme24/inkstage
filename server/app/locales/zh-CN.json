@@ -17,6 +17,7 @@
   "scenes.budget_no_price": "本次运行的模型价格未知，无法计价的用量不计入预算。",
   "scenes.budget_confirmation_stale": "这次预算确认已失效。运行可能已开始，请查看这一场的运行记录。",
   "scenes.budget_confirmation_used": "这次确认已经启动了运行，请打开该运行查看进度。",
+  "scenes.submission_changed": "这一场的写作记录有变化。请先查看最近一次，再决定是否开始新的写作。",
   "scenes.continuation_no_room": "原文已达到版本上限（{limit} 字）。请选择较短的原文再续写。",
   "scenes.extra_remarks_delimiter": "模型多写了一行备注分隔符，最后一个分隔符前的文字已保留为正文。",
   "scenes.approaches_shortened": "部分构思已缩短至长度上限。",

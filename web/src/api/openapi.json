@@ -6114,6 +6114,16 @@
           "options": {
             "$ref": "#/components/schemas/RunOptions"
           },
+          "scene_submission": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SceneSubmission"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "session_id": {
             "anyOf": [
               {
@@ -7491,6 +7501,28 @@
           "draft"
         ],
         "type": "string"
+      },
+      "SceneSubmission": {
+        "additionalProperties": false,
+        "properties": {
+          "previous_run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Run Id"
+          }
+        },
+        "required": [
+          "previous_run_id"
+        ],
+        "title": "SceneSubmission",
+        "type": "object"
       },
       "SceneSummary": {
         "properties": {
@@ -10512,6 +10544,23 @@
                 }
               ],
               "title": "Session Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scene_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Scene Id"
             }
           },
           {

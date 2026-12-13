@@ -80,12 +80,17 @@ class RunOptions(Fields):
     auto_context: bool = True
 
 
+class SceneSubmission(Fields):
+    previous_run_id: UUID | None
+
+
 class RunCreate(Fields):
     tool: Annotated[UserText, Field(min_length=1, max_length=32)]
     anchor: Anchor = Field(default_factory=Anchor)
     input: UserJsonObject = Field(default_factory=dict)
     entity_ids: EntityIds = Field(default_factory=list)
     session_id: UUID | None = None
+    scene_submission: SceneSubmission | None = None
     options: RunOptions = Field(default_factory=RunOptions)
     budget_confirmation: (
         Annotated[str, Field(pattern=r"^[0-9]{1,12}\.[a-f0-9]{64}$")] | None
@@ -167,6 +172,44 @@ CONFIRMATION_RECEIPT = "budget_confirmation_receipt"
 
 def confirmation_receipt(token: str) -> str:
     return sha256(token.encode("ascii")).hexdigest()
+
+
+async def check_scene_submission(
+    session: AsyncSession, owner: UUID, project_id: UUID, data: RunCreate
+) -> AssistRun | None:
+    """Serialize an opt-in submission with the scene run it was previewed after."""
+    submission = data.scene_submission
+    if submission is None:
+        return None
+    if data.tool not in SCENE_RUN_TOOLS or data.anchor.scene_id is None:
+        raise invalid_field("body.scene_submission", "value_error")
+    if data.session_id is None:
+        raise invalid_field("body.session_id", "value_error")
+    # Use the same project lock as enqueue. SQLite serializes these write
+    # transactions, and PostgreSQL holds this lock through prepare and commit.
+    await project_repository(session, owner).get(project_id, for_update=True)
+    anchor = AssistRun.anchor["scene_id"].as_string() == str(data.anchor.scene_id)
+    repeats = await project_runs(session, owner, project_id, include_erased=True).list(
+        limit=1, extra=(anchor, AssistRun.session_id == data.session_id)
+    )
+    if repeats:
+        previous = repeats[0]
+        if previous.erased_at is None and previous.tool == data.tool:
+            return previous
+        raise AppError("scenes.submission_changed", 409)
+    repo = project_runs(session, owner, project_id)
+    latest = await repo.list(limit=1, extra=(anchor,), newest_first=True)
+    current = latest[0] if latest else None
+    if (current.id if current else None) != submission.previous_run_id:
+        raise AppError(
+            "scenes.submission_changed",
+            409,
+            {"run_id": str(current.id)} if current else {},
+        )
+    active = await repo.list(limit=1, extra=(anchor, AssistRun.status.in_(ACTIVE)))
+    if active:
+        raise AppError("scenes.submission_changed", 409, {"run_id": str(active[0].id)})
+    return None
 
 
 async def create_run(

@@ -26,6 +26,7 @@ from app.services.assist.runs import (
     ItemState,
     RunCreate,
     RunStatus,
+    check_scene_submission,
     create_run,
     erase,
     finding_anchors,
@@ -254,6 +255,9 @@ async def enqueue(
         else None
     )
     async with assist.ai.meter.write.begin() as writer:
+        previous = await check_scene_submission(writer, user.id, project_id, data)
+        if previous is not None:
+            return RunOutput.from_run(previous, request)
         run = await create_run(writer, user.id, project_id, data)
         scene = (
             await prepare_scene_generation(
@@ -286,6 +290,7 @@ async def list_runs(
     tool: Annotated[ToolCode | str | None, Query()] = None,
     status: RunStatus | None = None,
     session_id: UUID | None = None,
+    scene_id: UUID | None = None,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> list[RunListEntry]:
@@ -297,6 +302,8 @@ async def list_runs(
         filters.append(AssistRun.status == status)
     if session_id is not None:
         filters.append(AssistRun.session_id == session_id)
+    if scene_id is not None:
+        filters.append(AssistRun.anchor["scene_id"].as_string() == str(scene_id))
     rows = await project_runs(session, user.id, project_id).list(
         limit=limit, offset=offset, newest_first=True, extra=tuple(filters)
     )
