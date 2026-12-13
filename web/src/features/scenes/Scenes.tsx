@@ -106,9 +106,7 @@ export function Scenes() {
 
   function status(scene: SceneSummary) {
     if (scene.chosen_version_id) return t("scenes:chosen");
-    return scene.status === "idea"
-      ? t("scenes:notStarted")
-      : t("scenes:inProgress");
+    return t(`common:codes.SceneStatus.${scene.status}`);
   }
 
   function rows(items: SceneSummary[], ordered: boolean) {
@@ -363,7 +361,9 @@ export function Scenes() {
             setDialog(undefined);
             if (created) show(scene.id);
           }}
-          inspect={() => void list.refetch()}
+          inspect={async () =>
+            (await list.refetch({ throwOnError: true })).data ?? []
+          }
         />
       )}
       {routeScene && detail.error && (

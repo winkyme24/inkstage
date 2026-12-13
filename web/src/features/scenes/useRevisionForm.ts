@@ -75,7 +75,7 @@ export function useRevisionForm<Fields extends DraftFields>({
 
   function change<Key extends keyof Fields>(key: Key, value: Fields[Key]) {
     const prior = current.current;
-    const fields: Partial<Fields> = { ...prior?.fields };
+    const fields = { ...prior?.fields } as Partial<Fields>;
     fields[key] = value;
     const written = store.write<Fields>(
       scope,

@@ -317,9 +317,9 @@ function SettingsForm({
                     }
                   >
                     <option value="standard">
-                      {t("scenes:contextStandard")}
+                      {t("common:codes.Size.standard")}
                     </option>
-                    <option value="wide">{t("scenes:contextWide")}</option>
+                    <option value="wide">{t("common:codes.Size.wide")}</option>
                   </select>
                 )}
               />

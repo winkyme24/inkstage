@@ -72,7 +72,9 @@ it("shows loading before the empty scene welcome", async () => {
     }),
   );
   const { container } = await renderWithProviders({ path: route });
-  expect(await screen.findByRole("status")).toBeVisible();
+  expect(
+    (await screen.findAllByRole("status", { name: "Loading…" }))[0],
+  ).toBeVisible();
   release();
   expect(
     await screen.findByRole("heading", { name: "Start with a scene" }),

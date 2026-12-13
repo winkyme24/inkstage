@@ -83,7 +83,11 @@ for (const locale of ["en", "zh-CN"] as const) {
     await expect(anchor).toBeOK();
     const node = (await anchor.json()) as components["schemas"]["NodeDetail"];
     const person = await page.request.post(`${projectApi}/entities`, {
-      data: { kind: "character", name: "阿芜", secret: true },
+      data: {
+        kind: "character",
+        name: "阿芜",
+        data: { true_self: { identity: "曾替守钟人送信。" } },
+      },
     });
     await expect(person).toBeOK();
     const character =

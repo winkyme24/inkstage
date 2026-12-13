@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { fieldErrors } from "../../api/errors";
@@ -8,7 +9,8 @@ import { Notice } from "../../shared/Notice";
 import type { DraftStore } from "../../shared/draft-store";
 import { useApi } from "../../shell/api-context";
 import { useSignedInUser } from "../../shell/user-context";
-import { patchScene, scopeFor } from "./scene-data";
+import { sceneKeys } from "./keys";
+import { loadScene, patchScene, scopeFor } from "./scene-data";
 import type { loadOutline, Scene, SceneSummary } from "./scene-data";
 import { useRevisionForm } from "./useRevisionForm";
 
@@ -31,10 +33,11 @@ export function SceneNameDialog({
   store: DraftStore;
   close: () => void;
   saved: (scene: Scene) => void;
-  inspect: () => void;
+  inspect: () => Promise<readonly SceneSummary[]>;
 }) {
   const { t, i18n } = useTranslation();
   const api = useApi();
+  const cache = useQueryClient();
   const { id: accountId } = useSignedInUser();
   const scope = useMemo(
     () => scopeFor(accountId, project, "scene-name", existing?.id ?? "new"),
@@ -54,6 +57,7 @@ export function SceneNameDialog({
   const [discard, setDiscard] = useState(false);
   const [discardFailed, setDiscardFailed] = useState(false);
   const [latest, setLatest] = useState<SceneSummary>();
+  const [matching, setMatching] = useState<boolean>();
   function requestClose() {
     if (form.draft) setDiscard(true);
     else close();
@@ -90,18 +94,21 @@ export function SceneNameDialog({
   }
 
   async function checkScene() {
-    if (!existing) {
-      inspect();
-      return;
-    }
     try {
-      const { data } = await api.GET(
-        "/api/projects/{project_id}/scenes/{scene_id}",
-        {
-          params: { path: { project_id: project, scene_id: existing.id } },
-        },
+      if (!existing) {
+        const scenes = await inspect();
+        setMatching(
+          scenes.some(({ title }) => title === form.values.title.trim()),
+        );
+        return;
+      }
+      setLatest(
+        await cache.fetchQuery({
+          queryKey: sceneKeys.detail(project, existing.id),
+          staleTime: 0,
+          queryFn: ({ signal }) => loadScene(api, project, existing.id, signal),
+        }),
       );
-      if (data) setLatest(data);
     } catch (error) {
       form.report(error);
     }
@@ -258,6 +265,26 @@ export function SceneNameDialog({
                 }}
               >
                 {t("scenes:keepEdits")}
+              </QuietAction>
+            </>
+          )}
+          {matching !== undefined && form.draft?.retryRequired && (
+            <>
+              <p>
+                {matching
+                  ? t("scenes:matchingScene")
+                  : t("scenes:noMatchingScene")}
+              </p>
+              <QuietAction
+                onClick={() => {
+                  if (
+                    !form.review({ title: "", position: unplaced, node: "" }, 0)
+                  )
+                    setDiscardFailed(true);
+                  setMatching(undefined);
+                }}
+              >
+                {t("scenes:enableCreate")}
               </QuietAction>
             </>
           )}

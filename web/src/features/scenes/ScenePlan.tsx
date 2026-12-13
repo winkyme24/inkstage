@@ -29,6 +29,19 @@ import styles from "./Scenes.module.css";
 
 type Picker = "cast" | "place" | "pov" | "extra" | "nodes";
 
+function hasHiddenSide(card: Card) {
+  const hidden = card.data.true_self;
+  return (
+    card.secret ||
+    (card.kind === "character" &&
+      hidden !== null &&
+      typeof hidden === "object" &&
+      Object.values(hidden).some(
+        (value) => typeof value === "string" && value.trim(),
+      ))
+  );
+}
+
 export function ScenePlan({
   scene,
   nodes,
@@ -98,7 +111,7 @@ export function ScenePlan({
   const selectionOf = (items: string[]): CardPickerSelection[] =>
     items.map((id) => byId.get(id) ?? { id, missing: true });
   const revealVisible = Boolean(
-    reveals || cards.some(({ data }) => data?.secret),
+    reveals || cards.some(({ data }) => data && hasHiddenSide(data)),
   );
   const labels = {
     cast: t("scenes:cast"),
@@ -418,7 +431,11 @@ export function ScenePlan({
                 ? undefined
                 : "character"
           }
-          max={picker === "place" || picker === "pov" ? 1 : 20}
+          max={
+            picker === "place" || picker === "pov"
+              ? 1
+              : Math.max(20, pickerIds.length)
+          }
           close={() => setPicker(undefined)}
           change={(selection) => {
             const ids = selection
