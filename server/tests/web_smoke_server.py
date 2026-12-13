@@ -91,6 +91,7 @@ def main() -> None:
                 "adoption-en",
                 "adoption-zh-cn",
                 "arrange",
+                "help-cards",
                 "scene-runs-en",
                 "scene-runs-zh-cn",
             ):

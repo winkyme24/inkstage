@@ -27,4 +27,18 @@ export const assistCardKeys = {
     keys.projectData(projectId, "cards", "assist-detail", cardId),
   search: (projectId: string, search: string, page: number) =>
     keys.projectData(projectId, "cards", "assist-picker", search, page),
+  matches: (
+    projectId: string,
+    kind: string | undefined,
+    names: string[],
+    refusedIds: string[],
+  ) =>
+    keys.projectData(
+      projectId,
+      "cards",
+      "assist-figure",
+      kind,
+      names,
+      refusedIds,
+    ),
 };

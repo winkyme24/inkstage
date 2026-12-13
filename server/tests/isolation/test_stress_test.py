@@ -1,3 +1,4 @@
+import asyncio
 import json
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -33,6 +34,44 @@ def finding(*ids, check="logic", severity="hard", problem=PROBLEM, suggestion=No
             "node_ids": list(ids),
         },
     }
+
+
+async def test_finding_followups_are_recorded_once_and_keep_the_finding_open(
+    client: AsyncClient, configured: tuple[UUID, UUID, Script, AiRouter]
+) -> None:
+    _, project, _, _ = configured
+    left = await make_node(client, project, "Departure")
+    right = await make_node(client, project, "Arrival")
+    path, run = await run_tool(
+        client, configured, "stress_test", {}, [finding(left, right)]
+    )
+    endpoint = f"{path}/items/{run['items'][0]['id']}"
+    refused = await client.patch(
+        endpoint,
+        json={"followup": {"kind": "gap", "text": "Wrong place", "placement": {}}},
+    )
+    assert refused.status_code == 409
+    gap = {"kind": "gap", "text": "Show a spare", "placement": {"after_id": left}}
+    rule = {"kind": "rule", "text": "Every delivery has a sender."}
+    for action in (gap, rule):
+        first, second = await asyncio.gather(
+            client.patch(endpoint, json={"followup": action}),
+            client.patch(
+                endpoint, json={"followup": {**action, "text": "A duplicate"}}
+            ),
+        )
+        for response in (first, second):
+            assert response.status_code == 200, response.text
+            detail = response.json()
+            assert detail[f"finding_{action['kind']}_created"]
+            assert detail["state"] == "open"
+    detail = (await client.get(path)).json()["items"][0]
+    assert detail["finding_gap_created"] and detail["finding_rule_created"]
+    tree = (await client.get(outline_url(project))).json()["tree"]
+    assert [tree[0]["id"], tree[2]["id"]] == [left, right]
+    assert tree[1]["state"] == "open" and len(tree) == 3
+    rules = (await client.get(f"/api/projects/{project}/rules")).json()
+    assert len(rules) == 1 and rules[0]["applies_to"] == "logic"
 
 
 async def test_all_check_categories_and_severities(client, configured, caplog):

@@ -116,11 +116,11 @@ async def delete_project(
     interrupted = await interrupt_project_runs(session, user.id, identifier)
     runner: Runner = request.app.state.runner
 
-    def stop_new_attempts(_: Session) -> None:
-        runner.interrupt_after_attempt(interrupted)
+    def stop_tasks(_: Session) -> None:
+        runner.interrupt(interrupted)
 
     # A rolled-back deletion must leave the running tasks alone.
-    event.listen(session.sync_session, "after_commit", stop_new_attempts, once=True)
+    event.listen(session.sync_session, "after_commit", stop_tasks, once=True)
 
 
 @router.post("/{identifier}/restore")

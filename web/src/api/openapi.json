@@ -26,6 +26,18 @@
             "title": "Cards",
             "type": "array"
           },
+          "existing_card_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Existing Card Id"
+          },
           "fix_anchor": {
             "default": false,
             "title": "Fix Anchor",
@@ -1432,23 +1444,6 @@
       },
       "DeletedEntityOutput": {
         "properties": {
-          "aliases": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Aliases",
-            "type": "array"
-          },
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "data": {
-            "additionalProperties": true,
-            "title": "Data",
-            "type": "object"
-          },
           "deleted_at": {
             "format": "date-time",
             "title": "Deleted At",
@@ -1471,62 +1466,17 @@
             "title": "Project Id",
             "type": "string"
           },
-          "provenance": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Provenance"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "revision": {
             "title": "Revision",
             "type": "integer"
-          },
-          "secret": {
-            "title": "Secret",
-            "type": "boolean"
-          },
-          "sources": {
-            "items": {
-              "$ref": "#/components/schemas/CitationOutput"
-            },
-            "title": "Sources",
-            "type": "array"
-          },
-          "summary": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Summary"
-          },
-          "updated_at": {
-            "format": "date-time",
-            "title": "Updated At",
-            "type": "string"
           }
         },
         "required": [
-          "kind",
-          "name",
-          "aliases",
-          "summary",
-          "data",
-          "provenance",
-          "sources",
-          "secret",
           "id",
           "project_id",
+          "kind",
+          "name",
           "revision",
-          "created_at",
-          "updated_at",
           "deleted_at"
         ],
         "title": "DeletedEntityOutput",
@@ -2657,9 +2607,33 @@
             "title": "Sets Up",
             "type": "array"
           },
+          "tie_targets": {
+            "anyOf": [
+              {
+                "items": {
+                  "anyOf": [
+                    {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Stored match IDs. Run responses report the write status.",
+            "title": "Tie Targets"
+          },
           "ties": {
             "items": {
-              "$ref": "#/components/schemas/FigureTie"
+              "$ref": "#/components/schemas/FigureTieContent"
             },
             "title": "Ties",
             "type": "array"
@@ -2719,7 +2693,7 @@
         "minLength": 1,
         "type": "string"
       },
-      "FigureTie": {
+      "FigureTieContent": {
         "additionalProperties": false,
         "properties": {
           "how": {
@@ -2727,13 +2701,18 @@
           },
           "name": {
             "$ref": "#/components/schemas/Title"
+          },
+          "written": {
+            "default": false,
+            "title": "Written",
+            "type": "boolean"
           }
         },
         "required": [
           "name",
           "how"
         ],
-        "title": "FigureTie",
+        "title": "FigureTieContent",
         "type": "object"
       },
       "FileFormat": {
@@ -2800,6 +2779,116 @@
         ],
         "title": "FindingContent",
         "type": "object"
+      },
+      "FindingFollowup": {
+        "discriminator": {
+          "mapping": {
+            "gap": "#/components/schemas/FindingGap",
+            "rule": "#/components/schemas/FindingRule"
+          },
+          "propertyName": "kind"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/FindingGap"
+          },
+          {
+            "$ref": "#/components/schemas/FindingRule"
+          }
+        ]
+      },
+      "FindingGap": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/FindingGapKind"
+          },
+          "placement": {
+            "$ref": "#/components/schemas/FindingGapPlacement"
+          },
+          "text": {
+            "$ref": "#/components/schemas/TrimmedText",
+            "maxLength": 200,
+            "minLength": 1
+          }
+        },
+        "required": [
+          "kind",
+          "text",
+          "placement"
+        ],
+        "title": "FindingGap",
+        "type": "object"
+      },
+      "FindingGapKind": {
+        "const": "gap",
+        "type": "string"
+      },
+      "FindingGapPlacement": {
+        "additionalProperties": false,
+        "properties": {
+          "after_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After Id"
+          },
+          "before_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before Id"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          }
+        },
+        "title": "FindingGapPlacement",
+        "type": "object"
+      },
+      "FindingRule": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/FindingRuleKind"
+          },
+          "text": {
+            "$ref": "#/components/schemas/TrimmedText",
+            "maxLength": 500,
+            "minLength": 1
+          }
+        },
+        "required": [
+          "kind",
+          "text"
+        ],
+        "title": "FindingRule",
+        "type": "object"
+      },
+      "FindingRuleKind": {
+        "const": "rule",
+        "type": "string"
       },
       "FindingSeverity": {
         "enum": [
@@ -3485,6 +3574,16 @@
             "title": "Content",
             "type": "object"
           },
+          "finding_gap_created": {
+            "default": false,
+            "title": "Finding Gap Created",
+            "type": "boolean"
+          },
+          "finding_rule_created": {
+            "default": false,
+            "title": "Finding Rule Created",
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -3503,6 +3602,16 @@
               }
             ],
             "title": "Note"
+          },
+          "ordering_counts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OrderingCounts"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "position": {
             "title": "Position",
@@ -3557,6 +3666,16 @@
       "ItemPatch": {
         "additionalProperties": false,
         "properties": {
+          "followup": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FindingFollowup"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "note": {
             "anyOf": [
               {
@@ -4812,6 +4931,24 @@
           "costs"
         ],
         "title": "Ordering",
+        "type": "object"
+      },
+      "OrderingCounts": {
+        "properties": {
+          "gaps": {
+            "title": "Gaps",
+            "type": "integer"
+          },
+          "pieces": {
+            "title": "Pieces",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pieces",
+          "gaps"
+        ],
+        "title": "OrderingCounts",
         "type": "object"
       },
       "Origin": {
@@ -8232,6 +8369,9 @@
         ],
         "title": "TreeNode",
         "type": "object"
+      },
+      "TrimmedText": {
+        "type": "string"
       },
       "UndoEffectKind": {
         "enum": [

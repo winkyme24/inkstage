@@ -4,6 +4,7 @@ from uuid import UUID
 
 from sqlalchemy import true
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import load_only
 
 from app.core.user_text import STORED_TEXT
 from app.db.base import utc_now
@@ -21,7 +22,10 @@ from app.services.output_data import (
     ReadingScene,
     ScreenplayLayoutSettings,
 )
-from app.services.output_grouping import revise_grouping
+from app.services.output_grouping import (
+    leave_out_without_group_changes,
+    revise_grouping,
+)
 from app.services.projects import ProjectChildRepository, project_repository
 
 
@@ -74,12 +78,20 @@ class OutputLayouts:
 
     async def get(self, form: OutputForm) -> Layout:
         layout = self._layout((await self._rows()).get(form), form)
-        known = {row.id for row in await self.scenes.list(limit=None)}
+        known = await self._known_scenes()
         return Layout(
             layout.settings,
             [mark for mark in layout.marks if mark.scene_id in known],
             layout.revision,
         )
+
+    async def _known_scenes(self) -> set[UUID]:
+        return {
+            row.id
+            for row in await self.scenes.list(
+                limit=None, options=(load_only(Scene.id, raiseload=True),)
+            )
+        }
 
     @staticmethod
     def _records(row: OutputLayout | None, known: set[UUID]) -> dict[UUID, ActRecord]:
@@ -98,6 +110,7 @@ class OutputLayouts:
                 limit=None,
                 extra=(Scene.deleted_at.is_(None), Scene.narrative_pos.is_not(None)),
                 order_by=(Scene.narrative_pos.asc(), Scene.id.asc()),
+                options=(load_only(Scene.id, Scene.title, raiseload=True),),
             )
         ]
 
@@ -144,7 +157,7 @@ class OutputLayouts:
         row = (await self._rows()).get(form)
         old = self._layout(row, form)
         check_revision(old.revision, revision)
-        known = {scene.id for scene in await self.scenes.list(limit=None)}
+        known = await self._known_scenes()
         self._validate(form, settings, marks, known)
         records = self._records(row, known)
         current = {mark.scene_id: mark for mark in old.marks}
@@ -163,8 +176,10 @@ class OutputLayouts:
                 submitted[identifier] = before_toggle
 
         notices: list[LayoutChange] = []
-        if toggled:
-            order = await self._order()
+        order = await self._order() if toggled else []
+        if toggled and not leave_out_without_group_changes(
+            form, order, submitted, records, toggled
+        ):
             for scene in order:
                 if scene.id in toggled:
                     notices.extend(
@@ -215,7 +230,7 @@ class OutputLayouts:
             return
         await self._lock()
         existing = await self._rows()
-        known = {scene.id for scene in await self.scenes.list(limit=None)}
+        known = await self._known_scenes()
         rows: list[dict[str, object]] = []
         for item in imports:
             layout = item.layout
@@ -263,7 +278,7 @@ class OutputLayouts:
         if not before.layouts:
             return []
         order = await self._order()
-        known = {scene.id for scene in await self.scenes.list(limit=None)}
+        known = await self._known_scenes()
         notices: list[LayoutChange] = []
         for form, row in before.layouts.items():
             layout = self._layout(row, form)

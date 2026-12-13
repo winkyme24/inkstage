@@ -116,20 +116,88 @@ class AdoptionSmokeAdapter(FakeAdapter):
             "Arrangement smoke fixture" in message.content
             for message in request.messages
         ):
-            payload = ordering(request)
-        else:
-            payload = (
-                {"markers": MARKERS}
-                if request.max_tokens == 8000
-                else choices(
-                    question="Ferry question for the fixture"
-                    in request.model_dump_json()
+            return await fixture_result(request, credential, ordering(request))
+        if any("Cast smoke fixture" in block.content for block in request.messages):
+            options = choices()["items"]
+            assert isinstance(options, list)
+            figures = []
+            for name, option in zip(
+                ("守钟人", "修表的阿杏", "拾贝人"), options, strict=True
+            ):
+                content = option["content"]
+                for node in content["nodes"]:
+                    node["entity_names"] = [name]
+                figures.append(
+                    {
+                        "kind": "option",
+                        "content": {
+                            **content,
+                            "title": name,
+                            "name": name,
+                            "kind": "character",
+                            "who": "替船家修钟",
+                            "wants": "把旧铺子留下来",
+                            "own_logic": "准时开船就少走一段险路。",
+                            "methods": "用剩下的铜片修表",
+                            "line": "不拿别人的船票",
+                            "not_a_mask": "她也喜欢安静的早晨。",
+                            "ties": [
+                                {"name": "许师傅", "how": "一起修过渡口的钟。"},
+                                {"name": "纸伞客", "how": "托她看过一只表。"},
+                            ],
+                            "enters_at": None,
+                            "scale": "recurring",
+                        },
+                    }
+                )
+            return await fixture_result(
+                request,
+                credential,
+                {
+                    "items": [
+                        {
+                            "kind": "answer",
+                            "content": {"text": "渡口还少一个识钟的人。"},
+                        },
+                        *figures,
+                    ]
+                },
+            )
+        if any("Finding smoke fixture" in block.content for block in request.messages):
+            outline = json.loads(
+                next(
+                    block.content.split("\n", 1)[1]
+                    for block in request.messages
+                    if block.content.startswith("OUTLINE\n")
                 )
             )
-        fake = FakeAdapter(
-            json.dumps(payload, ensure_ascii=False), Usage(token_in=1, token_out=1)
+            nodes = [line.strip().split()[0] for line in outline["tree"][:2]]
+            return await fixture_result(
+                request,
+                credential,
+                {
+                    "items": [
+                        {
+                            "kind": "finding",
+                            "content": {
+                                "check": "logic",
+                                "severity": "soft",
+                                "node_ids": nodes,
+                                "problem": "没有交代船为什么在天黑前停航。",
+                                "suggestion": "先给船家一个停航的理由。",
+                            },
+                        }
+                    ],
+                },
+            )
+        payload = (
+            {"markers": MARKERS}
+            if request.max_tokens == 8000
+            else choices(
+                question="Ferry question for the fixture" in request.model_dump_json()
+            )
         )
-        return await fake.generate_text(request, credential)
+        return await fixture_result(request, credential, payload)
 
 
 class WorkbenchSmokeAdapter(AdoptionSmokeAdapter):
@@ -207,3 +275,12 @@ class WorkbenchSmokeAdapter(AdoptionSmokeAdapter):
             stop_reason="max_tokens" if unfinished else "end",
             usage=None if unfinished else Usage(token_in=100, token_out=60),
         )
+
+
+async def fixture_result(
+    request: TextRequest, credential: ProviderCredential, payload: dict[str, object]
+) -> TextResult:
+    fake = FakeAdapter(
+        json.dumps(payload, ensure_ascii=False), Usage(token_in=1, token_out=1)
+    )
+    return await fake.generate_text(request, credential)

@@ -380,6 +380,11 @@ async def test_arrange_can_adopt_picked_item_but_refuses_empty_ordering(
     adopted = await client.post(endpoint, json={"moves": moves})
     assert adopted.status_code == 201, adopted.text
     identifier = adopted.json()["adoption"]["id"]
+    assert adopted.json()["item"]["ordering_counts"] == {"pieces": 1, "gaps": 0}
+    assert (await client.get(path)).json()["items"][0]["ordering_counts"] == {
+        "pieces": 1,
+        "gaps": 0,
+    }
     [record] = await records(configured)
     assert record.effects["pieces_placed"][0]["node_id"] == loose
     refused = await client.patch(patch_url, json={"state": "open"})

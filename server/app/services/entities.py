@@ -174,6 +174,16 @@ class EntityStore:
         order = (Entity.deleted_at.desc(), Entity.id.desc()) if deleted else ()
         if deleted:
             filters = (*filters, Entity.deleted_at.is_not(None))
+        columns = (
+            Entity.id,
+            Entity.project_id,
+            Entity.kind,
+            Entity.name,
+            Entity.revision,
+            Entity.deleted_at,
+        )
+        search_columns = (*columns, Entity.aliases) if q else columns
+        options = (load_only(*search_columns, raiseload=True),) if deleted else ()
 
         # Search individual values with the same Unicode case folding on both engines.
         matched: list[Entity] = []
@@ -181,14 +191,17 @@ class EntityStore:
         start = 0
         while len(matched) < limit:
             rows = await repo.list(
-                offset=start, limit=200, extra=filters, order_by=order
+                offset=start, limit=200, extra=filters, order_by=order, options=options
             )
             # Read the reports after the tombstones so a concurrent undo cannot
             # expose a card from a deletion whose report we read too early.
             excluded = await self._undo_removed_ids() if deleted and rows else set()
             for row in rows:
-                if row.id not in excluded and any(
-                    needle in value.casefold() for value in (row.name, *row.aliases)
+                if row.id not in excluded and (
+                    not needle
+                    or any(
+                        needle in value.casefold() for value in (row.name, *row.aliases)
+                    )
                 ):
                     if offset:
                         offset -= 1

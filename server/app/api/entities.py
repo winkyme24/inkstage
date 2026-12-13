@@ -4,7 +4,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Path, Query, Request
-from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.projects import Limit, Offset
@@ -62,7 +62,13 @@ class EntityOutput(EntitySnapshot):
     updated_at: datetime
 
 
-class DeletedEntityOutput(EntityOutput):
+class DeletedEntityOutput(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    project_id: UUID
+    kind: EntityKind
+    name: str
+    revision: int
     deleted_at: datetime
 
 
@@ -125,11 +131,11 @@ async def list_entities(
     offset: Offset = 0,
     limit: Limit = 50,
     deleted: bool = False,
-) -> list[dict[str, object]]:
-    return [
-        await store.output(entity)
-        for entity in await store.list_entities(kind, q, offset, limit, deleted=deleted)
-    ]
+) -> list[DeletedEntityOutput] | list[dict[str, object]]:
+    rows = await store.list_entities(kind, q, offset, limit, deleted=deleted)
+    if deleted:
+        return [DeletedEntityOutput.model_validate(row) for row in rows]
+    return [await store.output(row) for row in rows]
 
 
 @router.post("", status_code=201, response_model=EntityOutput)
