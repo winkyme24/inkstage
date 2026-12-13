@@ -1,5 +1,6 @@
 import logging
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Annotated, Protocol, cast
 
 from fastapi import Depends, Request
@@ -71,3 +72,21 @@ async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
 
 # Finish the transaction before sending a successful response to the caller.
 SessionDependency = Annotated[AsyncSession, Depends(get_session, scope="function")]
+
+
+@asynccontextmanager
+async def write_session(request: Request) -> AsyncIterator[AsyncSession]:
+    factory: async_sessionmaker[AsyncSession] = request.app.state.write_session_factory
+    async with factory.begin() as session:
+        yield session
+
+
+async def get_write_session(
+    request: Request, session: SessionDependency
+) -> AsyncIterator[AsyncSession]:
+    await session.commit()
+    async with write_session(request) as writer:
+        yield writer
+
+
+WriteSession = Annotated[AsyncSession, Depends(get_write_session, scope="function")]

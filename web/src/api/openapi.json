@@ -1207,6 +1207,139 @@
         "title": "DeletedProjectRuleOutput",
         "type": "object"
       },
+      "DeletedTreeNode": {
+        "properties": {
+          "body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body"
+          },
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/DeletedTreeNode"
+            },
+            "title": "Children",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "deleted_at": {
+            "format": "date-time",
+            "title": "Deleted At",
+            "type": "string"
+          },
+          "entities": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ResolvedEntity"
+                },
+                {
+                  "$ref": "#/components/schemas/MissingEntity"
+                }
+              ]
+            },
+            "title": "Entities",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "origin_item_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origin Item Id"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "pinned": {
+            "title": "Pinned",
+            "type": "boolean"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          },
+          "purpose": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purpose"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/components/schemas/State"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "parent_id",
+          "origin_item_id",
+          "position",
+          "title",
+          "state",
+          "pinned",
+          "revision",
+          "created_at",
+          "updated_at",
+          "deleted_at",
+          "children"
+        ],
+        "title": "DeletedTreeNode",
+        "type": "object"
+      },
       "DroppedReference": {
         "additionalProperties": false,
         "properties": {
@@ -8784,6 +8917,7 @@
     },
     "/api/projects/{project_id}/outline/nodes": {
       "get": {
+        "description": "Return the live outline or one page of deletion roots and their subtrees.",
         "operationId": "list_nodes_api_projects__project_id__outline_nodes_get",
         "parameters": [
           {
@@ -8822,6 +8956,42 @@
               ],
               "title": "Origin Item Id"
             }
+          },
+          {
+            "description": "Return only restorable outline deletions.",
+            "in": "query",
+            "name": "deleted",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Return only restorable outline deletions.",
+              "title": "Deleted",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 2147483647,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -8829,7 +8999,18 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/OutlineTree"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OutlineTree"
+                    },
+                    {
+                      "items": {
+                        "$ref": "#/components/schemas/DeletedTreeNode"
+                      },
+                      "type": "array"
+                    }
+                  ],
+                  "title": "Response List Nodes Api Projects  Project Id  Outline Nodes Get"
                 }
               }
             },
@@ -9169,6 +9350,57 @@
           }
         },
         "summary": "Move Node"
+      }
+    },
+    "/api/projects/{project_id}/outline/nodes/{node_id}/restore": {
+      "post": {
+        "description": "Restore a deletion by its root and return the subtree in its new location.",
+        "operationId": "restore_node_api_projects__project_id__outline_nodes__node_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "node_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Node Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TreeNode"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Node"
       }
     },
     "/api/projects/{project_id}/rules": {

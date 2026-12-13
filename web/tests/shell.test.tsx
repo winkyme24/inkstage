@@ -241,6 +241,11 @@ describe("shell session and route guards", () => {
       }
       await screen.findByRole("heading", { name: "Sign in" });
       expect(observed.historyState).toBeNull();
+      const message = screen.queryByText(
+        "Your sign-in has ended. Sign in again to continue.",
+      );
+      if (reason === "session expiry") expect(message).toBeVisible();
+      else expect(message).toBeNull();
       await login(otherAccount.email);
       await screen.findByRole("heading", { name: "Projects" });
       expect(observed.path).toBe("/projects");

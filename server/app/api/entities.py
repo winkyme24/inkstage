@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.projects import Limit, Offset
 from app.core.auth import CurrentUser
-from app.core.user_text import STORED_TEXT, UserText
+from app.core.user_text import STORED_TEXT, UserJsonObject, UserText
 from app.db.models.entities import EntityRevision
 from app.db.session import SessionDependency
 from app.services.entities import (
@@ -84,7 +84,7 @@ class EntityPatch(RevisionRequest):
     name: ShortText | None = None
     aliases: AliasList | None = None
     summary: CardText | None = None
-    data: dict[str, object] | None = None
+    data: UserJsonObject | None = None
     provenance: Provenance | None = None
     sources: SourceList | None = None
     secret: Annotated[bool, Field(strict=True)] | None = None

@@ -3,6 +3,10 @@ import { useTranslation } from "react-i18next";
 import { WarningMark } from "./WarningMark";
 import styles from "./RegionStates.module.css";
 
+export function StatusFrame({ children }: { children: ReactNode }) {
+  return <div className={styles.statusFrame}>{children}</div>;
+}
+
 export function LoadingState() {
   const { t } = useTranslation();
   return (
