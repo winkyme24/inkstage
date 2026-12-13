@@ -35,6 +35,7 @@ import "../../src/styles/tokens.css";
 import "../../src/styles/base.css";
 import { CardPickerExample } from "./CardPickerExample";
 import "./patterns.css";
+import { LookAccountExample, LookExample } from "./LookExample";
 
 const params = new URL(location.href).searchParams;
 const en = params.get("lang") === "en";
@@ -450,6 +451,10 @@ createRoot(document.getElementById("root")!).render(
       <PasswordExample />
     ) : params.has("picker") ? (
       <CardPickerExample />
+    ) : params.has("look") ? (
+      <LookExample english={en} />
+    ) : params.has("look-account") ? (
+      <LookAccountExample empty={params.has("empty")} />
     ) : (
       <BrowserRouter>
         <Gallery />

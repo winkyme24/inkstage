@@ -1,4 +1,17 @@
+.frame {
+  display: flex;
+  flex-direction: column;
+  min-block-size: var(--size-app-window);
+}
+
+.frame > main {
+  flex: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .header,
+.rightGroup,
 .account,
 .nav,
 .brand {
@@ -51,6 +64,10 @@
 }
 
 .project {
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  min-block-size: var(--size-header-row);
   max-inline-size: var(--size-header-project-max);
   padding-inline-start: var(--space-nav-project);
   border-inline-start: var(--border-width) solid var(--color-header-divider);
@@ -58,9 +75,30 @@
   font-size: var(--text-project-title);
 }
 
-.account {
+.rightGroup {
   margin-inline-start: auto;
+  gap: var(--space-1) var(--space-header-actions);
+  flex-wrap: wrap;
+}
+
+.account {
   font-size: var(--text-account-nav);
+}
+
+.quickAction,
+.quickAction:hover {
+  min-block-size: var(--size-header-action);
+  padding: var(--space-0) var(--space-header-action-inline);
+  border: var(--border-width) solid var(--color-header-action-border);
+  border-radius: var(--radius-control);
+  background: var(--fill-transparent);
+  color: var(--color-brand);
+  font-size: var(--text-account-nav);
+  font-weight: var(--weight-normal);
+}
+
+.quickAction:hover {
+  background: var(--color-nav-hover-surface);
 }
 
 .skip:not(:focus) {
