@@ -318,8 +318,15 @@ def test_real_start_repairs_a_copied_key_and_guard(
     key.write_bytes(b"invalid")
     assert _run("backup", "--to", str(folder)).returncode == 0
     start = _run("start", "--no-browser")
-    assert start.returncode == 1 and "Cannot use" in start.stdout
-    assert key.read_bytes() == b"invalid"
+    assert start.returncode == 1
+    assert "move the file to a safe place" in start.stdout
+    assert "Your manuscripts will stay in place" in start.stdout
+    assert "enter your model keys again" in start.stdout
+    unusable_key = key.rename(key.with_suffix(".saved"))
+    with _running(home, public, "--no-browser"):
+        assert unusable_key.read_bytes() == b"invalid"
+        with open_private(key) as replacement, open_private(saved_key) as previous:
+            assert replacement.read() != previous.read()
 
 
 def test_real_busy_backup_ignores_key_and_copies_a_stable_snapshot(
