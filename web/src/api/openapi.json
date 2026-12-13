@@ -1780,6 +1780,14 @@
         "pattern": "^[0-9a-f]{64}$",
         "type": "string"
       },
+      "DoubtfulHeadings": {
+        "enum": [
+          "auto",
+          "heading",
+          "text"
+        ],
+        "type": "string"
+      },
       "DraftResponse": {
         "additionalProperties": false,
         "properties": {
@@ -3296,6 +3304,81 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "HeadingCandidate": {
+        "additionalProperties": false,
+        "properties": {
+          "place": {
+            "$ref": "#/components/schemas/SourcePlace"
+          },
+          "status": {
+            "enum": [
+              "heading",
+              "doubtful",
+              "text"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "place",
+          "text",
+          "status"
+        ],
+        "title": "HeadingCandidate",
+        "type": "object"
+      },
+      "HeadingChoice": {
+        "additionalProperties": false,
+        "properties": {
+          "heading": {
+            "title": "Heading",
+            "type": "boolean"
+          },
+          "line": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line"
+          },
+          "paragraph": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paragraph"
+          },
+          "part": {
+            "enum": [
+              "text",
+              "word/document.xml"
+            ],
+            "title": "Part",
+            "type": "string"
+          }
+        },
+        "required": [
+          "part",
+          "heading"
+        ],
+        "title": "HeadingChoice",
+        "type": "object"
+      },
       "HeadingKind": {
         "enum": [
           "chapter",
@@ -3490,12 +3573,24 @@
             ],
             "title": "After Scene Id"
           },
+          "doubtful_headings": {
+            "$ref": "#/components/schemas/DoubtfulHeadings",
+            "default": "auto"
+          },
           "entries": {
             "items": {
               "$ref": "#/components/schemas/EntryChoice"
             },
             "maxItems": 2000,
             "title": "Entries",
+            "type": "array"
+          },
+          "headings": {
+            "items": {
+              "$ref": "#/components/schemas/HeadingChoice"
+            },
+            "maxItems": 2000,
+            "title": "Headings",
             "type": "array"
           },
           "marker": {
@@ -4404,6 +4499,7 @@
           "control_break",
           "control_removed",
           "unknown_element",
+          "alternate_content",
           "paragraph_cut",
           "corrected_heading",
           "excluded",
@@ -4487,6 +4583,13 @@
             "title": "File Hash",
             "type": "string"
           },
+          "heading_candidates": {
+            "items": {
+              "$ref": "#/components/schemas/HeadingCandidate"
+            },
+            "title": "Heading Candidates",
+            "type": "array"
+          },
           "import_id": {
             "format": "uuid",
             "title": "Import Id",
@@ -4526,6 +4629,7 @@
           "file_hash",
           "token",
           "entries",
+          "heading_candidates",
           "choices",
           "report"
         ],

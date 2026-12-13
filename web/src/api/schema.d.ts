@@ -1802,6 +1802,8 @@ export interface components {
             updated_at: string;
         };
         Digest: string;
+        /** @enum {string} */
+        DoubtfulHeadings: "auto" | "heading" | "text";
         /** DraftResponse */
         DraftResponse: {
             /** Parent Ids */
@@ -2238,6 +2240,31 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** HeadingCandidate */
+        HeadingCandidate: {
+            place: components["schemas"]["SourcePlace"];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "heading" | "doubtful" | "text";
+            /** Text */
+            text: string;
+        };
+        /** HeadingChoice */
+        HeadingChoice: {
+            /** Heading */
+            heading: boolean;
+            /** Line */
+            line?: number | null;
+            /** Paragraph */
+            paragraph?: number | null;
+            /**
+             * Part
+             * @enum {string}
+             */
+            part: "text" | "word/document.xml";
+        };
         /** @enum {string} */
         HeadingKind: "chapter" | "volume";
         /** @enum {string} */
@@ -2304,8 +2331,12 @@ export interface components {
         ImportChoices: {
             /** After Scene Id */
             after_scene_id?: string | null;
+            /** @default auto */
+            doubtful_headings: components["schemas"]["DoubtfulHeadings"];
             /** Entries */
             entries?: components["schemas"]["EntryChoice"][];
+            /** Headings */
+            headings?: components["schemas"]["HeadingChoice"][];
             /** Marker */
             marker?: string | null;
             /**
@@ -2566,7 +2597,7 @@ export interface components {
         /** @enum {string} */
         ManuscriptEntryKind: "chapter" | "front" | "volume_head";
         /** @enum {string} */
-        ManuscriptFinding: "contents" | "encoding_mark" | "encoding_unreadable" | "encoding_replacement" | "markdown_marker" | "doubtful_heading" | "heading_break" | "undefined_symbol" | "undefined_number" | "added_number" | "emphasis" | "footnote" | "endnote" | "comment" | "table" | "object" | "text_box" | "ruby" | "tracked_change" | "deleted_text" | "hidden_text" | "manual_break" | "link" | "field_instruction" | "empty_field" | "header_footer" | "control_break" | "control_removed" | "unknown_element" | "paragraph_cut" | "corrected_heading" | "excluded" | "sections";
+        ManuscriptFinding: "contents" | "encoding_mark" | "encoding_unreadable" | "encoding_replacement" | "markdown_marker" | "doubtful_heading" | "heading_break" | "undefined_symbol" | "undefined_number" | "added_number" | "emphasis" | "footnote" | "endnote" | "comment" | "table" | "object" | "text_box" | "ruby" | "tracked_change" | "deleted_text" | "hidden_text" | "manual_break" | "link" | "field_instruction" | "empty_field" | "header_footer" | "control_break" | "control_removed" | "unknown_element" | "alternate_content" | "paragraph_cut" | "corrected_heading" | "excluded" | "sections";
         /** ManuscriptImportSummary */
         ManuscriptImportSummary: {
             /** Chapter Count */
@@ -2598,6 +2629,8 @@ export interface components {
             entries: components["schemas"]["EntryPreview"][];
             /** File Hash */
             file_hash: string;
+            /** Heading Candidates */
+            heading_candidates: components["schemas"]["HeadingCandidate"][];
             /**
              * Import Id
              * Format: uuid

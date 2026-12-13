@@ -16,12 +16,12 @@ from app.services.manuscript_import.data import (
     Prepared,
     RemovedManuscript,
 )
-from app.services.manuscript_import.prepare import check_acceptance, prepare
+from app.services.manuscript_import.prepare import prepare
 from app.services.manuscript_import.store import (
     confirm_manuscript,
     list_manuscripts,
+    next_manuscript_id,
     remove_manuscript,
-    replay_manuscript,
 )
 from app.services.manuscript_import.upload import MAX_REQUEST, Upload
 from app.services.projects import project_repository, project_writer
@@ -134,9 +134,13 @@ async def preview(
     await project_repository(session, user.id).get(project_id)
     await session.commit()
     prepared, _ = await _prepare(request, project_id, user)
+    project = await project_repository(session, user.id).get(project_id)
+    store = SceneStore(session, project)
     if (anchor := prepared.preview.choices.after_scene_id) is not None:
-        project = await project_repository(session, user.id).get(project_id)
-        await SceneStore(session, project).manuscript_anchor(anchor)
+        await store.manuscript_anchor(anchor)
+    prepared.preview.import_id = await next_manuscript_id(
+        store, prepared.preview.import_id
+    )
     return prepared.preview
 
 
@@ -150,20 +154,17 @@ async def confirm(
     await project_repository(session, user.id).get(project_id)
     await session.commit()
     prepared, upload = await _prepare(request, project_id, user, confirming=True)
-    if not prepared.matching_token:
-        # Only an already committed receipt can authorize a replay after restart.
-        if upload.token is None or len(upload.token) != 64:
-            raise AppError("import.preview_changed", 409)
-        project = await project_repository(session, user.id).get(project_id)
-        result = await replay_manuscript(
-            SceneStore(session, project), uuid5(NAMESPACE_OID, upload.token), prepared
-        )
-        check_acceptance(prepared.preview.report, upload)
-        return result
+    if upload.token is None or len(upload.token) != 64:
+        raise AppError("import.preview_changed", 409)
     async with project_writer(
         request.app.state.write_session_factory, user.id, project_id
     ) as (writer, project):
-        return await confirm_manuscript(SceneStore(writer, project), prepared)
+        return await confirm_manuscript(
+            SceneStore(writer, project),
+            uuid5(NAMESPACE_OID, upload.token),
+            prepared,
+            upload,
+        )
 
 
 @router.get("")

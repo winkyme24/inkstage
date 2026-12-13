@@ -1,12 +1,18 @@
+from __future__ import annotations
+
 import re
 from bisect import bisect_right
+from collections import defaultdict
 from dataclasses import dataclass, field, replace
+from itertools import pairwise
 from typing import Literal
 
 from app.core.errors import AppError
+from app.outputs.headings import authored_number
 from app.services.entity_data import invalid_field
 from app.services.manuscript_import.data import (
     MAX_ENTRIES,
+    MAX_FINDINGS,
     MAX_VERSION,
     Block,
     Chapter,
@@ -15,6 +21,7 @@ from app.services.manuscript_import.data import (
     EntryPreview,
     Figures,
     Finding,
+    HeadingCandidate,
     ImportChoices,
     ImportReport,
     ManuscriptEntryKind,
@@ -22,12 +29,10 @@ from app.services.manuscript_import.data import (
     characters,
 )
 
-NUM = "0-9０-９一二三四五六七八九十百千万零〇两壹贰叁肆伍陆柒捌玖拾佰仟"
+NUM = "0-9０-９一二三四五六七八九十百千万萬零〇两兩壹贰貳叁參肆伍陆陸柒捌玖拾佰仟廿卅"
 VOLUME = re.compile(rf"^(?:第[{NUM}]+[卷部]|卷[{NUM}]+)")
-CHAPTER = re.compile(
-    rf"^(?:第[{NUM}]+[章回]|Chapter\s+[0-9]+|楔子|引子|序章|序言|序|尾声|后记|番外)",
-    re.IGNORECASE,
-)
+NUMBERED = re.compile(rf"^(?:第[{NUM}]+[章回]|Chapter\s+[0-9]+)", re.IGNORECASE)
+SPECIAL = re.compile(rf"^(?:楔子|引子|序章|序言|序|尾声|后记|番外[{NUM}]*)")
 SECTION = re.compile(rf"^(?:第[{NUM}]+节|[（(][{NUM}]+[）)]|[{NUM}]+、|[0-9]+\.)")
 DELIMITERS = "：:、.．·-—"
 SENTENCE_END = "。．.，,！？!?｡"
@@ -60,7 +65,8 @@ def heading_text(text: str, markdown: bool) -> tuple[str, int | None]:
 def _literal_heading(text: str, *, styled: bool = False) -> tuple[Heading | None, bool]:
     patterns: tuple[tuple[re.Pattern[str], Heading], ...] = (
         (VOLUME, "volume"),
-        (CHAPTER, "chapter"),
+        (NUMBERED, "chapter"),
+        (SPECIAL, "chapter"),
         (SECTION, "section"),
     )
     for pattern, kind in patterns:
@@ -69,7 +75,18 @@ def _literal_heading(text: str, *, styled: bool = False) -> tuple[Heading | None
             continue
         rest = text[match.end() :]
         separated = not rest or rest[0].isspace() or rest[0] in DELIMITERS
-        if styled or (
+        if styled:
+            return kind, False
+        if (
+            pattern is NUMBERED
+            and len(text) <= 40
+            and "\n" not in text
+            and not (match[0].endswith("回") and rest.startswith("合"))
+            and not (text.endswith(("。", ".")) and any(c in text for c in "，,"))
+        ):
+            # A book-wide sequence can confirm even the ambiguous forms.
+            return kind, not separated or text.endswith(tuple(SENTENCE_END))
+        if (
             len(text) <= 40
             and "\n" not in text
             and (
@@ -80,41 +97,99 @@ def _literal_heading(text: str, *, styled: bool = False) -> tuple[Heading | None
                 not text.endswith(tuple(SENTENCE_END))
                 or (kind == "section" and not rest)
             )
+            and not (kind == "volume" and VOLUME.match(rest.lstrip(" \t、，,")))
         ):
             return kind, False
         return None, True
     return None, False
 
 
+def _numbered(text: str) -> tuple[str, int] | None:
+    match = NUMBERED.match(text)
+    if match is None:
+        return None
+    prefix = match[0]
+    if prefix.startswith("第"):
+        number = authored_number(prefix, "chapter")
+        return (prefix[-1], number) if number is not None else None
+    digits = prefix.split()[-1]
+    return ("chapter", int(digits)) if len(digits) <= 32 else None
+
+
+@dataclass
+class NumberedLine:
+    index: int
+    number: int
+    strong: bool
+    prose: bool
+    previous: NumberedLine | None = None
+    score: tuple[int, int, int] = (0, 0, 0)
+
+
+def _chapter_row(
+    lines: list[NumberedLine], *, after_volume: bool, previous_number: int | None
+) -> tuple[set[int], bool]:
+    endings: dict[int, NumberedLine] = {}
+    for line in lines:
+        line.previous = endings.get(line.number - 1)
+        length, prose, strong = line.previous.score if line.previous else (0, 0, 0)
+        line.score = length + 1, prose + line.prose, strong + line.strong
+        previous_end = endings.get(line.number)
+        if previous_end is None or line.score >= previous_end.score:
+            endings[line.number] = line
+    last = max(endings.values(), key=lambda line: line.score)
+    if last.score[0] == 1:
+        return {
+            line.index
+            for line in endings.values()
+            if line.strong
+            or (after_volume and line.number == 1)
+            or (previous_number is not None and line.number == previous_number + 1)
+        }, False
+    picked = set()
+    current: NumberedLine | None = last
+    while current is not None:
+        picked.add(current.index)
+        current = current.previous
+    return picked, True
+
+
 def _heading_kinds(
     decoded: Decoded, choices: ImportChoices
 ) -> tuple[dict[int, Heading], list[int]]:
-    if choices.one_chapter:
-        return {}, []
     headings: dict[int, Heading] = {}
     levels: dict[int, int] = {}
     styled_chapters: list[int] = []
-    explicit_markers: set[int] = set()
+    protected: set[int] = set()
+    doubtful: set[int] = set()
+    ambiguous_numbers: set[int] = set()
+    titles: dict[int, str] = {}
+    cosmetic_title: int | None = None
     markdown = decoded.kind == "markdown"
     for index, block in enumerate(decoded.blocks):
-        if block.contents or not block.structural:
+        if not block.structural or block.contents:
             continue
         title, markdown_level = heading_text(block.text, markdown)
         depth = block.style_level if block.style_level is not None else markdown_level
-        kind, doubtful = _literal_heading(title, styled=depth is not None)
+        kind, uncertain = _literal_heading(title, styled=depth is not None)
+        if kind is not None or uncertain or depth is not None:
+            titles[index] = title
         if choices.marker is not None and title == choices.marker:
             if kind not in {"chapter", "volume"} and depth is None:
-                explicit_markers.add(index)
+                protected.add(index)
+            titles[index] = title
             headings[index] = "chapter"
             continue
-        if doubtful:
-            block.findings.append(
-                Finding(kind="doubtful_heading", place=block.place, text=title[:240])
-            )
+        if uncertain:
+            doubtful.add(index)
         if kind is not None:
             headings[index] = kind
+            if uncertain:
+                ambiguous_numbers.add(index)
             if kind == "chapter" and depth is not None:
                 styled_chapters.append(depth)
+            if depth is not None:
+                protected.add(index)
         elif depth is not None:
             levels[index] = depth
 
@@ -135,7 +210,7 @@ def _heading_kinds(
             and (next_line in headings or levels.get(next_line, 0) > 0)
         ):
             del levels[first]
-            _normalize_heading(decoded.blocks[first], markdown=True)
+            cosmetic_title = first
     if levels:
         minimum = (
             min(*styled_chapters, *levels.values())
@@ -149,22 +224,29 @@ def _heading_kinds(
             }
         )
 
-    heading_names = {
-        index: heading_text(decoded.blocks[index].text, markdown)[0].casefold()
-        for index in headings
-    }
-    last = {heading_names[index]: index for index in sorted(heading_names)}
-    run: list[int] = []
-    for index, block in enumerate(decoded.blocks):
-        if (
-            headings.get(index) in {"volume", "chapter"}
-            and index not in explicit_markers
-        ):
-            run.append(index)
-        elif block.structural and block.text.strip():
-            _contents(decoded, headings, run, heading_names, last)
-            run = []
-    _contents(decoded, headings, run, heading_names, last, followed_by_text=False)
+    contents, with_prose = _contents(
+        decoded, headings, titles, cosmetic_title, ambiguous_numbers
+    )
+    for index in contents:
+        headings.pop(index, None)
+        doubtful.discard(index)
+    _confirm_chapter_rows(
+        headings, titles, protected, ambiguous_numbers, with_prose, doubtful
+    )
+
+    if choices.one_chapter:
+        headings.clear()
+    else:
+        if cosmetic_title is not None:
+            _normalize_heading(decoded.blocks[cosmetic_title], markdown=True)
+        if choices.doubtful_headings == "heading":
+            for index in doubtful:
+                headings[index] = _candidate_kind(titles[index])
+        for index in contents:
+            decoded.blocks[index].findings.append(
+                Finding(kind="contents", place=decoded.blocks[index].place)
+            )
+    _apply_heading_choices(decoded, choices, headings, titles, doubtful)
 
     sections = [index for index, kind in headings.items() if kind == "section"]
     if choices.sections_as_chapters or "chapter" not in headings.values():
@@ -178,44 +260,229 @@ def _heading_kinds(
 def _contents(
     decoded: Decoded,
     headings: dict[int, Heading],
-    run: list[int],
-    names: dict[int, str],
-    last: dict[str, int],
-    *,
-    followed_by_text: bool = True,
-) -> None:
-    if len(run) < 2:
-        return
-    repeated = [
-        offset for offset, index in enumerate(run) if last[names[index]] > run[-1]
-    ]
-    seen: set[str] = set()
-    for index in run:
-        name = names[index]
-        if name in seen:
-            break
-        seen.add(name)
-    offset = len(seen)
-    if offset < len(run):
-        contents = run[:offset]
-    elif repeated:
-        contents = run[: repeated[-1] + 1]
-    elif followed_by_text and sum(headings[index] == "chapter" for index in run) >= 2:
-        final_chapter = next(
-            offset
-            for offset in range(len(run) - 1, -1, -1)
-            if headings[run[offset]] == "chapter"
+    titles: dict[int, str],
+    cosmetic_title: int | None,
+    ambiguous: set[int],
+) -> tuple[set[int], set[int]]:
+    runs: list[tuple[list[int], bool, bool]] = []
+    run: list[int] = []
+    seen_prose = False
+    with_prose: set[int] = set()
+    for index, block in enumerate(decoded.blocks):
+        if not block.structural or not block.text.strip() or index == cosmetic_title:
+            continue
+        if headings.get(index) in {"volume", "chapter"}:
+            run.append(index)
+            continue
+        if run:
+            with_prose.add(run[-1])
+            runs.append((run, not seen_prose, True))
+            run = []
+        if block.text.strip().casefold() not in {
+            "目录",
+            "目錄",
+            "contents",
+            "table of contents",
+        }:
+            seen_prose = True
+    if run:
+        runs.append((run, not seen_prose, False))
+
+    ordered = [index for run, _, _ in runs for index in run]
+    names = [titles[index].casefold() for index in ordered]
+    starts: dict[tuple[str, str], list[int]] = defaultdict(list)
+    missing_prose = [0]
+    for offset, index in enumerate(ordered):
+        missing_prose.append(
+            missing_prose[-1]
+            + (headings[index] == "chapter" and index not in with_prose)
         )
-        # Keep the last volume heading when it introduces the real chapter.
-        if final_chapter and headings[run[final_chapter - 1]] == "volume":
-            final_chapter -= 1
-        contents = run[:final_chapter]
-    else:
-        return
-    for index in contents:
-        block = decoded.blocks[index]
-        block.findings.append(Finding(kind="contents", place=block.place))
-        del headings[index]
+        if offset and missing_prose[offset + 1] == missing_prose[offset - 1]:
+            starts[names[offset - 1], names[offset]].append(offset - 1)
+
+    def repeats(start: int, stop: int) -> bool:
+        size = stop - start
+        if size < 2:
+            return False
+        candidates = starts[names[start], names[start + 1]]
+        for offset in candidates[bisect_right(candidates, start) :]:
+            end = offset + size
+            if (
+                end <= len(names)
+                and missing_prose[end] == missing_prose[offset]
+                and names[offset:end] == names[start:stop]
+            ):
+                return True
+        return False
+
+    contents: set[int] = set()
+    offset = 0
+    for run, leading, followed_by_text in runs:
+        stop = offset + len(run)
+        if len(run) >= 2:
+            # The last heading can own the following prose. A volume directly
+            # above that heading is part of the same opening.
+            prefix = len(run) - int(followed_by_text)
+            if (
+                followed_by_text
+                and headings[run[-1]] == "chapter"
+                and prefix
+                and headings[run[prefix - 1]] == "volume"
+            ):
+                prefix -= 1
+            if repeats(offset, stop):
+                contents.update(run)
+            chapter_lines = [index for index in run if headings[index] == "chapter"]
+            chapter_numbers = [_numbered(titles[index]) for index in chapter_lines]
+            sequential = any(
+                first is not None and second == (first[0], first[1] + 1)
+                for first, second in pairwise(chapter_numbers)
+            )
+            if repeats(offset, offset + prefix) or (
+                leading
+                and len(chapter_lines) >= 2
+                and (sequential or not ambiguous.intersection(chapter_lines))
+            ):
+                contents.update(run[:prefix])
+        offset = stop
+    return contents, with_prose
+
+
+def _confirm_chapter_rows(
+    headings: dict[int, Heading],
+    titles: dict[int, str],
+    protected: set[int],
+    ambiguous: set[int],
+    with_prose: set[int],
+    doubtful: set[int],
+) -> None:
+    rows: dict[str, list[NumberedLine]] = defaultdict(list)
+    previous_numbers: dict[str, int] = {}
+    specials: list[int] = []
+    after_volume = False
+
+    def finish() -> None:
+        numbers = [line.index for row in rows.values() for line in row]
+        first, last = (min(numbers), max(numbers)) if numbers else (-1, -1)
+        results = [
+            (
+                family,
+                row,
+                *_chapter_row(
+                    row,
+                    after_volume=after_volume,
+                    previous_number=previous_numbers.get(family),
+                ),
+            )
+            for family, row in rows.items()
+        ]
+        confirmed = {
+            line.index: line.number
+            for _, row, accepted, sequence in results
+            if sequence
+            for line in row
+            if line.index in accepted
+        }
+        anchors = sorted(confirmed)
+        for family, row, accepted, sequence in results:
+            for line in row:
+                fits = line.index in accepted
+                if fits and anchors and not sequence:
+                    at = bisect_right(anchors, line.index)
+                    fits = (
+                        at == 0 or line.number == confirmed[anchors[at - 1]] + 1
+                    ) and (
+                        at == len(anchors) or line.number == confirmed[anchors[at]] - 1
+                    )
+                if fits or line.index in protected:
+                    doubtful.discard(line.index)
+                    previous_numbers[family] = line.number
+                else:
+                    headings.pop(line.index)
+                    doubtful.add(line.index)
+        for index in specials:
+            title = titles[index]
+            match = SPECIAL.match(title)
+            if (
+                match
+                and title != match[0]
+                and (first < index < last or title.endswith("……"))
+            ):
+                headings.pop(index)
+                doubtful.add(index)
+        rows.clear()
+        specials.clear()
+
+    for index, kind in sorted(headings.items()):
+        if kind == "volume":
+            finish()
+            after_volume = True
+        elif kind == "chapter":
+            if (number := _numbered(titles[index])) is not None:
+                family, value = number
+                rows[family].append(
+                    NumberedLine(
+                        index, value, index not in ambiguous, index in with_prose
+                    )
+                )
+            elif index not in protected:
+                specials.append(index)
+    finish()
+
+
+def _candidate_kind(title: str) -> Heading:
+    return "volume" if VOLUME.match(title) else "chapter"
+
+
+def _apply_heading_choices(
+    decoded: Decoded,
+    choices: ImportChoices,
+    headings: dict[int, Heading],
+    titles: dict[int, str],
+    doubtful: set[int],
+) -> None:
+    overrides = {item.location(): item.heading for item in choices.headings}
+    for index, block in enumerate(decoded.blocks):
+        location = block.place.part, block.place.line, block.place.paragraph
+        if location not in overrides or not block.structural or not block.text.strip():
+            continue
+        title = titles.setdefault(
+            index, heading_text(block.text, decoded.kind == "markdown")[0]
+        )
+        if overrides.pop(location):
+            headings[index] = _candidate_kind(title)
+            block.findings = [
+                item for item in block.findings if item.kind != "contents"
+            ]
+        else:
+            headings.pop(index, None)
+        doubtful.discard(index)
+    if overrides:
+        raise invalid_field("body.choices.headings", "reference_missing")
+    if len(titles) > MAX_FINDINGS:
+        raise AppError("import.finding_limit", 422, {"count": MAX_FINDINGS})
+    sections_as_chapters = (
+        choices.sections_as_chapters or "chapter" not in headings.values()
+    )
+    for index, title in sorted(titles.items()):
+        place = decoded.blocks[index].place
+        kind = headings.get(index)
+        is_heading = kind is not None and (kind != "section" or sections_as_chapters)
+        if index in doubtful and index not in headings:
+            decoded.blocks[index].findings.append(
+                Finding(kind="doubtful_heading", place=place, text=title[:240])
+            )
+        decoded.heading_candidates.append(
+            HeadingCandidate(
+                place=place,
+                text=title[:240],
+                status="heading"
+                if is_heading
+                else "doubtful"
+                if index in doubtful and choices.doubtful_headings == "auto"
+                else "text",
+            )
+        )
 
 
 def _normalize_heading(block: Block, markdown: bool) -> None:
@@ -283,7 +550,10 @@ def _title(heading: str | None, body: str, markdown: bool) -> str | None:
     if heading:
         display, _ = heading_text(heading, markdown)
         marker = (
-            CHAPTER.match(display) or SECTION.match(display) or VOLUME.match(display)
+            NUMBERED.match(display)
+            or SPECIAL.match(display)
+            or SECTION.match(display)
+            or VOLUME.match(display)
         )
         short = display[marker.end() :].strip(" \t—:：、.　") if marker else display
         if title := short or display or heading.strip():

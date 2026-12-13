@@ -50,12 +50,14 @@ type ManuscriptFinding = Literal[
     "control_break",
     "control_removed",
     "unknown_element",
+    "alternate_content",
     "paragraph_cut",
     "corrected_heading",
     "excluded",
     "sections",
 ]
 type EntryPlacement = Literal["scene", "front_matter", "prepend", "omit"]
+type DoubtfulHeadings = Literal["auto", "heading", "text"]
 
 
 class EntryChoice(StrictFields):
@@ -76,17 +78,40 @@ class EntryChoice(StrictFields):
         return self
 
 
+class HeadingChoice(StrictFields):
+    part: Literal["text", "word/document.xml"]
+    line: Annotated[StrictInt, Field(ge=1)] | None = None
+    paragraph: Annotated[StrictInt, Field(ge=1)] | None = None
+    heading: bool
+
+    def location(self) -> tuple[str, int | None, int | None]:
+        return self.part, self.line, self.paragraph
+
+    @model_validator(mode="after")
+    def valid_location(self) -> Self:
+        if (self.line is not None, self.paragraph is not None) != (
+            self.part == "text",
+            self.part != "text",
+        ):
+            raise ValueError("A heading choice needs a text line or a Word paragraph")
+        return self
+
+
 class ImportChoices(StrictFields):
     marker: Annotated[UserText, Field(min_length=1, max_length=200)] | None = None
     one_chapter: bool = False
     sections_as_chapters: bool = False
     after_scene_id: UUID | None = None
     entries: list[EntryChoice] = Field(default_factory=list, max_length=MAX_ENTRIES)
+    headings: list[HeadingChoice] = Field(default_factory=list, max_length=MAX_ENTRIES)
+    doubtful_headings: DoubtfulHeadings = "auto"
 
     @model_validator(mode="after")
     def unique_choices(self) -> Self:
         if len({entry.id for entry in self.entries}) != len(self.entries):
             raise ValueError("An entry can only have one choice")
+        if len({item.location() for item in self.headings}) != len(self.headings):
+            raise ValueError("A line can only have one heading choice")
         return self
 
 
@@ -106,6 +131,12 @@ class Finding(StrictFields):
     detail: str | None = None
     occurrences: int = 1
     characters: int = 0
+
+
+class HeadingCandidate(StrictFields):
+    place: SourcePlace
+    text: str
+    status: Literal["heading", "doubtful", "text"]
 
 
 class Figures(StrictFields):
@@ -162,6 +193,7 @@ class ManuscriptPreview(StrictFields):
     file_hash: str
     token: str
     entries: list[EntryPreview]
+    heading_candidates: list[HeadingCandidate]
     choices: ImportChoices
     report: ImportReport
 
@@ -198,6 +230,7 @@ class Decoded:
     blocks: list[Block]
     source: int
     findings: list[Finding] = field(default_factory=list)
+    heading_candidates: list[HeadingCandidate] = field(default_factory=list)
 
 
 @dataclass(frozen=True)

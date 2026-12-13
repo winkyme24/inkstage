@@ -280,6 +280,7 @@
       "encoding_replacement": "旧编码字符转换",
       "markdown_marker": "Markdown 标题标记",
       "doubtful_heading": "疑似标题",
+      "alternate_content": "Word 备用内容中的额外文字",
       "heading_break": "标题内的换行",
       "undefined_symbol": "无法转换的 Word 符号",
       "contents": "疑似目录",

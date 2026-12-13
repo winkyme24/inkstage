@@ -280,6 +280,7 @@
       "encoding_replacement": "Legacy encoding replacement",
       "markdown_marker": "Markdown heading marker",
       "doubtful_heading": "Possible heading",
+      "alternate_content": "Additional text from a Word alternative",
       "heading_break": "Break in heading",
       "undefined_symbol": "Unmapped Word symbol",
       "contents": "Possible contents list",
