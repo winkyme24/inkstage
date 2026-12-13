@@ -19,6 +19,7 @@ from app.core.errors import AppError
 from app.core.ownership import OwnedRepository, unscoped
 from app.db.base import utc_now
 from app.db.models import Action, Credential, ModelCall, Project, UsageEvent
+from app.db.session import WriteSessions
 from app.db.types import nusd_to_usd_str
 
 
@@ -136,7 +137,7 @@ class Metering:
     def __init__(
         self,
         read: async_sessionmaker[AsyncSession],
-        write: async_sessionmaker[AsyncSession],
+        write: WriteSessions,
         prices: PriceMap,
     ) -> None:
         self.read = read
@@ -240,7 +241,7 @@ class Metering:
 
 async def interrupt_stale_actions(
     engine: AsyncEngine,
-    writer: async_sessionmaker[AsyncSession],
+    writer: WriteSessions,
     minutes: int,
 ) -> None:
     async with engine.connect() as connection:

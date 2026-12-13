@@ -10,3 +10,23 @@
 - Route SQLite writes through the shared immediate transaction and keep WAL reads independent. Add a regression test that detects a route writing outside the shared transaction.
 - Return a translated retryable error when the wait expires. Verify rollback and preserve the rule against repeating a provider call.
 - Compare the same load before and after with 40 concurrent writers and one SQLite file. Check responses and persisted writes. Keep PostgreSQL transaction behavior.
+
+## Findings
+
+A deferred SQLite transaction that reads before writing can lose its snapshot to another commit. SQLite rejects the upgrade with `SQLITE_BUSY_SNAPSHOT` because waiting cannot make that snapshot current. `BEGIN IMMEDIATE` acquires the write lock before the transaction reads. [SQLite transaction isolation](https://www.sqlite.org/isolation.html)
+
+The reported routes already used immediate transactions. Under load, each still checked out a connection before competing for SQLite's single write lock. SQLite's busy handler belongs to each connection. The app now queues local writers before they borrow a connection and gives SQLite the remaining lock-wait budget for contention with other processes. WAL readers continue using committed snapshots. [SQLite busy handlers](https://www.sqlite.org/c3ref/busy_handler.html)
+
+The bundle endpoint parses the upload before starting its transaction. Persisting the bundle remains atomic. When lock acquisition runs out of time, the API returns translated HTTP 503 with code `database_busy`.
+
+## 40-writer comparison
+
+The test submits sign-ins, project and rule creation, ideas, cards, outline nodes, scenes, bundle imports and an assist enqueue with a fake provider. Each of the five bundle imports contains 100 ideas. A read verifies the previous committed project name while a write lock is held.
+
+| Build | Time to respond to all 40 writes | Results |
+| --- | ---: | --- |
+| Before, first run | 8.145 s | 36 successful requests and four HTTP 500 responses with SQLite `SQLITE_BUSY` |
+| Before, repeat | 5.173 s | 40 successful requests with no SQLite lock errors |
+| After | 4.651 s | 40 successful requests with no SQLite lock errors. The test confirmed the returned records and all 500 imported ideas. |
+
+On SQLite, run `uv run --locked pytest -q -s tests/isolation/test_sqlite_lock_waits.py` from `server/`. These are local observations under shared machine load.

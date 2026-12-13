@@ -38,7 +38,9 @@ async def test_rename_waits_for_the_current_writer(
             started.set()
 
     async with asyncio.timeout(10), asyncio.TaskGroup() as tasks:
-        async with writer.begin() as blocker:
+        # Use an independent writer to exercise SQLite's own lock wait as well
+        # as PostgreSQL's row lock.
+        async with make_session_factory(engine, immediate=True).begin() as blocker:
             await project_repository(blocker, owner.id).update(
                 project_id, name="First edit"
             )

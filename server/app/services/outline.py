@@ -7,7 +7,7 @@ from typing import cast
 from uuid import UUID, uuid4
 
 from sqlalchemy import case, select, true
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute, load_only
 
 from app.core.errors import AppError
@@ -18,6 +18,7 @@ from app.db.models.entities import Entity
 from app.db.models.outline import OutlineNode
 from app.db.models.projects import Project
 from app.db.models.scenes import Scene, SceneNode
+from app.db.session import WriteSessions
 from app.services.assist.adoption_records import AdoptionEffects, project_adoptions
 from app.services.entity_data import invalid_field
 from app.services.outline_data import (
@@ -788,7 +789,7 @@ def subtree_height(subtree: OutlineBranch) -> int:
 
 @asynccontextmanager
 async def outline_writer(
-    factory: async_sessionmaker[AsyncSession], owner: UUID, project_id: UUID
+    factory: WriteSessions, owner: UUID, project_id: UUID
 ) -> AsyncIterator[OutlineStore]:
     async with project_writer(factory, owner, project_id) as (session, project):
         yield OutlineStore(session, project, locked=True)

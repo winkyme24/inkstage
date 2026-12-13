@@ -1,11 +1,15 @@
+import asyncio
 import logging
+import sqlite3
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
-from typing import Annotated, Protocol, cast
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from typing import Annotated, Any, Protocol, cast
 
 from fastapi import Depends, Request
 from sqlalchemy import Connection, event
+from sqlalchemy.engine import ExceptionContext
 from sqlalchemy.engine.interfaces import DBAPIConnection
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -13,6 +17,14 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 from sqlalchemy.pool import ConnectionPoolEntry
+
+from app.core.errors import AppError
+
+SQLITE_BUSY_MS = 5_000
+
+
+class WriteSessions(Protocol):
+    def begin(self) -> AbstractAsyncContextManager[AsyncSession]: ...
 
 
 class SQLiteConnection(Protocol):
@@ -24,17 +36,45 @@ def sqlite_pragmas(connection: DBAPIConnection, record: ConnectionPoolEntry) -> 
     cast(SQLiteConnection, connection).isolation_level = None
     cursor = connection.cursor()
     try:
+        cursor.execute(f"PRAGMA busy_timeout={SQLITE_BUSY_MS}")
+        record.info["sqlite_busy_ms"] = SQLITE_BUSY_MS
         cursor.execute("PRAGMA foreign_keys=ON")
-        cursor.execute("PRAGMA journal_mode=WAL")
+        cursor.execute("PRAGMA journal_mode")
+        if cursor.fetchone() != ("wal",):
+            cursor.execute("PRAGMA journal_mode=WAL")
     finally:
         cursor.close()
 
 
 def sqlite_begin(connection: Connection) -> None:
-    if connection.get_execution_options().get("sqlite_immediate"):
+    options = connection.get_execution_options()
+    deadline = options.get("sqlite_write_deadline")
+    busy_ms = (
+        SQLITE_BUSY_MS
+        if deadline is None
+        else max(0, int((deadline - asyncio.get_running_loop().time()) * 1_000))
+    )
+    if busy_ms != connection.info.get("sqlite_busy_ms", SQLITE_BUSY_MS):
+        connection.exec_driver_sql(f"PRAGMA busy_timeout={busy_ms:d}")
+        connection.info["sqlite_busy_ms"] = busy_ms
+    read_only = options.get("sqlite_read_only", False)
+    if read_only != connection.info.get("sqlite_read_only", False):
+        connection.exec_driver_sql(f"PRAGMA query_only={int(read_only)}")
+        connection.info["sqlite_read_only"] = read_only
+    if options.get("sqlite_immediate"):
         connection.exec_driver_sql("BEGIN IMMEDIATE")
     else:
         connection.exec_driver_sql("BEGIN")
+
+
+def sqlite_lock_error(context: ExceptionContext) -> AppError | None:
+    error = context.original_exception
+    if isinstance(error, sqlite3.OperationalError):
+        # Extended codes such as SQLITE_BUSY_SNAPSHOT share the primary code.
+        code = getattr(error, "sqlite_errorcode", 0) & 0xFF
+        if code in {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED}:
+            return AppError("database_busy", 503)
+    return None
 
 
 def make_engine(url: str) -> AsyncEngine:
@@ -45,6 +85,7 @@ def make_engine(url: str) -> AsyncEngine:
         driver_log.setLevel(max(driver_log.level, logging.INFO))
         event.listen(engine.sync_engine, "connect", sqlite_pragmas)
         event.listen(engine.sync_engine, "begin", sqlite_begin)
+        event.listen(engine.sync_engine, "handle_error", sqlite_lock_error, retval=True)
     return engine
 
 
@@ -52,11 +93,52 @@ def make_session_factory(
     engine: AsyncEngine,
     *,
     immediate: bool = False,
+    read_only: bool = False,
 ) -> async_sessionmaker[AsyncSession]:
-    # Only short write units opt in. Never hold this lock during a provider call.
-    if immediate and engine.dialect.name == "sqlite":
-        engine = engine.execution_options(sqlite_immediate=True)
+    if engine.dialect.name == "sqlite" and (immediate or read_only):
+        engine = engine.execution_options(
+            sqlite_immediate=immediate, sqlite_read_only=read_only
+        )
     return async_sessionmaker(engine, expire_on_commit=False)
+
+
+class SQLiteWriteSessions:
+    def __init__(self, factory: async_sessionmaker[AsyncSession]) -> None:
+        self._factory = factory
+        self._turn = asyncio.Lock()
+
+    @property
+    def kw(self) -> dict[str, Any]:
+        return self._factory.kw
+
+    @asynccontextmanager
+    async def begin(self) -> AsyncIterator[AsyncSession]:
+        # Queue before checking out a connection so waiting writers leave room
+        # for WAL readers. SQLite still arbitrates with writers in other processes.
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + SQLITE_BUSY_MS / 1_000
+        try:
+            async with asyncio.timeout_at(deadline):
+                await self._turn.acquire()
+        except TimeoutError:
+            raise AppError("database_busy", 503) from None
+        try:
+            async with self._factory.begin() as session:
+                try:
+                    await session.connection(
+                        execution_options={"sqlite_write_deadline": deadline}
+                    )
+                except PoolTimeout:
+                    raise AppError("database_busy", 503) from None
+                yield session
+        finally:
+            self._turn.release()
+
+
+def make_write_session_factory(engine: AsyncEngine) -> WriteSessions:
+    if engine.dialect.name == "sqlite":
+        return SQLiteWriteSessions(make_session_factory(engine, immediate=True))
+    return make_session_factory(engine)
 
 
 async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
@@ -85,7 +167,7 @@ async def begin_read_snapshot(session: AsyncSession) -> None:
 
 @asynccontextmanager
 async def write_session(request: Request) -> AsyncIterator[AsyncSession]:
-    factory: async_sessionmaker[AsyncSession] = request.app.state.write_session_factory
+    factory: WriteSessions = request.app.state.write_session_factory
     async with factory.begin() as session:
         yield session
 

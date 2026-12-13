@@ -5,13 +5,12 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Path, Query, Request
 from pydantic import BaseModel, Field, ValidationError, field_validator
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.projects import Limit, Offset
 from app.core.auth import CurrentUser
 from app.core.user_text import STORED_TEXT, UserJsonObject, UserText
 from app.db.models.entities import EntityRevision
-from app.db.session import SessionDependency
+from app.db.session import SessionDependency, WriteSessions
 from app.services.entities import (
     EntityStore,
     entity_writer,
@@ -108,7 +107,7 @@ async def write_store(
     project_id: UUID, user: CurrentUser, request: Request, session: SessionDependency
 ) -> AsyncIterator[EntityStore]:
     await session.commit()
-    factory: async_sessionmaker[AsyncSession] = request.app.state.write_session_factory
+    factory: WriteSessions = request.app.state.write_session_factory
     async with entity_writer(factory, user.id, project_id) as store:
         yield store
 

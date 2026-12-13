@@ -3,11 +3,12 @@ from contextlib import asynccontextmanager
 from uuid import UUID
 
 from sqlalchemy import true
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.ownership import OwnedRepository, ProjectChildMixin
 from app.db.models.projects import Project
+from app.db.session import WriteSessions
 from app.services.project_settings import ProjectSettings
 
 
@@ -85,7 +86,7 @@ async def project_children[Child: ProjectChildMixin](
 
 @asynccontextmanager
 async def project_writer(
-    factory: async_sessionmaker[AsyncSession],
+    factory: WriteSessions,
     owner_id: UUID,
     project_id: UUID,
     *,
