@@ -155,7 +155,6 @@ function SetupScreen({
               />
             ) : step === "key" ? (
               <KeyStep
-                userId={user.id}
                 next={(skipped) => {
                   setSkippedKey(skipped);
                   if (project.data) {

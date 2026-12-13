@@ -454,6 +454,11 @@
   -webkit-text-stroke-width: var(--pattern-manuscript-stroke);
 }
 
+.field[data-manuscript="true"] textarea:lang(en),
+.field[data-manuscript="true"] .growingMirror:lang(en) {
+  font-family: var(--font-heading-latin);
+}
+
 .fieldControl input[type="checkbox"] {
   inline-size: var(--size-icon);
   block-size: var(--size-icon);
@@ -1007,7 +1012,7 @@
 }
 
 .fieldControl
-  .growingField[data-variant="title"]
+  .growingField:is([data-variant="ruled"], [data-variant="title"])
   :is(textarea, .growingMirror):lang(en) {
   font-family: var(--font-heading-latin);
 }

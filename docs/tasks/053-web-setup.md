@@ -11,7 +11,7 @@
 1. Register `/setup` for the account, model key and first-project steps. The dedicated setup header shows progress and has no permanent navigation entry. A signed-in account that still needs setup gets a dismissible offer and a model-key link when appropriate. Use the `setup` locale namespace, the shared account frame, fields and notices, and the keys feature's public form.
 2. Take the launcher token from the address fragment and remove it from the address immediately. Keep it in memory for account creation. Explain how to reopen setup when the token is missing, stop submitting if the token has expired, and reload metadata and go to sign-in after a 404.
 3. Start a signed-in session from the account creation response. Resume according to the existence of a key or project, and never submit account creation in a resumed flow. Reuse the model-key form with an explicit skip and a separate next step. Create a blank project or import a project bundle and open its outline.
-4. Keep setup queries in `keys.ts`. Use `[userId, "credentials", "setup"]` for key presence, `[userId, "presets", locale]` for provider presets, and `["projects", "setup", userId]` for project presence. Invalidate the existing credential and project scopes after writes.
+4. Keep setup queries in `keys.ts`. Use `[userId, "credentials", "setup"]` for key presence and `["projects", "setup", userId]` for project presence. The keys feature supplies provider presets and key actions through its public hook. Invalidate the existing credential and project scopes after writes.
 
 ## Tests required
 

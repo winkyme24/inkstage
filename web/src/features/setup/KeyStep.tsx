@@ -1,84 +1,36 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ApiError } from "../../api/errors";
-import { useApi } from "../../shell/api-context";
-import { credentialKeys } from "../keys/keys";
-import { CredentialForm } from "../keys/public";
-import { setupKeys } from "./keys";
+import { CredentialForm, useCredentialActions } from "../keys/public";
 import styles from "./Setup.module.css";
 
-export function KeyStep({
-  userId,
-  next,
-}: {
-  userId: string;
-  next: (skipped: boolean) => void;
-}) {
-  const { t, i18n } = useTranslation();
-  const api = useApi();
-  const cache = useQueryClient();
+export function KeyStep({ next }: { next: (skipped: boolean) => void }) {
+  const { t } = useTranslation();
+  const actions = useCredentialActions(true);
+  const dirty = useRef(false);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
-  const presets = useQuery({
-    queryKey: setupKeys.presets(userId, i18n.language),
-    queryFn: async ({ signal }) =>
-      (await api.GET("/api/model-presets", { signal })).data!,
-  });
+
+  function advance() {
+    if (!dirty.current || window.confirm(t("keys:discard"))) next(!saved);
+  }
 
   return (
     <>
       <CredentialForm
         presentation="setup"
-        presets={presets.data ?? []}
-        presetsLoading={presets.isPending}
-        presetsError={
-          presets.error instanceof ApiError ? presets.error.message : undefined
-        }
-        retryPresets={() => void presets.refetch()}
-        create={async (body) =>
-          (await api.POST("/api/me/credentials", { body })).data!
-        }
-        update={async (identifier, body) =>
-          (
-            await api.PATCH("/api/me/credentials/{identifier}", {
-              params: { path: { identifier } },
-              body,
-            })
-          ).data!
-        }
-        test={async (credentialId, model) => {
-          const { data } = await api.POST("/api/playground/generate", {
-            body: {
-              credential_id: credentialId,
-              model,
-              prompt: t("keys:testPrompt"),
-              max_tokens: 12,
-              stream: false,
-            },
-          });
-          if (!data || typeof data === "string")
-            throw new ApiError(
-              0,
-              "unexpected",
-              t("errors:writeOutcomeUnknown"),
-            );
-          return data;
+        {...actions}
+        onDirtyChange={(changed) => {
+          dirty.current = changed;
         }}
-        onChanged={() =>
-          void cache.invalidateQueries({
-            queryKey: credentialKeys.scope(userId),
-          })
-        }
         onBusyChange={setBusy}
-        onComplete={() => setSaved(true)}
+        onSaved={() => setSaved(true)}
       />
       <div className={styles.actions}>
         <button
           type="button"
           className={styles.quiet}
           disabled={busy}
-          onClick={() => next(!saved)}
+          onClick={advance}
         >
           {t("setup:skip")}
         </button>
@@ -86,7 +38,7 @@ export function KeyStep({
           type="button"
           className={styles.primary}
           disabled={!saved || busy}
-          onClick={() => next(false)}
+          onClick={advance}
         >
           {t("setup:next")} <span aria-hidden="true">›</span>
         </button>

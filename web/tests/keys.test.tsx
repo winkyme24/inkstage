@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
+import { focusManager } from "@tanstack/react-query";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
@@ -172,6 +173,23 @@ it.each(["rejected", "model"] as const)(
     ).not.toBeInTheDocument();
     expect(document.body).not.toHaveTextContent("invented-sample-only");
     expect(Object.values(localStorage)).not.toContain("invented-sample-only");
+    await waitFor(() =>
+      expect(
+        dialog.getByRole("region", { name: "Model test results" }),
+      ).toHaveFocus(),
+    );
+    if (failure === "model") {
+      const fast = dialog.getByLabelText("Fast tier");
+      await userEvent.clear(fast);
+      await userEvent.type(fast, "different-model");
+      expect(
+        dialog.queryByText(/check the model name/iu),
+      ).not.toBeInTheDocument();
+      expect(dialog.getByText(/Passed ·/u)).toBeVisible();
+    }
+    await userEvent.click(dialog.getByRole("button", { name: "Replace key" }));
+    expect(dialog.queryByText(/Not tested|Passed ·/u)).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Replace key" })).toBeVisible();
     await accessible();
   },
 );
@@ -200,8 +218,11 @@ it("keeps errors inside the dialog and vetoes Enter during IME composition", asy
   );
   expect(label).toHaveValue("样例");
   await accessible();
+  const discard = vi.spyOn(window, "confirm").mockReturnValue(true);
   await userEvent.keyboard("{Escape}");
   await waitFor(() => expect(edit).toHaveFocus());
+  expect(discard).toHaveBeenCalledOnce();
+  discard.mockRestore();
 });
 
 it("shows readability and distinct cap warnings, and handles failed deletion in place", async () => {
@@ -228,7 +249,9 @@ it("shows readability and distinct cap warnings, and handles failed deletion in 
   const replacement = within(await screen.findByRole("dialog"));
   expect(replacement.getByLabelText("API key")).toHaveValue("");
   expect(replacement.getByText(/No model set/u)).toBeVisible();
-  expect(replacement.getAllByText(/limit cannot work/u)).toHaveLength(1);
+  expect(
+    replacement.getAllByText(/still be used without prices/u),
+  ).toHaveLength(1);
   await userEvent.keyboard("{Escape}");
   await userEvent.click(
     screen.getByRole("button", { name: "Delete Sample key" }),
@@ -241,4 +264,120 @@ it("shows readability and distinct cap warnings, and handles failed deletion in 
   expect(await dialog.findByRole("alert")).toHaveTextContent(
     "Deletion could not be confirmed.",
   );
+});
+
+it("masks the text field, protects it on Escape, and stops after a closed test", async () => {
+  recordList([]);
+  presets();
+  server.use(
+    http.post(url(collection), () => HttpResponse.json(key, { status: 201 })),
+  );
+  let finish = () => {};
+  const pending = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  let signal: AbortSignal | undefined;
+  const generateCall = vi.fn(async ({ request }: { request: Request }) => {
+    signal = request.signal;
+    await pending;
+    return HttpResponse.json({ cost_usd: "0.001200" });
+  });
+  server.use(http.post(url(generate), generateCall));
+  await page();
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Add a model key" }),
+  );
+  const dialog = within(await screen.findByRole("dialog"));
+  await userEvent.selectOptions(dialog.getByLabelText("Provider preset"), "0");
+  const input = dialog.getByLabelText("API key");
+  expect(input).toHaveAttribute("type", "text");
+  expect(input).toHaveAttribute("autocomplete", "off");
+  await userEvent.type(input, "invented-key");
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  await userEvent.keyboard("{Escape}");
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(input).toHaveValue("invented-key");
+  await userEvent.click(dialog.getByRole("button", { name: "Save and test" }));
+  expect(await dialog.findByText(/Testing…/u)).toBeVisible();
+  expect(
+    dialog.getByRole("region", { name: "Model test results" }),
+  ).toHaveFocus();
+  expect(dialog.queryByDisplayValue("invented-key")).not.toBeInTheDocument();
+  await waitFor(() => expect(generateCall).toHaveBeenCalledOnce());
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+  );
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(signal?.aborted).toBe(true);
+  finish();
+  expect(generateCall).toHaveBeenCalledOnce();
+  confirm.mockRestore();
+});
+
+it("keeps the remote cap and priority by sending only the changed name", async () => {
+  recordList([key]);
+  const updated = { ...key, monthly_cap_usd: "5.0", priority: 42 };
+  const patch = vi.fn(async ({ request }: { request: Request }) => {
+    expect(await request.json()).toEqual({ label: "Renamed" });
+    return HttpResponse.json({ ...updated, label: "Renamed" });
+  });
+  server.use(http.patch(url(collection + "/:id"), patch));
+  await page();
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Edit Sample key" }),
+  );
+  const dialog = within(await screen.findByRole("dialog"));
+  await userEvent.clear(dialog.getByLabelText("Name"));
+  await userEvent.type(dialog.getByLabelText("Name"), "Renamed");
+  recordList([updated]);
+  await userEvent.click(dialog.getByRole("button", { name: "Save only" }));
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+  );
+  expect(patch).toHaveBeenCalledOnce();
+});
+
+it.each(["   ", "sample strong"])(
+  "refuses the model name %j in its field",
+  async (model) => {
+    recordList([key]);
+    const patch = vi.fn(() => HttpResponse.json(key));
+    server.use(http.patch(url(collection + "/:id"), patch));
+    await page();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Edit Sample key" }),
+    );
+    const dialog = within(await screen.findByRole("dialog"));
+    const strong = dialog.getByLabelText("Strong tier");
+    await userEvent.clear(strong);
+    await userEvent.type(strong, model);
+    await userEvent.click(dialog.getByRole("button", { name: "Save only" }));
+    expect(
+      dialog.getByText("Enter a model name with no spaces."),
+    ).toBeVisible();
+    expect(strong).toHaveFocus();
+    expect(strong).toHaveAttribute("aria-invalid", "true");
+    expect(patch).not.toHaveBeenCalled();
+  },
+);
+
+it("keeps the key field open and explains a deletion from another window", async () => {
+  recordList([{ ...key, unreadable: true }]);
+  focusManager.setFocused(false);
+  await page();
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Replace key for Sample key" }),
+  );
+  const dialog = within(await screen.findByRole("dialog"));
+  const input = dialog.getByLabelText("API key");
+  await userEvent.type(input, "invented-key");
+  recordList([]);
+  focusManager.setFocused(true);
+  expect(
+    await dialog.findByText(/may have been deleted in another window/u),
+  ).toBeVisible();
+  expect(input).toHaveValue("invented-key");
+  expect(dialog.getByRole("button", { name: "Save and test" })).toBeDisabled();
+  focusManager.setFocused(undefined);
 });

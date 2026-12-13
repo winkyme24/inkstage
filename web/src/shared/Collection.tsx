@@ -1,7 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 import type { MouseEvent, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { QuietAction } from "./Actions";
 import { CardStamp } from "./VisualPieces";
 import styles from "./ScreenPatterns.module.css";
 
@@ -9,14 +8,12 @@ type Paging = {
   page: number;
   onPrevious?: () => void;
   onNext?: () => void;
-  quiet?: boolean;
 };
 
-export function Pagination({ page, onPrevious, onNext, quiet }: Paging) {
+export function Pagination({ page, onPrevious, onNext }: Paging) {
   const { t } = useTranslation();
   const number = useRef<HTMLSpanElement>(null);
   const lastControl = useRef<HTMLButtonElement>(null);
-  const Action = quiet ? QuietAction : "button";
   useLayoutEffect(() => {
     if (lastControl.current && !lastControl.current.isConnected) {
       if (document.activeElement === document.body) number.current?.focus();
@@ -30,23 +27,19 @@ export function Pagination({ page, onPrevious, onNext, quiet }: Paging) {
     callback();
   }
   return (
-    <nav
-      className={styles.paging}
-      aria-label={t("patterns:pagination")}
-      data-quiet={quiet || undefined}
-    >
+    <nav className={styles.paging} aria-label={t("patterns:pagination")}>
       {onPrevious && (
-        <Action type="button" onClick={(event) => turn(event, onPrevious)}>
+        <button type="button" onClick={(event) => turn(event, onPrevious)}>
           {t("patterns:previous")}
-        </Action>
+        </button>
       )}
       <span aria-current="page" ref={number} tabIndex={-1}>
         {t("patterns:page", { page })}
       </span>
       {onNext && (
-        <Action type="button" onClick={(event) => turn(event, onNext)}>
+        <button type="button" onClick={(event) => turn(event, onNext)}>
           {t("patterns:next")}
-        </Action>
+        </button>
       )}
     </nav>
   );
@@ -55,7 +48,6 @@ export function Pagination({ page, onPrevious, onNext, quiet }: Paging) {
 type ListRow = {
   id: string;
   title: string;
-  language?: string;
   stamp?: string;
   description?: ReactNode;
   meta?: ReactNode;
@@ -121,16 +113,13 @@ export function SelectionList({
                     <button
                       type="button"
                       className={styles.listTitle}
-                      lang={row.language}
                       aria-current={row.id === selectedId || undefined}
                       onClick={() => onSelect(row.id)}
                     >
                       {row.title}
                     </button>
                   ) : (
-                    <p className={styles.listTitle} lang={row.language}>
-                      {row.title}
-                    </p>
+                    <p className={styles.listTitle}>{row.title}</p>
                   )}
                   {row.description && (
                     <div className={styles.listMeta}>{row.description}</div>
@@ -175,6 +164,8 @@ export function DataTable<Row>({
   rowId,
   state = "ready",
   empty,
+  compact,
+  hideCaption,
 }: {
   caption: string;
   captionStyle?: "default" | "section" | "hidden";
@@ -185,6 +176,8 @@ export function DataTable<Row>({
   rowId: (row: Row) => string;
   state?: "loading" | "refreshing" | "ready";
   empty?: ReactNode;
+  compact?: boolean;
+  hideCaption?: boolean;
 }) {
   const { t } = useTranslation();
   return (
@@ -196,11 +189,15 @@ export function DataTable<Row>({
     >
       <table
         className={styles.table}
+        data-compact={compact || undefined}
         data-row-header-weight={rowHeaderWeight}
         data-vertical-align={verticalAlign}
         aria-busy={state === "refreshing" || undefined}
       >
-        <caption data-style={captionStyle}>
+        <caption
+          data-style={captionStyle}
+          data-visually-hidden={hideCaption || undefined}
+        >
           <span>{caption}</span>
         </caption>
         {columns.some((column) => column.widthPercent !== undefined) && (

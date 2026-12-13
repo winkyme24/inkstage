@@ -485,15 +485,17 @@ function Shell({
     const setupRequired = meta?.setup_required && !setupUnavailable;
     if (setup && pathname === setup.path && (user || setupRequired)) {
       return (
-        <RenderBoundary>
-          <setup.Screen
-            user={user}
-            token={setupToken}
-            accountReady={accountReady}
-            returnToSignIn={returnToSignIn}
-            dismissOffer={() => setDismissedSetupFor(user?.id)}
-          />
-        </RenderBoundary>
+        <UserContext.Provider value={user}>
+          <RenderBoundary>
+            <setup.Screen
+              user={user}
+              token={setupToken}
+              accountReady={accountReady}
+              returnToSignIn={returnToSignIn}
+              dismissOffer={() => setDismissedSetupFor(user?.id)}
+            />
+          </RenderBoundary>
+        </UserContext.Provider>
       );
     }
 

@@ -14,7 +14,7 @@ test.afterEach(async ({ page }) => {
 for (const sample of [
   {
     locale: "en",
-    viewport: { width: 1366, height: 768 },
+    viewport: { width: 1920, height: 1080 },
     title: "Model keys",
     add: "Add a model key",
     empty: "No model keys yet",
@@ -27,10 +27,13 @@ for (const sample of [
     enabled: "Enabled",
     disabled: "Disabled",
     revoked: "Model key deleted.",
+    replaceNamed: "Replace key for Repair sample",
+    results: "Model test results",
+    done: "Done",
   },
   {
     locale: "zh-CN",
-    viewport: { width: 1920, height: 1080 },
+    viewport: { width: 1366, height: 768 },
     title: "模型密钥",
     add: "添加模型密钥",
     empty: "还没有模型密钥",
@@ -43,6 +46,9 @@ for (const sample of [
     enabled: "启用",
     disabled: "已停用",
     revoked: "已删除模型密钥。",
+    replaceNamed: "更换「样例·待读取」的密钥",
+    results: "模型测试结果",
+    done: "完成",
   },
 ] as const) {
   test(`uses model keys in ${sample.locale} with the SQLite-backed server`, async ({
@@ -108,8 +114,31 @@ for (const sample of [
     await expect(
       dialog.locator("select").first().locator("option").nth(1),
     ).toBeAttached();
+    await dialog.locator("select").first().selectOption("manual");
+    await dialog
+      .locator('select[name="provider"]')
+      .selectOption("openai_compatible");
+    await dialog
+      .locator('input[name="base_url"]')
+      .fill("https://models.example.test/v1");
     await capture("add");
-    await page.keyboard.press("Escape");
+    const maskedInput = dialog.locator('input[name="key"]');
+    await expect(maskedInput).toHaveAttribute("type", "text");
+    await expect(maskedInput).toHaveAttribute("autocomplete", "off");
+    await expect(maskedInput).toHaveCSS("-webkit-text-security", "disc");
+    await maskedInput.fill("invented-discard-smoke");
+    const discardPrompt = page.waitForEvent("dialog");
+    await page.evaluate(() => history.back());
+    await (await discardPrompt).dismiss();
+    await expect
+      .poll(() => page.evaluate(() => location.search))
+      .toBe("?action=add");
+    await expect(page).toHaveURL(/action=add/u);
+    await expect(maskedInput).toHaveValue("invented-discard-smoke");
+    const acceptPrompt = page.waitForEvent("dialog");
+    await page.evaluate(() => history.back());
+    await (await acceptPrompt).accept();
+    await expect(page).toHaveURL(/\/me\/keys$/u);
     await expect(add).toBeFocused();
 
     expect(
@@ -146,35 +175,56 @@ for (const sample of [
               {
                 ...original,
                 id: "00000000-0000-4000-8000-000000000010",
-                label: "Repair sample",
+                label:
+                  sample.locale === "zh-CN" ? "样例·待读取" : "Repair sample",
                 unreadable: true,
                 cap_unreliable: true,
+                provider: "openai_compatible",
+                base_url: "https://models.example.test/v1",
+                priced: { "text.fast": true, "text.strong": false },
               },
               {
                 ...original,
                 id: "00000000-0000-4000-8000-000000000011",
-                label: "Rejected sample",
+                label:
+                  sample.locale === "zh-CN"
+                    ? "样例·服务拒绝"
+                    : "Rejected sample",
                 status: "invalid",
+                base_url: "https://rejected.example.test/v1",
+                provider: "openai_compatible",
+              },
+              {
+                ...original,
+                id: "00000000-0000-4000-8000-000000000012",
+                label:
+                  sample.locale === "zh-CN" ? "样例·已暂存" : "Disabled sample",
+                status: "disabled",
+                base_url: "https://standby.example.test/v1",
+                provider: "openai_compatible",
               },
             ]
           : [];
         await route.fulfill({ response, json: [...rows, ...examples] });
       });
       await page.reload();
-      await expect(page.getByText("Repair sample")).toBeVisible();
-      const modelsHeading = page.getByRole("columnheader").nth(1);
-      expect((await modelsHeading.boundingBox())?.width ?? 0).toBeGreaterThan(
-        140,
-      );
+      await page.getByRole("button", { name: sample.replaceNamed }).waitFor();
       await capture("needs-attention");
+      await page.getByRole("button", { name: sample.replaceNamed }).click();
+      await expect(dialog.locator('input[name="key"]')).toBeFocused();
+      await expect(
+        dialog.locator('input[value="https://models.example.test/v1"]'),
+      ).toBeVisible();
+      await capture("unreadable-replacement");
+      await page.keyboard.press("Escape");
       await page.unroute(listPath);
       await page.reload();
     }
     await edit.click();
     dialog = page.getByRole("dialog");
-    await expect(dialog.getByText("…-key")).toBeVisible();
+    await expect(dialog.locator('input[value="…-key"]')).toBeVisible();
     await capture("edit");
-    if (screenshotDir) {
+    {
       const modelTest = "**/api/playground/generate";
       await page.route(modelTest, async (route) => {
         const { model } = route.request().postDataJSON() as { model: string };
@@ -196,13 +246,19 @@ for (const sample of [
       await dialog.getByRole("button", { name: sample.test }).click();
       const result = dialog.getByText(sample.result);
       await expect(result).toBeVisible();
-      await result.scrollIntoViewIfNeeded();
+      await expect(
+        dialog.getByRole("region", { name: sample.results }),
+      ).toBeFocused();
+      await expect(result).toBeInViewport();
+      await expect(
+        dialog.getByRole("button", { name: sample.done }),
+      ).toBeInViewport();
       await capture("test-results");
       await page.unroute(modelTest);
     }
     await dialog.getByRole("button", { name: sample.replace }).press("Enter");
-    await expect(dialog.locator('input[type="password"]')).toBeFocused();
-    await expect(dialog.locator('input[type="password"]')).toHaveValue("");
+    await expect(dialog.locator('input[name="key"]')).toBeFocused();
+    await expect(dialog.locator('input[name="key"]')).toHaveValue("");
     await capture("replace");
     await page.keyboard.press("Escape");
     await expect(edit).toBeFocused();
@@ -219,7 +275,7 @@ for (const sample of [
     await edit.press("Enter");
     dialog = page.getByRole("dialog");
     await dialog.getByRole("button", { name: sample.replace }).press("Enter");
-    await dialog.locator('input[type="password"]').fill("invented-new-sample");
+    await dialog.locator('input[name="key"]').fill("invented-new-sample");
     await dialog.getByRole("button", { name: sample.save }).press("Enter");
     await expect(page.getByText("…mple")).toBeVisible();
 

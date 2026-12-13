@@ -167,16 +167,14 @@ test("starts in an empty installation and creates the first outline node", async
   const project =
     (await createdResponse.json()) as components["schemas"]["ProjectOutput"];
   await expect(page).toHaveURL(origin + "/p/" + project.id);
-  await expect(page.getByText("纸桥来信")).toBeVisible();
-  const node: components["schemas"]["OutlineCreate"] = {
-    title: "桥灯熄灭之前",
-    state: "rough",
-    pinned: false,
-    unplaced: false,
-  };
-  const nodes = origin + "/api/projects/" + project.id + "/outline/nodes";
-  const firstNode = await page.request.post(nodes, { data: node });
-  expect(firstNode.status()).toBe(201);
-  expect((await firstNode.json()).title).toBe(node.title);
+  await page.getByRole("button", { name: "添加第一个节点" }).press("Enter");
+  const newNode = page.getByRole("dialog");
+  const title = "桥灯熄灭之前";
+  await newNode.getByLabel("标题").fill(title);
+  await newNode.getByRole("button", { name: "添加节点", exact: true }).click();
+  await expect(
+    page.getByRole("treeitem", { name: new RegExp(title) }),
+  ).toBeVisible();
+  await capture("zh-first-node");
   expect(violations).toEqual([]);
 });

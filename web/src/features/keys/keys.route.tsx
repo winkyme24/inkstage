@@ -3,7 +3,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   useLocation,
   useNavigate,
@@ -11,7 +11,6 @@ import {
   useSearchParams,
 } from "react-router";
 import { useTranslation } from "react-i18next";
-import { ApiError } from "../../api/errors";
 import { useApi } from "../../shell/api-context";
 import { registerNavigation } from "../../shell/navigation";
 import { useNotify } from "../../shell/notifications";
@@ -28,6 +27,8 @@ import { credentialKeys } from "./keys";
 import { apiMessage } from "./model";
 import type { Credential } from "./model";
 import { TierName } from "./Results";
+import { useCredentialActions } from "./useCredentialActions";
+import { useDiscardGuard } from "./useDiscardGuard";
 import styles from "./keys.module.css";
 
 const route = "/me/keys";
@@ -70,24 +71,43 @@ function KeysScreen() {
     },
     placeholderData: keepPreviousData,
   });
-  const [adding, setAdding] = useState(false);
+  const adding = !credential && params.get("action") === "add";
   const [busy, setBusy] = useState(false);
   const [revoking, setRevoking] = useState<Credential>();
   const [revokeError, setRevokeError] = useState<string>();
   const [revoked, setRevoked] = useState(false);
   const addButton = useRef<HTMLButtonElement>(null);
-  const presets = useQuery({
-    queryKey: credentialKeys.presets(userId, i18n.language),
-    enabled: adding,
-    queryFn: async ({ signal }) => {
-      const { data } = await api.GET("/api/model-presets", { signal });
-      return data!;
-    },
-  });
+  const actions = useCredentialActions(adding);
+  const { allowClose, allowBack, setDirty } = useDiscardGuard(
+    location.key,
+    t("keys:discard"),
+    busy,
+  );
   const rows = list.data?.slice(0, pageSize) ?? [];
   const selected = rows.find((row) => row.id === credential);
-  const replacing = params.get("action") === "replace";
-  const editOpen = adding || selected !== undefined;
+  const [remembered, setRemembered] = useState<Credential>();
+  const [replacement, setReplacement] = useState<string>();
+  const editor =
+    selected ?? (remembered?.id === credential ? remembered : undefined);
+  const editorId = adding ? "new" : credential;
+  const replacing =
+    params.get("action") === "replace" ||
+    (replacement === editorId && editorId !== undefined);
+  const editOpen = adding || editor !== undefined;
+  const disappeared =
+    !!editor && !selected && list.isSuccess && !list.isPlaceholderData;
+
+  useEffect(() => {
+    if (selected) setRemembered(selected);
+  }, [selected]);
+
+  useEffect(() => {
+    if (!editorId) {
+      setDirty(false);
+      setReplacement(undefined);
+      setRemembered(undefined);
+    }
+  }, [editorId, setDirty]);
 
   function refresh() {
     void queryClient.invalidateQueries({
@@ -96,8 +116,10 @@ function KeysScreen() {
   }
 
   function closeForm() {
-    if (adding) {
-      setAdding(false);
+    setDirty(false);
+    if (location.state?.keysEditor === true) {
+      allowBack();
+      void navigate(-1);
       return;
     }
     const search = new URLSearchParams(params);
@@ -108,14 +130,27 @@ function KeysScreen() {
     );
   }
 
+  function requestClose() {
+    if (allowClose()) closeForm();
+  }
+
+  function add() {
+    const search = new URLSearchParams(location.search);
+    search.set("action", "add");
+    void navigate(
+      { pathname: route, search: search.toString() },
+      { state: { keysEditor: true } },
+    );
+  }
+
   function edit(row: Credential, replace: boolean) {
     const search = new URLSearchParams(location.search);
     if (replace) search.set("action", "replace");
     else search.delete("action");
-    void navigate({
-      pathname: route + "/" + row.id,
-      search: search.toString(),
-    });
+    void navigate(
+      { pathname: route + "/" + row.id, search: search.toString() },
+      { state: { keysEditor: true } },
+    );
   }
 
   function turnPage(target: number) {
@@ -156,13 +191,13 @@ function KeysScreen() {
           type="button"
           className={styles.primary}
           ref={addButton}
-          onClick={() => setAdding(true)}
+          onClick={add}
         >
           {t("keys:add")}
         </button>
       }
     >
-      <p className={styles.intro}>{t("keys:storage")}</p>
+      <Notice tone="info">{t("keys:storage")}</Notice>
       {revoked && <Notice tone="success">{t("keys:revoked")}</Notice>}
       {list.error && (
         <ErrorState
@@ -171,7 +206,7 @@ function KeysScreen() {
           retry={() => void list.refetch()}
         />
       )}
-      {credential && !selected && list.isSuccess && !list.isPlaceholderData && (
+      {credential && !editor && list.isSuccess && !list.isPlaceholderData && (
         <ErrorState heading="h2" message={t("keys:missing")}>
           <button type="button" onClick={closeForm}>
             {t("keys:back")}
@@ -189,9 +224,11 @@ function KeysScreen() {
           <DataTable
             compact
             hideCaption
+            verticalAlign="middle"
             caption={t("keys:title")}
             rows={rows}
             rowId={(row) => row.id}
+            rowHeaderWeight="normal"
             state={
               list.isPending
                 ? "loading"
@@ -204,7 +241,7 @@ function KeysScreen() {
                 id: "label",
                 label: t("keys:labelProvider"),
                 kind: "rowHeader",
-                widthPercent: 32,
+                widthPercent: i18n.language.startsWith("zh") ? 32 : 27,
                 cell: (row) => (
                   <div className={styles.identity}>
                     <strong>{row.label}</strong> <bdi>{row.masked_key}</bdi>
@@ -220,7 +257,7 @@ function KeysScreen() {
               {
                 id: "models",
                 label: t("keys:models"),
-                widthPercent: 24,
+                widthPercent: i18n.language.startsWith("zh") ? 15.5 : 21,
                 cell: (row) => (
                   <ul className={styles.modelList}>
                     <li>
@@ -237,7 +274,7 @@ function KeysScreen() {
               {
                 id: "priority",
                 label: t("keys:priority"),
-                widthPercent: 7,
+                widthPercent: i18n.language.startsWith("zh") ? 6 : 8,
                 kind: "number",
                 cell: (row) =>
                   new Intl.NumberFormat(i18n.language).format(row.priority),
@@ -245,16 +282,24 @@ function KeysScreen() {
               {
                 id: "cap",
                 label: t("keys:cap"),
-                widthPercent: 14,
+                widthPercent: i18n.language.startsWith("zh") ? 15.5 : 14,
                 kind: "number",
                 cell: (row) => (
                   <>
                     <bdi>{money(row.monthly_cap_usd)}</bdi>
-                    {row.cap_unreliable && (
-                      <p className={styles.warning}>
-                        <WarningMark />
-                        {t("keys:unreliableCap")}
-                      </p>
+                    {row.monthly_cap_usd !== null && (
+                      <ul className={styles.modelList}>
+                        {(["text.fast", "text.strong"] as const).map((tier) => (
+                          <li className={styles.priceNote} key={tier}>
+                            <TierName tier={tier} /> ·{" "}
+                            {!row.tier_models?.[tier]
+                              ? t("keys:noModel")
+                              : row.priced[tier]
+                                ? t("keys:priced")
+                                : t("keys:unpriced")}
+                          </li>
+                        ))}
+                      </ul>
                     )}
                   </>
                 ),
@@ -262,7 +307,7 @@ function KeysScreen() {
               {
                 id: "status",
                 label: t("keys:status"),
-                widthPercent: 12,
+                widthPercent: i18n.language.startsWith("zh") ? 23 : 19,
                 cell: (row) => (
                   <div>
                     {row.status === "active" && !row.unreadable && (
@@ -278,6 +323,17 @@ function KeysScreen() {
                       : row.status === "invalid"
                         ? t("keys:invalid")
                         : t(`common:codes.CredentialStatus.${row.status}`)}
+                    {!row.unreadable && row.status === "invalid" && (
+                      <small className={styles.block}>
+                        {t("keys:providerRejected")}
+                      </small>
+                    )}
+                    {row.cap_unreliable && (
+                      <small className={styles.warning}>
+                        <WarningMark />
+                        {t("keys:unreliableCap")}
+                      </small>
+                    )}
                     {row.unreadable && (
                       <small className={styles.block}>
                         {t("keys:skippedUnreadable")}
@@ -294,7 +350,7 @@ function KeysScreen() {
               {
                 id: "actions",
                 label: t("keys:actions"),
-                widthPercent: 11,
+                widthPercent: i18n.language.startsWith("zh") ? 8 : 11,
                 kind: "actions",
                 cell: (row) => {
                   const repair = row.unreadable || row.status === "invalid";
@@ -347,16 +403,22 @@ function KeysScreen() {
           }
         />
       )}
+      {rows.length > 0 && (
+        <div className={styles.notes}>
+          <p>{t("keys:unpricedCap")}</p>
+          <p>{t("keys:capInFlight")}</p>
+        </div>
+      )}
       <Dialog
         open={editOpen}
         onOpenChange={(open) => {
-          if (!open) closeForm();
+          if (!open) requestClose();
         }}
         title={
-          adding
-            ? t("keys:add")
-            : replacing
-              ? t("keys:replace")
+          replacing
+            ? t("keys:replace")
+            : adding
+              ? t("keys:add")
               : t("keys:edit")
         }
         wide
@@ -364,46 +426,14 @@ function KeysScreen() {
       >
         {editOpen && (
           <CredentialForm
-            key={selected?.id ?? "new"}
-            credential={selected}
+            key={editorId}
+            credential={editor}
             replace={replacing}
-            presets={presets.data ?? []}
-            presetsLoading={adding && presets.isPending}
-            presetsError={apiMessage(presets.error)}
-            retryPresets={() => void presets.refetch()}
-            create={async (body) => {
-              const { data } = await api.POST("/api/me/credentials", { body });
-              return data!;
-            }}
-            update={async (identifier, body) => {
-              const { data } = await api.PATCH(
-                "/api/me/credentials/{identifier}",
-                {
-                  params: { path: { identifier } },
-                  body,
-                },
-              );
-              return data!;
-            }}
-            test={async (credentialId, model) => {
-              const { data } = await api.POST("/api/playground/generate", {
-                body: {
-                  credential_id: credentialId,
-                  model,
-                  prompt: t("keys:testPrompt"),
-                  max_tokens: 12,
-                  stream: false,
-                },
-              });
-              if (!data || typeof data === "string")
-                throw new ApiError(
-                  0,
-                  "unexpected",
-                  t("errors:writeOutcomeUnknown"),
-                );
-              return data;
-            }}
-            onChanged={refresh}
+            {...actions}
+            missing={disappeared}
+            onClose={requestClose}
+            onDirtyChange={setDirty}
+            onReplace={() => setReplacement(editorId)}
             onBusyChange={setBusy}
             onComplete={(_row, tested) => {
               if (!tested) {
