@@ -13,7 +13,7 @@
 }
 
 .surface[data-run="true"] .header h1 {
-  font-size: calc(var(--pattern-page-title) * 0.75);
+  font-size: var(--text-heading);
 }
 
 .visuallyHidden {
