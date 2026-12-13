@@ -55,6 +55,9 @@ test("reaches the author screens by keyboard and keeps focus through editing", a
   await expect(
     page.getByRole("treeitem", { name: /A lantern at the door/u }),
   ).toBeFocused();
+  await expect(
+    page.getByRole("heading", { name: "A lantern at the door", exact: true }),
+  ).toBeVisible();
   const outline = await page.getByRole("main").ariaSnapshot();
   expect(outline).toMatch(/tree [^\n]+[\s\S]+heading "A lantern at the door"/u);
 

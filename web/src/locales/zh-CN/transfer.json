@@ -5,7 +5,7 @@
   "bundle": "项目包",
   "bundleFormat": "项目包 · 可以重新导入墨台",
   "markdownFormat": "Markdown · 供阅读和分享",
-  "markdownIncludesHidden": "Markdown 会带上卡片藏起来的一面。分享前请先核对文件内容。",
+  "markdownIncludesHidden": "Markdown 会带上卡片的隐秘面，不包含模型密钥、用量、求助及采纳记录和已删除的内容。",
   "scope": "范围",
   "wholeProject": "整个项目",
   "oneNode": "一个脉络节点",
