@@ -4,7 +4,7 @@ import { fieldErrors } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { PrimaryAction, PrimaryLink, QuietAction } from "../../shared/Actions";
 import { ConfirmDialog, Dialog } from "../../shared/Dialog";
-import { Field } from "../../shared/Fields";
+import { Field, FormSection } from "../../shared/Fields";
 import { Notice } from "../../shared/Notice";
 import { useApi } from "../../shell/api-context";
 import { projectPath } from "../../shell/last-project";
@@ -406,8 +406,7 @@ function ImportResultDetails({
         )}
       </ul>
       {data.dropped_references.length > 0 && (
-        <section>
-          <h3>{t("projects:droppedTitle")}</h3>
+        <FormSection title={t("projects:droppedTitle")}>
           <ul>
             {data.dropped_references.map(({ record, field, target }, index) => {
               const values = {
@@ -437,7 +436,7 @@ function ImportResultDetails({
               return <li key={record + field + target + index}>{message}</li>;
             })}
           </ul>
-        </section>
+        </FormSection>
       )}
     </div>
   );

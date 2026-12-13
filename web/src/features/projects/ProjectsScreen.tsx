@@ -50,6 +50,7 @@ function ProjectList({
     view: {
       withHeading: boolean;
       pending: boolean;
+      compact: boolean;
       paging?: ReactNode;
     },
   ) => ReactNode;
@@ -175,7 +176,8 @@ function ProjectList({
     ? frame(withHeading ? content : null, {
         withHeading,
         pending: list.isPending,
-        paging: paging && <Pagination {...paging} />,
+        compact,
+        paging: paging && <Pagination {...paging} quiet />,
       })
     : content;
 }
@@ -288,9 +290,9 @@ export function ProjectsScreen() {
 
   const starts = (
     <div className={styles.rowActions}>
-      <QuietAction onClick={() => startAction({ kind: "import" })}>
+      <button type="button" onClick={() => startAction({ kind: "import" })}>
         {t("projects:import")}
-      </QuietAction>
+      </button>
       <PrimaryAction onClick={() => startAction({ kind: "create" })}>
         <span aria-hidden="true">＋ </span>
         {t("projects:create")}
@@ -345,10 +347,11 @@ export function ProjectsScreen() {
         onOpen={open}
         focusWhenEmpty={() => focusTarget.current}
         empty={null}
-        frame={(list, { withHeading, pending, paging }) => (
+        frame={(list, { withHeading, pending, paging, compact }) => (
           <AccountPage
             title={withHeading ? t("projects:title") : undefined}
             actions={withHeading && !pending ? starts : undefined}
+            compact={compact && withHeading}
           >
             {withHeading ? (
               <>
