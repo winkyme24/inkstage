@@ -57,6 +57,7 @@ export function readImportOptions(key: string): ImportOptions | undefined {
         rules: options.rules,
         entriesBySplit: options.entriesBySplit,
         headingsByEncoding: options.headingsByEncoding,
+        headingDraft: options.headingDraft,
         after: options.after,
       };
     }
@@ -67,7 +68,14 @@ export function readImportOptions(key: string): ImportOptions | undefined {
 
 export function keepImportOptions(
   key: string,
-  { encoding, rules, entriesBySplit, headingsByEncoding, after }: ImportOptions,
+  {
+    encoding,
+    rules,
+    entriesBySplit,
+    headingsByEncoding,
+    headingDraft,
+    after,
+  }: ImportOptions,
 ) {
   try {
     // The File, preview sample and report stay out of browser storage.
@@ -78,6 +86,7 @@ export function keepImportOptions(
         rules,
         entriesBySplit,
         headingsByEncoding,
+        headingDraft,
         after,
       }),
     );

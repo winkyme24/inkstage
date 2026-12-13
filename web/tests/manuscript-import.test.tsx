@@ -834,10 +834,17 @@ it("sends per-line and global heading choices for doubtful splits", async () => 
   await renderWithProviders({ path });
   await click("Import finished chapters");
   await throughSample();
+  const beforeDecisions = received.length;
   await userEvent.selectOptions(
     screen.getByRole("combobox", { name: "How to read Line 3" }),
     "heading",
   );
+  await userEvent.selectOptions(
+    screen.getByRole("combobox", { name: "All doubtful headings" }),
+    "text",
+  );
+  expect(received).toHaveLength(beforeDecisions);
+  await click("Apply heading decisions");
   await waitFor(
     () =>
       expect(received.at(-1)?.headings).toEqual([
@@ -849,14 +856,16 @@ it("sends per-line and global heading choices for doubtful splits", async () => 
     await screen.findByRole("combobox", { name: "How to read Line 3" }),
     "auto",
   );
+  await click("Apply heading decisions");
   await waitFor(() => expect(received.at(-1)?.headings).toEqual([]), {
     timeout: 8_000,
   });
   await userEvent.selectOptions(
     screen.getByRole("combobox", { name: "All doubtful headings" }),
-    "text",
+    "auto",
   );
-  await waitFor(() => expect(received.at(-1)?.doubtful_headings).toBe("text"), {
+  await click("Apply heading decisions");
+  await waitFor(() => expect(received.at(-1)?.doubtful_headings).toBe("auto"), {
     timeout: 8_000,
   });
 });
@@ -1000,6 +1009,7 @@ it("carries each chapter choice across individual and bulk heading decisions", a
   );
   const line = screen.getByRole("combobox", { name: "How to read Line 20" });
   await userEvent.selectOptions(line, "heading");
+  await click("Apply heading decisions");
   const edits = [
     { id: 1, placement: "front_matter" },
     { id: 2, placement: "prepend" },
@@ -1012,7 +1022,6 @@ it("carries each chapter choice across individual and bulk heading decisions", a
     { id: 6, merge: true },
   ];
   await waitFor(() => {
-    expect(received.entries).toMatchObject(edits);
     expect(
       screen.getByRole("combobox", { name: "How to read Line 20" }),
     ).toHaveFocus();
@@ -1020,29 +1029,37 @@ it("carries each chapter choice across individual and bulk heading decisions", a
       screen.getByText("6 entries · 1 to review · 1 left out"),
     ).toBeVisible();
   });
+  await click("Read the import report");
+  await waitFor(() => expect(received.entries).toMatchObject(edits));
+  await click("Previous step");
   await userEvent.selectOptions(
     screen.getByRole("combobox", { name: "All doubtful headings" }),
     "heading",
   );
+  await click("Apply heading decisions");
   await waitFor(() => {
     expect(received.doubtful_headings).toBe("heading");
+    expect(
+      screen.getByText("7 entries · 0 to review · 1 left out"),
+    ).toBeVisible();
+  });
+  await click("Read the import report");
+  await waitFor(() =>
     expect(received.entries).toMatchObject(
       edits.map((edit) => ({
         ...edit,
         id: edit.id < 4 ? edit.id : edit.id + 1,
       })),
-    );
-    expect(
-      screen.getByText("7 entries · 0 to review · 1 left out"),
-    ).toBeVisible();
-  });
+    ),
+  );
+  await click("Previous step");
   await userEvent.selectOptions(
     screen.getByRole("combobox", { name: "All doubtful headings" }),
     "text",
   );
+  await click("Apply heading decisions");
   await waitFor(() => {
     expect(received.doubtful_headings).toBe("text");
-    expect(received.entries).toMatchObject(edits);
     expect(
       screen.getByText("6 entries · 0 to review · 1 left out"),
     ).toBeVisible();
@@ -1060,6 +1077,7 @@ it("carries each chapter choice across individual and bulk heading decisions", a
     screen.getByRole("combobox", { name: "How to read Line 20" }),
     "text",
   );
+  await click("Apply heading decisions");
   const warning = await screen.findByText(/These choices no longer fit/u);
   await userEvent.click(warning);
   expect(

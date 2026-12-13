@@ -167,6 +167,7 @@
   "fileChanged": "The file changed after you selected it. Select it again.",
   "changeFile": "Change file",
   "allDoubtfulHeadings": "All doubtful headings",
+  "applyHeadingDecisions": "Apply heading decisions",
   "headingAt": "How to read {{place}}",
   "headingAutomatic": "Use the automatic reading",
   "useAsHeading": "Treat as a heading",

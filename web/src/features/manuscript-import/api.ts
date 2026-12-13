@@ -32,6 +32,10 @@ export type ImportOptions = {
   headingsByEncoding?: Partial<
     Record<Encoding | "auto", readonly HeadingChoice[]>
   >;
+  headingDraft?: {
+    mode: DoubtfulHeadings;
+    headings: readonly HeadingChoice[];
+  };
   after: string;
 };
 export type Selection = ImportOptions & { file: File };

@@ -157,6 +157,7 @@
   "fileChanged": "文件在选定之后改过，请重新选择",
   "changeFile": "换文件",
   "allDoubtfulHeadings": "所有可能误分章的条目",
+  "applyHeadingDecisions": "应用分章选择",
   "headingAt": "{{place}}的读法",
   "headingAutomatic": "按自动识别",
   "useAsHeading": "作为标题",

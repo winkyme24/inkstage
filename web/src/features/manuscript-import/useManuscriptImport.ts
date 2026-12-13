@@ -39,15 +39,22 @@ import {
 
 import { importKeys } from "./keys";
 
-type Checked = { selection: Selection; preview: Preview; attempt: number };
+type Checked = {
+  selection: Selection;
+  preview: Preview;
+  attempt: number;
+  reportPending?: boolean;
+};
 type Replacement = {
   selection: Selection;
   entries: readonly Entry[];
   candidates: readonly HeadingCandidate[];
 };
 
-function originalEntries({ selection, preview }: Checked) {
-  const edits = new Map(entryChoices(selection).map((item) => [item.id, item]));
+function originalEntries({ preview }: Checked) {
+  const edits = new Map(
+    preview.choices.entries?.map((item) => [item.id, item]),
+  );
   return preview.entries.map((entry) =>
     originalEntry(entry, edits.get(entry.id), preview.report.findings),
   );
@@ -162,6 +169,8 @@ export function useManuscriptImport(
   }
   const [selection, setSelection] = useState<Selection>();
   const [checked, setChecked] = useState<Checked>();
+  const [headingDraft, setHeadingDraft] = useState<Selection["headingDraft"]>();
+  const deferred = useRef<Selection>(undefined);
   const lastChecked = useRef<Checked>(undefined);
   const replacement = useRef<Replacement>(undefined);
   const replacementFile = useRef<File>(undefined);
@@ -187,10 +196,11 @@ export function useManuscriptImport(
   const awaitingHash = useRef(new WeakSet<File>());
   const [optionsStored, setOptionsStored] = useState(true);
   const enabled = attempt > 0 && !receipt && !uncertain;
-  const current =
+  const chapterPreview =
     checked?.selection === selection && checked?.attempt === attempt
       ? checked
       : undefined;
+  const current = chapterPreview?.reportPending ? undefined : chapterPreview;
 
   const pendingKey =
     current &&
@@ -216,6 +226,8 @@ export function useManuscriptImport(
         ? reclassification.current.from
         : undefined;
     reclassification.current = undefined;
+    deferred.current = undefined;
+    setHeadingDraft(undefined);
     replacement.current = {
       selection: original?.selection ?? failed,
       candidates:
@@ -244,7 +256,7 @@ export function useManuscriptImport(
   }, []);
 
   useEffect(() => {
-    if (!selection || !enabled) return;
+    if (!selection || !enabled || deferred.current === selection) return;
     const controller = new AbortController();
     setChecking(true);
     setCheckError(undefined);
@@ -265,7 +277,12 @@ export function useManuscriptImport(
             if (saved) {
               replacement.current = undefined;
               replacementFile.current = undefined;
-              setSelection({ ...saved, file: selection.file });
+              setHeadingDraft(saved.headingDraft);
+              setSelection({
+                ...saved,
+                headingDraft: undefined,
+                file: selection.file,
+              });
               return;
             }
           }
@@ -286,7 +303,12 @@ export function useManuscriptImport(
           if (saved) {
             replacement.current = undefined;
             replacementFile.current = undefined;
-            const restored = { ...saved, file: selection.file };
+            setHeadingDraft(saved.headingDraft);
+            const restored = {
+              ...saved,
+              headingDraft: undefined,
+              file: selection.file,
+            };
             setSelection(restored);
             return;
           }
@@ -352,7 +374,19 @@ export function useManuscriptImport(
           const next = changeEntries(selection, restored);
           const key = importOptionsKey(accountId, projectId, preview.file_hash);
           setOptionsStored(keepImportOptions(key, next));
+          setHeadingDraft(undefined);
           if (restored.length) {
+            // The chapter view only needs the new boundaries. Build the signed
+            // report with the remapped choices when the author opens it.
+            deferred.current = next;
+            const unsent = {
+              selection: next,
+              preview,
+              attempt,
+              reportPending: true,
+            };
+            setChecked(unsent);
+            lastChecked.current = unsent;
             setSelection(next);
             return;
           }
@@ -401,13 +435,18 @@ export function useManuscriptImport(
     };
   }, [selection, busy, receipt, uncertain]);
 
-  const retryPreview = useCallback(() => setAttempt((value) => value + 1), []);
+  const retryPreview = useCallback(() => {
+    deferred.current = undefined;
+    setAttempt((value) => value + 1);
+  }, []);
 
   function choose(next: Selection | undefined, changedFile = false) {
     if (activeWrite.current || uncertain === "remove") return;
     setUncertain(undefined);
     if (changedFile) {
       reclassification.current = undefined;
+      deferred.current = undefined;
+      setHeadingDraft(undefined);
       setUnmatchedChoices([]);
       const before = replacement.current?.selection;
       if (next && before && next.file.name === before.file.name) {
@@ -424,14 +463,23 @@ export function useManuscriptImport(
       }
       setFileChanged(false);
     }
+    const sameSplit =
+      next &&
+      selection &&
+      next.file === selection.file &&
+      next.rules === selection.rules &&
+      next.encoding === selection.encoding &&
+      next.headingsByEncoding === selection.headingsByEncoding;
+    const pendingHeadings = sameSplit ? headingDraft : undefined;
+    if (!sameSplit) setHeadingDraft(undefined);
     if (next) {
       const fileHash = files.current.get(next.file);
       if (fileHash) {
         setOptionsStored(
-          keepImportOptions(
-            importOptionsKey(accountId, projectId, fileHash),
-            next,
-          ),
+          keepImportOptions(importOptionsKey(accountId, projectId, fileHash), {
+            ...next,
+            headingDraft: pendingHeadings,
+          }),
         );
       } else if (!changedFile) {
         awaitingHash.current.add(next.file);
@@ -439,6 +487,12 @@ export function useManuscriptImport(
       } else {
         setOptionsStored(!awaitingHash.current.has(next.file));
       }
+    }
+    if (next && sameSplit && deferred.current === selection && checked) {
+      deferred.current = next;
+      const unsent = { ...checked, selection: next };
+      lastChecked.current = unsent;
+      setChecked(unsent);
     }
     setSelection(next);
     setCheckError(undefined);
@@ -451,7 +505,34 @@ export function useManuscriptImport(
     }
   }
 
-  function decideHeadings(next: Selection) {
+  function stageHeadings(next: Selection) {
+    if (!selection) return;
+    const mode = next.rules.doubtful_headings ?? "auto";
+    const headings = headingChoices(next);
+    const changed =
+      mode !== (selection.rules.doubtful_headings ?? "auto") ||
+      JSON.stringify(headings) !== JSON.stringify(headingChoices(selection));
+    const draft = changed ? { mode, headings } : undefined;
+    setHeadingDraft(draft);
+    const fileHash = files.current.get(selection.file);
+    if (fileHash)
+      setOptionsStored(
+        keepImportOptions(importOptionsKey(accountId, projectId, fileHash), {
+          ...selection,
+          headingDraft: draft,
+        }),
+      );
+  }
+
+  function applyHeadings() {
+    if (!headingDraft || !selection) return;
+    const next = changeHeadings(
+      {
+        ...selection,
+        rules: { ...selection.rules, doubtful_headings: headingDraft.mode },
+      },
+      headingDraft.headings,
+    );
     if (!checked || !selection || activeWrite.current || uncertain === "remove")
       return;
     const unedited = changeEntries(next, []);
@@ -629,7 +710,11 @@ export function useManuscriptImport(
     fileChanged,
     reviewPending: () => setUncertain(undefined),
     choose,
-    decideHeadings,
+    headingDraft,
+    stageHeadings,
+    applyHeadings,
+    chapterReady: Boolean(chapterPreview),
+    reportPending: Boolean(chapterPreview?.reportPending),
     unmatchedChoices,
     preview: checked?.preview,
     previewSelection: checked?.selection,

@@ -361,9 +361,13 @@ export function ManuscriptImport({
           {importStep > 0 && importStep < 5 && !preview && flow.checking && (
             <LoadingState />
           )}
-          {importStep > 0 && importStep < 5 && preview && !current && (
-            <Notice>{t("manuscript-import:stalePreview")}</Notice>
-          )}
+          {importStep > 0 &&
+            importStep < 5 &&
+            preview &&
+            !current &&
+            !(importStep < 3 && flow.reportPending) && (
+              <Notice>{t("manuscript-import:stalePreview")}</Notice>
+            )}
           {importStep === 1 &&
             selection &&
             (preview ||
@@ -428,7 +432,9 @@ export function ManuscriptImport({
               preview={preview}
               selection={selection}
               change={choose}
-              decideHeadings={flow.decideHeadings}
+              headingDraft={flow.headingDraft}
+              stageHeadings={flow.stageHeadings}
+              applyHeadings={flow.applyHeadings}
               previewSelection={previewSelection}
               unmatchedChoices={flow.unmatchedChoices}
               refreshingSplit={changeStructure}
@@ -636,7 +642,8 @@ export function ManuscriptImport({
                   Boolean(uncertain) ||
                   (step === 0
                     ? !selection
-                    : !current ||
+                    : (!current && !(step < 3 && flow.chapterReady)) ||
+                      (step === 2 && Boolean(flow.headingDraft)) ||
                       (step === 4 &&
                         (pendingAlreadySaved ||
                           (!history.isSuccess && !pendingMatches) ||
@@ -650,6 +657,7 @@ export function ManuscriptImport({
                     setFileError(undefined);
                     retryPreview();
                   }
+                  if (step === 2 && flow.reportPending) retryPreview();
                   if (step === 4) confirmImport();
                   else setStep(step + 1);
                 }}

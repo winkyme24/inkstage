@@ -402,13 +402,25 @@ test("reviews doubtful splits in a 500-chapter manuscript at both design sizes",
       has: page.getByRole("checkbox", { name: `收录 ${title(499)}` }),
     });
     const lineChoice = lastDoubt.getByRole("combobox");
+    await expect(
+      page.getByRole("button", { name: words.report }),
+    ).toBeEnabled();
+    let requests = 0;
+    page.on("request", (request) => {
+      if (request.url().endsWith("/manuscript-import/preview")) requests++;
+    });
     await lineChoice.scrollIntoViewIfNeeded();
     const beforeDecision = (await lineChoice.boundingBox())!.y;
     await lineChoice.selectOption("text");
+    expect(requests).toBe(0);
+    await page
+      .getByRole("button", { name: "应用分章选择", exact: true })
+      .click();
     await expect(
       page.getByText("共 500 项 · 待核对 2 处 · 这次不收 1 项"),
     ).toBeVisible();
     await expect(lineChoice).toBeFocused();
+    expect(requests).toBe(1);
     await expect(lineChoice).toBeInViewport();
     expect(
       Math.abs((await lineChoice.boundingBox())!.y - beforeDecision),

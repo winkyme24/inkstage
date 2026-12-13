@@ -131,7 +131,9 @@ export function Chapters({
   preview,
   selection,
   change,
-  decideHeadings,
+  headingDraft,
+  stageHeadings,
+  applyHeadings,
   previewSelection,
   unmatchedChoices,
   refreshingSplit,
@@ -141,7 +143,9 @@ export function Chapters({
   preview: Preview;
   selection: Selection;
   change(selection: Selection): void;
-  decideHeadings(selection: Selection): void;
+  headingDraft: Selection["headingDraft"];
+  stageHeadings(selection: Selection): void;
+  applyHeadings(): void;
   previewSelection: Selection;
   unmatchedChoices: readonly { entry: Entry; choice: EntryChoice }[];
   refreshingSplit: boolean;
@@ -155,6 +159,7 @@ export function Chapters({
   const targetRow = useRef<HTMLLIElement>(null);
   const toolbar = useRef<HTMLDivElement>(null);
   const decidedLine = useRef<{ key: string; top: number }>(undefined);
+  const lastDecision = useRef<{ key: string; top: number }>(undefined);
   const lineControl = useRef<HTMLSelectElement>(null);
   useLayoutEffect(() => {
     if (target === undefined || refreshingSplit) return;
@@ -196,7 +201,9 @@ export function Chapters({
     if (finding.kind === "doubtful_heading")
       findingEntries.set(headingLocation(finding.place), finding.entry_id);
   }
-  const lineChoices = headingChoices(selection);
+  const lineChoices = headingDraft?.headings ?? headingChoices(selection);
+  const headingMode =
+    headingDraft?.mode ?? selection.rules.doubtful_headings ?? "auto";
   const overrides = new Map(
     lineChoices.map((choice) => [headingLocation(choice), choice.heading]),
   );
@@ -225,7 +232,7 @@ export function Chapters({
     if (
       candidate.status === "doubtful" &&
       !overrides.has(key) &&
-      (selection.rules.doubtful_headings ?? "auto") === "auto"
+      headingMode === "auto"
     ) {
       undecided++;
       if (!doubtful.has(entryId)) doubtful.set(entryId, candidate.place);
@@ -301,6 +308,7 @@ export function Chapters({
   }
   const entryRules = selection.rules;
   function changeRules(rules: Partial<Selection["rules"]>) {
+    if (refreshingSplit || headingDraft) return;
     change({ ...selection, rules: { ...selection.rules, ...rules } });
     choosePage(0);
     setExpanded(undefined);
@@ -316,10 +324,16 @@ export function Chapters({
     );
     if (value !== "auto")
       next.push({ part, line, paragraph, heading: value === "heading" });
-    setTarget(undefined);
-    setExpanded(undefined);
-    decidedLine.current = { key, top: control.getBoundingClientRect().top };
-    decideHeadings(changeHeadings(selection, next));
+    lastDecision.current = { key, top: control.getBoundingClientRect().top };
+    stageHeadings(
+      changeHeadings(
+        {
+          ...selection,
+          rules: { ...selection.rules, doubtful_headings: headingMode },
+        },
+        next,
+      ),
+    );
   }
   function edit(id: number, changes: Partial<EntryChoice>) {
     if (refreshingSplit) return;
@@ -327,7 +341,7 @@ export function Chapters({
     if (!entry) return;
     const original = originalEntry(
       entry,
-      choices.get(id),
+      preview.choices.entries?.find((choice) => choice.id === id),
       preview.report.findings,
     );
     if (changes.heading === original.heading)
@@ -393,6 +407,20 @@ export function Chapters({
           >
             {t("manuscript-import:nextFinding")}
           </QuietAction>
+          {headingDraft && (
+            <QuietAction
+              disabled={refreshingSplit}
+              onClick={() => {
+                setTarget(undefined);
+                setExpanded(undefined);
+                decidedLine.current = lastDecision.current;
+                lastDecision.current = undefined;
+                applyHeadings();
+              }}
+            >
+              {t("manuscript-import:applyHeadingDecisions")}
+            </QuietAction>
+          )}
         </div>
         {unmatchedChoices.length > 0 && (
           <Notice tone="warning" density="compact">
@@ -424,26 +452,29 @@ export function Chapters({
           </Notice>
         )}
       </div>
-      {(candidates.size > 0 ||
-        (selection.rules.doubtful_headings ?? "auto") !== "auto") && (
+      {(candidates.size > 0 || headingMode !== "auto") && (
         <Field
           label={t("manuscript-import:allDoubtfulHeadings")}
           control={(props) => (
             <select
               {...props}
-              value={selection.rules.doubtful_headings ?? "auto"}
+              value={headingMode}
               aria-disabled={refreshingSplit || undefined}
               onChange={(event) => {
                 if (refreshingSplit) return;
-                setExpanded(undefined);
-                setTarget(undefined);
-                decideHeadings({
-                  ...selection,
-                  rules: {
-                    ...selection.rules,
-                    doubtful_headings: event.target.value as DoubtfulHeadings,
-                  },
-                });
+                stageHeadings(
+                  changeHeadings(
+                    {
+                      ...selection,
+                      rules: {
+                        ...selection.rules,
+                        doubtful_headings: event.target
+                          .value as DoubtfulHeadings,
+                      },
+                    },
+                    lineChoices,
+                  ),
+                );
               }}
             >
               <option value="auto">
