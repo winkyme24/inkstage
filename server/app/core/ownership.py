@@ -322,7 +322,12 @@ class OwnedRepository[Model: OwnedMixin]:
     def visible_rows(self, *extra: ColumnElement[bool]) -> VisibleRows:
         return VisibleRows(self, extra)
 
-    async def create_many(self, rows: Sequence[dict[str, object]]) -> list[Model]:
+    async def create_many(
+        self,
+        rows: Sequence[dict[str, object]],
+        *,
+        options: tuple[ORMOption, ...] = (),
+    ) -> list[Model]:
         if not rows:
             return []
         # Correlate returned rows by ID so SQLite can use multi-row RETURNING.
@@ -347,7 +352,7 @@ class OwnedRepository[Model: OwnedMixin]:
                 }
             )
         result = await self.session.scalars(
-            insert(self.model).returning(self.model),
+            insert(self.model).returning(self.model).options(*options),
             values,
             execution_options={"owner_scope": True, "render_nulls": True},
         )
