@@ -1,7 +1,7 @@
 from pathlib import Path
 from typing import Self
 
-from pydantic import Field, model_validator
+from pydantic import Field, HttpUrl, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 SERVER_DIR = Path(__file__).resolve().parents[2]
@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     action_stale_minutes: int = Field(default=60, ge=1)
     models_file: Path = Path("config/models.example.yaml")
     pricing_file: Path = Path("config/pricing.example.yaml")
+    web_dir: Path | None = None
+    public_url: HttpUrl | None = None
     cookie_secure: bool = True
     master_keys: str | None = Field(default=None, repr=False)
     allow_private_base_urls: bool = False
@@ -33,12 +35,38 @@ class Settings(BaseSettings):
     argon2_memory_cost: int = Field(default=65536, ge=8)
     argon2_parallelism: int = Field(default=4, ge=1)
 
+    @field_validator("public_url")
+    @classmethod
+    def validate_public_url(cls, url: HttpUrl | None) -> HttpUrl | None:
+        if url is not None and (
+            url.username is not None
+            or url.password is not None
+            or url.path != "/"
+            or url.query is not None
+            or url.fragment is not None
+        ):
+            raise ValueError("Public URL must be an HTTP or HTTPS origin")
+        return url
+
+    @property
+    def public_origin(self) -> str | None:
+        return str(self.public_url).removesuffix("/") if self.public_url else None
+
     @model_validator(mode="after")
     def resolve_paths(self) -> Self:
         if self.argon2_memory_cost < 8 * self.argon2_parallelism:
             raise ValueError("Argon2 memory must be at least eight times parallelism")
         self.models_file = (SERVER_DIR / self.models_file).resolve()
         self.pricing_file = (SERVER_DIR / self.pricing_file).resolve()
+        if self.web_dir is not None:
+            self.web_dir = (SERVER_DIR / self.web_dir).resolve()
+        if self.public_url is not None:
+            if "allowed_origins" not in self.model_fields_set:
+                origin = self.public_origin
+                assert origin is not None
+                self.allowed_origins = (origin,)
+            if "cookie_secure" not in self.model_fields_set:
+                self.cookie_secure = self.public_url.scheme == "https"
         if not self.policy_file.is_absolute():
             self.policy_file = SERVER_DIR / self.policy_file
         self.policy_file = self.policy_file.resolve()

@@ -3,8 +3,7 @@
 The backend API: accounts and roles with an append-only audit log, owner-scoped
 projects and encrypted model credentials, a model router with usage metering,
 project settings and rules, and characters and world entries with version history.
-There is no frontend yet. The sections below were written task by task; the API
-reference is the OpenAPI page at `/docs` of a running server.
+The API reference is available at `/docs` of a running server.
 
 ## Setup and run
 
@@ -29,6 +28,17 @@ directory, and created at application or migration startup. Without a database
 URL override, the SQLite file is `<DATA_DIR>/inkstage.db`.
 `server/.env.example` documents every setting. Supported locales are a JSON
 array; only the supplied English and Simplified Chinese catalogues are accepted.
+
+Set `INKSTAGE_WEB_DIR` to the built web app directory containing `index.html`.
+Relative paths are resolved against `server/`. The server can run without a web
+build. With a build, it serves files at the same origin as the API and serves
+`index.html` for client-side routes. Fingerprinted assets under `assets/` can
+be cached for one year. The app shell uses `Cache-Control: no-store`.
+
+`GET /api/meta` is public and remains available during a forced password change.
+It returns the server version, public URL (null if unset), supported locales,
+default locale and `setup_required`. Setup is required while the database has
+zero accounts, counting accounts of every role and status.
 
 The application uses a single process. Each request database dependency owns one
 transaction, committing on success or rolling back on failure. Routes use
@@ -118,12 +128,17 @@ email addresses, passwords, or creative content.
 | `PATCH /api/me` | Optional `display_name` and `locale`; role/status fields are rejected |
 
 The cookie contains a random 256-bit token. Only its SHA-256 digest is stored.
-Cookies are HttpOnly, SameSite=Lax, and Secure by default, lasting 30 days unless
-configured otherwise. For local HTTP only, set `INKSTAGE_COOKIE_SECURE=false`.
-For browser writes (including Swagger), configure `INKSTAGE_ALLOWED_ORIGINS`
-as an exact JSON list, for example `["http://127.0.0.1:8000"]`.
-By default no Origin-bearing write is allowed. Requests without Origin are
-allowed, for CLI/non-browser clients.
+Cookies are HttpOnly and SameSite=Lax, lasting 30 days unless configured otherwise.
+Set `INKSTAGE_PUBLIC_URL` to the HTTP or HTTPS origin users open in their browser,
+for example `http://127.0.0.1:8000` for local Swagger or `https://inkstage.example`
+behind a TLS proxy. This setting adds exactly that origin to the default write
+allowlist and sets the cookie Secure flag according to the scheme.
+`localhost` and `127.0.0.1` are different origins.
+
+Explicit values in `INKSTAGE_ALLOWED_ORIGINS` (a JSON list of exact origins) and
+`INKSTAGE_COOKIE_SECURE` override their derived values independently. Without a
+public URL or explicit overrides, cookies are Secure and writes with an Origin
+header are rejected. CLI requests without an Origin header are allowed.
 
 Login and health remain public without a valid cookie; account/profile endpoints
 require a live session and active account. Login failures for unknown email,
@@ -230,9 +245,9 @@ model output is stored in the metering tables.
 
 1. 运行 `uv sync --locked`，把 `.env.example` 复制为 `.env`。运行
    `uv run python -m app.cli generate-master-key`，把生成的密钥填入
-   `.env` 的 `INKSTAGE_MASTER_KEYS`。本机用 HTTP 时，把
-   `INKSTAGE_COOKIE_SECURE` 改为 `false`，并设置
-   `INKSTAGE_ALLOWED_ORIGINS=["http://127.0.0.1:8000"]`。
+   `.env` 的 `INKSTAGE_MASTER_KEYS`。本机用 HTTP 时，设置
+   `INKSTAGE_PUBLIC_URL=http://127.0.0.1:8000`。若已有
+   `INKSTAGE_COOKIE_SECURE` 或 `INKSTAGE_ALLOWED_ORIGINS`，显式值优先。
 2. 把 `config/models.example.yaml` 复制为 `config/models.yaml`，把
    `text.fast` 和 `text.strong` 下的占位模型换成你实际能用的模型 ID，删除
    未使用的条目。将 `INKSTAGE_MODELS_FILE` 设为 `config/models.yaml`。

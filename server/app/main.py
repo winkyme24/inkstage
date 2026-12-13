@@ -19,6 +19,8 @@ from app.api.credentials import router as credentials_router
 from app.api.entities import router as entities_router
 from app.api.health import router
 from app.api.ideas import router as ideas_router
+from app.api.meta import VERSION
+from app.api.meta import router as meta_router
 from app.api.outline import router as outline_router
 from app.api.playground import router as playground_router
 from app.api.projects import router as projects_router
@@ -30,6 +32,7 @@ from app.core.errors import install_error_handlers
 from app.core.i18n import load_messages
 from app.core.permissions import load_policy
 from app.core.security import LoginThrottle, Passwords
+from app.core.web import WebMount, WebStaticFiles
 from app.db.session import make_engine, make_session_factory
 from app.services.assist.runs import interrupt_stale_runs
 from app.services.runner import Runner
@@ -92,6 +95,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     application = FastAPI(
         title="Inkstage",
+        version=VERSION,
         lifespan=lifespan,
         dependencies=[Depends(enforce_request)],
         docs_url=None,
@@ -102,6 +106,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.state.messages = load_messages()
     install_error_handlers(application)
     application.include_router(router)
+    application.include_router(meta_router)
     application.include_router(auth_router)
     application.include_router(assist_router)
     application.include_router(projects_router)
@@ -125,6 +130,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @application.get("/redoc", include_in_schema=False)
     async def redoc() -> HTMLResponse:
         return get_redoc_html(openapi_url="/openapi.json", title=application.title)
+
+    if configured.web_dir is not None and (configured.web_dir / "index.html").is_file():
+        application.router.routes.append(
+            WebMount("/", app=WebStaticFiles(directory=configured.web_dir), name="web")
+        )
 
     return application
 
