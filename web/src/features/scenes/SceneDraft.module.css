@@ -181,6 +181,19 @@
   -webkit-text-stroke-width: var(--pattern-ruled-stroke);
 }
 
+@supports (field-sizing: content) {
+  .proseGrowth {
+    display: block;
+    contain: inline-size;
+    background: var(--pattern-ruled-background);
+  }
+
+  .manuscript {
+    contain: inline-size;
+    min-block-size: 100%;
+  }
+}
+
 .manuscript:focus {
   outline: var(--width-focus) solid var(--color-focus);
   outline-offset: var(--offset-focus);
