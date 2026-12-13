@@ -253,7 +253,7 @@ class SceneGeneration:
             needs_output_tokens=cap,
             json_schema=(
                 ApproachesOutput.model_json_schema()
-                if self.tool in {"scene_approaches", "scene_revise", "scene_continue"}
+                if self.tool == "scene_approaches"
                 else None
             ),
         )
@@ -506,7 +506,7 @@ class SceneGeneration:
         try:
             trace = (
                 self.prepared.manifest_for_call(0)
-                if self.tool == "scene_approaches"
+                if self.tool in {"scene_approaches", "scene_revise", "scene_continue"}
                 else self.prepared.trace
             )
             if not await self.assist.start_scene(

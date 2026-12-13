@@ -6,7 +6,7 @@
   "editInstruction": "说明",
   "continueInstruction": "说明（可不填）",
   "editRunBusy": "本场正在进行另一项写作，请等它结束后再预览。",
-  "editEarlierRunFound": "找到先前的写作任务了。刚才输入的说明仍保留在这里。",
+  "editEarlierRunFound": "找到先前的写作任务了，可在比稿中查看。",
   "editAdded": "＋ 新增",
   "editRemoved": "新稿没有这一段",
   "editWhitespace": "✎ 段首或段尾的空白有改动",

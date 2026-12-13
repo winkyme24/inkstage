@@ -6,7 +6,7 @@
   "editInstruction": "Instructions",
   "continueInstruction": "Instructions (optional)",
   "editRunBusy": "Another run is in progress for this scene. You can preview this request when it ends.",
-  "editEarlierRunFound": "An earlier run was found. Your current instructions are still here.",
+  "editEarlierRunFound": "An earlier run was found. You can open it in Compare.",
   "editAdded": "＋ Added",
   "editRemoved": "Missing from the revision",
   "editWhitespace": "✎ Leading or trailing whitespace changed",

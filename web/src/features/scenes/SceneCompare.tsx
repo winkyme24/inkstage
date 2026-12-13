@@ -131,8 +131,9 @@ export function SceneCompare({
   }
   const liveBaseId = live && runBaseVersion(live);
   const first = live
-    ? (versions.find(({ id }) => id === liveBaseId) ??
-      versions.find(({ run_id }) => run_id === live.id))
+    ? liveEdit
+      ? versions.find(({ id }) => id === liveBaseId)
+      : versions.find(({ run_id }) => run_id === live.id)
     : paired
       ? candidateParent
       : (selectedLeft ?? latest);
