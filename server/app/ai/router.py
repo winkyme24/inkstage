@@ -1,5 +1,5 @@
 import logging
-from collections.abc import AsyncGenerator, Mapping
+from collections.abc import AsyncGenerator, Callable, Mapping
 from dataclasses import dataclass
 from time import monotonic
 from typing import Literal, cast
@@ -228,6 +228,7 @@ class AiRouter:
         request: TextRequest,
         *,
         explicit: ExplicitModel | None = None,
+        can_start: Callable[[], bool] | None = None,
     ) -> MeteredResult:
         errors: list[str] = []
         number = 0
@@ -241,6 +242,8 @@ class AiRouter:
                 continue
             if prepared is None:
                 continue
+            if can_start is not None and not can_start():
+                raise InvalidRequest().as_app_error()
             credential, ciphertext = prepared
             number += 1
             attempt = Attempt(

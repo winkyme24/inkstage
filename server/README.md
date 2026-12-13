@@ -30,6 +30,8 @@ directory, and created at application or migration startup. Without a database
 URL override, the SQLite file is `<DATA_DIR>/inkstage.db`.
 `server/.env.example` documents every setting. Supported locales are a JSON
 array; only the supplied English and Simplified Chinese catalogues are accepted.
+An empty environment variable is treated as unset, so the corresponding
+`.env` value applies when present and the setting otherwise uses its default.
 
 Set `INKSTAGE_WEB_DIR` to the built web app directory containing `index.html`.
 Relative paths are resolved against `server/`. The server can run without a web
