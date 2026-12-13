@@ -390,9 +390,11 @@ def test_simultaneous_starts_setup_and_restart(
         first, second = spawn(), spawn()
         instance = _wait(lambda: launch_server._read_instance(lock))
         assert instance.setup_token and len(instance.setup_token) == 43
-        primary, duplicate = (
-            (first, second) if instance.pid == first.pid else (second, first)
+        # Windows virtual-environment launchers can wrap the actual Python PID.
+        duplicate = _wait(
+            lambda: next((p for p in (first, second) if p.poll() is not None), None)
         )
+        primary = second if duplicate is first else first
         duplicate_output, _ = duplicate.communicate(timeout=20)
         assert duplicate.returncode == 0
         fragment = hashlib.sha256(f"token={instance.setup_token}".encode()).hexdigest()

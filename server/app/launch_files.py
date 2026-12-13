@@ -80,20 +80,25 @@ if sys.platform == "win32":
             raise PermissionError("Cannot identify the current user") from None
         return f"O:{sid}D:P(A;;FA;;;{sid})"
 
-    def _new_private(path: Path) -> int:
+    @contextmanager
+    def _private_descriptor() -> Iterator[wintypes.LPVOID]:
         descriptor = wintypes.LPVOID()
         if not _from_sddl(_private_sddl(), 1, ctypes.byref(descriptor), None):
             raise ctypes.WinError(ctypes.get_last_error())
-        attributes = _SecurityAttributes(
-            ctypes.sizeof(_SecurityAttributes), descriptor, 0
-        )
         try:
+            yield descriptor
+        finally:
+            _local_free(descriptor)
+
+    def _new_private(path: Path) -> int:
+        with _private_descriptor() as descriptor:
+            attributes = _SecurityAttributes(
+                ctypes.sizeof(_SecurityAttributes), descriptor, 0
+            )
             handle = _create_file(str(path), 0xC0000000, 0x7, attributes, 1, 0x80, None)
             if handle == wintypes.HANDLE(-1).value:
                 raise ctypes.WinError(ctypes.get_last_error())
             return msvcrt.open_osfhandle(handle, os.O_RDWR | os.O_BINARY)
-        finally:
-            _local_free(descriptor)
 
     def _open_existing(path: Path, flags: int) -> int:
         access = 0xC0000000 if flags & os.O_RDWR else 0x80000000
@@ -102,25 +107,36 @@ if sys.platform == "win32":
             raise ctypes.WinError(ctypes.get_last_error())
         return msvcrt.open_osfhandle(handle, flags | os.O_BINARY)
 
-    def _check_access(fd: int) -> None:
-        # Compare the owner and protected DACL of the open handle before reading.
-        owner_and_dacl = 0x5
-        handle = msvcrt.get_osfhandle(fd)
-        size = wintypes.DWORD()
-        _file_security(handle, owner_and_dacl, None, 0, ctypes.byref(size))
-        descriptor = ctypes.create_string_buffer(size.value)
-        if not _file_security(
-            handle, owner_and_dacl, descriptor, size, ctypes.byref(size)
-        ):
-            raise ctypes.WinError(ctypes.get_last_error())
+    _OWNER_AND_DACL = 0x5
+
+    def _canonical_acl(descriptor: wintypes.LPVOID) -> str:
         sddl = wintypes.LPWSTR()
-        if not _to_sddl(descriptor, 1, owner_and_dacl, ctypes.byref(sddl), None):
+        if not _to_sddl(descriptor, 1, _OWNER_AND_DACL, ctypes.byref(sddl), None):
             raise ctypes.WinError(ctypes.get_last_error())
         try:
-            if sddl.value != _private_sddl():
-                raise PermissionError("File does not have the launcher ACL")
+            # Windows may flag a protected DACL as processed for auto inheritance.
+            # The owner, protection flag and access entries must still match.
+            return (sddl.value or "").replace("D:PAI(", "D:P(", 1)
         finally:
             _local_free(ctypes.cast(sddl, wintypes.HLOCAL))
+
+    @cache
+    def _expected_acl() -> str:
+        with _private_descriptor() as descriptor:
+            return _canonical_acl(descriptor)
+
+    def _check_access(fd: int) -> None:
+        # Compare the owner and protected DACL of the open handle before reading.
+        handle = msvcrt.get_osfhandle(fd)
+        size = wintypes.DWORD()
+        _file_security(handle, _OWNER_AND_DACL, None, 0, ctypes.byref(size))
+        descriptor = ctypes.create_string_buffer(size.value)
+        if not _file_security(
+            handle, _OWNER_AND_DACL, descriptor, size, ctypes.byref(size)
+        ):
+            raise ctypes.WinError(ctypes.get_last_error())
+        if _canonical_acl(ctypes.cast(descriptor, wintypes.LPVOID)) != _expected_acl():
+            raise PermissionError("File does not have the launcher ACL")
 
     def try_lock(stream: BinaryIO) -> bool:
         try:
@@ -199,6 +215,7 @@ def private_temp(directory: Path) -> Iterator[tuple[Path, BinaryIO]]:
 
 def write_private(path: Path, data: bytes, *, replace: bool = False) -> None:
     with private_temp(path.parent) as (temporary, stream):
+        _check_access(stream.fileno())
         stream.write(data)
         stream.flush()
         os.fsync(stream.fileno())
