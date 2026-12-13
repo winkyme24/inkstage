@@ -109,6 +109,14 @@ test("project paper starts at the header and fills the viewport", async ({
     "The ferry landing",
   );
   const body = page.getByRole("textbox", { name: "Body" });
+  await expect(body).toHaveCSS("font-family", /^Georgia,/u);
+  const related = page.getByRole("complementary", { name: "Related cards" });
+  const [stamp, cardName] = await Promise.all([
+    related.getByText("R", { exact: true }).boundingBox(),
+    related.getByText("Ferry", { exact: true }).boundingBox(),
+  ]);
+  expect(cardName?.x).toBeGreaterThan(stamp?.x ?? 0);
+  expect(cardName?.y).toBeLessThan((stamp?.y ?? 0) + (stamp?.height ?? 0));
   await expect(body).toHaveCSS(
     "background-image",
     /repeating-linear-gradient/u,
