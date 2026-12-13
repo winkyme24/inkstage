@@ -54,6 +54,9 @@ class LayoutChange(StrictFields):
     scene_id: UUID
     other_scene_id: UUID | None = None
     previous_scene_id: UUID | None = None
+    scene_title: str | None = None
+    other_scene_title: str | None = None
+    previous_scene_title: str | None = None
     chapter: str | None = None
     volume: str | None = None
     affected_scene_ids: list[UUID] = Field(default_factory=list)

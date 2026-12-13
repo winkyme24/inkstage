@@ -35,6 +35,116 @@ async def choose(client, project, scene, text):
     await send(client, "PUT", f"{endpoint}/chosen", json={"version_id": version["id"]})
 
 
+async def test_ranged_report_matches_the_export(client, configured):
+    project = configured[1]
+    endpoint = novel_path(project)
+    outside = await make_scene(client, project, "Outside gap", placed=True)
+    written = await make_scene(client, project, "Inside chapter", placed=True)
+    gap = await make_scene(client, project, "Inside gap", placed=True)
+    excluded = await make_scene(client, project, "Inside omission", placed=True)
+    unplaced = await make_scene(client, project, "Unplaced omission")
+    await choose(client, project, written, "Tide turns.")
+    layout = await send(client, "GET", f"{endpoint}/layout")
+    await send(
+        client,
+        "PUT",
+        f"{endpoint}/layout",
+        json={
+            "revision": layout["revision"],
+            "settings": {**layout["settings"], "missing_text": "omit"},
+            "marks": [
+                {"scene_id": gap["id"], "start": "join"},
+                {"scene_id": excluded["id"], "left_out": True},
+                {"scene_id": unplaced["id"], "left_out": True},
+            ],
+        },
+    )
+    range_query = {"from": 2, "to": 2, "format": "markdown"}
+    report = await send(
+        client,
+        "GET",
+        f"{endpoint}/report",
+        params={**range_query, "include_contents": True},
+    )
+    assert report["not_chosen"] == [gap["id"]]
+    assert outside["id"] not in json.dumps(report)
+    assert report["left_out"] == [excluded["id"]]
+    assert report["unplaced"] == []
+    assert report["contents"][0]["scenes"] == [written["id"], gap["id"]]
+    assert report["missing_text"] == "omit"
+    assert report["characters"] == len("Tide turns.")
+    download = await client.get(f"{endpoint}/export", params=range_query)
+    assert download.status_code == 200
+    assert "Tide turns." in download.text and "Inside gap" not in download.text
+    assert json.loads(download.headers["Inkstage-Output-Report"])["not_chosen"] == 1
+    await send(client, "GET", f"{endpoint}/report", status=422, params={"from": 3})
+
+
+async def test_export_keeps_chapter_start_ids_when_earlier_chapters_change(
+    client, configured
+):
+    project = configured[1]
+    endpoint = novel_path(project)
+    before, first, last, after = [
+        await make_scene(client, project, title, placed=True)
+        for title in ("Before", "First", "Last", "After")
+    ]
+    query = {
+        "format": "txt",
+        "first_scene": first["id"],
+        "last_scene": last["id"],
+    }
+    layout = await send(client, "GET", f"{endpoint}/layout")
+    for before_is_out in (False, True):
+        if before_is_out:
+            layout = await send(
+                client,
+                "PUT",
+                f"{endpoint}/layout",
+                json={
+                    "settings": layout["settings"],
+                    "revision": layout["revision"],
+                    "marks": [{"scene_id": before["id"], "left_out": True}],
+                },
+            )
+        report = await send(
+            client,
+            "GET",
+            f"{endpoint}/report",
+            params={**query, "include_contents": True},
+        )
+        assert [chapter["scene_id"] for chapter in report["contents"]] == [
+            first["id"],
+            last["id"],
+        ]
+        download = await client.get(f"{endpoint}/export", params=query)
+        assert download.status_code == 200
+        assert "First" in download.text and "Last" in download.text
+        assert "Before" not in download.text and "After" not in download.text
+    await send(
+        client,
+        "PUT",
+        f"{endpoint}/layout",
+        json={
+            "settings": layout["settings"],
+            "revision": layout["revision"],
+            "marks": [*layout["marks"], {"scene_id": last["id"], "start": "join"}],
+        },
+    )
+    for route in ("report", "export"):
+        error = await send(
+            client, "GET", f"{endpoint}/{route}", status=409, params=query
+        )
+        assert error["error"]["code"] == "export.range_changed"
+        await send(
+            client,
+            "GET",
+            f"{endpoint}/{route}",
+            status=422,
+            params={**query, "from": 1},
+        )
+
+
 async def test_registry_layout_export_and_isolation(
     client, configured, account_factory, caplog
 ):
@@ -106,7 +216,14 @@ async def test_registry_layout_export_and_isolation(
     assert json.loads(download.headers["Inkstage-Output-Report"]) == {
         key: len(value) if isinstance(value, list) else value
         for key, value in report.items()
+        if key not in {"contents", "layout_revision", "missing_text"}
     }
+    assert report["layout_revision"] == saved["revision"]
+    assert report["contents"] == []
+    with_contents = await send(
+        client, "GET", f"{endpoint}/report", params={"include_contents": True}
+    )
+    assert with_contents["contents"][0]["heading"] == "Exact heading"
     assert "Invented unsaved draft" not in download.text
     assert "Invented chosen text" not in caplog.text
     assert "Exact heading" not in caplog.text
@@ -116,9 +233,8 @@ async def test_registry_layout_export_and_isolation(
     ):
         packaged = await client.get(f"{endpoint}/export", params={"format": fmt})
         assert packaged.status_code == 200 and packaged.headers["content-type"] == mime
-        assert (
-            packaged.headers["content-disposition"]
-            == f'attachment; filename="novel.{fmt}"'
+        assert packaged.headers["content-disposition"].startswith(
+            f"attachment; filename=\"novel.{fmt}\"; filename*=UTF-8''"
         )
         assert (
             packaged.headers["Inkstage-Output-Report"]
@@ -274,7 +390,7 @@ async def test_context_only_delivers_declared_inputs_and_omits_excluded_scenes(
             id="novel", inputs=("scenes",), text_format="prose", capabilities=()
         )
 
-        def report(self, ctx):
+        def report(self, ctx, options):
             assert ctx.settings is None and ctx.marks == () and ctx.project_name == ""
             assert [(s.title, s.text) for s in ctx.assembly.scenes] == [
                 ("Visible scene", "Visible text")
@@ -287,7 +403,7 @@ async def test_context_only_delivers_declared_inputs_and_omits_excluded_scenes(
             id="novel", inputs=("layout",), text_format="prose", capabilities=()
         )
 
-        def report(self, ctx):
+        def report(self, ctx, options):
             assert ctx.settings.form == "novel" and ctx.assembly is None
             assert [str(mark.scene_id) for mark in ctx.marks] == [omitted["id"]]
             return OutputReport()

@@ -1482,6 +1482,22 @@ export interface components {
             /** Updated At */
             updated_at: string | null;
         };
+        /** ContentsChapter */
+        ContentsChapter: {
+            /** Heading */
+            heading: string;
+            /**
+             * Scene Id
+             * Format: uuid
+             */
+            scene_id: string;
+            /** Scenes */
+            scenes: string[];
+            /** Volume Heading */
+            volume_heading: string | null;
+            /** Volume Id */
+            volume_id: string | null;
+        };
         /** ContextBlockSize */
         ContextBlockSize: {
             /** Block */
@@ -2445,13 +2461,19 @@ export interface components {
             form: components["schemas"]["OutputForm"];
             /** Other Scene Id */
             other_scene_id?: string | null;
+            /** Other Scene Title */
+            other_scene_title?: string | null;
             /** Previous Scene Id */
             previous_scene_id?: string | null;
+            /** Previous Scene Title */
+            previous_scene_title?: string | null;
             /**
              * Scene Id
              * Format: uuid
              */
             scene_id: string;
+            /** Scene Title */
+            scene_title?: string | null;
             /** Volume */
             volume?: string | null;
         };
@@ -2891,6 +2913,8 @@ export interface components {
              * @default 0
              */
             characters: number;
+            /** Contents */
+            contents?: components["schemas"]["ContentsChapter"][];
             /** Draft Differs */
             draft_differs?: string[];
             /** Empty Chapters */
@@ -2899,8 +2923,12 @@ export interface components {
             empty_volumes?: string[];
             /** Heading Numbers */
             heading_numbers?: components["schemas"]["NumberNotice"][];
+            /** Layout Revision */
+            layout_revision?: number | null;
             /** Left Out */
             left_out?: string[];
+            /** @default placeholder */
+            missing_text: components["schemas"]["MissingText"];
             /** Not Chosen */
             not_chosen?: string[];
             /** Punctuation */
@@ -6309,6 +6337,8 @@ export interface operations {
                 from?: number | null;
                 to?: number | null;
                 split?: boolean;
+                first_scene?: string | null;
+                last_scene?: string | null;
             };
             header?: never;
             path: {
@@ -6416,7 +6446,15 @@ export interface operations {
     };
     output_report_api_projects__project_id__outputs__form__report_get: {
         parameters: {
-            query?: never;
+            query?: {
+                include_contents?: boolean;
+                format?: components["schemas"]["FileFormat"] | null;
+                from?: number | null;
+                to?: number | null;
+                split?: boolean;
+                first_scene?: string | null;
+                last_scene?: string | null;
+            };
             header?: never;
             path: {
                 project_id: string;

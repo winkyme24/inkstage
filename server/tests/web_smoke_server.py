@@ -79,7 +79,7 @@ def main() -> None:
             args = parser().parse_args(["create-admin", "--email", email])
             asyncio.run(execute(args, Settings(), password))
             local, domain = email.split("@", 1)
-            for suffix in ("adoption-en", "adoption-zh-cn", "arrange"):
+            for suffix in ("adoption-en", "adoption-zh-cn", "arrange", "book"):
                 adoption_email = f"{local}+{suffix}@{domain}"
                 adoption_args = parser().parse_args(
                     ["create-user", "--email", adoption_email, "--role", "user"]
