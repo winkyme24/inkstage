@@ -13,9 +13,12 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-family: var(--font-story);
+  font-size: var(--pattern-empty-description);
+  line-height: var(--pattern-empty-description-leading);
 }
 
 .compare dt {
+  font-size: var(--text-result);
   font-weight: var(--weight-strong);
 }
 

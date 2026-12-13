@@ -29,6 +29,7 @@ export function OutlineTree({
   toggle,
   select,
   language,
+  unplaced,
 }: {
   nodes: TreeNode[];
   label: string;
@@ -37,6 +38,7 @@ export function OutlineTree({
   toggle: (id: string) => void;
   select: (id: string, edit?: EditTarget) => void;
   language: string;
+  unplaced?: boolean;
 }) {
   const { t } = useTranslation();
   const rows = useMemo(() => visibleRows(nodes, closed), [nodes, closed]);
@@ -105,7 +107,12 @@ export function OutlineTree({
   }
 
   return (
-    <div role="tree" aria-label={label} className={styles.tree}>
+    <div
+      role="tree"
+      aria-label={label}
+      className={styles.tree}
+      data-unplaced={unplaced || undefined}
+    >
       {rows.map((row, index) => {
         const { node } = row;
         const branch = node.children.length > 0;
@@ -136,13 +143,11 @@ export function OutlineTree({
             }}
             onKeyDown={(event) => handleKey(event, row, index)}
           >
-            <span
-              className={styles.branch}
-              aria-hidden="true"
-              data-branch={branch || undefined}
-            >
-              {branch && (closed.has(node.id) ? "›" : "⌄")}
-            </span>
+            {branch && (
+              <span className={styles.branch} aria-hidden="true" data-branch>
+                {closed.has(node.id) ? "›" : "⌄"}
+              </span>
+            )}
             <span className={styles.title} lang={language}>
               {node.title}
             </span>

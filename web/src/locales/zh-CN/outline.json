@@ -2,7 +2,6 @@
   "navigation": "脉络",
   "tree": "已安放节点",
   "unplaced": "未安放",
-  "node": "当前节点",
   "title": "标题",
   "body": "正文",
   "purpose": "用意",
@@ -19,13 +18,15 @@
   "involved": "涉及",
   "missingCard": "找不到卡片",
   "noCards": "此节点尚未涉及卡片。",
-  "showCover": "显示封面",
-  "hideCover": "隐藏封面",
   "empty": "开始写脉络",
   "emptyHelp": "用节点安排故事的事件和想法。",
   "addFirst": "添加第一个节点",
   "add": "添加节点",
   "titleRequired": "请输入标题。",
   "notFound": "找不到节点",
-  "selectFirst": "前往第一个节点"
+  "selectFirst": "前往第一个节点",
+  "deletedDraft": "此节点已删除",
+  "deletedDraftHelp": "草稿仍在。你可以复制它，或另存为未安放节点。",
+  "saveUnplaced": "另存为未安放节点",
+  "onlyChangedFields": "保留草稿只保存你改过的字段。"
 }

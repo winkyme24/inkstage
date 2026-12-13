@@ -1,11 +1,15 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, fieldErrors } from "../../api/errors";
+import { QuietAction } from "../../shared/Actions";
 import { ConflictDialog } from "../../shared/ConflictDialog";
 import { Field, GrowingTextarea } from "../../shared/Fields";
 import { Notice } from "../../shared/Notice";
 import { EditorFrame } from "../../shared/ScreenLayout";
+import { PinToggle, StateSelect } from "../../shared/VisualPieces";
+import { isConfirmedDraftRefusal } from "../../shared/draft-store";
 import type { Draft, DraftScope, DraftStore } from "../../shared/draft-store";
 import { useApi } from "../../shell/api-context";
 import {
@@ -14,7 +18,6 @@ import {
   editableFields,
   loadNode,
   patchNode,
-  states,
 } from "./outline-data";
 import type { Editable, NodeDetail } from "./outline-data";
 import type { EditTarget } from "./OutlineTree";
@@ -31,8 +34,15 @@ function editable(node: NodeDetail): Editable {
   return { title, body, purpose, state, pinned };
 }
 
-function sameFields(a: Partial<Editable>, b: Editable) {
-  return editableFields.every((field) => a[field] === b[field]);
+function remainingFields(
+  changes: Partial<Editable>,
+  saved: Editable,
+): Partial<Editable> {
+  return Object.fromEntries(
+    Object.entries(changes).filter(
+      ([field, value]) => saved[field as keyof Editable] !== value,
+    ),
+  );
 }
 
 export function NodeEditor({
@@ -40,6 +50,7 @@ export function NodeEditor({
   scope,
   store,
   language,
+  path,
   editIntent,
   select,
   deleted = false,
@@ -48,6 +59,7 @@ export function NodeEditor({
   scope: DraftScope;
   store: DraftStore;
   language: string;
+  path?: ReactNode;
   editIntent?: EditIntent;
   select: (id: string) => void;
   deleted?: boolean;
@@ -68,7 +80,11 @@ export function NodeEditor({
   const adopted = useRef<Draft<Editable> | undefined>(undefined);
   const [stored, setStored] = useState(() => !draft || store.isStored(draft));
   const [status, setStatus] = useState<SaveStatus>(
-    draft ? { state: "unsaved" } : { state: "idle" },
+    draft?.retryRequired
+      ? { state: "failed", reason: t("drafts:autosavePaused") }
+      : draft
+        ? { state: "unsaved" }
+        : { state: "idle" },
   );
   const [conflict, setConflict] = useState<Conflict | undefined>(() =>
     deleted && draft ? "deleted" : undefined,
@@ -79,6 +95,7 @@ export function NodeEditor({
   const composing = useRef(false);
   const pending = useRef(false);
   const autoBlocked = useRef(deleted || Boolean(draft?.retryRequired));
+  const resumeOnEdit = useRef(false);
   const form = useRef<HTMLDivElement>(null);
   const values = { ...editable(base), ...draft?.fields };
 
@@ -112,7 +129,6 @@ export function NodeEditor({
     const clean = typeof input === "string" ? cleanText(input) : input;
     if (clean !== input) setRemovedControls(true);
     const edited = {
-      ...editable(base),
       ...current.current?.fields,
       [field]: clean,
     };
@@ -125,7 +141,11 @@ export function NodeEditor({
     publish(result.draft);
     setStored(result.stored);
     setErrors((previous) => ({ ...previous, [field]: "" }));
-    setStatus({ state: "unsaved" });
+    if (resumeOnEdit.current && !deleted) {
+      autoBlocked.current = false;
+      resumeOnEdit.current = false;
+    }
+    if (!autoBlocked.current) setStatus({ state: "unsaved" });
     setTiming((value) => value + 1);
     if ((field === "state" || field === "pinned") && !autoBlocked.current)
       void save(false);
@@ -147,14 +167,16 @@ export function NodeEditor({
     setErrors({});
     setRemovedControls(false);
     autoBlocked.current = false;
+    resumeOnEdit.current = false;
   }
 
   function saved(next: NodeDetail, snapshot: Draft<Editable>) {
     const newer = current.current;
+    const remaining = newer && remainingFields(newer.fields, editable(next));
     if (!newer || newer.version === snapshot.version) {
       reset(next);
       setStatus({ state: "saved" });
-    } else if (sameFields(newer.fields, editable(next))) {
+    } else if (!remaining || !Object.keys(remaining).length) {
       store.discard(newer);
       reset(next);
       setStatus({ state: "saved" });
@@ -163,7 +185,7 @@ export function NodeEditor({
         scope,
         next.revision,
         newer.title,
-        newer.fields,
+        remaining,
       );
       if (updated.stored) store.discard(newer);
       setBase(next);
@@ -211,13 +233,18 @@ export function NodeEditor({
       if (next) saved(next, snapshot);
     } catch (failure) {
       autoBlocked.current = true;
+      resumeOnEdit.current = isConfirmedDraftRefusal(failure);
       if (failure instanceof DOMException && failure.name === "AbortError")
         return;
       const reason =
         failure instanceof ApiError
           ? failure.message
           : t("drafts:actionFailed");
-      setStatus({ state: "failed", reason, onRetry: () => void save(true) });
+      setStatus({
+        state: "failed",
+        reason: `${reason} ${t("drafts:autosavePaused")}`,
+        onRetry: () => void save(true),
+      });
       setStored(store.isStored(snapshot));
       if (failure instanceof ApiError) {
         setErrors(fieldErrors(failure, i18n, editableFields));
@@ -271,11 +298,17 @@ export function NodeEditor({
       candidate.revision,
       candidate.title,
       candidate.fields,
+      candidate.retryRequired,
     );
     publish(restored.draft);
     setStored(restored.stored);
-    setStatus({ state: "unsaved" });
+    setStatus(
+      candidate.retryRequired
+        ? { state: "failed", reason: t("drafts:autosavePaused") }
+        : { state: "unsaved" },
+    );
     autoBlocked.current = true;
+    resumeOnEdit.current = !candidate.retryRequired;
     setCandidates((entries) =>
       entries.filter((entry) => entry.version !== candidate.version),
     );
@@ -353,19 +386,40 @@ export function NodeEditor({
 
   return (
     <EditorFrame
-      title={t("outline:node")}
+      title={values.title.trim() || base.title}
+      metadata={{
+        path,
+        state: (
+          <StateSelect
+            state={values.state}
+            onChange={(state) => update("state", state)}
+          />
+        ),
+        pin: (
+          <PinToggle
+            pinned={values.pinned}
+            onChange={(pinned) => update("pinned", pinned)}
+          />
+        ),
+      }}
       status={
         stored
-          ? status
+          ? status.state === "idle"
+            ? { state: "saved" }
+            : status
           : { state: "failed", reason: t("outline:storageFailed") }
       }
-      onSave={() => (conflict ? setConflict(conflict) : void save(true))}
+      onSave={
+        draft
+          ? () => (conflict ? setConflict(conflict) : void save(true))
+          : undefined
+      }
       actions={
         draft &&
         status.state !== "saving" && (
-          <button type="button" onClick={() => discard()}>
+          <QuietAction onClick={() => discard()}>
             {t("outline:discardDraft")}
-          </button>
+          </QuietAction>
         )
       }
     >
@@ -385,6 +439,8 @@ export function NodeEditor({
             </Notice>
           ))}
       {removedControls && <Notice>{t("outline:controlsRemoved")}</Notice>}
+      {errors.state && <Notice tone="warning">{errors.state}</Notice>}
+      {errors.pinned && <Notice tone="warning">{errors.pinned}</Notice>}
       <div
         className={styles.fields}
         ref={form}
@@ -399,7 +455,7 @@ export function NodeEditor({
       >
         <Field
           label={t("outline:title")}
-          manuscript
+          variant="compact"
           error={errors.title}
           hint={
             Array.from(values.title).length >= 180
@@ -410,23 +466,27 @@ export function NodeEditor({
               : undefined
           }
           control={(props) => (
-            <input
+            <GrowingTextarea
               {...props}
+              variant="title"
               name="title"
               lang={language}
               value={values.title}
-              onChange={(event) => update("title", event.target.value)}
+              onChange={(value) =>
+                update("title", value.replace(/[\r\n]+/gu, " "))
+              }
             />
           )}
         />
         <Field
           label={t("outline:body")}
-          manuscript
+          variant="ruled"
           error={errors.body}
           control={(props) => (
             <GrowingTextarea
               {...props}
-              className={styles.body}
+              variant="ruled"
+              rows={4}
               name="body"
               lang={language}
               limit={4000}
@@ -437,12 +497,13 @@ export function NodeEditor({
         />
         <Field
           label={t("outline:purpose")}
-          manuscript
+          variant="ruled"
           error={errors.purpose}
           control={(props) => (
             <GrowingTextarea
               {...props}
-              className={styles.purpose}
+              variant="ruled"
+              rows={3}
               name="purpose"
               lang={language}
               limit={1000}
@@ -451,43 +512,23 @@ export function NodeEditor({
             />
           )}
         />
-        <Field
-          label={t("outline:state")}
-          error={errors.state}
-          control={(props) => (
-            <select
-              {...props}
-              name="state"
-              value={values.state}
-              onChange={(event) =>
-                update("state", event.target.value as Editable["state"])
-              }
-            >
-              {states.map((state) => (
-                <option key={state} value={state}>
-                  {t(`common:codes.State.${state}`)}
-                </option>
-              ))}
-            </select>
-          )}
-        />
-        <Field
-          label={t("outline:pin")}
-          error={errors.pinned}
-          control={(props) => (
-            <input
-              {...props}
-              type="checkbox"
-              name="pinned"
-              checked={values.pinned}
-              onChange={(event) => update("pinned", event.target.checked)}
-            />
-          )}
-        />
       </div>
       {conflict && (
         <ConflictDialog
           fields={comparison()}
+          lang={language}
+          note={
+            conflict === "deleted" ? undefined : t("outline:onlyChangedFields")
+          }
+          deleted={
+            conflict === "deleted"
+              ? {
+                  title: t("outline:deletedDraft"),
+                  description: t("outline:deletedDraftHelp"),
+                  restoreLabel: t("outline:saveUnplaced"),
+                }
+              : undefined
+          }
           onClose={() => setConflict(undefined)}
           keepMine={
             conflict === "deleted"
