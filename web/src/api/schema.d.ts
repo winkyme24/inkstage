@@ -3390,6 +3390,7 @@ export interface components {
              * @default true
              */
             auto_context: boolean;
+            screenplay_tier?: components["schemas"]["Tier"] | null;
             /**
              * Second Review
              * @default false
@@ -3839,6 +3840,19 @@ export interface components {
             /** Title */
             title?: string | null;
         };
+        /** @enum {string} */
+        ScreenplayLineKind: "scene" | "action" | "speech" | "transition";
+        /** ScreenplayLinePresentation */
+        ScreenplayLinePresentation: {
+            /** Aside */
+            aside?: string | null;
+            /**
+             * Doubtful
+             * @default false
+             */
+            doubtful: boolean;
+            kind: components["schemas"]["ScreenplayLineKind"];
+        };
         /** ScreenplayNoRoom */
         ScreenplayNoRoom: {
             /** Length */
@@ -3868,6 +3882,8 @@ export interface components {
             budget_unreliable: boolean;
             /** Calls */
             calls: number;
+            /** Context Digest */
+            context_digest: string;
             estimate: components["schemas"]["SceneCostEstimate"] | null;
             /** No Room */
             no_room: components["schemas"]["ScreenplayNoRoom"][];
@@ -3922,6 +3938,8 @@ export interface components {
         ScreenplaySelection: {
             /** Scene Ids */
             scene_ids: string[];
+            /** @default strong */
+            tier: components["schemas"]["Tier"];
         };
         /** ScreenplayState */
         ScreenplayState: {
@@ -4312,6 +4330,8 @@ export interface components {
              * Format: uuid
              */
             scene_id: string;
+            /** Screenplay Lines */
+            screenplay_lines?: components["schemas"]["ScreenplayLinePresentation"][] | null;
             /** Source Version Id */
             source_version_id: string | null;
             stop: components["schemas"]["Stop"] | null;

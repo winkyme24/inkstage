@@ -361,6 +361,10 @@ async def enqueue(
                 error_message(request, "scenes.extra_remarks_delimiter"),
                 error_message(request, "scenes.base_erased"),
                 error_message(request, "scenes.adaptation_cut"),
+                expected_context=data.scene_submission.context_digest
+                if data.scene_submission is not None
+                else None,
+                tier=data.options.screenplay_tier or "strong",
             )
     assist.runner.spawn(
         run.id,
@@ -376,7 +380,9 @@ async def preview_adaptation(
     data: ScreenplaySelection, store: ReadStore, request: Request
 ) -> ScreenplayPreview:
     prompts = await run_in_threadpool(screenplay_prompts)
-    return await screenplay_preview(store, data.scene_ids, prompts, service(request).ai)
+    return await screenplay_preview(
+        store, data.scene_ids, prompts, service(request).ai, data.tier
+    )
 
 
 @router.get("")

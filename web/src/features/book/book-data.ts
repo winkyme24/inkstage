@@ -21,9 +21,12 @@ export type EditedSetting = Exclude<
   "form" | "schema_version" | "imported_front_matter"
 >;
 
-export const layoutPath = (projectId: string) => ({
+export const layoutPath = (
+  projectId: string,
+  form: Schema["OutputForm"] = "novel",
+) => ({
   project_id: projectId,
-  form: "novel" as const,
+  form,
 });
 export const markKey = (id: string) => `mark:${id}`;
 export const settingKey = (field: EditedSetting) => `setting:${field}`;
@@ -193,13 +196,14 @@ export async function loadBookReport(
   projectId: string,
   signal?: AbortSignal,
   options?: ExportRange & { format?: OutputFormat },
+  form: Schema["OutputForm"] = "novel",
 ) {
   const { data } = await api.GET(
     "/api/projects/{project_id}/outputs/{form}/report",
     {
       params: {
-        path: layoutPath(projectId),
-        query: { include_contents: true, ...options },
+        path: layoutPath(projectId, form),
+        query: { include_contents: form === "novel", ...options },
       },
       signal,
     },
@@ -219,6 +223,9 @@ export async function loadBookReport(
     removed_characters: [],
     chapters: [],
     contents: [],
+    not_adapted: [],
+    prose_changed: [],
+    doubtful_lines: [],
     layout_revision: null,
     ...data,
     missing_text: data.missing_text ?? "placeholder",
@@ -236,11 +243,15 @@ export async function downloadBook(
   projectId: string,
   format: OutputFormat,
   range: ExportRange & { split?: boolean },
+  form: Schema["OutputForm"] = "novel",
 ) {
   const { data, response } = await api.GET(
     "/api/projects/{project_id}/outputs/{form}/export",
     {
-      params: { path: layoutPath(projectId), query: { format, ...range } },
+      params: {
+        path: layoutPath(projectId, form),
+        query: { format, ...range },
+      },
       parseAs: "blob",
     },
   );

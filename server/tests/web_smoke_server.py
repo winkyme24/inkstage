@@ -95,6 +95,7 @@ def main() -> None:
                 "help-cards",
                 "scene-runs-en",
                 "scene-runs-zh-cn",
+                "script",
             ):
                 fixture_email = f"{local}+{suffix}@{domain}"
                 fixture_args = parser().parse_args(

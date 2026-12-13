@@ -7,6 +7,7 @@ from uuid import UUID
 from pydantic import Field, model_validator
 
 from app.ai.router import AiRouter
+from app.ai.types import Tier
 from app.core.errors import AppError
 from app.core.user_text import STORED_TEXT
 from app.db.models import (
@@ -61,6 +62,7 @@ from app.services.screenplay_outcomes import ScreenplaySceneOutcome
 
 class ScreenplaySelection(StrictFields):
     scene_ids: Annotated[list[UUID], Field(min_length=1, max_length=10)]
+    tier: Tier = "strong"
 
     @model_validator(mode="after")
     def unique_scenes(self) -> Self:
@@ -91,6 +93,7 @@ class ScreenplayNoRoom(StrictFields):
 
 
 class ScreenplayPreview(StrictFields):
+    context_digest: str
     scenes: list[ScreenplayScenePreview]
     skipped_scene_ids: list[UUID]
     no_room: list[ScreenplayNoRoom]
@@ -310,10 +313,12 @@ async def prepare_screenplay_calls(
 
 
 async def quote_screenplay_calls(
-    ai: AiRouter, store: SceneStore, prepared: list[ScreenplayCall]
+    ai: AiRouter, store: SceneStore, prepared: list[ScreenplayCall], tier: Tier
 ) -> tuple[list[tuple[ScreenplayCall, OutputQuote]], list[ScreenplayNoRoom]]:
     lengths = [item.call.output_characters or 0 for item in prepared]
-    quotes = await output_quotes(ai, store, "screenplay_adapt", lengths)
+    quotes = await output_quotes(
+        ai, store, "screenplay_adapt", lengths, tier_override=tier
+    )
     available = []
     no_room = []
     for item, length, quote in zip(prepared, lengths, quotes, strict=True):
@@ -351,14 +356,36 @@ def batch_pricing(
     )
 
 
+def batch_digest(
+    available: list[tuple[ScreenplayCall, OutputQuote]],
+    no_room: list[ScreenplayNoRoom],
+    omitted: list[UUID],
+    tier: Tier,
+) -> str:
+    return hash_text(
+        wire(
+            {
+                "calls": [
+                    [str(item.scene.id), item.preview.context_digest, quote.tokens]
+                    for item, quote in available
+                ],
+                "no_room": [item.model_dump(mode="json") for item in no_room],
+                "omitted": [str(identifier) for identifier in omitted],
+                "tier": tier,
+            }
+        )
+    )
+
+
 async def screenplay_preview(
     store: SceneStore,
     scene_ids: list[UUID],
     prompts: tuple[Prompt, Prompt],
     ai: AiRouter,
+    tier: Tier = "strong",
 ) -> ScreenplayPreview:
     prepared, omitted = await prepare_screenplay_calls(store, scene_ids, prompts)
-    available, no_room = await quote_screenplay_calls(ai, store, prepared)
+    available, no_room = await quote_screenplay_calls(ai, store, prepared, tier)
     status = batch_pricing(available)
     writing = Writing.model_validate(store.project.writing, context=STORED_TEXT)
     every_run = project_budget(writing) == 0
@@ -408,6 +435,7 @@ async def screenplay_preview(
                 ),
             )
     return ScreenplayPreview(
+        context_digest=batch_digest(available, no_room, omitted, tier),
         scenes=scenes,
         skipped_scene_ids=omitted,
         no_room=no_room,
@@ -433,12 +461,19 @@ async def prepare_screenplay_generation(
     delimiter_remark: str,
     erased_base_remark: str,
     cut_remark: str,
+    *,
+    expected_context: str | None = None,
+    tier: Tier = "strong",
 ) -> SceneGeneration:
     selection = anchored_scene_ids(run.anchor)
     prepared, omitted = await prepare_screenplay_calls(
         store, [UUID(value) for value in selection], prompts
     )
-    available, no_room = await quote_screenplay_calls(assist.ai, store, prepared)
+    available, no_room = await quote_screenplay_calls(assist.ai, store, prepared, tier)
+    if expected_context is not None and expected_context != batch_digest(
+        available, no_room, omitted, tier
+    ):
+        raise AppError("scenes.submission_changed", 409)
     pricing_status = batch_pricing(available)
     writing = Writing.model_validate(store.project.writing, context=STORED_TEXT)
     skipped = await confirm_screenplay_budget(
@@ -513,4 +548,5 @@ async def prepare_screenplay_generation(
         delimiter_remark,
         erased_base_remark,
         adaptation_cut_remark=cut_remark,
+        adaptation_tier=tier,
     )

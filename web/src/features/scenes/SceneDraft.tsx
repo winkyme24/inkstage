@@ -27,9 +27,11 @@ import {
   replaceProse,
   saveVersion,
   setChoice,
+  setScreenplayChoice,
+  screenplayResource,
   writeProse,
 } from "./draft-data";
-import type { ProseDraft, SceneVersion } from "./draft-data";
+import type { ProseDraft, SceneVersion, WritingFormat } from "./draft-data";
 import { sceneKeys } from "./keys";
 import { scopeFor } from "./scene-data";
 import type { Scene } from "./scene-data";
@@ -57,7 +59,9 @@ type Props = {
   scene: Scene;
   store: DraftStore;
   onPlan: () => void;
-  onSceneSaved: (scene: Scene) => void;
+  onSceneSaved?: (scene: Scene) => void;
+  onFormatSaved?: () => void;
+  format?: WritingFormat;
   sceneRefreshNotice?: ReactNode;
   comparing?: boolean;
   onWrite?: () => void;
@@ -70,8 +74,16 @@ export function SceneDraft(props: Props) {
   const api = useApi();
   const project = useProject();
   const query = useQuery({
-    queryKey: sceneKeys.draft(project.id, props.scene.id),
-    queryFn: ({ signal }) => loadProse(api, project.id, props.scene.id, signal),
+    queryKey: sceneKeys.draft(project.id, props.scene.id, props.format),
+    queryFn: ({ signal }) =>
+      loadProse(
+        api,
+        project.id,
+        props.scene.id,
+        signal,
+        undefined,
+        props.format,
+      ),
     structuralSharing: (previous, incoming) =>
       newestProse(previous as ProseDraft | undefined, incoming as ProseDraft),
   });
@@ -84,7 +96,7 @@ export function SceneDraft(props: Props) {
     );
   return query.data ? (
     <DraftEditor
-      key={props.scene.id}
+      key={`${props.scene.id}:${props.format ?? "prose"}`}
       {...props}
       record={query.data}
       backgroundNotice={
@@ -142,6 +154,8 @@ function DraftEditor({
   record,
   onPlan,
   onSceneSaved,
+  onFormatSaved,
+  format,
   backgroundNotice,
   sceneRefreshNotice,
   comparing,
@@ -157,8 +171,14 @@ function DraftEditor({
   const titleId = useId();
   const countId = useId();
   const scope = useMemo(
-    () => scopeFor(account.id, project.id, proseResource, scene.id),
-    [account.id, project.id, scene.id],
+    () =>
+      scopeFor(
+        account.id,
+        project.id,
+        format === "screenplay" ? screenplayResource : proseResource,
+        scene.id,
+      ),
+    [account.id, project.id, scene.id, format],
   );
   const [history, setHistory] = useState(false);
   const [historyDialog, setHistoryDialog] = useState(false);
@@ -177,23 +197,25 @@ function DraftEditor({
   const taking = useRef(false);
   const resolution = useRef<"mine" | "other" | undefined>(undefined);
   const versions = useQuery({
-    queryKey: sceneKeys.versions(project.id, scene.id),
-    queryFn: ({ signal }) => listVersions(api, project.id, scene.id, signal),
+    queryKey: sceneKeys.versions(project.id, scene.id, format),
+    queryFn: ({ signal }) =>
+      listVersions(api, project.id, scene.id, signal, format),
   });
 
   function refresh() {
+    onFormatSaved?.();
     void cache.invalidateQueries({ queryKey: sceneKeys.list(project.id) });
     void cache.invalidateQueries({
       queryKey: sceneKeys.detail(project.id, scene.id),
     });
     void cache.invalidateQueries({
-      queryKey: sceneKeys.versions(project.id, scene.id),
+      queryKey: sceneKeys.versions(project.id, scene.id, format),
     });
   }
 
   function remember(next: ProseDraft) {
     cache.setQueryData<ProseDraft>(
-      sceneKeys.draft(project.id, scene.id),
+      sceneKeys.draft(project.id, scene.id, format),
       (previous) => newestProse(previous, next),
     );
     return next;
@@ -211,7 +233,17 @@ function DraftEditor({
       ...fields,
       revision: revision ?? previous.revision,
     }),
-    load: async () => remember(await loadProse(api, project.id, scene.id)),
+    load: async () =>
+      remember(
+        await loadProse(
+          api,
+          project.id,
+          scene.id,
+          undefined,
+          undefined,
+          format,
+        ),
+      ),
     write: async (snapshot) => remember(await writeProse(api, snapshot)),
     onSaved: refresh,
     automatic: true,
@@ -341,41 +373,57 @@ function DraftEditor({
       const revision = confirmed.record.revision;
       switch (action.kind) {
         case "save":
-          await saveVersion(api, project.id, scene.id, {
-            draft_revision: revision,
-          });
+          await saveVersion(
+            api,
+            project.id,
+            scene.id,
+            {
+              draft_revision: revision,
+            },
+            format,
+          );
           setSubmitted(t("scenes:versionSaved"));
           break;
         case "chooseDraft":
-          onSceneSaved(
-            await setChoice(api, project.id, scene.id, {
-              draft_revision: revision,
-            }),
-          );
-          break;
         case "choose":
-          onSceneSaved(
-            await setChoice(api, project.id, scene.id, {
-              version_id: action.version.id,
-            }),
-          );
+        case "clear": {
+          const choice =
+            action.kind === "chooseDraft"
+              ? { draft_revision: revision }
+              : action.kind === "choose"
+                ? { version_id: action.version.id }
+                : undefined;
+          if (format === "screenplay")
+            await setScreenplayChoice(api, project.id, scene.id, choice);
+          else
+            onSceneSaved?.(await setChoice(api, project.id, scene.id, choice));
           break;
-        case "clear":
-          onSceneSaved(await setChoice(api, project.id, scene.id));
-          break;
+        }
         case "replace":
         case "restoreChosen": {
-          const next = await replaceProse(api, project.id, scene.id, {
-            revision,
-            version_id: action.version.id,
-          });
+          const next = await replaceProse(
+            api,
+            project.id,
+            scene.id,
+            {
+              revision,
+              version_id: action.version.id,
+            },
+            format,
+          );
           remember(next);
           setHistory(false);
           if (comparing) onWrite?.();
           break;
         }
         case "erase":
-          await eraseVersion(api, project.id, scene.id, action.version.id);
+          await eraseVersion(
+            api,
+            project.id,
+            scene.id,
+            action.version.id,
+            format,
+          );
           break;
       }
       refresh();
@@ -402,16 +450,28 @@ function DraftEditor({
         const fields = draftText(snapshot);
         if (keep === "mine")
           return remember(
-            await replaceProse(api, project.id, scene.id, {
-              ...fields,
-              revision: other.revision,
-              resolve_conflict: true,
-            }),
+            await replaceProse(
+              api,
+              project.id,
+              scene.id,
+              {
+                ...fields,
+                revision: other.revision,
+                resolve_conflict: true,
+              },
+              format,
+            ),
           );
-        await saveVersion(api, project.id, scene.id, {
-          draft_revision: other.revision,
-          ...fields,
-        });
+        await saveVersion(
+          api,
+          project.id,
+          scene.id,
+          {
+            draft_revision: other.revision,
+            ...fields,
+          },
+          format,
+        );
         return remember(other);
       });
       if (!ok)
@@ -428,9 +488,24 @@ function DraftEditor({
 
   const actionText = {
     save: [t("scenes:saveVersion"), t("scenes:saveVersionHelp")],
-    chooseDraft: [t("scenes:chooseDraft"), t("scenes:chooseDraftHelp")],
-    choose: [t("scenes:chooseVersion"), t("scenes:chooseVersionHelp")],
-    clear: [t("scenes:clearChoice"), t("scenes:clearChoiceHelp")],
+    chooseDraft: [
+      t("scenes:chooseDraft"),
+      format === "screenplay"
+        ? t("script:chooseDraftHelp")
+        : t("scenes:chooseDraftHelp"),
+    ],
+    choose: [
+      t("scenes:chooseVersion"),
+      format === "screenplay"
+        ? t("script:chooseVersionHelp")
+        : t("scenes:chooseVersionHelp"),
+    ],
+    clear: [
+      t("scenes:clearChoice"),
+      format === "screenplay"
+        ? t("script:clearChoiceHelp")
+        : t("scenes:clearChoiceHelp"),
+    ],
     replace: [t("scenes:replaceDraft"), t("scenes:replaceDraftHelp")],
     restoreChosen: [t("scenes:restoreChosen"), t("scenes:replaceDraftHelp")],
     erase: [
@@ -517,7 +592,7 @@ function DraftEditor({
             </nav>
           )}
           <div className={styles.compareContent}>
-            {comparing && (
+            {comparing && format !== "screenplay" && (
               <div
                 hidden={mixing}
                 className={styles.runShelf}
@@ -569,6 +644,7 @@ function DraftEditor({
             {versions.data && (
               <SceneCompare
                 scene={scene}
+                format={format}
                 versions={versions.data}
                 mixing={mixing}
                 live={mixing ? undefined : live}
@@ -584,7 +660,9 @@ function DraftEditor({
               />
             )}
           </div>
-          {comparing && !mixing && <CompareInvolved scene={scene} />}
+          {comparing && !mixing && format !== "screenplay" && (
+            <CompareInvolved scene={scene} />
+          )}
         </section>
       )}
       {!comparing && !mixing && mixFailure && (
@@ -593,6 +671,7 @@ function DraftEditor({
       {history ? (
         <VersionHistory
           scene={scene}
+          format={format}
           store={store}
           onDialog={setHistoryDialog}
           choose={(version) => open({ kind: "choose", version })}

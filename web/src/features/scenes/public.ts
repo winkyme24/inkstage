@@ -1,1 +1,6 @@
 export { WrittenAs } from "./WrittenAs";
+export { SceneDraft } from "./SceneDraft";
+export { loadVersion } from "./draft-data";
+export { loadScene, loadScenes, scenePath } from "./scene-data";
+export { readSceneRun, stopSceneRun } from "./run-data";
+export { SceneRunCost } from "./SceneRunPreview";

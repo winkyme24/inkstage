@@ -12,7 +12,7 @@ import {
 import { useApi } from "../../shell/api-context";
 import { useProject } from "../../shell/project-context";
 import { loadVersion } from "./draft-data";
-import type { SceneVersion } from "./draft-data";
+import type { SceneVersion, WritingFormat } from "./draft-data";
 import type { SceneRun } from "./run-data";
 import { sceneKeys } from "./keys";
 import type { Scene } from "./scene-data";
@@ -29,6 +29,7 @@ type CompareActions = {
 
 export function SceneCompare({
   scene,
+  format,
   versions,
   mixing,
   live,
@@ -36,6 +37,7 @@ export function SceneCompare({
   ...actions
 }: CompareActions & {
   scene: Scene;
+  format?: WritingFormat;
   versions: SceneVersion[];
   mixing: boolean;
   live?: SceneRun;
@@ -134,6 +136,7 @@ export function SceneCompare({
                 <ReadingPage
                   key={version.id}
                   scene={scene}
+                  format={format}
                   version={version}
                   destination={destination}
                   {...actions}
@@ -184,6 +187,7 @@ export function SceneCompare({
 
 function ReadingPage({
   scene,
+  format,
   version,
   choose,
   replace,
@@ -192,6 +196,7 @@ function ReadingPage({
   destination,
 }: CompareActions & {
   scene: Scene;
+  format?: WritingFormat;
   version: SceneVersion;
   destination: string;
 }) {
@@ -201,9 +206,9 @@ function ReadingPage({
   const [inserted, setInserted] = useState<number>();
   const [taking, setTaking] = useState<number>();
   const data = useQuery({
-    queryKey: sceneKeys.version(project.id, scene.id, version.id),
+    queryKey: sceneKeys.version(project.id, scene.id, version.id, format),
     queryFn: ({ signal }) =>
-      loadVersion(api, project.id, scene.id, version.id, signal),
+      loadVersion(api, project.id, scene.id, version.id, signal, format),
   });
   const chosen = version.id === scene.chosen_version_id;
   const number = t("scenes:versionNumber", { number: version.version_number });

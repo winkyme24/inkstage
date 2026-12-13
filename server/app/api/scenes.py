@@ -45,7 +45,7 @@ from app.services.scene_data import (
 )
 from app.services.scene_versions import SceneVersions
 from app.services.scenes import SceneStore
-from app.services.screenplay_reader import read_screenplay
+from app.services.screenplay_reader import ScreenplayLineKind, read_screenplay
 
 router = APIRouter(prefix="/api/projects/{project_id}/scenes")
 
@@ -103,9 +103,18 @@ class VersionSummary(BaseModel):
     unknown_cost_calls: int | None = None
 
 
+class ScreenplayLinePresentation(StrictFields):
+    kind: ScreenplayLineKind
+    doubtful: bool = False
+    aside: str | None = None
+
+
 class VersionDetail(VersionSummary):
     content: VersionText
     manifest: SceneManifest | None
+    screenplay_lines: list[ScreenplayLinePresentation] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class DraftResponse(DraftText):
@@ -486,7 +495,18 @@ async def get_version(
     row = await SceneVersions(store, format).get_version(
         scene_id, version_id, deleted=deleted
     )
-    return version_detail(row, await version_costs(store, [row]))
+    detail = version_detail(row, await version_costs(store, [row]))
+    if format == "screenplay":
+        people = await screenplay_speakers(store.session, store.project)
+        reading = read_screenplay(detail.content.text, people)
+        doubtful = set(reading.doubtful_lines)
+        detail.screenplay_lines = [
+            ScreenplayLinePresentation(
+                kind=line.kind, doubtful=number in doubtful, aside=line.aside
+            )
+            for number, line in enumerate(reading.lines, 1)
+        ]
+    return detail
 
 
 @router.patch("/{scene_id}/versions/{version_id}")

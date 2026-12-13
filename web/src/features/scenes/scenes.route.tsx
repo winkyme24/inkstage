@@ -3,7 +3,7 @@ import { registerNavigation } from "../../shell/navigation";
 import { registerShellRoute } from "../../shell/routes";
 import { Scenes } from "./Scenes";
 import { WritingSettings } from "./WritingSettings";
-import { proseResource, writeProse } from "./draft-data";
+import { proseResource, screenplayResource, writeProse } from "./draft-data";
 
 registerNavigation({
   id: "scenes",
@@ -19,5 +19,10 @@ registerShellRoute({
 });
 registerDraftWriter(
   proseResource,
+  async (api, draft) => (await writeProse(api, draft)).revision,
+);
+
+registerDraftWriter(
+  screenplayResource,
   async (api, draft) => (await writeProse(api, draft)).revision,
 );

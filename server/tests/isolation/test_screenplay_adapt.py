@@ -1,6 +1,6 @@
 import asyncio
 import re
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -792,6 +792,64 @@ async def test_selection_respects_layout_limits_and_isolation(
     await login(client, outsider.email)
     await send(client, "POST", preview, status=404, json={"scene_ids": [one]})
     assert not fake.requests
+
+
+async def test_screenplay_submission_is_pinned_and_recovers_without_replaying(
+    app, client, configured
+):
+    project = configured[1]
+    scene, url, prose_id = await with_prose(client, project, "The bell rang.")
+    fake = setup(
+        app, configured, [Shot("场景：站台\n△ 风起。\n旅客（画外音）：等候。")]
+    )
+    endpoint = PREFIX.format(project_id=project)
+    preview = await send(
+        client, "POST", endpoint + "/screenplay-preview", json={"scene_ids": [scene]}
+    )
+    submission = {
+        "previous_run_id": None,
+        "context_digest": preview["context_digest"],
+    }
+    token = str(uuid4())
+    payload = adaptation_body([scene], session_id=token, scene_submission=submission)
+    await send(
+        client,
+        "POST",
+        endpoint,
+        status=409,
+        json={
+            **payload,
+            "scene_submission": {**submission, "context_digest": "0" * 64},
+        },
+    )
+    assert not fake.requests
+    run = await send(client, "POST", endpoint, status=202, json=payload)
+    result = await terminal(client, f"{endpoint}/{run['id']}")
+    assert result["status"] == "succeeded"
+    recovered = await send(client, "POST", endpoint, status=202, json=payload)
+    assert recovered["id"] == run["id"]
+    await send(
+        client,
+        "POST",
+        endpoint,
+        status=409,
+        json={**payload, "session_id": str(uuid4())},
+    )
+    assert len(fake.requests) == 1
+    version_id = result["scene_outcomes"][0]["version_id"]
+    version = await send(
+        client, "GET", f"{url}/versions/{version_id}", params={"format": "screenplay"}
+    )
+    assert [line["kind"] for line in version["screenplay_lines"]] == [
+        "scene",
+        "action",
+        "speech",
+    ]
+    assert version["screenplay_lines"][-1]["aside"] == "画外音"
+    assert version["source_version_id"] == prose_id
+    assert (await send(client, "GET", f"{url}/versions/{prose_id}"))["content"][
+        "text"
+    ] == "The bell rang."
 
 
 async def test_ten_scenes_are_dispatched_in_selection_order(app, client, configured):

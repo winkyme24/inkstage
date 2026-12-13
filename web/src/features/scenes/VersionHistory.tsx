@@ -18,7 +18,7 @@ import { useApi } from "../../shell/api-context";
 import { useProject } from "../../shell/project-context";
 import { useSignedInUser } from "../../shell/user-context";
 import { listVersions, loadVersion, saveVersionNote } from "./draft-data";
-import type { SceneVersion } from "./draft-data";
+import type { SceneVersion, WritingFormat } from "./draft-data";
 import { sceneKeys } from "./keys";
 import type { Scene } from "./scene-data";
 import { scopeFor } from "./scene-data";
@@ -57,12 +57,14 @@ export function ErasureWarning() {
 
 export function VersionHistory({
   scene,
+  format,
   store,
   onDialog,
   clear,
   ...actions
 }: VersionActions & {
   scene: Scene;
+  format?: WritingFormat;
   store: DraftStore;
   onDialog: (open: boolean) => void;
   clear: () => void;
@@ -72,8 +74,9 @@ export function VersionHistory({
   const project = useProject();
   const [openId, setOpenId] = useState<string>();
   const query = useQuery({
-    queryKey: sceneKeys.versions(project.id, scene.id),
-    queryFn: ({ signal }) => listVersions(api, project.id, scene.id, signal),
+    queryKey: sceneKeys.versions(project.id, scene.id, format),
+    queryFn: ({ signal }) =>
+      listVersions(api, project.id, scene.id, signal, format),
   });
   const versions = query.data ?? [];
   const open = versions.find(({ id }) => id === openId);
@@ -213,6 +216,7 @@ export function VersionHistory({
         <ReadVersion
           key={open.id}
           scene={scene}
+          format={format}
           store={store}
           version={open}
           title={title(open)}
@@ -237,6 +241,7 @@ export function VersionHistory({
 
 function ReadVersion({
   scene,
+  format,
   store,
   version,
   title,
@@ -244,6 +249,7 @@ function ReadVersion({
   ...actions
 }: VersionActions & {
   scene: Scene;
+  format?: WritingFormat;
   store: DraftStore;
   version: SceneVersion;
   title: string;
@@ -260,9 +266,9 @@ function ReadVersion({
     [account.id, project.id, version.id],
   );
   const query = useQuery({
-    queryKey: sceneKeys.version(project.id, scene.id, version.id),
+    queryKey: sceneKeys.version(project.id, scene.id, version.id, format),
     queryFn: ({ signal }) =>
-      loadVersion(api, project.id, scene.id, version.id, signal),
+      loadVersion(api, project.id, scene.id, version.id, signal, format),
   });
   const editor = useDraftedRecord({
     store,
@@ -274,7 +280,8 @@ function ReadVersion({
     versioned: false,
     automatic: false,
     merge: (row, fields) => ({ ...row, note: fields.note ?? row.note }),
-    load: () => loadVersion(api, project.id, scene.id, version.id),
+    load: () =>
+      loadVersion(api, project.id, scene.id, version.id, undefined, format),
     write: async (snapshot) => {
       try {
         return await saveVersionNote(
@@ -283,6 +290,7 @@ function ReadVersion({
           scene.id,
           { ...version, note: snapshot.fields.expected ?? null },
           snapshot.fields.note || null,
+          format,
         );
       } catch (error) {
         if (
@@ -294,6 +302,8 @@ function ReadVersion({
             project.id,
             scene.id,
             version.id,
+            undefined,
+            format,
           );
           setReview(latest.note);
         }
@@ -309,7 +319,7 @@ function ReadVersion({
     onSaved: () => {
       setReview(undefined);
       void cache.invalidateQueries({
-        queryKey: sceneKeys.versions(project.id, scene.id),
+        queryKey: sceneKeys.versions(project.id, scene.id, format),
       });
     },
   });

@@ -2,6 +2,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from uuid import UUID
 
+from app.core.errors import AppError
 from app.outputs.contracts import (
     DOCX_MEDIA_TYPE,
     ChapterLength,
@@ -120,7 +121,11 @@ def screenplay_plan(
 ) -> tuple[list[Episode], list[Episode], OutputReport]:
     assembly = ctx.assembly
     assert assembly is not None
-    report = OutputReport(**assembly.report.model_dump())
+    report = OutputReport(
+        **assembly.report.model_dump(),
+        missing_text=settings.missing_text,
+        layout_revision=ctx.layout_revision,
+    )
     report.not_adapted = list(report.not_chosen)
     report.prose_changed = list(ctx.prose_changed)
     marks = {mark.scene_id: mark for mark in ctx.marks}
@@ -240,6 +245,67 @@ def plain_paragraphs(book: Publication) -> Iterable[str]:
         yield from (paragraph.text for paragraph in section.body)
 
 
+def episode_range(
+    report: OutputReport, options: ExportOptions
+) -> tuple[int, int, bool]:
+    ids = [chapter.scene_id for chapter in report.chapters]
+    start_id, end_id = options.first_scene, options.last_scene
+    if start_id is not None or end_id is not None:
+        if start_id is None or end_id is None or start_id not in ids or end_id not in ids:
+            raise AppError("export.range_changed", 409)
+        first, last = ids.index(start_id) + 1, ids.index(end_id) + 1
+        if first > last:
+            raise AppError("export.range_changed", 409)
+        return first, last, True
+    first, last = options.first or 1, options.last or len(ids)
+    ranged = options.first is not None or options.last is not None
+    if ranged and not 1 <= first <= last <= len(ids):
+        raise invalid_field("query.from", "export_range")
+    return first, last, ranged
+
+
+def episode_report(
+    report: OutputReport, episodes: list[Episode], first: int, last: int
+) -> OutputReport:
+    selected = episodes[first - 1 : last]
+    ids = {scene.id for episode in selected for scene, _ in episode.scenes}
+    return report.model_copy(
+        update={
+            "characters": sum(episode.characters for episode in selected),
+            "chapters": report.chapters[first - 1 : last],
+            "unplaced": [],
+            "left_out": [],
+            "stranded_marks": [],
+            **{
+                field: [
+                    identifier
+                    for identifier in getattr(report, field)
+                    if identifier in ids
+                ]
+                for field in (
+                    "not_chosen",
+                    "not_adapted",
+                    "unfinished",
+                    "prose_changed",
+                    "draft_differs",
+                    "empty_chapters",
+                )
+            },
+            "doubtful_lines": [
+                row for row in report.doubtful_lines if row.scene_id in ids
+            ],
+            "heading_numbers": [
+                row for row in report.heading_numbers if row.scene_id in ids
+            ],
+            "removed_characters": [
+                row
+                for row in report.removed_characters
+                if row.scene_id is None or row.scene_id in ids
+            ],
+        }
+    )
+
+
 class ScreenplayOutput:
     info = OutputInfo(
         id="screenplay",
@@ -249,10 +315,14 @@ class ScreenplayOutput:
         formats=("txt", "docx"),
     )
 
-    def report(self, ctx: OutputContext) -> OutputReport:
+    def report(
+        self, ctx: OutputContext, options: ExportOptions | None = None
+    ) -> OutputReport:
         settings = ctx.settings
         assert isinstance(settings, ScreenplayLayoutSettings)
-        return screenplay_plan(ctx, settings)[2]
+        episodes, _, report = screenplay_plan(ctx, settings)
+        first, last, ranged = episode_range(report, options or ExportOptions())
+        return episode_report(report, episodes, first, last) if ranged else report
 
     def render(
         self, ctx: OutputContext, format: FileFormat, options: ExportOptions
@@ -264,10 +334,7 @@ class ScreenplayOutput:
                 "query.split" if options.split else "query.format", "export_format"
             )
         episodes, unplaced, report = screenplay_plan(ctx, settings)
-        first, last = options.first or 1, options.last or len(episodes)
-        ranged = options.first is not None or options.last is not None
-        if ranged and not 1 <= first <= last <= len(episodes):
-            raise invalid_field("query.from", "export_range")
+        first, last, ranged = episode_range(report, options)
         sections: list[Section] = []
         pages = ScriptPages(ctx.words["speakers"])
         for index, episode in enumerate(episodes, 1):
@@ -292,6 +359,8 @@ class ScreenplayOutput:
                     Section("scene", episode.heading or "", 2, pages.take_paragraphs())
                 )
         book = publication_for(ctx, settings, sections)
+        if ranged:
+            report = episode_report(report, episodes, first, last)
         if format == "docx":
             return RenderedOutput(
                 write_word(book), DOCX_MEDIA_TYPE, "screenplay.docx", report

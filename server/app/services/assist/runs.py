@@ -19,7 +19,7 @@ from app.ai.metering import (
     record_unfinished_attempt,
 )
 from app.ai.router import AiRouter
-from app.ai.types import CallContext, Capability, TextBlock, TextRequest
+from app.ai.types import CallContext, Capability, TextBlock, TextRequest, Tier
 from app.core.errors import AppError
 from app.core.ownership import OwnedRepository
 from app.core.user_text import UserJsonObject, UserText
@@ -90,6 +90,9 @@ type ItemState = Literal["open", "picked", "dismissed", "ignored", "fixed", "ans
 class RunOptions(Fields):
     second_review: bool = False
     auto_context: bool = True
+    screenplay_tier: Tier | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class SceneSubmission(Fields):
@@ -216,14 +219,21 @@ async def check_scene_submission(
     submission = data.scene_submission
     if submission is None:
         return None
-    if data.tool not in SCENE_RUN_TOOLS or data.anchor.scene_id is None:
+    is_screenplay = data.tool == "screenplay_adapt"
+    if data.tool not in SCENE_RUN_TOOLS or (
+        data.anchor.scene_id is None and not (is_screenplay and data.anchor.scene_ids)
+    ):
         raise invalid_field("body.scene_submission", "value_error")
     if data.session_id is None:
         raise invalid_field("body.session_id", "value_error")
     # Use the same project lock as enqueue. SQLite serializes these write
     # transactions, and PostgreSQL holds this lock through prepare and commit.
     await project_repository(session, owner).get(project_id, for_update=True)
-    anchor = AssistRun.anchor["scene_id"].as_string() == str(data.anchor.scene_id)
+    anchor = (
+        AssistRun.tool == "screenplay_adapt"
+        if is_screenplay
+        else AssistRun.anchor["scene_id"].as_string() == str(data.anchor.scene_id)
+    )
     repeats = await project_runs(session, owner, project_id, include_erased=True).list(
         limit=1, extra=(anchor, AssistRun.session_id == data.session_id)
     )
@@ -257,6 +267,8 @@ async def create_run(
     requested_scenes = data.anchor.scene_ids or (
         [data.anchor.scene_id] if data.anchor.scene_id is not None else []
     )
+    if data.options.screenplay_tier is not None and not is_screenplay:
+        raise invalid_field("body.options.screenplay_tier", "value_error")
     if tool is None and not is_scene:
         raise invalid_field("body.tool", "assist_unknown_tool")
     if not is_scene and data.budget_confirmation is not None:
@@ -292,6 +304,7 @@ async def create_run(
         and data.anchor.before_id is None
     ):
         raise invalid_field("body.anchor", "assist_anchor_shape")
+    inputs: dict[str, object]
     try:
         if is_scene:
             if (
@@ -304,7 +317,11 @@ async def create_run(
             if is_screenplay:
                 if data.input:
                     raise invalid_field("body.input", "value_error")
-                inputs = {}
+                inputs = (
+                    {"tier": data.options.screenplay_tier}
+                    if data.options.screenplay_tier is not None
+                    else {}
+                )
             else:
                 inputs = ContextRequest.model_validate(
                     {**data.input, "tool": data.tool}

@@ -1,0 +1,217 @@
+// @vitest-environment jsdom
+import "@testing-library/jest-dom/vitest";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
+import { expect, it } from "vitest";
+import type { components } from "../src/api/schema";
+import "../src/features/script/script.route";
+import {
+  accessible,
+  error,
+  mockProject,
+  project,
+  renderWithProviders,
+  server,
+  url,
+  useTestServer,
+} from "./support";
+
+type Schema = components["schemas"];
+const route = `/p/${project.id}/script`;
+const path = `/api/projects/${project.id}`;
+const output = `${path}/outputs/screenplay`;
+const runs = `${path}/assist/runs`;
+const settings = {
+  form: "screenplay",
+  schema_version: 1,
+  author: "",
+  synopsis: "",
+  note: "",
+  numerals: "chinese",
+  starting_number: 1,
+  missing_text: "placeholder",
+  text_encoding: "utf-8",
+  screenplay_kind: "series",
+  allow_voice_over: false,
+  adaptation_notes: "",
+  episode_word: "集",
+  scene_numbering: "continuous",
+} satisfies Schema["ScreenplayLayoutSettings"];
+const scene = (
+  id: string,
+  title: string,
+  narrative_pos: number,
+  chosen_version_id: string | null,
+): Schema["SceneSummary"] => ({
+  id,
+  title,
+  narrative_pos,
+  revision: 1,
+  status: "draft",
+  chosen_version_id,
+  chosen_unfinished: false,
+  draft_differs: false,
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+  deleted_at: null,
+});
+
+function setup(
+  scenes: Schema["SceneSummary"][],
+  marks: Schema["LayoutMark"][] = [],
+) {
+  mockProject();
+  server.use(
+    http.get(url(output + "/layout"), () =>
+      HttpResponse.json({
+        settings,
+        revision: 0,
+        marks,
+        layout_changes: [],
+      } satisfies Schema["LayoutResponse"]),
+    ),
+    http.get(url(output + "/report"), () =>
+      HttpResponse.json({
+        characters: 0,
+        missing_text: "placeholder",
+        not_adapted: scenes
+          .filter(
+            ({ id }) =>
+              !marks.some((mark) => mark.left_out && mark.scene_id === id),
+          )
+          .map(({ id }) => id),
+      } satisfies Schema["OutputReport"]),
+    ),
+    http.get(url(path + "/scenes"), () => HttpResponse.json(scenes)),
+    http.get(url(path + "/scenes/:id/adaptations/screenplay"), ({ params }) =>
+      HttpResponse.json({
+        prose_version_id: scenes.find(({ id }) => id === params.id)
+          ?.chosen_version_id,
+        status: "not_adapted",
+        unfinished: false,
+        draft_differs: false,
+      } satisfies Schema["ScreenplayState"]),
+    ),
+    http.get(url(runs), () =>
+      HttpResponse.json([] satisfies Schema["RunListEntry"][]),
+    ),
+  );
+}
+
+useTestServer();
+
+it("shows an accessible empty screenplay and can retry a failed layout read", async () => {
+  setup([]);
+  server.use(
+    http.get(
+      url(output + "/layout"),
+      () => error(503, "unexpected", "Layout not available"),
+      { once: true },
+    ),
+  );
+  await renderWithProviders({ path: route });
+  expect(await screen.findByText("Layout not available")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(
+    await screen.findByRole("heading", { name: "No scenes in reading order" }),
+  ).toBeVisible();
+  await accessible();
+});
+
+it("previews each scene and waits for the explicit budget choice", async () => {
+  const rows = [
+    scene("a", "Gate", 1, "prose-a"),
+    scene("b", "Steps", 2, null),
+    scene("c", "Pier", 3, "prose-c"),
+    scene("d", "Road", 4, "prose-d"),
+  ];
+  setup(rows, [{ scene_id: "c", left_out: true }]);
+  const submissions: Schema["RunCreate"][] = [];
+  server.use(
+    http.get(url(path + "/scenes/:id/versions/:version"), () =>
+      HttpResponse.json({ content: { text: "The bell rang." } }),
+    ),
+    http.post(url(runs + "/screenplay-preview"), async ({ request }) => {
+      const body = (await request.json()) as Schema["ScreenplaySelection"];
+      expect(body.scene_ids).toEqual(["a", "c", "d"]);
+      return HttpResponse.json({
+        context_digest: "0".repeat(64),
+        scenes: ["a", "d"].map((id) => ({
+          scene_id: id,
+          source_version_id: `prose-${id}`,
+          input_characters: 200,
+          output_cap_tokens: 100,
+          estimate: null,
+          known_cost_usd: "0.21",
+          unknown_cost_calls: 0,
+          active_runs: 0,
+          budget_usd: "0.2",
+          budget_reached: id === "a",
+        })),
+        skipped_scene_ids: ["c"],
+        no_room: [],
+        calls: 2,
+        output_cap_tokens: 100,
+        estimate: null,
+        pricing_status: "priced",
+        budget_unreliable: false,
+        budget_every_run: false,
+      } satisfies Schema["ScreenplayPreview"]);
+    }),
+    http.post(url(runs), async ({ request }) => {
+      const received = (await request.json()) as Schema["RunCreate"];
+      submissions.push(received);
+      return submissions.length === 1
+        ? HttpResponse.json(
+            {
+              error: {
+                code: "scenes.screenplay_budget_reached",
+                message: "Review the scenes at budget",
+                params: {
+                  confirmation: "1." + "a".repeat(64),
+                  scenes: [{ scene_id: "a" }],
+                },
+              },
+            },
+            { status: 409 },
+          )
+        : error(429, "assist.too_many_runs", "No run was started.");
+    }),
+  );
+  await renderWithProviders({ path: route });
+  const button = await screen.findByRole("button", {
+    name: "Adapt the next ten",
+  });
+  await waitFor(() => expect(button).toBeEnabled());
+  await userEvent.click(button);
+  const dialog = within(await screen.findByRole("dialog"));
+  expect(await dialog.findByText("2 planned model calls")).toBeVisible();
+  expect(dialog.getByText("No chosen prose for this scene.")).toBeVisible();
+  expect(dialog.getByText("Left out")).toBeVisible();
+  expect(submissions).toHaveLength(0);
+  await userEvent.selectOptions(
+    dialog.getByRole("combobox", { name: "Model tier" }),
+    "fast",
+  );
+  await waitFor(() =>
+    expect(
+      dialog.getByRole("button", { name: "Start adaptation" }),
+    ).toBeEnabled(),
+  );
+  await userEvent.click(
+    dialog.getByRole("button", { name: "Start adaptation" }),
+  );
+  expect(await dialog.findByText("Review the scenes at budget")).toBeVisible();
+  expect(submissions).toHaveLength(1);
+  await userEvent.click(
+    dialog.getByRole("button", { name: "Skip scenes at budget" }),
+  );
+  expect(await dialog.findByText("No run was started.")).toBeVisible();
+  expect(submissions[1]).toMatchObject({
+    session_id: submissions[0]?.session_id,
+    options: { screenplay_tier: "fast" },
+    skip_over_budget: true,
+    anchor: { scene_ids: ["a", "c", "d"] },
+  });
+});
