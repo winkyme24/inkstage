@@ -9,7 +9,7 @@
 ## Screen contract
 
 - Register `/me/usage/:actionId?` as one pattern for the list and selected action. Register `/me/usage` in account navigation at order 30 with `usage:title`, between model keys and account. Use the `usage` locale namespace.
-- Use `AccountPage`, `DataTable`, `Pagination`, and the shared loading, empty, and error states.
+- Use `AccountPage`, `DataTable`, `CollapsibleSection`, `Pagination`, and the shared loading, empty, and error states.
 - Define all query keys in the feature's `keys.ts`. The keys are `["account", "usage", "summary", month]`, `["account", "usage", "actions", offset]`, and `["account", "usage", "action", actionId]`.
 
 ## Scope
@@ -18,6 +18,7 @@
 - Page through actions independently of the selected month. Show the selected action's attempts in server order, with model, key, status, usage, latency, and cost.
 - Supply each attempt's credential label through the action detail API. Resolve labels in owner-scoped batches, including revoked credentials.
 - Display the server's decimal USD strings unchanged. Say how many calls have unknown costs and describe partly known calls in words.
+- When the known total is zero and some calls have unknown costs, show only the number of calls with unknown costs.
 
 ## Tests required
 

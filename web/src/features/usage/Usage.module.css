@@ -1,0 +1,56 @@
+.month,
+.actionFacts {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-3);
+}
+
+.actionFacts {
+  flex-wrap: wrap;
+}
+
+.year {
+  inline-size: var(--pattern-field-size);
+}
+
+.month select {
+  max-inline-size: 100%;
+  border: var(--border-width) solid var(--color-control-border);
+  border-radius: var(--radius-control);
+  padding: var(--space-2) var(--space-form-field);
+  background: var(--color-control-surface);
+  color: inherit;
+  font: inherit;
+}
+
+.monthTotal {
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.money {
+  overflow-wrap: anywhere;
+}
+
+.tables {
+  display: grid;
+  grid-template-columns: var(--pattern-editor-columns);
+  align-items: start;
+  gap: var(--space-4);
+}
+
+.history {
+  margin-block: var(--space-5);
+}
+
+.actions {
+  margin: var(--space-0);
+  padding: var(--space-0);
+  list-style: none;
+}
+
+@media (--breakpoint-stacked) {
+  .month {
+    flex-wrap: wrap;
+  }
+}
