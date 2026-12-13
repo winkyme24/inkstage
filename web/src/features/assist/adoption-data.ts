@@ -83,7 +83,12 @@ export function adoptionLanding(
 }
 
 function replaceable(node: TreeNode) {
-  return node.state === "open" && !node.pinned && node.children.length === 0;
+  return (
+    node.state === "open" &&
+    !node.pinned &&
+    node.children.length === 0 &&
+    !node.scene_ids?.length
+  );
 }
 
 export function refreshAdoption(cache: QueryClient, projectId: string) {

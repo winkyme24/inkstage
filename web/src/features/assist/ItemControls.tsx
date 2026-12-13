@@ -78,11 +78,13 @@ export function ItemControls({
   projectId,
   title,
   trailing,
+  ideaText,
 }: {
   item: Item;
   projectId: string;
   title: string;
   trailing?: ReactNode;
+  ideaText?: string;
 }) {
   const { t } = useTranslation();
   const api = useApi();
@@ -202,6 +204,7 @@ export function ItemControls({
           item={item}
           title={title}
           ideaKey={ideaKey}
+          ideaText={ideaText}
           sent={setSavedIdea}
           close={() => setIdea(false)}
         />
@@ -390,6 +393,7 @@ function SendIdea({
   item,
   title,
   ideaKey,
+  ideaText,
   sent,
   close,
 }: {
@@ -397,6 +401,7 @@ function SendIdea({
   item: Item;
   title: string;
   ideaKey: string;
+  ideaText?: string;
   sent: (id: string) => void;
   close: () => void;
 }) {
@@ -421,8 +426,9 @@ function SendIdea({
       ? item.content.holds_because
       : "";
   const proposal = [title, summary].filter(Boolean).join("\n\n");
-  const suggested = proposal.length <= 4000 ? proposal : title;
+  const suggested = ideaText ?? (proposal.length <= 4000 ? proposal : title);
   const text = draft.fields.text ?? suggested;
+  const tooLong = Array.from(text).length > 4000;
   const textError =
     error instanceof ApiError
       ? fieldErrors(error, i18n, ["text"]).text
@@ -433,7 +439,7 @@ function SendIdea({
       ["network", "unexpected"].includes(error.code));
 
   async function send() {
-    if (!draft.ready || unknown || dismissFailed) return false;
+    if (!draft.ready || unknown || dismissFailed || tooLong) return false;
     const existing = recalledIdea(ideaKey);
     if (existing) {
       sent(existing);
@@ -500,7 +506,7 @@ function SendIdea({
       title={t("assist:sendIdea")}
       description={t("assist:sendIdeaHelp")}
       confirmLabel={t("assist:sendIdea")}
-      confirmDisabled={unknown || dismissFailed}
+      confirmDisabled={unknown || dismissFailed || tooLong}
       onOpenChange={(open) => {
         if (!open) close();
       }}
@@ -508,7 +514,14 @@ function SendIdea({
     >
       <Field
         label={t("assist:ideaText")}
-        error={textError ?? (missing ? t("assist:required") : undefined)}
+        error={
+          textError ??
+          (tooLong
+            ? t("assist:ideaDraftTooLong")
+            : missing
+              ? t("assist:required")
+              : undefined)
+        }
         control={(props) => (
           <textarea
             {...props}

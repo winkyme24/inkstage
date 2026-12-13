@@ -4,7 +4,8 @@ import { useQueries } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../api/errors";
 import { QuietAction } from "../../shared/Actions";
-import { Field } from "../../shared/Fields";
+import { ConfirmDialog } from "../../shared/Dialog";
+import { Field, GrowingTextarea } from "../../shared/Fields";
 import type { CardPickerSelection } from "../../shared/CardPicker";
 import { ErrorState, LoadingState } from "../../shared/RegionStates";
 import { useApi } from "../../shell/api-context";
@@ -78,6 +79,21 @@ export function nodeCount(nodes: DraftNode[]): number {
   return nodes.reduce((count, node) => count + 1 + nodeCount(node.children), 0);
 }
 
+export function draftOutlineText(nodes: DraftNode[], depth = 1): string {
+  return nodes
+    .map(({ title, body, purpose, children }) =>
+      [
+        "#".repeat(depth) + " " + title,
+        body,
+        purpose,
+        draftOutlineText(children, depth + 1),
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
+    )
+    .join("\n\n");
+}
+
 export function validNodes(nodes: DraftNode[]): boolean {
   return nodes.every(
     ({ title, body, purpose, children }) =>
@@ -95,16 +111,22 @@ export function AdoptNodes({
   projectId,
   language,
   change,
-  showTitles,
 }: {
   nodes: DraftNode[];
   originals: DraftNode[];
   projectId: string;
   language: string;
   change: (nodes: DraftNode[]) => void;
-  showTitles: boolean;
 }) {
   const { t } = useTranslation();
+  const [removing, setRemoving] = useState<{
+    node: DraftNode;
+    position: number;
+  }>();
+  const [removed, setRemoved] = useState<{
+    node: DraftNode;
+    position: number;
+  }>();
   function move(position: number, to: number) {
     const updated = [...nodes];
     const item = updated[position];
@@ -114,75 +136,105 @@ export function AdoptNodes({
     change(updated);
   }
   return (
-    <ol className={styles.nodes}>
-      {nodes.map((node, position) => {
-        const original = originals.find(({ key }) => key === node.key);
-        const changed =
-          !!original &&
-          (original.title !== node.title ||
-            original.body !== node.body ||
-            original.purpose !== node.purpose ||
-            original.state !== node.state ||
-            original.pinned !== node.pinned ||
-            original.cards.map(({ id }) => id).join() !==
-              node.cards.map(({ id }) => id).join());
-        function update(fields: Partial<DraftNode>) {
-          change(
-            nodes.map((entry) =>
-              entry.key === node.key ? { ...node, ...fields } : entry,
-            ),
-          );
-        }
-        return (
-          <li key={node.key} className={styles.node}>
-            <span aria-hidden="true" className={styles.number}>
-              {String(position + 1).padStart(2, "0")}
-            </span>
-            <div>
-              <NodeFields
-                node={node}
-                language={language}
-                changed={changed}
-                projectId={projectId}
-                update={update}
-                showTitle={showTitles}
-              >
-                <div className={styles.nodeActions}>
-                  {position > 0 && (
-                    <QuietAction onClick={() => move(position, position - 1)}>
-                      {t("assist:moveNodeUp")}
-                    </QuietAction>
-                  )}
-                  {position < nodes.length - 1 && (
-                    <QuietAction onClick={() => move(position, position + 1)}>
-                      {t("assist:moveNodeDown")}
-                    </QuietAction>
-                  )}
-                  <QuietAction
-                    destructive
-                    onClick={() =>
-                      change(nodes.filter(({ key }) => key !== node.key))
-                    }
-                  >
-                    {t("assist:removeDraftNode")}
-                  </QuietAction>
-                </div>
-              </NodeFields>
-              {node.children.length > 0 && (
-                <AdoptNodes
-                  nodes={node.children}
-                  originals={original?.children ?? []}
-                  projectId={projectId}
+    <>
+      <ol className={styles.nodes}>
+        {nodes.map((node, position) => {
+          const original = originals.find(({ key }) => key === node.key);
+          const changed =
+            !!original &&
+            (original.title !== node.title ||
+              original.body !== node.body ||
+              original.purpose !== node.purpose ||
+              original.state !== node.state ||
+              original.pinned !== node.pinned ||
+              original.cards.map(({ id }) => id).join() !==
+                node.cards.map(({ id }) => id).join());
+          function update(fields: Partial<DraftNode>) {
+            change(
+              nodes.map((entry) =>
+                entry.key === node.key ? { ...node, ...fields } : entry,
+              ),
+            );
+          }
+          return (
+            <li key={node.key} className={styles.node}>
+              <span aria-hidden="true" className={styles.number}>
+                {String(position + 1).padStart(2, "0")}
+              </span>
+              <div>
+                <NodeFields
+                  node={node}
                   language={language}
-                  showTitles={showTitles}
-                  change={(children) => update({ children })}
-                />
-              )}
-            </div>
-          </li>
-        );
-      })}
-    </ol>
+                  changed={changed}
+                  projectId={projectId}
+                  update={update}
+                >
+                  <div className={styles.nodeActions}>
+                    {position > 0 && (
+                      <QuietAction onClick={() => move(position, position - 1)}>
+                        {t("assist:moveNodeUp")}
+                      </QuietAction>
+                    )}
+                    {position < nodes.length - 1 && (
+                      <QuietAction onClick={() => move(position, position + 1)}>
+                        {t("assist:moveNodeDown")}
+                      </QuietAction>
+                    )}
+                    <QuietAction
+                      destructive
+                      onClick={() => setRemoving({ node, position })}
+                    >
+                      {t("assist:removeDraftNode")}
+                    </QuietAction>
+                  </div>
+                </NodeFields>
+                {node.children.length > 0 && (
+                  <AdoptNodes
+                    nodes={node.children}
+                    originals={original?.children ?? []}
+                    projectId={projectId}
+                    language={language}
+                    change={(children) => update({ children })}
+                  />
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+      {removed && (
+        <QuietAction
+          onClick={() => {
+            const next = [...nodes];
+            next.splice(removed.position, 0, removed.node);
+            change(next);
+            setRemoved(undefined);
+          }}
+        >
+          {t("assist:restoreDraftNode", { title: removed.node.title })}
+        </QuietAction>
+      )}
+      {removing && (
+        <ConfirmDialog
+          open
+          destructive
+          title={t("assist:removeDraftNode")}
+          description={t("assist:removeDraftCount", {
+            title: removing.node.title,
+            count: nodeCount([removing.node]),
+          })}
+          confirmLabel={t("assist:removeDraftNode")}
+          onOpenChange={(open) => {
+            if (!open) setRemoving(undefined);
+          }}
+          onConfirm={() => {
+            change(nodes.filter(({ key }) => key !== removing.node.key));
+            setRemoved(removing);
+            setRemoving(undefined);
+          }}
+        />
+      )}
+    </>
   );
 }
 
@@ -192,7 +244,6 @@ function NodeFields({
   changed,
   projectId,
   update,
-  showTitle,
   children,
 }: {
   node: DraftNode;
@@ -200,7 +251,6 @@ function NodeFields({
   changed: boolean;
   projectId: string;
   update: (fields: Partial<DraftNode>) => void;
-  showTitle: boolean;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -260,18 +310,35 @@ function NodeFields({
   );
   return (
     <>
-      {showTitle && title}
+      <div className={styles.nodeHeading}>
+        {title}
+        <select
+          aria-label={t("assist:draftNodeState")}
+          value={node.state}
+          onChange={(event) => {
+            const state = event.target.value;
+            if (state === "rough" || state === "fixed" || state === "open")
+              update({ state });
+          }}
+        >
+          <option value="rough">{t("common:codes.State.rough")}</option>
+          <option value="fixed">{t("common:codes.State.fixed")}</option>
+          <option value="open">{t("common:codes.State.open")}</option>
+        </select>
+      </div>
       <Field
         label={t("assist:draftNodeBody", { title: node.title })}
         variant="compact"
         control={(props) => (
-          <textarea
+          <GrowingTextarea
             {...props}
-            className={changed ? styles.changedNode : styles.nodeBody}
+            className={changed ? styles.changedNode : undefined}
             lang={language}
-            rows={2}
+            variant="compact"
+            rows={node.body ? 2 : 1}
+            placeholder={t("assist:titleOnly")}
             value={node.body}
-            onChange={(event) => update({ body: event.target.value })}
+            onChange={(body) => update({ body })}
           />
         )}
       />
@@ -280,7 +347,6 @@ function NodeFields({
       )}
       <details className={styles.nodeDetails}>
         <summary>{t("assist:draftNodeDetails")}</summary>
-        {!showTitle && title}
         <Field
           label={t("assist:purpose")}
           variant="compact"
@@ -295,21 +361,6 @@ function NodeFields({
           )}
         />
         <div className={styles.nodeActions}>
-          <label>
-            {t("assist:draftNodeState")}{" "}
-            <select
-              value={node.state}
-              onChange={(event) => {
-                const state = event.target.value;
-                if (state === "rough" || state === "fixed" || state === "open")
-                  update({ state });
-              }}
-            >
-              <option value="rough">{t("common:codes.State.rough")}</option>
-              <option value="fixed">{t("common:codes.State.fixed")}</option>
-              <option value="open">{t("common:codes.State.open")}</option>
-            </select>
-          </label>
           <label>
             <input
               type="checkbox"

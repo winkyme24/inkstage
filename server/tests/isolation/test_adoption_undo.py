@@ -414,6 +414,11 @@ async def test_replaced_gap_restores_same_row(client, configured, placement):
         "between": "present",
     }.get(placement, "root")
     detail = (await client.get(target)).json()
+    assert detail["effects"]["names"][original] == "Original gap"
+    assert (
+        detail["effects"]["names"][adopted["nodes"][0]["id"]]
+        == (adopted["nodes"][0]["title"])
+    )
     assert (
         detail["effects"]["gap_replaced"]["parent_status"]
         == detail["preview"]["gap_parent"]

@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../api/errors";
@@ -8,12 +8,14 @@ import { ConfirmDialog } from "../../shared/Dialog";
 import { Notice } from "../../shared/Notice";
 import { ErrorState, LoadingState } from "../../shared/RegionStates";
 import { useApi } from "../../shell/api-context";
-import { useNotify } from "../../shell/notifications";
+import { outlineKeys } from "../outline/keys";
+import type { OutlineData, TreeNode } from "../outline/outline-data";
 import { useSignedInUser } from "../../shell/user-context";
 import {
   AdoptNodes,
   adoptionNodes,
   draftNodes,
+  draftOutlineText,
   nodeCount,
   validNodes,
 } from "./AdoptNodes";
@@ -24,7 +26,7 @@ import { ItemControls } from "./ItemControls";
 import { adoptionKeys } from "./keys";
 import { runPath } from "./queries";
 import type { Item, Run } from "./queries";
-import { selectionFromRun } from "./selectionContext";
+import { outlineIndex, selectionFromRun } from "./selectionContext";
 import { useHelpDraft } from "./useHelpDraft";
 import styles from "./Adoption.module.css";
 
@@ -78,17 +80,52 @@ type Options = {
   openAdoption: (id: string) => void;
 };
 
+type AdoptionDraft = { nodes: DraftNode[]; fixAnchor: boolean };
+type Receipt = { id: string; nodes?: TreeNode[]; elsewhere?: boolean };
+
+function WrittenNodes({
+  nodes,
+  language,
+}: {
+  nodes: DraftNode[];
+  language: string;
+}) {
+  const { t } = useTranslation();
+  return (
+    <ol className={styles.nodes}>
+      {nodes.map((node) => (
+        <li key={node.key}>
+          <strong lang={language}>{node.title}</strong>
+          {" ? "}
+          {t(`common:codes.State.${node.state}`)}
+          <p lang={language} className={styles.writtenText}>
+            {node.body || t("assist:titleOnly")}
+          </p>
+          {node.children.length > 0 && (
+            <WrittenNodes nodes={node.children} language={language} />
+          )}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 export function AdoptOption(props: Options) {
   const { t } = useTranslation();
   const api = useApi();
   const { projectId, item, run, index, readOnly, openAdoption } = props;
-  const controls = (
-    <ItemControls projectId={projectId} item={item} title={props.title} />
+  const user = useSignedInUser();
+  const draft = useHelpDraft<AdoptionDraft>(
+    {
+      accountId: user.id,
+      projectId,
+      resource: "assist-adoption",
+      resourceId: run.id + ":" + item.id,
+    },
+    props.title,
   );
-  const [accepted, setAccepted] = useState<{ id: string; at: number }>();
-  const [canPrepare] = useState(() =>
-    Boolean(props.original.length && adoptionLanding(run, index, false)),
-  );
+  const [accepted, setAccepted] = useState<Receipt & { at: number }>();
+  const receiptFocus = useRef<HTMLButtonElement>(null);
   const active = useQuery({
     queryKey: adoptionKeys.active(projectId, item.id),
     retry: false,
@@ -106,24 +143,94 @@ export function AdoptOption(props: Options) {
   const entry =
     active.data?.[0]?.id ??
     (accepted && active.dataUpdatedAt <= accepted.at ? accepted.id : undefined);
-  if (entry)
+  const controls = (
+    <ItemControls
+      projectId={projectId}
+      item={entry ? { ...item, adoption_id: entry } : item}
+      title={props.title}
+      ideaText={
+        draft.fields.nodes ? draftOutlineText(draft.fields.nodes) : undefined
+      }
+    />
+  );
+  const receipt = accepted?.id === entry ? accepted : undefined;
+  const written = useQuery({
+    queryKey: outlineKeys.contents(projectId),
+    enabled: Boolean(entry && !receipt?.nodes),
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const { data } = await api.GET(
+        "/api/projects/{project_id}/outline/nodes",
+        {
+          params: { path: { project_id: projectId }, query: { bodies: true } },
+          signal,
+        },
+      );
+      if (!data || Array.isArray(data)) throw new Error("Missing outline");
+      return data;
+    },
+  });
+  const receiptId = receipt?.id;
+  useEffect(() => {
+    if (receiptId) receiptFocus.current?.focus();
+  }, [receiptId]);
+  if (entry && draft.ready) {
+    const all = written.data ? outlineIndex(written.data) : undefined;
+    const saved =
+      receipt?.nodes ??
+      (all
+        ? [...all.values()].filter(
+            ({ origin_item_id, parent_id }) =>
+              origin_item_id === item.id &&
+              (!parent_id || all.get(parent_id)?.origin_item_id !== item.id),
+          )
+        : undefined);
+    const actual = saved ? draftNodes(saved, index) : undefined;
+    const local = draft.fields.nodes;
+    const different =
+      local &&
+      actual?.length &&
+      draftOutlineText(local) !== draftOutlineText(actual);
     return (
       <>
-        {readOnly}
+        {(local || actual) && (
+          <WrittenNodes
+            nodes={local ?? actual ?? []}
+            language={props.language}
+          />
+        )}
+        {!local && !actual && written.isFetching && <LoadingState />}
+        {!local && written.error && (
+          <ErrorState
+            message={
+              written.error instanceof ApiError
+                ? written.error.message
+                : t("errors:unexpected")
+            }
+            retry={() => void written.refetch()}
+          />
+        )}
         <Notice
-          tone="success"
+          tone={local || receipt?.elsewhere ? "warning" : "success"}
           action={
-            <QuietAction onClick={() => openAdoption(entry)}>
+            <QuietAction ref={receiptFocus} onClick={() => openAdoption(entry)}>
               {t("assist:undoReview")}
             </QuietAction>
           }
         >
-          {t("assist:optionAdopted")}
+          {different
+            ? t("assist:adoptedOtherText")
+            : receipt?.elsewhere
+              ? t("assist:adoptedElsewhere")
+              : local
+                ? t("assist:adoptedDraftKept")
+                : t("assist:optionAdopted")}
         </Notice>
         {controls}
       </>
     );
-  if (active.isPending)
+  }
+  if (active.isPending || !draft.ready)
     return (
       <>
         {readOnly}
@@ -134,7 +241,11 @@ export function AdoptOption(props: Options) {
   if (active.error && !active.data) {
     return (
       <>
-        {readOnly}
+        {draft.fields.nodes ? (
+          <WrittenNodes nodes={draft.fields.nodes} language={props.language} />
+        ) : (
+          readOnly
+        )}
         <ErrorState
           message={active.error.message}
           retry={() => void active.refetch()}
@@ -143,18 +254,29 @@ export function AdoptOption(props: Options) {
       </>
     );
   }
-  if (!canPrepare)
+  if (
+    !props.original.length ||
+    (!adoptionLanding(run, index, false) && !draft.changed && !draft.other)
+  )
     return (
       <>
         {readOnly}
-        <p>{t("assist:optionNoLanding")}</p>
+        <p>
+          {selectionFromRun(run.anchor).kind === "outline"
+            ? t("assist:optionNoLanding")
+            : t("assist:placeUnavailable")}
+        </p>
         {controls}
       </>
     );
   return (
     <AdoptionEditor
       {...props}
-      complete={(id) => setAccepted({ id, at: active.dataUpdatedAt })}
+      draft={draft}
+      restoreFocus={() => receiptFocus.current}
+      complete={(receipt) =>
+        setAccepted({ ...receipt, at: active.dataUpdatedAt })
+      }
     />
   );
 }
@@ -168,23 +290,17 @@ function AdoptionEditor({
   index,
   language,
   reasons,
-  openAdoption,
+  draft,
+  restoreFocus,
   complete,
-}: Options & { complete: (id: string) => void }) {
+}: Options & {
+  draft: ReturnType<typeof useHelpDraft<AdoptionDraft>>;
+  restoreFocus: () => HTMLElement | null;
+  complete: (receipt: Receipt) => void;
+}) {
   const { t } = useTranslation();
-  const user = useSignedInUser();
   const api = useApi();
   const cache = useQueryClient();
-  const notify = useNotify();
-  const draft = useHelpDraft<{ nodes: DraftNode[]; fixAnchor: boolean }>(
-    {
-      accountId: user.id,
-      projectId,
-      resource: "assist-adoption",
-      resourceId: run.id + ":" + item.id,
-    },
-    title,
-  );
   const baseline = useMemo(
     () => draftNodes(original, index),
     [original, index],
@@ -192,7 +308,9 @@ function AdoptionEditor({
   const nodes = draft.fields.nodes ?? baseline;
   const fixAnchor = draft.fields.fixAnchor ?? false;
   const count = nodeCount(nodes);
-  const landing = adoptionLanding(run, index, fixAnchor);
+  const [freshIndex, setFreshIndex] = useState<NodeIndex>();
+  const [checking, setChecking] = useState(false);
+  const landing = adoptionLanding(run, freshIndex ?? index, fixAnchor);
   const [confirm, setConfirm] = useState(false);
   const [approve, setApprove] = useState(false);
   const [discarding, setDiscarding] = useState(false);
@@ -204,11 +322,40 @@ function AdoptionEditor({
     error?.code === "assist.not_adoptable";
   const valid = count > 0 && count <= 500 && validNodes(nodes);
 
+  async function openConfirmation() {
+    setError(undefined);
+    setChecking(true);
+    setConfirm(true);
+    try {
+      await cache.refetchQueries(
+        { queryKey: outlineKeys.tree(projectId), exact: true },
+        { throwOnError: true },
+      );
+      const latest = cache.getQueryData<OutlineData>(
+        outlineKeys.tree(projectId),
+      );
+      if (latest) setFreshIndex(outlineIndex(latest));
+    } catch (failure) {
+      setError(
+        failure instanceof ApiError
+          ? failure
+          : new ApiError(0, "unexpected", t("errors:unexpected")),
+      );
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  function closeConfirmation(open: boolean) {
+    setConfirm(open);
+    if (!open) setFreshIndex(undefined);
+  }
+
   async function adopt(anyway: boolean) {
     if (blocked || !landing || !valid) return false as const;
     setBefore(index);
     try {
-      let id: string | undefined;
+      let receipt: Receipt | undefined;
       await draft.save(async (fields) => {
         const { data } = await api.POST(
           "/api/projects/{project_id}/assist/runs/{run_id}/items/{item_id}/adopt",
@@ -225,14 +372,12 @@ function AdoptionEditor({
         );
         if (!data?.adoption.id)
           throw new ApiError(0, "unexpected", t("errors:writeOutcomeUnknown"));
-        id = data.adoption.id;
+        receipt = { id: data.adoption.id, nodes: data.nodes };
       });
-      if (!id) return false as const;
-      const adoption = id;
+      if (!receipt) return false as const;
       setApprove(false);
       setConfirm(false);
-      complete(adoption);
-      notify.adopted(() => openAdoption(adoption));
+      complete(receipt);
       void refreshAdoption(cache, projectId);
     } catch (failure) {
       if (failure instanceof DOMException && failure.name === "AbortError")
@@ -242,14 +387,24 @@ function AdoptionEditor({
           ? failure
           : new ApiError(0, "unexpected", t("errors:writeOutcomeUnknown"));
       setError(issue);
-      if (issue.code === "assist.outline_changed" && !anyway) setApprove(true);
+      if (issue.code === "assist.outline_changed" && !anyway) {
+        setChecking(true);
+        await refreshAdoption(cache, projectId);
+        const latest = cache.getQueryData<OutlineData>(
+          outlineKeys.tree(projectId),
+        );
+        if (latest) setFreshIndex(outlineIndex(latest));
+        setChecking(false);
+        setApprove(true);
+        return false as const;
+      }
       if (
         issue.code === "assist.already_adopted" &&
         typeof issue.params.adoption_id === "string"
       ) {
         setConfirm(false);
         setApprove(false);
-        complete(issue.params.adoption_id);
+        complete({ id: issue.params.adoption_id, elsewhere: true });
       }
       void refreshAdoption(cache, projectId);
       return false as const;
@@ -272,14 +427,17 @@ function AdoptionEditor({
           <h3 className={styles.heading}>
             {t("assist:writingNodes", { count })}
           </h3>
-          {landing && <Placement landing={landing} language={language} />}
+          {landing ? (
+            <Placement landing={landing} language={language} />
+          ) : (
+            <p>{t("assist:placeUnavailable")}</p>
+          )}
           <fieldset className={styles.editor} disabled={!draft.ready}>
             <AdoptNodes
               nodes={nodes}
               originals={baseline}
               projectId={projectId}
               language={language}
-              showTitles={run.tool === "import_outline"}
               change={(nodes) => draft.change({ nodes })}
             />
             {selectionFromRun(run.anchor).kind === "node" && (
@@ -306,6 +464,9 @@ function AdoptionEditor({
           {!draft.stored && (
             <Notice tone="warning">{t("assist:storageFailed")}</Notice>
           )}
+          {blocked && (
+            <Notice tone="warning">{t("assist:adoptionAnchorHelp")}</Notice>
+          )}
           {!valid && <p>{t("assist:invalidAdoptionDraft")}</p>}
         </section>
         {reasons}
@@ -314,6 +475,7 @@ function AdoptionEditor({
         projectId={projectId}
         item={item}
         title={title}
+        ideaText={draft.fields.nodes ? draftOutlineText(nodes) : undefined}
         trailing={
           <div className={styles.adoptActions}>
             {draft.changed && (
@@ -323,11 +485,8 @@ function AdoptionEditor({
             )}
             <span>{t("assist:adoptionUndoHelp")}</span>
             <PrimaryAction
-              disabled={!draft.ready || !valid || !landing}
-              onClick={() => {
-                setError(undefined);
-                setConfirm(true);
-              }}
+              disabled={!draft.ready || !valid || !landing || blocked}
+              onClick={() => void openConfirmation()}
             >
               {t("assist:adopt")}
             </PrimaryAction>
@@ -339,11 +498,19 @@ function AdoptionEditor({
           open
           title={t("assist:confirmAdoption")}
           confirmLabel={t("assist:adopt")}
-          onOpenChange={setConfirm}
+          onOpenChange={closeConfirmation}
+          restoreFocus={restoreFocus}
+          busy={checking}
+          confirmDisabled={!landing || blocked || error?.code === "unexpected"}
           onConfirm={() => adopt(false)}
         >
           <p>{t("assist:writingNodes", { count })}</p>
-          {landing && <Placement landing={landing} language={language} />}
+          {landing ? (
+            <Placement landing={landing} language={language} />
+          ) : (
+            <p>{t("assist:placeUnavailable")}</p>
+          )}
+          {fixAnchor && <p>{t("assist:confirmFixAnchor")}</p>}
           {issue}
           <p>{t("assist:adoptionUndoHelp")}</p>
           {approve && (
@@ -351,12 +518,19 @@ function AdoptionEditor({
               open
               title={t("assist:adoptAnyway")}
               confirmLabel={t("assist:adopt")}
+              confirmDisabled={!landing || blocked}
               onOpenChange={setApprove}
+              restoreFocus={restoreFocus}
               onConfirm={() => adopt(true)}
             >
               {issue}
               <p>{t("assist:writingNodes", { count })}</p>
-              {landing && <Placement landing={landing} language={language} />}
+              {landing ? (
+                <Placement landing={landing} language={language} />
+              ) : (
+                <p>{t("assist:placeUnavailable")}</p>
+              )}
+              {fixAnchor && <p>{t("assist:confirmFixAnchor")}</p>}
             </ConfirmDialog>
           )}
         </ConfirmDialog>
@@ -407,7 +581,7 @@ function ChangedOutline({
                   <li key={id}>
                     {current.get(id)?.title ??
                       previous.get(id)?.title ??
-                      t("assist:unknownNode", { id: id.slice(0, 8) })}
+                      t("assist:unknownEffect")}
                   </li>
                 ),
             )}

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { expect, it, vi } from "vitest";
 import type { components } from "../src/api/schema";
@@ -15,7 +16,7 @@ import {
   url,
   useTestServer,
 } from "./support";
-import { instant, item, runDetail, tools } from "./support/assist";
+import { instant, item, option, runDetail, tools } from "./support/assist";
 
 type Schema = components["schemas"];
 const route = "/p/" + project.id;
@@ -69,6 +70,15 @@ const bridge = runDetail(project.id, {
   tool: "bridge",
   anchor: { after_id: left.id, before_id: right.id },
 });
+const adoptButton = /^Adopt$/u;
+
+async function submitAdoption(dialog: ReturnType<typeof within>) {
+  const button = dialog.getByRole("button", { name: adoptButton });
+  await waitFor(() =>
+    expect(button).not.toHaveAttribute("aria-disabled", "true"),
+  );
+  await userEvent.click(button);
+}
 
 function screenData(tree = [left, gap, right], run = bridge) {
   mockProject();
@@ -91,6 +101,13 @@ useTestServer();
 it("reads the actual siblings and the server rule for a single replaceable gap", () => {
   const index = new Map([left, gap, right].map((node) => [node.id, node]));
   expect(adoptionLanding(bridge, index, false)).toEqual({ gap });
+  const linked = { ...gap, scene_ids: ["linked-scene"] };
+  index.set(gap.id, linked);
+  expect(adoptionLanding(bridge, index, false)).toEqual({
+    parent: undefined,
+    after: left,
+    before: linked,
+  });
   const pinned = { ...gap, pinned: true };
   index.set(gap.id, pinned);
   expect(adoptionLanding(bridge, index, false)).toEqual({
@@ -147,7 +164,7 @@ it("preserves an edited option and asks before accepting changed surroundings", 
       name: "Write this option into the outline?",
     }),
   );
-  fireEvent.click(confirmation.getByRole("button", { name: /^Adopt$/u }));
+  await submitAdoption(confirmation);
   const second = within(
     await screen.findByRole("dialog", { name: "Adopt anyway?" }),
   );
@@ -165,7 +182,7 @@ it("preserves an edited option and asks before accepting changed surroundings", 
       return HttpResponse.json(
         {
           item: item(runId, { state: "picked" }),
-          nodes: [created],
+          nodes: [{ ...created, body: "Keep the signal quiet." }],
           entity_ids: [],
           adoption: { id: entry.id, created_at: instant },
         } satisfies Schema["AdoptionOutput"],
@@ -174,8 +191,10 @@ it("preserves an edited option and asks before accepting changed surroundings", 
     }),
     http.get(archive, () => HttpResponse.json(adopted ? [entry] : [])),
   );
-  fireEvent.click(second.getByRole("button", { name: /^Adopt$/u }));
+  await submitAdoption(second);
   expect(await screen.findByText("Adopted into the outline.")).toBeVisible();
+  expect(screen.getByText("Keep the signal quiet.")).toBeVisible();
+  expect(screen.queryByText(option.nodes[0]!.body!)).toBeNull();
   expect(posted).toHaveBeenLastCalledWith(
     expect.objectContaining({
       accept_changes: true,
@@ -188,14 +207,9 @@ it("loads undo detail on demand and uses the preview when an edited node must st
   screenData([left, right, edited, created]);
   const preview: Schema["UndoPreview"] = {
     anchor: "kept",
-    gap: "restored_elsewhere",
+    gap: "kept",
     gap_parent: "present",
-    gap_destination: {
-      unplaced: false,
-      parent_id: null,
-      after_id: right.id,
-      before_id: null,
-    },
+    gap_destination: null,
     complete: false,
     effects: [
       { id: edited.id, kind: "node", status: "changed", reason: "edited" },
@@ -216,11 +230,20 @@ it("loads undo detail on demand and uses the preview when an edited node must st
       preview,
       report: null,
       effects: {
+        names: { [gap.id]: gap.title, [created.id]: created.title },
         nodes_created: [edited.id, created.id],
         cards_created: [],
         pieces_placed: [],
         anchor_id: left.id,
-        gap_replaced: null,
+        gap_replaced: {
+          node_id: gap.id,
+          parent_id: null,
+          parent_status: "root",
+          previous_sibling_id: null,
+          previous_sibling_status: null,
+          next_sibling_id: null,
+          next_sibling_status: null,
+        },
       },
     } satisfies Schema["AdoptionDetail"]),
   );
@@ -244,11 +267,9 @@ it("loads undo detail on demand and uses the preview when an edited node must st
   expect(details).not.toHaveBeenCalled();
   fireEvent.click(record);
   expect(await screen.findByText("Edited since adoption.")).toBeVisible();
-  expect(screen.getByText(/different place/u)).toBeVisible();
-  expect(screen.getByText(/After Last ferry/u)).toBeVisible();
   expect(
     screen.getByRole("button", { name: "Open the later adoption" }),
-  ).toBeVisible();
+  ).toHaveTextContent("Open the later adoption");
   expect(
     screen.getByText("The original node’s state stays as it is."),
   ).toBeVisible();
@@ -256,7 +277,147 @@ it("loads undo detail on demand and uses the preview when an edited node must st
   const confirm = within(
     await screen.findByRole("dialog", { name: "Undo the remaining changes?" }),
   );
-  fireEvent.click(confirm.getByRole("button", { name: "Undo the rest" }));
+  expect(confirm.getByText(/original gap will not come back/u)).toBeVisible();
+  const undoButton = confirm.getByRole("button", { name: "Undo the rest" });
+  await waitFor(() =>
+    expect(undoButton).not.toHaveAttribute("aria-disabled", "true"),
+  );
+  await userEvent.click(undoButton);
   expect(await screen.findByText("Adoption undone")).toBeVisible();
+  expect(
+    screen.getByText(/An unanswered knock.+did not return/u),
+  ).toBeVisible();
+  expect(screen.queryByText(/undo the later adoption first/i)).toBeNull();
   expect(undo).toHaveBeenCalledTimes(1);
+});
+
+it.each(["failed", "cancelled"] as const)(
+  "repeats the pasted outline from a %s run",
+  async (status) => {
+    const text = "First line.\n\nSecond line.";
+    screenData([], {
+      ...bridge,
+      tool: "import_outline",
+      status,
+      anchor: {},
+      items: [],
+      input: { text },
+    });
+    await renderWithProviders({ path: route + "?run=" + runId });
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Set up another run" }),
+    );
+    await waitFor(async () =>
+      expect(
+        await screen.findByRole("textbox", { name: "Paste an outline" }),
+      ).toHaveValue(text),
+    );
+  },
+);
+
+it("keeps draft nodes reachable after the anchor disappears and includes them in the idea", async () => {
+  screenData();
+  const page = await renderWithProviders({ path: route + "?run=" + runId });
+  fireEvent.change(await screen.findByRole("textbox", { name: /Text for/u }), {
+    target: { value: "My revised crossing." },
+  });
+  page.unmount();
+  screenData([gap, right]);
+  await renderWithProviders({ path: route + "?run=" + runId });
+  expect(await screen.findByRole("textbox", { name: /Text for/u })).toHaveValue(
+    "My revised crossing.",
+  );
+  expect(screen.getByRole("button", { name: adoptButton })).toBeDisabled();
+  await userEvent.click(
+    screen.getByRole("button", { name: "Send to the idea pool" }),
+  );
+  const text = await within(await screen.findByRole("dialog")).findByRole(
+    "textbox",
+    { name: "Idea text" },
+  );
+  expect(text).toHaveValue("# The evening bell\n\nMy revised crossing.");
+});
+
+it("shows this window's draft after another window adopts different words", async () => {
+  const other = {
+    ...created,
+    body: "Another window wrote this.",
+    origin_item_id: entry.item_id,
+  };
+  let adopted = false;
+  screenData();
+  server.use(
+    http.get(api + "/outline/nodes", () =>
+      HttpResponse.json({
+        tree: adopted ? [left, other, right] : [left, gap, right],
+        unplaced: [],
+      }),
+    ),
+    http.get(archive, () => HttpResponse.json(adopted ? [entry] : [])),
+    http.post(write, () => {
+      adopted = true;
+      return error(409, "assist.already_adopted", "Already adopted", {
+        adoption_id: entry.id,
+      });
+    }),
+  );
+  await renderWithProviders({ path: route + "?run=" + runId });
+  fireEvent.change(await screen.findByRole("textbox", { name: /Text for/u }), {
+    target: { value: "This window's words." },
+  });
+  await userEvent.click(screen.getByRole("button", { name: adoptButton }));
+  await submitAdoption(within(await screen.findByRole("dialog")));
+  expect(
+    await screen.findByText(/another window.*different words/i),
+  ).toBeVisible();
+  expect(screen.getByText("This window's words.")).toBeVisible();
+  await userEvent.click(
+    screen.getByRole("button", { name: "Send to the idea pool" }),
+  );
+  expect(await screen.findByRole("textbox", { name: "Idea text" })).toHaveValue(
+    "# The evening bell\n\nThis window's words.",
+  );
+});
+
+it("shows editable titles, an open state, and an empty body hint on every proposed node", async () => {
+  screenData([left, gap, right], {
+    ...bridge,
+    items: [
+      item(runId, {
+        content: {
+          ...option,
+          nodes: [{ ...option.nodes[0]!, body: null, state: "open" }],
+        },
+      }),
+    ],
+  });
+  await renderWithProviders({ path: route + "?run=" + runId });
+  const title = await screen.findByDisplayValue("The evening bell");
+  expect(title).toBeEnabled();
+  const state = screen.getByRole("combobox", { name: "State" });
+  expect(state).toHaveValue("open");
+  const body = screen.getByPlaceholderText("Title only, no body");
+  await userEvent.type(body, "The bell hangs inside the door.");
+  expect(body).toHaveValue("The bell hangs inside the door.");
+});
+
+it("names the original node's state change in the adoption confirmation", async () => {
+  screenData([gap], {
+    ...bridge,
+    tool: "free_question",
+    anchor: { node_id: gap.id },
+  });
+  await renderWithProviders({ path: route + "?run=" + runId });
+  await userEvent.click(
+    await screen.findByRole("checkbox", {
+      name: "Mark the original node as settled",
+    }),
+  );
+  await userEvent.click(screen.getByRole("button", { name: adoptButton }));
+  const dialog = within(await screen.findByRole("dialog"));
+  expect(
+    await dialog.findByText(
+      "The original node will also be marked as settled.",
+    ),
+  ).toBeVisible();
 });

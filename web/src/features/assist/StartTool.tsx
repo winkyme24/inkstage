@@ -13,7 +13,7 @@ import { useSignedInUser } from "../../shell/user-context";
 import { selectionAnchor } from "../outline/selection";
 import type { OutlineSelection } from "../outline/selection";
 import { assistCardKeys, runKeys } from "./keys";
-import type { RunCreate, Tool } from "./queries";
+import type { Run, RunCreate, Tool } from "./queries";
 import { rememberRunProject } from "./RunningHelp";
 import { useHelpDraft } from "./useHelpDraft";
 import styles from "./Help.module.css";
@@ -115,7 +115,7 @@ export function StartTool({
   reason?: string;
   projectId: string;
   previous?: RunCreate["input"];
-  onStart: (id: string) => void;
+  onStart: (run: Run) => void;
   onCancel: () => void;
   onHistory: () => void;
 }) {
@@ -193,7 +193,7 @@ export function StartTool({
     setError(undefined);
     pending.current = true;
     setBusy(true);
-    let id: string | undefined;
+    let started: Run | undefined;
     try {
       if (!draft.changed)
         draft.change({
@@ -241,13 +241,13 @@ export function StartTool({
             "unexpected",
             t("errors:writeOutcomeUnknown"),
           );
-        id = data.id;
+        started = data;
         cache.setQueryData(runKeys.detail(projectId, data.id), data);
       });
-      if (id) {
+      if (started) {
         rememberRunProject(user.id, projectId, true);
         void cache.invalidateQueries({ queryKey: runKeys.all(projectId) });
-        if (mounted.current) onStart(id);
+        if (mounted.current) onStart(started);
       }
     } catch (failure) {
       if (failure instanceof DOMException && failure.name === "AbortError")

@@ -127,6 +127,7 @@ export function RunPane({
           .join(" → ") || t("assist:anchorMissing")
       : t("assist:wholeOutline");
   const authorText = [
+    run?.input.text,
     run?.input.question,
     run?.input.need,
     run?.input.purpose,

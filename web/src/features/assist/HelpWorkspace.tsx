@@ -1,7 +1,7 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useSearchParams } from "react-router";
+import { Link, useLocation, useSearchParams } from "react-router";
 import {
   EmptyState,
   ErrorState,
@@ -21,6 +21,7 @@ import type { OutlineSelection } from "../outline/selection";
 import { runKeys } from "./keys";
 import {
   type Run,
+  runPath,
   type RunEntry,
   type Tool,
   useToolCatalogue,
@@ -476,9 +477,32 @@ export function HelpWorkspace({
   const [params, setParams] = useSearchParams();
   const selection = useMemo(() => readOutlineSelection(params), [params]);
   const index = useMemo(() => outlineIndex(outline), [outline]);
-  const [previousRun, setPreviousRun] = useState<Run>();
+  const location = useLocation();
   const run = params.get("run");
   const view = params.get("help");
+  const repeatKey = "inkstage:help-setup:" + projectId + ":" + location.key;
+  let lastStarted: string | null = null;
+  try {
+    lastStarted = sessionStorage.getItem(repeatKey);
+  } catch {
+    // Explicit repeat still works without session storage.
+  }
+  const source = params.get("repeat") ?? lastStarted;
+  const previousRun = useQuery({
+    queryKey: runKeys.detail(projectId, source ?? ""),
+    enabled: view === "start" && Boolean(source),
+    queryFn: async ({ signal }): Promise<Run> => {
+      const { data } = await api.GET(
+        "/api/projects/{project_id}/assist/runs/{run_id}",
+        {
+          params: { path: runPath(projectId, source ?? "") },
+          signal,
+        },
+      );
+      if (!data) throw new Error("Missing prior help run");
+      return data;
+    },
+  });
   const selectedId = selection.kind === "node" ? selection.nodeId : undefined;
   const nodeDetail = useQuery({
     queryKey: outlineKeys.node(projectId, selectedId ?? ""),
@@ -502,18 +526,24 @@ export function HelpWorkspace({
             .join(" → ") || t("assist:anchorMissing")
         : t("assist:wholeOutline");
 
-  function navigate(panel?: string, value?: string, anchor?: OutlineSelection) {
+  function navigate(
+    panel?: string,
+    value?: string,
+    anchor?: OutlineSelection,
+    repeat?: string,
+  ) {
     setParams(
       (current) => {
         const next = anchor
           ? writeOutlineSelection(current, anchor)
           : new URLSearchParams(current);
-        for (const key of ["help", "run", "tool", "page", "adoption"])
+        for (const key of ["help", "run", "tool", "page", "adoption", "repeat"])
           next.delete(key);
         if (panel === "run" && value) next.set("run", value);
         else if (panel) {
           next.set("help", panel);
           if (panel === "start" && value) next.set("tool", value);
+          if (panel === "start" && repeat) next.set("repeat", repeat);
           if (panel === "adoptions" && value) next.set("adoption", value);
         }
         return next;
@@ -542,10 +572,9 @@ export function HelpWorkspace({
         language={language}
         back={() => navigate("history")}
         outline={() => navigate()}
-        start={(previous, anchor) => {
-          setPreviousRun(previous);
-          navigate("start", previous.tool, anchor);
-        }}
+        start={(previous, anchor) =>
+          navigate("start", previous.tool, anchor, previous.id)
+        }
         adoptions={() => navigate("adoptions")}
         openAdoption={(id) => navigate("adoptions", id)}
         selectNode={(nodeId) =>
@@ -671,14 +700,21 @@ export function HelpWorkspace({
                   reason={reasonFor(tool, selection, outline, nodeDetail.data)}
                   tool={tool}
                   previous={
-                    previousRun?.tool === tool.tool
-                      ? previousRun.input
+                    previousRun.data?.tool === tool.tool
+                      ? previousRun.data.input
                       : undefined
                   }
                   selection={selection}
                   projectId={projectId}
                   onCancel={() => navigate("tools")}
-                  onStart={(id) => navigate("run", id)}
+                  onStart={(started) => {
+                    try {
+                      sessionStorage.setItem(repeatKey, started.id);
+                    } catch {
+                      /* The run remains in history. */
+                    }
+                    navigate("run", started.id);
+                  }}
                   onHistory={() => navigate("history")}
                 />
               </>
@@ -689,7 +725,6 @@ export function HelpWorkspace({
                 outline={outline}
                 nodeDetail={nodeDetail.data}
                 open={({ tool }) => {
-                  setPreviousRun(undefined);
                   navigate("start", tool);
                 }}
                 close={() => navigate()}

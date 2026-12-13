@@ -26,3 +26,8 @@ Cover adoption placement, editable drafts, changed outline and anchor, non-adopt
 ## Out of scope
 
 Adopting cast proposals or arrangements, acting on findings, provider calls and unrelated outline changes.
+
+## Follow-ups
+
+- Highlight newly adopted rows in the outline in addition to the existing adoption mark.
+- Offer the adopted wording as a starting point when an author reopens an option after undo.

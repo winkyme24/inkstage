@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../api/errors";
 import { PrimaryAction, QuietAction } from "../../shared/Actions";
@@ -212,6 +212,18 @@ function AdoptionReview({
   const kept =
     preview?.effects.some(({ status }) => status === "changed") ?? false;
   const results = report ?? detail.data?.report;
+  const later = preview?.effects.find(
+    ({ replacing_adoption_id }) => replacing_adoption_id,
+  )?.replacing_adoption_id;
+  const names = detail.data?.effects.names;
+  const reportFocus = useRef<HTMLDivElement>(null);
+  const completed = Boolean(results);
+  useEffect(() => {
+    if (completed) reportFocus.current?.focus();
+  }, [completed]);
+  const losesGap = Boolean(
+    later && (preview?.gap === "kept" || preview?.gap === "gone"),
+  );
   const label = kept ? t("assist:undoRest") : t("assist:undoAdoption");
   const conflict = error?.code === "assist.adoption_edited";
 
@@ -239,9 +251,21 @@ function AdoptionReview({
           ? failure
           : new ApiError(0, "unexpected", t("errors:writeOutcomeUnknown")),
       );
-      await detail.refetch();
+      const refreshed = await detail.refetch();
+      if (refreshed.data?.report) {
+        setError(undefined);
+        setReport(refreshed.data.report);
+        setConfirm(false);
+        void refreshAdoption(cache, projectId);
+      }
       return false as const;
     }
+  }
+
+  function openConfirmation() {
+    setError(undefined);
+    setConfirm(true);
+    void detail.refetch();
   }
 
   if (detail.isPending || (detail.isFetching && !confirm && !results))
@@ -257,13 +281,15 @@ function AdoptionReview({
     <div className={styles.review}>
       {results ? (
         <>
-          <Notice tone="success">{t("assist:adoptionUndone")}</Notice>
+          <div tabIndex={-1} ref={reportFocus}>
+            <Notice tone="success">{t("assist:adoptionUndone")}</Notice>
+          </div>
           <UndoEffects
             result={results}
             index={index}
             before={before}
             language={language}
-            open={open}
+            names={names}
             gapId={detail.data?.effects.gap_replaced?.node_id}
           />
         </>
@@ -276,22 +302,33 @@ function AdoptionReview({
               index={index}
               before={before}
               language={language}
-              open={open}
+              names={names}
               gapId={detail.data?.effects.gap_replaced?.node_id}
             />
             <div className={styles.actions}>
               <QuietAction onClick={() => open()}>
                 {t("patterns:cancel")}
               </QuietAction>
-              <PrimaryAction
-                disabled={detail.isError}
-                onClick={() => {
-                  setError(undefined);
-                  setConfirm(true);
-                }}
-              >
-                {label}
-              </PrimaryAction>
+              {later ? (
+                <>
+                  <QuietAction
+                    disabled={detail.isError}
+                    onClick={openConfirmation}
+                  >
+                    {label}
+                  </QuietAction>
+                  <PrimaryAction onClick={() => open(later)}>
+                    {t("assist:undoOpenLater")}
+                  </PrimaryAction>
+                </>
+              ) : (
+                <PrimaryAction
+                  disabled={detail.isError}
+                  onClick={openConfirmation}
+                >
+                  {label}
+                </PrimaryAction>
+              )}
             </div>
           </>
         )
@@ -302,9 +339,16 @@ function AdoptionReview({
           title={kept ? t("assist:confirmUndoRest") : t("assist:confirmUndo")}
           confirmLabel={label}
           onOpenChange={setConfirm}
+          restoreFocus={() => reportFocus.current}
           onConfirm={undo}
           busy={detail.isFetching}
+          confirmDisabled={!preview || detail.isError || completed}
         >
+          {later && (
+            <Notice tone="warning">
+              {losesGap ? t("assist:undoOnceNoGap") : t("assist:undoOnce")}
+            </Notice>
+          )}
           {error && <Notice tone="warning">{error.message}</Notice>}
           {detail.error && (
             <ErrorState
@@ -318,16 +362,14 @@ function AdoptionReview({
               index={index}
               before={before}
               language={language}
-              open={(entry) => {
-                setConfirm(false);
-                open(entry);
-              }}
+              names={names}
               gapId={detail.data?.effects.gap_replaced?.node_id}
             />
           ) : preview ? (
             <UndoConfirmation
               preview={preview}
               index={index}
+              names={names}
               language={language}
             />
           ) : (
@@ -342,10 +384,12 @@ function AdoptionReview({
 function UndoConfirmation({
   preview,
   index,
+  names,
   language,
 }: {
   preview: UndoPreview;
   index: NodeIndex;
+  names?: Record<string, string>;
   language: string;
 }) {
   const { t } = useTranslation();
@@ -365,7 +409,8 @@ function UndoConfirmation({
           <ul>
             {kept.map(({ id, reason }) => (
               <li key={id} lang={language}>
-                {(id && index.get(id)?.title) || t("assist:unknownEffect")}
+                {(id && (index.get(id)?.title ?? names?.[id])) ||
+                  t("assist:unknownEffect")}
                 {" · "}
                 {reason && effectReason(reason, t)}
               </li>
@@ -384,29 +429,28 @@ function UndoEffects({
   index,
   before,
   language,
-  open,
+  names,
   gapId,
 }: {
   result: UndoPreview | UndoReport;
   index: NodeIndex;
   before: NodeIndex;
   language: string;
-  open: (id?: string) => void;
+  names?: Record<string, string>;
   gapId?: string;
 }) {
   const { t } = useTranslation();
   const report = "kept" in result;
-  const titles = new Map(
-    [...before, ...index].map(([id, node]) => [id, node.title]),
-  );
+  const titles = new Map([
+    ...Object.entries(names ?? {}),
+    ...[...before, ...index].map(([id, node]) => [id, node.title] as const),
+  ]);
   for (const node of [...before.values(), ...index.values()]) {
     for (const card of node.entities ?? [])
       if (!("missing" in card)) titles.set(card.id, card.name);
   }
   const name = (id: string | null | undefined) =>
-    id
-      ? (titles.get(id) ?? t("assist:unknownNode", { id: id.slice(0, 8) }))
-      : t("assist:unknownEffect");
+    (id && titles.get(id)) || t("assist:unknownEffect");
   const resolve = (status: "untouched" | "changed" | "gone") =>
     report
       ? []
@@ -430,9 +474,9 @@ function UndoEffects({
     ({ kind }) => kind !== "anchor" && kind !== "gap",
   );
   const gone = resolve("gone");
-  const later = (report ? result.kept : result.effects).find(
-    ({ replacing_adoption_id }) => Boolean(replacing_adoption_id),
-  )?.replacing_adoption_id;
+  const later =
+    !report &&
+    result.effects.some(({ replacing_adoption_id }) => replacing_adoption_id);
   const gapStillFilled =
     result.gap === "kept" &&
     !report &&
@@ -461,7 +505,11 @@ function UndoEffects({
           )}
           {moved.length > 0 && (
             <>
-              <h4>{t("assist:undoWillUnplace")}</h4>
+              <h4>
+                {report
+                  ? t("assist:undoUnplaced")
+                  : t("assist:undoWillUnplace")}
+              </h4>
               <ul>
                 {moved.map((id, i) => (
                   <li key={id ?? i}>{name(id)}</li>
@@ -500,7 +548,9 @@ function UndoEffects({
           <h3 className={styles.heading}>{t("assist:undoAnchor")}</h3>
           <p>
             {result.anchor === "restored"
-              ? t("assist:undoAnchorRestored")
+              ? report
+                ? t("assist:undoAnchorWasRestored")
+                : t("assist:undoAnchorRestored")
               : result.anchor === "shared"
                 ? t("assist:undoAnchorShared")
                 : result.anchor === "kept"
@@ -514,19 +564,27 @@ function UndoEffects({
           <h3 className={styles.heading}>{t("assist:originalGap")}</h3>
           <p>
             {result.gap === "kept"
-              ? gapStillFilled
-                ? t("assist:undoGapFilled", { title: gapLabel })
-                : t("assist:undoGapKept", { title: gapLabel })
+              ? report && gapId && !index.has(gapId)
+                ? t("assist:undoGapDidNotReturn", { title: gapLabel })
+                : gapStillFilled
+                  ? t("assist:undoGapFilled", { title: gapLabel })
+                  : t("assist:undoGapKept", { title: gapLabel })
               : result.gap === "gone"
                 ? t("assist:undoGapGone", { title: gapLabel })
                 : result.gap === "restored_elsewhere"
-                  ? t("assist:undoGapElsewhere", { title: gapLabel })
-                  : t("assist:undoGapRestored", { title: gapLabel })}
+                  ? report
+                    ? t("assist:undoGapWasElsewhere", { title: gapLabel })
+                    : t("assist:undoGapElsewhere", { title: gapLabel })
+                  : report
+                    ? t("assist:undoGapWasRestored", { title: gapLabel })
+                    : t("assist:undoGapRestored", { title: gapLabel })}
           </p>
           {destination && (
             <p>
               {destination.unplaced
-                ? t("assist:undoGapUnplaced")
+                ? report
+                  ? t("assist:undoGapWasUnplaced")
+                  : t("assist:undoGapUnplaced")
                 : [
                     destination.parent_id
                       ? t("assist:insertUnder", {
@@ -555,17 +613,7 @@ function UndoEffects({
           })}
         </p>
       )}
-      {later && (
-        <Notice
-          action={
-            <QuietAction onClick={() => open(later)}>
-              {t("assist:undoOpenLater")}
-            </QuietAction>
-          }
-        >
-          {t("assist:undoLaterFirst")}
-        </Notice>
-      )}
+      {later && <Notice>{t("assist:undoLaterFirst")}</Notice>}
     </div>
   );
 }
