@@ -2,6 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import { QueryClient } from "@tanstack/react-query";
 import {
+  createEvent,
   fireEvent,
   screen,
   waitForElementToBeRemoved,
@@ -449,16 +450,18 @@ it("ignores a repeated click when another idea moves under the pointer", async (
   const first = await screen.findByText(idea.text);
   const removed = waitForElementToBeRemoved(first);
   const mouse = { detail: 1, clientX: 650, clientY: 400 };
-  fireEvent.click(
+  function clickAt(target: HTMLElement, timeStamp: number, detail = 1) {
+    const event = createEvent.click(target, { ...mouse, detail });
+    Object.defineProperty(event, "timeStamp", { value: timeStamp });
+    fireEvent(target, event);
+  }
+  clickAt(
     within(first.closest("li")!).getByRole("button", { name: "Discard" }),
-    mouse,
+    1000,
   );
   await removed;
-  fireEvent.click(screen.getByRole("button", { name: "Discard" }), mouse);
-  fireEvent.click(screen.getByRole("button", { name: "Discard" }), {
-    ...mouse,
-    detail: 2,
-  });
+  clickAt(screen.getByRole("button", { name: "Discard" }), 1300);
+  clickAt(screen.getByRole("button", { name: "Discard" }), 1400, 2);
   const remaining = screen.getByText(second.text);
   expect(remaining).toBeVisible();
   const lastRemoved = waitForElementToBeRemoved(remaining);

@@ -187,7 +187,7 @@ function IdeaCollection({
     if (event.detail === 0) return true;
     if (event.detail > 1) return false;
     const { clientX: x, clientY: y } = event;
-    const time = performance.now();
+    const time = event.timeStamp;
     const last = lastClick.current;
     if (
       last?.action === action &&
