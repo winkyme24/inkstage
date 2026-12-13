@@ -13,8 +13,18 @@ const components = import.meta.glob<string>("../src/**/*.tsx", {
 
 it("provides the specified project header action size and border", () => {
   const tokens = readFileSync(new URL("styles/tokens.css", sourceDir), "utf8");
-  expect(tokens).toContain("--size-project-header-action: 34px;");
-  expect(tokens).toContain("--color-project-header-action-border: #b29bae;");
+  expect(tokens).toContain("--size-header-action: 34px;");
+  expect(tokens).toContain("--color-header-action-border: #b29bae;");
+});
+
+it("provides the approved manuscript paragraph metrics", () => {
+  const tokens = readFileSync(
+    new URL("styles/pattern-tokens.css", sourceDir),
+    "utf8",
+  );
+  expect(tokens).toContain("--pattern-manuscript-paragraph: 19px;");
+  expect(tokens).toContain("--pattern-manuscript-paragraph-leading: 1.9;");
+  expect(tokens).toContain("--pattern-manuscript-paragraph-stroke: 0.25px;");
 });
 
 function literalStyles(css: string) {
