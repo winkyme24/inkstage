@@ -9,6 +9,7 @@ import { test } from "./support/smoke";
 
 type Schema = components["schemas"];
 const screenshots = process.env.INKSTAGE_HELP_SCREENSHOTS;
+let fixtureProject: string | undefined;
 const sample = {
   en: {
     project: "The tide bells",
@@ -130,6 +131,11 @@ async function shots(page: Page, locale: string, state: string) {
 }
 
 test.afterEach(async ({ page }) => {
+  if (fixtureProject) {
+    const path = `/api/projects/${fixtureProject}`;
+    fixtureProject = undefined;
+    await expect(await page.request.delete(path)).toBeOK();
+  }
   const reset = await page.request.patch("/api/me", { data: { locale: "en" } });
   if (reset.status() !== 401) await expect(reset).toBeOK();
 });
@@ -166,6 +172,7 @@ for (const locale of ["en", "zh-CN"] as const) {
     });
     await expect(created).toBeOK();
     const project = (await created.json()) as Schema["ProjectOutput"];
+    fixtureProject = project.id;
     const url = "/p/" + project.id;
     const nodes = "/api/projects/" + project.id + "/outline/nodes";
     async function node(
