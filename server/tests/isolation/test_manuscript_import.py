@@ -629,6 +629,16 @@ async def test_export_preserves_unheaded_front_and_volume_prose(
     confirmed = await client.post(path, files=files(source, token=preview["token"]))
     assert confirmed.status_code == 201, confirmed.text
 
+    report = await client.get(
+        f"{root}/outputs/novel/report", params={"include_contents": True}
+    )
+    assert report.status_code == 200, report.text
+    assert [item["heading"] for item in report.json()["contents"]] == [
+        "",
+        "",
+        chapter,
+    ]
+
     output = f"{root}/outputs/novel/export"
     plain = await client.get(output, params={"format": "txt"})
     assert plain.status_code == 200, plain.text
