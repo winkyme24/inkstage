@@ -597,6 +597,11 @@
   text-align: start;
 }
 
+.table caption[data-visually-hidden] {
+  position: absolute;
+  clip-path: inset(var(--clip-hidden));
+}
+
 .table caption[data-style="section"] {
   padding-block-end: var(--pattern-ruled-label-gap);
   color: var(--color-action);
@@ -633,6 +638,22 @@
   color: var(--color-tree-status);
   font-size: var(--text-result);
   font-weight: var(--weight-normal);
+}
+
+.page[data-kind="account"][data-compact] {
+  padding-block-start: var(--pattern-compact-page-top);
+}
+
+.page[data-kind="account"][data-compact] .pageHeading {
+  margin-block-end: var(--pattern-compact-heading-gap);
+}
+
+.table[data-compact] tbody :is(th, td) {
+  padding-block: var(--pattern-compact-table-body-block);
+}
+
+.table[data-compact] thead th {
+  padding-block: var(--pattern-compact-table-heading-block);
 }
 
 .table[data-row-header-weight="normal"] th[scope="row"] {

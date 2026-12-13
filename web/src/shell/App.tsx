@@ -15,6 +15,10 @@ import {
 import { createApi } from "../api/client";
 import { ApiError } from "../api/errors";
 import type { components } from "../api/schema";
+import { Dialog } from "../shared/Dialog";
+import { getDraftStore } from "../shared/draft-store";
+import type { Draft } from "../shared/draft-store";
+import { Notice as InlineNotice } from "../shared/Notice";
 import {
   EmptyState,
   ErrorState,
@@ -192,6 +196,11 @@ function Shell({
   const location = useLocation();
   const navigate = useNavigate();
   const [user, setUser] = useState<User | null>(null);
+  const [signOutDrafts, setSignOutDrafts] = useState<Draft[]>();
+  const [signOutUnsafe, setSignOutUnsafe] = useState(false);
+  const [signOutBusy, setSignOutBusy] = useState(false);
+  const [signOutError, setSignOutError] = useState<string>();
+  const backToDrafts = useRef<HTMLButtonElement>(null);
   const identity = useRef<User | null>(null);
   const session = useRef<AbortController | null>(null);
   session.current ??= new AbortController();
@@ -248,6 +257,7 @@ function Shell({
     cache.clear();
     identity.current = nextUser;
     setUser(nextUser);
+    setSignOutDrafts(undefined);
     setNotices([]);
   }
 
@@ -370,12 +380,42 @@ function Shell({
     void navigate(destination, { replace: true });
   }
 
-  async function signOut() {
+  async function completeSignOut() {
     await api.POST("/api/auth/logout");
     address.current = undefined;
     changeSession(null);
     void language.changeLanguage(initialLocale);
     void navigate("/login", { replace: true });
+  }
+
+  async function signOut() {
+    const current = identity.current;
+    if (!current) return;
+    const store = await getDraftStore();
+    const remaining = await store.flush(current.id, api);
+    if (identity.current?.id !== current.id) return;
+    if (remaining.length) {
+      setSignOutError(undefined);
+      setSignOutUnsafe(store.isUnsafe());
+      setSignOutDrafts(remaining);
+      return;
+    }
+    await completeSignOut();
+  }
+
+  async function confirmSignOut() {
+    if (signOutBusy) return;
+    setSignOutBusy(true);
+    setSignOutError(undefined);
+    try {
+      await completeSignOut();
+    } catch (error) {
+      if (error instanceof ApiError) setSignOutError(error.message);
+      else if (!(error instanceof DOMException && error.name === "AbortError"))
+        throw error;
+    } finally {
+      setSignOutBusy(false);
+    }
   }
 
   function screen() {
@@ -552,6 +592,55 @@ function Shell({
   return (
     <ApiContext.Provider value={api}>
       <NotifyContext.Provider value={notify}>{screen()}</NotifyContext.Provider>
+      {signOutDrafts && (
+        <Dialog
+          open
+          busy={signOutBusy}
+          initialFocus={backToDrafts}
+          title={t("drafts:signOutTitle")}
+          description={
+            signOutUnsafe
+              ? t("drafts:signOutUnsafeHelp")
+              : t("drafts:signOutHelp")
+          }
+          onOpenChange={(open) => {
+            if (!open) setSignOutDrafts(undefined);
+          }}
+          actions={
+            <>
+              <button
+                ref={backToDrafts}
+                type="button"
+                disabled={signOutBusy}
+                onClick={() => setSignOutDrafts(undefined)}
+              >
+                {t("drafts:goBack")}
+              </button>
+              <button
+                type="button"
+                disabled={signOutBusy}
+                onClick={() => void confirmSignOut()}
+              >
+                {t("drafts:keepAndSignOut")}
+              </button>
+            </>
+          }
+        >
+          <ul>
+            {signOutDrafts.map((draft) => (
+              <li key={draft.version}>{draft.title}</li>
+            ))}
+          </ul>
+          {signOutUnsafe && (
+            <InlineNotice tone="warning">
+              {t("drafts:signOutVolatile")}
+            </InlineNotice>
+          )}
+          {signOutError && (
+            <InlineNotice tone="warning">{signOutError}</InlineNotice>
+          )}
+        </Dialog>
+      )}
       <Notices
         notices={
           user && !user.must_change_password && !originMismatch ? notices : []
