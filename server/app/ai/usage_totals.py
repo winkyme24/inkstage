@@ -268,16 +268,15 @@ async def monthly_credential_totals(
 ) -> dict[UUID, CostTotals]:
     if not credential_ids:
         return {}
+    # A key can still have an open attempt from before the UTC month rolled over.
+    # Only settled costs and unknowns are limited to the current month.
     return await _totals_by_id(
         session,
         owner,
         "credential_id",
         *_month_filters(when),
         ModelCall.credential_id.in_(credential_ids),
-        pending_filters=(
-            *_pending_month_filters(when),
-            ModelCallPending.credential_id.in_(credential_ids),
-        ),
+        pending_filters=(ModelCallPending.credential_id.in_(credential_ids),),
     )
 
 

@@ -149,7 +149,11 @@ async def test_playground_attempt_is_committed_before_provider_and_settled_once(
 
 
 async def test_startup_settles_only_unfinished_attempts_and_never_replays(
-    app: FastAPI, client: AsyncClient, account_factory: AccountFactory, fake_usage: None
+    app: FastAPI,
+    client: AsyncClient,
+    account_factory: AccountFactory,
+    fake_usage: None,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     owner, credential, complete_action, complete_call = await example(
         client, account_factory
@@ -194,6 +198,12 @@ async def test_startup_settles_only_unfinished_attempts_and_never_replays(
     for total in (monthly, *monthly["credentials"], *monthly["models"]):
         assert total["known_cost_usd"] == "0.000013"
         assert (total["unknown_cost_calls"], total["unsettled_calls"]) == (0, 1)
+    with monkeypatch.context() as clock:
+        clock.setattr(
+            "app.api.credentials.utc_now", lambda: utc_now() + timedelta(days=32)
+        )
+        [key] = (await client.get("/api/me/credentials")).json()
+        assert key["unsettled_calls"] == 1
 
     for _ in range(2):
         restarted = create_app(app.state.settings)
