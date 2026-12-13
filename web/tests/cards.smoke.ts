@@ -418,6 +418,44 @@ for (const [locale, labels] of Object.entries(texts)) {
         snapshot: { aliases: ["沈二爷", "沈三"] },
       });
       await page.setViewportSize({ width: 1920, height: 1080 });
+      const other = await page.context().newPage();
+      await other.setViewportSize({ width: 1920, height: 1080 });
+      try {
+        await other.goto(page.url());
+        const localSummary = page.getByLabel(labels.summary, { exact: true });
+        const otherSummary = other.getByLabel(labels.summary, { exact: true });
+        await localSummary.fill("在北岸等第三班渡船。");
+        await otherSummary.fill("到南堤清点信灯。");
+        await other
+          .getByRole("button", { name: labels.save, exact: true })
+          .click();
+        await expect(
+          other.getByText(`Revision ${revision + 2}`, { exact: true }),
+        ).toBeVisible();
+
+        const save = page.getByRole("button", {
+          name: labels.save,
+          exact: true,
+        });
+        const conflict = page.getByRole("dialog");
+        await save.click();
+        await expect(conflict.getByText("在北岸等第三班渡船。")).toBeVisible();
+        await expect(conflict.getByText("到南堤清点信灯。")).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(conflict).toBeHidden();
+        await expect(localSummary).toHaveValue("在北岸等第三班渡船。");
+        await save.click();
+        await expect(conflict).toBeVisible();
+        await screenshot(page, "en-1920-conflict-reopened");
+        await conflict.getByRole("button", { name: "Keep my draft" }).click();
+        await expect(
+          page.getByText(`Revision ${revision + 3}`, { exact: true }),
+        ).toBeVisible();
+        await other.reload();
+        await expect(otherSummary).toHaveValue("在北岸等第三班渡船。");
+      } finally {
+        await other.close();
+      }
     }
     if (artifacts) {
       for (let i = 0; i < 197; i += 1)

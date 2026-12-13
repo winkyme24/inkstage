@@ -349,3 +349,21 @@ it("keeps a new card as a local draft when leaving or flushing on sign-out", asy
   fireEvent.click(screen.getByRole("button", { name: "New card draft" }));
   expect(await screen.findByLabelText("Name")).toHaveValue("A draft only");
 });
+
+it("leaves an unconfirmed creation in drafts without sending a second request", async () => {
+  mockProject();
+  const create = vi.fn(() => HttpResponse.error());
+  server.use(lists(), details(), http.post(url(collection), create));
+  await renderWithProviders({ path: `${route}/new` });
+  const name = await screen.findByLabelText("Name");
+  fireEvent.change(name, { target: { value: "Unconfirmed card" } });
+  const save = screen.getByRole("button", { name: "Save", exact: true });
+  fireEvent.click(save);
+
+  expect(
+    await screen.findByText(/The creation could not be confirmed\./u),
+  ).toBeVisible();
+  expect(name).toHaveValue("Unconfirmed card");
+  expect(save).toBeDisabled();
+  expect(create).toHaveBeenCalledTimes(1);
+});

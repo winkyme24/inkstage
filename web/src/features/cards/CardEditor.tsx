@@ -1,6 +1,6 @@
 import { QuietAction, PrimaryAction } from "../../shared/Actions";
 import { useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, fieldErrors } from "../../api/errors";
 import { useApi } from "../../shell/api-context";
@@ -60,7 +60,6 @@ export function CardEditor({
   const { labels } = useCardLabels();
   const api = useApi();
   const cache = useQueryClient();
-  const confirmed = useRef<Card | undefined>(undefined);
   const [saving, setSaving] = useState(false);
   const [discardFailed, setDiscardFailed] = useState(false);
   const [copyError, setCopyError] = useState("");
@@ -76,6 +75,7 @@ export function CardEditor({
     merge: mergeCard,
     title: (fields) => string(fields.name) || card.name || t("cards:newCard"),
     automatic: false,
+    versioned: !creating,
     async load() {
       if (creating) {
         void cache.invalidateQueries({ queryKey: cardKeys.all(projectId) });
@@ -94,7 +94,6 @@ export function CardEditor({
         conflict ?? editor.base,
         conflict?.revision,
       );
-      confirmed.current = saved;
       cache.setQueryData(cardKeys.detail(projectId, saved.id), saved);
       return saved;
     },
@@ -130,7 +129,8 @@ export function CardEditor({
       return errors;
     },
   });
-  const { base, draft, status, conflict, stored } = editor;
+  const { base, draft, status, stored } = editor;
+  const conflict = editor.conflict.current;
   const get = (field: string) => editor.values[field] ?? null;
   const kind = kinds.find((kind) => kind === get("kind")) ?? base.kind;
   const changed = Object.keys(changedCardFields(base, draft?.fields ?? {}));
@@ -157,8 +157,13 @@ export function CardEditor({
     if (!canSave) return;
     setSaving(true);
     try {
-      if ((await editor.save()) && creating && confirmed.current)
-        onSaved(confirmed.current);
+      if (!creating) {
+        await editor.save();
+        return;
+      }
+      const result = await editor.flushDraft();
+      if (result.status === "confirmed" && result.record.id !== newCard)
+        onSaved(result.record);
     } finally {
       setSaving(false);
     }
@@ -269,15 +274,7 @@ export function CardEditor({
       )}
       {copyError && <Notice tone="warning">{copyError}</Notice>}
       {controlsRemoved && <Notice>{t("cards:controlsRemoved")}</Notice>}
-      {!draft && (
-        <DraftRecovery
-          candidates={editor.candidates}
-          currentTab={store.tabId}
-          owner={editor.owner}
-          openDraft={editor.openDraft}
-          discardSource={editor.discardSource}
-        />
-      )}
+      {!draft && <DraftRecovery {...editor.recovery} />}
       <fieldset className={styles.editFields} disabled={creating && saving}>
         {creating && (
           <Field
@@ -334,7 +331,7 @@ export function CardEditor({
             disabled={saving}
             onClick={() => {
               setDiscardFailed(false);
-              editor.setConfirmCancel(true);
+              editor.cancel.request();
             }}
           >
             {t("cards:discardDraft")}
@@ -358,15 +355,16 @@ export function CardEditor({
         </PrimaryAction>
       </footer>
       <ConfirmDraftDiscard
-        open={editor.confirmCancel}
-        onOpenChange={editor.setConfirmCancel}
+        open={editor.cancel.open}
+        onOpenChange={(open) => {
+          if (!open) editor.cancel.close();
+        }}
         failed={discardFailed}
         onDiscard={() => {
-          if (!editor.discard()) {
+          if (!editor.cancel.discard()) {
             setDiscardFailed(true);
             return false;
           }
-          editor.setConfirmCancel(false);
         }}
       />
       {conflict === "deleted" ? (
@@ -381,13 +379,14 @@ export function CardEditor({
           {t("cards:deletedDraft")}
         </Notice>
       ) : (
-        conflict && (
+        conflict &&
+        editor.conflict.open && (
           <ConflictDialog
             fields={comparison}
             lang={language}
-            onClose={() => editor.setConflict(undefined)}
+            onClose={editor.conflict.close}
             keepMine={async () => {
-              if (!(await editor.save(true, conflict)))
+              if (!(await editor.conflict.resolve()))
                 throw new Error(t("cards:requestFailed"));
             }}
             keepCurrent={() => {
