@@ -159,10 +159,12 @@ export function OutlineTree({
                 {closed.has(node.id) ? "›" : "⌄"}
               </span>
             )}
-            <span className={styles.title} lang={language}>
-              {node.title}
+            <span className={styles.titleGroup}>
+              <span className={styles.title} lang={language}>
+                {node.title}
+              </span>
+              {node.pinned && <PinMark />}
             </span>
-            {node.pinned && <PinMark />}
             {node.origin_item_id && (
               <span aria-label={t("outline:adopted")}>✓</span>
             )}
