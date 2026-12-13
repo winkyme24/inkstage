@@ -26,7 +26,6 @@ export function useEditorDraft<T extends DraftValue>(
     list().filter((entry) => entry.tabId !== store.tabId),
   );
   const [stored, setStored] = useState(() => !draft || store.isStored(draft));
-  const imported = useRef<Draft<Change<T>> | undefined>(undefined);
   const latestScope = useRef(scope);
   latestScope.current = scope;
   useEffect(() => {
@@ -52,19 +51,11 @@ export function useEditorDraft<T extends DraftValue>(
   function open(other: Draft<Change<T>>) {
     const { before, after } = other.fields;
     if (before === undefined || after === undefined) return;
-    imported.current = other;
     write(after, before);
   }
 
-  function reset(value: T, saved: boolean) {
+  function reset(value: T) {
     if (draft) store.discard(draft);
-    const adopted = imported.current;
-    if (saved && adopted && store.discard(adopted)) {
-      setOthers((entries) =>
-        entries.filter((entry) => entry.version !== adopted.version),
-      );
-    }
-    imported.current = undefined;
     setBase(value);
     setDraft(undefined);
     setStored(true);

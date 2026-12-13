@@ -151,11 +151,22 @@ for (const locale of ["en", "zh-CN"] as const) {
 
         const theme = page.getByRole("textbox", { name: words.theme });
         await theme.fill(words.editedTheme);
-        await expect(
-          await page.request.put(`${api}/settings`, {
-            data: { ...settings, theme: words.remoteTheme },
-          }),
-        ).toBeOK();
+        const other = await page.context().newPage();
+        try {
+          await other.goto(`/p/${id}/settings`);
+          await other
+            .getByRole("textbox", { name: words.theme })
+            .fill(words.remoteTheme);
+          const saved = other.waitForResponse(
+            (response) =>
+              new URL(response.url()).pathname === `${api}/settings` &&
+              response.request().method() === "PUT",
+          );
+          await other.getByRole("button", { name: words.save }).click();
+          await expect(await saved).toBeOK();
+        } finally {
+          await other.close();
+        }
         await page.getByRole("button", { name: words.save }).press("Enter");
         const dialog = page.getByRole("dialog");
         await expect(dialog.getByText(words.remoteTheme)).toBeVisible();

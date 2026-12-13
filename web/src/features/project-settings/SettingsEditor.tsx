@@ -96,7 +96,7 @@ export function SettingsEditor({
       await store.save(draft, async () => {
         confirmed = await writeProject(api, id, readChange(draft), compared);
       });
-      editor.reset(confirmed, true);
+      editor.reset(confirmed);
       setConflict(undefined);
       receipt.saved();
     } catch (error) {
@@ -211,7 +211,7 @@ export function SettingsEditor({
             }))}
           onClose={() => setConflict(undefined)}
           keepCurrent={() => {
-            editor.reset(conflict, false);
+            editor.reset(conflict);
             setResetVersion((version) => version + 1);
           }}
           keepMine={() => save(conflict)}

@@ -110,7 +110,7 @@ export function RuleEditor({
       await store.save(draft, () =>
         writeRule(api, id, ruleId, readChange(draft), compared),
       );
-      editor.reset(value, true);
+      editor.reset(value);
       saved();
     } catch (error) {
       if (error instanceof RuleConflict) {
@@ -287,7 +287,7 @@ export function RuleEditor({
           ]}
           onClose={() => setConflict(undefined)}
           keepCurrent={() => {
-            editor.reset(conflict, false);
+            editor.reset(conflict);
             close();
           }}
           keepMine={() => save(conflict)}
