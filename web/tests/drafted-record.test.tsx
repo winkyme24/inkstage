@@ -309,6 +309,31 @@ it("does not repeat an unversioned write whose outcome is unknown", async () => 
   view.unmount();
 });
 
+it("lets prose archive a long draft and keep the confirmed server record", async () => {
+  await initializeI18n("en");
+  const store = new DraftStore("current", backingStorage()().storage);
+  const current = { body: "New server text", revision: 2 };
+  const write = vi.fn(async () => {
+    throw new ApiError(409, "revision_conflict", "Conflict");
+  });
+  const text = "x".repeat(30_000);
+  const archive = vi.fn(async (draft: Draft<Fields>) => {
+    expect(draft.fields.body).toBe(text);
+    return current;
+  });
+  const view = editor(store, async () => current, write);
+  act(() => view.result.current.update("body", text));
+  await act(async () => expect(await view.result.current.save()).toBe(false));
+  expect(view.result.current.conflict).toEqual(current);
+  await act(async () =>
+    expect(await view.result.current.save(true, current, archive)).toBe(true),
+  );
+  expect(archive).toHaveBeenCalledTimes(1);
+  expect(view.result.current.values.body).toBe(current.body);
+  expect(own(store)).toBeUndefined();
+  view.unmount();
+});
+
 it("keeps live or changed source drafts and removes an unchanged closed source after confirmation", async () => {
   await initializeI18n("en");
   const storage = backingStorage()().storage;
@@ -329,7 +354,9 @@ it("keeps live or changed source drafts and removes an unchanged closed source a
     revision: 2,
   });
   const view = editor(current, load, write);
-  const source = first.write(scope, 1, "Sample", { body: "First version" }).draft;
+  const source = first.write(scope, 1, "Sample", {
+    body: "First version",
+  }).draft;
   expect(await current.owner(source)).toBe("open");
   expect(await current.discardClosed(scope, source)).toBe(false);
   act(() => view.result.current.openDraft(source));
@@ -344,5 +371,12 @@ it("keeps live or changed source drafts and removes an unchanged closed source a
   act(() => view.result.current.openDraft(newer));
   await act(async () => expect(await view.result.current.save()).toBe(true));
   expect(first.has(newer)).toBe(false);
+  const discard = first.write(scope, 2, "Sample", {
+    body: "Explicit discard",
+  }).draft;
+  await act(async () =>
+    expect(await view.result.current.discardSource(discard)).toBe(true),
+  );
+  expect(first.has(discard)).toBe(false);
   view.unmount();
 });
