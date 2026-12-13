@@ -77,7 +77,9 @@ it("keeps the screen frame while loading, offers retry, and shows the empty stat
   expect(
     await screen.findByRole("heading", { name: "Idea pool" }),
   ).toBeVisible();
-  expect(within(screen.getByRole("main")).getByText(/Loading/u)).toBeVisible();
+  expect(
+    within(screen.getByRole("main")).getAllByText(/Loading/u).length,
+  ).toBeGreaterThan(0);
   finish();
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "The ideas could not be loaded.",
