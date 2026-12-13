@@ -166,6 +166,7 @@ def test_real_start_retries_an_interrupted_first_start(
 def test_completed_setup_guards_missing_database_even_without_a_copy(
     home: Path, public: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    home.mkdir()
     data = tmp_path / "original data"
     monkeypatch.setenv("INKSTAGE_DATA_DIR", str(data))
     marker = home / "config" / "setup-completed"
