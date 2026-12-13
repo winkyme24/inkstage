@@ -7,7 +7,7 @@
   "accountTitle": "Create your account",
   "accountIntro": "Your email is only your sign-in name on this computer. Nothing you enter here is sent out.",
   "accountCreated": "Your account is already set up. Sign in with the email address and password you just entered.",
-  "passwordRecovery": "If you forget your password, use the launcher’s Reset password command.",
+  "passwordRecovery": "If you forget your password, open 重置密码 (Reset password).cmd in the Windows package or use the launcher’s reset-password command.",
   "missingToken": "Close this page and start Inkstage again. It will open the page where you can create your account. If you run the server without the launcher, use {{command}} to create the account.",
   "interfaceLanguage": "Interface language",
   "displayName": "Display name",
