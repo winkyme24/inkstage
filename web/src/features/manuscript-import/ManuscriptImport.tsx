@@ -55,6 +55,7 @@ export function ManuscriptImport({
     removal: latestRemoval,
     history,
     differentPending,
+    pendingAlreadySaved,
     pendingMatches,
     busy,
     uncertain,
@@ -77,8 +78,11 @@ export function ManuscriptImport({
   const importStep = receipt ? 5 : fileChanged ? 0 : step;
   const removal =
     latestRemoval?.importId === receipt?.import_id ? latestRemoval : undefined;
+  const remainingReceiptIds = new Set(receipt?.remaining_scene_ids);
   const liveReceiptIds =
-    receipt?.remaining_scene_ids.filter((id) => titles.has(id)) ?? [];
+    receipt?.scene_ids.filter(
+      (id) => remainingReceiptIds.has(id) && titles.has(id),
+    ) ?? [];
   const missingReceipts =
     (receipt?.scene_ids.length ?? 0) - liveReceiptIds.length;
   const closedDraft = Boolean(selection && !receipt);
@@ -486,7 +490,11 @@ export function ManuscriptImport({
               )}
               {differentPending && (
                 <Notice tone="warning">
-                  {t("manuscript-import:pendingChanged")}
+                  {t(
+                    pendingAlreadySaved
+                      ? "manuscript-import:pendingAlreadySaved"
+                      : "manuscript-import:pendingChanged",
+                  )}
                 </Notice>
               )}
               {canRecover && !uncertain && (
@@ -544,7 +552,7 @@ export function ManuscriptImport({
                   <ReceiptTrash
                     project={project}
                     ids={receipt.scene_ids}
-                    onRestore={flow.refresh}
+                    onRestore={flow.refreshReceipt}
                   />
                 </>
               )}
@@ -629,7 +637,8 @@ export function ManuscriptImport({
                     ? !selection
                     : !current ||
                       (step === 4 &&
-                        ((!history.isSuccess && !pendingMatches) ||
+                        (pendingAlreadySaved ||
+                          (!history.isSuccess && !pendingMatches) ||
                           (!canRecover &&
                             (emptyPlan ||
                               (mismatch && accepted !== current) ||

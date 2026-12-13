@@ -642,68 +642,98 @@ it("restores tab choices only after verifying the reselected file and keeps the 
   ]);
 });
 
-it("checks the server after a lost confirmation before submitting different choices", async () => {
-  setup([scene]);
-  let reads = 0;
-  let readsAtLoss = 0;
-  const submissions: string[] = [];
-  server.use(
-    http.get(endpoint, () => {
-      reads++;
-      return HttpResponse.json([]);
-    }),
-    http.post(`${endpoint}/preview`, async ({ request }) => {
-      const form = await request.formData();
-      const choices = JSON.parse(
-        String(form.get("choices")),
-      ) as Schema["ImportChoices"];
-      return HttpResponse.json({
-        ...preview({ choices }),
-        import_id: choices.after_scene_id ? "after-bell" : "import-1",
-        token: choices.after_scene_id ? "new-token" : "preview-token",
-      });
-    }),
-    http.post(endpoint, async ({ request }) => {
-      submissions.push(String((await request.formData()).get("token")));
-      if (submissions.length === 1) {
-        readsAtLoss = reads;
-        return HttpResponse.error();
-      }
-      expect(reads).toBeGreaterThan(readsAtLoss + 1);
-      return HttpResponse.json({
-        import_id: "after-bell",
-        scene_ids: [scene.id],
-        remaining_scene_ids: [scene.id],
-        report: preview().report,
-        layout_changes: [],
-      });
-    }),
-  );
-  await renderWithProviders({ path });
-  await click("Scene list actions");
-  await userEvent.click(
-    await screen.findByRole("menuitem", { name: "Import finished chapters" }),
-  );
-  await throughSample();
-  await click("Read the import report");
-  await click("Choose position");
-  await click("Confirm import");
-  expect(await screen.findByText(/server’s answer was lost/u)).toBeVisible();
-  fireEvent.change(
-    screen.getByRole("combobox", { name: "Place in the reading order" }),
-    {
-      target: { value: scene.id },
-    },
-  );
-  expect(
-    await screen.findByText(/first check whether the earlier import/u),
-  ).toBeVisible();
-  await click("Confirm import");
-  expect(
-    await screen.findByRole("heading", { name: "1 scene imported" }),
-  ).toBeVisible();
-  expect(submissions).toEqual(["preview-token", "new-token"]);
-});
+it.each([
+  ["accepts different choices", false],
+  ["holds different choices when the first import was saved", true],
+])(
+  "checks the server after a lost confirmation and %s",
+  async (_, earlierSaved) => {
+    setup([scene]);
+    let reads = 0;
+    let readsAtLoss = 0;
+    const submissions: string[] = [];
+    server.use(
+      http.get(endpoint, () => {
+        reads++;
+        return HttpResponse.json(
+          earlierSaved && submissions.length === 1 && reads > readsAtLoss + 1
+            ? [
+                {
+                  import_id: "import-1",
+                  removed: false,
+                  created_at: "2026-07-01T08:00:00Z",
+                  chapter_count: 1,
+                  remaining_chapter_count: 1,
+                  scene_count: 1,
+                  remaining_scene_count: 1,
+                } satisfies Schema["ManuscriptImportSummary"],
+              ]
+            : [],
+        );
+      }),
+      http.post(`${endpoint}/preview`, async ({ request }) => {
+        const form = await request.formData();
+        const choices = JSON.parse(
+          String(form.get("choices")),
+        ) as Schema["ImportChoices"];
+        return HttpResponse.json({
+          ...preview({ choices }),
+          import_id: choices.after_scene_id ? "after-bell" : "import-1",
+          token: choices.after_scene_id ? "new-token" : "preview-token",
+        });
+      }),
+      http.post(endpoint, async ({ request }) => {
+        submissions.push(String((await request.formData()).get("token")));
+        if (submissions.length === 1) {
+          readsAtLoss = reads;
+          return HttpResponse.error();
+        }
+        expect(reads).toBeGreaterThan(readsAtLoss + 1);
+        return HttpResponse.json({
+          import_id: "after-bell",
+          scene_ids: [scene.id],
+          remaining_scene_ids: [scene.id],
+          report: preview().report,
+          layout_changes: [],
+        });
+      }),
+    );
+    await renderWithProviders({ path });
+    await click("Scene list actions");
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: "Import finished chapters" }),
+    );
+    await throughSample();
+    await click("Read the import report");
+    await click("Choose position");
+    await click("Confirm import");
+    expect(await screen.findByText(/server’s answer was lost/u)).toBeVisible();
+    fireEvent.change(
+      screen.getByRole("combobox", { name: "Place in the reading order" }),
+      {
+        target: { value: scene.id },
+      },
+    );
+    expect(
+      await screen.findByText(/first check whether the earlier import/u),
+    ).toBeVisible();
+    await click("Confirm import");
+    if (earlierSaved) {
+      expect(
+        await screen.findByText(/The earlier import was saved/u),
+      ).toBeVisible();
+      expect(
+        screen.getByRole("button", { name: "Confirm import" }),
+      ).toBeDisabled();
+      expect(submissions).toEqual(["preview-token"]);
+      return;
+    }
+    expect(
+      await screen.findByRole("heading", { name: "1 scene imported" }),
+    ).toBeVisible();
+    expect(submissions).toEqual(["preview-token", "new-token"]);
+  },
+);
 
 it("asks for the file again after a read failure before confirmation and keeps matching choices", async () => {
   setup();

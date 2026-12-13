@@ -132,11 +132,13 @@ export function useManuscriptImport(
     : undefined;
   const pendingMatches =
     pendingId !== undefined && pendingId === current?.preview.import_id;
-  const differentPending =
-    Boolean(pendingId) &&
-    !pendingMatches &&
-    !history.data?.some(
-      ({ import_id, removed }) => import_id === pendingId && !removed,
+  const differentPending = Boolean(pendingId) && !pendingMatches;
+  const pendingAlreadySaved =
+    differentPending &&
+    Boolean(
+      history.data?.some(
+        ({ import_id, removed }) => import_id === pendingId && !removed,
+      ),
     );
 
   const rejectChangedFile = useCallback((failed: Selection) => {
@@ -410,10 +412,28 @@ export function useManuscriptImport(
     storePendingImport(key);
   }
 
+  function refreshReceipt(restoredId?: string) {
+    if (restoredId) {
+      setReceipt((previous) =>
+        previous && !previous.remaining_scene_ids.includes(restoredId)
+          ? {
+              ...previous,
+              remaining_scene_ids: [
+                ...previous.remaining_scene_ids,
+                restoredId,
+              ],
+            }
+          : previous,
+      );
+    }
+    refresh();
+  }
+
   function confirm(reviewAgain: () => void) {
     if (
       !current ||
       !pendingKey ||
+      pendingAlreadySaved ||
       receipt ||
       activeWrite.current ||
       uncertain === "remove"
@@ -513,7 +533,9 @@ export function useManuscriptImport(
     busy,
     optionsStored,
     history,
+    refreshReceipt,
     differentPending,
+    pendingAlreadySaved,
     pendingMatches,
     uncertain,
     writeError,

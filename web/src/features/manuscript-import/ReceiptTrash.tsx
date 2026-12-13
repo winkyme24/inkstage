@@ -18,7 +18,7 @@ export function ReceiptTrash({
 }: {
   project: string;
   ids: readonly string[];
-  onRestore(): void;
+  onRestore(id?: string): void;
 }) {
   const { t } = useTranslation();
   const api = useApi();
@@ -49,15 +49,17 @@ export function ReceiptTrash({
     active.current = true;
     setBusy(true);
     setFailure(undefined);
+    let restoredId: string | undefined;
     try {
       await api.POST("/api/projects/{project_id}/scenes/{scene_id}/restore", {
         params: { path: { project_id: project, scene_id: scene.id } },
         body: { revision: scene.revision },
       });
+      restoredId = scene.id;
     } catch (error) {
       if (error instanceof ApiError) setFailure(error.message);
     } finally {
-      onRestore();
+      onRestore(restoredId);
       await deleted.refetch();
       setBusy(false);
       active.current = false;

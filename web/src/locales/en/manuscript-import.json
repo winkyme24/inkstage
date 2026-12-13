@@ -183,6 +183,7 @@
   "missingReceipts_other": "{{count}} scenes from this import are missing. Check Recently deleted for them.",
   "recoverHelp": "This preview matches an earlier confirmation. Recover its result to see what was created.",
   "pendingChanged": "This preview has changed. Confirming will first check whether the earlier import was saved.",
+  "pendingAlreadySaved": "The earlier import was saved. You can find it below. To import with these choices, remove the earlier import first.",
   "mainDocument": "Main document",
   "footnotePart": "Footnotes",
   "headerPart": "Header",
