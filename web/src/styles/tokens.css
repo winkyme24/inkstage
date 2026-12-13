@@ -170,6 +170,7 @@
   --size-cover: 21vh;
   --size-card-mark: 39px;
   --size-hidden: 1px;
+  --layer-notices: 1;
   --clip-hidden: 50%;
   --radius-round-marker: 50%;
   --duration-motion: 0s;
