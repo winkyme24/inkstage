@@ -1,4 +1,4 @@
-from collections.abc import AsyncIterator, Callable, Iterator
+from collections.abc import AsyncIterator, Callable, Iterable, Iterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime
@@ -149,6 +149,11 @@ class EntityStore:
         now = utc_now()
         await self._entities.soft_delete(entity_id, deleted_at=now, updated_at=now)
 
+    async def undo_remove_cards(self, ids: Iterable[UUID]) -> None:
+        self._require_lock()
+        now = utc_now()
+        await self._entities.update_many(ids, deleted_at=now, updated_at=now)
+
     async def list_entities(
         self,
         kind: EntityKind | None,
@@ -291,36 +296,40 @@ class EntityStore:
 
     async def stage_import(
         self,
-        identifier: UUID,
-        content: EntityContent,
-        revision: int,
-        created_at: datetime | None,
-    ) -> Entity:
-        """Stage a validated card before validating links to other staged cards."""
+        entries: Iterable[tuple[UUID, EntityContent, int, datetime | None]],
+    ) -> list[Entity]:
+        """Stage all cards so links in the bundle can point forward."""
         self._require_lock()
-        snapshot = content.model_dump(mode="json")
-        snapshot["data"] = content.validated_data().model_dump(mode="json")
-        timestamps = {"created_at": created_at} if created_at is not None else {}
-        return await self._entities.create(
-            id=identifier, revision=revision, **snapshot, **timestamps
-        )
+        values = []
+        for identifier, content, revision, created_at in entries:
+            snapshot = content.model_dump(mode="json")
+            snapshot["data"] = content.validated_data().model_dump(mode="json")
+            values.append(
+                {
+                    **snapshot,
+                    "id": identifier,
+                    "revision": revision,
+                    "created_at": created_at,
+                }
+            )
+        return await self._entities.create_many(values)
 
-    async def add_import_revision(
+    async def add_import_revisions(
         self,
-        entity: Entity,
-        content: EntityContent,
-        number: int,
-        note: str | None,
-        created_at: datetime | None,
+        entries: Iterable[tuple[UUID, EntityContent, int, str | None, datetime | None]],
     ) -> None:
         self._require_lock()
-        timestamps = {"created_at": created_at} if created_at is not None else {}
-        await self._revisions.create(
-            entity_id=entity.id,
-            revision=number,
-            snapshot=content.model_dump(mode="json"),
-            note=note,
-            **timestamps,
+        await self._revisions.create_many(
+            [
+                {
+                    "entity_id": entity_id,
+                    "revision": revision,
+                    "snapshot": snapshot.model_dump(mode="json"),
+                    "note": note,
+                    "created_at": created_at,
+                }
+                for entity_id, snapshot, revision, note, created_at in entries
+            ]
         )
 
     async def _record(

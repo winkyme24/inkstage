@@ -362,6 +362,7 @@ async def test_bundle_remaps_act_records_and_skips_missing_ones_without_reportin
         layout.act_records.append(
             ActRecord(
                 scene_id=missing,
+                act="delete",
                 before=None,
                 after=None,
                 marks=[

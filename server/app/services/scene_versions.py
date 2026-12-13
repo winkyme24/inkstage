@@ -581,12 +581,36 @@ class SceneVersions:
             scene, None, data, missing=missing, source_version_id=source_version_id
         )
 
-    async def import_erased_source(self, scene: Scene, identifier: UUID) -> None:
+    async def import_erased_sources(self, sources: list[tuple[Scene, UUID]]) -> None:
         assert self.format == "prose"
-        await self._insert_version(
-            scene, VersionText(text=""), "author", "kept", [], identifier=identifier
+        now = utc_now()
+        await ProjectChildRepository(
+            self.store.session,
+            SceneVersion,
+            self.store.project,
+            SceneVersion.format == self.format,
+        ).create_many(
+            [
+                {
+                    "id": identifier,
+                    "scene_id": scene.id,
+                    "format": self.format,
+                    "origin": "author",
+                    "saved_as": "kept",
+                    "parent_ids": [],
+                    "content": {},
+                    "manifest": {},
+                    "char_count": 0,
+                    "erased_at": now,
+                }
+                for scene, identifier in sources
+            ]
         )
-        await self._wipe(scene.id, identifier)
+        await self.store.all.update_many(
+            (scene.id for scene, _ in sources if scene.status == "idea"),
+            status="draft",
+            updated_at=now,
+        )
 
     async def choose_imported_text(
         self,

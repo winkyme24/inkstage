@@ -197,6 +197,12 @@ class AiRouter:
     async def has_usable_pair(
         self, session: AsyncSession, owner: UUID, tier: Tier, role: str
     ) -> bool:
+        return await self.estimate_pair(session, owner, tier, role) is not None
+
+    async def estimate_pair(
+        self, session: AsyncSession, owner: UUID, tier: Tier, role: str
+    ) -> Pair | None:
+        # Resolve the same first usable route without sending a request.
         rows = await CredentialRepository(session, owner).list(limit=None)
         try:
             pairs, _ = resolve(
@@ -204,15 +210,15 @@ class AiRouter:
             )
         except AppError as exc:
             if exc.code in {"ai.no_credential_for_tier", "ai.no_usable_credentials"}:
-                return False
+                return None
             raise
         checked: set[UUID] = set()
         for pair in pairs:
             if pair.credential_id not in checked:
                 checked.add(pair.credential_id)
                 if isinstance(await self._prepare_pair(session, owner, pair), tuple):
-                    return True
-        return False
+                    return pair
+        return None
 
     @staticmethod
     def _failed(errors: list[str], reasons: Mapping[UUID, Unavailable]) -> AppError:

@@ -59,6 +59,8 @@ export function RunPane({
   outline,
   start,
   selectNode,
+  openAdoption,
+  adoptions,
 }: {
   projectId: string;
   runId: string;
@@ -68,6 +70,8 @@ export function RunPane({
   outline: () => void;
   start: (run: Run, anchor: OutlineSelection) => void;
   selectNode: (id: string) => void;
+  openAdoption: (id: string) => void;
+  adoptions: () => void;
 }) {
   const { t } = useTranslation();
   const api = useApi();
@@ -123,6 +127,7 @@ export function RunPane({
           .join(" → ") || t("assist:anchorMissing")
       : t("assist:wholeOutline");
   const authorText = [
+    run?.input.text,
     run?.input.question,
     run?.input.need,
     run?.input.purpose,
@@ -159,6 +164,9 @@ export function RunPane({
               </span>
             </div>
           )}
+          <button type="button" className={styles.quiet} onClick={adoptions}>
+            {t("assist:adoptionHistory")}
+          </button>
           <button type="button" className={styles.quiet} onClick={back}>
             {t("assist:history")}
           </button>
@@ -245,11 +253,12 @@ export function RunPane({
                 index={index}
                 language={language}
                 selectNode={selectNode}
+                openAdoption={openAdoption}
                 anchorText={anchorText}
               />
             </RenderBoundary>
           )}
-          {!active && run.tool !== "import_outline" && selection && (
+          {!active && selection && (
             <div className={styles.actions}>
               <button
                 type="button"

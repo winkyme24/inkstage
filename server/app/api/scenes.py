@@ -334,10 +334,10 @@ async def get_scene(
 
 @router.post("/{scene_id}/context-preview")
 async def preview_scene_context(
-    scene_id: UUID, data: ContextRequest, store: ReadStore
+    scene_id: UUID, data: ContextRequest, store: ReadStore, request: Request
 ) -> ContextPreview:
     prompts = await run_in_threadpool(load_scene_prompts)
-    return await context_preview(store, scene_id, data, prompts)
+    return await context_preview(store, scene_id, data, prompts, request.app.state.ai)
 
 
 @router.patch("/{scene_id}")

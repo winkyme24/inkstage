@@ -189,7 +189,7 @@ def updating_methods(store: type) -> set[str]:
         if any(
             isinstance(call, ast.Call)
             and isinstance(call.func, ast.Attribute)
-            and call.func.attr in {"update", "soft_delete"}
+            and call.func.attr in {"update", "update_many", "soft_delete"}
             and (
                 is_repository(call.func.value)
                 or isinstance(call.func.value, ast.Name)
@@ -206,6 +206,7 @@ def test_revision_guard_accounts_for_existing_row_writes() -> None:
         "update",
         "move",
         "undo_unplace",
+        "apply_arranged",
         "restore_anchor",
         "restore_gap",
         "restore",
@@ -213,10 +214,13 @@ def test_revision_guard_accounts_for_existing_row_writes() -> None:
         "delete",
         "undo_remove_nodes",
         # Sibling renumbering preserves logical order and effective revisions.
-        "_position",
-        "assign_unplaced_orders",
+        "_assign_orders",
     }
-    assert updating_methods(EntityStore) == {"_save_revision", "delete"}
+    assert updating_methods(EntityStore) == {
+        "_save_revision",
+        "delete",
+        "undo_remove_cards",
+    }
 
 
 def test_active_adoption_effects_are_never_rewritten() -> None:
@@ -226,7 +230,7 @@ def test_active_adoption_effects_are_never_rewritten() -> None:
             if (
                 isinstance(node, ast.Call)
                 and isinstance(node.func, ast.Attribute)
-                and node.func.attr in {"update", "values"}
+                and node.func.attr in {"update", "update_many", "values"}
                 and any(keyword.arg == "effects" for keyword in node.keywords)
             ):
                 writes.append((source.name, node.lineno))
@@ -285,7 +289,7 @@ async def test_content_state_and_placement_writes_advance_revisions(
             assert (node.revision, node.same_as_revision) == (raw + 2, None)
 
         raw = node.revision
-        await outline.undo_unplace(node_id, None, 1)
+        await outline.undo_unplace([(node_id, None, 1)])
         node = await outline.get(node_id)
         assert (node.revision, node.same_as_revision) == (raw + 1, 1)
         node = await outline.move(node_id, OutlineMove(parent_id=None))

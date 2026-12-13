@@ -5,6 +5,10 @@
   "dismiss": "关闭",
   "title": "墨台",
   "codes": {
+    "EstimateSource": {
+      "scene_calls": "以往的场景调用",
+      "outline_runs": "以往的大纲运行"
+    },
     "ActionStatus": {
       "running": "进行中",
       "succeeded": "已完成",
