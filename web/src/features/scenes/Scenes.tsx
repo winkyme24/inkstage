@@ -342,7 +342,7 @@ export function Scenes() {
       }
     >
       <div className={styles.main}>
-        {justDeleted && (
+        {justDeleted && mode !== "deleted" && (
           <Notice
             tone="success"
             action={

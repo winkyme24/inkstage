@@ -1,7 +1,6 @@
 import { keys } from "../../api/keys";
 
 export const sceneKeys = {
-  all: (project: string) => keys.projectData(project, "scenes"),
   list: (project: string) => keys.projectData(project, "scenes", "list"),
   detail: (project: string, id: string) =>
     keys.projectData(project, "scenes", "detail", id),

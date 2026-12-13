@@ -7,8 +7,6 @@ import type { SceneSummary } from "./scene-data";
 export type ProseDraft = components["schemas"]["DraftResponse"];
 export type ProseFields = { text: string; parent_ids: string[] };
 export type SceneVersion = components["schemas"]["VersionSummary"];
-export type VersionDetail = components["schemas"]["VersionDetail"];
-export type AssemblyReport = components["schemas"]["AssemblyReport"];
 type KeepVersion = components["schemas"]["DraftRevisionRequest"];
 type VersionSource = components["schemas"]["DraftVersionSource"];
 type Choice = components["schemas"]["VersionChoice"] | KeepVersion;

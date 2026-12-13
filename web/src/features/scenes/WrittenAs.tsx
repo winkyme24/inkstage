@@ -72,7 +72,7 @@ export function WrittenAs({
 
   return (
     <section className={styles.writtenAs}>
-      <h3>{t("scenes:writtenAs")}</h3>
+      <h2>{t("scenes:writtenAs")}</h2>
       {linked.length > 0 && (
         <ul className={styles.links}>
           {linked.map((scene) => (

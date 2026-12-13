@@ -120,7 +120,7 @@
   padding-block-start: var(--space-2);
 }
 
-.writtenAs h3 {
+.writtenAs h2 {
   font-family: var(--font-body);
   font-size: var(--pattern-section-title);
 }
