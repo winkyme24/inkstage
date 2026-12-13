@@ -110,12 +110,14 @@ export function AdoptNodes({
   originals,
   projectId,
   language,
+  figureName,
   change,
 }: {
   nodes: DraftNode[];
   originals: DraftNode[];
   projectId: string;
   language: string;
+  figureName?: string;
   change: (nodes: DraftNode[]) => void;
 }) {
   const { t } = useTranslation();
@@ -167,6 +169,7 @@ export function AdoptNodes({
                   language={language}
                   changed={changed}
                   projectId={projectId}
+                  figureName={figureName}
                   update={update}
                 >
                   <div className={styles.nodeActions}>
@@ -194,6 +197,7 @@ export function AdoptNodes({
                     originals={original?.children ?? []}
                     projectId={projectId}
                     language={language}
+                    figureName={figureName}
                     change={(children) => update({ children })}
                   />
                 )}
@@ -243,6 +247,7 @@ function NodeFields({
   language,
   changed,
   projectId,
+  figureName,
   update,
   children,
 }: {
@@ -250,13 +255,18 @@ function NodeFields({
   language: string;
   changed: boolean;
   projectId: string;
+  figureName?: string;
   update: (fields: Partial<DraftNode>) => void;
   children: ReactNode;
 }) {
   const { t } = useTranslation();
   const api = useApi();
   const [cardsOpen, setCardsOpen] = useState(false);
-  const unresolved = node.cards.filter(
+  const figureLinked = node.cards.some(({ id }) => id === "new:0");
+  const regularCards = figureName
+    ? node.cards.filter(({ id }) => id !== "new:0")
+    : node.cards;
+  const unresolved = regularCards.filter(
     (card) => !("kind" in card) && !("missing" in card),
   );
   const records = useQueries({
@@ -288,7 +298,7 @@ function NodeFields({
       : [],
   });
   const loadError = records.find(({ isError }) => isError);
-  const selected = node.cards.flatMap<CardPickerSelection>((card) => {
+  const selected = regularCards.flatMap<CardPickerSelection>((card) => {
     if ("kind" in card || "missing" in card)
       return [card as CardPickerSelection];
     const record = records[unresolved.indexOf(card)]?.data;
@@ -383,6 +393,22 @@ function NodeFields({
         )}
         <details onToggle={(event) => setCardsOpen(event.currentTarget.open)}>
           <summary>{t("assist:cards")}</summary>
+          {figureName && (
+            <label>
+              <input
+                type="checkbox"
+                checked={figureLinked}
+                onChange={(event) =>
+                  update({
+                    cards: event.target.checked
+                      ? [{ id: "new:0" }, ...regularCards]
+                      : regularCards,
+                  })
+                }
+              />{" "}
+              {t("assist:figureNodeCard", { title: figureName })}
+            </label>
+          )}
           {cardsOpen &&
             (loadError ? (
               <ErrorState
@@ -395,7 +421,14 @@ function NodeFields({
               <ChooseCards
                 projectId={projectId}
                 selected={selected}
-                change={(cards) => update({ cards })}
+                change={(cards) =>
+                  update({
+                    cards:
+                      figureLinked && figureName
+                        ? [{ id: "new:0" }, ...cards]
+                        : cards,
+                  })
+                }
               />
             ))}
         </details>

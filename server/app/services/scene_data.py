@@ -150,6 +150,7 @@ class SceneContextManifest(StrictFields):
     rule_ids: list[UUID] = Field(default_factory=list)
     earlier_text: list[EarlierText] = Field(default_factory=list)
     next_text: EarlierText | None = None
+    screenplay_before: EarlierText | None = None
     style_hash: Digest | None = None
     style_lengths: list[int] = Field(default_factory=list)
     scene_revision: int

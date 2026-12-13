@@ -1,3 +1,7 @@
+import {
+  cacheVersionedRecord,
+  keepNewestRevision,
+} from "../../shared/record-cache";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -90,6 +94,7 @@ export function NodeEditor({
     load: async () => {
       const loaded = await cache.fetchQuery({
         queryKey: nodeKey,
+        structuralSharing: keepNewestRevision,
         queryFn: ({ signal }) =>
           loadNode(api, scope.projectId, scope.resourceId, signal),
       });
@@ -98,9 +103,7 @@ export function NodeEditor({
     },
     write: async (draft, conflict) => {
       const saved = await patchNode(api, draft, conflict?.revision);
-      cache.setQueryData<NodeDetail>(nodeKey, (previous) =>
-        previous && previous.revision > saved.revision ? previous : saved,
-      );
+      cacheVersionedRecord(cache, nodeKey, saved);
       return saved;
     },
     onSaved: () => {

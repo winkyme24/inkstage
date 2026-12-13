@@ -1,3 +1,7 @@
+import {
+  cacheVersionedRecord,
+  keepNewestRevision,
+} from "../../shared/record-cache";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
@@ -247,6 +251,7 @@ export function Outline() {
   }
   const node = useQuery({
     queryKey: outlineKeys.node(project.id, selected ?? ""),
+    structuralSharing: keepNewestRevision,
     enabled: Boolean(selected && tree.data),
     queryFn: ({ signal }) => loadNode(api, project.id, selected!, signal),
   });
@@ -456,7 +461,11 @@ export function Outline() {
     await store.save(draft, async () => {
       const confirmed = await patchNode(api, draft);
       revision = confirmed.revision;
-      cache.setQueryData(outlineKeys.node(project.id, node.id), confirmed);
+      cacheVersionedRecord(
+        cache,
+        outlineKeys.node(project.id, node.id),
+        confirmed,
+      );
       return confirmed.revision;
     });
     if (ownDraft(scope)) throw structureError();
@@ -488,7 +497,11 @@ export function Outline() {
           unplace,
         );
         savedRevisions.current.set(node.id, result.revision);
-        cache.setQueryData(outlineKeys.node(project.id, node.id), result);
+        cacheVersionedRecord(
+          cache,
+          outlineKeys.node(project.id, node.id),
+          result,
+        );
         return result;
       },
     );
@@ -536,7 +549,7 @@ export function Outline() {
       );
       if (data?.id !== removed.id)
         throw new ApiError(0, "unexpected", t("errors:writeOutcomeUnknown"));
-      cache.setQueryData(outlineKeys.node(project.id, data.id), data);
+      cacheVersionedRecord(cache, outlineKeys.node(project.id, data.id), data);
       await refresh();
       void cache.invalidateQueries({
         queryKey: outlineKeys.node(project.id, data.id),

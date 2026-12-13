@@ -9,6 +9,7 @@ from app.services.assist.arrange import Ordering
 from app.services.assist.tools import (
     Answer,
     Figure,
+    FigureTie,
     FleshOutOption,
     GapReading,
     JustifyOption,
@@ -40,9 +41,18 @@ class JustifyContent(JustifyOption):
     nodes: list[ResolvedProposal] = Field(min_length=1, max_length=30)
 
 
+class FigureTieContent(FigureTie):
+    written: bool = False
+
+
 class FigureContent(Figure):
     nodes: list[ResolvedFigureProposal] = Field(min_length=2, max_length=4)
     cards: list[EntitySnapshot]
+    ties: list[FigureTieContent]
+    tie_targets: list[UUID | None] | None = Field(
+        default=None,
+        description="Stored match IDs. Run responses report the write status.",
+    )
 
 
 class FindingContent(OutlineFinding):

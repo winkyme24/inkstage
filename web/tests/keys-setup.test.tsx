@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, expect, it, vi } from "vitest";
@@ -9,6 +15,52 @@ import { CredentialForm } from "../src/features/keys/public";
 import { initializeI18n } from "../src/locales/i18n";
 
 afterEach(cleanup);
+
+it.each([false, true])(
+  "applies late model suggestions while preserving an edited name (%s)",
+  async (editFast) => {
+    const language = await initializeI18n("en");
+    const preset = {
+      name: "Sample service",
+      provider: "openai",
+      base_url: null,
+      tier_models: {
+        "text.fast": "suggested-fast",
+        "text.strong": "suggested-strong",
+      },
+      gaps: [],
+    } satisfies components["schemas"]["ModelPreset"];
+    const unused = vi.fn();
+    const view = (presets: (typeof preset)[]) => (
+      <I18nextProvider i18n={language}>
+        <CredentialForm
+          presentation="setup"
+          presets={presets}
+          presetsLoading={!presets.length}
+          create={unused}
+          update={unused}
+          test={unused}
+        />
+      </I18nextProvider>
+    );
+    const mounted = render(view([]));
+    await userEvent.selectOptions(screen.getByLabelText("Provider"), "openai");
+    if (editFast)
+      fireEvent.change(screen.getByLabelText("Fast model"), {
+        target: { value: "author-model" },
+      });
+    mounted.rerender(view([preset]));
+    expect(screen.getByLabelText("Provider")).toHaveDisplayValue(
+      "Sample service",
+    );
+    expect(screen.getByLabelText("Fast model")).toHaveValue(
+      editFast ? "author-model" : "suggested-fast",
+    );
+    expect(screen.getByLabelText("Strong model")).toHaveValue(
+      "suggested-strong",
+    );
+  },
+);
 
 it("uses an opt-in first-run layout and keeps the secret out of the result", async () => {
   const preset = {

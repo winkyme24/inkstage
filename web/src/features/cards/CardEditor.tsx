@@ -1,3 +1,7 @@
+import {
+  cacheVersionedRecord,
+  keepNewestRevision,
+} from "../../shared/record-cache";
 import { QuietAction, PrimaryAction, QuietLink } from "../../shared/Actions";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
@@ -91,6 +95,7 @@ export function CardEditor({
       }
       return cache.fetchQuery({
         queryKey: cardKeys.detail(projectId, resourceId),
+        structuralSharing: keepNewestRevision,
         staleTime: 0,
         queryFn: ({ signal }) => loadCard(api, projectId, resourceId, signal),
       });
@@ -102,7 +107,7 @@ export function CardEditor({
         conflict ?? editor.base,
         conflict?.revision,
       );
-      cache.setQueryData(cardKeys.detail(projectId, saved.id), saved);
+      cacheVersionedRecord(cache, cardKeys.detail(projectId, saved.id), saved);
       return saved;
     },
     onSaved: () => {
@@ -204,6 +209,7 @@ export function CardEditor({
   const references = useQueries({
     queries: referenceIds.map((id) => ({
       queryKey: cardKeys.detail(projectId, id),
+      structuralSharing: keepNewestRevision,
       queryFn: ({ signal }: { signal: AbortSignal }) =>
         loadCard(api, projectId, id, signal),
     })),

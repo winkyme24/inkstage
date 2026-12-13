@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from app.ai.catalogue import load_catalogue
 from app.ai.presets import load_presets
 from app.core.config import Settings
 from app.core.i18n import load_messages
@@ -16,6 +17,47 @@ presets:
     tier_models:
       text.fast: invented-model
 """
+
+
+def test_shipped_output_limits_cover_exactly_the_preset_models(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("INKSTAGE_MODELS_FILE", raising=False)
+    monkeypatch.delenv("INKSTAGE_PRESETS_FILE", raising=False)
+    settings = Settings(_env_file=None)
+    catalogue = load_catalogue(settings.models_file)
+    presets = load_presets(settings.presets_file, load_messages(), allow_private=False)
+    preset_models = {
+        (preset.provider, model)
+        for preset in presets
+        for model in (preset.tier_models.fast, preset.tier_models.strong)
+        if model is not None
+    }
+    assert {
+        (provider, model)
+        for provider, models in catalogue.output_limits.items()
+        for model in models
+    } == preset_models
+    assert all(
+        catalogue.output_limit(provider, model) > 8192
+        for provider, model in preset_models
+    )
+    assert catalogue.output_limit("openai", "invented-model") == 8192
+
+
+def test_operator_catalogue_takes_precedence_over_shipped_output_limits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "operator-models.yaml"
+    path.write_text(
+        "tiers: {text.fast: [], text.strong: []}\n"
+        "output_limits: {openai: {invented-model: 32000}}\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("INKSTAGE_MODELS_FILE", str(path))
+    catalogue = load_catalogue(Settings(_env_file=None).models_file)
+    assert catalogue.output_limits == {"openai": {"invented-model": 32_000}}
+    assert catalogue.output_limit("openai", "another-invented-model") == 8192
 
 
 @pytest.mark.parametrize(

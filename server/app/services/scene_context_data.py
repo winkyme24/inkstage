@@ -7,22 +7,33 @@ from pydantic import Field, model_validator
 from app.ai.types import Tier
 from app.core.user_text import UserText
 from app.services.entity_data import StrictFields
-from app.services.scene_data import ContextCut, DraftRevision, SceneLength, Size
+from app.services.scene_data import (
+    ContextCut,
+    DraftRevision,
+    SceneLength,
+    Size,
+    VersionFormat,
+)
 
 type SceneTool = Literal[
     "scene_approaches", "scene_write", "scene_revise", "scene_continue"
 ]
+type SceneRunTool = SceneTool | Literal["screenplay_adapt"]
 type EstimateSource = Literal["scene_calls", "outline_runs"]
+type ScenePricingStatus = Literal["priced", "missing_price", "no_usable_key"]
 
-# The remaining scene tools can be previewed but do not enqueue runs yet.
 SCENE_RUN_TOOLS: dict[str, tuple[Tier, str]] = {
     "scene_approaches": ("fast", "scene.approaches"),
     "scene_write": ("strong", "scene.writer"),
+    "scene_revise": ("strong", "scene.writer"),
+    "scene_continue": ("strong", "scene.writer"),
+    "screenplay_adapt": ("strong", "screenplay.writer"),
 }
 
 
 class ContextRequest(StrictFields):
     tool: SceneTool
+    format: VersionFormat = "prose"
     context_size: Size | None = None
     target_length: SceneLength | None = None
     earlier_scene_ids: list[UUID] = Field(default_factory=list, max_length=3)
@@ -35,6 +46,8 @@ class ContextRequest(StrictFields):
 
     @model_validator(mode="after")
     def tool_input(self) -> Self:
+        if self.format == "screenplay" and self.tool != "scene_revise":
+            raise ValueError("Only revision accepts the screenplay format")
         base_count = sum(
             value is not None for value in (self.base_version_id, self.draft_revision)
         )
@@ -54,7 +67,7 @@ class ContextRequest(StrictFields):
                 )
                 if self.tool == "scene_revise":
                     valid = valid and self.instruction is not None
-        if not valid:
+        if not valid or (self.instruction is not None and not self.instruction.strip()):
             raise ValueError("Context inputs do not match the scene tool")
         if len(set(self.approach_item_ids)) != len(self.approach_item_ids):
             raise ValueError("Approach ids must be unique")
@@ -98,6 +111,7 @@ class ContextPreview(StrictFields):
     active_runs: int
     budget_unreliable: bool
     price_unavailable: bool
+    pricing_status: ScenePricingStatus
     budget_every_run: bool
     budget_usd: str
     includes_earlier_reveals: bool

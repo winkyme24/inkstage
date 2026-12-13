@@ -27,6 +27,9 @@ type ToolCode = Literal[
     "flesh_out",
     "scene_approaches",
     "scene_write",
+    "scene_revise",
+    "scene_continue",
+    "screenplay_adapt",
 ]
 type ItemKind = Literal[
     "answer", "option", "proposal", "finding", "question", "verdict"
@@ -145,7 +148,7 @@ class Figure(Option):
     methods: FigureText
     line: FigureText
     not_a_mask: FigureText
-    ties: list[FigureTie]
+    ties: Sequence[FigureTie]
     enters_at: ShortNote | None
     scale: FigureScale
     nodes: Sequence[ProposedNode] = Field(min_length=2, max_length=4)
