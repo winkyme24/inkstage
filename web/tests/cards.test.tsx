@@ -357,7 +357,7 @@ it("leaves an unconfirmed creation in drafts without sending a second request", 
   await renderWithProviders({ path: `${route}/new` });
   const name = await screen.findByLabelText("Name");
   fireEvent.change(name, { target: { value: "Unconfirmed card" } });
-  const save = screen.getByRole("button", { name: "Save", exact: true });
+  const save = screen.getByRole("button", { name: "Save" });
   fireEvent.click(save);
 
   expect(

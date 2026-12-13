@@ -5,6 +5,7 @@ import type { components } from "../src/api/schema";
 import { test } from "./support/smoke";
 
 const artifacts = process.env.INKSTAGE_CARDS_SCREENSHOTS;
+const testProjects = new WeakMap<Page, string>();
 const name = "沈芦生";
 const texts = {
   en: {
@@ -75,10 +76,18 @@ async function screenshot(page: Page, title: string) {
 }
 
 test.afterEach(async ({ page }) => {
-  const response = await page.request.patch("/api/me", {
-    data: { locale: "en" },
-  });
-  if (response.status() !== 401) await expect(response).toBeOK();
+  try {
+    const project = testProjects.get(page);
+    if (project)
+      await expect(
+        await page.request.delete(`/api/projects/${project}`),
+      ).toBeOK();
+  } finally {
+    const response = await page.request.patch("/api/me", {
+      data: { locale: "en" },
+    });
+    if (response.status() !== 401) await expect(response).toBeOK();
+  }
 });
 
 for (const [locale, labels] of Object.entries(texts)) {
@@ -103,6 +112,7 @@ for (const [locale, labels] of Object.entries(texts)) {
     await expect(created).toBeOK();
     const project =
       (await created.json()) as components["schemas"]["ProjectOutput"];
+    testProjects.set(page, project.id);
     const api = `/api/projects/${project.id}/entities`;
     async function add(
       kind: string,
