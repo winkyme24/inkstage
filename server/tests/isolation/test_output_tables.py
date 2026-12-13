@@ -9,7 +9,7 @@ from sqlalchemy import true
 
 from app.core.config import SERVER_DIR
 from app.core.errors import AppError
-from app.db.models import OutputLayout, SceneAdaptation, SceneVersion
+from app.db.models import ManuscriptReceipt, OutputLayout, SceneAdaptation, SceneVersion
 from app.services import output_layouts
 from app.services.bundle_data import BundleLayout
 from app.services.bundle_import import import_project, parse_bundle
@@ -172,13 +172,16 @@ async def test_bundle_v3_keeps_layouts_formats_and_source(
             "generated",
             [],
         )
+        receipt = await ProjectChildRepository(
+            session, ManuscriptReceipt, project, true()
+        ).create(data={})
         imported = await prose._insert_version(
             scene,
             VersionText(text="Invented chapter"),
             "imported",
             "imported",
             [],
-            import_id=uuid4(),
+            import_id=receipt.id,
         )
         await prose.choose(scene.id, imported.id)
         await prose.save_draft(scene.id, 0, DraftText(text="Prose working text"))

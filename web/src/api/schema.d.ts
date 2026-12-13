@@ -2678,6 +2678,7 @@ export interface components {
             chapter?: string | null;
             code: components["schemas"]["LayoutChangeCode"];
             form: components["schemas"]["OutputForm"];
+            original_mark?: components["schemas"]["LayoutMark"] | null;
             /** Other Scene Id */
             other_scene_id?: string | null;
             /** Other Scene Title */

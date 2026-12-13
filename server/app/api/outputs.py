@@ -79,7 +79,8 @@ async def read_layout(
 ) -> LayoutResponse:
     await begin_read_snapshot(session)
     project = await project_repository(session, user.id).get(project_id)
-    return layout_response(await OutputLayouts(session, project).get(form), [])
+    layout, offers = await OutputLayouts(session, project).read(form)
+    return layout_response(layout, offers)
 
 
 @router.put(_project_outputs + "/layout")

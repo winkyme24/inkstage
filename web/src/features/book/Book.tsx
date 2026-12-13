@@ -177,6 +177,7 @@ function BookEditor({
   const [review, setReview] = useState<Report>();
   const reviewDestination = useRef<string>(undefined);
   const [returnedStart, setReturnedStart] = useState(false);
+  const [headingOffer, setHeadingOffer] = useState<string>();
   const index = new Map(scenes.map((scene) => [scene.id, scene]));
   const deletedNames = new Map(deleted.map(({ id, title }) => [id, title]));
   const { id: projectId } = project;
@@ -213,6 +214,15 @@ function BookEditor({
       key.startsWith("mark:") ? [key.slice(5)] : [],
     ),
   );
+  const availableChanges = changes.filter(
+    (change) => !change.original_mark || !editedMarks.has(change.scene_id),
+  );
+  const requestedHeading =
+    headingOffer ?? (params.has("restoreHeading") ? subject : null);
+  const offeredHeading = availableChanges.find(
+    ({ scene_id, original_mark }) =>
+      scene_id === requestedHeading && original_mark,
+  )?.original_mark;
   const draftContents = previewContents(chapters, scenes, marks, editedMarks);
   const numberingChanged = (
     ["numerals", "starting_number", "chapter_word", "volume_word"] as const
@@ -369,6 +379,15 @@ function BookEditor({
     next.delete("giveStart");
     setParams(next, { preventScrollReset: true });
     setReturnedStart(false);
+  }
+
+  function closeHeadingOffer() {
+    setHeadingOffer(undefined);
+    if (params.has("restoreHeading")) {
+      const next = new URLSearchParams(params);
+      next.delete("restoreHeading");
+      setParams(next, { replace: true, preventScrollReset: true });
+    }
   }
 
   async function openExport(entry: OutputFormat) {
@@ -650,8 +669,9 @@ function BookEditor({
         )}
         <GroupingNotice
           projectId={projectId}
-          changes={changes}
+          changes={availableChanges}
           names={labels}
+          onRestoreHeading={(mark) => setHeadingOffer(mark.scene_id)}
         />
         {startSubjectName && startLeaderName && (
           <Notice
@@ -669,6 +689,23 @@ function BookEditor({
           </Notice>
         )}
       </aside>
+      {offeredHeading && (
+        <ConfirmDialog
+          open
+          title={t("book:notice.restoreImportHeading")}
+          description={t("book:editor.restoreImportHeading")}
+          confirmLabel={t("book:editor.apply")}
+          onOpenChange={(open) => {
+            if (!open) closeHeadingOffer();
+          }}
+          onConfirm={() => {
+            editor.stage({
+              [markKey(offeredHeading.scene_id)]: offeredHeading,
+            });
+            closeHeadingOffer();
+          }}
+        />
+      )}
       {selection && markDraft && (
         <ConfirmDialog
           open

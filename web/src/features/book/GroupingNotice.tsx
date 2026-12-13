@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import type { components } from "../../api/schema";
-import { QuietLink } from "../../shared/Actions";
+import { QuietAction, QuietLink } from "../../shared/Actions";
 import { Notice } from "../../shared/Notice";
 
 export type GroupingChange = components["schemas"]["LayoutChange"];
@@ -9,10 +9,12 @@ export function GroupingNotice({
   projectId,
   changes,
   names,
+  onRestoreHeading,
 }: {
   projectId: string;
   changes: readonly GroupingChange[];
   names: ReadonlyMap<string, string>;
+  onRestoreHeading?: (mark: components["schemas"]["LayoutMark"]) => void;
 }) {
   const { t } = useTranslation();
   const novel = `/p/${projectId}/book`;
@@ -91,6 +93,7 @@ export function GroupingNotice({
       change.code === "start_retained" &&
       change.other_scene_id &&
       change.other_scene_id !== change.scene_id;
+    const offeredMark = change.original_mark;
     const target =
       change.form === "screenplay"
         ? `/p/${projectId}/scenes/${change.other_scene_id ?? change.scene_id}`
@@ -99,12 +102,14 @@ export function GroupingNotice({
           new URLSearchParams(
             restore
               ? { scene: change.scene_id, giveStart: change.other_scene_id! }
-              : {
-                  scene:
-                    change.code === "import_start_available"
-                      ? change.scene_id
-                      : (change.other_scene_id ?? change.scene_id),
-                },
+              : offeredMark
+                ? { scene: change.scene_id, restoreHeading: "1" }
+                : {
+                    scene:
+                      change.code === "import_start_available"
+                        ? change.scene_id
+                        : (change.other_scene_id ?? change.scene_id),
+                  },
           );
     return (
       <Notice
@@ -112,15 +117,23 @@ export function GroupingNotice({
         density="compact"
         tone={change.code === "marks_restored" ? "success" : "info"}
         action={
-          <QuietLink to={target}>
-            {change.form !== "novel"
-              ? t("book:notice.reviewScene")
-              : restore
-                ? t("book:notice.giveStart")
-                : change.code === "import_start_available"
-                  ? t("book:notice.reviewOriginalMark")
-                  : t("book:notice.reviewBook")}
-          </QuietLink>
+          offeredMark && onRestoreHeading ? (
+            <QuietAction onClick={() => onRestoreHeading(offeredMark)}>
+              {t("book:notice.restoreImportHeading")}
+            </QuietAction>
+          ) : (
+            <QuietLink to={target}>
+              {change.form !== "novel"
+                ? t("book:notice.reviewScene")
+                : restore
+                  ? t("book:notice.giveStart")
+                  : offeredMark
+                    ? t("book:notice.restoreImportHeading")
+                    : change.code === "import_start_available"
+                      ? t("book:notice.reviewOriginalMark")
+                      : t("book:notice.reviewBook")}
+            </QuietLink>
+          )
         }
       >
         {message}

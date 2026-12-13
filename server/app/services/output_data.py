@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from dataclasses import dataclass
 from typing import Annotated, Literal, Self
 from uuid import UUID
@@ -61,6 +63,9 @@ class LayoutChange(StrictFields):
     chapter: str | None = None
     volume: str | None = None
     affected_scene_ids: list[UUID] = Field(default_factory=list)
+    original_mark: LayoutMark | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class LayoutMark(StrictFields):
@@ -115,11 +120,19 @@ class ActRecord(StrictFields):
     import_restore: ImportRestore | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    import_offer: LayoutMark | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
     @model_validator(mode="after")
     def unique_marks(self) -> Self:
         if len({mark.scene_id for mark in self.marks}) != len(self.marks):
             raise ValueError("An act record must name each changed mark once")
+        if (
+            self.import_offer is not None
+            and self.import_offer.scene_id != self.scene_id
+        ):
+            raise ValueError("An import offer must match the recorded scene")
         if self.import_restore is not None:
             if (
                 self.act != "delete"
@@ -144,6 +157,18 @@ class ActRecord(StrictFields):
                 ):
                     raise ValueError("Import guards must match the recorded neighbours")
         return self
+
+    def original_import_mark(self) -> LayoutMark | None:
+        if self.import_offer is not None or self.import_restore is None:
+            return self.import_offer
+        return next(
+            (
+                change.before
+                for change in self.marks
+                if change.scene_id == self.scene_id
+            ),
+            None,
+        )
 
     def scene_ids(self) -> set[UUID]:
         return {

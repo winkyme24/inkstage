@@ -21,7 +21,7 @@ const root = `/api/projects/${project.id}`;
 const output = root + "/outputs/novel";
 const route = `/p/${project.id}/book`;
 
-function fixture(count: number) {
+function fixture(count: number, changes: Schema["LayoutChange"][] = []) {
   const chapters = Array.from(
     { length: count },
     (_, index) =>
@@ -59,7 +59,7 @@ function fixture(count: number) {
     },
     marks: [],
     revision: 0,
-    layout_changes: [],
+    layout_changes: changes,
   };
   let state = initial;
   mockProject();
@@ -106,6 +106,49 @@ function fixture(count: number) {
 }
 
 useTestServer();
+
+it.each([false, true])(
+  "offers the imported heading as a layout draft (from scene notice: %s)",
+  async (fromScene) => {
+    const original = {
+      scene_id: "scene-2",
+      start: "volume",
+      heading: "Chapter 2 Lanterns",
+      volume_heading: "Volume 1 Harbour",
+      numbered: true,
+      left_out: false,
+    } satisfies Schema["LayoutMark"];
+    const read = fixture(2, [
+      {
+        form: "novel",
+        code: "import_start_available",
+        scene_id: original.scene_id,
+        chapter: original.heading,
+        original_mark: original,
+      },
+    ]);
+    const user = userEvent.setup();
+    await renderWithProviders({
+      path: fromScene ? `${route}?scene=scene-2&restoreHeading=1` : route,
+    });
+    if (!fromScene) {
+      await user.click(
+        await screen.findByRole("button", { name: "Restore original heading" }),
+      );
+    }
+    const dialog = await screen.findByRole("dialog", {
+      name: "Restore original heading",
+    });
+    await user.click(within(dialog).getByRole("button", { name: "Apply" }));
+    expect(read().marks).toEqual([]);
+    await user.click(screen.getByRole("button", { name: "Save layout" }));
+    expect(await screen.findByText("Layout saved.")).toBeVisible();
+    expect(read().marks).toEqual([original]);
+    expect(
+      screen.queryByRole("button", { name: "Restore original heading" }),
+    ).toBeNull();
+  },
+);
 
 it("shows the empty book and only the formats in the registry", async () => {
   fixture(0);

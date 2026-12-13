@@ -112,6 +112,7 @@ async def import_layouts(
             )
             if item.import_restore is not None
             else None,
+            import_offer=remap_mark(item.import_offer) if item.import_offer else None,
         )
 
     imports = []

@@ -23,6 +23,7 @@ from app.services.output_data import (
     ScreenplayLayoutSettings,
 )
 from app.services.output_grouping import (
+    import_offer_notice,
     leave_out_without_group_changes,
     record_import_deletions,
     revise_grouping,
@@ -78,13 +79,49 @@ class OutputLayouts:
         )
 
     async def get(self, form: OutputForm) -> Layout:
-        layout = self._layout((await self._rows()).get(form), form)
+        layout, _ = await self.read(form, offers=False)
+        return layout
+
+    async def read(
+        self, form: OutputForm, *, offers: bool = True
+    ) -> tuple[Layout, list[LayoutChange]]:
+        row = (await self._rows()).get(form)
+        layout = self._layout(row, form)
         known = await self._known_scenes()
-        return Layout(
+        layout = Layout(
             layout.settings,
             [mark for mark in layout.marks if mark.scene_id in known],
             layout.revision,
         )
+        records = self._records(row, known) if offers and form == "novel" else {}
+        marks = {mark.scene_id: mark for mark in layout.marks}
+        return layout, await self._offers(records, marks) if records else []
+
+    async def _offers(
+        self, records: dict[UUID, ActRecord], marks: dict[UUID, LayoutMark]
+    ) -> list[LayoutChange]:
+        offers = {
+            identifier: original
+            for identifier, record in records.items()
+            if (original := record.original_import_mark()) is not None
+            and marks.get(identifier) != original
+            and (
+                record.import_restore is None
+                or any(
+                    change.scene_id == identifier
+                    and marks.get(identifier) == change.after
+                    for change in record.marks
+                )
+            )
+        }
+        if not offers:
+            return []
+        return [
+            import_offer_notice(offers[scene.id], scene.title)
+            for scene in await self._order()
+            if scene.id in offers
+            and not (scene.id in marks and marks[scene.id].left_out)
+        ]
 
     async def _known_scenes(self) -> set[UUID]:
         return {
@@ -166,6 +203,12 @@ class OutputLayouts:
         records = self._records(row, known)
         current = {mark.scene_id: mark for mark in old.marks}
         submitted = {mark.scene_id: mark for mark in marks}
+        for identifier in tuple(records):
+            if (
+                current.get(identifier) != submitted.get(identifier)
+                and records[identifier].original_import_mark() is not None
+            ):
+                del records[identifier]
         notices = (
             record_import_deletions(
                 order_before_deletion, record_deleted_marks, current, submitted, records
@@ -217,6 +260,17 @@ class OutputLayouts:
                 )
         layout = Layout(settings, list(submitted.values()), revision + 1)
         await self._write(form, row, layout, records)
+        if form == "novel":
+            announced = {
+                change.scene_id
+                for change in notices
+                if change.code == "import_start_available"
+            }
+            notices.extend(
+                offer
+                for offer in await self._offers(records, submitted)
+                if offer.scene_id not in announced
+            )
         return layout, notices
 
     @staticmethod

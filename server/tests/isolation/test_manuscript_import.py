@@ -15,13 +15,19 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import true
+from sqlalchemy.exc import IntegrityError
 
 from app.api import manuscript_import
 from app.core.config import SERVER_DIR
+from app.db.models import ManuscriptReceipt
 from app.services.manuscript_import import prepare, word_archive, worker
 from app.services.manuscript_import.word_reader import MC
 from app.services.output_layouts import OutputLayouts
-from app.services.projects import project_writer
+from app.services.projects import ProjectChildRepository, project_writer
+from app.services.scene_data import ScenePlan, VersionText
+from app.services.scene_versions import SceneVersions
+from app.services.scenes import SceneStore
 from tests.accounts.test_auth import login
 from tests.isolation.test_isolation import create_project
 from tests.isolation.test_manuscript_reader import document, paragraph
@@ -468,9 +474,9 @@ async def test_restore_imported_chapters_in_a_different_order(
 
 @pytest.mark.parametrize("cut", [False, True])
 async def test_import_restore_uses_ordinary_grouping_until_the_original_place_is_intact(
-    client, manuscript_project, inline_manuscript_reader, cut
+    app, client, manuscript_project, inline_manuscript_reader, cut
 ):
-    root = manuscript_project[2]
+    owner, project_id, root = manuscript_project
     path = f"{root}/manuscript-import"
     output = f"{root}/outputs/novel"
     left, right = [
@@ -527,10 +533,25 @@ async def test_import_restore_uses_ordinary_grouping_until_the_original_place_is
         scene_ids[-1],
         *([] if cut else [right_id]),
     ]
+    piece = f"{root}/scenes/{scene_ids[-1]}"
+    revision = restored.json()["revision"]
+    deleted_again = await client.delete(piece, params={"revision": revision})
+    assert deleted_again.status_code == 200, deleted_again.text
+    restored_again = await client.post(
+        f"{piece}/restore", json={"revision": revision + 1}
+    )
+    assert restored_again.status_code == 200, restored_again.text
+    repeated = restored_again.json()["layout_changes"]
+    assert any(notice["code"] == "import_start_available" for notice in repeated)
+    if cut:
+        assert any(notice["code"] == "break_added" for notice in repeated)
     layout = (await client.get(f"{output}/layout")).json()
     marks = {mark["scene_id"]: mark for mark in layout["marks"]}
     assert marks[scene_ids[-1]]["start"] == "join"
+    [offer] = layout["layout_changes"]
+    assert offer["code"] == "import_start_available"
     if cut:
+        assert "original_mark" not in offer
         returned_start = await client.post(
             f"{root}/scenes/{scene_ids[0]}/restore", json={"revision": 2}
         )
@@ -538,6 +559,68 @@ async def test_import_restore_uses_ordinary_grouping_until_the_original_place_is
         after = await client.get(f"{output}/export", params={"format": "markdown"})
         assert after.status_code == 200, after.text
         assert after.content == before.content
+        assert not (await client.get(f"{output}/layout")).json()["layout_changes"]
+    else:
+        assert offer["original_mark"] == offered["original_mark"]
+        assert offer["original_mark"]["heading"] == heading
+        saved = await client.put(
+            f"{output}/layout",
+            json={
+                "settings": layout["settings"],
+                "revision": layout["revision"],
+                "marks": [marks[right_id], offer["original_mark"]],
+            },
+        )
+        assert saved.status_code == 200, saved.text
+        assert not saved.json()["layout_changes"]
+        exported = await client.get(f"{output}/export", params={"format": "markdown"})
+        assert heading in exported.text
+
+        stored = (await client.get(f"{output}/layout")).json()
+        assert not stored["layout_changes"]
+    async with project_writer(app.state.write_session_factory, owner, project_id) as (
+        session,
+        project,
+    ):
+        [row] = await OutputLayouts(session, project).rows.list()
+        assert all(record["scene_id"] not in scene_ids for record in row.act_records)
+
+
+async def test_ordinary_neighbour_restore_leaves_the_import_heading_on_offer(
+    client, manuscript_project, inline_manuscript_reader
+):
+    root = manuscript_project[2]
+    path = f"{root}/manuscript-import"
+    left = await client.post(
+        f"{root}/scenes", json={"title": "Earlier", "placement": {"placed": True}}
+    )
+    assert left.status_code == 201, left.text
+    neighbour = left.json()
+    choices = {"after_scene_id": neighbour["id"]}
+    source = "Chapter 1 Lanterns\nInvented prose."
+    preview = await post_preview(client, path, source, choices=choices)
+    confirmed = await client.post(
+        path, files=files(source, choices=choices, token=preview["token"])
+    )
+    assert confirmed.status_code == 201, confirmed.text
+    [scene_id] = confirmed.json()["scene_ids"]
+    removed = await client.delete(f"{path}/{confirmed.json()['import_id']}")
+    assert removed.status_code == 200, removed.text
+    left_path = f"{root}/scenes/{neighbour['id']}"
+    deleted = await client.delete(left_path, params={"revision": neighbour["revision"]})
+    assert deleted.status_code == 200, deleted.text
+    restored = await client.post(
+        f"{root}/scenes/{scene_id}/restore", json={"revision": 2}
+    )
+    assert restored.status_code == 200, restored.text
+    returned_neighbour = await client.post(
+        f"{left_path}/restore", json={"revision": neighbour["revision"] + 1}
+    )
+    assert returned_neighbour.status_code == 200, returned_neighbour.text
+    layout = (await client.get(f"{root}/outputs/novel/layout")).json()
+    [offer] = layout["layout_changes"]
+    assert offer["original_mark"]["heading"] == "Chapter 1 Lanterns"
+    assert offer["original_mark"] not in layout["marks"]
 
 
 async def test_manuscript_receipts_migrate_with_history_and_stay_out_of_bundles(
@@ -563,6 +646,28 @@ async def test_manuscript_receipts_migrate_with_history_and_stay_out_of_bundles(
         first_id: True,
         active_id: False,
     }
+    [active_scene] = second.json()["scene_ids"]
+    async with project_writer(app.state.write_session_factory, owner, project_id) as (
+        session,
+        project,
+    ):
+        scenes = SceneStore(session, project)
+        scene = await scenes.live.get(UUID(active_scene))
+        assert scene.chosen_version_id is not None
+        prose_id = scene.chosen_version_id
+        screenplay = SceneVersions(scenes, "screenplay")
+        adapted = await screenplay.import_version(
+            scene,
+            uuid4(),
+            VersionText(text="Invented adaptation."),
+            "author",
+            "kept",
+            [],
+            source_version_id=prose_id,
+        )
+        adapted_id = adapted.id
+        await screenplay.choose(scene.id, adapted_id)
+        orphan_scene_id = (await scenes.create(ScenePlan(title="Legacy sample"))).id
     await app.state.session_factory.kw["bind"].dispose()
     config = Config(str(SERVER_DIR / "alembic.ini"))
     monkeypatch.setenv("INKSTAGE_DATABASE_URL", settings.database_url)
@@ -582,6 +687,17 @@ async def test_manuscript_receipts_migrate_with_history_and_stay_out_of_bundles(
             assert legacy[active_id]["front_count"] == 1
             assert legacy[active_id]["claims_hash"]
             assert not legacy[first_id]["front_hash"]
+            scenes = SceneStore(session, project)
+            scene = await scenes.live.get(orphan_scene_id)
+            orphan = await SceneVersions(scenes)._insert_version(
+                scene,
+                VersionText(text="Invented legacy prose."),
+                "imported",
+                "imported",
+                [],
+                import_id=uuid4(),
+            )
+            orphan_id = orphan.id
     finally:
         await app.state.session_factory.kw["bind"].dispose()
         await asyncio.to_thread(command.upgrade, config, "head")
@@ -597,6 +713,22 @@ async def test_manuscript_receipts_migrate_with_history_and_stay_out_of_bundles(
     ):
         [row] = await OutputLayouts(session, project).rows.list()
         assert "_manuscript_receipts" not in row.settings
+        scenes = SceneStore(session, project)
+        scene = await scenes.live.get(UUID(active_scene))
+        assert scene.chosen_version_id == prose_id
+        prose = SceneVersions(scenes)
+        assert (await prose.get_version(scene.id, prose_id)).import_id == UUID(
+            active_id
+        )
+        orphan = await prose.get_version(orphan_scene_id, orphan_id)
+        assert (
+            orphan.import_id is None
+            and orphan.content["text"] == "Invented legacy prose."
+        )
+        adapted = await SceneVersions(scenes, "screenplay").get_version(
+            scene.id, adapted_id
+        )
+        assert adapted.source_version_id == prose_id
     bundle = await client.get(
         f"{root}/export", params={"format": "bundle", "history": True}
     )
@@ -609,6 +741,41 @@ async def test_manuscript_receipts_migrate_with_history_and_stay_out_of_bundles(
     assert uploaded.status_code == 201, uploaded.text
     copy_id = uploaded.json()["project_id"]
     assert (await client.get(f"/api/projects/{copy_id}/manuscript-import")).json() == []
+
+
+async def test_version_import_receipt_must_match_the_owner_and_project(
+    app, client, manuscript_project, account_factory
+):
+    owner, project_id, _ = manuscript_project
+    same_owner_project = await create_project(client)
+    stranger = await account_factory()
+    await login(client, stranger.email)
+    stranger_project = await create_project(client)
+    writer = app.state.write_session_factory
+    for receipt_owner, receipt_project in (
+        (owner, same_owner_project),
+        (stranger.id, stranger_project),
+    ):
+        async with project_writer(writer, receipt_owner, receipt_project) as (
+            session,
+            project,
+        ):
+            receipt = await ProjectChildRepository(
+                session, ManuscriptReceipt, project, true()
+            ).create(data={})
+            receipt_id = receipt.id
+        with pytest.raises(IntegrityError, match="(?i)foreign key"):
+            async with project_writer(writer, owner, project_id) as (session, project):
+                scenes = SceneStore(session, project)
+                scene = await scenes.create(ScenePlan(title="Sample scene"))
+                await SceneVersions(scenes)._insert_version(
+                    scene,
+                    VersionText(text="Invented prose."),
+                    "imported",
+                    "imported",
+                    [],
+                    import_id=receipt_id,
+                )
 
 
 async def test_changed_encoding_changes_sample_and_keeps_project_empty(

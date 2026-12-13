@@ -268,7 +268,6 @@ async def confirm_manuscript(
             )
         ]
     )
-    await versions.choose_imported_texts(prepared.versions)
     marks = [*previous.marks, *prepared.marks]
     updated = Layout(settings, marks)
     inserted = [
@@ -300,6 +299,7 @@ async def confirm_manuscript(
         front_prefix_hash=_front_digest(front) if prepared.front_matter else None,
     )
     await receipts.create(id=import_id, data=receipt.model_dump(mode="json"))
+    await versions.choose_imported_texts(prepared.versions)
     await layouts.save("novel", settings, marks, previous.revision)
     scene_ids = [mark.scene_id for mark in prepared.marks]
     return ImportedManuscript(
