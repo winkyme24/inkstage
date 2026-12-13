@@ -418,10 +418,22 @@ it("shows load and load failure in the outline region", async () => {
   await accessible(container);
 });
 
-it("offers only the first-node action in an empty outline", async () => {
+it("makes adding the first node primary without a usable model key", async () => {
   mockOutline({ tree: [], unplaced: [] });
   const add = vi.fn(() => HttpResponse.json(first, { status: 201 }));
-  server.use(http.post(endpoint, add));
+  server.use(
+    http.post(endpoint, add),
+    http.get(url("/api/assist/tools"), () =>
+      HttpResponse.json<components["schemas"]["ToolOutput"][]>([
+        {
+          tool: "import_outline",
+          ready: false,
+          tier: "fast",
+          anchors: ["project"],
+        },
+      ]),
+    ),
+  );
   const { container } = await renderWithProviders({ path: root });
   expect(
     await screen.findByRole("heading", { name: project.name, level: 1 }),
@@ -433,9 +445,12 @@ it("offers only the first-node action in an empty outline", async () => {
     container.querySelectorAll('main img[src="/assets/lighthouse.svg"]'),
   ).toHaveLength(1);
   await accessible(container);
-  await userEvent.click(
-    screen.getByRole("button", { name: "Add the first node" }),
-  );
+  const addFirst = screen.getByRole("button", { name: "Add the first node" });
+  expect(addFirst.className).toMatch(/primaryAction/u);
+  expect(
+    screen.getByRole("button", { name: "Import outline" }).className,
+  ).toMatch(/quietAction/u);
+  await userEvent.click(addFirst);
   const dialog = screen.getByRole("dialog");
   const title = within(dialog).getByRole("textbox", { name: "Title" });
   await waitFor(() => expect(title).toHaveFocus());

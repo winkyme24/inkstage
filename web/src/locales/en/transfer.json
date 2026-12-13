@@ -45,7 +45,7 @@
   "import": "Import",
   "projectImport": "Import a project file",
   "projectImportHelp": "Go to the project list and choose a file. It opens as a new project.",
-  "outlineImport": "Import an existing outline",
+  "outlineImport": "Import outline",
   "existingOutline": "Existing outline",
   "outlineImportHelp": "Go to the outline and paste your text into the Import outline tool.",
   "copyTitle": "Make a copy to try another plot line",

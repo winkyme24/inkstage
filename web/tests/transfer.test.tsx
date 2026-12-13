@@ -47,9 +47,10 @@ test("downloads Markdown from the GET address and points to both import screens"
   expect(
     screen.getByRole("link", { name: "Import a project file" }),
   ).toHaveAttribute("href", "/projects");
-  expect(
-    screen.getByRole("link", { name: "Import an existing outline" }),
-  ).toHaveAttribute("href", `/p/${project.id}`);
+  expect(screen.getByRole("link", { name: "Import outline" })).toHaveAttribute(
+    "href",
+    `/p/${project.id}`,
+  );
   const format = screen.getByRole("combobox", { name: "File format" });
   await user.selectOptions(format, "markdown");
   expect(screen.queryByRole("checkbox", { name: /history/ })).toBeNull();
