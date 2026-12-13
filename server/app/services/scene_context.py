@@ -62,6 +62,7 @@ from app.services.scene_context_limits import (
 from app.services.scene_data import (
     ContextCut,
     EarlierText,
+    Flavour,
     SceneBrief,
     SceneContextManifest,
     SceneLength,
@@ -103,6 +104,8 @@ class CallBlock:
     approach_item_id: UUID | None = None
     instruction_hash: str | None = None
     base_version_id: UUID | None = None
+    title: str | None = field(default=None, repr=False)
+    flavour: Flavour | None = None
 
 
 @dataclass(frozen=True)
@@ -177,13 +180,11 @@ def outline_neighbours(
         tuple(
             node
             for node in placed[linked[0] + 1 : linked[-1]]
-            if node.id not in descendants
+            if node.id not in descendants and node.id not in ancestors
         )
         if linked
         else ()
     )
-    for node in between:
-        ancestors.pop(node.id, None)
     return Neighbours(
         own,
         tuple(children),
@@ -209,9 +210,8 @@ def writer_card(
     if isinstance(data, CharacterData) and data.relations:
         fields["relations"] = [
             {"name": name, "label": relation.label}
-            if (name := names.get(relation.entity_id)) is not None
-            else {"name": None}
             for relation in data.relations
+            if (name := names.get(relation.entity_id)) is not None
         ]
     if isinstance(data, PlaceData) and data.parent_place_id is not None:
         fields["parent_place"] = names.get(data.parent_place_id)
@@ -468,6 +468,8 @@ async def call_blocks(
         approach_item_id: UUID | None = None,
         instruction_hash: str | None = None,
         base_version_id: UUID | None = None,
+        title: str | None = None,
+        flavour: Flavour | None = None,
     ) -> CallBlock:
         content = f"{instruction}\n{block('CALL INPUT', parts)}"
         return CallBlock(
@@ -475,6 +477,8 @@ async def call_blocks(
             approach_item_id,
             instruction_hash,
             base_version_id,
+            title,
+            flavour,
         )
 
     if request.tool == "scene_approaches":
@@ -522,6 +526,16 @@ async def call_blocks(
                     rendered(
                         {"APPROACH": approach, "target_length": target},
                         approach_item_id=item.id,
+                        title=str(approach["title"])[:200]
+                        if approach["title"]
+                        else None,
+                        flavour=(
+                            "expected"
+                            if approach["flavour"] == "expected"
+                            else "surprise"
+                            if approach["flavour"] == "surprise"
+                            else None
+                        ),
                     )
                 )
             return tuple(calls)

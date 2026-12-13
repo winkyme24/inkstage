@@ -10,6 +10,8 @@
   "scenes.notes_too_long": "场景备注超过上下文上限（{limit} 字）。请缩短备注再开始运行。",
   "scenes.note_conflict": "另一个窗口已修改版本备注。请重新打开版本，再保存备注。",
   "scenes.controls_replaced": "模型输出中不受支持的控制字符已替换。",
+  "scenes.extra_remarks_delimiter": "模型多写了一行备注分隔符，最后一个分隔符前的文字已保留为正文。",
+  "scenes.approaches_shortened": "部分构思已缩短至长度上限。",
   "import.unsupported_version": "该项目包的格式版本高于本服务支持的版本 {supported}。",
   "export.writing_language": "写作语言",
   "export.scenes": "场景",

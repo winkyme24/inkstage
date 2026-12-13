@@ -1,6 +1,7 @@
 import asyncio
 import logging
-from collections.abc import Coroutine, Iterable
+from collections.abc import Coroutine, Iterable, Iterator
+from contextlib import contextmanager
 from typing import Any, Literal
 from uuid import UUID
 
@@ -11,6 +12,8 @@ class Runner:
     def __init__(self) -> None:
         self._stops: dict[UUID, Literal["cancelled", "interrupted"]] = {}
         self._tasks: dict[UUID, asyncio.Task[None]] = {}
+        self._saving: set[UUID] = set()
+        self._progress: dict[UUID, tuple[int, int, str]] = {}
 
     def spawn(self, run_id: UUID, coroutine: Coroutine[Any, Any, None]) -> None:
         task = asyncio.create_task(coroutine)
@@ -20,6 +23,7 @@ class Runner:
     def _finished(self, run_id: UUID, task: asyncio.Task[None]) -> None:
         self._tasks.pop(run_id, None)
         self._stops.pop(run_id, None)
+        self._progress.pop(run_id, None)
         if not task.cancelled() and (error := task.exception()) is not None:
             logger.error(
                 "Background run %s stopped with %s", run_id, type(error).__name__
@@ -30,6 +34,26 @@ class Runner:
 
     def is_stopping(self, run_id: UUID) -> bool:
         return run_id in self._stops
+
+    def progress(self, run_id: UUID) -> tuple[int, int, str] | None:
+        return self._progress.get(run_id)
+
+    def write_progress(
+        self, run_id: UUID, position: int, total: int, text: str
+    ) -> None:
+        self._progress[run_id] = (position, total, text)
+
+    def clear_progress(self, run_id: UUID) -> None:
+        self._progress.pop(run_id, None)
+
+    @contextmanager
+    def saving(self, run_id: UUID) -> Iterator[None]:
+        # A stop during a short commit takes effect before the next call.
+        self._saving.add(run_id)
+        try:
+            yield
+        finally:
+            self._saving.discard(run_id)
 
     def interrupt_after_attempt(self, run_ids: Iterable[UUID]) -> None:
         for run_id in run_ids:
@@ -50,8 +74,9 @@ class Runner:
             if (task := self._tasks.get(run_id)) is None:
                 continue
             if not task.cancelling():
-                self._stops[run_id] = status
-                task.cancel()
+                self._stops.setdefault(run_id, status)
+                if run_id not in self._saving:
+                    task.cancel()
             tasks.append(task)
         if tasks:
             await asyncio.shield(asyncio.gather(*tasks, return_exceptions=True))

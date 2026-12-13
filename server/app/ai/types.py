@@ -97,6 +97,7 @@ class ProviderCredential:
     usage: Usage | None = None
     request_id: str | None = None
     response_started: bool = False
+    response_has_content: bool = False
     response_completed: bool = False
 
 
