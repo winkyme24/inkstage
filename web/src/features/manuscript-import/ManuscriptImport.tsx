@@ -67,6 +67,7 @@ export function ManuscriptImport({
   const [accepted, setAccepted] = useState<Preview>();
   const [closing, setClosing] = useState(false);
   const [removing, setRemoving] = useState<string>();
+  const removedDuringDialog = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const number = new Intl.NumberFormat(i18n.language).format;
   const placed = scenes.filter(({ narrative_pos }) => narrative_pos !== null);
@@ -685,9 +686,15 @@ export function ManuscriptImport({
         confirmLabel={t("manuscript-import:remove")}
         destructive
         confirmDisabled={Boolean(uncertain)}
+        restoreFocus={() => {
+          if (!removedDuringDialog.current) return null;
+          removedDuringDialog.current = false;
+          return heading.current;
+        }}
         onConfirm={async () => {
-          if (removing && (await flow.remove(removing))) setRemoving(undefined);
-          else return false;
+          if (!removing || !(await flow.remove(removing))) return false;
+          removedDuringDialog.current = true;
+          setRemoving(undefined);
         }}
       >
         {writeError && <Notice tone="warning">{writeError.message}</Notice>}
