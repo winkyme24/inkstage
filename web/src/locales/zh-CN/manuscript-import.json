@@ -29,6 +29,7 @@
   "stalePreview": "这份预览已过时。请等当前选项的报告出来再确认。",
   "chaptersTitle": "核对分章",
   "chapterOverview": "共 {{total}} 项 · 待核对 {{review}} 处 · 这次不收 {{omitted}} 项",
+  "recalculatingChapters": "正在重算",
   "chapterRange": "第 {{start}}–{{end}} 项／共 {{total}} 项",
   "previousFinding": "上一处",
   "nextFinding": "下一处",

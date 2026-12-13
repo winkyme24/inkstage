@@ -18,6 +18,7 @@
   "continueRemaining_other": "这一版还可接写 {{count}} 字。",
   "editUnchanged": "＝ 未改",
   "editChanged": "✎ 已改写",
+  "editPossibleRewrite": "这一段可能改写自上一段",
   "compareBase": "底稿 · {{title}}",
   "compareRevision": "改写稿 · {{title}}",
   "compareContinuation": "续写稿 · {{title}}",
