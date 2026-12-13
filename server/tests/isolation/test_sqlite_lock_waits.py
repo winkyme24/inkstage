@@ -498,6 +498,7 @@ async def test_paid_run_is_saved_during_orderly_shutdown(
                 while_waiting = (await client.get(path)).json()
                 assert while_waiting["status"] == "running"
                 assert while_waiting["unknown_cost_calls"] == 1
+                assert while_waiting["unsettled_calls"] == 1
             finally:
                 event.remove(
                     writer_engine.sync_engine, "before_cursor_execute", observe_begin
@@ -507,6 +508,7 @@ async def test_paid_run_is_saved_during_orderly_shutdown(
     assert result["items"][0]["content"]["text"] == "Invented assist answer"
     assert result["known_cost_usd"] == "0.000000002"
     assert result["unknown_cost_calls"] == 0
+    assert result["unsettled_calls"] == 0
     assert calls == 1
     assert deadlines.count(None) > 1
 

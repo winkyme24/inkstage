@@ -245,6 +245,13 @@ for (const locale of ["en", "zh-CN"] as const) {
           ),
       ).toBeVisible();
       await expect(
+        page
+          .getByRole("article")
+          .getByText(
+            locale === "zh-CN" ? /1 次费用未知/u : /1 call with unknown cost/u,
+          ),
+      ).toBeHidden();
+      await expect(
         page.getByRole("button", {
           name:
             locale === "zh-CN" ? "再查一次运行记录" : "Check for the run again",

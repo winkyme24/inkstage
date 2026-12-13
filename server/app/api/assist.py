@@ -466,14 +466,6 @@ async def show(
     )
     costs = await action_cost_totals(session, user.id, [run.action_id])
     totals = costs.get(run.action_id, CostTotals())
-    pending = run.manifest.get("pending_attempt")
-    unsettled = (
-        run.status in ACTIVE
-        and run.tool in SCENE_RUN_TOOLS
-        and isinstance(pending, dict)
-        and type(number := pending.get("number")) is int
-        and number > totals.call_count
-    )
     progress = (
         service(request).runner.progress(run.id) if run.status in ACTIVE else None
     )
@@ -490,7 +482,7 @@ async def show(
         {
             **RunOutput.from_run(run, request).model_dump(),
             **totals.fields(),
-            "unsettled_calls": int(unsettled),
+            "unsettled_calls": totals.unsettled_calls if run.status in ACTIVE else 0,
             "items": await item_outputs(session, run, items),
             "writing": (
                 SceneWriteProgress(

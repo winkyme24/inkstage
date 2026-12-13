@@ -48,6 +48,10 @@ export function SceneRunCost({
   active?: boolean;
 }) {
   const { t } = useTranslation();
+  const settledUnknown = Math.max(
+    0,
+    (unknown_cost_calls ?? 0) - (unsettled_calls ?? 0),
+  );
   if (active)
     return (
       <>
@@ -58,10 +62,10 @@ export function SceneRunCost({
               : t("scenes:runNoKnownSpend"),
           count: unsettled_calls ?? 0,
         })}
-        {!!unknown_cost_calls && (
+        {settledUnknown > 0 && (
           <>
             {" · "}
-            {t("scenes:runCostUnknownCount", { count: unknown_cost_calls })}
+            {t("scenes:runCostUnknownCount", { count: settledUnknown })}
           </>
         )}
       </>

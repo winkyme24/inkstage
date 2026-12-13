@@ -37,12 +37,14 @@ class CostTotals:
     call_count: int = 0
     known_nusd: int = 0
     unknown_cost_calls: int = 0
+    unsettled_calls: int = 0
 
     def __add__(self, other: "CostTotals") -> "CostTotals":
         return CostTotals(
             self.call_count + other.call_count,
             self.known_nusd + other.known_nusd,
             self.unknown_cost_calls + other.unknown_cost_calls,
+            self.unsettled_calls + other.unsettled_calls,
         )
 
     def fields(self) -> CostFields:
@@ -68,7 +70,9 @@ WORD_BITS = 32
 BUCKET_BITS = 28
 
 
-def _cost_projection(selected: Subquery, lines: Subquery) -> Select[Any]:
+def _cost_projection(
+    selected: Subquery, lines: Subquery, *, with_pending: bool
+) -> Select[Any]:
     row = selected.c
     position = func.row_number().over(order_by=(row.created_at, row.id))
     ranked = select(
@@ -78,6 +82,7 @@ def _cost_projection(selected: Subquery, lines: Subquery) -> Select[Any]:
         row.provider,
         row.model,
         row.usage_complete,
+        (row.unsettled if with_pending else false()).label("unsettled"),
         position.label("position"),
     ).subquery()
     cost = lines.c.cost_nusd
@@ -90,6 +95,7 @@ def _cost_projection(selected: Subquery, lines: Subquery) -> Select[Any]:
             call.provider,
             call.model,
             call.position,
+            call.unsettled,
             func.coalesce(
                 func.sum(cost.bitwise_rshift(literal(WORD_BITS, Integer))), 0
             ).label("high"),
@@ -110,6 +116,7 @@ def _cost_projection(selected: Subquery, lines: Subquery) -> Select[Any]:
             call.model,
             call.position,
             call.usage_complete,
+            call.unsettled,
         )
     )
 
@@ -135,12 +142,18 @@ async def _group_totals(
             )
             selected = (
                 select(
-                    *(selected.c[name] for name in fields), selected.c.usage_complete
+                    *(selected.c[name] for name in fields),
+                    selected.c.usage_complete,
+                    false().label("unsettled"),
                 )
-                .union_all(select(*(pending.c[name] for name in fields), false()))
+                .union_all(
+                    select(*(pending.c[name] for name in fields), false(), true())
+                )
                 .subquery()
             )
-        costs = _cost_projection(selected, lines).subquery()
+        costs = _cost_projection(
+            selected, lines, with_pending=pending is not None
+        ).subquery()
         call = costs.c
         groups = [call[name] for name in group_names]
         bucket = call.position.bitwise_rshift(literal(BUCKET_BITS, Integer))
@@ -151,6 +164,7 @@ async def _group_totals(
                 func.sum(call.high).label("high"),
                 func.sum(call.low).label("low"),
                 func.sum(case((call.known, 0), else_=1)).label("unknown"),
+                func.sum(case((call.unsettled, 1), else_=0)).label("unsettled"),
             )
             .select_from(costs)
             .group_by(*groups, bucket)
@@ -171,6 +185,7 @@ async def _group_totals(
             int(row["calls"]),
             (int(row["high"]) << WORD_BITS) + int(row["low"]),
             int(row["unknown"]),
+            int(row["unsettled"]),
         )
         totals[group] = totals.get(group, CostTotals()) + partial
     return totals
