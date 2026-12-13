@@ -294,7 +294,8 @@ The writer may end its answer with a delimiter line and up to five short remarks
 With one author, a conflict on the draft comes from a second window. The outline's dialog (keep mine, keep the other) would lose one of the two texts here, because an autosaved draft has no local copy left. So:
 
 - The server keeps a `revision` for the draft. **Every act on the draft carries it**: saving, replacing, saving as a version, choosing the draft, starting a revise or continue from it. A stale revision answers `409 revision_conflict` with the current one. Before any of these acts the client first saves typing it has not sent yet.
-- The dialog shows both texts side by side. **Keep mine**: the server's draft is saved as a version, then replaced by this window's text. **Keep the other**: this window's text is saved as a version, and the draft stays. Both happen in one transaction, both versions are marked "saved from a conflict", and the dialog says where the other text went.
+- The dialog shows both texts side by side. **Keep mine**: the server's draft is saved as a version, then replaced by this window's text. **Keep the other**: this window's text is saved as a version, and the draft stays. Each action runs in one transaction and marks the archive "saved from a conflict". An empty side needs no archive. The response identifies the archive when there is one.
+- A repeated draft save succeeds at the current revision when the stored text and ancestry already cover what the window sent. Saving a version note carries the previous note the window saw. If another window changed it, the server returns `409 scenes.note_conflict` and the author can reload the note before deciding what to keep.
 - So nothing typed into a draft is ever only in a place that the next click removes.
 
 ## 7. Tables
@@ -317,7 +318,7 @@ All are owned project children with composite foreign keys carrying `owner_id` a
 The response of a scene also carries, computed: `draft_differs`, `chosen_unfinished`, `outline_node_ids`.
 
 ### `scene_cast`
-`scene_id`, `character_id` (→ `entities`; must be a character), `note`; `UNIQUE (scene_id, character_id)`.
+`scene_id`, `character_id` (→ `entities`; must be a character), `note`; `UNIQUE (scene_id, character_id)`. The editor accepts up to 2 000 characters in a cast note and up to 30 000 in the scene's notes. Existing longer notes remain readable.
 
 ### `scene_nodes`
 As fixed in `story-layer.md` 11.2: `scene_id`, `node_id`, `UNIQUE (scene_id, node_id)`. Nodes are shown in outline order; the link has no order of its own.
@@ -466,7 +467,7 @@ Invented sample for the mock-ups: a scene titled 渡口夜雨, realising the nod
 Under `/api/projects/{project_id}/scenes`. Errors use the standard envelope. Changes to a scene carry its `revision`; acts on the draft carry the draft's.
 
 - `GET` (reading order, then unplaced; `deleted=true`), `POST` (title, node ids, cast, place, brief, placement, or `node_id` for “Write this”), `GET /{id}`, `PATCH /{id}`, `POST /{id}/move`, `DELETE /{id}`, `POST /{id}/restore`, `POST /{id}/erase` (a deleted scene only). Restore and whole-scene erasure take the current scene revision.
-- `GET /{id}/versions` (without text), `GET /{id}/versions/{vid}`, `PATCH …/{vid}` (`note`), `DELETE …/{vid}` (erase; also on a deleted scene).
+- `GET /{id}/versions` (without text), `GET /{id}/versions/{vid}`, `PATCH …/{vid}` (`note` and the `expected_note` the window last saw), `DELETE …/{vid}` (erase; also on a deleted scene). A deleted scene's draft is readable with `deleted=true`. Scene detail reports ids of missing cards separately from the live card references.
 - `POST /{id}/versions`: save as a version. Keep the draft with `draft_revision`, or keep the server's draft and archive this window's text by also sending `text` and `parent_ids`.
 - `GET /{id}/draft`, `PUT /{id}/draft` (`text`, `parent_ids`, `revision`), `POST /{id}/draft/replace` (`revision` and either `version_id` or `text` and `parent_ids`). To keep this window's text in a conflict, send it to replace with `resolve_conflict: true`; the response includes `archived_version_id` for the server's previous draft.
 - `PUT /{id}/chosen` (`version_id`, or `draft_revision` to choose the draft), `DELETE /{id}/chosen`.

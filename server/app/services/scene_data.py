@@ -59,6 +59,13 @@ class ScenePlan(StrictFields):
     outline_node_ids: list[UUID] = Field(default_factory=list)
 
 
+class MissingSceneCards(StrictFields):
+    place_id: UUID | None
+    pov_id: UUID | None
+    cast: list[UUID]
+    extra_card_ids: list[UUID]
+
+
 class ScenePlanPatch(StrictFields):
     title: SceneTitle | None = None
     place_id: UUID | None = None

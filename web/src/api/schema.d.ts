@@ -1647,6 +1647,11 @@ export interface components {
         };
         /** @enum {string} */
         EffectStatus: "untouched" | "changed" | "gone";
+        /** EmptyConflictArchive */
+        EmptyConflictArchive: {
+            /** Archived Version Id */
+            archived_version_id?: null;
+        };
         /** EntityContent */
         EntityContent: {
             aliases?: components["schemas"]["AliasList"];
@@ -2139,6 +2144,17 @@ export interface components {
              */
             missing: true;
         };
+        /** MissingSceneCards */
+        MissingSceneCards: {
+            /** Cast */
+            cast: string[];
+            /** Extra Card Ids */
+            extra_card_ids: string[];
+            /** Place Id */
+            place_id: string | null;
+            /** Pov Id */
+            pov_id: string | null;
+        };
         /** ModelPreset */
         ModelPreset: {
             /** Base Url */
@@ -2223,6 +2239,8 @@ export interface components {
         Note: string;
         /** NotePatch */
         NotePatch: {
+            /** Expected Note */
+            expected_note: string | null;
             note: components["schemas"]["SceneNote"] | null;
         };
         /** OptionContent */
@@ -2886,6 +2904,7 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            missing_cards: components["schemas"]["MissingSceneCards"];
             /** Narrative Pos */
             narrative_pos: number | null;
             /** Outline Node Ids */
@@ -3907,6 +3926,7 @@ export interface operations {
                 offset?: number;
                 limit?: number;
                 deleted?: boolean;
+                newest_first?: boolean;
             };
             header?: never;
             path?: never;
@@ -5771,7 +5791,9 @@ export interface operations {
     };
     get_draft_api_projects__project_id__scenes__scene_id__draft_get: {
         parameters: {
-            query?: never;
+            query?: {
+                deleted?: boolean;
+            };
             header?: never;
             path: {
                 scene_id: string;
@@ -6029,13 +6051,22 @@ export interface operations {
             };
         };
         responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmptyConflictArchive"];
+                };
+            };
             /** @description Successful Response */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["VersionSummary"];
+                    "application/json": components["schemas"]["VersionSummary"] | components["schemas"]["EmptyConflictArchive"];
                 };
             };
             /** @description Validation Error */
