@@ -152,7 +152,7 @@ describe("usage", () => {
     await renderWithProviders({ path });
     expect(
       await screen.findByText(
-        "默认估算按 2026-12-13 的官方定价计算，以服务商账单为准。",
+        "默认估算按 2026-12-13 的官方定价计算。超长提示词、在服务商项目中选用 Fast 模式或使用区域端点，可能产生更高费用。以服务商账单为准。",
       ),
     ).toBeVisible();
   });

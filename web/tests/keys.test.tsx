@@ -71,7 +71,7 @@ it("shows the date of the loaded official rates on the Model keys page", async (
   await page();
   expect(
     await screen.findByText(
-      "Estimates use official prices as of 2026-12-13. The provider’s bill is final.",
+      "Estimates use official prices as of 2026-12-13. Very long prompts, Fast mode selected in your provider’s project, and regional endpoints can cost more. The provider’s bill is final.",
     ),
   ).toBeVisible();
 });

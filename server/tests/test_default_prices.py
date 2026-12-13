@@ -36,6 +36,31 @@ def test_default_prices_cover_exactly_the_presets(
     )
 
 
+@pytest.mark.parametrize(
+    ("provider", "model", "in_price", "write_price", "read_price", "out_price"),
+    [
+        ("anthropic", "claude-haiku-5-5", "0.10", "0.125", "0.01", "0.50"),
+        ("anthropic", "claude-opus-5-5", "4.00", "5.00", "0.20", "20.00"),
+        ("openai", "gpt-6-luna", "0.10", "0.125", "0.01", "0.50"),
+        ("openai", "gpt-6.3-astra", "8.00", "10.00", "0.40", "40.00"),
+        ("openai_compatible", "grok-4.7", "2.00", None, "0.50", "6.00"),
+    ],
+)
+def test_default_prices_use_standard_rates(
+    provider: str,
+    model: str,
+    in_price: str,
+    write_price: str | None,
+    read_price: str,
+    out_price: str,
+) -> None:
+    units = load_pricing(SERVER_DIR / "config/pricing.yaml").prices[provider][model]
+    assert units["token_in"] == in_price
+    assert units.get("token_cache_write") == write_price
+    assert units["token_cache_read"] == read_price
+    assert units["token_out"] == out_price
+
+
 def test_legacy_operator_price_file_is_used_on_its_own(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

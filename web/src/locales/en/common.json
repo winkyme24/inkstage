@@ -4,7 +4,7 @@
   "retry": "Try again",
   "dismiss": "Dismiss",
   "title": "Inkstage",
-  "officialPricingBasis": "Estimates use official prices as of {{date}}. The provider’s bill is final.",
+  "officialPricingBasis": "Estimates use official prices as of {{date}}. Very long prompts, Fast mode selected in your provider’s project, and regional endpoints can cost more. The provider’s bill is final.",
   "codes": {
     "EstimateSource": {
       "scene_calls": "Earlier scene calls",
