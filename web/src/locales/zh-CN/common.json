@@ -344,8 +344,8 @@
       "scene_write": "撰写场景"
     },
     "SceneStatus": {
-      "draft": "草稿",
-      "idea": "构想"
+      "draft": "写作中",
+      "idea": "未动笔"
     },
     "Size": {
       "standard": "够用",
