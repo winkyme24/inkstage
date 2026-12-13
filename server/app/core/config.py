@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     action_stale_minutes: int = Field(default=60, ge=1)
     models_file: Path = Path("config/models.example.yaml")
     pricing_file: Path = Path("config/pricing.example.yaml")
+    presets_file: Path = Path("config/presets.yaml")
     web_dir: Path | None = None
     public_url: HttpUrl | None = None
     cookie_secure: bool = True
@@ -58,6 +59,7 @@ class Settings(BaseSettings):
             raise ValueError("Argon2 memory must be at least eight times parallelism")
         self.models_file = (SERVER_DIR / self.models_file).resolve()
         self.pricing_file = (SERVER_DIR / self.pricing_file).resolve()
+        self.presets_file = (SERVER_DIR / self.presets_file).resolve()
         if self.web_dir is not None:
             self.web_dir = (SERVER_DIR / self.web_dir).resolve()
         if self.public_url is not None:
