@@ -95,10 +95,14 @@ function WrittenNodes({
     <ol className={styles.nodes}>
       {nodes.map((node) => (
         <li key={node.key}>
-          <strong lang={language}>{node.title}</strong>
-          {" ? "}
-          {t(`common:codes.State.${node.state}`)}
-          <p lang={language} className={styles.writtenText}>
+          <div className={styles.writtenHeading}>
+            <strong lang={language}>{node.title}</strong>
+            <span>{t(`common:codes.State.${node.state}`)}</span>
+          </div>
+          <p
+            lang={node.body ? language : undefined}
+            className={node.body ? styles.writtenText : styles.emptyBody}
+          >
             {node.body || t("assist:titleOnly")}
           </p>
           {node.children.length > 0 && (
@@ -187,17 +191,45 @@ export function AdoptOption(props: Options) {
         : undefined);
     const actual = saved ? draftNodes(saved, index) : undefined;
     const local = draft.fields.nodes;
+    const original = draftNodes(props.original, index);
+    const comparison = local ?? original;
     const different =
-      local &&
-      actual?.length &&
-      draftOutlineText(local) !== draftOutlineText(actual);
+      Boolean(local || receipt?.elsewhere) &&
+      Boolean(actual?.length) &&
+      draftOutlineText(comparison) !== draftOutlineText(actual ?? []);
+    const displayed = different
+      ? comparison
+      : (local ?? actual ?? (receipt?.elsewhere ? original : undefined));
     return (
       <>
-        {(local || actual) && (
-          <WrittenNodes
-            nodes={local ?? actual ?? []}
-            language={props.language}
-          />
+        <Notice
+          tone={local || receipt?.elsewhere ? "warning" : "success"}
+          action={
+            <QuietAction ref={receiptFocus} onClick={() => openAdoption(entry)}>
+              {t("assist:undoReview")}
+            </QuietAction>
+          }
+        >
+          {different
+            ? t(
+                local
+                  ? "assist:adoptedOtherText"
+                  : "assist:adoptedOtherOriginal",
+              )
+            : receipt?.elsewhere
+              ? t(
+                  local
+                    ? "assist:adoptedElsewhere"
+                    : actual
+                      ? "assist:adoptedElsewhereWritten"
+                      : "assist:adoptedElsewhereOriginal",
+                )
+              : local
+                ? t("assist:adoptedDraftKept")
+                : t("assist:optionAdopted")}
+        </Notice>
+        {displayed && (
+          <WrittenNodes nodes={displayed} language={props.language} />
         )}
         {!local && !actual && written.isFetching && <LoadingState />}
         {!local && written.error && (
@@ -210,22 +242,6 @@ export function AdoptOption(props: Options) {
             retry={() => void written.refetch()}
           />
         )}
-        <Notice
-          tone={local || receipt?.elsewhere ? "warning" : "success"}
-          action={
-            <QuietAction ref={receiptFocus} onClick={() => openAdoption(entry)}>
-              {t("assist:undoReview")}
-            </QuietAction>
-          }
-        >
-          {different
-            ? t("assist:adoptedOtherText")
-            : receipt?.elsewhere
-              ? t("assist:adoptedElsewhere")
-              : local
-                ? t("assist:adoptedDraftKept")
-                : t("assist:optionAdopted")}
-        </Notice>
         {controls}
       </>
     );
@@ -485,9 +501,11 @@ function AdoptionEditor({
             )}
             <span>{t("assist:adoptionUndoHelp")}</span>
             <PrimaryAction
+              className={styles.adoptButton}
               disabled={!draft.ready || !valid || !landing || blocked}
               onClick={() => void openConfirmation()}
             >
+              <span aria-hidden="true">✓</span>
               {t("assist:adopt")}
             </PrimaryAction>
           </div>

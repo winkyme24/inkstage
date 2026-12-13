@@ -153,7 +153,7 @@ export function ItemControls({
             item.state !== "dismissed" && (
               <button
                 type="button"
-                className={styles.quiet}
+                className={styles.ideaButton}
                 onClick={() => setIdea(true)}
               >
                 {t("assist:sendIdea")}

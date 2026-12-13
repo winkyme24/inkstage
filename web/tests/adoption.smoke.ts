@@ -387,12 +387,17 @@ for (const locale of ["zh-CN", "en"] as const) {
         page.getByRole("button", { name: labels.undoOpenLater }),
       ).toBeVisible();
       await capture(page, locale, "undo-later-first");
-      await choose(labels.undoRest);
+      await choose(labels.undoAnyway);
       const earlierDialog = page.getByRole("dialog");
-      await expect(earlierDialog.getByText(labels.undoOnceNoGap)).toBeVisible();
+      await expect(
+        earlierDialog.getByText(
+          labels.undoOnceNoGap.replace("{{title}}", gap.title),
+        ),
+      ).toBeVisible();
+      await expect(earlierDialog.getByText(labels.undoGapStays)).toHaveCount(0);
       await capture(page, locale, "undo-only-once");
       const earlierConfirm = earlierDialog.getByRole("button", {
-        name: labels.undoRest,
+        name: labels.undoAnyway,
         exact: true,
       });
       await expect(earlierConfirm).not.toHaveAttribute("aria-disabled", "true");

@@ -14,6 +14,7 @@ import { supportsAdoption } from "./adoption-data";
 import type { AdoptionNode } from "./adoption-data";
 import { ItemControls } from "./ItemControls";
 import type { Item, Run } from "./queries";
+import adoptionStyles from "./Adoption.module.css";
 import styles from "./Help.module.css";
 
 type Schema = components["schemas"];
@@ -244,9 +245,13 @@ function ProposedNodes({
             <h4 lang={language}>{node.title}</h4>
             <StateMark state={node.state} />
             {node.purpose && <p lang={language}>{node.purpose}</p>}
-            {node.body && (
+            {node.body ? (
               <p className={styles.manuscript} lang={language}>
                 {node.body}
+              </p>
+            ) : (
+              <p className={adoptionStyles.emptyBody}>
+                {t("assist:titleOnly")}
               </p>
             )}
             {node.entity_names?.length > 0 && (
@@ -266,6 +271,7 @@ function ImportedNodes({
   nodes: Schema["ImportedNode"][];
   language: string;
 }) {
+  const { t } = useTranslation();
   return (
     <ol className={styles.proposals}>
       {nodes.map((node, index) => (
@@ -273,10 +279,12 @@ function ImportedNodes({
           <strong lang={language}>{node.title}</strong>{" "}
           <StateMark state={node.state} />
           {node.purpose && <p lang={language}>{node.purpose}</p>}
-          {node.body && (
+          {node.body ? (
             <p className={styles.manuscript} lang={language}>
               {node.body}
             </p>
+          ) : (
+            <p className={adoptionStyles.emptyBody}>{t("assist:titleOnly")}</p>
           )}
           {node.children?.length > 0 && (
             <ImportedNodes nodes={node.children} language={language} />

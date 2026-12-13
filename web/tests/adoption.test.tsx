@@ -273,12 +273,12 @@ it("loads undo detail on demand and uses the preview when an edited node must st
   expect(
     screen.getByText("The original node’s state stays as it is."),
   ).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "Undo the rest" }));
+  fireEvent.click(screen.getByRole("button", { name: "Undo anyway" }));
   const confirm = within(
-    await screen.findByRole("dialog", { name: "Undo the remaining changes?" }),
+    await screen.findByRole("dialog", { name: "Undo this adoption?" }),
   );
   expect(confirm.getByText(/original gap will not come back/u)).toBeVisible();
-  const undoButton = confirm.getByRole("button", { name: "Undo the rest" });
+  const undoButton = confirm.getByRole("button", { name: "Undo anyway" });
   await waitFor(() =>
     expect(undoButton).not.toHaveAttribute("aria-disabled", "true"),
   );

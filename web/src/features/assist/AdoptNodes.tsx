@@ -161,7 +161,7 @@ export function AdoptNodes({
               <span aria-hidden="true" className={styles.number}>
                 {String(position + 1).padStart(2, "0")}
               </span>
-              <div>
+              <div className={styles.nodeContent}>
                 <NodeFields
                   node={node}
                   language={language}
@@ -294,24 +294,15 @@ function NodeFields({
     const record = records[unresolved.indexOf(card)]?.data;
     return record ? [record] : [];
   });
-  const title = (
-    <Field
-      label={t("assist:draftNodeTitle")}
-      variant="compact"
-      control={(props) => (
+  return (
+    <>
+      <div className={styles.nodeHeading}>
         <input
-          {...props}
+          aria-label={t("assist:draftNodeTitle")}
           lang={language}
           value={node.title}
           onChange={(event) => update({ title: event.target.value })}
         />
-      )}
-    />
-  );
-  return (
-    <>
-      <div className={styles.nodeHeading}>
-        {title}
         <select
           aria-label={t("assist:draftNodeState")}
           value={node.state}
@@ -328,11 +319,12 @@ function NodeFields({
       </div>
       <Field
         label={t("assist:draftNodeBody", { title: node.title })}
+        className={styles.nodeBody}
         variant="compact"
         control={(props) => (
           <GrowingTextarea
             {...props}
-            className={changed ? styles.changedNode : undefined}
+            data-edited={changed || undefined}
             lang={language}
             variant="compact"
             rows={node.body ? 2 : 1}
@@ -342,11 +334,25 @@ function NodeFields({
           />
         )}
       />
-      {changed && (
-        <p className={styles.edited}>{t("assist:draftNodeEdited")}</p>
-      )}
       <details className={styles.nodeDetails}>
-        <summary>{t("assist:draftNodeDetails")}</summary>
+        <summary>
+          <span className={styles.edited}>
+            {changed && (
+              <>
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="m4 20 4-.8L20 7l-3-3L5 16zM14.5 6.5l3 3" />
+                </svg>
+                {t("assist:draftNodeEdited")}
+              </>
+            )}
+          </span>
+          <span>
+            <span className={styles.detailsArrow} aria-hidden="true">
+              ▸
+            </span>
+            {t("assist:draftNodeDetails")}
+          </span>
+        </summary>
         <Field
           label={t("assist:purpose")}
           variant="compact"

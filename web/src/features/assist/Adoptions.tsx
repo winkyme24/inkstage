@@ -224,7 +224,12 @@ function AdoptionReview({
   const losesGap = Boolean(
     later && (preview?.gap === "kept" || preview?.gap === "gone"),
   );
+  const gapId = detail.data?.effects.gap_replaced?.node_id;
+  const gapTitle = gapId
+    ? (index.get(gapId)?.title ?? names?.[gapId])
+    : undefined;
   const label = kept ? t("assist:undoRest") : t("assist:undoAdoption");
+  const confirmLabel = later ? t("assist:undoAnyway") : label;
   const conflict = error?.code === "assist.adoption_edited";
 
   async function undo() {
@@ -315,7 +320,7 @@ function AdoptionReview({
                     disabled={detail.isError}
                     onClick={openConfirmation}
                   >
-                    {label}
+                    {confirmLabel}
                   </QuietAction>
                   <PrimaryAction onClick={() => open(later)}>
                     {t("assist:undoOpenLater")}
@@ -336,19 +341,18 @@ function AdoptionReview({
       {confirm && (
         <ConfirmDialog
           open
-          title={kept ? t("assist:confirmUndoRest") : t("assist:confirmUndo")}
-          confirmLabel={label}
+          title={
+            kept && !later
+              ? t("assist:confirmUndoRest")
+              : t("assist:confirmUndo")
+          }
+          confirmLabel={confirmLabel}
           onOpenChange={setConfirm}
           restoreFocus={() => reportFocus.current}
           onConfirm={undo}
           busy={detail.isFetching}
           confirmDisabled={!preview || detail.isError || completed}
         >
-          {later && (
-            <Notice tone="warning">
-              {losesGap ? t("assist:undoOnceNoGap") : t("assist:undoOnce")}
-            </Notice>
-          )}
           {error && <Notice tone="warning">{error.message}</Notice>}
           {detail.error && (
             <ErrorState
@@ -371,6 +375,9 @@ function AdoptionReview({
               index={index}
               names={names}
               language={language}
+              later={Boolean(later)}
+              losesGap={losesGap}
+              gapTitle={gapTitle}
             />
           ) : (
             <p>{t("assist:undoNoPreview")}</p>
@@ -386,11 +393,17 @@ function UndoConfirmation({
   index,
   names,
   language,
+  later,
+  losesGap,
+  gapTitle,
 }: {
   preview: UndoPreview;
   index: NodeIndex;
   names?: Record<string, string>;
   language: string;
+  later: boolean;
+  losesGap: boolean;
+  gapTitle?: string;
 }) {
   const { t } = useTranslation();
   const kept = preview.effects.filter(
@@ -401,25 +414,35 @@ function UndoConfirmation({
     ({ status, kind }) =>
       status === "untouched" && (kind === "node" || kind === "card"),
   ).length;
+  const noRemovalOrGap = losesGap && removed === 0;
+  const warning = noRemovalOrGap
+    ? gapTitle
+      ? t("assist:undoOnceNoGap", { title: gapTitle })
+      : t("assist:undoOnceNoNamedGap")
+    : losesGap
+      ? t("assist:undoOnceGapStays")
+      : later || kept.length === 0
+        ? t("assist:undoOnce")
+        : t("assist:undoKeptHelp");
   return (
     <>
-      {kept.length ? (
-        <Notice tone="warning">
-          {t("assist:undoKeptHelp")}
-          <ul>
-            {kept.map(({ id, reason }) => (
-              <li key={id} lang={language}>
-                {(id && (index.get(id)?.title ?? names?.[id])) ||
-                  t("assist:unknownEffect")}
-                {" · "}
-                {reason && effectReason(reason, t)}
-              </li>
-            ))}
-          </ul>
-        </Notice>
-      ) : null}
-      <p>{t("assist:undoWillRemove", { count: removed })}</p>
-      {preview.gap === "kept" && <p>{t("assist:undoGapStays")}</p>}
+      <Notice tone="warning">{warning}</Notice>
+      {kept.length > 0 && (
+        <ul className={styles.keptNodes}>
+          {kept.map(({ id, reason }) => (
+            <li key={id} lang={language}>
+              {(id && (index.get(id)?.title ?? names?.[id])) ||
+                t("assist:unknownEffect")}
+              {" · "}
+              {reason && effectReason(reason, t)}
+            </li>
+          ))}
+        </ul>
+      )}
+      {!noRemovalOrGap && (
+        <p>{t("assist:undoWillRemove", { count: removed })}</p>
+      )}
+      {!losesGap && preview.gap === "kept" && <p>{t("assist:undoGapStays")}</p>}
     </>
   );
 }
