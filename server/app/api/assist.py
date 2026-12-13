@@ -20,6 +20,7 @@ from app.services.assist.adoption_records import project_adoptions
 from app.services.assist.arrange import ArrangeAdoption
 from app.services.assist.runs import (
     ACTIVE,
+    CONFIRMATION_RECEIPT,
     AssistService,
     ItemPatch,
     ItemState,
@@ -185,7 +186,7 @@ class RunOutput(BaseModel):
         values["manifest"] = {
             key: value
             for key, value in run.manifest.items()
-            if key not in {"pending_attempt", "measurements"}
+            if key not in {"pending_attempt", "measurements", CONFIRMATION_RECEIPT}
         }
         values["error_message"] = (
             error_message(request, run.error_code)

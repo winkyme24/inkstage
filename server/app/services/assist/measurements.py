@@ -11,10 +11,13 @@ class CallMeasurement(BaseModel):
     call_id: UUID
     input_characters: Annotated[int, Field(gt=0)]
     output_characters: Annotated[int, Field(gt=0)]
+    target_output_characters: Annotated[int, Field(gt=0)] | None = None
 
 
 def measured_call(
-    request: TextRequest, result: MeteredResult
+    request: TextRequest,
+    result: MeteredResult,
+    target_output_characters: int | None = None,
 ) -> CallMeasurement | None:
     if not result.result.text or result.result.usage is None:
         return None
@@ -24,6 +27,7 @@ def measured_call(
         input_characters=(len(system.content) if system else 0)
         + sum(len(block.content) for block in request.messages),
         output_characters=len(result.result.text),
+        target_output_characters=target_output_characters,
     )
 
 

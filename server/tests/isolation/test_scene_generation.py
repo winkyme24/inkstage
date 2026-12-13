@@ -577,12 +577,14 @@ async def test_writer_keeps_second_body_and_remarks_with_padded_delimiters(
     )
     scene_id = (await make_scene(client, project))["id"]
     url = await enqueue_scene(client, project, scene_id, {"direction": "Begin."})
+    task = app.state.runner._tasks[UUID(url.rsplit("/", 1)[1])]
     try:
         progress = await see_progress(client, url, 1)
         assert "===REM" not in progress["text"]
     finally:
         held.set()
-    assert (await terminal(client, url))["status"] == "succeeded"
+    await task
+    assert (await send(client, "GET", url))["status"] == "succeeded"
     versions_url = f"{path(project)}/{scene_id}/versions"
     [row] = await send(client, "GET", versions_url)
     version = await send(client, "GET", f"{versions_url}/{row['id']}")

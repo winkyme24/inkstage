@@ -829,6 +829,10 @@
             "title": "Active Runs",
             "type": "integer"
           },
+          "budget_every_run": {
+            "title": "Budget Every Run",
+            "type": "boolean"
+          },
           "budget_unreliable": {
             "title": "Budget Unreliable",
             "type": "boolean"
@@ -852,6 +856,10 @@
           "output_cap_tokens": {
             "title": "Output Cap Tokens",
             "type": "integer"
+          },
+          "price_unavailable": {
+            "title": "Price Unavailable",
+            "type": "boolean"
           },
           "selected_size": {
             "$ref": "#/components/schemas/Size"
@@ -877,6 +885,8 @@
           "unknown_cost_calls",
           "active_runs",
           "budget_unreliable",
+          "price_unavailable",
+          "budget_every_run",
           "budget_usd",
           "includes_earlier_reveals"
         ],

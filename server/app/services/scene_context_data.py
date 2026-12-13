@@ -98,6 +98,8 @@ class ContextPreview(StrictFields):
     unknown_cost_calls: int
     active_runs: int
     budget_unreliable: bool
+    price_unavailable: bool
+    budget_every_run: bool
     budget_usd: str
     includes_earlier_reveals: bool
 

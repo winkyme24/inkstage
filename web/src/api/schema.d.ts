@@ -1344,6 +1344,8 @@ export interface components {
         ContextPreview: {
             /** Active Runs */
             active_runs: number;
+            /** Budget Every Run */
+            budget_every_run: boolean;
             /** Budget Unreliable */
             budget_unreliable: boolean;
             /** Budget Usd */
@@ -1356,6 +1358,8 @@ export interface components {
             known_cost_usd: string;
             /** Output Cap Tokens */
             output_cap_tokens: number;
+            /** Price Unavailable */
+            price_unavailable: boolean;
             selected_size: components["schemas"]["Size"];
             /** Sizes */
             sizes: components["schemas"]["ContextSizePreview"][];

@@ -4,7 +4,8 @@ import { ApiError } from "../api/errors";
 export function isConfirmedDraftRefusal(error: unknown) {
   return (
     error instanceof ApiError &&
-    (error.status === 422 || error.code === "revision_conflict")
+    ((error.status >= 400 && error.status < 500 && error.status !== 408) ||
+      error.code === "revision_conflict")
   );
 }
 

@@ -236,7 +236,9 @@ async def test_both_tools_estimate_and_obey_the_scene_budget(
 ):
     project = configured[1]
     ai = configured[3]
-    ai.meter.prices["anthropic"]["sample"]["token_cache_write"] = "0.001"
+    ai.meter.prices["anthropic"]["sample"].update(
+        token_cache_write="0.001", token_cache_read="0.0001"
+    )
     fake = setup(app, configured, [Shot("The bell rang."), Shot("The gate opened.")])
     scene_id, scene_url = await draft_scene(client, project, "There was a gate.")
     measured = await enqueue_scene(client, project, scene_id, {"direction": "Begin."})

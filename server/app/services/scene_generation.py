@@ -52,6 +52,7 @@ from app.services.scene_data import (
     VersionText,
     hash_text,
 )
+from app.services.scene_estimate import scene_pricing
 from app.services.scene_versions import SceneVersions
 from app.services.scenes import SceneStore
 
@@ -423,7 +424,11 @@ class SceneGeneration:
                         current.stop = "failed"
                     else:
                         current.text = result.result.text or current.text
-                        current.measurement = measured_call(request, result)
+                        current.measurement = measured_call(
+                            request,
+                            result,
+                            self.prepared.calls[index].output_characters,
+                        )
                         if result.result.stop_reason == "max_tokens":
                             current.stop = "max_tokens"
                 current.complete = True
@@ -527,8 +532,15 @@ async def prepare_scene_generation(
         + ":"
         + ":".join(hash_text(call.block.content) for call in context.calls)
     )
+    pricing = await scene_pricing(assist.ai, store, request.tool)
     await confirm_scene_budget(
-        store, source.scene, source.writing, run, budget_confirmation, context_digest
+        store,
+        source.scene,
+        source.writing,
+        run,
+        budget_confirmation,
+        context_digest,
+        price_unavailable=pricing is None,
     )
     return SceneGeneration(
         assist,
