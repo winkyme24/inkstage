@@ -1,0 +1,124 @@
+@import "../../styles/breakpoints.css";
+
+.heading:focus {
+  outline: none;
+}
+
+.content {
+  min-inline-size: var(--space-0);
+  align-self: center;
+  padding: var(--space-setup-form-block) var(--space-setup-form-inline);
+}
+
+.progress {
+  position: absolute;
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: var(--space-setup-steps);
+  margin: var(--space-0);
+  padding: var(--space-0);
+  list-style: none;
+  color: var(--color-setup-step);
+  font-size: var(--text-control);
+}
+
+.progress li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.progress li:not(:last-child)::after {
+  content: "";
+  inline-size: var(--size-setup-step-line);
+  margin-inline-start: var(--space-setup-steps);
+  border-block-start: var(--border-width) solid var(--color-setup-step-line);
+}
+
+.progress li[aria-current="step"] {
+  color: var(--color-setup-step-current);
+  font-weight: var(--weight-strong);
+}
+
+.progress small {
+  color: var(--color-setup-step);
+}
+
+.fields {
+  display: grid;
+  align-content: center;
+  gap: var(--space-form-row);
+}
+
+.fields select {
+  inline-size: 100%;
+}
+
+.migration {
+  margin-block-start: var(--space-3);
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  border-block-start: var(--border-width) solid var(--color-border);
+  margin-block-start: var(--space-2);
+  padding-block-start: var(--space-3);
+}
+
+.primary {
+  background: var(--color-action);
+  color: var(--color-on-action);
+  border-color: var(--color-action);
+}
+
+.primary:hover {
+  background: var(--color-action-hover);
+  color: var(--color-on-action);
+}
+
+.primary:disabled {
+  color: var(--color-text-muted);
+  background: var(--pattern-disabled-surface);
+  border-color: var(--color-border);
+}
+
+.quiet {
+  padding-inline: var(--space-2);
+  border-color: var(--fill-transparent);
+  background: var(--fill-transparent);
+  font-weight: var(--weight-normal);
+  text-decoration: underline;
+}
+
+.quiet:hover {
+  border-color: var(--fill-transparent);
+}
+
+.offer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-inline: var(--space-main);
+  background: var(--color-tree-surface);
+  border-block-end: var(--border-width) solid var(--color-border);
+}
+
+@media (--breakpoint-stacked) {
+  .progress {
+    position: static;
+    transform: none;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+  .progress li:not(:last-child)::after {
+    display: none;
+  }
+}
