@@ -113,6 +113,29 @@ function newestProse(previous: ProseDraft | undefined, incoming: ProseDraft) {
     : incoming;
 }
 
+function moveCaretBelowTextToEnd(field: HTMLTextAreaElement, y: number) {
+  const end = field.value.length;
+  if (
+    field.selectionStart === end ||
+    field.selectionStart !== field.selectionEnd
+  )
+    return;
+  const paper = field.parentElement;
+  if (!paper) return;
+  const top = field.getBoundingClientRect().top;
+  if (y - top < Number.parseFloat(getComputedStyle(field).lineHeight)) return;
+
+  // Measure only on a click. The native field still sizes itself while typing.
+  const measure = document.createElement("div");
+  measure.className = `${styles.proseMirror} ${styles.caretMeasure}`;
+  measure.setAttribute("aria-hidden", "true");
+  measure.textContent = field.value + "\u200b";
+  paper.append(measure);
+  const belowText = y - top >= measure.getBoundingClientRect().height;
+  measure.remove();
+  if (belowText) field.setSelectionRange(end, end);
+}
+
 function DraftEditor({
   scene,
   store,
@@ -674,27 +697,30 @@ function DraftEditor({
                   onSelect={(event) => {
                     cursor.current = event.currentTarget.selectionEnd;
                   }}
-                  onChange={(event) => {
-                    const input = event.currentTarget.value;
+                  onClick={(event) => {
+                    if (event.detail === 1 && !event.shiftKey)
+                      moveCaretBelowTextToEnd(
+                        event.currentTarget,
+                        event.clientY,
+                      );
+                    cursor.current = event.currentTarget.selectionEnd;
+                  }}
+                  onPaste={(event) => {
+                    const input = event.clipboardData.getData("text/plain");
                     // Match the controls rejected by UserText. Preserve pasted line breaks.
                     const text = input.replace(
                       /[\x00-\x08\x0B\x0C\x0E-\x1F]/gu,
                       (char) => (char === "\v" || char === "\f" ? "\n" : ""),
                     );
-                    if (text !== input) {
-                      const caret = event.currentTarget.selectionStart;
-                      const removed =
-                        input.slice(0, caret).match(/[\x00-\x08\x0E-\x1F]/gu)
-                          ?.length ?? 0;
-                      event.currentTarget.value = text;
-                      event.currentTarget.setSelectionRange(
-                        caret - removed,
-                        caret - removed,
-                      );
-                      setCleanedPaste(true);
-                    }
+                    if (text === input) return;
+                    event.preventDefault();
+                    // Native insertion keeps the cleaned paste in the undo history.
+                    if (text) document.execCommand("insertText", false, text);
+                    setCleanedPaste(true);
+                  }}
+                  onChange={(event) => {
                     editor.stage({
-                      text,
+                      text: event.currentTarget.value,
                       parent_ids: mixParent.current
                         ? [
                             ...new Set([
