@@ -12,18 +12,34 @@ export function importOptionsKey(
   return prefix(account, project) + fileHash;
 }
 
-export async function importFileHash(file: File) {
+export class ImportFileChanged extends Error {}
+
+export async function readImportFile(file: File, expectedHash?: string) {
+  let bytes: ArrayBuffer;
   try {
-    if (!crypto.subtle) return;
-    const digest = new Uint8Array(
-      await crypto.subtle.digest("SHA-256", await file.arrayBuffer()),
-    );
-    return Array.from(digest, (byte) =>
-      byte.toString(16).padStart(2, "0"),
-    ).join("");
+    bytes = await file.arrayBuffer();
+  } catch {
+    throw new ImportFileChanged();
+  }
+  let hash: string | undefined;
+  try {
+    if (crypto.subtle) {
+      const digest = new Uint8Array(
+        await crypto.subtle.digest("SHA-256", bytes),
+      );
+      hash = Array.from(digest, (byte) =>
+        byte.toString(16).padStart(2, "0"),
+      ).join("");
+    }
   } catch {
     // The preview supplies the verified hash where local hashing is unavailable.
   }
+  if (
+    bytes.byteLength !== file.size ||
+    (expectedHash && hash && expectedHash !== hash)
+  )
+    throw new ImportFileChanged();
+  return { file: new File([bytes], file.name, { type: file.type }), hash };
 }
 
 export function readImportOptions(key: string): ImportOptions | undefined {
@@ -40,6 +56,7 @@ export function readImportOptions(key: string): ImportOptions | undefined {
         encoding: options.encoding,
         rules: options.rules,
         entriesBySplit: options.entriesBySplit,
+        headingsByEncoding: options.headingsByEncoding,
         after: options.after,
       };
     }
@@ -50,13 +67,19 @@ export function readImportOptions(key: string): ImportOptions | undefined {
 
 export function keepImportOptions(
   key: string,
-  { encoding, rules, entriesBySplit, after }: ImportOptions,
+  { encoding, rules, entriesBySplit, headingsByEncoding, after }: ImportOptions,
 ) {
   try {
     // The File, preview sample and report stay out of browser storage.
     window.sessionStorage.setItem(
       key,
-      JSON.stringify({ encoding, rules, entriesBySplit, after }),
+      JSON.stringify({
+        encoding,
+        rules,
+        entriesBySplit,
+        headingsByEncoding,
+        after,
+      }),
     );
     return true;
   } catch {

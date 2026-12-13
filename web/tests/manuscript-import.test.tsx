@@ -53,6 +53,8 @@ const scene = {
 } satisfies Schema["SceneSummary"];
 const baseChoices: Schema["ImportChoices"] = {
   entries: [],
+  headings: [],
+  doubtful_headings: "auto",
   marker: null,
   one_chapter: false,
   sections_as_chapters: false,
@@ -81,6 +83,8 @@ function preview({
     file_hash: fileHash,
     token,
     import_id: "import-1",
+    front_matter: [],
+    heading_candidates: [],
     scenes: entries.map((entry, index) => ({
       entry_id: entry.id,
       title: entry.heading ?? "Untitled",
@@ -88,6 +92,9 @@ function preview({
       parts: 1,
       position: index + 1,
       place: entry.place,
+      characters: entry.figures.kept,
+      book_heading: entry.heading,
+      book_volume: entry.volume_heading,
     })),
     entries,
     choices,
@@ -177,6 +184,19 @@ it(
     result.report.findings[0]!.characters = 2;
     result.report.findings.push(
       {
+        kind: "object",
+        place: { part: "word/media/image1.png" },
+        detail: "drawing",
+        characters: 0,
+        occurrences: 1,
+      },
+      {
+        kind: "header_footer",
+        place: { part: "word/header1.xml" },
+        characters: 0,
+        occurrences: 1,
+      },
+      {
         kind: "undefined_symbol",
         entry_id: 1,
         place: { part: "word/document.xml", paragraph: 4 },
@@ -264,6 +284,11 @@ it(
     await click("Next page");
     expect(await screen.findByText("Emphasis note 41")).toBeVisible();
     expect(screen.getByText("Wind marks")).toBeVisible();
+    await userEvent.click(screen.getByText(/Image or object · 1 item/u));
+    await userEvent.click(screen.getByText(/Header or footer · 1 item/u));
+    expect((await screen.findAllByText("Image")).length).toBeGreaterThan(0);
+    expect(await screen.findByText("Header")).toBeVisible();
+    expect(screen.queryByText(/word\/(header1.xml|media)|drawing/u)).toBeNull();
     await accessible(container);
     await click("Choose position");
     const plan = screen.getByRole("table", { name: "Planned scenes" });
@@ -416,7 +441,7 @@ it("repreviews rejected tokens and recovers an uncertain confirmation with the s
   expect(screen.queryByText("This import will create 1 scene.")).toBeNull();
   expect(screen.queryByRole("button", { name: "Confirm import" })).toBeNull();
   expect(
-    screen.getByRole("button", { name: "Recover import result" }),
+    screen.getByRole("button", { name: "Confirm import or recover result" }),
   ).toBeEnabled();
   expect(screen.queryByText(/Check whether the change was saved/u)).toBeNull();
   expect(confirms).toBe(2);
@@ -434,7 +459,7 @@ it("repreviews rejected tokens and recovers an uncertain confirmation with the s
   await click("Read the import report");
   await click("Choose position");
   expect(confirms).toBe(2);
-  await click("Recover import result");
+  await click("Confirm import or recover result");
   expect(
     await screen.findByRole("heading", { name: "1 scene imported" }),
   ).toBeVisible();
@@ -612,6 +637,220 @@ it("restores tab choices only after verifying the reselected file and keeps the 
       },
     ],
   ]);
+});
+
+it("checks the server after a lost confirmation before submitting different choices", async () => {
+  setup([scene]);
+  let reads = 0;
+  let readsAtLoss = 0;
+  const submissions: string[] = [];
+  server.use(
+    http.get(endpoint, () => {
+      reads++;
+      return HttpResponse.json([]);
+    }),
+    http.post(`${endpoint}/preview`, async ({ request }) => {
+      const form = await request.formData();
+      const choices = JSON.parse(
+        String(form.get("choices")),
+      ) as Schema["ImportChoices"];
+      return HttpResponse.json({
+        ...preview({ choices }),
+        import_id: choices.after_scene_id ? "after-bell" : "import-1",
+        token: choices.after_scene_id ? "new-token" : "preview-token",
+      });
+    }),
+    http.post(endpoint, async ({ request }) => {
+      submissions.push(String((await request.formData()).get("token")));
+      if (submissions.length === 1) {
+        readsAtLoss = reads;
+        return HttpResponse.error();
+      }
+      expect(reads).toBeGreaterThan(readsAtLoss + 1);
+      return HttpResponse.json({
+        import_id: "after-bell",
+        scene_ids: [scene.id],
+        remaining_scene_ids: [scene.id],
+        report: preview().report,
+        layout_changes: [],
+      });
+    }),
+  );
+  await renderWithProviders({ path });
+  await click("Scene list actions");
+  await userEvent.click(
+    await screen.findByRole("menuitem", { name: "Import finished chapters" }),
+  );
+  await throughSample();
+  await click("Read the import report");
+  await click("Choose position");
+  await click("Confirm import");
+  expect(await screen.findByText(/server’s answer was lost/u)).toBeVisible();
+  fireEvent.change(
+    screen.getByRole("combobox", { name: "Place in the reading order" }),
+    {
+      target: { value: scene.id },
+    },
+  );
+  expect(
+    await screen.findByText(/first check whether the earlier import/u),
+  ).toBeVisible();
+  await click("Confirm import");
+  expect(
+    await screen.findByRole("heading", { name: "1 scene imported" }),
+  ).toBeVisible();
+  expect(submissions).toEqual(["preview-token", "new-token"]);
+});
+
+it("asks for the file again after a read failure before confirmation and keeps matching choices", async () => {
+  setup();
+  const confirm = vi.fn(() => HttpResponse.error());
+  let fileHash = "old-file-hash";
+  server.use(
+    http.post(`${endpoint}/preview`, () =>
+      HttpResponse.json(preview({ fileHash })),
+    ),
+    http.post(endpoint, confirm),
+  );
+  await renderWithProviders({ path });
+  await click("Import finished chapters");
+  await throughSample();
+  await click("Edit heading");
+  fireEvent.change(screen.getByRole("textbox", { name: "Chapter heading" }), {
+    target: { value: "Bell in fog" },
+  });
+  await click("Read the import report");
+  await click("Choose position");
+  const read = vi
+    .spyOn(NodeFile.prototype, "arrayBuffer")
+    .mockRejectedValueOnce(new Error("File changed"));
+  try {
+    await click("Confirm import");
+    expect(
+      await screen.findByText(
+        "The file changed after you selected it. Select it again.",
+      ),
+    ).toBeVisible();
+    expect(confirm).not.toHaveBeenCalled();
+    expect(
+      Object.keys(sessionStorage).some((key) => key.endsWith(":confirmation")),
+    ).toBe(false);
+  } finally {
+    read.mockRestore();
+  }
+  fileHash = "new-file-hash";
+  await throughSample();
+  expect(
+    screen.getByRole("checkbox", { name: "Include Bell in fog" }),
+  ).toBeVisible();
+});
+
+it("sends per-line and global heading choices for doubtful splits", async () => {
+  setup();
+  const received: Schema["ImportChoices"][] = [];
+  const place = { part: "text", line: 3 };
+  server.use(
+    http.post(`${endpoint}/preview`, async ({ request }) => {
+      const form = await request.formData();
+      const choices = JSON.parse(
+        String(form.get("choices")),
+      ) as Schema["ImportChoices"];
+      received.push(choices);
+      const result = preview({ choices });
+      result.heading_candidates = [
+        {
+          place,
+          text: "Chapter 2 was written on the buoy.",
+          status: "doubtful",
+        },
+      ];
+      result.report.findings.push({
+        kind: "doubtful_heading",
+        place,
+        entry_id: 1,
+        occurrences: 1,
+        characters: 0,
+      });
+      return HttpResponse.json(result);
+    }),
+  );
+  await renderWithProviders({ path });
+  await click("Import finished chapters");
+  await throughSample();
+  await userEvent.selectOptions(
+    screen.getByRole("combobox", { name: "How to read Line 3" }),
+    "heading",
+  );
+  await waitFor(
+    () =>
+      expect(received.at(-1)?.headings).toEqual([
+        { part: "text", line: 3, heading: true },
+      ]),
+    { timeout: 8_000 },
+  );
+  await userEvent.selectOptions(
+    await screen.findByRole("combobox", { name: "How to read Line 3" }),
+    "auto",
+  );
+  await waitFor(() => expect(received.at(-1)?.headings).toEqual([]), {
+    timeout: 8_000,
+  });
+  await userEvent.selectOptions(
+    screen.getByRole("combobox", { name: "All doubtful headings" }),
+    "text",
+  );
+  await waitFor(() => expect(received.at(-1)?.doubtful_headings).toBe("text"), {
+    timeout: 8_000,
+  });
+});
+
+it("counts only live receipt scenes and offers the deleted scenes from that receipt", async () => {
+  const rows: Schema["SceneSummary"][] = [];
+  const deleted = {
+    ...scene,
+    id: "deleted-scene",
+    title: "Fog beacon",
+    deleted_at: scene.created_at,
+  };
+  setup(rows);
+  server.use(
+    http.get(scenesEndpoint, ({ request }) =>
+      HttpResponse.json(
+        new URL(request.url).searchParams.has("deleted") ? [deleted] : rows,
+      ),
+    ),
+    http.post(`${endpoint}/preview`, () => HttpResponse.json(preview())),
+    http.post(endpoint, () => {
+      rows.push(scene);
+      return HttpResponse.json({
+        import_id: "import-1",
+        scene_ids: [scene.id, deleted.id],
+        remaining_scene_ids: [scene.id],
+        report: preview().report,
+        layout_changes: [],
+      });
+    }),
+  );
+  await renderWithProviders({ path });
+  await click("Import finished chapters");
+  await throughSample();
+  await click("Read the import report");
+  await click("Choose position");
+  await click("Confirm import");
+  expect(
+    await screen.findByRole("heading", {
+      name: "1 scene from this import remains",
+    }),
+  ).toBeVisible();
+  const results = screen.getByRole("table", { name: "Imported scenes" });
+  expect(within(results).getAllByRole("row")).toHaveLength(2);
+  expect(
+    screen.getByText(/1 scene from this import is missing/u),
+  ).toBeVisible();
+  await userEvent.click(
+    screen.getByText("Recently deleted", { selector: "summary" }),
+  );
+  expect(await screen.findByText("Fog beacon")).toBeVisible();
 });
 
 it("keeps in-memory edits and warns when the browser refuses tab storage", async () => {

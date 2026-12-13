@@ -5,16 +5,29 @@ import { useApi } from "../../shell/api-context";
 import { useSignedInUser } from "../../shell/user-context";
 import {
   confirmManuscript,
+  changeEntries,
+  changeHeadings,
+  entryChoices,
+  headingChoices,
+  headingLocation,
   listManuscriptImports,
   previewManuscript,
   removeManuscript,
   sessionError,
 } from "./api";
-import type { Preview, Receipt, Removal, Selection } from "./api";
+import type {
+  Entry,
+  HeadingCandidate,
+  Preview,
+  Receipt,
+  Removal,
+  Selection,
+} from "./api";
 
 import {
   clearRemovedImport,
-  importFileHash,
+  ImportFileChanged,
+  readImportFile,
   importOptionsKey,
   keepImportOptions,
   readImportOptions,
@@ -25,10 +38,46 @@ import {
 import { importKeys } from "./keys";
 
 type Checked = { selection: Selection; preview: Preview; attempt: number };
+type Replacement = {
+  selection: Selection;
+  entries: readonly Entry[];
+  candidates: readonly HeadingCandidate[];
+};
+
+function matchingEntries(old: Replacement, fresh: readonly Entry[]) {
+  const identity = (entry: Entry) =>
+    JSON.stringify([
+      entry.kind,
+      entry.heading,
+      entry.volume_heading,
+      entry.heading || entry.volume_heading ? null : entry.first_line,
+    ]);
+  function unique(entries: readonly Entry[]) {
+    const matches = new Map<string, number | undefined>();
+    for (const entry of entries) {
+      const key = identity(entry);
+      matches.set(key, matches.has(key) ? undefined : entry.id);
+    }
+    return matches;
+  }
+  const before = unique(old.entries);
+  const after = unique(fresh);
+  const choices = new Map(
+    entryChoices(old.selection).map((choice) => [choice.id, choice]),
+  );
+  const restored = [];
+  for (const [key, id] of before) {
+    const nextId = after.get(key);
+    const choice = id === undefined ? undefined : choices.get(id);
+    if (nextId !== undefined && choice)
+      restored.push({ ...choice, id: nextId });
+  }
+  return restored.sort((a, b) => a.id - b.id);
+}
 
 export function useManuscriptImport(
   projectId: string,
-  refreshScenes: () => void,
+  refreshScenes: () => Promise<void>,
 ) {
   const api = useApi();
   const { id: accountId } = useSignedInUser();
@@ -38,11 +87,15 @@ export function useManuscriptImport(
     queryFn: ({ signal }) => listManuscriptImports(api, projectId, signal),
   });
   function refresh() {
-    refreshScenes();
+    void refreshScenes();
     void cache.invalidateQueries({ queryKey: importKeys.history(projectId) });
   }
   const [selection, setSelection] = useState<Selection>();
   const [checked, setChecked] = useState<Checked>();
+  const lastChecked = useRef<Checked>(undefined);
+  const replacement = useRef<Replacement>(undefined);
+  const replacementFile = useRef<File>(undefined);
+  const [fileChanged, setFileChanged] = useState(false);
   const [checking, setChecking] = useState(false);
   const [checkError, setCheckError] = useState<ApiError>();
   const [attempt, setAttempt] = useState(0);
@@ -75,6 +128,34 @@ export function useManuscriptImport(
     !pendingMatches &&
     !history.data?.some(({ import_id }) => import_id === pendingId);
 
+  const rejectChangedFile = useCallback((failed: Selection) => {
+    const before = lastChecked.current;
+    replacement.current = {
+      selection: failed,
+      candidates:
+        before?.selection.file === failed.file &&
+        before.selection.encoding === failed.encoding
+          ? before.preview.heading_candidates
+          : [],
+      entries:
+        before?.selection.file === failed.file &&
+        before.selection.encoding === failed.encoding &&
+        before.selection.rules === failed.rules
+          ? before.preview.entries
+          : [],
+    };
+    replacementFile.current = undefined;
+    setSelection(undefined);
+    setChecked(undefined);
+    lastChecked.current = undefined;
+    setAttempt(0);
+    setCheckError(undefined);
+    setWriteError(undefined);
+    setChecking(false);
+    setUncertain(undefined);
+    setFileChanged(true);
+  }, []);
+
   useEffect(() => {
     if (!selection || !enabled) return;
     const controller = new AbortController();
@@ -82,14 +163,20 @@ export function useManuscriptImport(
     setCheckError(undefined);
     const timer = setTimeout(async () => {
       try {
+        const upload = await readImportFile(
+          selection.file,
+          files.current.get(selection.file),
+        );
+        if (controller.signal.aborted) return;
         if (!files.current.has(selection.file)) {
-          const hash = await importFileHash(selection.file);
-          if (controller.signal.aborted) return;
+          const { hash } = upload;
           if (hash) {
             files.current.set(selection.file, hash);
             const key = importOptionsKey(accountId, projectId, hash);
             const saved = readImportOptions(key);
             if (saved) {
+              replacement.current = undefined;
+              replacementFile.current = undefined;
               setSelection({ ...saved, file: selection.file });
               return;
             }
@@ -98,7 +185,7 @@ export function useManuscriptImport(
         const preview = await previewManuscript(
           api,
           projectId,
-          selection,
+          { ...selection, file: upload.file },
           controller.signal,
         );
         if (controller.signal.aborted) return;
@@ -109,13 +196,69 @@ export function useManuscriptImport(
           if (hadEdit) setOptionsStored(keepImportOptions(key, selection));
           const saved = hadEdit ? undefined : readImportOptions(key);
           if (saved) {
+            replacement.current = undefined;
+            replacementFile.current = undefined;
             const restored = { ...saved, file: selection.file };
             setSelection(restored);
             return;
           }
         }
-        setChecked({ selection, preview, attempt });
+        if (selection.file === replacementFile.current && replacement.current) {
+          if (!headingChoices(selection).length) {
+            const old = new Map(
+              replacement.current.candidates.map((item) => [
+                headingLocation(item.place),
+                item.text,
+              ]),
+            );
+            const fresh = new Map(
+              preview.heading_candidates.map((item) => [
+                headingLocation(item.place),
+                item.text,
+              ]),
+            );
+            const carried = headingChoices(
+              replacement.current.selection,
+            ).filter((item) => {
+              const key = headingLocation(item);
+              return old.has(key) && old.get(key) === fresh.get(key);
+            });
+            if (carried.length) {
+              const next = changeHeadings(selection, carried);
+              const key = importOptionsKey(
+                accountId,
+                projectId,
+                preview.file_hash,
+              );
+              setOptionsStored(keepImportOptions(key, next));
+              setSelection(next);
+              return;
+            }
+          }
+          const restored = matchingEntries(
+            replacement.current,
+            preview.entries,
+          );
+          replacement.current = undefined;
+          replacementFile.current = undefined;
+          if (restored.length) {
+            const next = changeEntries(selection, restored);
+            const key = importOptionsKey(
+              accountId,
+              projectId,
+              preview.file_hash,
+            );
+            setOptionsStored(keepImportOptions(key, next));
+            setSelection(next);
+            return;
+          }
+        }
+        const verified = { selection, preview, attempt };
+        lastChecked.current = verified;
+        setChecked(verified);
       } catch (error) {
+        if (!controller.signal.aborted && error instanceof ImportFileChanged)
+          rejectChangedFile(selection);
         if (
           !controller.signal.aborted &&
           !sessionError(error) &&
@@ -130,7 +273,15 @@ export function useManuscriptImport(
       controller.abort();
       clearTimeout(timer);
     };
-  }, [api, accountId, projectId, selection, attempt, enabled]);
+  }, [
+    api,
+    accountId,
+    projectId,
+    selection,
+    attempt,
+    enabled,
+    rejectChangedFile,
+  ]);
 
   useEffect(() => {
     if (!selection && !busy) return;
@@ -149,7 +300,24 @@ export function useManuscriptImport(
   const retryPreview = useCallback(() => setAttempt((value) => value + 1), []);
 
   function choose(next: Selection | undefined, changedFile = false) {
-    if (activeWrite.current || uncertain) return;
+    if (activeWrite.current || uncertain === "remove") return;
+    setUncertain(undefined);
+    if (changedFile) {
+      const before = replacement.current?.selection;
+      if (next && before && next.file.name === before.file.name) {
+        replacementFile.current = next.file;
+        next = {
+          ...before,
+          file: next.file,
+          entriesBySplit: {},
+          headingsByEncoding: {},
+        };
+      } else {
+        replacement.current = undefined;
+        replacementFile.current = undefined;
+      }
+      setFileChanged(false);
+    }
     if (next) {
       const fileHash = files.current.get(next.file);
       if (fileHash) {
@@ -170,6 +338,7 @@ export function useManuscriptImport(
     setCheckError(undefined);
     setWriteError(undefined);
     if (changedFile) {
+      setRemoval(undefined);
       setAttempt(0);
       setChecked(undefined);
       setChecking(false);
@@ -179,7 +348,7 @@ export function useManuscriptImport(
   async function write<T>(
     kind: "confirm" | "remove",
     dispatch: () => Promise<T>,
-    done: (value: T) => void,
+    done: (value: T) => void | Promise<void>,
     rejected?: (error: ApiError) => void,
   ) {
     if (
@@ -192,17 +361,18 @@ export function useManuscriptImport(
     setWriteError(undefined);
     try {
       const response = await dispatch();
-      if (!response) {
+      if (response === undefined) {
         setUncertain(kind);
         refresh();
         return false;
       }
-      done(response);
+      await done(response);
       setUncertain(undefined);
       refresh();
       return true;
     } catch (error) {
       if (sessionError(error)) return false;
+      if (error instanceof ImportFileChanged) return false;
       if (
         !(error instanceof ApiError) ||
         error.status === 0 ||
@@ -234,20 +404,52 @@ export function useManuscriptImport(
       !pendingKey ||
       receipt ||
       activeWrite.current ||
-      uncertain === "remove" ||
-      differentPending
+      uncertain === "remove"
     )
       return Promise.resolve(false);
     const { preview } = current;
-    pendingWrites.current.set(pendingKey, preview.import_id);
-    const savedChoices = keepImportOptions(pendingKey, current.selection);
-    const savedConfirmation = storePendingImport(pendingKey, preview.import_id);
-    setOptionsStored(savedChoices && savedConfirmation);
     return write(
       "confirm",
-      () => confirmManuscript(api, projectId, current.selection, preview),
-      (result) => {
+      async () => {
+        let upload: File;
+        try {
+          ({ file: upload } = await readImportFile(
+            current.selection.file,
+            preview.file_hash,
+          ));
+        } catch (error) {
+          if (error instanceof ImportFileChanged)
+            rejectChangedFile(current.selection);
+          throw error;
+        }
+        if (differentPending) {
+          await cache.cancelQueries({
+            queryKey: importKeys.history(projectId),
+            exact: true,
+          });
+          const refreshed = await history.refetch();
+          if (refreshed.isError) return null;
+          if (refreshed.data?.some(({ import_id }) => import_id === pendingId))
+            return null;
+        }
+        pendingWrites.current.set(pendingKey, preview.import_id);
+        const savedChoices = keepImportOptions(pendingKey, current.selection);
+        const savedConfirmation = storePendingImport(
+          pendingKey,
+          preview.import_id,
+        );
+        setOptionsStored(savedChoices && savedConfirmation);
+        return confirmManuscript(
+          api,
+          projectId,
+          { ...current.selection, file: upload },
+          preview,
+        );
+      },
+      async (result) => {
+        if (result === null) return;
         clearPending(pendingKey);
+        await refreshScenes();
         setReceipt(result);
       },
       (error) => {
@@ -281,6 +483,8 @@ export function useManuscriptImport(
 
   return {
     selection,
+    fileChanged,
+    reviewPending: () => setUncertain(undefined),
     choose,
     preview: checked?.preview,
     previewSelection: checked?.selection,

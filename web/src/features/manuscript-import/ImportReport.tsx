@@ -259,6 +259,9 @@ export function ImportReport({
           group.findings.size > 0 && (
             <section key={group.heading}>
               <h2>{group.heading}</h2>
+              {group.findings === groups.notes && (
+                <p>{t("manuscript-import:formattingNotes")}</p>
+              )}
               {[...group.findings].map(([kind, items]) => (
                 <FindingGroup
                   key={kind}

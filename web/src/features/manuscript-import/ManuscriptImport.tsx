@@ -14,6 +14,7 @@ import {
   RemovalNotice,
 } from "./ImportSummary";
 import { ImportReport } from "./ImportReport";
+import { ReceiptTrash } from "./ReceiptTrash";
 import { encodings, hasDifference } from "./api";
 import type { Encoding, Preview, Selection } from "./api";
 import { useManuscriptImport } from "./useManuscriptImport";
@@ -25,7 +26,7 @@ type Props = {
   writingLanguage: string;
   scenes: readonly SceneRow[];
   scenesLoading: boolean;
-  refreshScenes(): void;
+  refreshScenes(): Promise<void>;
   onClose(): void;
   openScene(id: string): void;
 };
@@ -45,6 +46,7 @@ export function ManuscriptImport({
   const flow = useManuscriptImport(project, refreshScenes);
   const {
     selection,
+    fileChanged,
     choose,
     preview,
     previewSelection,
@@ -60,6 +62,7 @@ export function ManuscriptImport({
   } = flow;
   const [earlierFiles, setEarlierFiles] = useState<Selection[]>([]);
   const [step, setStep] = useState(0);
+  const [chapterPage, setChapterPage] = useState(0);
   const [fileError, setFileError] = useState<string>();
   const [accepted, setAccepted] = useState<Preview>();
   const [closing, setClosing] = useState(false);
@@ -70,7 +73,13 @@ export function ManuscriptImport({
   const titles = new Map(scenes.map((scene) => [scene.id, scene.title]));
   const after = placed.find(({ id }) => id === selection?.after);
   const mismatch = Boolean(current && hasDifference(current.report));
-  const importStep = receipt ? 5 : step;
+  const importStep = receipt ? 5 : fileChanged ? 0 : step;
+  const removal =
+    latestRemoval?.importId === receipt?.import_id ? latestRemoval : undefined;
+  const liveReceiptIds =
+    receipt?.scene_ids.filter((id) => titles.has(id)) ?? [];
+  const missingReceipts =
+    (receipt?.scene_ids.length ?? 0) - liveReceiptIds.length;
   const closedDraft = Boolean(selection && !receipt);
   const steps = [
     t("manuscript-import:stepFile"),
@@ -86,12 +95,23 @@ export function ManuscriptImport({
     t("manuscript-import:chaptersTitle"),
     t("manuscript-import:reportTitle"),
     t("manuscript-import:positionTitle"),
-    t("manuscript-import:created", { count: receipt?.scene_ids.length ?? 0 }),
+    removal
+      ? t("manuscript-import:removalResult")
+      : missingReceipts
+        ? t("manuscript-import:remainingResult", {
+            count: liveReceiptIds.length,
+          })
+        : receipt && !receipt.scene_ids.length
+          ? t("manuscript-import:frontImported")
+          : t("manuscript-import:created", { count: liveReceiptIds.length }),
   ];
   useLayoutEffect(() => {
     heading.current?.focus();
     heading.current?.scrollIntoView?.({ block: "nearest" });
   }, [importStep]);
+  useLayoutEffect(() => {
+    if (fileChanged) setStep(0);
+  }, [fileChanged]);
 
   function requestClose() {
     if (busy) return;
@@ -120,6 +140,7 @@ export function ManuscriptImport({
       return;
     }
     if (selection) setEarlierFiles((files) => [selection, ...files]);
+    setChapterPage(0);
     choose(
       {
         file,
@@ -146,10 +167,9 @@ export function ManuscriptImport({
     previewSelection &&
     (selection.file !== previewSelection.file ||
       selection.encoding !== previewSelection.encoding ||
+      selection.headingsByEncoding !== previewSelection.headingsByEncoding ||
       selection.rules !== previewSelection.rules),
   );
-  const removal =
-    latestRemoval?.importId === receipt?.import_id ? latestRemoval : undefined;
   const earlierRemoval = history.data?.find(
     ({ import_id }) => import_id === removing,
   );
@@ -158,6 +178,8 @@ export function ManuscriptImport({
     history.data?.some(({ import_id }) => import_id === current.import_id),
   );
   const canRecover = earlierSame || pendingMatches;
+  const emptyPlan =
+    current && current.scenes.length === 0 && current.front_matter.length === 0;
   const historicalImports =
     (importStep === 0 || importStep === 4) &&
     (history.isPending ? (
@@ -181,9 +203,17 @@ export function ManuscriptImport({
     t("manuscript-import:seeReport"),
     t("manuscript-import:choosePosition"),
     canRecover
-      ? t("manuscript-import:recoverReceipt")
+      ? earlierSame
+        ? t("manuscript-import:recoverReceipt")
+        : t("manuscript-import:recoverOrConfirm")
       : t("manuscript-import:confirm"),
   ];
+  function confirmImport() {
+    void flow.confirm(() => {
+      setAccepted(undefined);
+      setStep(3);
+    });
+  }
 
   return (
     <ProjectPage layout="scenes">
@@ -226,8 +256,20 @@ export function ManuscriptImport({
             </div>
           )}
           {historicalImports}
+          {fileChanged && (
+            <Notice tone="warning">{t("manuscript-import:fileChanged")}</Notice>
+          )}
           {!receipt && latestRemoval && (
-            <RemovalNotice removal={latestRemoval} titles={titles} />
+            <>
+              <RemovalNotice removal={latestRemoval} titles={titles} />
+              {latestRemoval.removed_scene_ids.length > 0 && (
+                <ReceiptTrash
+                  project={project}
+                  ids={latestRemoval.removed_scene_ids}
+                  onRestore={flow.refresh}
+                />
+              )}
+            </>
           )}
           {!receipt && uncertain === "remove" && (
             <Notice
@@ -276,6 +318,7 @@ export function ManuscriptImport({
                 <QuietAction
                   key={index}
                   onClick={() => {
+                    setChapterPage(0);
                     choose(previous, true);
                     setEarlierFiles((files) => [
                       ...(selection ? [selection] : []),
@@ -374,6 +417,8 @@ export function ManuscriptImport({
               selection={selection}
               change={choose}
               refreshingSplit={changeStructure}
+              page={chapterPage}
+              setPage={setChapterPage}
             />
           )}
           {importStep === 3 && writeError && (
@@ -394,7 +439,7 @@ export function ManuscriptImport({
                   <select
                     {...props}
                     value={selection.after}
-                    disabled={busy || Boolean(uncertain)}
+                    disabled={busy || uncertain === "remove"}
                     onChange={(event) =>
                       choose({ ...selection, after: event.target.value })
                     }
@@ -407,10 +452,11 @@ export function ManuscriptImport({
                         {t("manuscript-import:anchorMissing")}
                       </option>
                     )}
-                    {placed.map((scene) => (
+                    {placed.map((scene, index) => (
                       <option key={scene.id} value={scene.id}>
                         {t("manuscript-import:afterScene", {
                           title: scene.title,
+                          number: number(index + 1),
                         })}
                       </option>
                     ))}
@@ -420,10 +466,15 @@ export function ManuscriptImport({
               <p>{t("manuscript-import:positionHelp")}</p>
               {preview && (
                 <PlanTable
-                  plan={preview.scenes}
+                  preview={preview}
                   language={writingLanguage}
                   recovering={canRecover}
                 />
+              )}
+              {emptyPlan && (
+                <Notice tone="warning">
+                  {t("manuscript-import:emptyPlan")}
+                </Notice>
               )}
               {differentPending && (
                 <Notice tone="warning">
@@ -460,11 +511,11 @@ export function ManuscriptImport({
                   action={
                     <PrimaryAction
                       disabled={busy || !pendingMatches}
-                      onClick={() => void flow.confirm(() => setStep(3))}
+                      onClick={confirmImport}
                     >
                       {busy
                         ? t("manuscript-import:confirming")
-                        : t("manuscript-import:recoverReceipt")}
+                        : t("manuscript-import:recoverOrConfirm")}
                     </PrimaryAction>
                   }
                 >
@@ -475,14 +526,34 @@ export function ManuscriptImport({
           )}
           {receipt && (
             <>
-              <Notice tone="success">
-                {after
-                  ? t("manuscript-import:insertedAfter", { title: after.title })
-                  : selection?.after
-                    ? ""
-                    : t("manuscript-import:insertedAtEnd")}{" "}
-                {t("manuscript-import:createdChosen")}
-              </Notice>
+              {missingReceipts > 0 && !removal && (
+                <>
+                  <Notice tone="warning">
+                    {t("manuscript-import:missingReceipts", {
+                      count: missingReceipts,
+                    })}
+                  </Notice>
+                  <ReceiptTrash
+                    project={project}
+                    ids={receipt.scene_ids}
+                    onRestore={flow.refresh}
+                  />
+                </>
+              )}
+              {!removal &&
+                missingReceipts === 0 &&
+                receipt.scene_ids.length > 0 && (
+                  <Notice tone="success">
+                    {after
+                      ? t("manuscript-import:insertedAfter", {
+                          title: after.title,
+                        })
+                      : selection?.after
+                        ? ""
+                        : t("manuscript-import:insertedAtEnd")}{" "}
+                    {t("manuscript-import:createdChosen")}
+                  </Notice>
+                )}
               <ImportReport report={receipt.report} compact />
               {uncertain === "remove" && (
                 <Notice
@@ -497,12 +568,21 @@ export function ManuscriptImport({
                 </Notice>
               )}
               {removal ? (
-                <RemovalNotice removal={removal} titles={titles} />
+                <>
+                  <RemovalNotice removal={removal} titles={titles} />
+                  {removal.removed_scene_ids.length > 0 && (
+                    <ReceiptTrash
+                      project={project}
+                      ids={removal.removed_scene_ids}
+                      onRestore={flow.refresh}
+                    />
+                  )}
+                </>
               ) : (
                 <>
                   {scenesLoading && <LoadingState />}
                   <ReceiptTable
-                    ids={receipt.scene_ids}
+                    ids={liveReceiptIds}
                     titles={titles}
                     openScene={openScene}
                     language={writingLanguage}
@@ -514,10 +594,14 @@ export function ManuscriptImport({
           <footer className={styles.footer}>
             {importStep < 5 && (
               <QuietAction
-                disabled={busy || Boolean(uncertain)}
-                onClick={() =>
-                  step === 0 ? requestClose() : setStep(step - 1)
-                }
+                disabled={busy || uncertain === "remove"}
+                onClick={() => {
+                  if (step === 0) requestClose();
+                  else {
+                    flow.reviewPending();
+                    setStep(step - 1);
+                  }
+                }}
               >
                 {step === 0
                   ? t("patterns:cancel")
@@ -534,18 +618,21 @@ export function ManuscriptImport({
                   busy ||
                   Boolean(uncertain) ||
                   (step === 0
-                    ? !selection || Boolean(fileError)
+                    ? !selection
                     : !current ||
                       (step === 4 &&
                         ((!history.isSuccess && !pendingMatches) ||
-                          differentPending ||
                           (!canRecover &&
-                            ((mismatch && accepted !== current) ||
+                            (emptyPlan ||
+                              (mismatch && accepted !== current) ||
                               Boolean(selection?.after && !after))))))
                 }
                 onClick={() => {
-                  if (step === 0) retryPreview();
-                  if (step === 4) void flow.confirm(() => setStep(3));
+                  if (step === 0) {
+                    setFileError(undefined);
+                    retryPreview();
+                  }
+                  if (step === 4) confirmImport();
                   else setStep(step + 1);
                 }}
               >

@@ -2,7 +2,7 @@
 import { useTranslation } from "react-i18next";
 import { QuietAction } from "../../shared/Actions";
 import { Notice } from "../../shared/Notice";
-import type { ImportSummary, PlannedScene, Removal } from "./api";
+import type { Entry, ImportSummary, Preview, Removal } from "./api";
 import { PagePicker, useImportLabels } from "./Chapters";
 import styles from "./ManuscriptImport.module.css";
 
@@ -69,16 +69,28 @@ export function ImportHistory({
 }
 
 export function PlanTable({
-  plan,
+  preview,
   language,
   recovering,
 }: {
-  plan: readonly PlannedScene[];
+  preview: Preview;
   language: string;
   recovering: boolean;
 }) {
   const { t } = useTranslation();
   const { number, place } = useImportLabels();
+  const { scenes: plan, report, front_matter: frontMatter } = preview;
+  const entries = new Map(preview.entries.map((entry) => [entry.id, entry]));
+  const excluded = report.findings.flatMap((finding) =>
+    finding.kind === "excluded" && finding.entry_id != null
+      ? [{ entry_id: finding.entry_id, characters: finding.characters }]
+      : [],
+  );
+  const sceneCharacters = plan.reduce((sum, item) => sum + item.characters, 0);
+  const frontCharacters = frontMatter.reduce(
+    (sum, item) => sum + item.characters,
+    0,
+  );
   const [page, setPage] = useState(0);
   const size = 25;
   const count = Math.ceil(plan.length / size);
@@ -90,6 +102,22 @@ export function PlanTable({
           ? t("manuscript-import:earlierPlan")
           : t("manuscript-import:plannedScenes", { count: plan.length })}
       </p>
+      <p>
+        {t("manuscript-import:planBodyFigures", {
+          scenes: number(sceneCharacters),
+          front: number(frontCharacters),
+        })}
+      </p>
+      <p>
+        {t("manuscript-import:sumSentence", {
+          kept: number(report.figures.kept),
+          reported: number(report.figures.reported),
+          source: number(report.figures.source),
+        })}
+      </p>
+      {report.figures.added > 0 && (
+        <p>{t("manuscript-import:added", { count: report.figures.added })}</p>
+      )}
       {plan.length > 0 && (
         <table
           className={styles.result}
@@ -103,6 +131,8 @@ export function PlanTable({
             <tr>
               <th scope="col">{t("manuscript-import:importOrder")}</th>
               <th scope="col">{t("manuscript-import:sceneTitle")}</th>
+              <th scope="col">{t("manuscript-import:bookHeadings")}</th>
+              <th scope="col">{t("manuscript-import:sceneLength")}</th>
               <th scope="col">{t("manuscript-import:sourcePlace")}</th>
             </tr>
           </thead>
@@ -121,6 +151,17 @@ export function PlanTable({
                     </p>
                   )}
                 </th>
+                <td lang={language}>
+                  {item.book_volume && <div>{item.book_volume}</div>}
+                  {item.book_heading || t("manuscript-import:noPlanHeading")}
+                </td>
+                <td>
+                  {item.characters
+                    ? t("manuscript-import:characters", {
+                        count: item.characters,
+                      })
+                    : t("manuscript-import:noBodyText")}
+                </td>
                 <td>{place(item.place)}</td>
               </tr>
             ))}
@@ -128,7 +169,61 @@ export function PlanTable({
         </table>
       )}
       <PagePicker page={current} count={count} setPage={setPage} />
+      <PlanEntries
+        title={t("manuscript-import:beforeBook")}
+        items={frontMatter}
+        entries={entries}
+      />
+      <PlanEntries
+        title={t("manuscript-import:omitted")}
+        items={excluded}
+        entries={entries}
+      />
     </>
+  );
+}
+
+function PlanEntries({
+  title,
+  items,
+  entries,
+}: {
+  title: string;
+  items: readonly { entry_id: number; characters: number }[];
+  entries: ReadonlyMap<number, Entry>;
+}) {
+  const { t } = useTranslation();
+  const { heading, place } = useImportLabels();
+  const [page, setPage] = useState(0);
+  const size = 25;
+  const count = Math.ceil(items.length / size);
+  const current = Math.max(0, Math.min(page, count - 1));
+  if (!items.length) return null;
+  return (
+    <section aria-label={title}>
+      <h2>{title}</h2>
+      <p>
+        {t("manuscript-import:characters", {
+          count: items.reduce((sum, item) => sum + item.characters, 0),
+        })}
+      </p>
+      <ul className={styles.findingList}>
+        {items
+          .slice(current * size, (current + 1) * size)
+          .map(({ entry_id, characters }) => {
+            const entry = entries.get(entry_id);
+            return (
+              entry && (
+                <li key={entry_id}>
+                  {heading(entry)} · {place(entry.place)} ·{" "}
+                  {t("manuscript-import:characters", { count: characters })}
+                </li>
+              )
+            );
+          })}
+      </ul>
+      <PagePicker page={current} count={count} setPage={setPage} />
+    </section>
   );
 }
 
@@ -147,6 +242,7 @@ export function ReceiptTable({
   const [page, setPage] = useState(0);
   const size = 25;
   const count = Math.ceil(ids.length / size);
+  const current = Math.max(0, Math.min(page, count - 1));
   if (!ids.length) return null;
   return (
     <>
@@ -161,7 +257,7 @@ export function ReceiptTable({
           </tr>
         </thead>
         <tbody>
-          {ids.slice(page * size, (page + 1) * size).map((id) => {
+          {ids.slice(current * size, (current + 1) * size).map((id) => {
             const title = titles.get(id);
             return (
               <tr key={id}>
@@ -180,7 +276,7 @@ export function ReceiptTable({
           })}
         </tbody>
       </table>
-      <PagePicker page={page} count={count} setPage={setPage} />
+      <PagePicker page={current} count={count} setPage={setPage} />
     </>
   );
 }

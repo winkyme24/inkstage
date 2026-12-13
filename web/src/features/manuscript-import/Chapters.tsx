@@ -2,10 +2,18 @@
 import { useTranslation } from "react-i18next";
 import { QuietAction } from "../../shared/Actions";
 import { Field } from "../../shared/Fields";
-import { changeEntries, entryChoices } from "./api";
+import {
+  changeEntries,
+  changeHeadings,
+  entryChoices,
+  headingChoices,
+  headingLocation,
+} from "./api";
 import type {
+  DoubtfulHeadings,
   Entry,
   EntryChoice,
+  HeadingCandidate,
   Preview,
   Selection,
   SourcePlace,
@@ -122,15 +130,18 @@ export function Chapters({
   selection,
   change,
   refreshingSplit,
+  page,
+  setPage,
 }: {
   preview: Preview;
   selection: Selection;
   change(selection: Selection): void;
   refreshingSplit: boolean;
+  page: number;
+  setPage(page: number): void;
 }) {
   const { t } = useTranslation();
   const { heading, place, number } = useImportLabels();
-  const [page, setPage] = useState(0);
   const [target, setTarget] = useState<number>();
   const targetRow = useRef<HTMLLIElement>(null);
   useLayoutEffect(() => {
@@ -155,11 +166,42 @@ export function Chapters({
   );
   const contents = new Set<number>();
   const doubtful = new Map<number, SourcePlace>();
+  const findingEntries = new Map<string, number>();
   for (const finding of preview.report.findings) {
     if (finding.entry_id == null) continue;
     if (finding.kind === "contents") contents.add(finding.entry_id);
     if (finding.kind === "doubtful_heading" && !doubtful.has(finding.entry_id))
       doubtful.set(finding.entry_id, finding.place);
+    if (finding.kind === "doubtful_heading")
+      findingEntries.set(headingLocation(finding.place), finding.entry_id);
+  }
+  const lineChoices = headingChoices(selection);
+  const overrides = new Map(
+    lineChoices.map((choice) => [headingLocation(choice), choice.heading]),
+  );
+  const candidates = new Map<number, HeadingCandidate[]>();
+  for (const candidate of preview.heading_candidates) {
+    const key = headingLocation(candidate.place);
+    if (
+      candidate.status !== "doubtful" &&
+      !overrides.has(key) &&
+      !findingEntries.has(key)
+    )
+      continue;
+    const position = candidate.place.line ?? candidate.place.paragraph ?? 0;
+    const entryId =
+      findingEntries.get(key) ??
+      preview.entries
+        .filter(
+          ({ place: source }) =>
+            source.part === candidate.place.part &&
+            (source.line ?? source.paragraph ?? 0) <= position,
+        )
+        .at(-1)?.id;
+    if (entryId === undefined) continue;
+    const items = candidates.get(entryId) ?? [];
+    items.push(candidate);
+    candidates.set(entryId, items);
   }
   const review = preview.entries.flatMap(({ id }, index) =>
     doubtful.has(id) || contents.has(id) ? [index] : [],
@@ -193,12 +235,29 @@ export function Chapters({
     setTarget(index);
   }
   const entryRules = selection.rules;
-  function changeRules(rules: Selection["rules"]) {
-    change({ ...selection, rules });
+  function changeRules(rules: Partial<Selection["rules"]>) {
+    change({ ...selection, rules: { ...selection.rules, ...rules } });
     choosePage(0);
     setExpanded(undefined);
   }
+  function setHeading(candidate: HeadingCandidate, value: DoubtfulHeadings) {
+    const { part, line, paragraph } = candidate.place;
+    if (part !== "text" && part !== "word/document.xml") return;
+    const key = headingLocation(candidate.place);
+    const next = lineChoices.filter(
+      (choice) => headingLocation(choice) !== key,
+    );
+    if (value !== "auto")
+      next.push({ part, line, paragraph, heading: value === "heading" });
+    change(changeHeadings(selection, next));
+    setTarget(undefined);
+  }
   function edit(id: number, changes: Partial<EntryChoice>) {
+    const entry = preview.entries.find((item) => item.id === id);
+    if (changes.heading === entry?.heading)
+      changes = { ...changes, heading: null };
+    if (changes.volume_heading === entry?.volume_heading)
+      changes = { ...changes, volume_heading: null };
     choices.set(id, {
       id,
       merge: false,
@@ -229,35 +288,63 @@ export function Chapters({
   })?.id;
   return (
     <>
-      <div className={styles.titleRow}>
-        <p aria-live="polite">
-          {t("manuscript-import:chapterOverview", {
-            total: number(total),
-            review: number(review.length),
-            omitted: number(omittedCount),
-          })}
-        </p>
-        <QuietAction
-          aria-expanded={rulesOpen}
-          onClick={() => setRulesOpen(!rulesOpen)}
-        >
-          {t("manuscript-import:splitRules")}
-        </QuietAction>
+      <div className={styles.reviewToolbar}>
+        <div className={styles.titleRow}>
+          <p aria-live="polite">
+            {t("manuscript-import:chapterOverview", {
+              total: number(total),
+              review: number(review.length),
+              omitted: number(omittedCount),
+            })}
+          </p>
+          <QuietAction
+            aria-expanded={rulesOpen}
+            onClick={() => setRulesOpen(!rulesOpen)}
+          >
+            {t("manuscript-import:splitRules")}
+          </QuietAction>
+        </div>
+        <div className={styles.actions}>
+          <QuietAction
+            disabled={refreshingSplit || previous === undefined}
+            onClick={() => jumpTo(previous)}
+          >
+            {t("manuscript-import:previousFinding")}
+          </QuietAction>
+          <QuietAction
+            disabled={refreshingSplit || next === undefined}
+            onClick={() => jumpTo(next)}
+          >
+            {t("manuscript-import:nextFinding")}
+          </QuietAction>
+        </div>
       </div>
-      <div className={styles.actions}>
-        <QuietAction
-          disabled={refreshingSplit || previous === undefined}
-          onClick={() => jumpTo(previous)}
-        >
-          {t("manuscript-import:previousFinding")}
-        </QuietAction>
-        <QuietAction
-          disabled={refreshingSplit || next === undefined}
-          onClick={() => jumpTo(next)}
-        >
-          {t("manuscript-import:nextFinding")}
-        </QuietAction>
-      </div>
+      {(doubtful.size > 0 ||
+        (selection.rules.doubtful_headings ?? "auto") !== "auto") && (
+        <Field
+          label={t("manuscript-import:allDoubtfulHeadings")}
+          control={(props) => (
+            <select
+              {...props}
+              value={selection.rules.doubtful_headings ?? "auto"}
+              disabled={refreshingSplit}
+              onChange={(event) =>
+                changeRules({
+                  doubtful_headings: event.target.value as DoubtfulHeadings,
+                })
+              }
+            >
+              <option value="auto">
+                {t("manuscript-import:headingAutomatic")}
+              </option>
+              <option value="heading">
+                {t("manuscript-import:useAsHeading")}
+              </option>
+              <option value="text">{t("manuscript-import:keepAsText")}</option>
+            </select>
+          )}
+        />
+      )}
       {preview.report.sections_inside_chapters > 0 && (
         <p>
           {t("manuscript-import:sectionCount", {
@@ -473,6 +560,48 @@ export function Chapters({
                         )}
                       </div>
                     </div>
+                    {candidates.get(entry.id)?.map((candidate) => {
+                      const key = headingLocation(candidate.place);
+                      const explicit = overrides.get(key);
+                      return (
+                        <div className={styles.entryEditor} key={key}>
+                          <p>{candidate.text}</p>
+                          <Field
+                            label={t("manuscript-import:headingAt", {
+                              place: place(candidate.place),
+                            })}
+                            control={(props) => (
+                              <select
+                                {...props}
+                                value={
+                                  explicit === undefined
+                                    ? "auto"
+                                    : explicit
+                                      ? "heading"
+                                      : "text"
+                                }
+                                onChange={(event) =>
+                                  setHeading(
+                                    candidate,
+                                    event.target.value as DoubtfulHeadings,
+                                  )
+                                }
+                              >
+                                <option value="auto">
+                                  {t("manuscript-import:headingAutomatic")}
+                                </option>
+                                <option value="heading">
+                                  {t("manuscript-import:useAsHeading")}
+                                </option>
+                                <option value="text">
+                                  {t("manuscript-import:keepAsText")}
+                                </option>
+                              </select>
+                            )}
+                          />
+                        </div>
+                      );
+                    })}
                     {expanded === entry.id && (
                       <div className={styles.entryEditor}>
                         <p>{place(entry.place)}</p>

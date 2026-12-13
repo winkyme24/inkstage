@@ -193,11 +193,11 @@ export function Scenes() {
         writingLanguage={project.writing_language}
         scenes={scenes}
         scenesLoading={list.isFetching}
-        refreshScenes={() => {
-          void cache.invalidateQueries({
+        refreshScenes={() =>
+          cache.invalidateQueries({
             queryKey: sceneKeys.list(project.id),
-          });
-        }}
+          })
+        }
         onClose={() => {
           restoreImportFocus.current = true;
           setImporting(false);

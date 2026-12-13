@@ -60,6 +60,14 @@
 .titleRow {
   justify-content: space-between;
 }
+
+.reviewToolbar {
+  position: sticky;
+  inset-block-start: var(--size-header);
+  z-index: 1;
+  background: var(--color-background);
+  padding-block: var(--space-1);
+}
 .titleRow h1 {
   margin: 0;
   font-size: var(--pattern-page-title);
@@ -273,6 +281,9 @@
 }
 
 @media (--breakpoint-scene-sidebar) {
+  .reviewToolbar {
+    position: static;
+  }
   .sampleGrid {
     display: flex;
     flex-direction: column;

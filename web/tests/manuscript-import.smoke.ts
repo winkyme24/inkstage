@@ -23,7 +23,7 @@ const labels = {
     download: "Save report as text",
     back: "Back to scenes",
     leave: "Leave import",
-    recover: "Recover import result",
+    recover: "Confirm import or recover result",
     earlier: "Earlier imports",
     menu: "Scene list actions",
     plan: "Planned scenes",
@@ -47,7 +47,7 @@ const labels = {
     download: "保存报告为文本",
     back: "返回正文",
     leave: "离开导入",
-    recover: "取回导入结果",
+    recover: "确认导入或取回结果",
     earlier: "此前的导入",
     menu: "场列表操作",
     plan: "将创建的场",
@@ -233,6 +233,38 @@ for (const locale of ["en", "zh-CN"] as const) {
       await capture(page, locale, "07-remove");
       await page.getByRole("button", { name: words.removeConfirm }).click();
       await expect(page.getByText(words.removed)).toBeVisible();
+      if (locale === "en") {
+        await page.unroute(`**${path}/manuscript-import`);
+        await page.locator('input[type="file"]').setInputFiles({
+          name: "harbour.txt",
+          mimeType: "text/plain",
+          buffer: Buffer.from(source[locale]),
+        });
+        await page.getByRole("button", { name: words.read }).click();
+        await page.getByRole("button", { name: words.check }).click();
+        await expect(
+          page.getByRole("checkbox", { name: words.ending }),
+        ).not.toBeChecked();
+        await page.getByRole("button", { name: words.report }).click();
+        await page.getByRole("button", { name: words.position }).click();
+        const again = page.waitForResponse(
+          (response) =>
+            response.url().endsWith("/manuscript-import") &&
+            response.request().method() === "POST",
+        );
+        await page
+          .getByRole("button", { name: words.confirm, exact: true })
+          .click();
+        const response = await again;
+        expect(response.status()).toBe(201);
+        const receipt =
+          (await response.json()) as components["schemas"]["ImportedManuscript"];
+        expect(receipt.import_id).not.toBe(firstReceipt!.import_id);
+        expect(receipt.scene_ids).not.toContain(firstReceipt!.scene_ids[0]);
+        await expect(
+          page.getByRole("heading", { name: words.done }),
+        ).toBeVisible();
+      }
       expect(failures).toEqual([]);
     } finally {
       await expect(await page.request.delete(path)).toBeOK();

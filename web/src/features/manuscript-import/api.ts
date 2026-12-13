@@ -5,6 +5,9 @@ import type { components } from "../../api/schema";
 type Schema = components["schemas"];
 export type Choices = Schema["ImportChoices"];
 export type EntryChoice = Schema["EntryChoice"];
+export type HeadingChoice = Schema["HeadingChoice"];
+export type HeadingCandidate = Schema["HeadingCandidate"];
+export type DoubtfulHeadings = Schema["DoubtfulHeadings"];
 export type Entry = Schema["EntryPreview"];
 export type Encoding = Schema["ManuscriptEncoding"];
 export type Preview = Schema["ManuscriptPreview"];
@@ -16,11 +19,19 @@ export type Report = Schema["ImportReport"];
 export type Finding = Schema["Finding"];
 export type SourcePlace = Schema["SourcePlace"];
 
-type Rules = Pick<Choices, "marker" | "one_chapter" | "sections_as_chapters">;
+type Rules = Pick<
+  Choices,
+  "marker" | "one_chapter" | "sections_as_chapters"
+> & {
+  doubtful_headings?: DoubtfulHeadings;
+};
 export type ImportOptions = {
   encoding?: Encoding;
   rules: Rules;
   entriesBySplit: Record<string, readonly EntryChoice[]>;
+  headingsByEncoding?: Partial<
+    Record<Encoding | "auto", readonly HeadingChoice[]>
+  >;
   after: string;
 };
 export type Selection = ImportOptions & { file: File };
@@ -37,22 +48,68 @@ export const encodings: readonly Encoding[] = [
 export function choices(selection: Selection): Choices {
   return {
     ...selection.rules,
+    doubtful_headings: selection.rules.doubtful_headings ?? "auto",
     after_scene_id: selection.after || null,
     entries: [...entryChoices(selection)],
+    headings: [...headingChoices(selection)],
   };
 }
 
-function splitKey({ encoding, rules }: Selection) {
-  return JSON.stringify([
+export function headingLocation({
+  part,
+  line,
+  paragraph,
+}: SourcePlace | HeadingChoice) {
+  return JSON.stringify([part, line ?? null, paragraph ?? null]);
+}
+
+export function headingChoices({ encoding, headingsByEncoding }: Selection) {
+  return headingsByEncoding?.[encoding ?? "auto"] ?? [];
+}
+
+export function changeHeadings(
+  selection: Selection,
+  entries: readonly HeadingChoice[],
+) {
+  return {
+    ...selection,
+    headingsByEncoding: {
+      ...selection.headingsByEncoding,
+      [selection.encoding ?? "auto"]: [...entries].sort((left, right) =>
+        headingLocation(left).localeCompare(headingLocation(right)),
+      ),
+    },
+  };
+}
+
+function splitKey(selection: Selection) {
+  const { encoding, rules } = selection;
+  const headings = headingChoices(selection);
+  const mode = rules.doubtful_headings ?? "auto";
+  const base = [
     encoding,
     rules.marker,
     rules.one_chapter,
     rules.sections_as_chapters,
-  ]);
+  ];
+  return JSON.stringify(
+    mode === "auto" && !headings.length ? base : [...base, mode, headings],
+  );
 }
 
 export function entryChoices(selection: Selection): readonly EntryChoice[] {
-  return selection.entriesBySplit[splitKey(selection)] ?? [];
+  return (selection.entriesBySplit[splitKey(selection)] ?? []).filter(
+    changedEntry,
+  );
+}
+
+function changedEntry(choice: EntryChoice) {
+  return (
+    choice.heading != null ||
+    choice.volume_heading != null ||
+    choice.merge ||
+    (choice.placement != null && choice.placement !== "scene")
+  );
 }
 
 export function changeEntries(
@@ -63,7 +120,7 @@ export function changeEntries(
     ...selection,
     entriesBySplit: {
       ...selection.entriesBySplit,
-      [splitKey(selection)]: entries,
+      [splitKey(selection)]: entries.filter(changedEntry),
     },
   };
 }

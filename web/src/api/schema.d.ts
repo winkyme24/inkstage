@@ -2629,6 +2629,8 @@ export interface components {
             entries: components["schemas"]["EntryPreview"][];
             /** File Hash */
             file_hash: string;
+            /** Front Matter */
+            front_matter: components["schemas"]["PlannedFrontMatter"][];
             /** Heading Candidates */
             heading_candidates: components["schemas"]["HeadingCandidate"][];
             /**
@@ -3053,8 +3055,21 @@ export interface components {
              */
             placed: boolean;
         };
+        /** PlannedFrontMatter */
+        PlannedFrontMatter: {
+            /** Characters */
+            characters: number;
+            /** Entry Id */
+            entry_id: number;
+        };
         /** PlannedScene */
         PlannedScene: {
+            /** Book Heading */
+            book_heading?: string | null;
+            /** Book Volume */
+            book_volume?: string | null;
+            /** Characters */
+            characters: number;
             /** Entry Id */
             entry_id: number;
             /** Part */
