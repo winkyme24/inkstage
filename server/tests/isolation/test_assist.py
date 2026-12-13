@@ -2,12 +2,15 @@ import asyncio
 import gc
 import inspect
 import json
+import logging
+import time
+from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi import FastAPI
-from httpx import AsyncClient
+from httpx import AsyncClient, MockTransport, Request, Response
 from sqlalchemy import event, insert, select
 from sqlalchemy import text as sql_text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
@@ -145,30 +148,91 @@ async def enqueue(client: AsyncClient, project_id: UUID, **values: object) -> di
     return run
 
 
-async def terminal(client: AsyncClient, path: str) -> dict:
+@dataclass
+class PollBudget:
+    sleep_lag: float = 0.0
+
+    async def expire(self, cancellation: asyncio.Timeout, seconds: float) -> None:
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + seconds
+        while (remaining := deadline - loop.time()) > 0:
+            started = loop.time()
+            interval = min(remaining, 0.1)
+            await asyncio.sleep(interval)
+            lag = max(0.0, loop.time() - started - interval)
+            self.sleep_lag += lag
+            deadline += lag
+        # Only arm cancellation after a heartbeat can account for any loop pause.
+        cancellation.reschedule(loop.time())
+
+
+async def terminal(client: AsyncClient, path: str, *, seconds: float = 60) -> dict:
     loop = asyncio.get_running_loop()
     last_reply_at = loop.time()
     polls = 0
     last_status = None
+    budget = PollBudget()
     try:
-        async with asyncio.timeout(10):
-            while True:
-                reply = await client.get(path)
-                assert reply.status_code == 200, reply.text
-                data = reply.json()
-                last_reply_at = loop.time()
-                polls += 1
-                last_status = data["status"]
-                if last_status not in {"queued", "running"}:
-                    return data
-                await asyncio.sleep(0.01)
+        async with asyncio.timeout(None) as timeout:
+            timer = asyncio.create_task(budget.expire(timeout, seconds))
+            try:
+                while True:
+                    reply = await client.get(path)
+                    assert reply.status_code == 200, reply.text
+                    data = reply.json()
+                    last_reply_at = loop.time()
+                    polls += 1
+                    last_status = data["status"]
+                    if last_status not in {"queued", "running"}:
+                        return data
+                    await asyncio.sleep(0.01)
+            finally:
+                timer.cancel()
+                await asyncio.gather(timer, return_exceptions=True)
     except TimeoutError as exc:
         exc.add_note(
             f"Completed polls: {polls}, last state: {last_status}, "
-            f"seconds since last response: {loop.time() - last_reply_at:.3f}"
+            f"seconds since last response: {loop.time() - last_reply_at:.3f}, "
+            f"excluded sleep lag: {budget.sleep_lag:.3f}s"
         )
         exc.add_note(await run_timeout_details(client, path))
         raise
+    finally:
+        if budget.sleep_lag >= 0.1:
+            logging.getLogger(__name__).warning(
+                "Run poll excluded %.3fs of event loop sleep lag", budget.sleep_lag
+            )
+
+
+async def test_poll_budget_excludes_sleep_lag(caplog: pytest.LogCaptureFixture) -> None:
+    replied = False
+
+    async def respond(request: Request) -> Response:
+        nonlocal replied
+        if not replied:
+            await asyncio.sleep(0)
+            # Simulate the runner suspending the whole event loop.
+            time.sleep(0.35)  # noqa: ASYNC251
+            replied = True
+            return Response(200, json={"status": "running"})
+        return Response(200, json={"status": "succeeded"})
+
+    async with AsyncClient(transport=MockTransport(respond)) as client:
+        result = await terminal(client, "http://test/run", seconds=0.2)
+    assert result["status"] == "succeeded"
+    assert "event loop sleep lag" in caplog.text
+
+
+async def test_poll_budget_times_out_while_waiting_for_a_reply() -> None:
+    budget = PollBudget()
+    async with asyncio.timeout(2):
+        with pytest.raises(TimeoutError):
+            async with asyncio.timeout(None) as timeout:
+                timer = asyncio.create_task(budget.expire(timeout, 0.05))
+                try:
+                    await asyncio.Event().wait()
+                finally:
+                    await timer
 
 
 def task_frames(task: asyncio.Task) -> list[str]:
