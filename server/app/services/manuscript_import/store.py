@@ -83,13 +83,36 @@ class Receipt(StrictFields):
     created_at: datetime
     chapter_count: int
     changes: list[LayoutChange]
-    claims_hash: str
+    claims_hash: str | None = None
     front_hash: str | None = None
     front_count: int = 0
+    front_end: int | None = None
+    front_prefix_hash: str | None = None
 
 
 def _front_digest(entries: list[str]) -> str:
     return hash_text(json.dumps(entries, ensure_ascii=False, separators=(",", ":")))
+
+
+def _front_start(receipt: Receipt, front: list[str]) -> int | None:
+    if receipt.front_hash is None:
+        return None
+    end = receipt.front_end
+    if end is not None:
+        if (
+            end <= len(front)
+            and _front_digest(front[:end]) == receipt.front_prefix_hash
+        ):
+            return end - receipt.front_count
+        return None
+    # Older receipts only identify a range by its contents.
+    matches = [
+        index
+        for index in range(len(front) - receipt.front_count + 1)
+        if _front_digest(front[index : index + receipt.front_count])
+        == receipt.front_hash
+    ]
+    return matches[0] if len(matches) == 1 else None
 
 
 def _receipt(
@@ -111,7 +134,9 @@ async def replay_manuscript(
     ).get(str(import_id))
     if data is not None:
         receipt = Receipt.model_validate(data)
-        if hmac.compare_digest(receipt.claims_hash, prepared.claims_hash):
+        if receipt.claims_hash is not None and hmac.compare_digest(
+            receipt.claims_hash, prepared.claims_hash
+        ):
             records = await SceneVersions(store).manuscript_records(import_id)
             return _receipt(import_id, receipt, records, prepared)
     raise AppError("import.preview_changed", 409)
@@ -130,13 +155,20 @@ async def list_manuscripts(store: SceneStore) -> list[ManuscriptImportSummary]:
         import_id = UUID(import_key)
         receipt = Receipt.model_validate(value)
         records = groups[import_id]
+        remaining = [record for record in records if record.scene_id in live]
+        remaining_chapters = {
+            chapter
+            for record in remaining
+            if type(chapter := record.manifest.get("import_chapter")) is int
+        }
         result.append(
             ManuscriptImportSummary(
                 import_id=import_id,
                 created_at=receipt.created_at,
                 chapter_count=receipt.chapter_count,
+                remaining_chapter_count=len(remaining_chapters),
                 scene_count=len(records),
-                remaining_scene_count=sum(row.scene_id in live for row in records),
+                remaining_scene_count=len(remaining),
             )
         )
     return sorted(
@@ -169,6 +201,7 @@ async def confirm_manuscript(
     positions = await store.manuscript_positions(
         len(prepared.chapters), prepared.preview.choices.after_scene_id
     )
+    empty_brief = SceneBrief().model_dump(mode="json")
     await store.all.create_many(
         [
             {
@@ -176,7 +209,7 @@ async def confirm_manuscript(
                 "title": item.title,
                 "narrative_pos": position,
                 "status": "draft",
-                "brief": SceneBrief().model_dump(mode="json"),
+                "brief": empty_brief,
             }
             for mark, item, position in zip(
                 prepared.marks, prepared.preview.scenes, positions, strict=True
@@ -207,6 +240,8 @@ async def confirm_manuscript(
         if prepared.front_matter
         else None,
         front_count=len(prepared.front_matter),
+        front_end=len(front) if prepared.front_matter else None,
+        front_prefix_hash=_front_digest(front) if prepared.front_matter else None,
     )
     receipts[str(import_id)] = receipt.model_dump(mode="json")
     await layouts.save(
@@ -271,25 +306,35 @@ async def remove_manuscript(store: SceneStore, import_id: UUID) -> RemovedManusc
     if raw_receipt is not None:
         receipt = Receipt.model_validate(raw_receipt)
         front = settings.imported_front_matter
-        matches = [
-            index
-            for index in range(len(front) - receipt.front_count + 1)
-            if receipt.front_hash is not None
-            and _front_digest(front[index : index + receipt.front_count])
-            == receipt.front_hash
-        ]
-        if len(matches) == 1:
-            start = matches[0]
+        if (start := _front_start(receipt, front)) is not None:
+            end = start + receipt.front_count
+            remaining_front = [*front[:start], *front[end:]]
             new_settings = settings.model_copy(
-                update={
-                    "imported_front_matter": [
-                        *front[:start],
-                        *front[start + receipt.front_count :],
-                    ]
-                },
+                update={"imported_front_matter": remaining_front},
             )
+            for key, value in receipts.items():
+                later = Receipt.model_validate(value)
+                if (
+                    (later_end := later.front_end) is not None
+                    and later_end - later.front_count >= end
+                    and _front_start(later, front) is not None
+                ):
+                    adjusted_end = later_end - receipt.front_count
+                    receipts[key] = later.model_copy(
+                        update={
+                            "front_end": adjusted_end,
+                            "front_prefix_hash": _front_digest(
+                                remaining_front[:adjusted_end]
+                            ),
+                        }
+                    ).model_dump(mode="json")
             receipts[str(import_id)] = receipt.model_copy(
-                update={"front_hash": None, "front_count": 0},
+                update={
+                    "front_hash": None,
+                    "front_count": 0,
+                    "front_end": None,
+                    "front_prefix_hash": None,
+                },
             ).model_dump(mode="json")
     if removed or new_settings != settings:
         removed_ids = set(removed)

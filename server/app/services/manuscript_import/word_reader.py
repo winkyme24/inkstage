@@ -23,7 +23,6 @@ from app.services.manuscript_import.word_numbering import (
 
 R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
 MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
-REL = "{http://schemas.openxmlformats.org/package/2006/relationships}"
 TEXT = {"t", "delText", "instrText", "delInstrText"}
 NOTES: dict[str, ManuscriptFinding] = {
     "footnote": "footnote",
@@ -38,7 +37,7 @@ def tag_name(node: Element) -> str:
 
 def own_text(node: Element) -> str:
     text = node.text or ""
-    return text if tag_name(node) in TEXT or text.strip() else ""
+    return text if text and (text.strip() or tag_name(node) in TEXT) else ""
 
 
 def tail_text(node: Element) -> str:
@@ -69,11 +68,13 @@ def _children_of(node: Element) -> list[Element] | Element:
 
 
 def extra_text(node: Element) -> list[str]:
-    tag = tag_name(node)
     if node.tag == W + "noBreakHyphen":
         return ["‑"]
     if node.tag == W + "sym":
         return [_symbol_text(node) or "\ufffc"]
+    if not node.attrib:
+        return []
+    tag = tag_name(node)
     if tag == "fldSimple":
         return [instruction] if (instruction := attribute(node, "instr")) else []
     if tag in {"docPr", "cNvPr", "shape", "imagedata"}:
@@ -87,6 +88,8 @@ def extra_text(node: Element) -> list[str]:
 
 
 def literal_text(element: Element) -> str:
+    if not len(element):
+        return own_text(element) + "".join(extra_text(element))
     pieces: list[str] = []
 
     def walk(node: Element) -> None:
@@ -156,12 +159,10 @@ class WordReader:
         styles: WordStyles,
         numbers: WordNumbers,
         notes: dict[tuple[str, str], tuple[SourcePlace, str]],
-        links: dict[str, str],
     ) -> None:
         self.styles = styles
         self.numbers = numbers
         self.notes = notes
-        self.links = links
         self.fields: list[FieldState] = []
         self.blocks: list[Block] = []
         self.paragraph = 0
@@ -172,7 +173,7 @@ class WordReader:
         return SourcePlace(part=PARTS[0], paragraph=self.paragraph)
 
     def _words(self, paragraph: Paragraph, text: str) -> None:
-        if any(not field.visible for field in self.fields):
+        if self.fields and any(not field.visible for field in self.fields):
             paragraph.omit("field_instruction", text)
             self.fields[-1].named = True
             return
@@ -311,9 +312,7 @@ class WordReader:
             case "hyperlink":
                 paragraph.report(
                     "link",
-                    detail=attribute(node, "anchor")
-                    or self.links.get(node.get(R + "id", ""))
-                    or node.get(R + "id"),
+                    detail=attribute(node, "anchor") or node.get(R + "id"),
                 )
                 self._children(paragraph, node)
             case "noBreakHyphen":
@@ -427,7 +426,7 @@ class WordReader:
             prefix = self.numbers.take(number_id, index)
             if prefix is None:
                 paragraph.report("undefined_number", detail=number_id)
-            else:
+            elif prefix:
                 paragraph.parts.append(prefix)
                 paragraph.added += characters(prefix)
                 paragraph.report("added_number", text=prefix)
@@ -581,22 +580,11 @@ def read_word(data: bytes) -> Decoded:
                 characters=characters(outside_body),
             )
         )
-    relationships = archive.read("word/_rels/document.xml.rels")
-    links = (
-        {
-            identifier: target
-            for row in relationships
-            if row.tag == REL + "Relationship"
-            and row.get("Type") == R[1:-1] + "/hyperlink"
-            and (identifier := row.get("Id")) is not None
-            and (target := row.get("Target")) is not None
-        }
-        if relationships is not None
-        else {}
-    )
-    reader = WordReader(WordStyles(styles), WordNumbers(numbers), notes, links)
+    reader = WordReader(WordStyles(styles), WordNumbers(numbers), notes)
     reader.body(body)
-    if not reader.blocks and not findings:
+    if not (findings or reader.fields or reader.notes) and all(
+        not (block.text or block.findings or block.source) for block in reader.blocks
+    ):
         raise AppError("import.empty_manuscript", 422)
     for state in reader.fields:
         findings.append(Finding(kind="empty_field", place=state.place))

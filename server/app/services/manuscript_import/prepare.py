@@ -154,7 +154,10 @@ def prepare(
                     "content": version.model_dump(mode="json"),
                     "char_count": len(chapter.text),
                     "text_hash": hash_text(chapter.text),
-                    "manifest": {"import_mark_hash": hash_text(mark.model_dump_json())},
+                    "manifest": {
+                        "import_mark_hash": hash_text(mark.model_dump_json()),
+                        "import_chapter": plan.entry_id if chapter.numbered else None,
+                    },
                     "import_id": preview.import_id,
                 }
             )

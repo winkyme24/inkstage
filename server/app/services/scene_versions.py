@@ -5,7 +5,7 @@ from typing import Literal
 from uuid import UUID
 
 from sqlalchemy import Uuid, case, literal, true
-from sqlalchemy.orm import defer
+from sqlalchemy.orm import defer, load_only
 
 from app.core.errors import AppError
 from app.core.ownership import OwnedRepository
@@ -615,7 +615,9 @@ class SceneVersions:
 
     async def choose_imported_texts(self, rows: list[dict[str, object]]) -> None:
         assert self.format == "prose"
-        records = await self._manuscripts().create_many(rows)
+        records = await self._manuscripts().create_many(
+            rows, options=(load_only(SceneVersion.id, SceneVersion.scene_id),)
+        )
         for start in range(0, len(records), 200):
             chosen = {
                 row.scene_id: literal(row.id, Uuid)

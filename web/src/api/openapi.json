@@ -4472,6 +4472,10 @@
             "title": "Import Id",
             "type": "string"
           },
+          "remaining_chapter_count": {
+            "title": "Remaining Chapter Count",
+            "type": "integer"
+          },
           "remaining_scene_count": {
             "title": "Remaining Scene Count",
             "type": "integer"
@@ -4485,6 +4489,7 @@
           "import_id",
           "created_at",
           "chapter_count",
+          "remaining_chapter_count",
           "scene_count",
           "remaining_scene_count"
         ],

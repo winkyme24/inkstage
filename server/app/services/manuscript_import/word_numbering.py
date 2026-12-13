@@ -112,7 +112,7 @@ def level(element: Element, index: int) -> Level:
     legal = element.find(W + "isLgl")
     fonts = element.find(f"{W}rPr/{W}rFonts")
     return Level(
-        integer(value(element, "start"), 1),
+        integer(value(element, "start"), 0),
         value(element, "numFmt") or "decimal",
         pattern,
         suffix.get(value(element, "suff") or "tab", "\t"),
@@ -150,8 +150,15 @@ class WordNumbers:
                     continue
                 replacement = override.find(W + "lvl")
                 if replacement is not None:
-                    levels[index] = level(replacement, index)
-                    independent.add(index)
+                    changed = level(replacement, index)
+                    original = levels.get(index)
+                    if original is not None:
+                        changed = replace(
+                            changed,
+                            start=original.start,
+                            restart_after=original.restart_after,
+                        )
+                    levels[index] = changed
                 if (existing := levels.get(index)) and (
                     start := value(override, "startOverride")
                 ):
@@ -175,13 +182,19 @@ class WordNumbers:
 
         counters = self.counters.setdefault(abstract_id, {})
         for previous, (_, prior_level) in list(counters.items()):
-            if prior_level.restart_after == index:
+            # Word also restarts for a level above the specified trigger.
+            if (
+                prior_level.restart_after is not None
+                and index <= prior_level.restart_after
+            ):
                 del counters[previous]
         current_key = key(index)
         prior = (
             counters[current_key][0] if current_key in counters else current.start - 1
         )
         counters[current_key] = prior + 1, current
+        if current.format == "none":
+            return ""
         unknown = False
 
         def substitute(match: re.Match[str]) -> str:

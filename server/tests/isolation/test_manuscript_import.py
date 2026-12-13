@@ -286,6 +286,7 @@ async def test_changed_encoding_changes_sample_and_keeps_project_empty(
         ),
         (b"\xff", "a.txt", "import.encoding_invalid"),
         (b"", "a.txt", "import.empty_manuscript"),
+        (document("<w:p/>"), "a.docx", "import.empty_manuscript"),
     ]:
         response = await client.post(f"{path}/preview", files=files(payload, name=name))
         assert response.status_code == 422
@@ -337,8 +338,7 @@ async def test_round_trip_preserves_headings_indents_empty_lines_and_continuatio
         "continue",
         "chapter",
     ]
-    # Render the stored novel marks and paragraphs for the read-back fixture.
-    # The production exporters are built in another task.
+    # Reconstruct the input format to compare the reader's two passes directly.
     exported = []
     for identifier in identifiers:
         mark = marks[identifier]
@@ -354,6 +354,27 @@ async def test_round_trip_preserves_headings_indents_empty_lines_and_continuatio
     read_back = await post_preview(client, path, rendered, **options)
     assert read_back["entries"] == preview["entries"]
     assert read_back["report"]["figures"] == preview["report"]["figures"]
+
+    output = f"{root}/outputs/novel"
+    layout = (await client.get(f"{output}/layout")).json()
+    layout["settings"]["paragraph_indent"] = False
+    saved = await client.put(
+        f"{output}/layout",
+        json={key: layout[key] for key in ("settings", "revision", "marks")},
+    )
+    assert saved.status_code == 200, saved.text
+    download = await client.get(f"{output}/export", params={"format": "txt"})
+    assert download.status_code == 200, download.text
+    # The exporter adds the book title and a blank line before each heading.
+    exported_book = download.text.split("第一卷", 1)[1]
+    assert exported_book.split("\r\n") == [
+        "",
+        "",
+        *lines[1:6],
+        "",
+        *lines[6:],
+        "",
+    ]
 
 
 async def test_manifest_lists_imports_and_concurrent_confirm_replays_receipt(
@@ -402,12 +423,14 @@ async def test_manifest_lists_imports_and_concurrent_confirm_replays_receipt(
         "import_id": first["import_id"],
         "created_at": summary["created_at"],
         "chapter_count": 2,
+        "remaining_chapter_count": 2,
         "scene_count": 3,
         "remaining_scene_count": 3,
     }
     assert (await client.delete(f"{path}/{first['import_id']}")).status_code == 200
     [summary] = (await client.get(path)).json()
     assert summary["remaining_scene_count"] == 0
+    assert summary["remaining_chapter_count"] == 0
     assert (await client.get(f"{root}/scenes")).json() == []
     assert await confirm() == first
     async with project_writer(app.state.write_session_factory, owner, project_id) as (
@@ -438,6 +461,28 @@ async def test_front_matter_only_import_is_replayable_and_removable(
     [summary] = (await client.get(path)).json()
     assert summary["scene_count"] == summary["chapter_count"] == 0
     assert (await client.delete(f"{path}/{preview['import_id']}")).status_code == 200
+
+
+async def test_removal_tracks_identical_front_matter_from_separate_imports(
+    client, manuscript_project
+):
+    root = manuscript_project[2]
+    path = f"{root}/manuscript-import"
+    imports = []
+    choices = {"entries": [{"id": 1, "placement": "front_matter"}]}
+    for chapter in ("Dawn", "Dusk"):
+        source = f"Sample preface\nChapter 1 {chapter}\nBody"
+        preview = await post_preview(client, path, source, choices=choices)
+        response = await client.post(
+            path, files=files(source, choices=choices, token=preview["token"])
+        )
+        assert response.status_code == 201, response.text
+        imports.append(response.json()["import_id"])
+
+    for identifier, expected in zip(imports, (["Sample preface"], []), strict=True):
+        assert (await client.delete(f"{path}/{identifier}")).status_code == 200
+        layout = await client.get(f"{root}/outputs/novel/layout")
+        assert layout.json()["settings"]["imported_front_matter"] == expected
 
 
 async def test_stalled_uploads_leave_processing_slots_free(
@@ -492,15 +537,17 @@ async def test_large_manuscript_benchmark(client, manuscript_project, word):
         '<w:r><w:rPr><w:rFonts w:ascii="Sample"/><w:sz w:val="24"/></w:rPr>'
         "<w:t>一一一一一一一一一一</w:t></w:r>"
     )
-    short_paragraph = "<w:p>" + text_run * 3 + "</w:p>"
+    short_paragraph = (
+        '<w:p><w:pPr><w:ind w:firstLine="480"/></w:pPr>' + text_run * 3 + "</w:p>"
+    )
     source = "\n".join(
-        f"Chapter {number}\n" + "\n".join(["一" * 30] * 1000) for number in range(1, 26)
+        f"Chapter {number}\n" + "\n".join(["一" * 30] * 250) for number in range(1, 101)
     )
     assert source.count("一") == 750_000
     payload = (
         document(
             "".join(
-                paragraph(f"Chapter {n}") + short_paragraph * 1000 for n in range(1, 26)
+                paragraph(f"Chapter {n}") + short_paragraph * 250 for n in range(1, 101)
             )
         )
         if word
@@ -513,16 +560,18 @@ async def test_large_manuscript_benchmark(client, manuscript_project, word):
     assert scene.status_code == 201, scene.text
     draft = f"{root}/{scene.json()['id']}/draft"
     running = True
-    save_times = []
+    phase = "preview"
+    save_times = {"preview": [], "confirm": [], "remove": []}
 
     async def ticker():
         revision = 0
         while running:
+            request_phase = phase
             started = perf_counter()
             response = await client.put(
                 draft, json={"revision": revision, "text": f"Sample {revision}"}
             )
-            save_times.append(perf_counter() - started)
+            save_times[request_phase].append(perf_counter() - started)
             assert response.status_code == 200, response.text
             revision += 1
             await asyncio.sleep(0.01)
@@ -538,6 +587,7 @@ async def test_large_manuscript_benchmark(client, manuscript_project, word):
         preview_peak = tracemalloc.get_traced_memory()[1] if trace else 0
         if trace:
             tracemalloc.reset_peak()
+        phase = "confirm"
         started = perf_counter()
         confirmed = await client.post(
             path, files=files(payload, token=preview["token"], **options)
@@ -545,23 +595,32 @@ async def test_large_manuscript_benchmark(client, manuscript_project, word):
         confirm_time = perf_counter() - started
         confirm_peak = tracemalloc.get_traced_memory()[1] if trace else 0
         assert confirmed.status_code == 201, confirmed.text
-        assert len(confirmed.json()["scene_ids"]) == 50
+        assert len(confirmed.json()["scene_ids"]) == 100
+        phase = "remove"
         started = perf_counter()
         removed = await client.delete(f"{path}/{confirmed.json()['import_id']}")
         remove_time = perf_counter() - started
         assert removed.status_code == 200, removed.text
-        assert len(removed.json()["removed_scene_ids"]) == 50
+        assert len(removed.json()["removed_scene_ids"]) == 100
     finally:
         if trace:
             tracemalloc.stop()
         running = False
         await tick
+    longest = {name: max(times, default=0) for name, times in save_times.items()}
+    peaks = (
+        f" traced peaks={preview_peak / 1048576:.1f}/{confirm_peak / 1048576:.1f}MiB"
+        if trace
+        else ""
+    )
     print(
         f"{options['name']}: preview={preview_time:.3f}s "
-        f"traced peak={preview_peak / 1048576:.1f}MiB "
-        f"confirm={confirm_time:.3f}s traced peak={confirm_peak / 1048576:.1f}MiB "
-        f"remove={remove_time:.3f}s "
-        f"concurrent saves={len(save_times)} max={max(save_times):.3f}s"
+        f"confirm={confirm_time:.3f}s remove={remove_time:.3f}s{peaks}; "
+        + ", ".join(
+            f"{name} saves={len(times)} max={longest[name]:.3f}s"
+            for name, times in save_times.items()
+        )
     )
     if not trace:
-        assert max(save_times) < 1
+        assert all(save_times.values())
+        assert max(longest.values()) < 1

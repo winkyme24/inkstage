@@ -78,11 +78,14 @@ def decode_text(
     return _decode(data, explicit), explicit
 
 
-def _legacy_line(block: Block) -> None:
+def _legacy_line(block: Block, initial_offset: int) -> None:
+    offset = initial_offset
+
     def replace(match: re.Match[str]) -> str:
+        nonlocal offset
         if len(block.findings) >= MAX_FINDINGS:
             raise AppError("import.finding_limit", 422, {"count": MAX_FINDINGS})
-        place = block.place.model_copy(update={"column": match.start() + 1})
+        place = block.place.model_copy(update={"column": match.start() + 1 + offset})
         raw = match[0]
         if raw == "\udc80":
             block.findings.append(
@@ -90,6 +93,7 @@ def _legacy_line(block: Block) -> None:
             )
             return "€"
         code = (ord(raw[0]) - 0xD800) * 256 + ord(raw[1]) - 0xDC00
+        offset -= 1
         block.source -= 1
         block.findings.append(
             Finding(
@@ -168,7 +172,8 @@ def read_manuscript(
     findings = 0
     for index, line in enumerate(normalized.split("\n"), 1):
         block = Block(line, SourcePlace(part="text", line=index), len(line))
-        if index == 1 and line.startswith("\ufeff"):
+        has_mark = index == 1 and line.startswith("\ufeff")
+        if has_mark:
             block.text = line[1:]
             block.findings.append(
                 Finding(
@@ -178,7 +183,7 @@ def read_manuscript(
                     characters=1,
                 )
             )
-        _legacy_line(block)
+        _legacy_line(block, int(has_mark))
         clean(block)
         findings += len(block.findings)
         if findings > MAX_FINDINGS:

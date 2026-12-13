@@ -101,11 +101,12 @@ def _heading_kinds(
             continue
         title, markdown_level = heading_text(block.text, markdown)
         depth = block.style_level if block.style_level is not None else markdown_level
+        kind, doubtful = _literal_heading(title, styled=depth is not None)
         if choices.marker is not None and title == choices.marker:
-            explicit_markers.add(index)
+            if kind not in {"chapter", "volume"} and depth is None:
+                explicit_markers.add(index)
             headings[index] = "chapter"
             continue
-        kind, doubtful = _literal_heading(title, styled=depth is not None)
         if doubtful:
             block.findings.append(
                 Finding(kind="doubtful_heading", place=block.place, text=title[:240])
@@ -163,7 +164,7 @@ def _heading_kinds(
         elif block.structural and block.text.strip():
             _contents(decoded, headings, run, heading_names, last)
             run = []
-    _contents(decoded, headings, run, heading_names, last)
+    _contents(decoded, headings, run, heading_names, last, followed_by_text=False)
 
     sections = [index for index, kind in headings.items() if kind == "section"]
     if choices.sections_as_chapters or "chapter" not in headings.values():
@@ -180,20 +181,34 @@ def _contents(
     run: list[int],
     names: dict[int, str],
     last: dict[str, int],
+    *,
+    followed_by_text: bool = True,
 ) -> None:
     if len(run) < 2:
         return
     repeated = [
         offset for offset, index in enumerate(run) if last[names[index]] > run[-1]
     ]
-    if repeated:
+    seen: set[str] = set()
+    for index in run:
+        name = names[index]
+        if name in seen:
+            break
+        seen.add(name)
+    offset = len(seen)
+    if offset < len(run):
+        contents = run[:offset]
+    elif repeated:
         contents = run[: repeated[-1] + 1]
-    elif sum(headings[index] == "chapter" for index in run) >= 2:
+    elif followed_by_text and sum(headings[index] == "chapter" for index in run) >= 2:
         final_chapter = next(
             offset
             for offset in range(len(run) - 1, -1, -1)
             if headings[run[offset]] == "chapter"
         )
+        # Keep the last volume heading when it introduces the real chapter.
+        if final_chapter and headings[run[final_chapter - 1]] == "volume":
+            final_chapter -= 1
         contents = run[:final_chapter]
     else:
         return
@@ -216,8 +231,9 @@ def _normalize_heading(block: Block, markdown: bool) -> None:
             )
         )
     if "\n" in block.text:
-        block.added += block.text.count("\n")
-        block.text = block.text.replace("\n", " ")
+        line = block.text.strip("\n")
+        block.added += line.count("\n")
+        block.text = line.replace("\n", " ")
         block.findings.append(Finding(kind="heading_break", place=block.place))
 
 
@@ -510,12 +526,27 @@ def plan_chapters(
         )
         findings.extend(entry_findings)
 
+        heading_blocks = (
+            (Block(heading, entry.heading.place if entry.heading else place, 0),)
+            if heading is not None
+            else ()
+        )
         if choice.merge:
             previous = chapters[-1]
             if volume is not None:
                 flush_volume()
                 previous = chapters[-1]
             inherited = pending_volume[0] if pending_volume is not None else None
+            inherited_blocks = (
+                (Block(pending_volume[0], pending_volume[1], 0),)
+                if pending_volume is not None
+                else ()
+            )
+            volume_blocks = (
+                (Block(volume, entry.volume.place if entry.volume else place, 0),)
+                if volume is not None
+                else ()
+            )
             chapters[-1] = Chapter(
                 previous.title,
                 _combine(previous.text, inherited, pending_body, volume, heading, body),
@@ -526,13 +557,11 @@ def plan_chapters(
                 kind=previous.kind,
                 entry_id=previous.entry_id,
                 source_blocks=(
-                    *previous.source_blocks,
+                    *(previous.source_blocks or (Block("", previous.place, 0),)),
+                    *inherited_blocks,
                     *pending_blocks,
-                    *(
-                        block
-                        for block in (entry.volume, entry.heading)
-                        if block is not None
-                    ),
+                    *volume_blocks,
+                    *heading_blocks,
                     *body_blocks,
                 ),
             )
@@ -550,10 +579,7 @@ def plan_chapters(
             continue
         if choice.placement == "prepend":
             pending_body = _combine(heading, body)
-            pending_blocks = (
-                *((entry.heading,) if entry.heading is not None else ()),
-                *body_blocks,
-            )
+            pending_blocks = (*heading_blocks, *body_blocks)
             continue
         volume_heading = pending_volume[0] if pending_volume is not None else None
         numbered = entry.kind == "chapter"

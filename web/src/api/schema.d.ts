@@ -2601,6 +2601,8 @@ export interface components {
              * Format: uuid
              */
             import_id: string;
+            /** Remaining Chapter Count */
+            remaining_chapter_count: number;
             /** Remaining Scene Count */
             remaining_scene_count: number;
             /** Scene Count */
