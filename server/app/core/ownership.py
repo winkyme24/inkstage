@@ -10,14 +10,19 @@ from sqlalchemy.engine import Result
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, ORMExecuteState, Session, mapped_column
 from sqlalchemy.orm.interfaces import ORMOption
-from sqlalchemy.sql import visitors
+from sqlalchemy.sql import operators, visitors
+from sqlalchemy.sql.ddl import ExecutableDDLElement
 from sqlalchemy.sql.elements import (
     ClauseElement,
     ColumnClause,
     ColumnElement,
+    Extract,
     TextClause,
+    quoted_name,
 )
 from sqlalchemy.sql.roles import OrderByRole
+from sqlalchemy.sql.selectable import TableClause
+from sqlalchemy.sql.visitors import ExternallyTraversible
 
 from app.core.errors import AppError
 from app.db.base import Base, RecordMixin
@@ -52,6 +57,52 @@ def _owned_tables() -> set[ClauseElement]:
         for mapper in Base.registry.mappers
         if issubclass(mapper.class_, OwnedMixin)
     }
+
+
+def _require_structured_sql(nodes: tuple[ExternallyTraversible, ...]) -> None:
+    mapped_tables = {mapper.local_table for mapper in Base.registry.mappers}
+    for node in nodes:
+        if (
+            isinstance(node, (TextClause, Extract))
+            or (isinstance(node, ColumnClause) and node.is_literal)
+            or node.__visit_name__ in {"tstring", "tstring_text"}
+        ):
+            raise RuntimeError(
+                "Textual SQL requires unscoped access. "
+                "For count or exists, select a mapped column or use a bound literal."
+            )
+        table = getattr(node, "table", None)
+        if (isinstance(node, TableClause) and node not in mapped_tables) or (
+            isinstance(table, TableClause) and table not in mapped_tables
+        ):
+            raise RuntimeError("SQL on unmapped tables requires unscoped access")
+        if isinstance(node, ColumnClause) and table is None:
+            raise RuntimeError("Hand-built SQL columns require unscoped access")
+        if any(
+            getattr(node, attribute, ())
+            for attribute in (
+                "_prefixes",
+                "_suffixes",
+                "_hints",
+                "_statement_hints",
+            )
+        ):
+            raise RuntimeError(
+                "SQL prefixes, suffixes and hints require unscoped access"
+            )
+        if any(
+            isinstance(getattr(node, attribute, None), operators.custom_op)
+            for attribute in ("operator", "modifier")
+        ):
+            raise RuntimeError("Custom SQL operators require unscoped access")
+        names = (
+            getattr(node, "name", None),
+            getattr(node, "key", None),
+            getattr(node, "schema", None),
+            *getattr(node, "packagenames", ()),
+        )
+        if any(isinstance(name, quoted_name) and name.quote is False for name in names):
+            raise RuntimeError("Explicitly unquoted SQL names require unscoped access")
 
 
 @dataclass(frozen=True)
@@ -107,14 +158,11 @@ def require_owner_scope(state: ORMExecuteState) -> None:
         return
     statement = state.statement
     if not isinstance(statement, ClauseElement):
-        return
+        raise RuntimeError("SQL statements must be structured SQLAlchemy expressions")
+    if isinstance(statement, ExecutableDDLElement):
+        raise RuntimeError("SQL schema statements require unscoped access")
     nodes = tuple(visitors.iterate(statement))
-    if any(
-        isinstance(node, TextClause)
-        or (isinstance(node, ColumnClause) and node.is_literal)
-        for node in nodes
-    ):
-        raise RuntimeError("Textual SQL requires unscoped access")
+    _require_structured_sql(nodes)
     if (
         state.is_relationship_load
         or state.is_column_load

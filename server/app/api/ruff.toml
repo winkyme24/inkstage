@@ -1,0 +1,1 @@
+extend = "../../ruff-structured-sql.toml"
