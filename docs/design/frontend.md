@@ -614,7 +614,7 @@ One line is one PR. **Review** follows `docs/workflow.md` rule 2: "final" means 
 
 **What can start together.** B0, U1, B1, B2, B3, B5, B6 and F1 have no dependency on one another. B4 follows B3; B7 follows B3 and B4. After F2a: F2b, F4, F5, F6, F12, F13, F14 and F15 are independent of one another. The outline chain is the critical path: F6 → F7, and F6 → F8 → F9 → F10 / F11; F7 and F8 run side by side.
 
-**Visual direction.** The owner has chosen the skin for F2c. F1 and F2a use neutral tokens, and screen tasks use the approved visual roles as F2c lands.
+**Visual direction.** F2c sets the visual roles. F2d supplies the [shared patterns](visual-screens.md#一共用组件) so feature tasks can implement their own screens without separate dialog, table or editor patterns.
 
 **First usable point for the owner:** the Windows package (B8) with F2a, F2b, F4, F3, F6, F7 and F8: double-click, create the account, add a key, build an outline by hand, ask every tool and read what it says, send options to the idea pool. **Adoption follows with F9**, as soon as U2 is merged; U1 and U2 start at the same time as everything else so that the interval is short.
 

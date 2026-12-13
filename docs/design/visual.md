@@ -34,7 +34,7 @@ The owner approved this direction on 2026-12-13. Dimensions below are CSS pixels
 
 ### 字体与尺寸
 
-界面用 `"Microsoft YaHei", sans-serif`。故事标题与正文用 `SimSun, "Songti SC", serif`，Windows 首选宋体。题记、作者给工具的原话、卡片印字用 `KaiTi, SimSun, serif`。英文界面品牌和标题用 `Georgia, Cambria, serif`，中文沿用宋体。不下载字体，无中文斜体。除注明粗体 700 外均为 400。宽屏档需同时满足宽 ≥1600、高 ≥920，另有说明的尺寸按各自公式变化。
+界面用 `"Microsoft YaHei", sans-serif`。故事标题与正文用 `SimSun, "Songti SC", serif`，Windows 首选宋体。题记、作者给工具的原话、卡片印字用 `KaiTi, SimSun, serif`。英文界面品牌和标题用 `Georgia, Cambria, SimSun, serif`，中文沿用宋体。不下载字体，无中文斜体。除注明粗体 700 外均为 400。宽屏档需同时满足宽 ≥1600、高 ≥920，另有说明的尺寸按各自公式变化。
 
 |用途|常规字号 / 行高|宽屏字号 / 行高|
 |---|---|---|
@@ -73,7 +73,7 @@ The owner approved this direction on 2026-12-13. Dimensions below are CSS pixels
 |求助下箭头|15|`M6 9l6 6 6-6`|
 |对钩|17|`M4 12l5 5L20 6`|
 |推演时钟|21|`M20 12a8 8 0 1 1-8-8M12 8v5l3 2`|
-|账号人形|17|`M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21a8 8 0 0 1 16 0`|
+|账号人形|17|`M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21a8 7 0 0 1 16 0`|
 
 冲突与失败配文字和 ⚠，钉选用 ★，意外方案用 ✦。展开卷时把右箭头顺时针转 90°。
 

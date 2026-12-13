@@ -1,0 +1,410 @@
+// @vitest-environment jsdom
+import "@testing-library/jest-dom/vitest";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { useState } from "react";
+import type { ReactNode } from "react";
+import { I18nextProvider } from "react-i18next";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { axe } from "vitest-axe";
+import { initializeI18n } from "../src/locales/i18n";
+import { ActionMenu } from "../src/shared/ActionMenu";
+import { DataTable, SelectionList } from "../src/shared/Collection";
+import { ConfirmDialog, Dialog } from "../src/shared/Dialog";
+import {
+  CollapsibleSection,
+  Field,
+  FormSection,
+  SearchField,
+  TagInput,
+} from "../src/shared/Fields";
+import { Notice } from "../src/shared/Notice";
+import { EmptyState } from "../src/shared/RegionStates";
+import {
+  AccountPage,
+  EditorFrame,
+  ProjectPage,
+  SubNavigation,
+} from "../src/shared/ScreenLayout";
+
+afterEach(cleanup);
+
+async function show(locale: "en" | "zh-CN", children: ReactNode) {
+  const language = await initializeI18n(locale);
+  return render(
+    <I18nextProvider i18n={language}>
+      <main lang={locale}>{children}</main>
+    </I18nextProvider>,
+  );
+}
+
+async function accessible(root: HTMLElement) {
+  expect(
+    (await axe(root, { rules: { "color-contrast": { enabled: false } } }))
+      .violations,
+  ).toEqual([]);
+}
+
+describe.each(["en", "zh-CN"] as const)("shared patterns in %s", (locale) => {
+  const label = (en: string, zh: string) => (locale === "en" ? en : zh);
+  const long = "这是一段需要在较窄的窗口自然折行并保留全部内容的中文说明文字";
+  const rows = [{ id: "one", title: long }];
+
+  it("keeps selection separate from row actions and shows real page directions", async () => {
+    const choose = vi.fn();
+    const remove = vi.fn();
+    const next = vi.fn();
+    const { container } = await show(
+      locale,
+      <SelectionList
+        label={label("Items", "条目")}
+        rows={rows.map((row) => ({
+          ...row,
+          actions: (
+            <button type="button" onClick={remove}>
+              {label("Remove", "删除")}
+            </button>
+          ),
+        }))}
+        selectedId="one"
+        onSelect={choose}
+        paging={{ page: 1, onNext: next }}
+        state="refreshing"
+      />,
+    );
+    const user = userEvent.setup();
+    const selected = screen.getByRole("button", { name: long });
+    expect(selected).toHaveAttribute("aria-current", "true");
+    expect(screen.getByRole("region")).toHaveAttribute("aria-busy", "true");
+    await user.tab();
+    await user.keyboard("{Enter}");
+    expect(choose).toHaveBeenCalledWith("one");
+    await user.tab();
+    await user.keyboard(" ");
+    expect(remove).toHaveBeenCalledOnce();
+    expect(choose).toHaveBeenCalledOnce();
+    expect(
+      screen.queryByRole("button", { name: label("Previous page", "上一页") }),
+    ).toBeNull();
+    await user.tab();
+    await user.keyboard("{Enter}");
+    expect(next).toHaveBeenCalledOnce();
+    await accessible(container);
+  });
+
+  it("shows empty collection states and preserves backward paging", async () => {
+    const previous = vi.fn();
+    const emptyText = label("Nothing to show yet.", "暂无内容。");
+    const { container } = await show(
+      locale,
+      <>
+        <SelectionList
+          label={label("Empty list", "空列表")}
+          rows={[]}
+          onSelect={vi.fn()}
+          paging={{ page: 2, onPrevious: previous }}
+        />
+        <DataTable
+          caption={label("Empty table", "空表格")}
+          rows={[] as typeof rows}
+          rowId={(row) => row.id}
+          columns={[
+            {
+              id: "title",
+              label: label("Name", "名称"),
+              cell: (row) => row.title,
+            },
+          ]}
+        />
+      </>,
+    );
+    expect(screen.getAllByText(emptyText)).toHaveLength(2);
+    await userEvent.click(
+      screen.getByRole("button", { name: label("Previous page", "上一页") }),
+    );
+    expect(previous).toHaveBeenCalledOnce();
+    await accessible(container);
+  });
+
+  it("provides semantic table headers, a named empty state, notices and page frames", async () => {
+    const name = label("Record preview", "记录预览");
+    const { container } = await show(
+      locale,
+      <>
+        <ProjectPage
+          title={label("Project", "项目")}
+          sidebar={<p>{long}</p>}
+          state="loading"
+        >
+          <button type="button">Hidden while loading</button>
+        </ProjectPage>
+        <AccountPage
+          title={label("Account", "账号")}
+          state="refreshing"
+          subNavigation={
+            <SubNavigation
+              label={label("Account sections", "账号分区")}
+              items={[{ href: "#records", label: name, current: true }]}
+            />
+          }
+        >
+          <DataTable
+            caption={name}
+            rows={rows}
+            rowId={(row) => row.id}
+            columns={[
+              {
+                id: "title",
+                label: label("Name", "名称"),
+                cell: (row) => row.title,
+                kind: "rowHeader",
+              },
+              {
+                id: "count",
+                label: label("Count", "数量"),
+                cell: () => "2",
+                kind: "number",
+              },
+            ]}
+          />
+          <Notice>{long}</Notice>
+          <Notice tone="success">
+            {label("Saved successfully", "保存成功")}
+          </Notice>
+          <Notice tone="warning">
+            {label("A change needs review", "有一项修改待检查")}
+          </Notice>
+          <EmptyState
+            heading="h2"
+            illustrated
+            title={label("Nothing here", "这里暂无内容")}
+            description={long}
+            actions={
+              <button type="button">
+                {label("Create a record", "创建记录")}
+              </button>
+            }
+          />
+        </AccountPage>
+      </>,
+    );
+    expect(screen.getByRole("table", { name })).toBeVisible();
+    expect(screen.getAllByRole("columnheader")).toHaveLength(2);
+    expect(screen.getByRole("rowheader", { name: long })).toBeVisible();
+    expect(screen.getByRole("link", { name })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      label("A change needs review", "有一项修改待检查"),
+    );
+    expect(screen.getAllByRole("status")).toHaveLength(3);
+    expect(
+      screen.queryByRole("button", { name: "Hidden while loading" }),
+    ).toBeNull();
+    expect(container.querySelector("img")).toHaveAttribute("alt", "");
+    await accessible(container);
+  });
+
+  it("associates field errors, saves by keyboard outside composition, and opens a disclosure", async () => {
+    const save = vi.fn();
+    const retry = vi.fn();
+    const field = label("Name", "名称");
+    const title = label("Additional fields", "附加字段");
+    const { container } = await show(
+      locale,
+      <EditorFrame
+        title={label("Edit", "编辑")}
+        status={{ state: "unsaved", reason: long, onRetry: retry }}
+        onSave={save}
+      >
+        <FormSection title={label("Details", "基本信息")}>
+          <Field
+            label={field}
+            error={long}
+            control={(props) => <input {...props} />}
+          />
+        </FormSection>
+        <CollapsibleSection
+          title={title}
+          summary={label("One note", "一条备注")}
+        >
+          <p>{long}</p>
+        </CollapsibleSection>
+      </EditorFrame>,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(long);
+    const input = screen.getByRole("textbox", { name: field });
+    expect(input).toHaveAccessibleDescription(long);
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    fireEvent.compositionStart(input);
+    fireEvent.keyDown(input, { key: "s", ctrlKey: true });
+    expect(save).not.toHaveBeenCalled();
+    fireEvent.compositionEnd(input);
+    fireEvent.keyDown(input, { key: "s", ctrlKey: true });
+    expect(save).toHaveBeenCalledOnce();
+    const disclosure = screen.getByText(title).closest("summary");
+    expect(disclosure).not.toBeNull();
+    if (disclosure) await userEvent.click(disclosure);
+    expect(disclosure?.parentElement).toHaveAttribute("open");
+    await accessible(container);
+  });
+
+  it("search clears back to the field, and tags handle Enter, composition and keyboard removal", async () => {
+    function Fields() {
+      const [query, setQuery] = useState(long);
+      const [tags, setTags] = useState<string[]>([]);
+      return (
+        <>
+          <SearchField
+            label={label("Search records", "搜索记录")}
+            value={query}
+            onChange={setQuery}
+          />
+          <TagInput
+            label={label("Labels", "标签")}
+            tags={tags}
+            onChange={setTags}
+          />
+        </>
+      );
+    }
+    const { container } = await show(locale, <Fields />);
+    const user = userEvent.setup();
+    const search = screen.getByRole("searchbox");
+    await user.tab();
+    expect(search).toHaveFocus();
+    await user.tab();
+    await user.keyboard("{Enter}");
+    expect(search).toHaveFocus();
+    expect(search).toHaveValue("");
+    const input = screen.getByRole("textbox");
+    fireEvent.change(input, { target: { value: long } });
+    fireEvent.compositionStart(input);
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(screen.queryByRole("list")).toBeNull();
+    fireEvent.compositionEnd(input);
+    input.focus();
+    await user.keyboard("{Enter}");
+    const remove = within(screen.getByRole("list")).getByRole("button");
+    expect(remove).toHaveAccessibleName(
+      label("Remove tag ", "移除标签 ") + long,
+    );
+    remove.focus();
+    await user.keyboard(" ");
+    expect(input).toHaveFocus();
+    expect(screen.queryByRole("list")).toBeNull();
+    await accessible(container);
+  });
+
+  it("keeps unavailable menu entries readable and returns focus after Escape", async () => {
+    const chosen = vi.fn();
+    const menuLabel = label("Actions", "操作");
+    const { container } = await show(
+      locale,
+      <ActionMenu
+        label={menuLabel}
+        actions={[
+          {
+            id: "open",
+            label: label("Open entry", "打开条目"),
+            onSelect: chosen,
+            current: true,
+          },
+          {
+            id: "blocked",
+            label: label("Move entry", "移动条目"),
+            disabledReason: long,
+          },
+        ]}
+      />,
+    );
+    const user = userEvent.setup();
+    await user.tab();
+    await user.keyboard("{ArrowUp}");
+    const unavailable = screen.getByRole("menuitem", {
+      name: label("Move entry", "移动条目"),
+    });
+    expect(unavailable).toHaveFocus();
+    expect(unavailable).toHaveAccessibleDescription(long);
+    await user.keyboard("{Enter}");
+    expect(chosen).not.toHaveBeenCalled();
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getByRole("menuitem", { current: true })).toHaveFocus();
+    await accessible(container);
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("button", { name: menuLabel })).toHaveFocus();
+  });
+
+  it("names modal dialogs, focuses the safe confirmation control and returns to the opener", async () => {
+    const confirmAction = vi.fn();
+    function Dialogs() {
+      const [normal, setNormal] = useState(false);
+      const [confirm, setConfirm] = useState(false);
+      return (
+        <>
+          <Dialog
+            open={normal}
+            onOpenChange={setNormal}
+            title={label("Details", "详细信息")}
+            description={long}
+            trigger={
+              <button type="button">
+                {label("Open details", "打开详细信息")}
+              </button>
+            }
+          />
+          <ConfirmDialog
+            open={confirm}
+            onOpenChange={setConfirm}
+            title={label("Remove record?", "删除记录？")}
+            description={long}
+            trigger={
+              <button type="button">
+                {label("Remove record", "删除记录")}
+              </button>
+            }
+            confirmLabel={label("Confirm removal", "确认删除")}
+            destructive
+            onConfirm={confirmAction}
+          />
+        </>
+      );
+    }
+    await show(locale, <Dialogs />);
+    const user = userEvent.setup();
+    const opener = screen.getByRole("button", {
+      name: label("Open details", "打开详细信息"),
+    });
+    await user.click(opener);
+    const details = screen.getByRole("dialog", {
+      name: label("Details", "详细信息"),
+    });
+    expect(details).toHaveAccessibleDescription(long);
+    await accessible(details);
+    await user.keyboard("{Escape}");
+    await vi.waitFor(() => expect(opener).toHaveFocus());
+    const remove = screen.getByRole("button", {
+      name: label("Remove record", "删除记录"),
+    });
+    await user.click(remove);
+    const confirmation = screen.getByRole("dialog", {
+      name: label("Remove record?", "删除记录？"),
+    });
+    expect(
+      within(confirmation).getByRole("button", {
+        name: label("Cancel", "取消"),
+      }),
+    ).toHaveFocus();
+    await accessible(confirmation);
+    await user.keyboard("{Escape}");
+    await vi.waitFor(() => expect(remove).toHaveFocus());
+    expect(confirmAction).not.toHaveBeenCalled();
+  });
+});

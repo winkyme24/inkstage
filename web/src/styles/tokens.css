@@ -1,4 +1,5 @@
 @import "./breakpoints.css";
+@import "./pattern-tokens.css";
 
 /* Keep roles defined for future outline, continuation, and setup screens in
    this file even before their components consume the tokens. */
@@ -91,7 +92,7 @@
   --color-setup-step-line: #ae99a8;
 
   --font-body: "Microsoft YaHei", sans-serif;
-  --font-heading-latin: Georgia, Cambria, serif;
+  --font-heading-latin: Georgia, Cambria, SimSun, serif;
   --font-story: SimSun, "Songti SC", serif;
   --font-quotation: KaiTi, SimSun, serif;
   --weight-normal: 400;
