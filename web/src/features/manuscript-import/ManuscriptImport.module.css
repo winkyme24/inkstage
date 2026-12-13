@@ -111,8 +111,16 @@
 }
 
 .sample {
-  font-size: var(--text-story);
-  line-height: var(--leading-story);
+  font-size: var(--pattern-import-sample-size);
+  font-weight: var(--weight-normal);
+  line-height: var(--pattern-import-sample-leading);
+  -webkit-text-stroke: var(--pattern-import-sample-stroke) currentColor;
+  --sample-row: calc(var(--pattern-import-sample-leading) * 1em);
+  background: repeating-linear-gradient(
+    transparent 0 calc(var(--sample-row) - var(--border-width)),
+    var(--color-manuscript-rule) calc(var(--sample-row) - var(--border-width))
+      var(--sample-row)
+  );
   margin-block: var(--space-2) var(--space-4);
 }
 
@@ -134,6 +142,10 @@
 .chapters li,
 .findingGroup {
   border-block-end: var(--border-width) solid var(--color-border);
+}
+
+.chapters li[data-review-target] {
+  background: var(--color-node-gap-background);
 }
 
 .chapter {
@@ -171,7 +183,18 @@
   background: transparent;
 }
 .meter::-webkit-meter-optimum-value {
-  background: var(--color-node-gap);
+  background: var(--pattern-import-length-fill);
+  border-radius: 0;
+}
+.meter::-moz-meter-bar {
+  background: var(--pattern-import-length-fill);
+  border-radius: 0;
+}
+.meter[data-nonempty]::-webkit-meter-optimum-value {
+  min-inline-size: var(--pattern-import-length-min);
+}
+.meter[data-nonempty]::-moz-meter-bar {
+  min-inline-size: var(--pattern-import-length-min);
 }
 .caution {
   color: var(--color-node-gap);
@@ -242,6 +265,9 @@
 }
 
 @media (--breakpoint-wide-inline) and (--breakpoint-wide-block) {
+  .sample {
+    font-size: var(--pattern-import-sample-wide-size);
+  }
   .chapter {
     padding-block: var(--space-3);
   }
@@ -253,7 +279,7 @@
 @media (--breakpoint-scene-sidebar) {
   .sampleGrid {
     display: flex;
-    flex-direction: column-reverse;
+    flex-direction: column;
   }
   .encoding {
     border-inline-start: 0;
@@ -280,7 +306,7 @@
   }
 }
 
-.wizard:lang(en) :is(.featureTitle, .chapterTitle, .intro, .sample, .verbatim) {
+.wizard:lang(en) :is(.featureTitle, .chapterTitle, .intro, .verbatim) {
   font-family: var(--font-heading-latin);
 }
 

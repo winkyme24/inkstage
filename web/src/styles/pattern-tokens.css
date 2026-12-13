@@ -82,6 +82,12 @@
   --pattern-outline-title-bottom: 3vh;
   --pattern-outline-title-tracking: 2px;
   --pattern-ruled-label-gap: 10px;
+  --pattern-import-length-fill: #976349;
+  --pattern-import-length-min: 3px;
+  --pattern-import-sample-size: 20px;
+  --pattern-import-sample-wide-size: 24px;
+  --pattern-import-sample-leading: 2.02;
+  --pattern-import-sample-stroke: 0.22px;
   --pattern-ruled-pen-size: 17px;
   --pattern-ruled-pen-stroke: 1.5;
   --pattern-ruled-font: clamp(21px, 1.45vw, 25px);

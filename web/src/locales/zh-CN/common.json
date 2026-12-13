@@ -304,7 +304,7 @@
       "encoding_unreadable": "无法解读的字节",
       "encoding_replacement": "替代字符",
       "markdown_marker": "Markdown 标题标记",
-      "doubtful_heading": "像是标题",
+      "doubtful_heading": "可能误分章",
       "heading_break": "标题中的换行",
       "undefined_symbol": "未能读取的符号"
     },

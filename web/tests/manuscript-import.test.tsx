@@ -174,6 +174,16 @@ it(
       difference: FormDataEntryValue | null;
     }> = [];
     const result = preview({ difference: 2 });
+    result.report.findings.push(
+      ...Array.from({ length: 41 }, (_, index): Schema["Finding"] => ({
+        kind: "emphasis",
+        place: { part: "text", line: index + 5 },
+        entry_id: 1,
+        detail: `Emphasis note ${index + 1}`,
+        characters: 0,
+        occurrences: 1,
+      })),
+    );
     server.use(
       http.post(`${endpoint}/preview`, () => HttpResponse.json(result)),
       http.post(endpoint, async ({ request }) => {
@@ -213,6 +223,20 @@ it(
     await click("Read the import report");
     expect(screen.getByText(/differ by 2/u)).toBeVisible();
     expect(screen.getByText(/cannot be assigned/u)).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "Text left out" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "Formatting and other notes" }),
+    ).toBeVisible();
+    await userEvent.click(screen.getByText(/Footnote · 1 item/u));
+    await userEvent.click(screen.getByText(/Emphasis · 41 items/u));
+    expect(await screen.findByText("Wind marks")).toBeVisible();
+    expect(await screen.findByText("Emphasis note 40")).toBeVisible();
+    expect(screen.queryByText("Emphasis note 41")).toBeNull();
+    await click("Next page");
+    expect(await screen.findByText("Emphasis note 41")).toBeVisible();
+    expect(screen.getByText("Wind marks")).toBeVisible();
     await accessible(container);
     await click("Choose position");
     const plan = screen.getByRole("table", { name: "Planned scenes" });
@@ -235,6 +259,13 @@ it(
     expect(
       await screen.findByRole("button", { name: scene.title }),
     ).toBeVisible();
+    expect(
+      screen.getByText(
+        "22 characters kept in scenes and headings, 3 listed in the report",
+      ),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Save text" })).toBeVisible();
+    expect(screen.getByText(/server does not save this report/u)).toBeVisible();
     expect(seen).toEqual([{ token: result.token, difference: "2" }]);
     await accessible(container);
     await click("Remove this import");
@@ -283,6 +314,11 @@ it("retries import history and offers removal of an earlier import", async () =>
   expect(within(history).getByText("Scenes remaining (1 of 3)")).toBeVisible();
   await accessible();
   await click("Remove this import");
+  const dialog = screen.getByRole("dialog");
+  expect(within(dialog).getByText(/Imported .*1 scene remains/u)).toBeVisible();
+  expect(
+    within(dialog).getByText(/restore removed scenes from Recently deleted/u),
+  ).toBeVisible();
   await click("Remove unchanged scenes");
   expect(await screen.findByText("1 unchanged scene removed.")).toBeVisible();
   expect(remove).toHaveBeenCalledTimes(1);
@@ -351,7 +387,10 @@ it("repreviews rejected tokens and recovers an uncertain confirmation with the s
   ).toBeVisible();
   expect(screen.queryByText("This import will create 1 scene.")).toBeNull();
   expect(screen.queryByRole("button", { name: "Confirm import" })).toBeNull();
-  await click("Refresh scene list");
+  expect(
+    screen.getByRole("button", { name: "Recover import result" }),
+  ).toBeEnabled();
+  expect(screen.queryByText(/Check whether the change was saved/u)).toBeNull();
   expect(confirms).toBe(2);
   expect(sent.at(-1)?.entries).toEqual([
     { id: 1, heading: "Bell in fog", merge: false, placement: "scene" },
@@ -380,13 +419,26 @@ it("keeps five hundred chapter entries paginated and retries a failed preview", 
     ...first,
     id: index + 1,
     heading: `Harbour bell ${index + 1}`,
+    place: { part: "text", line: index * 3 + 1 },
   }));
   const checks = vi
     .fn()
     .mockReturnValueOnce(
       error(422, "import.encoding_invalid", "This encoding could not be read."),
     )
-    .mockImplementation(() => HttpResponse.json(preview({ entries })));
+    .mockImplementation(() => {
+      const result = preview({ entries });
+      for (const id of [25, 26, 499]) {
+        result.report.findings.push({
+          kind: "doubtful_heading",
+          entry_id: id,
+          place: entries[id - 1]!.place,
+          characters: 0,
+          occurrences: 1,
+        });
+      }
+      return HttpResponse.json(result);
+    });
   server.use(http.post(`${endpoint}/preview`, checks));
   await renderWithProviders({ path });
   await click("Import finished chapters");
@@ -402,6 +454,28 @@ it("keeps five hundred chapter entries paginated and retries a failed preview", 
   expect(await screen.findByText("The bridge was quiet.")).toBeVisible();
   await click("Check chapter breaks");
   expect(screen.getAllByRole("checkbox")).toHaveLength(25);
+  expect(
+    screen.getByText("500 entries · 3 to review · 0 left out"),
+  ).toBeVisible();
+  await click("Next finding");
+  expect(
+    screen.getByText(/Possible chapter split error · Line 73/u),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("checkbox", { name: "Include Harbour bell 26" }),
+  ).toBeVisible();
+  await click("Next finding");
+  expect(screen.getByText("Entries 26–50 of 500")).toBeVisible();
+  expect(
+    screen.getByRole("checkbox", { name: "Include Harbour bell 25" }),
+  ).toBeVisible();
+  await click("Next finding");
+  expect(screen.getByText("Entries 476–500 of 500")).toBeVisible();
+  expect(
+    screen.getByText(/Possible chapter split error · Line 1,495/u),
+  ).toBeVisible();
+  await click("Previous finding");
+  expect(screen.getByText("Entries 26–50 of 500")).toBeVisible();
   fireEvent.change(
     within(screen.getByRole("navigation", { name: "List pages" })).getByRole(
       "combobox",

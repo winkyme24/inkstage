@@ -28,19 +28,35 @@ export function ImportReport({
     [report.entries],
   );
   const groups = useMemo(() => {
-    const grouped = new Map<Finding["kind"], Finding[]>();
+    const text = new Map<Finding["kind"], Finding[]>();
+    const notes = new Map<Finding["kind"], Finding[]>();
     for (const finding of report.findings) {
+      const grouped =
+        finding.characters > 0 || finding.kind === "excluded" ? text : notes;
       const group = grouped.get(finding.kind);
       if (group) group.push(finding);
       else grouped.set(finding.kind, [finding]);
     }
-    return grouped;
+    return { text, notes };
   }, [report.findings]);
+  const sections = [
+    { heading: t("manuscript-import:textFindings"), findings: groups.text },
+    { heading: t("manuscript-import:otherFindings"), findings: groups.notes },
+  ];
 
-  function titleOf(item: Finding) {
+  function findingLocation(item: Finding) {
     const entry =
       item.entry_id == null ? undefined : entries.get(item.entry_id);
-    return entry ? heading(entry) : undefined;
+    if (item.kind === "excluded" && entry) {
+      const location = place(entry.place);
+      const affectedRange = place(item.place);
+      return [
+        heading(entry),
+        location,
+        affectedRange !== location && affectedRange,
+      ];
+    }
+    return [entry && heading(entry), place(item.place)];
   }
 
   function download() {
@@ -75,25 +91,30 @@ export function ImportReport({
           }),
         );
     }
-    for (const [kind, findings] of groups) {
-      lines.push("", t(`common:codes.ManuscriptFinding.${kind}`));
-      for (const item of findings) {
-        lines.push(
-          [
-            titleOf(item),
-            place(item.place),
-            item.characters > 0 &&
-              t("manuscript-import:characters", { count: item.characters }),
-            item.occurrences > 1 &&
-              t("manuscript-import:occurrences", { count: item.occurrences }),
-          ]
-            .filter(Boolean)
-            .join(" · "),
-        );
-        if (item.detail !== null && item.detail !== undefined)
-          lines.push(item.detail);
-        if (item.text !== null && item.text !== undefined)
-          lines.push(item.text);
+    for (const group of sections) {
+      if (!group.findings.size) continue;
+      lines.push("", group.heading);
+      for (const [kind, findings] of group.findings) {
+        lines.push("", t(`common:codes.ManuscriptFinding.${kind}`));
+        for (const item of findings) {
+          lines.push(
+            [
+              ...findingLocation(item),
+              item.characters > 0 &&
+                t("manuscript-import:characters", { count: item.characters }),
+              item.occurrences > 1 &&
+                t("manuscript-import:occurrences", { count: item.occurrences }),
+            ]
+              .filter(Boolean)
+              .join(" · "),
+          );
+          if (item.detail != null) lines.push(item.detail);
+          if (
+            item.text != null &&
+            (item.kind !== "excluded" || item.text !== findingLocation(item)[0])
+          )
+            lines.push(item.text);
+        }
       }
     }
     const url = URL.createObjectURL(
@@ -105,34 +126,19 @@ export function ImportReport({
     anchor.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
-  return (
-    <section
-      aria-label={t("manuscript-import:reportTitle")}
-      className={styles.report}
+  const save = (
+    <QuietAction
+      className={styles.reportDownload}
+      onClick={download}
+      disabled={stale}
     >
-      <div className={styles.titleRow}>
-        {!compact && (
-          <h1 ref={headingRef} tabIndex={-1}>
-            {t("manuscript-import:reportTitle")}
-          </h1>
-        )}
-        {compact && (
-          <p>
-            {t("manuscript-import:sumSentence", {
-              kept: number(figures.kept),
-              reported: number(figures.reported),
-              source: number(figures.source),
-            })}
-          </p>
-        )}
-        <QuietAction
-          className={styles.reportDownload}
-          onClick={download}
-          disabled={stale}
-        >
-          {t("manuscript-import:saveReport")}
-        </QuietAction>
-      </div>
+      {compact
+        ? t("manuscript-import:saveReceiptReport")
+        : t("manuscript-import:saveReport")}
+    </QuietAction>
+  );
+  const findings = (
+    <>
       {mismatch && (
         <Notice tone="warning">
           <p>
@@ -195,16 +201,61 @@ export function ImportReport({
       {figures.added > 0 && (
         <p>{t("manuscript-import:added", { count: figures.added })}</p>
       )}
-      {groups.size === 0 && <p>{t("manuscript-import:noFindings")}</p>}
-      {[...groups.entries()].map(([kind, findings]) => (
-        <FindingGroup
-          key={kind}
-          title={t(`common:codes.ManuscriptFinding.${kind}`)}
-          findings={findings}
-          titleOf={titleOf}
-        />
-      ))}
-      <Notice>{t("manuscript-import:reportEphemeral")}</Notice>
+      {report.findings.length === 0 && (
+        <p>{t("manuscript-import:noFindings")}</p>
+      )}
+      {sections.map(
+        (group) =>
+          group.findings.size > 0 && (
+            <section key={group.heading}>
+              <h2>{group.heading}</h2>
+              {[...group.findings].map(([kind, items]) => (
+                <FindingGroup
+                  key={kind}
+                  title={t(`common:codes.ManuscriptFinding.${kind}`)}
+                  findings={items}
+                  location={findingLocation}
+                />
+              ))}
+            </section>
+          ),
+      )}
+    </>
+  );
+  return (
+    <section
+      aria-label={t("manuscript-import:reportTitle")}
+      className={styles.report}
+    >
+      <div className={styles.titleRow}>
+        {compact ? (
+          <p>
+            {t("manuscript-import:receiptFigures", {
+              kept: number(figures.kept),
+              reported: number(figures.reported),
+            })}
+          </p>
+        ) : (
+          <h1 ref={headingRef} tabIndex={-1}>
+            {t("manuscript-import:reportTitle")}
+          </h1>
+        )}
+        {save}
+      </div>
+      {compact ? (
+        <>
+          <p>{t("manuscript-import:reportEphemeral")}</p>
+          <details className={styles.findingGroup}>
+            <summary>{t("manuscript-import:report")}</summary>
+            <div className={styles.report}>{findings}</div>
+          </details>
+        </>
+      ) : (
+        <>
+          {findings}
+          <Notice>{t("manuscript-import:reportEphemeral")}</Notice>
+        </>
+      )}
     </section>
   );
 }
@@ -212,14 +263,13 @@ export function ImportReport({
 function FindingGroup({
   title,
   findings,
-  titleOf,
+  location,
 }: {
   title: string;
   findings: Finding[];
-  titleOf(finding: Finding): string | undefined;
+  location(finding: Finding): (string | false | undefined)[];
 }) {
   const { t } = useTranslation();
-  const { place } = useImportLabels();
   const [open, setOpen] = useState(false);
   const [page, setPage] = useState(0);
   const size = 40;
@@ -245,26 +295,31 @@ function FindingGroup({
           <ul className={styles.findingList}>
             {findings
               .slice(currentPage * size, (currentPage + 1) * size)
-              .map((item, index) => (
-                <li key={currentPage * size + index}>
-                  <p>
-                    {[
-                      titleOf(item),
-                      place(item.place),
-                      item.characters > 0 &&
-                        t("manuscript-import:characters", {
-                          count: item.characters,
-                        }),
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </p>
-                  {item.detail && (
-                    <p className={styles.verbatim}>{item.detail}</p>
-                  )}
-                  {item.text && <p className={styles.verbatim}>{item.text}</p>}
-                </li>
-              ))}
+              .map((item, index) => {
+                const parts = location(item);
+                return (
+                  <li key={currentPage * size + index}>
+                    <p>
+                      {[
+                        ...parts,
+                        item.characters > 0 &&
+                          t("manuscript-import:characters", {
+                            count: item.characters,
+                          }),
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
+                    {item.detail && (
+                      <p className={styles.verbatim}>{item.detail}</p>
+                    )}
+                    {item.text &&
+                      (item.kind !== "excluded" || item.text !== parts[0]) && (
+                        <p className={styles.verbatim}>{item.text}</p>
+                      )}
+                  </li>
+                );
+              })}
           </ul>
           <PagePicker page={currentPage} count={count} setPage={setPage} />
         </>

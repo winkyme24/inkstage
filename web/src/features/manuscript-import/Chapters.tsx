@@ -1,4 +1,4 @@
-﻿import { useState } from "react";
+﻿import { useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { QuietAction } from "../../shared/Actions";
 import { Field } from "../../shared/Fields";
@@ -71,15 +71,20 @@ export function PagePicker({
   page,
   count,
   setPage,
+  label,
 }: {
   page: number;
   count: number;
   setPage(page: number): void;
+  label?: string;
 }) {
   const { t } = useTranslation();
   if (count <= 1) return null;
   return (
-    <nav className={styles.actions} aria-label={t("manuscript-import:pages")}>
+    <nav
+      className={styles.actions}
+      aria-label={label ?? t("manuscript-import:pages")}
+    >
       <QuietAction disabled={page <= 0} onClick={() => setPage(page - 1)}>
         {t("manuscript-import:previousPage")}
       </QuietAction>
@@ -118,8 +123,15 @@ export function Chapters({
   refreshingSplit: boolean;
 }) {
   const { t } = useTranslation();
-  const { heading, place } = useImportLabels();
+  const { heading, place, number } = useImportLabels();
   const [page, setPage] = useState(0);
+  const [target, setTarget] = useState<number>();
+  const targetRow = useRef<HTMLLIElement>(null);
+  useLayoutEffect(() => {
+    if (target === undefined || refreshingSplit) return;
+    targetRow.current?.focus({ preventScroll: true });
+    targetRow.current?.scrollIntoView?.({ block: "center" });
+  }, [target, refreshingSplit]);
   const [choosingMarker, setChoosingMarker] = useState(
     Boolean(selection.rules.marker),
   );
@@ -136,16 +148,48 @@ export function Chapters({
     ...preview.entries.map(({ figures }) => figures.source),
   );
   const contents = new Set<number>();
-  const doubtful = new Set<number>();
+  const doubtful = new Map<number, SourcePlace>();
   for (const finding of preview.report.findings) {
     if (finding.entry_id == null) continue;
     if (finding.kind === "contents") contents.add(finding.entry_id);
-    if (finding.kind === "doubtful_heading") doubtful.add(finding.entry_id);
+    if (finding.kind === "doubtful_heading" && !doubtful.has(finding.entry_id))
+      doubtful.set(finding.entry_id, finding.place);
+  }
+  const review = preview.entries.flatMap(({ id }, index) =>
+    doubtful.has(id) || contents.has(id) ? [index] : [],
+  );
+  const total = preview.entries.length;
+  const start = currentPage * pageSize;
+  const end = Math.min(start + pageSize, total);
+  const previous = review.filter((index) => index < (target ?? start)).at(-1);
+  const next = review.find(
+    (index) => index >= (target === undefined ? start : target + 1),
+  );
+  const omittedCount = preview.entries.filter(
+    ({ id }) => choices.get(id)?.placement === "omit",
+  ).length;
+  const continuing = new Set(
+    preview.scenes
+      .filter(({ parts }) => parts > 1)
+      .map(({ entry_id }) => entry_id),
+  );
+  const visibleStart = target === start ? Math.max(0, start - 1) : start;
+  const visibleEnd = target === end - 1 ? Math.min(total, end + 1) : end;
+
+  function choosePage(value: number) {
+    setTarget(undefined);
+    setPage(value);
+  }
+
+  function jumpTo(index: number | undefined) {
+    if (index === undefined) return;
+    setPage(Math.floor(index / pageSize));
+    setTarget(index);
   }
   const entryRules = selection.rules;
   function changeRules(rules: Selection["rules"]) {
     change({ ...selection, rules });
-    setPage(0);
+    choosePage(0);
     setExpanded(undefined);
   }
   function edit(id: number, changes: Partial<EntryChoice>) {
@@ -180,14 +224,12 @@ export function Chapters({
   return (
     <>
       <div className={styles.titleRow}>
-        <p>
-          {t("manuscript-import:chapterCount", {
-            count: preview.entries.length,
-          })}{" "}
-          {preview.report.sections_inside_chapters > 0 &&
-            t("manuscript-import:sectionCount", {
-              count: preview.report.sections_inside_chapters,
-            })}
+        <p aria-live="polite">
+          {t("manuscript-import:chapterOverview", {
+            total: number(total),
+            review: number(review.length),
+            omitted: number(omittedCount),
+          })}
         </p>
         <QuietAction
           aria-expanded={rulesOpen}
@@ -196,6 +238,27 @@ export function Chapters({
           {t("manuscript-import:splitRules")}
         </QuietAction>
       </div>
+      <div className={styles.actions}>
+        <QuietAction
+          disabled={refreshingSplit || previous === undefined}
+          onClick={() => jumpTo(previous)}
+        >
+          {t("manuscript-import:previousFinding")}
+        </QuietAction>
+        <QuietAction
+          disabled={refreshingSplit || next === undefined}
+          onClick={() => jumpTo(next)}
+        >
+          {t("manuscript-import:nextFinding")}
+        </QuietAction>
+      </div>
+      {preview.report.sections_inside_chapters > 0 && (
+        <p>
+          {t("manuscript-import:sectionCount", {
+            count: preview.report.sections_inside_chapters,
+          })}
+        </p>
+      )}
       {rulesOpen && (
         <div className={styles.rules}>
           <Field
@@ -275,17 +338,40 @@ export function Chapters({
           {preview.entries.length === 0 && (
             <p>{t("manuscript-import:noChapters")}</p>
           )}
-          <ol className={styles.chapters} start={currentPage * pageSize + 1}>
+          {total > 0 && (
+            <div className={styles.titleRow}>
+              <p>
+                {t("manuscript-import:chapterRange", {
+                  start: number(start + 1),
+                  end: number(end),
+                  total: number(total),
+                })}
+              </p>
+              <PagePicker
+                page={currentPage}
+                count={count}
+                setPage={choosePage}
+              />
+            </div>
+          )}
+          <ol className={styles.chapters} start={visibleStart + 1}>
             {preview.entries
-              .slice(currentPage * pageSize, (currentPage + 1) * pageSize)
-              .map((entry) => {
+              .slice(visibleStart, visibleEnd)
+              .map((entry, offset) => {
                 const choice = choices.get(entry.id);
                 const omitted = choice?.placement === "omit";
                 const title = choice?.heading ?? heading(entry);
                 const mergeAllowed =
                   firstPlaced != null && entry.id > firstPlaced;
+                const current = visibleStart + offset === target;
+                const doubtfulPlace = doubtful.get(entry.id);
                 return (
-                  <li key={entry.id}>
+                  <li
+                    key={entry.id}
+                    ref={current ? targetRow : undefined}
+                    tabIndex={current ? -1 : undefined}
+                    data-review-target={current || undefined}
+                  >
                     <div className={styles.chapter}>
                       <input
                         type="checkbox"
@@ -313,6 +399,7 @@ export function Chapters({
                         <meter
                           className={styles.meter}
                           aria-hidden="true"
+                          data-nonempty={entry.figures.source > 0 || undefined}
                           max={max}
                           value={entry.figures.source}
                         />
@@ -326,9 +413,10 @@ export function Chapters({
                             {t("manuscript-import:looksLikeContents")}
                           </p>
                         )}
-                        {doubtful.has(entry.id) && (
+                        {doubtfulPlace && (
                           <p className={styles.caution}>
-                            {t("manuscript-import:doubtfulHeading")}
+                            {t("manuscript-import:doubtfulHeading")} ·{" "}
+                            {place(doubtfulPlace)}
                           </p>
                         )}
                         {entry.kind === "volume_head" && (
@@ -336,11 +424,14 @@ export function Chapters({
                             {t("manuscript-import:volumeHead")}
                           </p>
                         )}
-                        {entry.figures.source > 30_000 && (
-                          <p className={styles.caution}>
-                            {t("manuscript-import:longChapter")}
-                          </p>
-                        )}
+                        {!omitted &&
+                          (continuing.has(entry.id) ||
+                            (!choice?.merge &&
+                              entry.figures.kept > 30_000)) && (
+                            <p className={styles.caution}>
+                              {t("manuscript-import:longChapter")}
+                            </p>
+                          )}
                         {choice?.merge && (
                           <p>{t("manuscript-import:merging")}</p>
                         )}
@@ -454,7 +545,12 @@ export function Chapters({
                 );
               })}
           </ol>
-          <PagePicker page={currentPage} count={count} setPage={setPage} />
+          <PagePicker
+            page={currentPage}
+            count={count}
+            setPage={choosePage}
+            label={t("manuscript-import:chapterPagesBottom")}
+          />
         </>
       )}
     </>

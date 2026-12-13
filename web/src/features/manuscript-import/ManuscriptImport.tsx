@@ -150,6 +150,9 @@ export function ManuscriptImport({
   );
   const removal =
     latestRemoval?.importId === receipt?.import_id ? latestRemoval : undefined;
+  const earlierRemoval = history.data?.find(
+    ({ import_id }) => import_id === removing,
+  );
   const earlierSame = Boolean(
     current &&
     history.data?.some(({ import_id }) => import_id === current.import_id),
@@ -453,14 +456,19 @@ export function ManuscriptImport({
               {uncertain === "confirm" && (
                 <Notice
                   tone="warning"
+                  density="compact"
                   action={
-                    <QuietAction onClick={flow.refresh}>
-                      {t("manuscript-import:refreshScenes")}
-                    </QuietAction>
+                    <PrimaryAction
+                      disabled={busy || !pendingMatches}
+                      onClick={() => void flow.confirm(() => setStep(3))}
+                    >
+                      {busy
+                        ? t("manuscript-import:confirming")
+                        : t("manuscript-import:recoverReceipt")}
+                    </PrimaryAction>
                   }
                 >
-                  {writeError && <p>{writeError.message}</p>}
-                  <p>{t("manuscript-import:confirmUnknown")}</p>
+                  {t("manuscript-import:confirmUnknown")}
                 </Notice>
               )}
             </>
@@ -475,6 +483,7 @@ export function ManuscriptImport({
                     : t("manuscript-import:insertedAtEnd")}{" "}
                 {t("manuscript-import:createdChosen")}
               </Notice>
+              <ImportReport report={receipt.report} compact />
               {uncertain === "remove" && (
                 <Notice
                   tone="warning"
@@ -500,10 +509,6 @@ export function ManuscriptImport({
                   />
                 </>
               )}
-              <details className={styles.findingGroup}>
-                <summary>{t("manuscript-import:report")}</summary>
-                <ImportReport report={receipt.report} compact />
-              </details>
             </>
           )}
           <footer className={styles.footer}>
@@ -523,11 +528,11 @@ export function ManuscriptImport({
               <PrimaryAction onClick={onClose}>
                 {t("manuscript-import:backToScenes")}
               </PrimaryAction>
-            ) : (
+            ) : uncertain !== "confirm" ? (
               <PrimaryAction
                 disabled={
                   busy ||
-                  (Boolean(uncertain) && !(step === 4 && pendingMatches)) ||
+                  Boolean(uncertain) ||
                   (step === 0
                     ? !selection || Boolean(fileError)
                     : !current ||
@@ -546,7 +551,7 @@ export function ManuscriptImport({
               >
                 {busy ? t("manuscript-import:confirming") : progressText[step]}
               </PrimaryAction>
-            )}
+            ) : null}
           </footer>
         </section>
       </article>
@@ -572,7 +577,19 @@ export function ManuscriptImport({
           if (!open) setRemoving(undefined);
         }}
         title={t("manuscript-import:removeImport")}
-        description={t("manuscript-import:removeHelp")}
+        description={
+          earlierRemoval
+            ? t("manuscript-import:removeEarlierHelp", {
+                date: new Intl.DateTimeFormat(i18n.language, {
+                  dateStyle: "medium",
+                  timeStyle: "short",
+                }).format(new Date(earlierRemoval.created_at)),
+                count: earlierRemoval.remaining_scene_count,
+              }) +
+              " " +
+              t("manuscript-import:removeHelp")
+            : t("manuscript-import:removeHelp")
+        }
         confirmLabel={t("manuscript-import:remove")}
         destructive
         confirmDisabled={Boolean(uncertain)}

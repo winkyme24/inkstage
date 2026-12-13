@@ -202,6 +202,12 @@ for (const locale of ["en", "zh-CN"] as const) {
       expect(scenes).toHaveLength(1);
       expect(scenes[0]?.chosen_version_id).toBeTruthy();
       await capture(page, locale, "06-done");
+      await expect(
+        page.getByRole("button", {
+          name: locale === "zh-CN" ? "保存文本" : "Save text",
+          exact: true,
+        }),
+      ).toBeVisible();
       await page
         .getByRole("button", { name: words.back, exact: true })
         .last()
@@ -228,3 +234,121 @@ for (const locale of ["en", "zh-CN"] as const) {
     }
   });
 }
+
+test("reviews doubtful splits in a 500-chapter manuscript at both design sizes", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const words = labels["zh-CN"];
+  await expect(
+    await page.request.post("/api/auth/login", {
+      data: {
+        email: process.env.INKSTAGE_SMOKE_EMAIL,
+        password: process.env.INKSTAGE_SMOKE_PASSWORD,
+      },
+    }),
+  ).toBeOK();
+  await expect(
+    await page.request.patch("/api/me", { data: { locale: "zh-CN" } }),
+  ).toBeOK();
+  const created = await page.request.post("/api/projects", {
+    data: { name: "雾港巡灯", writing_language: "zh-CN" },
+  });
+  await expect(created).toBeOK();
+  const project =
+    (await created.json()) as components["schemas"]["ProjectOutput"];
+  const path = `/api/projects/${project.id}`;
+  const doubt = [25, 26, 499];
+  const sample = "巡灯人沿石阶走到雾港。";
+  const title = (id: number) => `第${id}章 灯标${id}`;
+  const text = Array.from({ length: 500 }, (_, index) => {
+    const id = index + 1;
+    const nearHeading = doubt.includes(id) ? `第${id}章旁的灯记着涨潮。\n` : "";
+    return `${title(id)}\n${nearHeading}${id === 27 ? (sample + "\n").repeat(2800) : sample}\n\n`;
+  }).join("");
+  const buffer = Buffer.from(text);
+  try {
+    await page.goto(`/p/${project.id}`);
+    await page.getByRole("link", { name: words.writing, exact: true }).click();
+    await page.getByRole("button", { name: words.entry, exact: true }).click();
+    await page.locator('input[type="file"]').setInputFiles({
+      name: "fog-harbour.txt",
+      mimeType: "text/plain",
+      buffer:
+        buffer.length % 2 ? Buffer.concat([buffer, Buffer.from(" ")]) : buffer,
+    });
+    await page.getByRole("button", { name: words.read }).click();
+    await expect(
+      page.getByText(sample, { exact: false }).first(),
+    ).toBeVisible();
+    const encoding = page.getByRole("combobox", { name: "编码" });
+    const wrong = page.waitForResponse((response) =>
+      response.url().endsWith("/manuscript-import/preview"),
+    );
+    await encoding.selectOption("utf-16-le");
+    expect((await wrong).ok()).toBe(true);
+    await expect(page.getByText(sample, { exact: false })).toHaveCount(0);
+    for (const width of [1366, 1920]) {
+      await page.setViewportSize({
+        width,
+        height: width === 1366 ? 768 : 1080,
+      });
+      await capture(page, "zh-CN", `review-${width}-wrong-encoding`);
+    }
+    await page.setViewportSize({ width: 600, height: 900 });
+    const sampleRegion = page.getByRole("region", { name: "读出来的文字" });
+    expect((await encoding.boundingBox())!.y).toBeGreaterThan(
+      (await sampleRegion.boundingBox())!.y,
+    );
+    await encoding.selectOption("");
+    await page.getByRole("button", { name: words.check }).click();
+    const pager = page
+      .getByRole("navigation", { name: "列表分页", exact: true })
+      .getByRole("combobox");
+    await pager.selectOption({ value: "9" });
+    const excluded = page.getByRole("checkbox", { name: `收录 ${title(250)}` });
+    await excluded.uncheck();
+    await expect(
+      page.getByText("共 500 项 · 待核对 3 处 · 这次不收 1 项"),
+    ).toBeVisible();
+
+    for (const width of [1366, 1920]) {
+      await page.setViewportSize({
+        width,
+        height: width === 1366 ? 768 : 1080,
+      });
+      await pager.selectOption({ value: "0" });
+      await page
+        .getByRole("heading", { name: "核对分章" })
+        .scrollIntoViewIfNeeded();
+      await capture(page, "zh-CN", `review-${width}-overview`);
+      for (const id of doubt) {
+        await page.getByRole("button", { name: "下一处", exact: true }).click();
+        const row = page.locator("li[data-review-target]");
+        await expect(row).toBeFocused();
+        await expect(row).toContainText(title(id));
+        await expect(row).toContainText("可能误分章");
+        if (id === 26) {
+          await expect(
+            page.getByRole("checkbox", { name: `收录 ${title(25)}` }),
+          ).toBeInViewport();
+          await expect(
+            page.getByRole("checkbox", { name: `收录 ${title(27)}` }),
+          ).toBeInViewport();
+          await expect(page.getByText("这一章会另场接写")).toBeVisible();
+        }
+        await capture(page, "zh-CN", `review-${width}-finding-${id}`);
+      }
+      await pager.selectOption({ value: "9" });
+      await excluded.scrollIntoViewIfNeeded();
+      await expect(excluded).not.toBeChecked();
+      await capture(page, "zh-CN", `review-${width}-excluded`);
+    }
+    await page.getByRole("button", { name: words.report }).click();
+    await page.getByText("选择不导入", { exact: false }).click();
+    await expect(page.getByText(/第250章 灯标250 · 第 .* 行/u)).toBeVisible();
+  } finally {
+    await expect(await page.request.delete(path)).toBeOK();
+    await page.request.patch("/api/me", { data: { locale: "en" } });
+  }
+});
