@@ -196,6 +196,10 @@ def upgrade() -> None:
             name=op.f("ck_scene_versions_saved_as"),
         ),
         sa.CheckConstraint(
+            "(origin = 'generated') = (saved_as = 'generated')",
+            name=op.f("ck_scene_versions_generated_origin"),
+        ),
+        sa.CheckConstraint(
             "stop IN ('max_tokens', 'cancelled', 'failed', 'interrupted')",
             name=op.f("ck_scene_versions_stop"),
         ),

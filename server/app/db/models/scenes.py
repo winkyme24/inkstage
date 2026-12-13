@@ -107,6 +107,9 @@ class SceneVersion(ProjectChildMixin, Base):
             "'before_replace', 'conflict', 'base')",
             name="saved_as",
         ),
+        CheckConstraint(
+            "(origin = 'generated') = (saved_as = 'generated')", name="generated_origin"
+        ),
         CheckConstraint("flavour IN ('expected', 'surprise')", name="flavour"),
         CheckConstraint("format = 'prose'", name="format"),
         CheckConstraint(

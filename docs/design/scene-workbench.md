@@ -465,7 +465,7 @@ Under `/api/projects/{project_id}/scenes`. Errors use the standard envelope. Cha
 - `GET` (reading order, then unplaced; `deleted=true`), `POST` (title, node ids, cast, place, brief, placement), `GET /{id}`, `PATCH /{id}`, `POST /{id}/move`, `DELETE /{id}`, `POST /{id}/restore`, `POST /{id}/erase` (a deleted scene only).
 - `GET /{id}/versions` (without text), `GET /{id}/versions/{vid}`, `PATCH …/{vid}` (`note`), `DELETE …/{vid}` (erase; also on a deleted scene).
 - `POST /{id}/versions`: save as a version. Either the draft (`draft_revision`), or a text supplied by a window that lost a conflict (`text`, `parent_ids`).
-- `GET /{id}/draft`, `PUT /{id}/draft` (`text`, `parent_ids`, `revision`), `POST /{id}/draft/replace` (`revision`; saves the present draft as a version unless a complete, unerased version already holds the same text, then sets the new one).
+- `GET /{id}/draft`, `PUT /{id}/draft` (`text`, `parent_ids`, `revision`), `POST /{id}/draft/replace` (`revision`; saves the present draft under the deduplication rule in D3, then sets the new one).
 - `PUT /{id}/chosen` (`version_id`, or `draft_revision` to choose the draft), `DELETE /{id}/chosen`.
 - `POST /{id}/context-preview` (section 5). `GET /assembly` (the report of section 9, no text).
 - `GET` and `PUT /api/projects/{project_id}/writing`, with `revision`.

@@ -1,8 +1,15 @@
 from datetime import UTC, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import AwareDatetime, Field, StrictInt, ValidationInfo, field_validator
+from pydantic import (
+    AwareDatetime,
+    Field,
+    StrictInt,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 from app.core.user_text import STORED_TEXT
 from app.db.base import utc_now
@@ -92,6 +99,12 @@ class BundleSceneVersion(Record, VersionText):
     title: SceneTitle | None = None
     stop: Stop | None = None
     note: SceneNote | None = None
+
+    @model_validator(mode="after")
+    def check_origin(self) -> Self:
+        if (self.origin == "generated") != (self.saved_as == "generated"):
+            raise ValueError("Version origin and saving moment disagree")
+        return self
 
 
 class BundleScene(Record, ScenePlan):

@@ -244,9 +244,12 @@ class SceneStore:
         await self._set_links(scene.id, plan)
         return scene
 
-    async def create(self, plan: ScenePlan) -> Scene:
+    async def create(
+        self, plan: ScenePlan, *, place: bool = False, before_id: UUID | None = None
+    ) -> Scene:
         await self.lock()
-        return await self._create(plan, None)
+        position = await self._placement(place=place, before_id=before_id)
+        return await self._create(plan, position)
 
     async def import_scene(
         self,
@@ -322,24 +325,31 @@ class SceneStore:
         await self.lock()
         scene = await self.live.get(scene_id, for_update=True)
         check_revision(scene.revision, revision)
-        position = None
-        if before_id is not None and (not place or before_id == scene_id):
-            raise invalid_field("body.before_id", "reference_missing")
-        if place:
-            ordered = await self._placed(excluding=scene_id)
-            index = len(ordered)
-            if before_id is not None:
-                anchor = await self.live.get(before_id)
-                if anchor.narrative_pos is None:
-                    raise invalid_field("body.before_id", "reference_missing")
-                index = next(i for i, row in enumerate(ordered) if row.id == before_id)
-            position = await self._allocate(ordered, index)
+        position = await self._placement(
+            place=place, before_id=before_id, excluding=scene_id
+        )
         return await self.live.update(
             scene_id,
             narrative_pos=position,
             revision=revision + 1,
             updated_at=utc_now(),
         )
+
+    async def _placement(
+        self, *, place: bool, before_id: UUID | None, excluding: UUID | None = None
+    ) -> int | None:
+        if before_id is not None and (not place or before_id == excluding):
+            raise invalid_field("body.before_id", "reference_missing")
+        if not place:
+            return None
+        ordered = await self._placed(excluding=excluding)
+        index = len(ordered)
+        if before_id is not None:
+            anchor = await self.live.get(before_id)
+            if anchor.narrative_pos is None:
+                raise invalid_field("body.before_id", "reference_missing")
+            index = next(i for i, row in enumerate(ordered) if row.id == before_id)
+        return await self._allocate(ordered, index)
 
     async def update_plan(
         self, scene_id: UUID, revision: int, plan: ScenePlan

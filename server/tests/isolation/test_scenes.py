@@ -10,6 +10,7 @@ from app.ai.metering import actions, calls, usage
 from app.core.errors import AppError
 from app.core.ownership import OwnedRepository
 from app.db.models import Credential, SceneCast, SceneDraft, SceneNode, SceneVersion
+from app.db.session import make_session_factory
 from app.services.assist.runs import project_runs, run_items
 from app.services.bundle_data import MAX_BUNDLE_BYTES, BundleScene, BundleSceneVersion
 from app.services.bundle_export import export_project
@@ -229,6 +230,24 @@ async def test_other_draft_saving_moments_preserve_generated_text(
         assert saved.id != result.id
 
 
+async def test_mixed_draft_tracks_both_parents(app, configured):
+    async with writer(app, configured) as (session, project):
+        store = SceneStore(session, project)
+        versions = SceneVersions(store)
+        scene = await store.create(ScenePlan(title="Test"))
+        await versions.save_draft(scene.id, 0, DraftText(text="Written text"))
+        mine = await versions.snapshot_draft(scene.id, 1, "kept")
+        result, _, _ = await generated(session, project, scene, text="Generated text")
+        draft = await versions.replace_draft(
+            scene.id,
+            1,
+            mixed=DraftText(text="Combined text", parent_ids=[mine.id, result.id]),
+        )
+        saved = await versions.snapshot_draft(scene.id, draft.revision, "kept")
+        assert saved.origin == "mixed"
+        assert saved.parent_ids == [str(mine.id), str(result.id)]
+
+
 async def test_erasure_keeps_bookkeeping_and_blocks_late_result(app, configured):
     async with writer(app, configured) as (session, project):
         store = SceneStore(session, project)
@@ -262,6 +281,8 @@ async def test_erasure_keeps_bookkeeping_and_blocks_late_result(app, configured)
         await versions.erase_deleted_scene(scene.id)
         await store.restore(scene.id)
         assert not await versions.history(scene.id)
+        with pytest.raises(AppError, match="not_found"):
+            await versions.get_version(scene.id, output.id)
         assert (await versions.get_draft(scene.id)).text == ""
         assert (await store.live.get(scene.id)).brief["notes"] == ""
         with pytest.raises(AppError, match="not_found"):
@@ -639,8 +660,9 @@ async def test_restore_retains_reading_order_through_renumbering(app, configured
             for position, name in enumerate(("First", "Removed", "Last"), 1)
         ]
         await store.delete(removed.id, removed.revision)
-        added = await store.create(ScenePlan(title="Inserted"))
-        await store.move(added.id, 1, place=True, before_id=last.id)
+        added = await store.create(
+            ScenePlan(title="Inserted"), place=True, before_id=last.id
+        )
         restored = await store.restore(removed.id)
         assert [row.id for row in await store.list_scenes()] == [
             first.id,
@@ -648,7 +670,7 @@ async def test_restore_retains_reading_order_through_renumbering(app, configured
             added.id,
             last.id,
         ]
-        assert first.revision == last.revision == 1
+        assert first.revision == last.revision == added.revision == 1
 
 
 async def test_deleted_outline_link_does_not_delete_the_scene(app, client, configured):
@@ -676,7 +698,7 @@ async def test_deleted_outline_link_does_not_delete_the_scene(app, client, confi
         assert (await SceneVersions(store).get_draft(scene.id)).text == "Preserve this"
 
 
-async def test_scene_migration_round_trip_with_data(app, configured, settings):
+async def test_scene_migration_round_trip_with_data(app, configured, settings, engine):
     from asyncio import to_thread
 
     from alembic import command
@@ -699,6 +721,10 @@ async def test_scene_migration_round_trip_with_data(app, configured, settings):
         env.setenv("INKSTAGE_DATA_DIR", str(settings.data_dir))
         await to_thread(command.downgrade, config, revision.down_revision)
         await to_thread(command.upgrade, config, "head")
-    async with writer(app, configured) as (session, project):
+    async with project_writer(
+        make_session_factory(engine, immediate=True),
+        configured[0],
+        configured[1],
+    ) as (session, project):
         assert not await SceneStore(session, project).list_scenes()
         assert project.writing == {}
