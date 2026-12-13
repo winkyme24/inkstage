@@ -61,7 +61,7 @@ The author can skip the first step in two ways: write one version from a directi
 ### D3. A version never changes; the author edits a working draft
 `story-layer.md` D5 stands: every take is a new `scene_versions` row and is never updated.
 
-The author does not edit a version. Each scene has one **working draft** (工作稿): the text in the editor, saved as the author types. It becomes a version at five moments, and only these:
+The author does not edit a version. Each scene has one **working draft** (工作稿): the text in the editor, saved as the author types. An empty draft does not produce a version. A draft with text becomes a version at five moments, and only these:
 
 1. the author keeps it ("save as a version");
 2. the author chooses it as the scene's text;
