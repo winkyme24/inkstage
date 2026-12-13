@@ -73,7 +73,7 @@ class LayoutSettings(StrictFields):
     synopsis: Annotated[UserText, Field(max_length=2000)] = ""
     note: Annotated[UserText, Field(max_length=1000)] = ""
     imported_front_matter: list[UserText] = Field(default_factory=list)
-    chapter_word: Literal["章", "回", "节", "none"] = "章"
+    chapter_word: Literal["章", "回", "节", "集", "none"] = "章"
     numerals: Literal["chinese", "arabic"] = "chinese"
     starting_number: Annotated[StrictInt, Field(ge=1)] = 1
     volume_word: Literal["卷", "部", "none"] = "卷"
@@ -82,6 +82,9 @@ class LayoutSettings(StrictFields):
     empty_line_between_paragraphs: bool = False
     missing_text: Literal["placeholder", "omit"] = "placeholder"
     text_encoding: Literal["utf-8", "gb18030"] = "utf-8"
+    screenplay_kind: Literal["film", "series", "short_series"] = "series"
+    allow_voice_over: bool = False
+    scene_numbering: Literal["continuous", "per_episode"] = "continuous"
     # Remember the exact handoff so undo survives a restart or a bundle round trip.
     handoffs: list[Handoff] = Field(default_factory=list)
 

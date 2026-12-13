@@ -45,9 +45,12 @@ class OutputLayouts:
         return {form: by_form[form] for form in OUTPUT_FORMS if form in by_form}
 
     @staticmethod
-    def _layout(row: OutputLayout | None) -> Layout:
+    def _layout(row: OutputLayout | None, form: OutputForm) -> Layout:
         if row is None:
-            return Layout(LayoutSettings(), [])
+            return Layout(
+                LayoutSettings(chapter_word="集" if form == "screenplay" else "章"),
+                [],
+            )
         return Layout(
             LayoutSettings.model_validate(row.settings, context=STORED_TEXT),
             [
@@ -58,7 +61,7 @@ class OutputLayouts:
         )
 
     async def get(self, form: OutputForm) -> Layout:
-        layout = self._layout((await self._rows()).get(form))
+        layout = self._layout((await self._rows()).get(form), form)
         known = {row.id for row in await self.scenes.list(limit=None)}
         return Layout(
             layout.settings.model_copy(
@@ -120,7 +123,7 @@ class OutputLayouts:
 
         await self._lock()
         row = (await self._rows()).get(form)
-        old = self._layout(row)
+        old = self._layout(row, form)
         check_revision(old.revision, revision)
         known = {scene.id for scene in await self.scenes.list(limit=None)}
         if len({mark.scene_id for mark in marks}) != len(marks):
@@ -187,7 +190,7 @@ class OutputLayouts:
         order = await self._order()
         notices: list[LayoutChange] = []
         for form, row in before.layouts.items():
-            layout = self._layout(row)
+            layout = self._layout(row, form)
             marks = {mark.scene_id: mark for mark in layout.marks}
             history = {
                 item.original.scene_id: item for item in layout.settings.handoffs

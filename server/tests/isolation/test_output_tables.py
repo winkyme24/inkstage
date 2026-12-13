@@ -150,10 +150,25 @@ async def test_bundle_v3_keeps_layouts_formats_and_source(
         assert assembly.scenes[0].text == "Invented screenplay"
         with pytest.raises(AppError, match="scenes.version_chosen"):
             await screenplay.erase_version(scene.id, chosen.id)
+        defaults = (await layouts.get("screenplay")).settings
+        assert defaults.chapter_word == "集"
+        assert defaults.screenplay_kind == "series"
+        assert defaults.allow_voice_over is False
+        assert defaults.scene_numbering == "continuous"
+        assert (await layouts.get("novel")).settings.chapter_word == "章"
+        screenplay_settings = LayoutSettings(
+            chapter_word="集",
+            screenplay_kind="short_series",
+            allow_voice_over=True,
+            scene_numbering="per_episode",
+            note="Invented screenplay notes",
+        )
         for form in ("novel", "screenplay"):
             await layouts.save(
                 form,
-                LayoutSettings(note="Invented layout note"),
+                screenplay_settings
+                if form == "screenplay"
+                else LayoutSettings(note="Invented layout note"),
                 [
                     LayoutMark(
                         scene_id=scene.id,
@@ -168,6 +183,10 @@ async def test_bundle_v3_keeps_layouts_formats_and_source(
             await prose.erase_version(scene.id, source.id)
         complete = await bundle_for(session, project)
         assert any(row.id == omitted.id for row in complete.scenes[0].versions)
+        assert (
+            next(row.settings for row in complete.layouts if row.form == "screenplay")
+            == screenplay_settings
+        )
         complete_import = await import_project(
             session,
             project.owner_id,
@@ -227,6 +246,8 @@ async def test_bundle_v3_keeps_layouts_formats_and_source(
             await prose.get_version(scene.id, scene.chosen_version_id)
         ).import_id is None
         novel = await OutputLayouts(session, project).get("novel")
+        restored_screenplay = await OutputLayouts(session, project).get("screenplay")
+        assert restored_screenplay.settings == screenplay_settings
         assert [mark.scene_id for mark in novel.marks] == [scene.id]
         assert novel.marks[0].volume_heading == "Volume heading"
         assert (await bundle_for(session, project)).scenes[0].erased_source_ids == (
@@ -240,6 +261,46 @@ async def test_bundle_v3_keeps_layouts_formats_and_source(
         assert not (await screenplay.get_draft(scene.id, deleted=True)).text
         cleared = await SceneAdaptations(session, project).get(scene.id)
         assert cleared.chosen_version_id is cleared.checked_version_id is None
+
+
+async def test_replacing_screenplay_draft_can_clear_its_source(app, configured):
+    async with writer(app, configured) as (session, project):
+        store = SceneStore(session, project)
+        scene = await store.create(ScenePlan(title="Example scene"))
+        prose = SceneVersions(store, "prose")
+        await prose.save_draft(scene.id, 0, DraftText(text="Invented prose"))
+        source = await prose.snapshot_draft(scene.id, 1, "kept")
+        screenplay = SceneVersions(store, "screenplay")
+        adapted = await screenplay.import_version(
+            scene,
+            uuid4(),
+            VersionText(text="Adapted text"),
+            "generated",
+            "generated",
+            [],
+            source_version_id=source.id,
+        )
+        hand_written = await screenplay.import_version(
+            scene,
+            uuid4(),
+            VersionText(text="Hand-written text"),
+            "author",
+            "kept",
+            [],
+        )
+        draft = await screenplay.replace_draft(scene.id, 0, from_version=adapted.id)
+        assert draft.source_version_id == source.id
+        edited = await screenplay.save_draft(
+            scene.id, draft.revision, DraftText(text="Edited adaptation")
+        )
+        assert edited.source_version_id == source.id
+        replaced = await screenplay.replace_draft(
+            scene.id, edited.revision, from_version=hand_written.id
+        )
+        assert replaced.source_version_id is None
+        assert (
+            await screenplay.choose_draft(scene.id, replaced.revision) == hand_written
+        )
 
 
 @pytest.mark.parametrize("format_version", [1, 2])
