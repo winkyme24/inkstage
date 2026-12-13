@@ -348,7 +348,7 @@ export function ManuscriptImport({
                           }
                         >
                           <option value="">
-                            {preview?.encoding
+                            {preview?.encoding && !previewSelection?.encoding
                               ? t("manuscript-import:detected", {
                                   encoding: t(
                                     `common:codes.ManuscriptEncoding.${preview.encoding}`,

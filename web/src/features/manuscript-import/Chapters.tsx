@@ -36,7 +36,13 @@ export function useImportLabels() {
               ? t("manuscript-import:commentPart")
               : part === "text"
                 ? t("manuscript-import:textPart")
-                : part;
+                : part.startsWith("word/header")
+                  ? t("manuscript-import:headerPart")
+                  : part.startsWith("word/footer")
+                    ? t("manuscript-import:footerPart")
+                    : part.startsWith("word/media/")
+                      ? t("manuscript-import:picture")
+                      : t("manuscript-import:otherWordPart");
     const coordinates =
       line != null
         ? end != null && end !== line

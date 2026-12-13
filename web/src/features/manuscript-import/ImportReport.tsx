@@ -64,7 +64,7 @@ export function ImportReport({
     return [entry && heading(entry), place(item.place)];
   }
 
-  function findingDetail({ kind, detail }: Finding) {
+  function findingDetail({ kind, detail, text }: Finding) {
     if (detail == null) return;
     if (kind === "undefined_number")
       return t("manuscript-import:numberDetail", { id: detail });
@@ -76,6 +76,35 @@ export function ImportReport({
           code: detail.slice(separator + 2),
         });
     }
+    if (kind === "object")
+      return /^(drawing|pict|image)$/u.test(detail)
+        ? t("manuscript-import:picture")
+        : t("manuscript-import:embeddedObject");
+    if (kind === "tracked_change") {
+      switch (detail) {
+        case "del":
+        case "moveFrom":
+          return t("manuscript-import:deletedWords");
+        case "ins":
+        case "moveTo":
+          return t("manuscript-import:insertedWords");
+        case "deleted_paragraph_mark":
+          return t("manuscript-import:deletedParagraphBreak");
+        default:
+          return;
+      }
+    }
+    if (
+      kind === "deleted_text" ||
+      kind === "footnote" ||
+      kind === "endnote" ||
+      kind === "comment" ||
+      kind === "header_footer" ||
+      kind === "unknown_element" ||
+      (kind === "table" &&
+        detail.replace(/\s/gu, "") === text?.replace(/\s/gu, ""))
+    )
+      return;
     return detail;
   }
 
