@@ -363,6 +363,7 @@ export function ManuscriptImport({
           )}
           {importStep > 0 &&
             importStep < 5 &&
+            importStep !== 2 &&
             preview &&
             !current &&
             !(importStep < 3 && flow.reportPending) && (
@@ -435,7 +436,12 @@ export function ManuscriptImport({
               headingDraft={flow.headingDraft}
               stageHeadings={flow.stageHeadings}
               applyHeadings={flow.applyHeadings}
-              previewSelection={previewSelection}
+              rowSelection={
+                changeStructure
+                  ? (flow.previousChapterSelection ?? previewSelection)
+                  : selection
+              }
+              recalculating={!flow.chapterReady && !flow.checkError}
               unmatchedChoices={flow.unmatchedChoices}
               refreshingSplit={changeStructure}
               page={chapterPage}
