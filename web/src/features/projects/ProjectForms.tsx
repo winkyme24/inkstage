@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { fieldErrors } from "../../api/errors";
 import type { components } from "../../api/schema";
@@ -71,12 +72,13 @@ export function ProjectNameDialog({
   const dirty =
     name !== (project?.name ?? "") || writingLanguage !== defaultLanguage;
   const form = useScreenForm(dirty);
+  const gone = Boolean(project && form.error?.code === "not_found");
   const fields = form.error
     ? fieldErrors(form.error, i18n, ["name", "writing_language"])
     : {};
   const id = useId();
   function requestClose() {
-    if (dirty) setDiscarding(true);
+    if (dirty && !gone) setDiscarding(true);
     else close();
   }
   return (
@@ -94,6 +96,7 @@ export function ProjectNameDialog({
           <FormActions
             form={id}
             busy={form.busy}
+            disabled={gone}
             label={project ? t("patterns:save") : t("projects:create")}
             close={requestClose}
           />
@@ -104,15 +107,16 @@ export function ProjectNameDialog({
           ref={form.element}
           className={styles.dialogForm}
           {...form.composition}
-          onSubmit={form.submit(() =>
-            save({
+          onSubmit={form.submit(async () => {
+            if (gone) return;
+            await save({
               name: name.trim(),
               writing_language:
                 writingLanguage === "other"
                   ? customLanguage.trim()
                   : writingLanguage,
-            }),
-          )}
+            });
+          })}
         >
           <Field
             label={t("projects:name")}
@@ -123,7 +127,7 @@ export function ProjectNameDialog({
                 ref={initialFocus}
                 required
                 value={name}
-                readOnly={form.busy}
+                readOnly={form.busy || gone}
                 onChange={(event) => setName(event.currentTarget.value)}
               />
             )}
@@ -213,7 +217,11 @@ async function bundleLabels(file: File) {
       typeof fields.project.name === "string"
     )
       projectName = fields.project.name;
-    for (const collection of [fields.entities, fields.outline_nodes]) {
+    for (const collection of [
+      fields.entities,
+      fields.outline_nodes,
+      fields.scenes,
+    ]) {
       if (!Array.isArray(collection)) continue;
       for (const record of collection) {
         if (
@@ -227,7 +235,7 @@ async function bundleLabels(file: File) {
       }
     }
   } catch {
-    // The server already imported the bundle; reference IDs still identify omissions.
+    // The server already imported the bundle; the receipt can omit names.
   }
   return { names, projectName };
 }
@@ -417,36 +425,48 @@ function ImportResultDetails({
       {data.dropped_references.length > 0 && (
         <FormSection title={t("projects:droppedTitle")}>
           <ul>
-            {data.dropped_references.map(({ record, field, target }, index) => {
-              const values = {
-                record: names.get(record) ?? record.slice(0, 8),
-                field,
-                target: names.get(target) ?? target.slice(0, 8),
-              };
-              const relation = /(?:^|\.)relations\.(\d+)\.entity_id$/u.exec(
-                field,
-              );
-              const card = /^entity_ids\.(\d+)$/u.exec(field);
-              const message = relation
-                ? t("projects:droppedRelation", {
-                    ...values,
-                    number: Number(relation[1]) + 1,
-                  })
-                : card
-                  ? t("projects:droppedCard", {
-                      ...values,
-                      number: Number(card[1]) + 1,
-                    })
-                  : field.endsWith(".parent_place_id")
-                    ? t("projects:droppedLocation", values)
-                    : field === "parent_id"
-                      ? t("projects:droppedParent", values)
-                      : t("projects:dropped", values);
-              return <li key={record + field + target + index}>{message}</li>;
-            })}
+            {data.dropped_references.map(({ record, field, target }, index) => (
+              <li key={record + field + target + index}>
+                {droppedReferenceLabel(t, field, names.get(record))}
+              </li>
+            ))}
           </ul>
         </FormSection>
       )}
     </>
   );
+}
+
+function droppedReferenceLabel(t: TFunction, field: string, record?: string) {
+  if (!record) return t("projects:droppedUnnamed");
+  const relation = /(?:^|\.)relations\.(\d+)\.entity_id$/u.exec(field);
+  const card = /^entity_ids\.(\d+)$/u.exec(field);
+  const cast = /^cast\.(\d+)\.character_id$/u.exec(field);
+  const source = /^draft\.parent_ids\.(\d+)$/u.exec(field);
+  if (relation)
+    return t("projects:droppedRelation", {
+      record,
+      number: Number(relation[1]) + 1,
+    });
+  if (card)
+    return t("projects:droppedCard", { record, number: Number(card[1]) + 1 });
+  if (cast)
+    return t("projects:droppedSceneCast", {
+      record,
+      number: Number(cast[1]) + 1,
+    });
+  if (source)
+    return t("projects:droppedDraftSource", {
+      record,
+      number: Number(source[1]) + 1,
+    });
+  if (field.endsWith(".parent_place_id"))
+    return t("projects:droppedLocation", { record });
+  if (field.endsWith(".initial_holder_id"))
+    return t("projects:droppedInitialHolder", { record });
+  if (field === "parent_id") return t("projects:droppedParent", { record });
+  if (field === "place_id") return t("projects:droppedScenePlace", { record });
+  if (field === "brief.pov_id")
+    return t("projects:droppedScenePov", { record });
+  return t("projects:dropped", { record });
 }

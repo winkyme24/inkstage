@@ -337,6 +337,11 @@ it.each(["Rename", "Delete"])(
       await screen.findByRole("button", { name: `${action} ${project.name}` }),
     );
     const dialog = screen.getByRole("dialog");
+    if (action === "Rename")
+      await user.type(
+        within(dialog).getByRole("textbox", { name: "Project name" }),
+        " updated",
+      );
     const button = within(dialog).getByRole("button", {
       name: action === "Rename" ? "Save" : "Delete project",
     });
@@ -345,6 +350,7 @@ it.each(["Rename", "Delete"])(
       "This project has already been deleted.",
     );
     await user.click(within(dialog).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: project.name })).toBeNull(),
     );
@@ -391,6 +397,9 @@ it.each([
 );
 
 it("shows import counts and dropped references and refreshes the project list", async () => {
+  const itemId = "00000000-0000-4000-8000-000000000092";
+  const sceneId = "00000000-0000-4000-8000-000000000093";
+  const missingTarget = "44444444-0000-4000-8000-000000000010";
   const result: ImportResult = {
     project_id: project.id,
     counts: { outline_nodes: 2, entities: 1, ideas: 0, rules: 0 },
@@ -405,6 +414,19 @@ it("shows import counts and dropped references and refreshes the project list", 
         field: "data.parent_place_id",
         target: "33333333-0000-4000-8000-000000000010",
       },
+      {
+        record: itemId,
+        field: "data.initial_holder_id",
+        target: missingTarget,
+      },
+      ...[
+        "place_id",
+        "brief.pov_id",
+        "cast.0.character_id",
+        "draft.parent_ids.0",
+        "unknown.link",
+      ].map((field) => ({ record: sceneId, field, target: missingTarget })),
+      { record: missingTarget, field: "unknown.link", target: missingTarget },
     ],
   };
   let imported = false;
@@ -440,7 +462,9 @@ it("shows import counts and dropped references and refreshes the project list", 
             id: "00000000-0000-4000-8000-000000000091",
             name: "Old storehouse",
           },
+          { id: itemId, name: "Copper lamp" },
         ],
+        scenes: [{ id: sceneId, title: "Crossing the bridge" }],
       }),
     ),
   );
@@ -459,15 +483,24 @@ it("shows import counts and dropped references and refreshes the project list", 
   expect(within(done).getByText("Rules · 0")).toBeVisible();
   expect(within(done).queryByText(/Card revisions/u)).not.toBeInTheDocument();
   expect(
-    within(done).getByText(
-      "Card 1 linked to “Rain at the window” is missing (22222222).",
-    ),
+    within(done).getByText("Card 1 linked to “Rain at the window” is missing."),
   ).toBeVisible();
   expect(
     within(done).getByText(
-      "The parent location of “Old storehouse” is missing (33333333).",
+      "The parent location of “Old storehouse” is missing.",
     ),
   ).toBeVisible();
+  for (const label of [
+    "The initial holder of the item “Copper lamp” is missing.",
+    "The location of the scene “Crossing the bridge” is missing.",
+    "The viewpoint character of the scene “Crossing the bridge” is missing.",
+    "Character 1 in the cast of the scene “Crossing the bridge” is missing.",
+    "Source version 1 for the draft of the scene “Crossing the bridge” is missing.",
+    "A reference from “Crossing the bridge” could not be kept.",
+    "A reference from an imported entry could not be kept.",
+  ])
+    expect(within(done).getByText(label)).toBeVisible();
+  expect(done).not.toHaveTextContent(/unknown\.link|44444444|00000000/u);
   expect(
     within(done).getByRole("link", { name: "Open new project" }),
   ).toHaveAttribute("href", `/p/${project.id}`);
