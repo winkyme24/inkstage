@@ -274,6 +274,13 @@
       "omit": "Leave out"
     },
     "ManuscriptFinding": {
+      "encoding_mark": "Encoding marker",
+      "encoding_unreadable": "Unreadable encoded character",
+      "encoding_replacement": "Legacy encoding replacement",
+      "markdown_marker": "Markdown heading marker",
+      "doubtful_heading": "Possible heading",
+      "heading_break": "Break in heading",
+      "undefined_symbol": "Unmapped Word symbol",
       "contents": "Possible contents list",
       "undefined_number": "Unsupported automatic number",
       "added_number": "Automatic number written out",
@@ -307,6 +314,75 @@
       "doubtful_heading": "Possible heading",
       "heading_break": "Heading line break",
       "undefined_symbol": "Unsupported symbol"
+    },
+    "ChapterWord": {
+      "章": "Chapter",
+      "回": "Episode",
+      "节": "Section",
+      "none": "No chapter word"
+    },
+    "EpisodeWord": {
+      "集": "Episode",
+      "none": "No episode word"
+    },
+    "NovelForm": {
+      "novel": "Novel"
+    },
+    "ScreenplayForm": {
+      "screenplay": "Screenplay"
+    },
+    "FileFormat": {
+      "txt": "Plain text",
+      "markdown": "Markdown"
+    },
+    "HeadingKind": {
+      "chapter": "Chapter",
+      "volume": "Volume"
+    },
+    "HeadingNumberIssue": {
+      "repeated": "Repeated number",
+      "skipped": "Skipped number",
+      "unreadable": "Chapter or volume number could not be read"
+    },
+    "HeadingNumerals": {
+      "chinese": "Chinese numerals",
+      "arabic": "Arabic numerals"
+    },
+    "LayoutStart": {
+      "chapter": "Start a chapter",
+      "volume": "Start a volume",
+      "join": "Join the previous chapter",
+      "continue": "Continue without a break"
+    },
+    "MissingText": {
+      "placeholder": "Show a placeholder",
+      "omit": "Leave out"
+    },
+    "OutputCapability": {
+      "text": "Text"
+    },
+    "ScreenplayKind": {
+      "film": "Film",
+      "series": "Series",
+      "short_series": "Short series"
+    },
+    "SceneNumbering": {
+      "continuous": "Continuous",
+      "per_episode": "Per episode"
+    },
+    "SceneBreak": {
+      "empty_line": "Empty line",
+      "mark": "Scene break mark",
+      "none": "No break"
+    },
+    "TextEncoding": {
+      "utf-8": "UTF-8",
+      "gb18030": "GB18030"
+    },
+    "VolumeWord": {
+      "卷": "Volume",
+      "部": "Part",
+      "none": "No volume word"
     },
     "OutputForm": {
       "novel": "Novel",

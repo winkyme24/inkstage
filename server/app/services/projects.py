@@ -4,6 +4,7 @@ from uuid import UUID
 
 from sqlalchemy import true
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm.interfaces import ORMOption
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.ownership import OwnedRepository, ProjectChildMixin
@@ -52,9 +53,14 @@ class ProjectChildRepository[Child: ProjectChildMixin](OwnedRepository[Child]):
         values["project_id"] = self.project_id
         return await super().create(**values)
 
-    async def create_many(self, rows: Sequence[dict[str, object]]) -> list[Child]:
+    async def create_many(
+        self,
+        rows: Sequence[dict[str, object]],
+        *,
+        options: tuple[ORMOption, ...] = (),
+    ) -> list[Child]:
         return await super().create_many(
-            [{**row, "project_id": self.project_id} for row in rows]
+            [{**row, "project_id": self.project_id} for row in rows], options=options
         )
 
     async def update(self, identifier: UUID, **values: object) -> Child:

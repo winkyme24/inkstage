@@ -23,39 +23,36 @@ T4 and sections 5, 6, 11, and 14.
 
 Exercise the import and reader cases in section 14, including each
 character-accounting row, legacy encodings, and rejected uploads. Measure a
-750,000-character preview and confirmation and check request responsiveness.
+750,000-character preview, confirmation and removal while saving drafts in
+another project.
 
-The opt-in benchmark sends 750,000 body characters in 25 invented chapters
-through the HTTP API. Each confirmation creates 50 scenes. On Windows with
-SQLite, other test suites running and Python allocations traced, it recorded:
-
-| File | Preview | Confirm | Python allocation peak, preview / confirm | Concurrent health requests and longest response |
-| --- | ---: | ---: | ---: | ---: |
-| Plain text | 1.810 s | 19.620 s | 13.5 / 15.9 MiB | 58 requests, 0.595 s |
-| Word | 3.046 s | 23.492 s | 5.4 / 5.4 MiB | 75 requests, 0.664 s |
-
-The longest interval between event-loop ticks was 0.122 s. Allocation peaks
-measure Python allocations in the test process. Run the benchmark from
-`server/` with `INKSTAGE_MANUSCRIPT_BENCHMARK=1` and
+The opt-in benchmark sends 750,000 body characters in 100 invented chapters
+through the HTTP API. The Word fixture has 25,000 short body paragraphs with
+three formatted runs each. Run from `server/` with
+`INKSTAGE_MANUSCRIPT_BENCHMARK=1` and
 `uv run pytest tests/isolation/test_manuscript_import.py -k benchmark -q -s`.
+Set `INKSTAGE_MANUSCRIPT_TRACE=1` to measure Python allocation peaks separately
+from the draft-save latency check.
 
 ## Open questions
 
 - The Word part allow-list excludes relationship parts. The report gives the
   destination for an internal link and the relationship identifier for an
   external link.
-- Front matter placed in the layout remains there when an import's scenes are
-  removed. An import containing only front matter has no version on which to
-  record its import ID.
+- Front matter with an edited prefix is preserved when its original range
+  cannot be identified. A front-matter-only import records its receipt on
+  the existing novel layout.
 - A single paragraph with no sentence ending within the version limit is
   split at the limit and the split is reported. The reader refuses text files
   over 250,000 lines and files requiring over 50,000 report findings in full.
 
 ## Follow-ups
 
-- Run the plain-text and Word read-back fixtures with the production exporters
-  when they are available. The current fixtures reconstruct the stored marks
-  and paragraphs independently.
+- Preserve manuscript removal after a project bundle export and re-import.
+- Profile the slow Word style-chain and large-entry merge cases from review.
+- Run the Word read-back fixture with the production Word exporter when it
+  becomes available. The import tests exercise the production plain-text
+  exporter.
 
 ## Out of scope
 

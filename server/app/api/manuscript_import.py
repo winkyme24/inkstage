@@ -1,5 +1,5 @@
 from asyncio import Semaphore, timeout
-from uuid import UUID
+from uuid import NAMESPACE_OID, UUID, uuid5
 
 from fastapi import APIRouter, Request
 from starlette.concurrency import run_in_threadpool
@@ -16,11 +16,12 @@ from app.services.manuscript_import.data import (
     Prepared,
     RemovedManuscript,
 )
-from app.services.manuscript_import.prepare import prepare
+from app.services.manuscript_import.prepare import check_acceptance, prepare
 from app.services.manuscript_import.store import (
     confirm_manuscript,
     list_manuscripts,
     remove_manuscript,
+    replay_manuscript,
 )
 from app.services.manuscript_import.upload import MAX_REQUEST, Upload
 from app.services.projects import project_repository, project_writer
@@ -86,6 +87,18 @@ async def _prepare(
     *,
     confirming: bool = False,
 ) -> tuple[Prepared, Upload]:
+    uploads: Semaphore = request.app.state.manuscript_uploads
+    async with uploads:
+        return await _prepare_upload(request, project_id, user, confirming=confirming)
+
+
+async def _prepare_upload(
+    request: Request,
+    project_id: UUID,
+    user: CurrentUser,
+    *,
+    confirming: bool,
+) -> tuple[Prepared, Upload]:
     data = await _body(request)
     key: bytes = request.app.state.manuscript_key
 
@@ -121,6 +134,9 @@ async def preview(
     await project_repository(session, user.id).get(project_id)
     await session.commit()
     prepared, _ = await _prepare(request, project_id, user)
+    if (anchor := prepared.preview.choices.after_scene_id) is not None:
+        project = await project_repository(session, user.id).get(project_id)
+        await SceneStore(session, project).manuscript_anchor(anchor)
     return prepared.preview
 
 
@@ -133,7 +149,17 @@ async def confirm(
 ) -> ImportedManuscript:
     await project_repository(session, user.id).get(project_id)
     await session.commit()
-    prepared, _ = await _prepare(request, project_id, user, confirming=True)
+    prepared, upload = await _prepare(request, project_id, user, confirming=True)
+    if not prepared.matching_token:
+        # Only an already committed receipt can authorize a replay after restart.
+        if upload.token is None or len(upload.token) != 64:
+            raise AppError("import.preview_changed", 409)
+        project = await project_repository(session, user.id).get(project_id)
+        result = await replay_manuscript(
+            SceneStore(session, project), uuid5(NAMESPACE_OID, upload.token), prepared
+        )
+        check_acceptance(prepared.preview.report, upload)
+        return result
     async with project_writer(
         request.app.state.write_session_factory, user.id, project_id
     ) as (writer, project):

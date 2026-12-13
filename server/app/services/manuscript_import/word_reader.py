@@ -37,7 +37,7 @@ def tag_name(node: Element) -> str:
 
 def own_text(node: Element) -> str:
     text = node.text or ""
-    return text if tag_name(node) in TEXT or text.strip() else ""
+    return text if text and (text.strip() or tag_name(node) in TEXT) else ""
 
 
 def tail_text(node: Element) -> str:
@@ -68,11 +68,13 @@ def _children_of(node: Element) -> list[Element] | Element:
 
 
 def extra_text(node: Element) -> list[str]:
-    tag = tag_name(node)
     if node.tag == W + "noBreakHyphen":
         return ["‑"]
     if node.tag == W + "sym":
         return [_symbol_text(node) or "\ufffc"]
+    if not node.attrib:
+        return []
+    tag = tag_name(node)
     if tag == "fldSimple":
         return [instruction] if (instruction := attribute(node, "instr")) else []
     if tag in {"docPr", "cNvPr", "shape", "imagedata"}:
@@ -86,6 +88,8 @@ def extra_text(node: Element) -> list[str]:
 
 
 def literal_text(element: Element) -> str:
+    if not len(element):
+        return own_text(element) + "".join(extra_text(element))
     pieces: list[str] = []
 
     def walk(node: Element) -> None:
@@ -169,7 +173,7 @@ class WordReader:
         return SourcePlace(part=PARTS[0], paragraph=self.paragraph)
 
     def _words(self, paragraph: Paragraph, text: str) -> None:
-        if any(not field.visible for field in self.fields):
+        if self.fields and any(not field.visible for field in self.fields):
             paragraph.omit("field_instruction", text)
             self.fields[-1].named = True
             return
@@ -422,7 +426,7 @@ class WordReader:
             prefix = self.numbers.take(number_id, index)
             if prefix is None:
                 paragraph.report("undefined_number", detail=number_id)
-            else:
+            elif prefix:
                 paragraph.parts.append(prefix)
                 paragraph.added += characters(prefix)
                 paragraph.report("added_number", text=prefix)
@@ -509,14 +513,14 @@ def read_word(data: bytes) -> Decoded:
 
     # Count independently from rendering, without building a second manuscript string.
     def count_text(node: Element) -> int:
-        return (
-            characters(own_text(node))
-            + sum(map(characters, extra_text(node)))
-            + sum(
-                count_text(child) + characters(tail_text(child))
-                for child in _children_of(node)
-            )
-        )
+        count = sum(map(characters, extra_text(node)))
+        if text := own_text(node):
+            count += characters(text)
+        for child in _children_of(node):
+            count += count_text(child)
+            if tail := tail_text(child):
+                count += characters(tail)
+        return count
 
     source = count_text(document)
     findings: list[Finding] = []
@@ -578,6 +582,10 @@ def read_word(data: bytes) -> Decoded:
         )
     reader = WordReader(WordStyles(styles), WordNumbers(numbers), notes)
     reader.body(body)
+    if not (findings or reader.fields or reader.notes) and all(
+        not (block.text or block.findings or block.source) for block in reader.blocks
+    ):
+        raise AppError("import.empty_manuscript", 422)
     for state in reader.fields:
         findings.append(Finding(kind="empty_field", place=state.place))
     for (kind, identifier), (place, text) in reader.notes.items():

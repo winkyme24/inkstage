@@ -181,6 +181,7 @@ ROUTE_ALLOW_LIST = {
     ("POST", "/api/auth/logout"): "Ends the current session.",
     ("POST", "/api/auth/password"): "Updates the current account's password.",
     ("PATCH", "/api/me"): "Updates current account preferences.",
+    ("GET", "/api/outputs"): "Returns only registered output modules and formats.",
     ("GET", "/openapi.json"): "Public API schema.",
     ("GET", "/docs"): "Public Swagger documentation.",
     ("GET", "/redoc"): "Public ReDoc documentation.",
@@ -193,6 +194,13 @@ MANUSCRIPT_ROUTES = {
     ("POST", IMPORT_PATH + "/preview"),
     ("POST", IMPORT_PATH),
     ("DELETE", IMPORT_PATH + "/{import_id}"),
+}
+OUTPUTS_PATH = "/api/projects/{project_id}/outputs/{form}"
+OUTPUT_ROUTES = {
+    ("GET", OUTPUTS_PATH + "/layout"),
+    ("PUT", OUTPUTS_PATH + "/layout"),
+    ("GET", OUTPUTS_PATH + "/report"),
+    ("GET", OUTPUTS_PATH + "/export"),
 }
 SCENE_ROUTES = {
     (method, SCENES_PATH + suffix)
@@ -233,6 +241,7 @@ def assert_route_coverage(app: FastAPI) -> None:
         | ASSIST_ROUTES
         | SCENE_ROUTES
         | MANUSCRIPT_ROUTES
+        | OUTPUT_ROUTES
         | {
             ("GET", "/api/projects/{project_id}/export"),
             ("POST", "/api/projects/import"),

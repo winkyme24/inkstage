@@ -1,7 +1,7 @@
 import logging
 import struct
 from collections.abc import Iterable, Iterator
-from functools import cache
+from functools import cache, lru_cache
 from io import BytesIO
 from threading import Lock
 from typing import NoReturn
@@ -50,6 +50,7 @@ def parse_xml(chunks: Iterable[bytes]) -> Element:
     reader.ExternalEntityRefHandler = _reject_xml
     depth = count = 0
 
+    @lru_cache(maxsize=256)
     def name(value: str) -> str:
         return "{" + value if "}" in value else value
 
@@ -57,8 +58,10 @@ def parse_xml(chunks: Iterable[bytes]) -> Element:
         nonlocal depth, count
         depth += 1
         count += 1
-        if depth > MAX_DEPTH or count > MAX_ELEMENTS:
-            raise AppError("import.word_complexity", 422)
+        if depth > MAX_DEPTH:
+            raise AppError("import.word_depth", 422, {"limit": MAX_DEPTH})
+        if count > MAX_ELEMENTS:
+            raise AppError("import.word_complexity", 422, {"limit": MAX_ELEMENTS})
         builder.start(
             name(tag), {name(key): value for key, value in attributes.items()}
         )
