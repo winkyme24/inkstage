@@ -790,6 +790,24 @@ def test_numbering_can_continue_across_volumes_with_a_single_heading():
     assert report.figures.difference == 0
 
 
+def test_doubtful_punctuation_does_not_break_the_numbering_evidence():
+    source = (
+        "第十三章开门？\nBody\n第十四章渡船！\nBody\n"
+        "第十五章 雨夜，灯灭。\nBody\n第十六章回家。\nBody\n第十七章起风了。\nBody"
+    )
+    _, _, report, chapters, _ = plan(source)
+    assert [chapter.heading for chapter in chapters] == [
+        "第十三章开门？",
+        "第十四章渡船！",
+        "第十六章回家。",
+        "第十七章起风了。",
+    ]
+    assert [(item.kind, item.place.line) for item in report.findings] == [
+        ("doubtful_heading", 5)
+    ]
+    assert "第十五章 雨夜，灯灭。" in chapters[1].text
+
+
 def test_word_paragraph_can_be_promoted_and_a_doubtful_line_overridden():
     source = document(
         paragraph("Opening") + paragraph("第三回，雨停了。") + paragraph("End")

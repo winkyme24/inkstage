@@ -62,6 +62,10 @@ def heading_text(text: str, markdown: bool) -> tuple[str, int | None]:
     return text.strip(), None
 
 
+def _sentence_punctuation(text: str) -> bool:
+    return text.endswith(("。", ".")) and any(char in text for char in "，,")
+
+
 def _literal_heading(text: str, *, styled: bool = False) -> tuple[Heading | None, bool]:
     patterns: tuple[tuple[re.Pattern[str], Heading], ...] = (
         (VOLUME, "volume"),
@@ -82,7 +86,6 @@ def _literal_heading(text: str, *, styled: bool = False) -> tuple[Heading | None
             and len(text) <= 40
             and "\n" not in text
             and not (match[0].endswith("回") and rest.startswith("合"))
-            and not (text.endswith(("。", ".")) and any(c in text for c in "，,"))
         ):
             # A book-wide sequence can confirm even the ambiguous forms.
             return kind, not separated or text.endswith(tuple(SENTENCE_END))
@@ -163,6 +166,7 @@ def _heading_kinds(
     protected: set[int] = set()
     doubtful: set[int] = set()
     ambiguous_numbers: set[int] = set()
+    sentences: set[int] = set()
     titles: dict[int, str] = {}
     cosmetic_title: int | None = None
     markdown = decoded.kind == "markdown"
@@ -186,6 +190,8 @@ def _heading_kinds(
             headings[index] = kind
             if uncertain:
                 ambiguous_numbers.add(index)
+                if _sentence_punctuation(title):
+                    sentences.add(index)
             if kind == "chapter" and depth is not None:
                 styled_chapters.append(depth)
             if depth is not None:
@@ -225,13 +231,17 @@ def _heading_kinds(
         )
 
     contents, with_prose = _contents(
-        decoded, headings, titles, cosmetic_title, ambiguous_numbers
+        decoded,
+        {index: kind for index, kind in headings.items() if index not in sentences},
+        titles,
+        cosmetic_title,
+        ambiguous_numbers,
     )
     for index in contents:
         headings.pop(index, None)
         doubtful.discard(index)
     _confirm_chapter_rows(
-        headings, titles, protected, ambiguous_numbers, with_prose, doubtful
+        headings, titles, protected, ambiguous_numbers, with_prose, sentences, doubtful
     )
 
     if choices.one_chapter:
@@ -354,6 +364,7 @@ def _confirm_chapter_rows(
     protected: set[int],
     ambiguous: set[int],
     with_prose: set[int],
+    sentences: set[int],
     doubtful: set[int],
 ) -> None:
     rows: dict[str, list[NumberedLine]] = defaultdict(list)
@@ -394,7 +405,7 @@ def _confirm_chapter_rows(
                     ) and (
                         at == len(anchors) or line.number == confirmed[anchors[at]] - 1
                     )
-                if fits or line.index in protected:
+                if (fits and line.index not in sentences) or line.index in protected:
                     doubtful.discard(line.index)
                     previous_numbers[family] = line.number
                 else:
@@ -422,7 +433,10 @@ def _confirm_chapter_rows(
                 family, value = number
                 rows[family].append(
                     NumberedLine(
-                        index, value, index not in ambiguous, index in with_prose
+                        index,
+                        value,
+                        index not in ambiguous,
+                        index in with_prose,
                     )
                 )
             elif index not in protected:
