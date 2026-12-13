@@ -19,7 +19,12 @@ import {
 } from "../outline/selection";
 import type { OutlineSelection } from "../outline/selection";
 import { runKeys } from "./keys";
-import { type RunEntry, type Tool, useToolCatalogue } from "./queries";
+import {
+  type Run,
+  type RunEntry,
+  type Tool,
+  useToolCatalogue,
+} from "./queries";
 import {
   anchorTitles,
   outlineIndex,
@@ -45,8 +50,35 @@ export function toolUnavailable(
   tool: Tool,
   selection: OutlineSelection,
   outline: OutlineData,
+  nodeDetail?: { purpose?: string | null },
 ) {
   if (!tool.anchors.includes(selection.kind)) return "anchor";
+  const index = outlineIndex(outline);
+  if (selection.kind === "span") {
+    const { parentId, afterId, beforeId } = selection;
+    const after = afterId ? index.get(afterId) : undefined;
+    const before = beforeId ? index.get(beforeId) : undefined;
+    if (
+      (parentId && index.get(parentId)?.position == null) ||
+      (afterId &&
+        (!after || after.position == null || after.parent_id !== parentId)) ||
+      (beforeId &&
+        (!before ||
+          before.position == null ||
+          before.parent_id !== parentId)) ||
+      (after?.position != null &&
+        before?.position != null &&
+        after.position >= before.position) ||
+      (tool.tool === "bridge" && !afterId && !beforeId)
+    )
+      return "stretch";
+  }
+  if (selection.kind === "node" && !index.has(selection.nodeId))
+    return "missing";
+  if (selection.kind === "node" && tool.tool === "ground_emotion") {
+    if (!nodeDetail) return "checking";
+    if (!nodeDetail.purpose?.trim()) return "purpose";
+  }
   if (tool.tool === "arrange" && !outline.unplaced.length) return "unplaced";
   if (
     selection.kind === "node" &&
@@ -59,8 +91,21 @@ export function toolUnavailable(
 
 export function useToolReason() {
   const { t } = useTranslation();
-  return (tool: Tool, selection: OutlineSelection, outline: OutlineData) => {
-    switch (toolUnavailable(tool, selection, outline)) {
+  return (
+    tool: Tool,
+    selection: OutlineSelection,
+    outline: OutlineData,
+    nodeDetail?: { purpose?: string | null },
+  ) => {
+    switch (toolUnavailable(tool, selection, outline, nodeDetail)) {
+      case "stretch":
+        return t("assist:invalidStretch");
+      case "missing":
+        return t("assist:anchorMissing");
+      case "checking":
+        return t("assist:checkingPurpose");
+      case "purpose":
+        return t("assist:needsPurpose");
       case "key":
         return t("assist:keyNeeded");
       case "unplaced":
@@ -81,12 +126,14 @@ function ToolMenu({
   tools,
   selection,
   outline,
+  nodeDetail,
   open,
   close,
 }: {
   tools: Tool[];
   selection: OutlineSelection;
   outline: OutlineData;
+  nodeDetail?: { purpose?: string | null };
   open: (tool: Tool) => void;
   close: () => void;
 }) {
@@ -107,8 +154,8 @@ function ToolMenu({
     .slice()
     .sort(
       (left, right) =>
-        Number(Boolean(reasonFor(left, selection, outline))) -
-          Number(Boolean(reasonFor(right, selection, outline))) ||
+        Number(Boolean(reasonFor(left, selection, outline, nodeDetail))) -
+          Number(Boolean(reasonFor(right, selection, outline, nodeDetail))) ||
         toolOrder.indexOf(left.tool) - toolOrder.indexOf(right.tool),
     );
   return (
@@ -118,7 +165,7 @@ function ToolMenu({
       aria-label={t("assist:tools")}
     >
       {rows.map((tool) => {
-        const reason = reasonFor(tool, selection, outline);
+        const reason = reasonFor(tool, selection, outline, nodeDetail);
         return (
           <button
             key={tool.tool}
@@ -167,7 +214,8 @@ function ToolMenu({
         );
       })}
       {rows.some(
-        (tool) => toolUnavailable(tool, selection, outline) === "key",
+        (tool) =>
+          toolUnavailable(tool, selection, outline, nodeDetail) === "key",
       ) && (
         <p className={styles.keyHelp}>
           {t("assist:keyNeeded")} <Link to="/me/keys">{t("assist:keys")}</Link>
@@ -421,11 +469,21 @@ export function HelpWorkspace({
   language,
 }: WorkspaceProps) {
   const { t } = useTranslation();
+  const api = useApi();
   const [params, setParams] = useSearchParams();
   const selection = useMemo(() => readOutlineSelection(params), [params]);
   const index = useMemo(() => outlineIndex(outline), [outline]);
+  const [previousRun, setPreviousRun] = useState<Run>();
   const run = params.get("run");
   const view = params.get("help");
+  const selectedId = selection.kind === "node" ? selection.nodeId : undefined;
+  const nodeDetail = useQuery({
+    queryKey: outlineKeys.node(projectId, selectedId ?? ""),
+    enabled: Boolean(
+      !run && view !== "history" && selectedId && index.has(selectedId),
+    ),
+    queryFn: ({ signal }) => loadNode(api, projectId, selectedId ?? "", signal),
+  });
   const tools = useToolCatalogue(!run && view !== "history");
   const entries =
     tools.data?.filter(({ tool }) => tool !== "import_outline") ?? [];
@@ -435,10 +493,9 @@ export function HelpWorkspace({
     selection.kind === "node"
       ? index.get(selection.nodeId)?.title
       : selection.kind === "span"
-        ? [selection.afterId, selection.beforeId]
-            .map((id) => (id ? index.get(id)?.title : undefined))
-            .filter(Boolean)
-            .join(" → ")
+        ? anchorTitles(selection, index)
+            .map((title) => title ?? t("assist:anchorMissing"))
+            .join(" → ") || t("assist:anchorMissing")
         : t("assist:wholeOutline");
 
   function navigate(panel?: string, value?: string, anchor?: OutlineSelection) {
@@ -468,7 +525,10 @@ export function HelpWorkspace({
         language={language}
         back={() => navigate("history")}
         outline={() => navigate()}
-        start={(tool, anchor) => navigate("start", tool, anchor)}
+        start={(previous, anchor) => {
+          setPreviousRun(previous);
+          navigate("start", previous.tool, anchor);
+        }}
         selectNode={(nodeId) =>
           setParams(
             (current) =>
@@ -568,6 +628,12 @@ export function HelpWorkspace({
       ) : (
         <div className={styles.columns}>
           <div>
+            {selectedId && nodeDetail.error && (
+              <ErrorState
+                message={nodeDetail.error.message}
+                retry={() => void nodeDetail.refetch()}
+              />
+            )}
             {tool ? (
               <>
                 <h2 className={styles.section}>{t("assist:scope")}</h2>
@@ -576,8 +642,13 @@ export function HelpWorkspace({
                 </p>
                 <StartTool
                   key={tool.tool + JSON.stringify(selection)}
-                  reason={reasonFor(tool, selection, outline)}
+                  reason={reasonFor(tool, selection, outline, nodeDetail.data)}
                   tool={tool}
+                  previous={
+                    previousRun?.tool === tool.tool
+                      ? previousRun.input
+                      : undefined
+                  }
                   selection={selection}
                   projectId={projectId}
                   onCancel={() => navigate("tools")}
@@ -590,7 +661,11 @@ export function HelpWorkspace({
                 tools={entries}
                 selection={selection}
                 outline={outline}
-                open={({ tool }) => navigate("start", tool)}
+                nodeDetail={nodeDetail.data}
+                open={({ tool }) => {
+                  setPreviousRun(undefined);
+                  navigate("start", tool);
+                }}
                 close={() => navigate()}
               />
             ) : (

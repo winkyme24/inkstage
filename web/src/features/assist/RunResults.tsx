@@ -20,6 +20,16 @@ type Option =
   | Schema["FigureContent"]
   | Schema["FleshOutContent"];
 type NodeIndex = ReadonlyMap<string, TreeNode>;
+const findingChecks = new Set([
+  "logic",
+  "motive",
+  "knowledge",
+  "setting",
+  "providence",
+  "thread",
+  "earned",
+]);
+const findingSeverities = new Set(["hard", "soft", "minor"]);
 
 function readTitle(item: Item, fallback: string) {
   return typeof item.content.title === "string" ? item.content.title : fallback;
@@ -439,8 +449,10 @@ export function RunResults({
               item.kind === "finding"
                 ? (item.content as Partial<Schema["FindingContent"]>)
                 : undefined;
-            const title = finding?.check
-              ? t(`common:codes.FindingCheck.${finding.check}`)
+            const title = finding
+              ? finding.check && findingChecks.has(finding.check)
+                ? t(`common:codes.FindingCheck.${finding.check}`)
+                : t("assist:unknownFinding")
               : run.tool === "enrich_cast"
                 ? t("assist:gapReading")
                 : t("assist:answer");
@@ -451,46 +463,48 @@ export function RunResults({
                   <div className={styles.findingHeader}>
                     <h3 className={styles.severity}>
                       <WarningMark /> {title}
-                      {finding.severity && (
-                        <>
-                          {" "}
-                          ·{" "}
-                          {t(
-                            `common:codes.FindingSeverity.${finding.severity}`,
-                          )}
-                        </>
-                      )}
+                      {finding.severity &&
+                        findingSeverities.has(finding.severity) && (
+                          <>
+                            {" "}
+                            ·{" "}
+                            {t(
+                              `common:codes.FindingSeverity.${finding.severity}`,
+                            )}
+                          </>
+                        )}
                     </h3>
-                    {!!finding.node_ids?.length && (
-                      <div className={styles.links}>
-                        <span className={styles.metadata}>
-                          {t("assist:involves")}
-                        </span>
-                        {finding.node_ids.map((id) => {
-                          const current =
-                            pointed?.item === item.id && pointed.node === id;
-                          return (
-                            <button
-                              key={id}
-                              type="button"
-                              className={styles.quiet}
-                              aria-pressed={current}
-                              disabled={!index.has(id)}
-                              onClick={() => {
-                                setPointed({ item: item.id, node: id });
-                                selectNode(id);
-                              }}
-                            >
-                              {current && <span aria-hidden="true">◆ </span>}
-                              <span lang={language}>
-                                {index.get(id)?.title ??
-                                  t("assist:anchorMissing")}
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
+                    {Array.isArray(finding.node_ids) &&
+                      finding.node_ids.length > 0 && (
+                        <div className={styles.links}>
+                          <span className={styles.metadata}>
+                            {t("assist:involves")}
+                          </span>
+                          {finding.node_ids.map((id) => {
+                            const current =
+                              pointed?.item === item.id && pointed.node === id;
+                            return (
+                              <button
+                                key={id}
+                                type="button"
+                                className={styles.quiet}
+                                aria-pressed={current}
+                                disabled={!index.has(id)}
+                                onClick={() => {
+                                  setPointed({ item: item.id, node: id });
+                                  selectNode(id);
+                                }}
+                              >
+                                {current && <span aria-hidden="true">◆ </span>}
+                                <span lang={language}>
+                                  {index.get(id)?.title ??
+                                    t("assist:anchorMissing")}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
                   </div>
                 ) : (
                   <h2 className={styles.section}>{title}</h2>

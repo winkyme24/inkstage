@@ -663,14 +663,21 @@ export function Outline() {
     openingHelp.current = true;
     setHelpError(undefined);
     try {
-      if (node.data) {
-        await prepare(node.data);
+      const current = selected ? index.get(selected)?.node : undefined;
+      if (current) {
+        await prepare(current);
         await refresh();
       }
       if (!mounted.current) return;
       setParams(
         (previous) => {
-          const next = new URLSearchParams(previous);
+          const next =
+            selected && readOutlineSelection(previous).kind === "outline"
+              ? writeOutlineSelection(previous, {
+                  kind: "node",
+                  nodeId: selected,
+                })
+              : new URLSearchParams(previous);
           next.set("help", "tools");
           return next;
         },
@@ -679,7 +686,11 @@ export function Outline() {
     } catch (error) {
       if (mounted.current)
         setHelpError(
-          error instanceof ApiError ? error.message : t("errors:unexpected"),
+          error instanceof ApiError
+            ? error.code === "draft_unavailable"
+              ? t("assist:saveBeforeHelp")
+              : error.message
+            : t("errors:unexpected"),
         );
     } finally {
       openingHelp.current = false;

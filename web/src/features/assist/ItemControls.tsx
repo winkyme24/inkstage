@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router";
 import type { Api } from "../../api/client";
 import { ApiError, fieldErrors } from "../../api/errors";
 import { keys } from "../../api/keys";
@@ -16,6 +17,7 @@ import { useHelpDraft } from "./useHelpDraft";
 import styles from "./Help.module.css";
 
 type EditableState = Exclude<Item["state"], "picked">;
+type NoteDraft = { note: string; state: EditableState };
 
 // The state a tool produces is not necessarily available as an author action.
 const editableStates = {
@@ -27,6 +29,14 @@ const editableStates = {
   verdict: ["open"],
 } as const satisfies Record<Item["kind"], readonly EditableState[]>;
 export const noteResource = "assist-item-note";
+
+function recalledIdea(key: string) {
+  try {
+    return localStorage.getItem(key) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 export async function patchItem(
   api: Api,
@@ -74,6 +84,18 @@ export function ItemControls({
   const { t } = useTranslation();
   const api = useApi();
   const cache = useQueryClient();
+  const user = useSignedInUser();
+  const ideaKey = `inkstage:assist-idea:${user.id}:${projectId}:${item.id}`;
+  const [savedIdea, setSavedIdea] = useState(() => recalledIdea(ideaKey));
+  const noteDraft = useHelpDraft<NoteDraft>(
+    {
+      accountId: user.id,
+      projectId,
+      resource: noteResource,
+      resourceId: item.run_id + ":" + item.id,
+    },
+    title,
+  );
   const [recording, setRecording] = useState(false);
   const [idea, setIdea] = useState(false);
   const [dismissing, setDismissing] = useState(false);
@@ -115,13 +137,24 @@ export function ItemControls({
               {t("assist:dismiss")}
             </button>
           )}
-          <button
-            type="button"
-            className={styles.quiet}
-            onClick={() => setIdea(true)}
-          >
-            {t("assist:sendIdea")}
-          </button>
+          {savedIdea ? (
+            <Link
+              className={styles.quiet}
+              to={`/p/${projectId}/ideas/${savedIdea}`}
+            >
+              {t("assist:ideaSaved")}
+            </Link>
+          ) : (
+            item.state !== "dismissed" && (
+              <button
+                type="button"
+                className={styles.quiet}
+                onClick={() => setIdea(true)}
+              >
+                {t("assist:sendIdea")}
+              </button>
+            )
+          )}
         </div>
       )}
       <div className={styles.recordActions}>
@@ -133,6 +166,9 @@ export function ItemControls({
         >
           {t("assist:record")}
         </button>
+        {(noteDraft.changed || noteDraft.other) && (
+          <span className={styles.metadata}>{t("assist:noteDraftKept")}</span>
+        )}
         {(adopted ||
           (item.state !== "picked" &&
             (item.kind !== "finding" || item.state !== "open"))) && (
@@ -152,7 +188,7 @@ export function ItemControls({
         <RecordItem
           projectId={projectId}
           item={item}
-          title={title}
+          draft={noteDraft}
           close={() => setRecording(false)}
         />
       )}
@@ -161,6 +197,8 @@ export function ItemControls({
           projectId={projectId}
           item={item}
           title={title}
+          ideaKey={ideaKey}
+          sent={setSavedIdea}
           close={() => setIdea(false)}
         />
       )}
@@ -171,30 +209,20 @@ export function ItemControls({
 function RecordItem({
   item,
   projectId,
-  title,
+  draft,
   close,
 }: {
   item: Item;
   projectId: string;
-  title: string;
+  draft: ReturnType<typeof useHelpDraft<NoteDraft>>;
   close: () => void;
 }) {
   const { t, i18n } = useTranslation();
-  const user = useSignedInUser();
   const api = useApi();
   const cache = useQueryClient();
   const [error, setError] = useState<unknown>();
   const [busy, setBusy] = useState(false);
   const [tooLong, setTooLong] = useState(false);
-  const draft = useHelpDraft<{ note: string; state: EditableState }>(
-    {
-      accountId: user.id,
-      projectId,
-      resource: noteResource,
-      resourceId: item.run_id + ":" + item.id,
-    },
-    title,
-  );
   const states: readonly EditableState[] = editableStates[item.kind];
   const editable = !item.adoption_id && states.length > 1;
   const state =
@@ -357,11 +385,15 @@ function SendIdea({
   projectId,
   item,
   title,
+  ideaKey,
+  sent,
   close,
 }: {
   projectId: string;
   item: Item;
   title: string;
+  ideaKey: string;
+  sent: (id: string) => void;
   close: () => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -370,6 +402,7 @@ function SendIdea({
   const cache = useQueryClient();
   const [error, setError] = useState<unknown>();
   const [missing, setMissing] = useState(false);
+  const [dismissFailed, setDismissFailed] = useState(false);
   const draft = useHelpDraft<{ text: string }>(
     {
       accountId: user.id,
@@ -396,13 +429,21 @@ function SendIdea({
       ["network", "unexpected"].includes(error.code));
 
   async function send() {
-    if (!draft.ready) return false;
+    if (!draft.ready || unknown || dismissFailed) return false;
+    const existing = recalledIdea(ideaKey);
+    if (existing) {
+      sent(existing);
+      close();
+      return;
+    }
     if (!text.trim()) {
       setMissing(true);
       return false;
     }
     setError(undefined);
     try {
+      draft.change({ text });
+      let ideaId: string | undefined;
       await draft.save(async () => {
         const { data } = await api.POST("/api/projects/{project_id}/ideas", {
           params: { path: { project_id: projectId } },
@@ -414,7 +455,29 @@ function SendIdea({
             "unexpected",
             t("errors:writeOutcomeUnknown"),
           );
+        ideaId = data.id;
       });
+      if (!ideaId) return false;
+      sent(ideaId);
+      try {
+        localStorage.setItem(ideaKey, ideaId);
+      } catch {
+        // The receipt stays in the current view if storage is unavailable.
+      }
+      if (!item.adoption_id && item.state !== "dismissed") {
+        try {
+          await patchItem(api, projectId, item.run_id, item.id, {
+            state: "dismissed",
+          });
+        } catch {
+          setDismissFailed(true);
+          return false;
+        } finally {
+          void cache.invalidateQueries({
+            queryKey: runKeys.detail(projectId, item.run_id),
+          });
+        }
+      }
       close();
     } catch (failure) {
       if (!(failure instanceof DOMException && failure.name === "AbortError"))
@@ -433,6 +496,7 @@ function SendIdea({
       title={t("assist:sendIdea")}
       description={t("assist:sendIdeaHelp")}
       confirmLabel={t("assist:sendIdea")}
+      confirmDisabled={unknown || dismissFailed}
       onOpenChange={(open) => {
         if (!open) close();
       }}
@@ -476,6 +540,9 @@ function SendIdea({
         </Notice>
       )}
       {unknown && <Notice tone="warning">{t("assist:checkIdeas")}</Notice>}
+      {dismissFailed && (
+        <Notice tone="warning">{t("assist:ideaDismissFailed")}</Notice>
+      )}
     </ConfirmDialog>
   );
 }

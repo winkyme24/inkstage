@@ -71,6 +71,15 @@
   "dismiss": "Dismiss",
   "noteTooLong": "Keep the note within 500 characters.",
   "sendIdea": "Send to the idea pool",
+  "ideaSaved": "Open idea in the pool",
+  "ideaDismissFailed": "The idea is in the pool. The option’s decision could not be updated.",
+  "noteDraftKept": "Note draft kept on this device",
+  "saveBeforeHelp": "Save the current outline edit before asking for help.",
+  "invalidStretch": "This stretch has changed. Return to the outline and choose its ends again.",
+  "checkingPurpose": "Checking the node’s purpose…",
+  "needsPurpose": "Give this node a purpose in the outline first.",
+  "unreadableResult": "Inkstage couldn’t read this result. The run is still in your history.",
+  "unknownFinding": "Finding",
   "sendIdeaHelp": "Edit the text to keep in the idea pool.",
   "ideaText": "Idea text",
   "checkIdeas": "The idea may already exist. Check the idea pool before sending again.",
@@ -124,6 +133,6 @@
   "startAgain": "Set up another run",
   "cancelRun": "Cancel run",
   "erase": "Erase run",
-  "eraseHelp": "This erases the run and its results. Adopted nodes stay and can still be undone. Older backups may still contain this run.",
+  "eraseHelp": "This erases the run and its results. Older backups may still contain this run.",
   "activeRuns": "Active help runs"
 }
