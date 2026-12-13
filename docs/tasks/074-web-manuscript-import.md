@@ -21,6 +21,10 @@
 - Shared patterns: project page, field and action controls, notices, loading and error states, confirmation dialog.
 - Keys: scene reads and invalidation use the workbench's scene keys. The preview belongs to the selected browser file and its current choices.
 
+## Tab recovery
+
+The tab keeps only the import choices, scoped to the signed-in account, project and file digest. Reopening asks the author to reselect the file. The file bytes, decoded sample and report stay out of browser storage. A storage failure leaves the current choices available in the open wizard and is shown beside the preview.
+
 ## Out of scope
 
 The book and screenplay screens, exporting books, and changes to the reader.

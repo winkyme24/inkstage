@@ -1,6 +1,7 @@
 ﻿import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "../../api/errors";
 import { useApi } from "../../shell/api-context";
+import { useSignedInUser } from "../../shell/user-context";
 import {
   confirmManuscript,
   previewManuscript,
@@ -9,6 +10,13 @@ import {
 } from "./api";
 import type { Preview, Receipt, Removal, Selection } from "./api";
 
+import {
+  importFileHash,
+  importOptionsKey,
+  keepImportOptions,
+  readImportOptions,
+} from "./tab-options";
+
 type Checked = { selection: Selection; preview: Preview; attempt: number };
 
 export function useManuscriptImport(
@@ -16,6 +24,7 @@ export function useManuscriptImport(
   refreshScenes: () => void,
 ) {
   const api = useApi();
+  const { id: accountId } = useSignedInUser();
   const [selection, setSelection] = useState<Selection>();
   const [checked, setChecked] = useState<Checked>();
   const [checking, setChecking] = useState(false);
@@ -27,6 +36,9 @@ export function useManuscriptImport(
   const [busy, setBusy] = useState(false);
   const [uncertain, setUncertain] = useState<"confirm" | "remove">();
   const activeWrite = useRef(false);
+  const files = useRef(new WeakMap<File, string>());
+  const awaitingHash = useRef(new WeakSet<File>());
+  const [optionsStored, setOptionsStored] = useState(true);
   const enabled = attempt > 0 && !receipt && !uncertain;
   const current =
     checked?.selection === selection && checked?.attempt === attempt
@@ -40,14 +52,39 @@ export function useManuscriptImport(
     setCheckError(undefined);
     const timer = setTimeout(async () => {
       try {
+        if (!files.current.has(selection.file)) {
+          const hash = await importFileHash(selection.file);
+          if (controller.signal.aborted) return;
+          if (hash) {
+            files.current.set(selection.file, hash);
+            const key = importOptionsKey(accountId, projectId, hash);
+            const saved = readImportOptions(key);
+            if (saved) {
+              setSelection({ ...saved, file: selection.file });
+              return;
+            }
+          }
+        }
         const preview = await previewManuscript(
           api,
           projectId,
           selection,
           controller.signal,
         );
-        if (!controller.signal.aborted)
-          setChecked({ selection, preview, attempt });
+        if (controller.signal.aborted) return;
+        if (files.current.get(selection.file) !== preview.file_hash) {
+          const key = importOptionsKey(accountId, projectId, preview.file_hash);
+          files.current.set(selection.file, preview.file_hash);
+          const hadEdit = awaitingHash.current.delete(selection.file);
+          if (hadEdit) setOptionsStored(keepImportOptions(key, selection));
+          const saved = hadEdit ? undefined : readImportOptions(key);
+          if (saved) {
+            const restored = { ...saved, file: selection.file };
+            setSelection(restored);
+            return;
+          }
+        }
+        setChecked({ selection, preview, attempt });
       } catch (error) {
         if (
           !controller.signal.aborted &&
@@ -63,7 +100,7 @@ export function useManuscriptImport(
       controller.abort();
       clearTimeout(timer);
     };
-  }, [api, projectId, selection, attempt, enabled]);
+  }, [api, accountId, projectId, selection, attempt, enabled]);
 
   useEffect(() => {
     if (!selection && !busy) return;
@@ -83,6 +120,22 @@ export function useManuscriptImport(
 
   function choose(next: Selection | undefined, changedFile = false) {
     if (activeWrite.current || uncertain) return;
+    if (next) {
+      const fileHash = files.current.get(next.file);
+      if (fileHash) {
+        setOptionsStored(
+          keepImportOptions(
+            importOptionsKey(accountId, projectId, fileHash),
+            next,
+          ),
+        );
+      } else if (!changedFile) {
+        awaitingHash.current.add(next.file);
+        setOptionsStored(false);
+      } else {
+        setOptionsStored(!awaitingHash.current.has(next.file));
+      }
+    }
     setSelection(next);
     setCheckError(undefined);
     setWriteError(undefined);
@@ -175,6 +228,7 @@ export function useManuscriptImport(
     receipt,
     removal,
     busy,
+    optionsStored,
     uncertain,
     writeError,
     confirm,

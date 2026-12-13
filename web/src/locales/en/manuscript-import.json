@@ -121,7 +121,9 @@
   "back": "Previous step",
   "backToScenes": "Back to scenes",
   "leaveTitle": "Leave this import?",
-  "leaveHelp": "This clears the selected file and the choices made in this preview.",
-  "leaveUnknown": "The server may have created the scenes. Check the scene list before starting again. Leaving clears this preview and its choices.",
+  "leaveHelp": "To continue in this tab, choose the original file again. Your import choices will be restored.",
+  "leaveUnknown": "The server may have created the scenes. Check the scene list before starting again. Your import choices stay in this tab.",
+  "tabStorageFailed": "The browser could not keep the import choices for this tab. They are available while this import stays open.",
+  "leaveStorageFailed": "The browser could not keep your import choices. Leaving will clear them.",
   "leave": "Leave import"
 }

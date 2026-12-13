@@ -239,6 +239,11 @@ export function ManuscriptImport({
               <Notice>{t("manuscript-import:temporaryUpload")}</Notice>
             </>
           )}
+          {!flow.optionsStored && (
+            <Notice tone="warning">
+              {t("manuscript-import:tabStorageFailed")}
+            </Notice>
+          )}
           {importStep > 0 && importStep < 5 && flow.checkError && (
             <ErrorState
               heading="h2"
@@ -524,9 +529,11 @@ export function ManuscriptImport({
         onOpenChange={setClosing}
         title={t("manuscript-import:leaveTitle")}
         description={
-          uncertain
-            ? t("manuscript-import:leaveUnknown")
-            : t("manuscript-import:leaveHelp")
+          !flow.optionsStored
+            ? t("manuscript-import:leaveStorageFailed")
+            : uncertain
+              ? t("manuscript-import:leaveUnknown")
+              : t("manuscript-import:leaveHelp")
         }
         confirmLabel={t("manuscript-import:leave")}
         onConfirm={onClose}

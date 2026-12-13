@@ -4,7 +4,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { File as NodeFile } from "node:buffer";
-import { beforeAll, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import type { components } from "../src/api/schema";
 import "../src/features/scenes/scenes.route";
 import {
@@ -64,19 +64,21 @@ function preview({
   difference = 0,
   encoding = "utf-8",
   token = "preview-token",
+  fileHash = "file-hash",
   choices = baseChoices,
 }: {
   entries?: Schema["EntryPreview"][];
   difference?: number;
   encoding?: Schema["ManuscriptEncoding"];
   token?: string;
+  fileHash?: string;
   choices?: Schema["ImportChoices"];
 } = {}): Schema["ManuscriptPreview"] {
   return {
     kind: "text",
     encoding,
     sample: ["The bridge was quiet.", "A bell rang."],
-    file_hash: "file-hash",
+    file_hash: fileHash,
     token,
     entries,
     choices,
@@ -145,6 +147,7 @@ beforeAll(async () => {
   vi.stubGlobal("File", NodeFile);
 });
 vi.setConfig({ testTimeout: 30_000 });
+afterEach(() => window.sessionStorage.clear());
 
 it(
   "shows every step, accepts the displayed difference and removes unchanged scenes",
@@ -332,7 +335,11 @@ it("restores the earlier file and its choices after selecting a different file",
       ) as Schema["ImportChoices"];
       submitted.push({ file: file.name, choices });
       return HttpResponse.json(
-        preview({ choices, token: `preview-${submitted.length}` }),
+        preview({
+          choices,
+          token: `preview-${submitted.length}`,
+          fileHash: file.name,
+        }),
       );
     }),
   );
@@ -363,4 +370,85 @@ it("restores the earlier file and its choices after selecting a different file",
     file: "bell.txt",
     choices: { entries: [{ id: 1, heading: "Bell in fog" }] },
   });
+});
+
+it("restores tab choices only after verifying the reselected file and keeps the manuscript out of storage", async () => {
+  setup();
+  const submitted: Schema["ImportChoices"][] = [];
+  server.use(
+    http.post(`${endpoint}/preview`, async ({ request }) => {
+      const form = await request.formData();
+      const choices = JSON.parse(
+        String(form.get("choices")),
+      ) as Schema["ImportChoices"];
+      submitted.push(choices);
+      return HttpResponse.json(preview({ choices }));
+    }),
+  );
+  await renderWithProviders({ path });
+  await click("Import finished chapters");
+  await throughSample();
+  await click("Edit heading");
+  fireEvent.change(screen.getByRole("textbox", { name: "Chapter heading" }), {
+    target: { value: "Bell through the mist" },
+  });
+  const payload = Object.values(window.sessionStorage).join("\n");
+  expect(payload).toContain("Bell through the mist");
+  expect(payload).not.toContain("The bridge was quiet.");
+  expect(payload).not.toContain("Wind marks");
+  expect(payload).not.toContain("bell.txt");
+  expect(payload).not.toContain("preview-token");
+  await click("Back to scenes");
+  await click("Leave import");
+  await click("Import finished chapters");
+  upload();
+  await click("Read the decoded text");
+  await click("Check chapter breaks");
+  expect(
+    screen.getByRole("checkbox", { name: "Include Bell through the mist" }),
+  ).toBeVisible();
+  expect(submitted.slice(-2).map(({ entries }) => entries)).toEqual([
+    [],
+    [
+      {
+        id: 1,
+        heading: "Bell through the mist",
+        merge: false,
+        placement: "scene",
+      },
+    ],
+  ]);
+});
+
+it("keeps in-memory edits and warns when the browser refuses tab storage", async () => {
+  setup();
+  server.use(
+    http.post(`${endpoint}/preview`, () => HttpResponse.json(preview())),
+  );
+  await renderWithProviders({ path });
+  await click("Import finished chapters");
+  await throughSample();
+  await click("Edit heading");
+  const deny = vi
+    .spyOn(Object.getPrototypeOf(window.sessionStorage), "setItem")
+    .mockImplementation(() => {
+      throw new Error("Storage is full");
+    });
+  try {
+    fireEvent.change(screen.getByRole("textbox", { name: "Chapter heading" }), {
+      target: { value: "Bell on the quay" },
+    });
+    expect(
+      screen.getByRole("textbox", { name: "Chapter heading" }),
+    ).toHaveValue("Bell on the quay");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "The browser could not keep the import choices",
+    );
+    await click("Back to scenes");
+    expect(screen.getByRole("dialog")).toHaveTextContent(
+      "Leaving will clear them.",
+    );
+  } finally {
+    deny.mockRestore();
+  }
 });

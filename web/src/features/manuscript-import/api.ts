@@ -15,13 +15,13 @@ export type Finding = Schema["Finding"];
 export type SourcePlace = Schema["SourcePlace"];
 
 type Rules = Pick<Choices, "marker" | "one_chapter" | "sections_as_chapters">;
-export type Selection = {
-  file: File;
+export type ImportOptions = {
   encoding?: Encoding;
   rules: Rules;
   entriesBySplit: Record<string, readonly EntryChoice[]>;
   after: string;
 };
+export type Selection = ImportOptions & { file: File };
 
 export const encodings: readonly Encoding[] = [
   "utf-8",

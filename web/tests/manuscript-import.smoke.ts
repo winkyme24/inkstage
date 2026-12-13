@@ -21,6 +21,8 @@ const labels = {
     removed: "1 unchanged scene removed.",
     omitted: "Leave out",
     download: "Save report as text",
+    back: "Back to scenes",
+    leave: "Leave import",
     ending: "Include Chapter 2 South jetty",
     text: "Mira closed the blue gate.",
   },
@@ -39,6 +41,8 @@ const labels = {
     removed: "已移除 1 个未改动的场。",
     omitted: "这次不收",
     download: "保存报告为文本",
+    back: "返回正文",
+    leave: "离开导入",
     ending: "收录 第二章 南码头",
     text: "雨停后，林岚合上了蓝色的大门。",
   },
@@ -121,6 +125,23 @@ for (const locale of ["en", "zh-CN"] as const) {
         page.getByText(words.omitted, { exact: true }),
       ).toBeVisible();
       await capture(page, locale, "03-chapters");
+      await page.getByRole("button", { name: words.back, exact: true }).click();
+      await page
+        .getByRole("button", { name: words.leave, exact: true })
+        .click();
+      await page
+        .getByRole("button", { name: words.entry, exact: true })
+        .click();
+      await page.locator('input[type="file"]').setInputFiles({
+        name: "harbour.txt",
+        mimeType: "text/plain",
+        buffer: Buffer.from(source[locale]),
+      });
+      await page.getByRole("button", { name: words.read }).click();
+      await page.getByRole("button", { name: words.check }).click();
+      await expect(
+        page.getByRole("checkbox", { name: words.ending }),
+      ).not.toBeChecked();
       await page.getByRole("button", { name: words.report }).click();
       const before = await page.request.get(`${path}/scenes`);
       await expect(before).toBeOK();
