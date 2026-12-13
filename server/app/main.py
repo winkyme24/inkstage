@@ -30,6 +30,7 @@ from app.api.model_presets import router as model_presets_router
 from app.api.outline import router as outline_router
 from app.api.playground import router as playground_router
 from app.api.projects import router as projects_router
+from app.api.setup import router as setup_router
 from app.api.usage import router as usage_router
 from app.core.auth import enforce_request
 from app.core.config import Settings
@@ -127,6 +128,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     install_error_handlers(application)
     application.include_router(router)
     application.include_router(meta_router)
+    application.include_router(setup_router)
     application.include_router(auth_router)
     application.include_router(assist_router)
     application.include_router(tools_router)
