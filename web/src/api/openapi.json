@@ -4534,6 +4534,7 @@
           "volume_changed",
           "marks_restored",
           "start_retained",
+          "import_start_available",
           "volume_closed",
           "volume_moved",
           "scene_joined",

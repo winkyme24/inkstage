@@ -17,7 +17,6 @@ from app.services.output_data import (
     LayoutChange,
     LayoutMark,
     LayoutSettings,
-    MarkChange,
     NovelLayoutSettings,
     OutputForm,
     ReadingScene,
@@ -25,6 +24,7 @@ from app.services.output_data import (
 )
 from app.services.output_grouping import (
     leave_out_without_group_changes,
+    record_import_deletions,
     revise_grouping,
 )
 from app.services.projects import ProjectChildRepository, project_repository
@@ -153,6 +153,7 @@ class OutputLayouts:
         revision: int,
         *,
         record_deleted_marks: set[UUID] | None = None,
+        order_before_deletion: list[ReadingScene] | None = None,
     ) -> tuple[Layout, list[LayoutChange]]:
         from app.services.scenes import check_revision
 
@@ -165,24 +166,13 @@ class OutputLayouts:
         records = self._records(row, known)
         current = {mark.scene_id: mark for mark in old.marks}
         submitted = {mark.scene_id: mark for mark in marks}
-        # A bulk deletion removes these marks without moving them to neighbours.
-        for identifier in sorted(record_deleted_marks or ()):
-            if (
-                identifier in known
-                and identifier in current
-                and identifier not in submitted
-            ):
-                records[identifier] = ActRecord(
-                    scene_id=identifier,
-                    act="delete",
-                    before=None,
-                    after=None,
-                    marks=[
-                        MarkChange(
-                            scene_id=identifier, before=current[identifier], after=None
-                        )
-                    ],
-                )
+        notices = (
+            record_import_deletions(
+                order_before_deletion, record_deleted_marks, current, submitted, records
+            )
+            if order_before_deletion is not None and record_deleted_marks
+            else []
+        )
         toggled = {}
         for identifier in current.keys() | submitted.keys():
             baseline = current.get(identifier, LayoutMark(scene_id=identifier))
@@ -196,7 +186,6 @@ class OutputLayouts:
             else:
                 submitted[identifier] = before_toggle
 
-        notices: list[LayoutChange] = []
         order = await self._order() if toggled else []
         if toggled and not leave_out_without_group_changes(
             form, order, submitted, records, toggled

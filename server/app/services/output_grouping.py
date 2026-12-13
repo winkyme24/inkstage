@@ -3,6 +3,8 @@ from uuid import UUID
 
 from app.services.output_data import (
     ActRecord,
+    ImportNeighbour,
+    ImportRestore,
     LayoutAct,
     LayoutChange,
     LayoutChangeCode,
@@ -92,6 +94,159 @@ def _apply_mark(
         marks.pop(identifier, None)
     else:
         marks[identifier] = mark
+
+
+def _positions(order: list[UUID]) -> dict[UUID, Neighbours]:
+    return {
+        identifier: Neighbours(
+            left=order[index - 1] if index else None,
+            right=order[index + 1] if index + 1 < len(order) else None,
+        )
+        for index, identifier in enumerate(order)
+    }
+
+
+def record_import_deletions(
+    before: list[ReadingScene],
+    removed: set[UUID],
+    original: dict[UUID, LayoutMark],
+    remaining: dict[UUID, LayoutMark],
+    records: dict[UUID, ActRecord],
+) -> list[LayoutChange]:
+    order = [scene.id for scene in included(before, original)]
+    titles = {scene.id: scene.title for scene in before}
+    positions = _positions(order)
+    groups = chapters(before, original, "novel")
+    changes: dict[UUID, list[MarkChange]] = {}
+    breaks: list[UUID] = []
+    for identifier, position in positions.items():
+        left = position.left
+        mark = remaining.get(identifier)
+        if (
+            left is not None
+            and left in removed
+            and mark is not None
+            and mark.start == "continue"
+        ):
+            updated = mark.model_copy(update={"start": "join"})
+            remaining[identifier] = updated
+            changes.setdefault(left, []).append(
+                MarkChange(scene_id=identifier, before=mark, after=updated)
+            )
+            breaks.append(identifier)
+
+    def guard(identifier: UUID | None) -> ImportNeighbour | None:
+        if identifier is None:
+            return None
+        return ImportNeighbour(
+            original=original.get(identifier),
+            remaining=remaining.get(identifier),
+            removed=identifier in removed,
+        )
+
+    for identifier in sorted(removed):
+        deleted_position = positions.get(identifier)
+        if deleted_position is None or identifier not in original:
+            continue
+        records[identifier] = ActRecord(
+            scene_id=identifier,
+            act="delete",
+            before=deleted_position,
+            after=None,
+            marks=[
+                MarkChange(
+                    scene_id=identifier, before=original[identifier], after=None
+                ),
+                *changes.get(identifier, ()),
+            ],
+            import_restore=ImportRestore(
+                left=guard(deleted_position.left),
+                right=guard(deleted_position.right),
+                chapter_start=groups[identifier].first
+                if original[identifier].start == "continue"
+                else None,
+            ),
+        )
+    kept = _positions([identifier for identifier in order if identifier not in removed])
+    return [
+        LayoutChange(
+            form="novel",
+            code="break_added",
+            scene_id=identifier,
+            scene_title=titles[identifier],
+            previous_scene_id=left,
+            previous_scene_title=titles.get(left) if left is not None else None,
+        )
+        for identifier in breaks
+        for left in [kept[identifier].left]
+    ]
+
+
+def _restore_import_marks(
+    scene_id: UUID,
+    after: list[ReadingScene],
+    order: list[UUID],
+    marks: dict[UUID, LayoutMark],
+    records: dict[UUID, ActRecord],
+) -> list[UUID]:
+    positions = _positions(order)
+    pending = [scene_id]
+    checked: dict[UUID, ActRecord] = {}
+    while pending:
+        identifier = pending.pop()
+        if identifier in checked:
+            continue
+        record = records.get(identifier)
+        if record is None or record.import_restore is None or record.before is None:
+            return []
+        if positions.get(identifier) != record.before or any(
+            marks.get(change.scene_id) != change.after for change in record.marks
+        ):
+            return []
+        checked[identifier] = record
+        for neighbour, guard in (
+            (record.before.left, record.import_restore.left),
+            (record.before.right, record.import_restore.right),
+        ):
+            if neighbour is None or guard is None:
+                continue
+            current = marks.get(neighbour)
+            if current == guard.original:
+                continue
+            if not guard.removed:
+                if current != guard.remaining:
+                    return []
+            else:
+                other = records.get(neighbour)
+                if (
+                    other is None
+                    or other.import_restore is None
+                    or not any(
+                        change.scene_id == neighbour and change.before == guard.original
+                        for change in other.marks
+                    )
+                ):
+                    return []
+                pending.append(neighbour)
+
+    restored = marks.copy()
+    for record in checked.values():
+        for change in record.marks:
+            _apply_mark(restored, change.scene_id, change.before)
+    groups = chapters(after, restored, "novel")
+    for identifier, record in checked.items():
+        assert record.import_restore is not None
+        group = groups.get(identifier)
+        if group is None or (
+            record.import_restore.chapter_start is not None
+            and group.first != record.import_restore.chapter_start
+        ):
+            return []
+    marks.clear()
+    marks.update(restored)
+    for identifier in checked:
+        del records[identifier]
+    return [identifier for identifier in order if identifier in checked]
 
 
 def _affected_scenes(
@@ -196,9 +351,55 @@ def revise_grouping(
     new_order = [scene.id for scene in included(after, marks)]
     origin = _neighbours(old_order, scene_id)
     destination = _neighbours(new_order, scene_id)
-    record = records.pop(scene_id, None)
-
     titles = {scene.id: scene.title for scene in [*before, *after]}
+    candidate = records.get(scene_id)
+    if (
+        act == "restore"
+        and candidate is not None
+        and candidate.import_restore is not None
+        and (
+            restored_ids := _restore_import_marks(
+                scene_id, after, new_order, marks, records
+            )
+        )
+    ):
+        groups = chapters(after, marks, form)
+        affected = _affected_scenes(old_groups, groups, previous, marks, titles)
+        return [
+            LayoutChange(
+                form=form,
+                code="marks_restored",
+                scene_id=identifier,
+                scene_title=titles.get(identifier),
+                other_scene_id=groups[identifier].first,
+                other_scene_title=titles.get(groups[identifier].first),
+                chapter=groups[identifier].name,
+                volume=_volume_name(groups[identifier].volume, marks, titles),
+                affected_scene_ids=affected if identifier == scene_id else [],
+            )
+            for identifier in restored_ids
+        ]
+    record = records.pop(scene_id, None)
+    import_record = (
+        record
+        if act == "restore" and record is not None and record.import_restore is not None
+        else None
+    )
+    saved_mark = (
+        next(
+            (
+                change.before
+                for change in import_record.marks
+                if change.scene_id == scene_id
+            ),
+            None,
+        )
+        if import_record is not None
+        else None
+    )
+    untouched = import_record is not None and all(
+        previous.get(change.scene_id) == change.after for change in import_record.marks
+    )
     notices: list[LayoutChange] = []
 
     def announce(
@@ -229,19 +430,10 @@ def revise_grouping(
 
     if (
         record is not None
+        and record.import_restore is None
         and REVERSE_ACT[record.act] == act
-        and (
-            (record.after == origin and record.before == destination)
-            # A position-independent delete record only removes this scene's mark.
-            or (
-                act == "restore"
-                and record.before is None
-                and record.after is None
-                and len(record.marks) == 1
-                and record.marks[0].scene_id == scene_id
-                and record.marks[0].after is None
-            )
-        )
+        and record.after == origin
+        and record.before == destination
         and all(
             previous.get(change.scene_id) == change.after for change in record.marks
         )
@@ -383,9 +575,16 @@ def revise_grouping(
 
     mark = marks.get(scene_id, LayoutMark(scene_id=scene_id))
     joined = departing and original.start in {"join", "continue"}
+    broken_import = (
+        untouched and saved_mark is not None and saved_mark.start == "continue"
+    )
     # An unmarked screenplay scene already joins the episode before it.
     default_join = inside and form == "screenplay" and mark.start is None
-    if destination is not None and (inside or joined) and not default_join:
+    if (
+        destination is not None
+        and (inside or joined or broken_import)
+        and not default_join
+    ):
         update: dict[str, object] = {"start": "join" if left is not None else "chapter"}
         if mark.start == "volume":
             announce(
@@ -458,8 +657,17 @@ def revise_grouping(
             _volume_name(group.volume, marks, titles),
             previous_scene=new_previous[identifier],
         )
+    if broken_import and current is not None:
+        announce("break_added", current.first, current.name, previous_scene=left)
 
-    if record is not None and current is not None:
+    if import_record is not None and saved_mark is not None and current is not None:
+        announce(
+            "import_start_available",
+            current.first,
+            saved_mark.heading or saved_mark.title,
+            saved_mark.volume_heading or saved_mark.volume_title,
+        )
+    elif record is not None and current is not None:
         holder = next(
             (
                 groups[change.scene_id]
@@ -522,7 +730,36 @@ def revise_grouping(
         for identifier in sorted(previous.keys() | marks.keys())
         if previous.get(identifier) != marks.get(identifier)
     ]
-    if changes or any(identifier != scene_id for identifier in affected):
+    if (
+        untouched
+        and import_record is not None
+        and (current_mark := marks.get(scene_id)) != saved_mark
+        and import_record.before is not None
+        and import_record.import_restore is not None
+        and all(
+            neighbour is None
+            or guard is None
+            or guard.removed
+            or previous.get(neighbour) in (guard.original, guard.remaining)
+            for neighbour, guard in (
+                (import_record.before.left, import_record.import_restore.left),
+                (import_record.before.right, import_record.import_restore.right),
+            )
+        )
+    ):
+        # Keep the original snapshot while the other imported pieces are absent.
+        # The scene's provisional mark is now the value a later restore must see.
+        records[scene_id] = import_record.model_copy(
+            update={
+                "marks": [
+                    change.model_copy(update={"after": current_mark})
+                    if change.scene_id == scene_id
+                    else change
+                    for change in import_record.marks
+                ]
+            }
+        )
+    elif changes or any(identifier != scene_id for identifier in affected):
         records[scene_id] = ActRecord(
             scene_id=scene_id, act=act, before=origin, after=destination, marks=changes
         )

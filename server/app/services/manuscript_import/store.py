@@ -406,19 +406,23 @@ async def remove_manuscript(store: SceneStore, import_id: UUID) -> RemovedManusc
         await store.live.update_many(
             removed, deleted_at=now, updated_at=now, revision=2
         )
-        new_layout, _ = await layouts.save(
+        new_layout, breaks = await layouts.save(
             "novel",
             new_settings,
             [mark for mark in previous.marks if mark.scene_id not in removed_ids],
             previous.revision,
             record_deleted_marks=removed_ids,
+            order_before_deletion=before,
         )
-        changes = _changed_memberships(
-            before,
-            previous,
-            [scene for scene in before if scene.id not in removed_ids],
-            new_layout,
-        )
+        changes = [
+            *breaks,
+            *_changed_memberships(
+                before,
+                previous,
+                [scene for scene in before if scene.id not in removed_ids],
+                new_layout,
+            ),
+        ]
     return RemovedManuscript(
         removed_scene_ids=removed,
         kept_scene_ids=kept,

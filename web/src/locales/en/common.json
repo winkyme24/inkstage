@@ -251,6 +251,7 @@
       "marks_restored": "Grouping marks restored",
       "scene_joined": "Scene joined a chapter",
       "start_retained": "The chapter or volume start stayed where it was",
+      "import_start_available": "The original import grouping is available for review",
       "volume_changed": "Volume membership changed",
       "volume_closed": "Volume closed",
       "volume_empty": "Volume has no chapters",

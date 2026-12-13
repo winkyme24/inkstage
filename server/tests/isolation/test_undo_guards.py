@@ -151,6 +151,11 @@ def test_card_reference_fields_are_all_accounted_for() -> None:
         "marks.scene_id",
         "marks.before.scene_id",
         "marks.after.scene_id",
+        "import_restore.left.original.scene_id",
+        "import_restore.left.remaining.scene_id",
+        "import_restore.right.original.scene_id",
+        "import_restore.right.remaining.scene_id",
+        "import_restore.chapter_start",
     }
     assert uuid_paths(Receipt.model_json_schema()) == {
         "changes.scene_id",

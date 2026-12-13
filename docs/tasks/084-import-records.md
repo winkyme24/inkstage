@@ -8,6 +8,7 @@
 
 - Move import receipts from the novel layout settings to an owned, project-scoped table. Migrate existing active and removed receipts and preserve confirmation retries, import history, and removal behavior. Keep receipts out of project bundles.
 - Record the original chapter marks when untouched scenes are moved to the trash by import removal. Restore those marks through the ordinary scene restore action, preserving changes made to the layout after removal.
+- Restore the original marks once the recorded neighbours and marks match again. Until then, use ordinary grouping and show the original heading in the restore notice. A continuation also needs its original chapter start.
 
 ## Verification
 

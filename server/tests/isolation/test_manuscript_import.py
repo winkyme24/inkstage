@@ -5,6 +5,7 @@ import os
 import sys
 import tracemalloc
 from io import BytesIO
+from random import Random
 from time import perf_counter
 from uuid import UUID, uuid4
 from xml.etree.ElementTree import fromstring
@@ -383,39 +384,153 @@ async def test_import_can_be_removed_but_changed_marks_drafts_and_titles_stay(
     assert (await client.delete(f"{path}/{uuid4()}")).status_code == 404
 
 
+@pytest.mark.parametrize("seed", range(14))
 async def test_restore_imported_chapters_in_a_different_order(
-    client, manuscript_project, inline_manuscript_reader
+    client, manuscript_project, inline_manuscript_reader, seed
 ):
     root = manuscript_project[2]
     path = f"{root}/manuscript-import"
-    volume = "第一卷 Quiet water"
-    chapters = ["Chapter 1 Crossing", "Chapter 2 Shelter", "Chapter 3 Morning"]
+
+    async def add_scene(title: str) -> str:
+        scene = await client.post(
+            f"{root}/scenes", json={"title": title, "placement": {"placed": True}}
+        )
+        assert scene.status_code == 201, scene.text
+        return scene.json()["id"]
+
+    for index in range(seed % 3):
+        await add_scene(f"Earlier {index}")
     source = (
-        volume
+        "第一卷 Quiet water\nOpening epigraph.\nChapter 1 Crossing\n"
+        + "F" * 29_999
         + "\n"
-        + "\n".join(f"{name}\nStory {i}" for i, name in enumerate(chapters))
+        + "A" * 120
+        + "\nChapter 2 Shelter\nStory B\n第二卷 Lanterns\nChapter 3 Morning\nStory C"
     )
     preview = await post_preview(client, path, source)
     confirmed = await client.post(path, files=files(source, token=preview["token"]))
     assert confirmed.status_code == 201, confirmed.text
     import_id = confirmed.json()["import_id"]
     scene_ids = confirmed.json()["scene_ids"]
+    output = f"{root}/outputs/novel"
+    later = [await add_scene(f"Later {index}") for index in range(seed // 3 % 3)]
+    if later and seed % 2:
+        layout = (await client.get(f"{output}/layout")).json()
+        layout["marks"].append({"scene_id": later[0], "start": "continue"})
+        connected = await client.put(
+            f"{output}/layout",
+            json={key: layout[key] for key in ("settings", "marks", "revision")},
+        )
+        assert connected.status_code == 200, connected.text
+    original = await client.get(f"{output}/export", params={"format": "markdown"})
+    assert original.status_code == 200, original.text
+    original_marks = (await client.get(f"{output}/layout")).json()["marks"]
     removal = await client.delete(f"{path}/{import_id}")
     assert removal.status_code == 200, removal.text
     assert removal.json()["removed_scene_ids"] == scene_ids
 
-    for scene_id in reversed(scene_ids):
+    if seed == 13:
+        bundle = await client.get(
+            f"{root}/export", params={"format": "bundle", "history": True}
+        )
+        assert bundle.status_code == 200, bundle.text
+        copied = await client.post("/api/projects/import", json=bundle.json())
+        assert copied.status_code == 201, copied.text
+        root = f"/api/projects/{copied.json()['project_id']}"
+        output = f"{root}/outputs/novel"
+    trashed = (await client.get(f"{root}/scenes", params={"deleted": True})).json()
+    assert len(trashed) == len(scene_ids)
+    Random(seed).shuffle(trashed)
+    for scene in trashed:
         restored = await client.post(
-            f"{root}/scenes/{scene_id}/restore", json={"revision": 2}
+            f"{root}/scenes/{scene['id']}/restore", json={"revision": scene["revision"]}
         )
         assert restored.status_code == 200, restored.text
 
-    exported = await client.get(
-        f"{root}/outputs/novel/export", params={"format": "markdown"}
-    )
+    exported = await client.get(f"{output}/export", params={"format": "markdown"})
     assert exported.status_code == 200, exported.text
-    headings = [line for line in exported.text.splitlines() if line.startswith("##")]
-    assert headings == [f"## {volume}", *(f"### {name}" for name in chapters)]
+    if seed == 13:
+        assert exported.text.splitlines()[1:] == original.text.splitlines()[1:]
+        return
+    assert exported.content == original.content
+    restored_marks = (await client.get(f"{output}/layout")).json()["marks"]
+    assert sorted(original_marks, key=lambda mark: mark["scene_id"]) == sorted(
+        restored_marks, key=lambda mark: mark["scene_id"]
+    )
+
+
+@pytest.mark.parametrize("cut", [False, True])
+async def test_import_restore_uses_ordinary_grouping_until_the_original_place_is_intact(
+    client, manuscript_project, inline_manuscript_reader, cut
+):
+    root = manuscript_project[2]
+    path = f"{root}/manuscript-import"
+    output = f"{root}/outputs/novel"
+    left, right = [
+        await client.post(
+            f"{root}/scenes", json={"title": title, "placement": {"placed": True}}
+        )
+        for title in ("Earlier", "Later")
+    ]
+    assert left.status_code == right.status_code == 201
+    left_id, right_id = left.json()["id"], right.json()["id"]
+    heading = "Chapter 2 Sample"
+    prose = ("R" * 29_900 + "\n" + "S" * 600) if cut else "Invented prose."
+    source = f"第一卷 Lanterns\n{heading}\n{prose}"
+    choices = {"after_scene_id": left_id}
+    preview = await post_preview(client, path, source, choices=choices)
+    confirmed = await client.post(
+        path, files=files(source, choices=choices, token=preview["token"])
+    )
+    assert confirmed.status_code == 201, confirmed.text
+    scene_ids = confirmed.json()["scene_ids"]
+    assert len(scene_ids) == (2 if cut else 1)
+    before = await client.get(f"{output}/export", params={"format": "markdown"})
+    assert before.status_code == 200, before.text
+    removed = await client.delete(f"{path}/{confirmed.json()['import_id']}")
+    assert removed.status_code == 200, removed.text
+    if not cut:
+        layout = (await client.get(f"{output}/layout")).json()
+        edited = await client.put(
+            f"{output}/layout",
+            json={
+                "settings": layout["settings"],
+                "revision": layout["revision"],
+                "marks": [{"scene_id": right_id, "start": "continue"}],
+            },
+        )
+        assert edited.status_code == 200, edited.text
+
+    restored = await client.post(
+        f"{root}/scenes/{scene_ids[-1]}/restore", json={"revision": 2}
+    )
+    assert restored.status_code == 200, restored.text
+    notices = restored.json()["layout_changes"]
+    assert all(notice["code"] != "marks_restored" for notice in notices)
+    assert any(notice["code"] == "break_added" for notice in notices)
+    offered = next(
+        notice for notice in notices if notice["code"] == "import_start_available"
+    )
+    if not cut:
+        assert offered["chapter"] == heading
+    report = await client.get(f"{output}/report", params={"include_contents": True})
+    assert report.status_code == 200, report.text
+    assert report.json()["contents"][0]["scenes"] == [
+        left_id,
+        scene_ids[-1],
+        *([] if cut else [right_id]),
+    ]
+    layout = (await client.get(f"{output}/layout")).json()
+    marks = {mark["scene_id"]: mark for mark in layout["marks"]}
+    assert marks[scene_ids[-1]]["start"] == "join"
+    if cut:
+        returned_start = await client.post(
+            f"{root}/scenes/{scene_ids[0]}/restore", json={"revision": 2}
+        )
+        assert returned_start.status_code == 200, returned_start.text
+        after = await client.get(f"{output}/export", params={"format": "markdown"})
+        assert after.status_code == 200, after.text
+        assert after.content == before.content
 
 
 async def test_manuscript_receipts_migrate_with_history_and_stay_out_of_bundles(
