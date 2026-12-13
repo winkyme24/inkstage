@@ -1,7 +1,17 @@
-from asyncio import Semaphore, get_running_loop, timeout, timeout_at
+from asyncio import (
+    FIRST_COMPLETED,
+    Semaphore,
+    create_task,
+    gather,
+    get_running_loop,
+    timeout,
+    timeout_at,
+    wait,
+)
 from uuid import NAMESPACE_OID, UUID, uuid5
 
 from fastapi import APIRouter, Request
+from starlette.requests import ClientDisconnect
 
 from app.core.auth import CurrentUser
 from app.core.errors import AppError
@@ -82,6 +92,11 @@ async def _body(request: Request) -> bytearray:
     return data
 
 
+async def _wait_for_disconnect(request: Request) -> None:
+    while (await request.receive())["type"] != "http.disconnect":
+        pass
+
+
 async def _prepare(
     request: Request,
     project_id: UUID,
@@ -102,23 +117,38 @@ async def _prepare(
             {"number": number},
         )
 
+    async def read(data: bytearray) -> Prepared:
+        async with slots:
+            return await run_reader(
+                request.app.state.reader_processes,
+                data,
+                request.headers.get("content-type", ""),
+                request.app.state.manuscript_key,
+                user.id,
+                project_id,
+                fallback_title=fallback_title,
+                confirming=confirming,
+            )
+
     try:
         async with timeout_at(deadline), uploads:
             data = await _body(request)
-            async with slots:
-                prepared = await run_reader(
-                    request.app.state.word_processes,
-                    data,
-                    request.headers.get("content-type", ""),
-                    request.app.state.manuscript_key,
-                    user.id,
-                    project_id,
-                    fallback_title=fallback_title,
-                    confirming=confirming,
-                )
+            reader = create_task(read(data))
+            disconnect = create_task(_wait_for_disconnect(request))
+            try:
+                done, _ = await wait((reader, disconnect), return_when=FIRST_COMPLETED)
+                if disconnect in done:
+                    disconnect.result()
+                    raise ClientDisconnect
                 if clock.time() >= deadline:
                     raise TimeoutError
-                return prepared
+                return reader.result()
+            finally:
+                disconnect.cancel()
+                reader.cancel()
+                await gather(disconnect, reader, return_exceptions=True)
+    except ClientDisconnect:
+        raise AppError("import.upload_cancelled", 499) from None
     except TimeoutError:
         raise AppError(
             "import.reader_timeout", 408, {"seconds": READER_TIMEOUT}

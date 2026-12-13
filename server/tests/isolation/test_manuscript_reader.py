@@ -8,13 +8,38 @@ from zipfile import ZIP_DEFLATED, ZipFile
 import pytest
 
 from app.core.errors import AppError
-from app.services.manuscript_import import word_archive
-from app.services.manuscript_import.chapters import plan_chapters
+from app.services.manuscript_import import chapters, word_archive
+from app.services.manuscript_import.chapters import heading_text, plan_chapters
 from app.services.manuscript_import.reader import COMPOUND, read_manuscript
 from app.services.manuscript_import.reader_data import ImportChoices, characters
 
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+
+
+@pytest.mark.parametrize(
+    ("line", "expected"),
+    [
+        ("  ## \t Harbour", ("Harbour", 1)),
+        ("#  ", ("", 0)),
+        ("# ", ("#", None)),
+        ("# Harbour\n", ("Harbour", 0)),
+        ("# Harbour\nLater", ("# Harbour\nLater", None)),
+    ],
+)
+def test_markdown_heading_preserves_whitespace_rules(line, expected):
+    assert heading_text(line, True) == expected
+
+
+def test_scene_cut_keeps_text_when_the_quote_lookback_is_exhausted(monkeypatch):
+    monkeypatch.setattr(chapters, "MAX_VERSION", 28)
+    monkeypatch.setattr(chapters, "MAX_QUOTE_LOOKBACK", 2)
+    text = "A voice said, “It is so.”』】）」 Then the lantern went out."
+    decoded = read_manuscript(f"Chapter 1 Lantern\n{text}".encode(), "sample.txt", None)
+    _, report, scenes, _ = plan_chapters(decoded, ImportChoices())
+    assert "".join(scene.text for scene in scenes) == text
+    assert len(scenes[0].text) == 28
+    assert report.figures.difference == 0
 
 
 def archive(parts: dict[str, str | bytes]) -> bytes:

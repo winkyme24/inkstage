@@ -38,7 +38,9 @@ CHAPTER_DELIMITERS = DELIMITERS + "，,｡–－"
 NUMBER_END = "。，,.．｡"
 NUMBER_PROSE = NUMBER_END + "“”‘’「」『』\"'"
 SENTENCE_END = "。．.，,！？!?｡"
-MARKDOWN = re.compile(r"^\s{0,3}(#{1,6})[ \t]+(.+)$")
+MARKDOWN_PREFIX = re.compile(r"^\s{0,3}(#{1,6})[ \t]++")
+CLOSING_SIGNS = "」』”’）》】"
+MAX_QUOTE_LOOKBACK = 64
 
 type Heading = Literal["volume", "chapter", "section"]
 
@@ -58,9 +60,26 @@ class Entry:
         ]
 
 
+def _markdown_heading(text: str) -> tuple[int, int, int, int] | None:
+    match = MARKDOWN_PREFIX.match(text)
+    if match is None:
+        return None
+    title_start = match.end()
+    title_end = len(text) - text.endswith("\n")
+    if title_start == title_end:
+        # A whitespace-only title formerly kept one space when there was room.
+        if title_start - match.end(1) < 2:
+            return None
+        title_start -= 1
+    if text.find("\n", title_start, title_end) != -1:
+        return None
+    return match.start(1), len(match[1]) - 1, title_start, title_end
+
+
 def heading_text(text: str, markdown: bool) -> tuple[str, int | None]:
-    if markdown and (match := MARKDOWN.match(text)):
-        return match[2].strip(), len(match[1]) - 1
+    if markdown and (parts := _markdown_heading(text)) is not None:
+        _, level, start, end = parts
+        return text[start:end].strip(), level
     return text.strip(), None
 
 
@@ -565,9 +584,10 @@ def _apply_heading_choices(
 
 
 def _normalize_heading(block: Block, markdown: bool) -> None:
-    if markdown and (match := MARKDOWN.match(block.text)):
-        prefix = block.text[match.start(1) : match.start(2)]
-        block.text = block.text[: match.start(1)] + match[2]
+    if markdown and (parts := _markdown_heading(block.text)) is not None:
+        marker, _, start, end = parts
+        prefix = block.text[marker:start]
+        block.text = block.text[:marker] + block.text[start:end]
         block.findings.append(
             Finding(
                 kind="markdown_marker",
@@ -703,12 +723,15 @@ def _pieces(chapter: Chapter, findings: list[Finding]) -> list[Chapter]:
         else:
             boundary = max(body.rfind(mark, start, upper) for mark in "。！？.!?；;")
             end = boundary + 1 if boundary >= start else upper
-            while end < upper and body[end] in "」』”’）》】":
+            while end < upper and body[end] in CLOSING_SIGNS:
                 end += 1
-            if end == upper and body[end] in "」』”’）》】" and end > start + 1:
-                end -= 1
-                while end > start + 1 and body[end] in "」』”’）》】":
+            if end == upper and body[end] in CLOSING_SIGNS:
+                lower = max(start + 1, upper - MAX_QUOTE_LOOKBACK)
+                while end > lower and body[end] in CLOSING_SIGNS:
                     end -= 1
+                # Long runs may cross a cut. Always leave enough progress.
+                if end == lower and body[end] in CLOSING_SIGNS and lower > start + 1:
+                    end = upper
             findings.append(
                 Finding(
                     kind="paragraph_cut",

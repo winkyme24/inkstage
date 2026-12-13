@@ -14,30 +14,30 @@ from starlette.concurrency import run_in_threadpool
 from app.core.app_error import AppError
 from app.services.manuscript_import.data import Prepared
 from app.services.manuscript_import.prepare import prepare
-from app.services.manuscript_import.reader import manuscript_kind, read_plan
+from app.services.manuscript_import.reader import manuscript_kind
 from app.services.manuscript_import.reader_data import (
     ManuscriptEntryKind,
     ManuscriptKind,
     ReaderPlan,
 )
-from app.services.manuscript_import.upload import Upload, parse_upload
-from app.services.manuscript_import.word_process import (
+from app.services.manuscript_import.reader_process import (
     FRAME,
     MAX_OPTIONS,
     MAX_REPLY,
-    WordError,
-    WordOptions,
-    WordReply,
+    ReaderError,
+    ReaderOptions,
+    ReaderReply,
 )
+from app.services.manuscript_import.upload import Upload, parse_upload
 
 logger = logging.getLogger(__name__)
 SERVER_ROOT = Path(__file__).resolve().parents[3]
-COMMAND = (sys.executable, "-B", "-m", "app.services.manuscript_import.word_process")
+COMMAND = (sys.executable, "-B", "-m", "app.services.manuscript_import.reader_process")
 IDLE_SECONDS = 60
 
 
 async def _exchange(
-    process: asyncio.subprocess.Process, data: bytes, options: WordOptions
+    process: asyncio.subprocess.Process, data: bytes, options: ReaderOptions
 ) -> bytes:
     assert process.stdin is not None and process.stdout is not None
     metadata = options.model_dump_json(exclude_defaults=True).encode()
@@ -50,11 +50,13 @@ async def _exchange(
     await process.stdin.drain()
     (size,) = FRAME.unpack(await process.stdout.readexactly(FRAME.size))
     if not 0 < size <= MAX_REPLY:
-        raise AppError("import.word_limits", 422)
+        if options.kind == "word":
+            raise AppError("import.word_limits", 422)
+        raise AppError("import.manuscript_too_large", 413)
     return await process.stdout.readexactly(size)
 
 
-class WordProcesses:
+class ReaderProcesses:
     def __init__(self) -> None:
         self._idle: tuple[asyncio.subprocess.Process, asyncio.TimerHandle] | None = None
         self._running: dict[asyncio.subprocess.Process, asyncio.Task[bytes] | None] = {}
@@ -138,7 +140,7 @@ class WordProcesses:
             self._retire(process)
         await asyncio.gather(*self._reaping.values())
 
-    async def read(self, data: bytes, options: WordOptions) -> ReaderPlan:
+    async def read(self, data: bytes, options: ReaderOptions) -> ReaderPlan:
         if self._closed:
             raise AppError("internal_error", 500)
         process = self._take_idle()
@@ -150,8 +152,9 @@ class WordProcesses:
                 process = await self._start()
             exchange = asyncio.create_task(_exchange(process, data, options))
             self._running[process] = exchange
-            result = WordReply.model_validate_json(await asyncio.shield(exchange)).root
-            if isinstance(result, WordError):
+            response = await asyncio.shield(exchange)
+            result = ReaderReply.model_validate_json(response).root
+            if isinstance(result, ReaderError):
                 raise AppError(
                     result.code,
                     result.status,
@@ -199,7 +202,7 @@ def warn_difference(prepared: Prepared) -> None:
 
 
 async def run_reader(
-    word: WordProcesses,
+    readers: ReaderProcesses,
     data: bytearray,
     content_type: str,
     key: bytes,
@@ -210,44 +213,24 @@ async def run_reader(
     confirming: bool,
 ) -> Prepared:
     upload, kind = await run_in_threadpool(_load_upload, data, content_type)
-    decoded = (
-        await word.read(
-            upload.file, WordOptions(choices=upload.choices, confirming=confirming)
-        )
-        if kind == "word"
-        else None
-    )
-
-    def finish() -> Prepared:
-        # Classification routes every possible ZIP or Word input to the worker.
-        manuscript = (
-            decoded
-            if decoded is not None
-            else read_plan(
-                upload.file,
-                upload.filename,
-                upload.encoding,
-                upload.choices,
-                confirming=confirming,
-            )
-        )
-        return prepare(
-            upload,
-            manuscript,
-            key,
-            owner,
-            project,
-            fallback_title=fallback_title,
+    manuscript = await readers.read(
+        upload.file,
+        ReaderOptions(
+            kind=kind,
+            encoding=upload.encoding,
+            choices=upload.choices,
             confirming=confirming,
-        )
-
-    local = asyncio.create_task(run_in_threadpool(finish))
-    try:
-        prepared = await asyncio.shield(local)
-    except asyncio.CancelledError:
-        # Keep the request's processing slot until the bounded local work ends.
-        with suppress(Exception):
-            await local
-        raise
+        ),
+    )
+    prepared = await run_in_threadpool(
+        prepare,
+        upload,
+        manuscript,
+        key,
+        owner,
+        project,
+        fallback_title=fallback_title,
+        confirming=confirming,
+    )
     warn_difference(prepared)
     return prepared

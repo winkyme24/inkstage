@@ -117,7 +117,7 @@ def observe_input(read):
 def observe(event, args):
     if event != 'cpython.run_module':
         return
-    if args != ('app.services.manuscript_import.word_process',):
+    if args != ('app.services.manuscript_import.reader_process',):
         return
     assert Path(sys.executable).resolve() == executable
     console_window = ctypes.windll.kernel32.GetConsoleWindow

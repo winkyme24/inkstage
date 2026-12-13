@@ -1,4 +1,4 @@
-"""Framed DOCX decoding for the isolated reader process."""
+"""Framed manuscript decoding for the isolated reader process."""
 
 import gc
 import struct
@@ -14,6 +14,8 @@ from app.services.manuscript_import.reader import read_plan
 from app.services.manuscript_import.reader_data import (
     MAX_UPLOAD,
     ImportChoices,
+    ManuscriptEncoding,
+    ManuscriptKind,
     ReaderPlan,
 )
 
@@ -24,23 +26,30 @@ MAX_REPLY = 192 * 1024 * 1024
 
 
 @dataclass
-class WordError:
+class ReaderError:
     code: str
     status: int
     params: dict[str, object]
     message_suffixes: tuple[str, ...] = ()
 
 
-class WordOptions(StrictFields):
+class ReaderOptions(StrictFields):
+    kind: ManuscriptKind
+    encoding: ManuscriptEncoding | None = None
     choices: ImportChoices
     confirming: bool
 
 
-class WordReply(RootModel[ReaderPlan | WordError]):
+class ReaderReply(RootModel[ReaderPlan | ReaderError]):
     pass
 
 
-WIRE_REPLY = TypeAdapter(WordReply)
+WIRE_REPLY = TypeAdapter(ReaderReply)
+FILENAMES: dict[ManuscriptKind, str] = {
+    "text": "upload.txt",
+    "markdown": "upload.md",
+    "word": "upload.docx",
+}
 
 
 def read_frame(source: BinaryIO, limit: int) -> bytes | None:
@@ -58,23 +67,31 @@ def exchange(source: BinaryIO, destination: BinaryIO) -> bool:
     raw_options = read_frame(source, MAX_OPTIONS)
     if raw_options is None:
         return False
-    options = WordOptions.model_validate_json(raw_options)
+    options = ReaderOptions.model_validate_json(raw_options)
     data = read_frame(source, MAX_UPLOAD)
     if data is None:
         return False
-    result: ReaderPlan | WordError
+    result: ReaderPlan | ReaderError
     try:
         result = read_plan(
-            data, "upload.docx", None, options.choices, confirming=options.confirming
+            data,
+            FILENAMES[options.kind],
+            options.encoding,
+            options.choices,
+            confirming=options.confirming,
         )
     except AppError as error:
-        result = WordError(
+        result = ReaderError(
             error.code, error.status, error.params, error.message_suffixes
         )
-    payload = WIRE_REPLY.dump_json(WordReply(result), exclude_defaults=True)
+    payload = WIRE_REPLY.dump_json(ReaderReply(result), exclude_defaults=True)
     if len(payload) > MAX_REPLY:
-        result = WordError("import.word_limits", 422, {})
-        payload = WordReply(result).model_dump_json().encode()
+        result = (
+            ReaderError("import.word_limits", 422, {})
+            if options.kind == "word"
+            else ReaderError("import.manuscript_too_large", 413, {})
+        )
+        payload = ReaderReply(result).model_dump_json().encode()
     destination.write(FRAME.pack(len(payload)))
     destination.write(payload)
     destination.flush()

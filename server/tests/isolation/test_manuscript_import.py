@@ -129,8 +129,9 @@ async def test_word_repeated_alternatives_are_read_and_reported(
     assert report["figures"]["difference"] == 0
 
 
+@pytest.mark.parametrize("name", ["sample.txt", "sample.md", "sample.docx"])
 async def test_reader_deadline_kills_process_before_the_refusal(
-    app, client, manuscript_project, monkeypatch
+    app, client, manuscript_project, monkeypatch, name
 ):
     children = []
     create = asyncio.create_subprocess_exec
@@ -149,7 +150,10 @@ async def test_reader_deadline_kills_process_before_the_refusal(
         )
         response = await client.post(
             f"{path}/preview",
-            files=files(document(paragraph("Sample")), name="sample.docx"),
+            files=files(
+                document(paragraph("Sample")) if name.endswith(".docx") else "Sample",
+                name=name,
+            ),
         )
     assert response.status_code == 408, response.text
     assert response.json()["error"]["code"] == "import.reader_timeout"
@@ -159,10 +163,10 @@ async def test_reader_deadline_kills_process_before_the_refusal(
     assert not app.state.manuscript_slots.locked()
     monkeypatch.setattr(manuscript_import, "READER_TIMEOUT", 60)
     await post_preview(client, path, "Sample")
-    assert len(children) == 1
+    assert len(children) == 2
 
 
-async def test_word_process_is_reused_then_reaped(
+async def test_reader_process_is_reused_across_formats_then_reaped(
     app, client, manuscript_project, monkeypatch
 ):
     children = []
@@ -175,10 +179,12 @@ async def test_word_process_is_reused_then_reaped(
 
     monkeypatch.setattr(asyncio, "create_subprocess_exec", observe)
     path = f"{manuscript_project[2]}/manuscript-import"
-    await post_preview(client, path, "First sample")
-    await post_preview(client, path, "# Sample\nSecond sample", name="sample.md")
-    assert not children
-
+    plain = await post_preview(client, path, "First sample")
+    markdown = await post_preview(
+        client, path, "# Sample\nSecond sample", name="sample.md"
+    )
+    assert plain["sample"][0] == "First sample"
+    assert markdown["sample"][0] == "# Sample\nSecond sample"
     first = await post_preview(
         client, path, document(paragraph("First sample")), name="sample.docx"
     )
@@ -200,8 +206,74 @@ async def test_word_process_is_reused_then_reaped(
     )
     assert len(children) == 2
     assert children[1].returncode is None
-    await app.state.word_processes.close()
+    await app.state.reader_processes.close()
     assert children[1].returncode is not None
+
+
+async def test_disconnect_reaps_the_worker_and_releases_the_only_reader_slot(
+    app, client, manuscript_project, monkeypatch
+):
+    children = []
+    starting = asyncio.Event()
+    gone = asyncio.Event()
+    create = asyncio.create_subprocess_exec
+
+    async def observe(*args, **kwargs):
+        child = await create(*args, **kwargs)
+        children.append(child)
+        starting.set()
+        return child
+
+    async def disconnecting(scope, receive, send):
+        uploaded = False
+
+        async def receive_with_disconnect():
+            nonlocal uploaded
+            if uploaded:
+                await gone.wait()
+                return {"type": "http.disconnect"}
+            message = await receive()
+            uploaded = message["type"] == "http.request" and not message.get(
+                "more_body"
+            )
+            return message
+
+        await app(scope, receive_with_disconnect, send)
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", observe)
+    monkeypatch.setattr(app.state, "manuscript_slots", asyncio.Semaphore(1))
+    monkeypatch.setattr(app.state, "manuscript_uploads", asyncio.Semaphore(1))
+    path = f"{manuscript_project[2]}/manuscript-import"
+    async with AsyncClient(
+        transport=ASGITransport(app=disconnecting),
+        base_url=client.base_url,
+        cookies=client.cookies,
+        headers=client.headers,
+    ) as leaving:
+        with monkeypatch.context() as stalled:
+            stalled.setattr(
+                worker, "COMMAND", (sys.executable, "-c", "import time; time.sleep(30)")
+            )
+            request = asyncio.create_task(
+                leaving.post(f"{path}/preview", files=files("Sample"))
+            )
+            try:
+                await asyncio.wait_for(starting.wait(), timeout=10)
+                assert app.state.manuscript_slots.locked()
+                assert (await client.get("/api/health")).status_code == 200
+                gone.set()
+                response = await asyncio.wait_for(request, timeout=5)
+                assert response.status_code == 499, response.text
+            finally:
+                if not request.done():
+                    request.cancel()
+                    await asyncio.gather(request, return_exceptions=True)
+    assert len(children) == 1 and children[0].returncode is not None
+    assert not app.state.manuscript_slots.locked()
+    assert not app.state.manuscript_uploads.locked()
+    assert (await post_preview(client, path, "Fresh sample"))["sample"][
+        0
+    ] == "Fresh sample"
 
 
 async def test_imported_version_is_first_in_numbered_history(
