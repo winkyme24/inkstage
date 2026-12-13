@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { PrimaryAction, QuietAction } from "../../shared/Actions";
 import { CardPicker } from "../../shared/CardPicker";
 import type { CardPickerSelection } from "../../shared/CardPicker";
 import { Dialog } from "../../shared/Dialog";
@@ -55,6 +56,19 @@ export function OutlinePicker({
       }}
       title={t("outline:editCards")}
       wide
+      actions={
+        <>
+          <QuietAction onClick={close}>{t("patterns:cancel")}</QuietAction>
+          <PrimaryAction
+            onClick={() => {
+              change(selection);
+              close();
+            }}
+          >
+            {t("patterns:save")}
+          </PrimaryAction>
+        </>
+      }
     >
       <CardPicker
         label={t("outline:involved")}
@@ -95,18 +109,6 @@ export function OutlinePicker({
             : undefined
         }
       />
-      <button type="button" onClick={close}>
-        {t("patterns:cancel")}
-      </button>
-      <button
-        type="button"
-        onClick={() => {
-          change(selection);
-          close();
-        }}
-      >
-        {t("patterns:save")}
-      </button>
     </Dialog>
   );
 }

@@ -157,6 +157,8 @@ export function Outline() {
   const [message, setMessage] = useState<string>();
   const [start, setStart] = useState<string>();
   const [showFilters, setShowFilters] = useState(false);
+  const [filterInput, setFilterInput] = useState("");
+  const filterComposing = useRef(false);
   const [filter, setFilter] = useState<Filters>({
     text: "",
     state: "",
@@ -262,12 +264,17 @@ export function Outline() {
           event.kind === "saved" &&
           draft.tabId === store.tabId &&
           event.revision !== undefined
-        )
+        ) {
           savedRevisions.current.set(draft.scope.resourceId, event.revision);
+          void cache.invalidateQueries({
+            queryKey: outlineKeys.contents(project.id),
+            exact: true,
+          });
+        }
         inspect();
       }
     });
-  }, [account.id, project.id, store]);
+  }, [account.id, cache, project.id, store]);
   useEffect(() => {
     if (!tree.data || !selected) return;
     view.current.node = selected;
@@ -692,7 +699,7 @@ export function Outline() {
           aria-expanded={showFilters}
           onClick={() => setShowFilters(!showFilters)}
         >
-          {t("outline:filter")}
+          {filtered ? t("outline:activeFilter") : t("outline:filter")}
         </button>
       </div>
       {showFilters && (
@@ -701,10 +708,22 @@ export function Outline() {
             {t("outline:filterText")}
             <input
               type="search"
-              value={filter.text}
-              onChange={(event) =>
-                setFilter({ ...filter, text: event.currentTarget.value })
-              }
+              value={filterInput}
+              onCompositionStart={() => {
+                filterComposing.current = true;
+              }}
+              onCompositionEnd={(event) => {
+                filterComposing.current = false;
+                const text = event.currentTarget.value;
+                setFilterInput(text);
+                setFilter((previous) => ({ ...previous, text }));
+              }}
+              onChange={(event) => {
+                const text = event.currentTarget.value;
+                setFilterInput(text);
+                if (!filterComposing.current)
+                  setFilter((previous) => ({ ...previous, text }));
+              }}
             />
           </label>
           <label>

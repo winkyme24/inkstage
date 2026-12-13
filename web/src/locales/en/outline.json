@@ -47,6 +47,7 @@
   "stretchRule": "Choose a later node with the same parent.",
   "takeOutRule": "A node with children must stay in the outline.",
   "filter": "Filter",
+  "activeFilter": "Filter (active)",
   "filterText": "Find text",
   "allStates": "All states",
   "pinnedOnly": "Pinned only",

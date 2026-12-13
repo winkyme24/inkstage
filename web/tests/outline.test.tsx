@@ -63,6 +63,23 @@ function mockOutline(tree = outline) {
 }
 
 useTestServer();
+
+it("keeps the tree steady during composition and labels an active filter", async () => {
+  mockOutline();
+  await renderWithProviders({ path: root });
+  await userEvent.click(await screen.findByRole("button", { name: "Filter" }));
+  const filter = screen.getByRole("searchbox", { name: "Find text" });
+  fireEvent.compositionStart(filter);
+  fireEvent.change(filter, { target: { value: "某个片段" } });
+  expect(screen.queryByText("No nodes match these filters.")).toBeNull();
+  fireEvent.compositionEnd(filter);
+  expect(
+    await screen.findByText("No nodes match these filters."),
+  ).toBeVisible();
+  const toggle = screen.getByRole("button", { name: "Filter (active)" });
+  await userEvent.click(toggle);
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+});
 afterEach(() => sessionStorage.clear());
 
 it.each(["blur", "close", "reopen"])(

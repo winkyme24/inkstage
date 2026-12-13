@@ -45,6 +45,7 @@
   "stretchRule": "请选择同级中靠后的节点。",
   "takeOutRule": "有下级的节点须留在脉络中。",
   "filter": "筛选",
+  "activeFilter": "筛选中",
   "filterText": "查找文字",
   "allStates": "全部状态",
   "pinnedOnly": "只看钉选",

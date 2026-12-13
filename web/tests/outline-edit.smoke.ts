@@ -219,6 +219,8 @@ for (const locale of ["en", "zh-CN"] as const) {
     await expect(page.getByText("东堤旧码头", { exact: true })).toBeVisible();
     await screenshot(page, `${locale}-1920-editor`);
 
+    const finalBody = manuscript + "她把木门轻轻带上。";
+    await body.fill(finalBody);
     await menu(labels.remove);
     await expect(
       page.getByRole("dialog", { name: labels.remove }),
@@ -245,6 +247,7 @@ for (const locale of ["en", "zh-CN"] as const) {
     await expect(putBack).toBeFocused();
     await putBack.press("Enter");
     await expect(row(title)).toBeFocused();
+    await expect(body).toHaveValue(finalBody);
     await expect(row("石阶下的字条")).toBeVisible();
     await menu(labels.remove);
     await confirm(labels.remove);
@@ -264,6 +267,7 @@ for (const locale of ["en", "zh-CN"] as const) {
     await screenshot(page, `${locale}-1920-restore-confirmation`);
     await confirm(labels.restoreEntry);
     await expect(row(title)).toBeFocused();
+    await expect(body).toHaveValue(finalBody);
     await expect(row("石阶下的字条")).toBeVisible();
 
     await page.getByRole("button", { name: labels.unplaced }).click();
