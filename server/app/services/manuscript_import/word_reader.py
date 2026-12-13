@@ -23,6 +23,7 @@ from app.services.manuscript_import.word_numbering import (
 
 R = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
 MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
+REL = "{http://schemas.openxmlformats.org/package/2006/relationships}"
 TEXT = {"t", "delText", "instrText", "delInstrText"}
 NOTES: dict[str, ManuscriptFinding] = {
     "footnote": "footnote",
@@ -155,10 +156,12 @@ class WordReader:
         styles: WordStyles,
         numbers: WordNumbers,
         notes: dict[tuple[str, str], tuple[SourcePlace, str]],
+        links: dict[str, str],
     ) -> None:
         self.styles = styles
         self.numbers = numbers
         self.notes = notes
+        self.links = links
         self.fields: list[FieldState] = []
         self.blocks: list[Block] = []
         self.paragraph = 0
@@ -308,7 +311,9 @@ class WordReader:
             case "hyperlink":
                 paragraph.report(
                     "link",
-                    detail=attribute(node, "anchor") or node.get(R + "id"),
+                    detail=attribute(node, "anchor")
+                    or self.links.get(node.get(R + "id", ""))
+                    or node.get(R + "id"),
                 )
                 self._children(paragraph, node)
             case "noBreakHyphen":
@@ -576,8 +581,23 @@ def read_word(data: bytes) -> Decoded:
                 characters=characters(outside_body),
             )
         )
-    reader = WordReader(WordStyles(styles), WordNumbers(numbers), notes)
+    relationships = archive.read("word/_rels/document.xml.rels")
+    links = (
+        {
+            identifier: target
+            for row in relationships
+            if row.tag == REL + "Relationship"
+            and row.get("Type") == R[1:-1] + "/hyperlink"
+            and (identifier := row.get("Id")) is not None
+            and (target := row.get("Target")) is not None
+        }
+        if relationships is not None
+        else {}
+    )
+    reader = WordReader(WordStyles(styles), WordNumbers(numbers), notes, links)
     reader.body(body)
+    if not reader.blocks and not findings:
+        raise AppError("import.empty_manuscript", 422)
     for state in reader.fields:
         findings.append(Finding(kind="empty_field", place=state.place))
     for (kind, identifier), (place, text) in reader.notes.items():

@@ -10,6 +10,7 @@ from app.core.errors import AppError
 from app.core.user_text import STORED_TEXT
 from app.services.manuscript_import.chapters import plan_chapters
 from app.services.manuscript_import.data import (
+    ImportReport,
     ManuscriptEntryKind,
     ManuscriptPreview,
     PlannedScene,
@@ -35,7 +36,12 @@ def prepare(
 ) -> tuple[Prepared, Upload]:
     upload = parse_upload(payload, content_type)
     decoded = read_manuscript(upload.file, upload.filename, upload.encoding)
+    visible = [block.text for block in decoded.blocks if block.structural]
+    # Excerpt the decoded text before heading and layout choices change it.
+    sample = [_sample(visible, 0), _sample(visible, sum(map(len, visible)) // 2)]
     entries, report, chapters, front = plan_chapters(decoded, upload.choices)
+    if len(front) > 20 or any(len(entry) > 30_000 for entry in front):
+        raise AppError("import.front_matter_limit", 422)
     checksum = hashlib.sha256(upload.file).hexdigest()
     claims = json.dumps(
         {
@@ -60,6 +66,9 @@ def prepare(
         ensure_ascii=True,
     ).encode("ascii")
     token = hmac.digest(key, claims, "sha256").hex()
+    matching_token = upload.token is not None and hmac.compare_digest(
+        upload.token, token
+    )
     mismatch = bool(
         report.figures.difference
         or report.entries_with_difference
@@ -72,23 +81,10 @@ def prepare(
             report.figures.difference,
             len(report.entries_with_difference),
         )
-    if confirming:
-        if upload.token is None or not hmac.compare_digest(upload.token, token):
-            raise AppError("import.preview_changed", 409)
-        if (mismatch or upload.accepted_difference is not None) and (
-            upload.accepted_difference != report.figures.difference
-        ):
-            raise AppError(
-                "import.difference_unaccepted",
-                422,
-                {"difference": report.figures.difference},
-            )
+    if confirming and matching_token:
+        check_acceptance(report, upload)
         if not chapters and not front:
             raise AppError("import.no_selection", 422)
-    visible = [block.text for block in decoded.blocks if block.structural]
-    # Choose the middle by character offset so huge unbroken paragraphs also
-    # supply a useful sample. Slice the stored blocks without joining the book.
-    sample = [_sample(visible, 0), _sample(visible, sum(map(len, visible)) // 2)]
     parts = Counter(chapter.entry_id for chapter in chapters)
     seen: Counter[int] = Counter()
     scenes: list[PlannedScene] = []
@@ -142,7 +138,7 @@ def prepare(
             numbered=chapter.numbered,
         )
         marks.append(mark)
-        if confirming:
+        if confirming and matching_token:
             version = VersionText.model_validate(
                 {"text": chapter.text}, context=STORED_TEXT
             )
@@ -153,6 +149,7 @@ def prepare(
                     "origin": "imported",
                     "saved_as": "imported",
                     "parent_ids": [],
+                    "ever_chosen": True,
                     "title": plan.title,
                     "content": version.model_dump(mode="json"),
                     "char_count": len(chapter.text),
@@ -168,7 +165,20 @@ def prepare(
         marks,
         versions,
         {chapter.entry_id for chapter in chapters if chapter.numbered},
+        hashlib.sha256(claims).hexdigest(),
+        matching_token,
     ), upload
+
+
+def check_acceptance(report: ImportReport, upload: Upload) -> None:
+    difference = report.figures.difference
+    if (
+        difference
+        or report.entries_with_difference
+        or report.difference_outside_entries
+        or upload.accepted_difference is not None
+    ) and upload.accepted_difference != difference:
+        raise AppError("import.difference_unaccepted", 422, {"difference": difference})
 
 
 def _sample(blocks: list[str], offset: int) -> str:

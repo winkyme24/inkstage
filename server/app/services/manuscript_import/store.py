@@ -1,3 +1,4 @@
+import hmac
 import json
 from collections import defaultdict
 from datetime import datetime
@@ -82,6 +83,7 @@ class Receipt(StrictFields):
     created_at: datetime
     chapter_count: int
     changes: list[LayoutChange]
+    claims_hash: str
     front_hash: str | None = None
     front_count: int = 0
 
@@ -99,6 +101,20 @@ def _receipt(
         report=prepared.preview.report,
         layout_changes=data.changes,
     )
+
+
+async def replay_manuscript(
+    store: SceneStore, import_id: UUID, prepared: Prepared
+) -> ImportedManuscript:
+    data = (
+        await OutputLayouts(store.session, store.project).manuscript_receipts()
+    ).get(str(import_id))
+    if data is not None:
+        receipt = Receipt.model_validate(data)
+        if hmac.compare_digest(receipt.claims_hash, prepared.claims_hash):
+            records = await SceneVersions(store).manuscript_records(import_id)
+            return _receipt(import_id, receipt, records, prepared)
+    raise AppError("import.preview_changed", 409)
 
 
 async def list_manuscripts(store: SceneStore) -> list[ManuscriptImportSummary]:
@@ -180,6 +196,7 @@ async def confirm_manuscript(
     ]
     receipt = Receipt(
         created_at=utc_now(),
+        claims_hash=prepared.claims_hash,
         chapter_count=sum(
             item.part == 1
             for item in prepared.preview.scenes

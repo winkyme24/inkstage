@@ -7,6 +7,7 @@ from time import perf_counter
 from uuid import UUID, uuid4
 
 import pytest
+from httpx import ASGITransport, AsyncClient
 
 from app.services.manuscript_import import prepare, word_archive
 from app.services.output_layouts import OutputLayouts
@@ -159,7 +160,9 @@ async def test_preview_confirm_binds_exact_file_choices_project_and_owner(
         await client.post(path, files=files(source, token=preview["token"]))
     ).status_code == 404
     assert (await client.delete(f"{path}/{imported['import_id']}")).status_code == 404
+    assert (await client.get(path)).status_code == 404
     other_path = f"/api/projects/{other_project}/manuscript-import"
+    assert (await client.get(other_path)).json() == []
     assert (
         await client.delete(f"{other_path}/{imported['import_id']}")
     ).status_code == 404
@@ -282,6 +285,7 @@ async def test_changed_encoding_changes_sample_and_keeps_project_empty(
             "import.word_invalid",
         ),
         (b"\xff", "a.txt", "import.encoding_invalid"),
+        (b"", "a.txt", "import.empty_manuscript"),
     ]:
         response = await client.post(f"{path}/preview", files=files(payload, name=name))
         assert response.status_code == 422
@@ -352,55 +356,212 @@ async def test_round_trip_preserves_headings_indents_empty_lines_and_continuatio
     assert read_back["report"]["figures"] == preview["report"]["figures"]
 
 
+async def test_manifest_lists_imports_and_concurrent_confirm_replays_receipt(
+    app,
+    client,
+    manuscript_project,
+):
+    owner, project_id, root = manuscript_project
+    path = f"{root}/manuscript-import"
+    source = (
+        "Preface\nChapter 1 Rain\n"
+        + "A" * 29_900
+        + "\n"
+        + "B" * 500
+        + "\nChapter 2 Wind\nBody"
+    )
+    choices = {"entries": [{"id": 1, "placement": "front_matter"}]}
+    preview = await post_preview(client, path, source, choices=choices)
+    assert (await client.get(path)).json() == []
+    assert [
+        (row["entry_id"], row["title"], row["part"], row["parts"], row["position"])
+        for row in preview["scenes"]
+    ] == [(2, "Rain", 1, 2, 1), (2, "Rain", 2, 2, 2), (3, "Wind", 1, 1, 3)]
+
+    async def confirm():
+        result = await client.post(
+            path, files=files(source, choices=choices, token=preview["token"])
+        )
+        assert result.status_code == 201, result.text
+        return result.json()
+
+    first, second = await asyncio.gather(confirm(), confirm())
+    assert first == second == await confirm()
+    assert first["import_id"] == preview["import_id"]
+    assert first["report"] == preview["report"]
+    app.state.manuscript_key = bytes(32)
+    assert await confirm() == first
+    wrong = await client.post(
+        path, files=files(source + "!", choices=choices, token=preview["token"])
+    )
+    assert wrong.status_code == 409
+    listed = await client.get(path)
+    assert listed.status_code == 200
+    [summary] = listed.json()
+    assert summary == {
+        "import_id": first["import_id"],
+        "created_at": summary["created_at"],
+        "chapter_count": 2,
+        "scene_count": 3,
+        "remaining_scene_count": 3,
+    }
+    assert (await client.delete(f"{path}/{first['import_id']}")).status_code == 200
+    [summary] = (await client.get(path)).json()
+    assert summary["remaining_scene_count"] == 0
+    assert (await client.get(f"{root}/scenes")).json() == []
+    assert await confirm() == first
+    async with project_writer(app.state.write_session_factory, owner, project_id) as (
+        session,
+        project,
+    ):
+        settings = (await OutputLayouts(session, project).get("novel")).settings
+        assert not settings.imported_front_matter
+
+
+async def test_front_matter_only_import_is_replayable_and_removable(
+    client, manuscript_project
+):
+    path = f"{manuscript_project[2]}/manuscript-import"
+    source = "Preface\nChapter 1 Rain\nBody"
+    choices = {
+        "entries": [
+            {"id": 1, "placement": "front_matter"},
+            {"id": 2, "placement": "omit"},
+        ]
+    }
+    preview = await post_preview(client, path, source, choices=choices)
+    form = files(source, choices=choices, token=preview["token"])
+    first = await client.post(path, files=form)
+    assert first.status_code == 201, first.text
+    assert first.json()["scene_ids"] == []
+    assert (await client.post(path, files=form)).json() == first.json()
+    [summary] = (await client.get(path)).json()
+    assert summary["scene_count"] == summary["chapter_count"] == 0
+    assert (await client.delete(f"{path}/{preview['import_id']}")).status_code == 200
+
+
+async def test_stalled_uploads_leave_processing_slots_free(
+    app, client, manuscript_project
+):
+    path = f"{manuscript_project[2]}/manuscript-import"
+    release = asyncio.Event()
+    ready = [asyncio.Event(), asyncio.Event()]
+
+    async def chunks(started):
+        yield b"--draft-boundary\r\n"
+        started.set()
+        await release.wait()
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url=str(client.base_url),
+        cookies=client.cookies,
+        headers=client.headers,
+    ) as stalled:
+        tasks = [
+            asyncio.create_task(
+                stalled.post(
+                    f"{path}/preview",
+                    content=chunks(started),
+                    headers={
+                        "Content-Type": "multipart/form-data; boundary=draft-boundary"
+                    },
+                )
+            )
+            for started in ready
+        ]
+        try:
+            async with asyncio.timeout(8):
+                await asyncio.gather(*(started.wait() for started in ready))
+                assert (await post_preview(client, path, "Working sample"))[
+                    "kind"
+                ] == "text"
+        finally:
+            release.set()
+            answers = await asyncio.gather(*tasks)
+        assert [answer.status_code for answer in answers] == [422, 422]
+
+
 @pytest.mark.skipif(
     os.getenv("INKSTAGE_MANUSCRIPT_BENCHMARK") != "1", reason="opt-in import benchmark"
 )
 @pytest.mark.parametrize("word", [False, True])
 async def test_large_manuscript_benchmark(client, manuscript_project, word):
     path = f"{manuscript_project[2]}/manuscript-import"
+    text_run = (
+        '<w:r><w:rPr><w:rFonts w:ascii="Sample"/><w:sz w:val="24"/></w:rPr>'
+        "<w:t>一一一一一一一一一一</w:t></w:r>"
+    )
+    short_paragraph = "<w:p>" + text_run * 3 + "</w:p>"
     source = "\n".join(
-        f"Chapter {number}\n" + "\n".join(["一" * 1000] * 30) for number in range(1, 26)
+        f"Chapter {number}\n" + "\n".join(["一" * 30] * 1000) for number in range(1, 26)
     )
     assert source.count("一") == 750_000
-    payload = document("".join(map(paragraph, source.splitlines()))) if word else source
+    payload = (
+        document(
+            "".join(
+                paragraph(f"Chapter {n}") + short_paragraph * 1000 for n in range(1, 26)
+            )
+        )
+        if word
+        else source
+    )
     options = {"name": "sample.docx" if word else "sample.txt"}
+    another = await create_project(client)
+    root = f"/api/projects/{another}/scenes"
+    scene = await client.post(root, json={"title": "Concurrent sample"})
+    assert scene.status_code == 201, scene.text
+    draft = f"{root}/{scene.json()['id']}/draft"
     running = True
-    delays = []
-    health_times = []
+    save_times = []
 
     async def ticker():
+        revision = 0
         while running:
             started = perf_counter()
+            response = await client.put(
+                draft, json={"revision": revision, "text": f"Sample {revision}"}
+            )
+            save_times.append(perf_counter() - started)
+            assert response.status_code == 200, response.text
+            revision += 1
             await asyncio.sleep(0.01)
-            delays.append(perf_counter() - started)
-            started = perf_counter()
-            assert (await client.get("/api/health")).status_code == 200
-            health_times.append(perf_counter() - started)
 
     tick = asyncio.create_task(ticker())
-    tracemalloc.start()
+    trace = os.getenv("INKSTAGE_MANUSCRIPT_TRACE") == "1"
+    if trace:
+        tracemalloc.start()
     try:
         started = perf_counter()
         preview = await post_preview(client, path, payload, **options)
         preview_time = perf_counter() - started
-        _, preview_peak = tracemalloc.get_traced_memory()
-        tracemalloc.reset_peak()
+        preview_peak = tracemalloc.get_traced_memory()[1] if trace else 0
+        if trace:
+            tracemalloc.reset_peak()
         started = perf_counter()
-        response = await client.post(
+        confirmed = await client.post(
             path, files=files(payload, token=preview["token"], **options)
         )
         confirm_time = perf_counter() - started
-        _, confirm_peak = tracemalloc.get_traced_memory()
+        confirm_peak = tracemalloc.get_traced_memory()[1] if trace else 0
+        assert confirmed.status_code == 201, confirmed.text
+        assert len(confirmed.json()["scene_ids"]) == 50
+        started = perf_counter()
+        removed = await client.delete(f"{path}/{confirmed.json()['import_id']}")
+        remove_time = perf_counter() - started
+        assert removed.status_code == 200, removed.text
+        assert len(removed.json()["removed_scene_ids"]) == 50
     finally:
-        tracemalloc.stop()
+        if trace:
+            tracemalloc.stop()
         running = False
         await tick
-    assert response.status_code == 201, response.text
-    assert len(response.json()["scene_ids"]) == 50
     print(
         f"{options['name']}: preview={preview_time:.3f}s "
-        f"peak={preview_peak / 1048576:.1f}MiB "
-        f"confirm={confirm_time:.3f}s peak={confirm_peak / 1048576:.1f}MiB "
-        f"longest loop interval={max(delays):.3f}s "
-        f"health requests={len(health_times)} slowest={max(health_times):.3f}s"
+        f"traced peak={preview_peak / 1048576:.1f}MiB "
+        f"confirm={confirm_time:.3f}s traced peak={confirm_peak / 1048576:.1f}MiB "
+        f"remove={remove_time:.3f}s "
+        f"concurrent saves={len(save_times)} max={max(save_times):.3f}s"
     )
+    if not trace:
+        assert max(save_times) < 1

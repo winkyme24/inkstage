@@ -274,6 +274,13 @@
       "omit": "Leave out"
     },
     "ManuscriptFinding": {
+      "encoding_mark": "Encoding marker",
+      "encoding_unreadable": "Unreadable encoded character",
+      "encoding_replacement": "Legacy encoding replacement",
+      "markdown_marker": "Markdown heading marker",
+      "doubtful_heading": "Possible heading",
+      "heading_break": "Break in heading",
+      "undefined_symbol": "Unmapped Word symbol",
       "contents": "Possible contents list",
       "undefined_number": "Unsupported automatic number",
       "added_number": "Automatic number written out",

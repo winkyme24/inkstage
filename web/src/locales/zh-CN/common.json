@@ -274,6 +274,13 @@
       "omit": "不导入"
     },
     "ManuscriptFinding": {
+      "encoding_mark": "编码标记",
+      "encoding_unreadable": "无法解码的字符",
+      "encoding_replacement": "旧编码字符转换",
+      "markdown_marker": "Markdown 标题标记",
+      "doubtful_heading": "疑似标题",
+      "heading_break": "标题内的换行",
+      "undefined_symbol": "无法转换的 Word 符号",
       "contents": "疑似目录",
       "undefined_number": "无法识别的自动编号",
       "added_number": "已写出的自动编号",

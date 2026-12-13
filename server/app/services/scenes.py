@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import select, true
+from sqlalchemy import case, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
@@ -349,9 +349,7 @@ class SceneStore:
         ordered = await self._placed()
         index = len(ordered)
         if after_id is not None:
-            anchor = await self.live.get(after_id)
-            if anchor.narrative_pos is None:
-                raise invalid_field("body.choices.after_scene_id", "reference_missing")
+            anchor = await self.manuscript_anchor(after_id)
             index = next(i + 1 for i, row in enumerate(ordered) if row.id == anchor.id)
         lower = (ordered[index - 1].narrative_pos or 0) if index else 0
         upper = (
@@ -364,10 +362,22 @@ class SceneStore:
             return [lower + step * (offset + 1) for offset in range(count)]
         if (len(ordered) + count) * POSITION_GAP > MAX_POSITION:
             raise AppError("internal_error", 500)
-        for offset, scene in enumerate(ordered):
-            position = (offset + 1 + (count if offset >= index else 0)) * POSITION_GAP
-            await self.all.update(scene.id, narrative_pos=position)
+        for start in range(0, len(ordered), 200):
+            positions = {
+                scene.id: (offset + 1 + (count if offset >= index else 0))
+                * POSITION_GAP
+                for offset, scene in enumerate(ordered[start : start + 200], start)
+            }
+            await self.all.update_many(
+                positions, narrative_pos=case(positions, value=Scene.id)
+            )
         return [(index + offset + 1) * POSITION_GAP for offset in range(count)]
+
+    async def manuscript_anchor(self, after_id: UUID) -> Scene:
+        anchor = await self.live.get(after_id)
+        if anchor.narrative_pos is None:
+            raise invalid_field("body.choices.after_scene_id", "reference_missing")
+        return anchor
 
     async def scenes_with_manuscript_links(self, scene_ids: list[UUID]) -> set[UUID]:
         linked: set[UUID] = set()

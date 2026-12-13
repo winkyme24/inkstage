@@ -4,7 +4,7 @@ from enum import Enum, auto
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import case, true
+from sqlalchemy import Uuid, case, literal, true
 from sqlalchemy.orm import defer
 
 from app.core.errors import AppError
@@ -617,7 +617,10 @@ class SceneVersions:
         assert self.format == "prose"
         records = await self._manuscripts().create_many(rows)
         for start in range(0, len(records), 200):
-            chosen = {row.scene_id: row.id for row in records[start : start + 200]}
+            chosen = {
+                row.scene_id: literal(row.id, Uuid)
+                for row in records[start : start + 200]
+            }
             await self.store.all.update_many(
                 chosen,
                 chosen_version_id=case(chosen, value=Scene.id),

@@ -273,6 +273,9 @@ def test_controls_report_each_code_point_and_preserve_breaks():
         ("chineseCountingThousand", 101, "%1", "一百零一"),
         ("upperLetter", 27, "%1", "AA"),
         ("lowerLetter", 2, "%1", "b"),
+        ("ideographTraditional", 3, "%1", "丙"),
+        ("japaneseCounting", 21, "%1", "二十一"),
+        ("japaneseCounting", 101, "%1", "百一"),
         ("unsupportedSample", 7, "%1", None),
     ],
 )
@@ -424,19 +427,24 @@ def test_markdown_chapters_section_choices_and_custom_marker():
         "（一） Section\nBody\n## Chapter 2\nEnd"
     )
     _, _, report, chapters, _ = plan(text, "sample.md")
-    assert [chapter.heading for chapter in chapters] == ["## 第一章 风", "## Chapter 2"]
-    assert chapters[0].volume_heading == "# 第一卷"
+    assert [chapter.heading for chapter in chapters] == ["第一章 风", "Chapter 2"]
+    assert chapters[0].volume_heading == "第一卷"
     assert (
         chapters[0].text
         == "  Opening\n### Lower style\n（甲） ordinary\n（一） Section\nBody"
     )
     assert report.sections_inside_chapters == 2
+    assert [
+        (item.place.line, item.text, item.characters)
+        for item in report.findings
+        if item.kind == "markdown_marker"
+    ] == [(1, "# ", 2), (2, "## ", 3), (8, "## ", 3)]
     _, _, report, chapters, _ = plan(text, "sample.md", sections_as_chapters=True)
     assert [chapter.heading for chapter in chapters] == [
-        "## 第一章 风",
-        "### Lower style",
+        "第一章 风",
+        "Lower style",
         "（一） Section",
-        "## Chapter 2",
+        "Chapter 2",
     ]
     assert report.sections_inside_chapters == 0
     _, _, _, chapters, _ = plan("1.\nFirst\n二、\nSecond")
@@ -527,3 +535,226 @@ def test_long_chapter_and_paragraph_are_split_without_losing_characters():
     _, _, report, chapters, _ = plan(heading + "\n" + first + "另" * 4000)
     assert chapters[0].text == first and chapters[1].text == "另" * 4000
     assert [item.kind for item in report.findings] == ["paragraph_cut"]
+
+
+def test_word_list_abstract_counters_and_start_override():
+    numbering = (
+        f'<w:numbering xmlns:w="{W}"><w:abstractNum w:abstractNumId="0">'
+        '<w:lvl w:ilvl="0"><w:start w:val="2"/><w:lvlText w:val="%1"/>'
+        '<w:suff w:val="space"/></w:lvl></w:abstractNum>'
+        '<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>'
+        '<w:num w:numId="2"><w:abstractNumId w:val="0"/></w:num>'
+        '<w:num w:numId="3"><w:abstractNumId w:val="0"/>'
+        '<w:lvlOverride w:ilvl="0"><w:startOverride w:val="4"/></w:lvlOverride>'
+        "</w:num></w:numbering>"
+    )
+    payload = document(
+        "".join(numbered_para("Sample", num, 0) for num in (1, 2, 3, 3, 1, 2)),
+        {"word/numbering.xml": numbering},
+    )
+    _, _, report, chapters, _ = plan(payload, "sample.docx", one_chapter=True)
+    assert chapters[0].text.splitlines() == [
+        f"{number} Sample" for number in (2, 3, 4, 5, 4, 5)
+    ]
+    assert report.figures.added == 12
+
+
+def numbered_para(text, num, level):
+    return paragraph(
+        text,
+        f'<w:pPr><w:numPr><w:ilvl w:val="{level}"/><w:numId w:val="{num}"/>'
+        "</w:numPr></w:pPr>",
+    )
+
+
+def test_word_list_level_restart_and_legal_numbering():
+    def level(index, format, pattern, other=""):
+        return (
+            f'<w:lvl w:ilvl="{index}"><w:start w:val="1"/><w:numFmt w:val="{format}"/>'
+            f'<w:lvlText w:val="{pattern}"/><w:suff w:val="space"/>{other}</w:lvl>'
+        )
+
+    numbering = (
+        f'<w:numbering xmlns:w="{W}"><w:abstractNum w:abstractNumId="0">'
+        + level(0, "upperLetter", "%1")
+        + level(1, "lowerLetter", "%1.%2")
+        + level(2, "lowerLetter", "%1.%2.%3", "<w:isLgl/>")
+        + level(3, "decimal", "%4", '<w:lvlRestart w:val="0"/>')
+        + level(4, "decimal", "%5", '<w:lvlRestart w:val="1"/>')
+        + '</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/>'
+        "</w:num></w:numbering>"
+    )
+    payload = document(
+        "".join(
+            numbered_para("X", 1, index)
+            for index in (0, 1, 1, 2, 2, 3, 4, 0, 1, 2, 3, 4)
+        ),
+        {"word/numbering.xml": numbering},
+    )
+    _, _, _, chapters, _ = plan(payload, "sample.docx", one_chapter=True)
+    assert [line.split()[0] for line in chapters[0].text.splitlines()] == [
+        "A",
+        "A.a",
+        "A.b",
+        "1.2.1",
+        "1.2.2",
+        "1",
+        "1",
+        "B",
+        "B.a",
+        "2.1.1",
+        "2",
+        "1",
+    ]
+
+
+def test_legacy_encodings_name_unreadable_units_and_mark():
+    samples = "～￥‧﹑¯⊕⊙∕﹨￠￡裏"
+    # HKSCS encodes a Cantonese character absent from the Windows Big5 table.
+    hkscs = "𨋢"
+    payload = (
+        ("Chapter 1\n" + samples).encode("cp950") + hkscs.encode("big5hkscs") + b"\xff!"
+    )
+    _, _, report, chapters, _ = plan(payload, encoding="big5")
+    assert chapters[0].text == samples + hkscs + "!"
+    assert [
+        (item.kind, item.detail, item.place.line, item.characters)
+        for item in report.findings
+    ] == [("encoding_unreadable", "FF", 2, 1)]
+    payload = "\ufeffChapter 1\n风".encode("gb18030") + b"\x80"
+    _, _, report, chapters, _ = plan(payload, encoding="gb18030")
+    assert chapters[0].text == "风€"
+    assert [(item.kind, item.place.line) for item in report.findings] == [
+        ("encoding_mark", 1),
+        ("encoding_replacement", 2),
+    ]
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "第三回他来的时候，天已经黑了。",
+        "第二回合，木剑更快……",
+        "后记得把门关上……",
+        "番外的客人不多。",
+        "引子弹的人走了。",
+        "第一部分银子已经送到。",
+        "第二章 你问什么？",
+        "第九回 " + "长" * 40,
+        "序言, 这可不是一封信！",
+    ],
+)
+def test_doubtful_heading_is_reported_and_retained(sentence):
+    _, entries, report, chapters, _ = plan(f"Chapter 1 Dawn\n{sentence}\nEnd")
+    assert len(entries) == 1
+    assert chapters[0].text == f"{sentence}\nEnd"
+    assert [
+        (finding.kind, finding.place.line, finding.characters)
+        for finding in report.findings
+    ] == [
+        ("doubtful_heading", 2, 0),
+    ]
+
+
+def test_contents_leaves_last_heading_and_markdown_title_separate():
+    _, _, report, chapters, _ = plan("Chapter 1 List\nChapter 2 Main\nBody")
+    assert [(row.heading, row.text) for row in chapters] == [
+        (None, "Chapter 1 List"),
+        ("Chapter 2 Main", "Body"),
+    ]
+    assert report.findings[0].place.line == 1
+    text = "# Book\n## Chapter 1 Dawn\nStory\n## Chapter 2 Dusk\nEnd"
+    _, _, _, chapters, _ = plan(text, "sample.md")
+    assert [row.heading for row in chapters] == [
+        None,
+        "Chapter 1 Dawn",
+        "Chapter 2 Dusk",
+    ]
+    assert chapters[0].text == "Book"
+    text = (
+        "第一卷 Dawn\n第一章 Start\n第二章 End\n"
+        "第一卷 Dawn\n第一章 Start\nStory\n第二章 End\nDone"
+    )
+    _, _, report, chapters, _ = plan(text)
+    assert [row.volume_heading for row in chapters] == [None, "第一卷 Dawn", None]
+    assert [item.place.line for item in report.findings if item.kind == "contents"] == [
+        1,
+        2,
+        3,
+    ]
+
+
+def test_word_symbols_bullets_and_black_ink():
+    numbering = (
+        f'<w:numbering xmlns:w="{W}"><w:abstractNum w:abstractNumId="0">'
+        '<w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/><w:lvlText w:val="&#xF06C;"/>'
+        '<w:suff w:val="space"/><w:rPr><w:rFonts w:ascii="Wingdings"/></w:rPr>'
+        '</w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/>'
+        "</w:num></w:numbering>"
+    )
+    markup = (
+        numbered_para("Sample", 1, 0)
+        + '<w:p><w:r><w:rPr><w:color w:val="000000"/></w:rPr>'
+        "<w:t>A</w:t><w:noBreakHyphen/><w:t>B</w:t>"
+        '<w:sym w:font="Symbol" w:char="F0B7"/><w:sym w:font="Unknown" w:char="F0AA"/>'
+        "</w:r></w:p>"
+    )
+    _, _, report, chapters, _ = plan(
+        document(markup, {"word/numbering.xml": numbering}),
+        "sample.docx",
+        one_chapter=True,
+    )
+    assert chapters[0].text == "● Sample\nA‑B•"
+    assert [(item.kind, item.detail, item.characters) for item in report.findings] == [
+        ("added_number", None, 0),
+        ("undefined_symbol", "Unknown: F0AA", 1),
+    ]
+
+
+def test_word_unclosed_field_alternate_box_deleted_mark_and_heading_break():
+    box = f"<w:pict><w:txbxContent>{paragraph('Box')}</w:txbxContent></w:pict>"
+    markup = (
+        '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr>'
+        "<w:r><w:t>Heading</w:t><w:br/><w:t>Line</w:t></w:r></w:p>"
+        "<w:p><w:pPr><w:rPr><w:del/></w:rPr></w:pPr>"
+        "<w:r><w:t>Join </w:t></w:r></w:p>"
+        + paragraph("me")
+        + "<w:p><w:pPr><w:rPr><w:del/></w:rPr></w:pPr>"
+        "<w:del><w:r><w:delText>Gone</w:delText></w:r></w:del></w:p>"
+        '<w:p><w:r><mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">'
+        f"<mc:Choice>{box}</mc:Choice><mc:Fallback>{box}</mc:Fallback>"
+        "</mc:AlternateContent><w:t>Next</w:t></w:r></w:p>"
+        '<w:p><w:r><w:fldChar w:fldCharType="begin"/><w:instrText>FIELD</w:instrText>'
+        "<w:t>After</w:t></w:r></w:p>"
+    )
+    _, _, report, chapters, _ = plan(document(markup), "sample.docx")
+    assert chapters[0].heading == "Heading Line"
+    assert chapters[0].text.startswith("Join me\nNext")
+    assert [item.text for item in report.findings if item.kind == "text_box"] == ["Box"]
+    assert any(
+        item.text == "After" and item.place.paragraph == 6 for item in report.findings
+    )
+    assert any(item.kind == "heading_break" for item in report.findings)
+    assert any(
+        item.kind == "empty_field" and item.place.paragraph == 6
+        for item in report.findings
+    )
+
+
+def test_forced_cut_keeps_closing_quote_with_sentence_and_names_paragraph():
+    text = "一" * 29_997 + "。」" + "二" * 30
+    _, _, report, chapters, _ = plan(f"Chapter 1\nLead\n{text}")
+    assert chapters[0].text.endswith("。」") or chapters[1].text.endswith("。」")
+    assert [
+        item.place.line for item in report.findings if item.kind == "paragraph_cut"
+    ] == [3]
+
+
+def test_word_element_cap_names_complexity(monkeypatch):
+    assert word_archive.reader_safe()
+    monkeypatch.setattr(word_archive, "MAX_ELEMENTS", 5)
+    with pytest.raises(AppError) as failure:
+        read_manuscript(
+            document(paragraph("One") + paragraph("Two")), "sample.docx", None
+        )
+    assert failure.value.code == "import.word_complexity"

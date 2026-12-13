@@ -3532,6 +3532,8 @@ export interface components {
         SourceList: components["schemas"]["Citation"][];
         /** SourcePlace */
         SourcePlace: {
+            /** Column */
+            column?: number | null;
             /** End */
             end?: number | null;
             /** Line */

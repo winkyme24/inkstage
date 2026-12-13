@@ -60,8 +60,8 @@ type EntryPlacement = Literal["scene", "front_matter", "prepend", "omit"]
 
 class EntryChoice(StrictFields):
     id: Annotated[StrictInt, Field(ge=1, le=MAX_ENTRIES)]
-    heading: Annotated[UserText, Field(pattern=r"^[^\r\n]*$")] | None = None
-    volume_heading: Annotated[UserText, Field(pattern=r"^[^\r\n]*$")] | None = None
+    heading: Annotated[UserText, Field(max_length=500, pattern=r"^[^\r\n]*$")] | None = None
+    volume_heading: Annotated[UserText, Field(max_length=500, pattern=r"^[^\r\n]*$")] | None = None
     placement: EntryPlacement = "scene"
     merge: bool = False
 
@@ -206,6 +206,7 @@ class Chapter:
     continuation: bool = False
     kind: ManuscriptEntryKind = "chapter"
     entry_id: int = 1
+    source_blocks: tuple[Block, ...] = ()
 
 
 @dataclass
@@ -216,6 +217,8 @@ class Prepared:
     marks: list[LayoutMark]
     versions: list[dict[str, object]]
     numbered_entries: set[int]
+    claims_hash: str
+    matching_token: bool
 
 
 def characters(text: str) -> int:

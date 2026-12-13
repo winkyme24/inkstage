@@ -1,4 +1,5 @@
 import re
+from bisect import bisect_right
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -92,6 +93,7 @@ def _heading_kinds(
         return {}, []
     headings: dict[int, Heading] = {}
     levels: dict[int, int] = {}
+    styled_chapters: list[int] = []
     explicit_markers: set[int] = set()
     markdown = decoded.kind == "markdown"
     for index, block in enumerate(decoded.blocks):
@@ -105,9 +107,13 @@ def _heading_kinds(
             continue
         kind, doubtful = _literal_heading(title, styled=depth is not None)
         if doubtful:
-            block.findings.append(Finding(kind="doubtful_heading", place=block.place))
+            block.findings.append(
+                Finding(kind="doubtful_heading", place=block.place, text=title[:240])
+            )
         if kind is not None:
             headings[index] = kind
+            if kind == "chapter" and depth is not None:
+                styled_chapters.append(depth)
         elif depth is not None:
             levels[index] = depth
 
@@ -128,8 +134,13 @@ def _heading_kinds(
             and (next_line in headings or levels.get(next_line, 0) > 0)
         ):
             del levels[first]
+            _normalize_heading(decoded.blocks[first], markdown=True)
     if levels:
-        minimum = min(levels.values())
+        minimum = (
+            min(*styled_chapters, *levels.values())
+            if styled_chapters
+            else min(levels.values())
+        )
         headings.update(
             {
                 index: "chapter" if depth == minimum else "section"
@@ -172,10 +183,20 @@ def _contents(
 ) -> None:
     if len(run) < 2:
         return
-    repeated = any(last[names[index]] > run[-1] for index in run)
-    if not repeated and sum(headings[index] == "chapter" for index in run) < 2:
+    repeated = [
+        offset for offset, index in enumerate(run) if last[names[index]] > run[-1]
+    ]
+    if repeated:
+        contents = run[: repeated[-1] + 1]
+    elif sum(headings[index] == "chapter" for index in run) >= 2:
+        final_chapter = next(
+            offset
+            for offset in range(len(run) - 1, -1, -1)
+            if headings[run[offset]] == "chapter"
+        )
+        contents = run[:final_chapter]
+    else:
         return
-    contents = run if repeated else run[:-1]
     for index in contents:
         block = decoded.blocks[index]
         block.findings.append(Finding(kind="contents", place=block.place))
@@ -272,7 +293,20 @@ def _pieces(chapter: Chapter, findings: list[Finding]) -> list[Chapter]:
         return [chapter]
     result: list[Chapter] = []
     start = 0
-    forced: list[int] = []
+    offsets: list[int] = []
+    position = 0
+    for block in chapter.source_blocks:
+        offsets.append(position)
+        position += len(block.text) + 1
+
+    def locate(offset: int) -> SourcePlace:
+        if not offsets:
+            return chapter.place
+        index = max(0, bisect_right(offsets, offset) - 1)
+        return chapter.source_blocks[index].place.model_copy(
+            update={"column": offset - offsets[index] + 1}
+        )
+
     while len(body) - start > MAX_VERSION:
         upper = start + MAX_VERSION
         end = body.rfind("\n", start + 1, upper + 1)
@@ -287,30 +321,33 @@ def _pieces(chapter: Chapter, findings: list[Finding]) -> list[Chapter]:
                 end -= 1
                 while end > start + 1 and body[end] in "」』”’）》】":
                     end -= 1
-            forced.append(end)
-            next_start = end
-        result.append(_piece(chapter, body[start:end], continuation=bool(result)))
-        start = next_start
-    result.append(_piece(chapter, body[start:], continuation=True))
-    for offset in forced:
-        findings.append(
-            Finding(
-                kind="paragraph_cut",
-                place=chapter.place,
-                detail=str(offset),
+            findings.append(
+                Finding(
+                    kind="paragraph_cut",
+                    place=locate(end),
+                    entry_id=chapter.entry_id,
+                    detail=str(end),
+                )
             )
+            next_start = end
+        result.append(
+            _piece(chapter, body[start:end], locate(start), continuation=bool(result))
         )
+        start = next_start
+    result.append(_piece(chapter, body[start:], locate(start), continuation=True))
     return result
 
 
-def _piece(chapter: Chapter, text: str, *, continuation: bool) -> Chapter:
+def _piece(
+    chapter: Chapter, text: str, place: SourcePlace, *, continuation: bool
+) -> Chapter:
     return Chapter(
         chapter.title,
         text,
         None if continuation else chapter.heading,
         None if continuation else chapter.volume_heading,
         chapter.numbered,
-        chapter.place,
+        place if continuation else chapter.place,
         continuation,
         chapter.kind,
         chapter.entry_id,
@@ -348,9 +385,10 @@ def plan_chapters(
     front: list[str] = []
     pending_volume: tuple[str, SourcePlace, int] | None = None
     pending_body: str | None = None
+    pending_blocks: tuple[Block, ...] = ()
 
     def flush_volume() -> None:
-        nonlocal pending_volume, pending_body
+        nonlocal pending_volume, pending_body, pending_blocks
         if pending_volume is not None:
             heading, place, entry_id = pending_volume
             chapters.append(
@@ -363,10 +401,12 @@ def plan_chapters(
                     place,
                     kind="volume_head",
                     entry_id=entry_id,
+                    source_blocks=pending_blocks,
                 )
             )
         pending_volume = None
         pending_body = None
+        pending_blocks = ()
 
     for index, entry in enumerate(entries, 1):
         parts = entry.blocks()
@@ -380,6 +420,7 @@ def plan_chapters(
         ):
             raise invalid_field("body.choices.entries", "manuscript_choice")
         body = _body(entry)
+        body_blocks = tuple(block for block in entry.body if block.structural)
         heading = entry.heading.text if entry.heading is not None else None
         volume = entry.volume.text if entry.volume is not None else None
         entry_findings = [
@@ -484,9 +525,20 @@ def plan_chapters(
                 previous.place,
                 kind=previous.kind,
                 entry_id=previous.entry_id,
+                source_blocks=(
+                    *previous.source_blocks,
+                    *pending_blocks,
+                    *(
+                        block
+                        for block in (entry.volume, entry.heading)
+                        if block is not None
+                    ),
+                    *body_blocks,
+                ),
             )
             pending_volume = None
             pending_body = None
+            pending_blocks = ()
             continue
         if volume is not None and index not in omitted_volumes:
             flush_volume()
@@ -498,6 +550,10 @@ def plan_chapters(
             continue
         if choice.placement == "prepend":
             pending_body = _combine(heading, body)
+            pending_blocks = (
+                *((entry.heading,) if entry.heading is not None else ()),
+                *body_blocks,
+            )
             continue
         volume_heading = pending_volume[0] if pending_volume is not None else None
         numbered = entry.kind == "chapter"
@@ -513,10 +569,12 @@ def plan_chapters(
                 place,
                 kind=entry.kind,
                 entry_id=index,
+                source_blocks=(*pending_blocks, *body_blocks),
             )
         )
         pending_volume = None
         pending_body = None
+        pending_blocks = ()
     flush_volume()
     chapters = [piece for chapter in chapters for piece in _pieces(chapter, findings)]
     total = _figures(

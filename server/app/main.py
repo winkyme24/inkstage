@@ -144,6 +144,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.state.settings = configured
     application.state.messages = load_messages()
     application.state.manuscript_key = token_bytes(32)
+    application.state.manuscript_uploads = Semaphore(4)
     application.state.manuscript_slots = Semaphore(2)
     install_error_handlers(application)
     application.add_middleware(ApiNosniff)
