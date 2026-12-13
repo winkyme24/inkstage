@@ -41,7 +41,7 @@ _HALF_WIDTH = re.compile(rf"(?<={_HAN})[,.?!:;()]|[,.?!:;()](?={_HAN})")
 @dataclass
 class NovelChapter:
     id: UUID
-    heading: str
+    heading: str | None
     volume: tuple[UUID, str] | None
     number: int | None
     scenes: list[AssemblyScene] = field(default_factory=list)
@@ -149,23 +149,25 @@ def analyse(ctx: OutputContext) -> NovelPlan:
         group = groups[scene.id]
         if group.first == scene.id:
             if group.volume == scene.id and mark:
-                heading, _ = volume_count.heading(
+                volume_heading, _ = volume_count.heading(
                     scene.id,
                     mark.volume_heading,
                     mark.volume_title or scene.title,
                     mark.volume_numbered,
                     report.heading_numbers,
                 )
-                check_text(heading, "volume_heading", scene.id)
-                volumes[scene.id] = (scene.id, heading)
-            heading, number = chapter_count.heading(
-                scene.id,
-                mark.heading if mark else None,
-                (mark.title if mark else None) or scene.title,
-                mark.numbered if mark else None,
-                report.heading_numbers,
-            )
-            check_text(heading, "chapter_heading", scene.id)
+                check_text(volume_heading, "volume_heading", scene.id)
+                volumes[scene.id] = (scene.id, volume_heading)
+            heading, number = None, None
+            if mark is None or mark.heading != "":
+                heading, number = chapter_count.heading(
+                    scene.id,
+                    mark.heading if mark else None,
+                    (mark.title if mark else None) or scene.title,
+                    mark.numbered if mark else None,
+                    report.heading_numbers,
+                )
+                check_text(heading, "chapter_heading", scene.id)
             by_id[scene.id] = NovelChapter(
                 scene.id,
                 heading,
@@ -458,7 +460,8 @@ def render_book(
         if chapter.volume is not None and chapter.volume[0] != last_volume:
             last_volume, heading = chapter.volume
             writer.heading(heading, 2)
-        writer.heading(chapter.heading, 3 if chapter.volume else 2)
+        if chapter.heading is not None:
+            writer.heading(chapter.heading, 3 if chapter.volume else 2)
         for separate, text, indent in chapter_texts(
             settings, marks, chapter, ctx.words["missing_text"]
         ):

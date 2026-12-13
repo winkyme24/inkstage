@@ -120,7 +120,12 @@ def prepare(
             start="continue"
             if chapter.continuation
             else ("volume" if chapter.volume_heading is not None else "chapter"),
-            heading=chapter.heading,
+            # An explicit blank suppresses the export's scene-title fallback.
+            heading=""
+            if not chapter.continuation
+            and not chapter.numbered
+            and chapter.heading is None
+            else chapter.heading,
             volume_heading=chapter.volume_heading,
             numbered=chapter.numbered,
         )

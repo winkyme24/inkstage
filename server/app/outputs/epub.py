@@ -182,14 +182,17 @@ def write_epub(book: Publication) -> bytes:
         _paragraphs(body, book.front)
         write_page(front, root)
         for index, section in enumerate(book.sections, 1):
-            page = Page(f"{section.kind}-{index:04}.xhtml", book.label(section.heading))
+            page = Page(
+                f"{section.kind}-{index:04}.xhtml", book.label(section.heading or "")
+            )
             pages.append(page)
-            if section.level == 1:
-                entries.append(page)
-            else:
-                entries[-1].children.append(page)
             root, body = _xhtml(page.label, book.language)
-            SubElement(body, f"h{section.level}").text = file_text(section.heading)
+            if section.heading is not None:
+                if section.level == 1:
+                    entries.append(page)
+                else:
+                    entries[-1].children.append(page)
+                SubElement(body, f"h{section.level}").text = file_text(section.heading)
             _paragraphs(body, section.body)
             write_page(page, root)
         archive_entry(

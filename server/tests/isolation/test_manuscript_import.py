@@ -4,8 +4,11 @@ import json
 import os
 import sys
 import tracemalloc
+from io import BytesIO
 from time import perf_counter
 from uuid import UUID, uuid4
+from xml.etree.ElementTree import fromstring
+from zipfile import ZipFile
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -487,6 +490,83 @@ async def test_round_trip_preserves_headings_indents_empty_lines_and_continuatio
         *lines[6:],
         "",
     ]
+
+
+async def test_export_preserves_unheaded_front_and_volume_prose(
+    client, manuscript_project
+):
+    root = manuscript_project[2]
+    path = f"{root}/manuscript-import"
+    opening, volume, epigraph, chapter, body = (
+        "Lights on the river.",
+        "第一卷 Lanterns",
+        "Every lamp needs a keeper.",
+        "第一章 Crossing",
+        "The ferry set out.",
+    )
+    lines = [opening, volume, epigraph, chapter, body]
+    source = "\n".join(lines)
+    preview = await post_preview(client, path, source)
+    assert preview["scenes"][0]["title"] == opening
+    confirmed = await client.post(path, files=files(source, token=preview["token"]))
+    assert confirmed.status_code == 201, confirmed.text
+
+    output = f"{root}/outputs/novel/export"
+    plain = await client.get(output, params={"format": "txt"})
+    assert plain.status_code == 200, plain.text
+    assert [line.strip() for line in plain.text.splitlines() if line.strip()][
+        1:
+    ] == lines
+    markdown = await client.get(output, params={"format": "markdown"})
+    assert markdown.status_code == 200, markdown.text
+    assert [line for line in markdown.text.splitlines() if line.startswith("#")][
+        1:
+    ] == [
+        f"## {volume}",
+        f"### {chapter}",
+    ]
+    assert all(markdown.text.count(text) == 1 for text in (opening, epigraph, body))
+
+    word = await client.get(output, params={"format": "docx"})
+    assert word.status_code == 200, word.text
+    with ZipFile(BytesIO(word.content)) as archive:
+        document = fromstring(archive.read("word/document.xml"))
+    ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
+    headings = []
+    for element in document.findall(".//w:body/w:p", ns):
+        style = element.find("w:pPr/w:pStyle", ns)
+        if style is not None and style.get(f"{{{ns['w']}}}val", "").startswith(
+            "Heading"
+        ):
+            headings.append(
+                "".join(node.text or "" for node in element.findall(".//w:t", ns))
+            )
+    assert headings == [volume, chapter]
+    assert len(document.findall(".//w:hyperlink", ns)) == 2
+    word_text = "".join(document.itertext())
+    assert all(word_text.count(text) == 1 for text in (opening, epigraph, body))
+
+    epub = await client.get(output, params={"format": "epub"})
+    assert epub.status_code == 200, epub.text
+    with ZipFile(BytesIO(epub.content)) as archive:
+        pages = [
+            fromstring(archive.read(name))
+            for name in archive.namelist()
+            if name.endswith(".xhtml") and name != "EPUB/nav.xhtml"
+        ]
+        contents = archive.read("EPUB/nav.xhtml").decode()
+    xhtml = "{http://www.w3.org/1999/xhtml}"
+    assert [
+        item.text
+        for page in pages[1:]
+        for item in page.iter()
+        if item.tag in {xhtml + "h1", xhtml + "h2"}
+    ] == [volume, chapter]
+    epub_text = "".join("".join(page.itertext()) for page in pages)
+    assert all(
+        epub_text.count(text) == 1 and text not in contents
+        for text in (opening, epigraph, body)
+    )
 
 
 async def test_manifest_lists_imports_and_concurrent_confirm_replays_receipt(
