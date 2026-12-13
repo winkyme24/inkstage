@@ -197,7 +197,7 @@ export function ScenePlan({
     : invalidReveal
       ? "brief.reveals"
       : undefined;
-  const errors = {
+  const errors: Partial<Record<PlanInput, string>> = {
     ...serverErrors,
     ...(checked && invalidTarget
       ? { "brief.target_length": t("scenes:targetInvalid") }
