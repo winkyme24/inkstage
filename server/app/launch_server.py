@@ -360,7 +360,8 @@ async def _run_server(
                         )
                     except PermissionError as exc:
                         # On Windows a reader can block replacement.
-                        if os.name != "nt" or exc.winerror not in {5, 32}:
+                        winerror = getattr(exc, "winerror", None)
+                        if os.name != "nt" or winerror not in {5, 32}:
                             raise
                         continue
                     break
