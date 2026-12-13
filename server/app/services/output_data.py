@@ -7,6 +7,15 @@ from pydantic import Field, StrictInt, model_validator
 from app.core.user_text import UserText
 from app.services.entity_data import StrictFields
 
+MAX_LAYOUT_HEADING = 500
+MAX_IMPORTED_FRONT_MATTER_ENTRIES = 20
+MAX_IMPORTED_FRONT_MATTER_CHARACTERS = 30_000
+
+LayoutHeading = Annotated[UserText, Field(max_length=MAX_LAYOUT_HEADING)]
+ImportedFrontMatter = Annotated[
+    UserText, Field(max_length=MAX_IMPORTED_FRONT_MATTER_CHARACTERS)
+]
+
 type OutputForm = Literal["novel", "screenplay"]
 type LayoutAct = Literal[
     "create", "move", "delete", "restore", "leave_out", "bring_back"
@@ -41,11 +50,11 @@ class LayoutChange(StrictFields):
 class LayoutMark(StrictFields):
     scene_id: UUID
     start: Literal["chapter", "volume", "join", "continue"] | None = None
-    heading: UserText | None = None
-    title: UserText | None = None
+    heading: LayoutHeading | None = None
+    title: LayoutHeading | None = None
     numbered: bool | None = None
-    volume_heading: UserText | None = None
-    volume_title: UserText | None = None
+    volume_heading: LayoutHeading | None = None
+    volume_title: LayoutHeading | None = None
     volume_numbered: bool | None = None
     left_out: bool = False
 
@@ -98,7 +107,7 @@ class ActRecord(StrictFields):
 
 class CommonLayoutSettings(StrictFields):
     schema_version: Literal[1] = 1
-    title: UserText | None = None
+    title: LayoutHeading | None = None
     author: UserText = ""
     synopsis: Annotated[UserText, Field(max_length=2000)] = ""
     note: Annotated[UserText, Field(max_length=1000)] = ""
@@ -110,7 +119,9 @@ class CommonLayoutSettings(StrictFields):
 
 class NovelLayoutSettings(CommonLayoutSettings):
     form: Literal["novel"] = "novel"
-    imported_front_matter: list[UserText] = Field(default_factory=list)
+    imported_front_matter: list[ImportedFrontMatter] = Field(
+        default_factory=list, max_length=MAX_IMPORTED_FRONT_MATTER_ENTRIES
+    )
     chapter_word: Literal["章", "回", "节", "none"] = "章"
     volume_word: Literal["卷", "部", "none"] = "卷"
     scene_break: Literal["empty_line", "mark", "none"] = "empty_line"
