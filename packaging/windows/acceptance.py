@@ -180,7 +180,11 @@ class Installation:
     def urls(self) -> list[str]:
         if not self.browser.is_file():
             return []
-        return self.browser.read_text(encoding="ascii").splitlines()
+        return [
+            url.strip()
+            for url in self.browser.read_text(encoding="ascii").splitlines()
+            if url.strip()
+        ]
 
     def start(self, program: Path) -> tuple[subprocess.Popen[bytes], dict, float]:
         previous = len(self.urls())
@@ -263,8 +267,15 @@ class Installation:
 
 
 def verify_setup_page(installation: Installation, instance: dict) -> None:
-    expected = f"{installation.origin}/setup#token={instance['setup_token']}"
-    assert instance["setup_token"] and installation.urls()[-1] == expected
+    assert instance["setup_token"], "The new home has no setup token."
+    actual = urlsplit(installation.urls()[-1])
+    assert f"{actual.scheme}://{actual.netloc}" == installation.origin, (
+        "The browser received the wrong origin."
+    )
+    assert actual.path == "/setup", "The browser did not receive the setup path."
+    assert actual.fragment == f"token={instance['setup_token']}", (
+        "The browser did not receive the current setup token."
+    )
     assert installation.json("/api/meta")["setup_required"] is True
     with installation.request("/setup") as response:
         assert response.headers.get_content_type() == "text/html"
