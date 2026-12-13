@@ -23,7 +23,7 @@
   "scenes.adaptation_no_scenes": "这次选中的场景都不符合改编条件。",
   "scenes.adaptation_scene_erased": "改编期间，场景或来源正文已不可用。",
   "scenes.adaptation_no_room": "当前可用的模型无法完整改编列表中的场景。请缩短或拆分这些场景，也可以确认只改编能容纳的场景。",
-  "scenes.adaptation_cut": "模型在完成改编前已达到输出上限。",
+  "scenes.adaptation_cut": "改编在完成前已达到输出上限。",
   "scenes.adaptation_check_conflict": "选用的正文或剧本已变更。请重新打开两个版本后再核对。",
   "scenes.budget_confirmation_stale": "这次预算确认已失效。运行可能已开始，请查看这一场的运行记录。",
   "scenes.budget_confirmation_used": "这次确认已经启动了运行，请打开该运行查看进度。",
