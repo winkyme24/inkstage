@@ -192,6 +192,9 @@ for (const locale of ["en", "zh-CN"] as const) {
         page.getByRole("button", { name: words.recover, exact: true }),
       ).toBeEnabled();
       expect(firstReceipt?.scene_ids).toHaveLength(1);
+      expect(firstReceipt?.remaining_scene_ids).toEqual(
+        firstReceipt?.scene_ids,
+      );
       await capture(page, locale, "08-lost-answer");
       await page
         .getByRole("button", { name: words.recover, exact: true })
@@ -233,6 +236,13 @@ for (const locale of ["en", "zh-CN"] as const) {
       await capture(page, locale, "07-remove");
       await page.getByRole("button", { name: words.removeConfirm }).click();
       await expect(page.getByText(words.removed)).toBeVisible();
+      await expect(
+        page
+          .getByRole("region", { name: words.earlier })
+          .getByText(locale === "zh-CN" ? "已撤掉这次导入" : "Import removed", {
+            exact: true,
+          }),
+      ).toBeVisible();
       if (locale === "en") {
         await page.unroute(`**${path}/manuscript-import`);
         await page.locator('input[type="file"]').setInputFiles({

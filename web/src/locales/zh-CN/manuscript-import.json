@@ -135,6 +135,7 @@
   "earlierHelp": "再次导入原稿前，请先核对此前的导入。",
   "importedChapters_other": "导入了 {{count, number}} 章",
   "remainingScenes": "原有 {{total}} 场，现存 {{remaining}} 场",
+  "importAlreadyRemoved": "已撤掉这次导入",
   "exactPlan": "将创建的场",
   "earlierPlanTitle": "此前的建场计划",
   "earlierPlan": "此前确认的是这份建场计划。",

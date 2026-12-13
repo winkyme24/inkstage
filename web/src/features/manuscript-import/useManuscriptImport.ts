@@ -135,7 +135,9 @@ export function useManuscriptImport(
   const differentPending =
     Boolean(pendingId) &&
     !pendingMatches &&
-    !history.data?.some(({ import_id }) => import_id === pendingId);
+    !history.data?.some(
+      ({ import_id, removed }) => import_id === pendingId && !removed,
+    );
 
   const rejectChangedFile = useCallback((failed: Selection) => {
     const before = lastChecked.current;
@@ -439,7 +441,11 @@ export function useManuscriptImport(
           });
           const refreshed = await history.refetch();
           if (refreshed.isError) return null;
-          if (refreshed.data?.some(({ import_id }) => import_id === pendingId))
+          if (
+            refreshed.data?.some(
+              ({ import_id, removed }) => import_id === pendingId && !removed,
+            )
+          )
             return null;
         }
         pendingWrites.current.set(pendingKey, preview.import_id);

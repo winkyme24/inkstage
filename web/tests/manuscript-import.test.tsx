@@ -236,6 +236,7 @@ it(
           {
             import_id: "import-1",
             scene_ids: [scene.id],
+            remaining_scene_ids: [scene.id],
             report: result.report,
             layout_changes: [],
           } satisfies Schema["ImportedManuscript"],
@@ -349,6 +350,7 @@ it("retries import history and offers removal of an earlier import", async () =>
               remaining_chapter_count: 1,
               scene_count: 3,
               remaining_scene_count: 1,
+              removed: false,
             },
           ] satisfies Schema["ManuscriptImportSummary"][]),
     ),
@@ -407,6 +409,7 @@ it("repreviews rejected tokens and recovers an uncertain confirmation with the s
       return HttpResponse.json({
         import_id: "import-1",
         scene_ids: [scene.id],
+        remaining_scene_ids: [scene.id],
         report: preview().report,
         layout_changes: [],
       } satisfies Schema["ImportedManuscript"]);

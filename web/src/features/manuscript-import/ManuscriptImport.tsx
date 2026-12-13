@@ -78,7 +78,7 @@ export function ManuscriptImport({
   const removal =
     latestRemoval?.importId === receipt?.import_id ? latestRemoval : undefined;
   const liveReceiptIds =
-    receipt?.scene_ids.filter((id) => titles.has(id)) ?? [];
+    receipt?.remaining_scene_ids.filter((id) => titles.has(id)) ?? [];
   const missingReceipts =
     (receipt?.scene_ids.length ?? 0) - liveReceiptIds.length;
   const closedDraft = Boolean(selection && !receipt);
@@ -176,7 +176,9 @@ export function ManuscriptImport({
   );
   const earlierSame = Boolean(
     current &&
-    history.data?.some(({ import_id }) => import_id === current.import_id),
+    history.data?.some(
+      ({ import_id, removed }) => import_id === current.import_id && !removed,
+    ),
   );
   const canRecover = earlierSame || pendingMatches;
   const emptyPlan =

@@ -143,6 +143,7 @@
   "importedChapters_one": "{{count, number}} chapter imported",
   "importedChapters_other": "{{count, number}} chapters imported",
   "remainingScenes": "Scenes remaining ({{remaining}} of {{total}})",
+  "importAlreadyRemoved": "Import removed",
   "exactPlan": "Planned scenes",
   "earlierPlanTitle": "Earlier scene plan",
   "earlierPlan": "The earlier confirmation used this scene plan.",

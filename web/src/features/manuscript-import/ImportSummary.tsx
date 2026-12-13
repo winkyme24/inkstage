@@ -53,13 +53,17 @@ export function ImportHistory({
                 })}
               </p>
             </div>
-            <QuietAction
-              disabled={disabled}
-              destructive
-              onClick={() => remove(item.import_id)}
-            >
-              {t("manuscript-import:removeImport")}
-            </QuietAction>
+            {item.removed ? (
+              <p>{t("manuscript-import:importAlreadyRemoved")}</p>
+            ) : (
+              <QuietAction
+                disabled={disabled}
+                destructive
+                onClick={() => remove(item.import_id)}
+              >
+                {t("manuscript-import:removeImport")}
+              </QuietAction>
+            )}
           </li>
         ))}
       </ul>
