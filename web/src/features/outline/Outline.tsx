@@ -622,6 +622,48 @@ export function Outline() {
           )}
         </section>
       )}
+      {tree.data && !trash && (
+        <div className={styles.controls}>
+          {first && (
+            <button
+              className={styles.quiet}
+              type="button"
+              onClick={() => begin({ kind: "create" })}
+            >
+              {t("outline:addRoot")}
+            </button>
+          )}
+          <button
+            className={styles.quiet}
+            type="button"
+            onClick={() => setTrash(true)}
+          >
+            {t("outline:recentlyDeleted")}
+          </button>
+          {(start || anchor.kind === "span") && (
+            <button
+              className={styles.quiet}
+              type="button"
+              onClick={() => {
+                setStart(undefined);
+                setParams(
+                  (previous) =>
+                    writeOutlineSelection(
+                      previous,
+                      selected
+                        ? { kind: "node", nodeId: selected }
+                        : { kind: "outline" },
+                    ),
+                  { preventScrollReset: true },
+                );
+              }}
+            >
+              {t("outline:clearStretch")}
+            </button>
+          )}
+        </div>
+      )}
+      {start && !trash && <p role="status">{t("outline:stretchRule")}</p>}
     </div>
   );
 
@@ -744,48 +786,6 @@ export function Outline() {
       state={tree.isFetching && tree.data ? "refreshing" : "ready"}
     >
       <div className={styles.work}>
-        {tree.data && !trash && (
-          <div className={styles.controls}>
-            {first && (
-              <button
-                className={styles.quiet}
-                type="button"
-                onClick={() => begin({ kind: "create" })}
-              >
-                {t("outline:addRoot")}
-              </button>
-            )}
-            <button
-              className={styles.quiet}
-              type="button"
-              onClick={() => setTrash(true)}
-            >
-              {t("outline:recentlyDeleted")}
-            </button>
-            {(start || anchor.kind === "span") && (
-              <button
-                className={styles.quiet}
-                type="button"
-                onClick={() => {
-                  setStart(undefined);
-                  setParams(
-                    (previous) =>
-                      writeOutlineSelection(
-                        previous,
-                        selected
-                          ? { kind: "node", nodeId: selected }
-                          : { kind: "outline" },
-                      ),
-                    { preventScrollReset: true },
-                  );
-                }}
-              >
-                {t("outline:clearStretch")}
-              </button>
-            )}
-          </div>
-        )}
-        {start && !trash && <p role="status">{t("outline:stretchRule")}</p>}
         {message && <p role="status">{message}</p>}
         {removed && (
           <Notice
