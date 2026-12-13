@@ -9,8 +9,8 @@
 ## Scope
 
 1. Add a shared picker with plain controlled props for the query, one page of results, the ordered selection and the maximum number of choices. Callers supply search, pagination and optional card creation actions.
-2. Group results by card kind and reuse the shared labels. Expose selected results and the selection limit to keyboard and screen-reader users. Keep missing selections visible and removable, including when their names are unknown.
-3. Preserve existing selections when the query, result page or loading state changes. Append new selections in the order chosen. Keep partial Chinese composition out of search and selection actions.
+2. Group results by card kind and reuse the shared labels. Keep the selected cards and limit visible between search and results. Keep missing selections visible and removable, including when their names are unknown. Callers can supply descriptions to distinguish results with the same name and alias matches.
+3. Preserve existing selections when the query, result page or loading state changes. Append new selections in the order chosen, or replace the previous choice in a single-choice picker. Keep partial Chinese composition out of search and selection actions, limit submitted searches to 200 characters and announce refreshes.
 4. Apply the shared paper, search, list, focus and state styles from the supplement. Keep long names readable and paging usable at narrow widths.
 
 ## Tests required
