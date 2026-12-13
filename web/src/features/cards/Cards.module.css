@@ -75,6 +75,7 @@
   box-shadow: inset var(--border-tree-current) 0
     var(--color-tree-selected-marker);
   font-weight: var(--weight-strong);
+  text-decoration: none;
 }
 
 .rowMeta {

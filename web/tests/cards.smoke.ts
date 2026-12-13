@@ -59,6 +59,7 @@ async function checkRowHover(selected: Locator, other: Locator) {
   await selected.hover();
   await expect(selected).toHaveCSS("background-color", "rgb(224, 214, 226)");
   await expect(selected).toHaveCSS("font-weight", "700");
+  await expect(selected).toHaveCSS("text-decoration-line", "none");
 }
 
 async function screenshot(page: Page, title: string) {
