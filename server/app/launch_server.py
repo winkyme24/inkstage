@@ -352,11 +352,17 @@ async def _run_server(
                 except httpx.HTTPError:
                     continue
                 if _setup_required(meta, instance.proof_key, challenge) is False:
-                    await asyncio.to_thread(
-                        _record, path, replace(instance, setup_token=None)
-                    )
                     settings.setup_token = None
                     os.environ.pop("INKSTAGE_SETUP_TOKEN", None)
+                    try:
+                        await asyncio.to_thread(
+                            _record, path, replace(instance, setup_token=None)
+                        )
+                    except PermissionError as exc:
+                        # On Windows a reader can block replacement.
+                        if os.name != "nt" or exc.winerror not in {5, 32}:
+                            raise
+                        continue
                     break
         await task
     finally:
