@@ -253,6 +253,46 @@ class WorkbenchSmokeAdapter(AdoptionSmokeAdapter):
     async def stream_text(
         self, request: TextRequest, credential: ProviderCredential
     ) -> AsyncGenerator[TextDelta | TextResult, None]:
+        for message in request.messages:
+            _, separator, raw_call = message.content.rpartition("\nCALL INPUT\n")
+            if not separator:
+                continue
+            call = json.loads(raw_call)
+            instruction = call.get("INSTRUCTION")
+            if instruction == "校样删改":
+                text = (
+                    "清晨。\n\n船挂了新旗。\n\n甲板。\n\n铃响了。"
+                    "\n\n舱门。\n\n潮水退了。\n\n收绳。"
+                )
+                yield TextDelta(text=text)
+                await asyncio.sleep(6)
+                yield TextResult(
+                    text=text,
+                    usage=Usage(token_in=100, token_out=60),
+                    stop_reason="end",
+                )
+                return
+            if instruction in {"校样改写", "校样截断"}:
+                base = call["BASE TEXT"]
+                first, _, last = base.partition("\n\n")
+                text = f"绿釉罐滚过了门槛。\n\n{last}\n\n{first}"
+                yield TextDelta(text=text)
+                yield TextResult(
+                    text=text,
+                    usage=Usage(token_in=100, token_out=60),
+                    stop_reason="max_tokens" if instruction == "校样截断" else "end",
+                )
+                return
+            if instruction == "重复开头再接着写":
+                base = call["TEXT SO FAR"]
+                text = f"{base}\n\n石阶还湿着，有人把扫帚靠在墙边。"
+                yield TextDelta(text=text)
+                yield TextResult(
+                    text=text,
+                    usage=Usage(token_in=100, token_out=60),
+                    stop_reason="end",
+                )
+                return
         payload = request.model_dump_json()
         if "只留批注" in payload:
             text = "\n===REMARKS===\n这一版只留下写手批注。"
