@@ -359,7 +359,8 @@
     },
     "HeadingKind": {
       "chapter": "Chapter",
-      "volume": "Volume"
+      "volume": "Volume",
+      "episode": "Episode"
     },
     "HeadingNumberIssue": {
       "repeated": "Repeated number",
@@ -385,7 +386,26 @@
     },
     "OutputInput": {
       "scenes": "Scenes",
-      "layout": "Layout"
+      "layout": "Layout",
+      "speakers": "Speakers",
+      "prose_choice": "Chosen prose"
+    },
+    "ScreenplayOutcome": {
+      "pending": "Pending",
+      "running": "Adapting",
+      "saved": "Saved",
+      "unfinished": "Unfinished",
+      "refused": "Refused",
+      "empty": "No screenplay returned",
+      "unavailable": "Scene or source unavailable",
+      "failed": "Failed",
+      "cancelled": "Cancelled",
+      "interrupted": "Interrupted",
+      "not_started": "Not started",
+      "left_out": "Left out",
+      "no_room": "Exceeds the model’s output limit",
+      "over_budget": "Over budget",
+      "skipped": "Skipped"
     },
     "ScreenplayKind": {
       "film": "Film",

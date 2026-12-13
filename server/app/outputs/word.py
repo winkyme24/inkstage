@@ -42,7 +42,7 @@ def _p(
 
 
 def _body(paragraph: Paragraph, *, new_page: bool = False) -> str:
-    style = (
+    style = paragraph.screenplay_style or (
         "SceneBreak"
         if paragraph.centered
         else "BodyIndent"
@@ -82,7 +82,7 @@ def _style(
     )
 
 
-def _styles(language: str) -> str:
+def _styles(language: str, *, screenplay: bool = False) -> str:
     tag = quoteattr(language)
     font = (
         '<w:rFonts w:ascii="SimSun" w:hAnsi="SimSun" w:eastAsia="宋体"/>'
@@ -90,6 +90,23 @@ def _styles(language: str) -> str:
         f"<w:lang w:val={tag} w:eastAsia={tag}/>"
     )
     center = '<w:jc w:val="center"/>'
+    script_styles = (
+        (
+            _style("SceneLine", "Scene Line", paragraph="<w:keepNext/>", run="<w:b/>"),
+            _style("CastLine", "Cast Line", paragraph="<w:keepNext/>"),
+            _style("Action", "Action"),
+            _style("Speech", "Speech", paragraph='<w:ind w:left="360"/>'),
+            _style(
+                "VoiceOver",
+                "Voice-over",
+                paragraph='<w:ind w:left="360"/>',
+                run="<w:i/>",
+            ),
+            _style("Direction", "Direction", paragraph=center),
+        )
+        if screenplay
+        else ()
+    )
     return "".join(
         (
             f'{XML}<w:styles xmlns:w="{_WORD}"><w:docDefaults>'
@@ -125,6 +142,7 @@ def _styles(language: str) -> str:
             _style(
                 "TOC2", "toc 2", paragraph='<w:ind w:left="480" w:leftChars="200"/>'
             ),
+            *script_styles,
             '<w:style w:type="character" w:styleId="Hyperlink">'
             '<w:name w:val="Hyperlink"/><w:rPr><w:color w:val="0563C1"/>'
             '<w:u w:val="single"/></w:rPr></w:style>',
@@ -141,9 +159,13 @@ def _document(book: Publication) -> str:
         output.write(_p(_run(book.author), style="Author"))
     for index, paragraph in enumerate(book.front):
         output.write(_body(paragraph, new_page=index == 0))
-    output.write(_p(_run(book.contents_heading), style="TOCHeading", new_page=True))
+    has_contents = book.form == "novel" or any(
+        s.kind == "chapter" for s in book.sections
+    )
+    if has_contents:
+        output.write(_p(_run(book.contents_heading), style="TOCHeading", new_page=True))
     for index, section in enumerate(book.sections, 1):
-        if section.heading is None:
+        if not has_contents or section.heading is None:
             continue
         label = _run(book.label(section.heading), link=True)
         output.write(
@@ -157,7 +179,13 @@ def _document(book: Publication) -> str:
     for index, section in enumerate(book.sections, 1):
         if section.heading is None:
             for offset, paragraph in enumerate(section.body):
-                output.write(_body(paragraph, new_page=index == 1 and offset == 0))
+                output.write(
+                    _body(
+                        paragraph,
+                        new_page=offset == 0
+                        and (section.kind == "script" or index == 1),
+                    )
+                )
             after_volume = False
             continue
         is_volume = section.kind == "volume"
@@ -238,6 +266,10 @@ def write_word(book: Publication) -> bytes:
             ' w:uri="http://schemas.microsoft.com/office/word" w:val="15"/>'
             "</w:compat></w:settings>",
         )
-        archive_entry(archive, "word/styles.xml", _styles(book.language))
+        archive_entry(
+            archive,
+            "word/styles.xml",
+            _styles(book.language, screenplay=book.form == "screenplay"),
+        )
         archive_entry(archive, "word/document.xml", _document(book))
     return buffer.getvalue()
