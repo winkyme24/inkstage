@@ -61,10 +61,25 @@ function mockOutline(tree = outline) {
 
 useTestServer();
 
-it("refreshes a stale move and keeps the draft without repeating the write", async () => {
+it("saves text before requesting a move and reports a later stale revision", async () => {
   mockOutline();
-  const move = vi.fn(() => error(409, "revision_conflict", "The node changed"));
-  server.use(http.post(`${endpoint}/${first.id}/move`, move));
+  let saved = first;
+  const writes: number[] = [];
+  const move = vi.fn(async ({ request }: { request: Request }) => {
+    const body = (await request.json()) as { revision: number };
+    writes.push(body.revision);
+    return error(409, "revision_conflict", "The node changed");
+  });
+  server.use(
+    http.get(`${endpoint}/${first.id}`, () => HttpResponse.json(saved)),
+    http.patch(`${endpoint}/${first.id}`, async ({ request }) => {
+      const patch = (await request.json()) as Patch;
+      writes.push(patch.revision);
+      saved = { ...first, body: patch.body ?? first.body, revision: 2 };
+      return HttpResponse.json(saved);
+    }),
+    http.post(`${endpoint}/${first.id}/move`, move),
+  );
   await renderWithProviders({ path: `${root}?node=${first.id}` });
   const body = await screen.findByRole("textbox", { name: "Body" });
   fireEvent.compositionStart(body);
@@ -81,8 +96,9 @@ it("refreshes a stale move and keeps the draft without repeating the write", asy
     within(dialog).getByRole("button", { name: "Move node" }),
   );
   expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-    "The node changed",
+    "This node changed in another window",
   );
+  expect(writes).toEqual([1, 2]);
   await userEvent.click(
     within(dialog).getByRole("button", { name: "Move node" }),
   );
@@ -90,6 +106,57 @@ it("refreshes a stale move and keeps the draft without repeating the write", asy
   await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
   expect(body).toHaveValue("My unsaved body");
 });
+
+it.each([
+  ["outline_too_deep", "The outline can be at most four levels deep."],
+  ["reference_missing", "The node or its destination is gone."],
+])(
+  "explains %s and refreshes destinations in the same dialog",
+  async (type, message) => {
+    mockOutline();
+    const target = {
+      ...first,
+      id: "another-node",
+      title: "Other scene",
+      position: 2,
+      children: [],
+    };
+    let available = true;
+    server.use(
+      http.get(endpoint, () =>
+        HttpResponse.json<Tree>({
+          ...outline,
+          tree: available ? [...outline.tree, target] : outline.tree,
+        }),
+      ),
+      http.post(`${endpoint}/${first.id}/move`, () => {
+        available = false;
+        return error(422, "validation_failed", "Invalid request", {
+          errors: [{ field: "body.parent_id", type }],
+        });
+      }),
+    );
+    await renderWithProviders({ path: `${root}?node=${first.id}` });
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Node actions" }),
+    );
+    await userEvent.click(screen.getByRole("menuitem", { name: "Move node" }));
+    const dialog = screen.getByRole("dialog", { name: "Move node" });
+    await userEvent.selectOptions(
+      within(dialog).getByRole("combobox", { name: "Destination" }),
+      target.id,
+    );
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Move node" }),
+    );
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
+    await waitFor(() =>
+      expect(
+        within(dialog).queryByRole("option", { name: target.title }),
+      ).not.toBeInTheDocument(),
+    );
+  },
+);
 
 it("shows load and load failure in the outline region", async () => {
   mockProject();
@@ -114,6 +181,8 @@ it("shows load and load failure in the outline region", async () => {
 
 it("offers only the first-node action in an empty outline", async () => {
   mockOutline({ tree: [], unplaced: [] });
+  const add = vi.fn(() => HttpResponse.json(first, { status: 201 }));
+  server.use(http.post(endpoint, add));
   const { container } = await renderWithProviders({ path: root });
   expect(
     await screen.findByRole("heading", { name: project.name, level: 1 }),
@@ -128,7 +197,19 @@ it("offers only the first-node action in an empty outline", async () => {
   await userEvent.click(
     screen.getByRole("button", { name: "Add the first node" }),
   );
-  expect(screen.getByRole("dialog")).toBeVisible();
+  const dialog = screen.getByRole("dialog");
+  const title = within(dialog).getByRole("textbox", { name: "Title" });
+  await waitFor(() => expect(title).toHaveFocus());
+  fireEvent.change(title, { target: { value: "河口的灯" } });
+  fireEvent.compositionStart(title);
+  expect(fireEvent.keyDown(title, { key: "Enter", isComposing: true })).toBe(
+    false,
+  );
+  fireEvent.submit(title.closest("form")!);
+  expect(add).not.toHaveBeenCalled();
+  fireEvent.compositionEnd(title);
+  await userEvent.keyboard("{Enter}");
+  await waitFor(() => expect(add).toHaveBeenCalledOnce());
 });
 
 it("shows the unplaced list and cards and keeps the draft and tree focus across selection", async () => {

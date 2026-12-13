@@ -1,14 +1,22 @@
-import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ApiError, fieldErrors } from "../../api/errors";
+import { ApiError } from "../../api/errors";
 import { ConfirmDialog } from "../../shared/Dialog";
 import { Field } from "../../shared/Fields";
 import { Notice } from "../../shared/Notice";
 import { useApi } from "../../shell/api-context";
+import { outlineKeys } from "./keys";
 import { DeletedBranches } from "./OutlineTrash";
-import { addNode, cleanText, pathFor } from "./outline-data";
+import { moveNode, pathFor } from "./outline-data";
 import type { TreeNode } from "./outline-data";
-import { canMove, descendants, near } from "./structure";
+import {
+  canMove,
+  descendants,
+  near,
+  nodePath,
+  structureFailure,
+} from "./structure";
 import type { Entry, Placement, Relation } from "./structure";
 import styles from "./Outline.module.css";
 
@@ -29,8 +37,9 @@ export function StructureDialog({
   refresh,
   complete,
   restoreFocus,
+  prepare,
 }: {
-  action: Operation;
+  action: Exclude<Operation, { kind: "create" }>;
   project: string;
   language: string;
   index: Map<string, Entry>;
@@ -38,10 +47,13 @@ export function StructureDialog({
   refresh: () => Promise<void>;
   complete: (id: string | undefined) => void;
   restoreFocus: () => HTMLElement | null | undefined;
+  prepare: (node: TreeNode, includeChildren?: boolean) => Promise<number>;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const api = useApi();
-  const [title, setTitle] = useState("");
+  const cache = useQueryClient();
+  const destination = useRef<HTMLSelectElement>(null);
+  const [working, setWorking] = useState(false);
   const [target, setTarget] = useState(
     action.kind === "move"
       ? (action.target ?? (action.source.placed ? "" : topLevel))
@@ -60,9 +72,7 @@ export function StructureDialog({
           canMove(action.source, entry, relation, index),
         )
       : [];
-  const titleError = error && fieldErrors(error, i18n, ["title"]).title;
   const label = {
-    create: t("outline:add"),
     move:
       action.kind === "move" && !action.source.placed
         ? t("outline:place")
@@ -78,36 +88,23 @@ export function StructureDialog({
 
   async function confirm() {
     if (reopen) return false;
+    setWorking(true);
     try {
       let id: string | undefined;
       switch (action.kind) {
-        case "create": {
-          if (!title.trim()) {
-            setMissing(true);
-            return false;
-          }
-          id = (
-            await addNode(
-              api,
-              project,
-              { title },
-              action.unplaced,
-              action.placement,
-            )
-          ).id;
-          break;
-        }
-        case "delete":
+        case "delete": {
+          const revision = await prepare(action.node, true);
           await api.DELETE(
             "/api/projects/{project_id}/outline/nodes/{node_id}",
             {
               params: {
                 path: pathFor(project, action.node.id),
-                query: { revision: action.node.revision },
+                query: { revision },
               },
             },
           );
           break;
+        }
         case "restore": {
           const restored = await api.POST(
             "/api/projects/{project_id}/outline/nodes/{node_id}/restore",
@@ -122,6 +119,7 @@ export function StructureDialog({
               t("errors:writeOutcomeUnknown"),
             );
           id = restored.data.id;
+          cache.setQueryData(outlineKeys.node(project, id), restored.data);
           break;
         }
         case "unplace":
@@ -140,24 +138,17 @@ export function StructureDialog({
                 ? near(candidate, relation)
                 : { parent_id: null }
               : {};
-          const moved = await api.POST(
-            "/api/projects/{project_id}/outline/nodes/{node_id}/move",
-            {
-              params: { path: pathFor(project, action.source.node.id) },
-              body: {
-                ...placement,
-                unplace: action.kind === "unplace",
-                revision: action.source.node.revision,
-              },
-            },
+          const revision = await prepare(action.source.node);
+          const moved = await moveNode(
+            api,
+            project,
+            action.source.node.id,
+            revision,
+            placement,
+            action.kind === "unplace",
           );
-          if (moved.data?.id !== action.source.node.id)
-            throw new ApiError(
-              0,
-              "unexpected",
-              t("errors:writeOutcomeUnknown"),
-            );
-          id = moved.data.id;
+          id = moved.id;
+          cache.setQueryData(outlineKeys.node(project, id), moved);
           break;
         }
       }
@@ -175,16 +166,24 @@ export function StructureDialog({
         ].includes(failure.code)
       )
         return false;
-      const issue =
-        failure instanceof ApiError
-          ? failure
-          : new ApiError(0, "unexpected", t("errors:unexpected"));
+      const issue = structureFailure(failure, t);
       setError(issue);
-      if (["revision_conflict", "network", "unexpected"].includes(issue.code)) {
+      if (["revision_conflict", "network", "unexpected"].includes(issue.code))
         setReopen(true);
+      if (
+        [
+          "revision_conflict",
+          "network",
+          "unexpected",
+          "reference_missing",
+          "outline_cycle",
+          "outline_too_deep",
+        ].includes(issue.code)
+      )
         await refresh();
-      }
       return false;
+    } finally {
+      setWorking(false);
     }
   }
 
@@ -195,11 +194,9 @@ export function StructureDialog({
         if (!open) close();
       }}
       title={
-        action.kind === "create"
-          ? t("outline:newNode")
-          : action.kind === "restore"
-            ? t("outline:restoreTitle", { title: action.node.title })
-            : label
+        action.kind === "restore"
+          ? t("outline:restoreTitle", { title: action.node.title })
+          : label
       }
       description={
         action.kind === "delete"
@@ -215,34 +212,17 @@ export function StructureDialog({
               ? t("outline:depthLimit")
               : undefined
       }
-      confirmLabel={label}
+      confirmLabel={working ? t("outline:structureWorking") : label}
       restoreFocus={restoreFocus}
       destructive={action.kind === "delete"}
+      {...(action.kind === "move" ? { initialFocus: destination } : {})}
+      focusConfirm={action.kind === "restore" || action.kind === "unplace"}
       onConfirm={confirm}
     >
       {action.kind === "restore" && number > 0 && (
         <div className={styles.restoreContents}>
           <DeletedBranches nodes={action.node.children} language={language} />
         </div>
-      )}
-      {action.kind === "create" && (
-        <Field
-          label={t("outline:title")}
-          error={
-            titleError || (missing ? t("outline:titleRequired") : undefined)
-          }
-          control={(props) => (
-            <input
-              {...props}
-              value={title}
-              onChange={(event) => {
-                setTitle(cleanText(event.currentTarget.value));
-                setMissing(false);
-                setError(undefined);
-              }}
-            />
-          )}
-        />
       )}
       {action.kind === "move" && (
         <>
@@ -251,6 +231,7 @@ export function StructureDialog({
             control={(props) => (
               <select
                 {...props}
+                disabled={working}
                 value={relation}
                 onChange={(event) => {
                   setRelation(event.currentTarget.value as Relation);
@@ -269,6 +250,8 @@ export function StructureDialog({
             control={(props) => (
               <select
                 {...props}
+                ref={destination}
+                disabled={working}
                 value={
                   target === topLevel ||
                   destinations.some((entry) => entry.node.id === target)
@@ -284,7 +267,7 @@ export function StructureDialog({
                 <option value={topLevel}>{t("outline:topLevelEnd")}</option>
                 {destinations.map(({ node }) => (
                   <option key={node.id} value={node.id}>
-                    {node.title}
+                    {nodePath(node, index)}
                   </option>
                 ))}
               </select>
@@ -292,7 +275,7 @@ export function StructureDialog({
           />
         </>
       )}
-      {error && !titleError && <Notice tone="warning">{error.message}</Notice>}
+      {error && <Notice tone="warning">{error.message}</Notice>}
       {reopen && <p>{t("outline:openActionAgain")}</p>}
     </ConfirmDialog>
   );

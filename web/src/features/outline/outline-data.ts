@@ -1,4 +1,5 @@
 import type { Api } from "../../api/client";
+import { ApiError } from "../../api/errors";
 import type { components } from "../../api/schema";
 import type { Draft, DraftScope } from "../../shared/draft-store";
 import type { Placement } from "./structure";
@@ -88,6 +89,25 @@ export async function addNode(
   });
   if (!data || typeof data.id !== "string" || !Number.isInteger(data.revision))
     throw new Error("The create response did not confirm the node.");
+  return data;
+}
+
+export async function moveNode(
+  api: Api,
+  project: string,
+  node: string,
+  revision: number,
+  placement: Placement,
+  unplace = false,
+) {
+  const { data } = await api.POST(
+    "/api/projects/{project_id}/outline/nodes/{node_id}/move",
+    {
+      params: { path: pathFor(project, node) },
+      body: { ...placement, unplace, revision },
+    },
+  );
+  if (data?.id !== node) throw new ApiError(0, "unexpected", "");
   return data;
 }
 

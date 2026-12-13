@@ -22,14 +22,17 @@ import type { Draft, DraftStore } from "../../shared/draft-store";
 import { useApi } from "../../shell/api-context";
 import { useProject } from "../../shell/project-context";
 import { useSignedInUser } from "../../shell/user-context";
+import { CreateNodeDialog } from "./CreateNodeDialog";
 import { NodeEditor } from "./NodeEditor";
 import { OutlineTree, rowId } from "./OutlineTree";
 import type { EditTarget } from "./OutlineTree";
 import { outlineKeys } from "./keys";
 import {
   loadNode,
+  moveNode,
   nodeResource,
   nodeScope,
+  patchNode,
   pathFor,
   states,
 } from "./outline-data";
@@ -44,13 +47,21 @@ import {
   indexOutline,
   keyboardMove,
   near,
+  originalPlacement,
+  structureFailure,
   validStretch,
 } from "./structure";
-import type { Entry, Filters, MoveDirection } from "./structure";
+import type { Entry, Filters, MoveDirection, Placement } from "./structure";
 import { readOutlineSelection, writeOutlineSelection } from "./selection";
 import styles from "./Outline.module.css";
 
 type Position = { collapsed: string[]; node?: string; scroll: number };
+const opposite: Record<MoveDirection, MoveDirection> = {
+  up: "down",
+  down: "up",
+  in: "out",
+  out: "in",
+};
 
 function ancestors(
   nodes: readonly TreeNode[],
@@ -153,7 +164,15 @@ export function Outline() {
   });
   const heading = useRef<HTMLHeadingElement>(null);
   const nextFocus = useRef<string | null | undefined>(undefined);
-  const focusAfterUndo = useRef(false);
+  const [focusAfterWrite, requestFocus] = useState(0);
+  const savedRevisions = useRef(new Map<string, number>());
+  const keyboardBusy = useRef(false);
+  const keyboardUndo = useRef<{
+    id: string;
+    direction: MoveDirection;
+    placement: Placement;
+    revision: number;
+  }>(undefined);
   const sidebar = useRef<HTMLDivElement>(null);
   const didRestoreScroll = useRef(false);
   async function loadTree(signal: AbortSignal, bodies = false) {
@@ -232,13 +251,21 @@ export function Outline() {
       );
     }
     inspect();
-    return store.subscribe(({ draft }) => {
+    return store.subscribe((event) => {
+      const { draft } = event;
       if (
         draft.scope.accountId === account.id &&
         draft.scope.projectId === project.id &&
         draft.scope.resource === nodeResource
-      )
+      ) {
+        if (
+          event.kind === "saved" &&
+          draft.tabId === store.tabId &&
+          event.revision !== undefined
+        )
+          savedRevisions.current.set(draft.scope.resourceId, event.revision);
         inspect();
+      }
     });
   }, [account.id, project.id, store]);
   useEffect(() => {
@@ -265,10 +292,8 @@ export function Outline() {
   }
 
   useLayoutEffect(() => {
-    if (!focusAfterUndo.current) return;
-    focusAfterUndo.current = false;
-    operationFocus()?.focus();
-  }, [removed, selected]);
+    if (focusAfterWrite) operationFocus()?.focus();
+  }, [focusAfterWrite]);
 
   function select(id: string, edit?: EditTarget) {
     view.current = { ...view.current, node: id };
@@ -333,8 +358,60 @@ export function Outline() {
   }
 
   function begin(next: Operation) {
+    keyboardUndo.current = undefined;
     setMessage(undefined);
     setAction(next);
+  }
+
+  async function prepare(
+    node: TreeNode,
+    includeChildren = false,
+  ): Promise<number> {
+    if (!store)
+      throw new ApiError(
+        0,
+        "draft_unavailable",
+        t("outline:saveBeforeStructure"),
+      );
+    const structureError = () =>
+      new ApiError(0, "draft_unavailable", t("outline:saveBeforeStructure"));
+    const ownDraft = (scope: ReturnType<typeof nodeScope>) =>
+      store
+        .list(account.id, scope)
+        .find((draft) => draft.tabId === store.tabId);
+    if (includeChildren) {
+      const draftedIds = new Set(
+        store
+          .list(account.id)
+          .filter(
+            ({ scope, tabId }) =>
+              scope.projectId === project.id && tabId === store.tabId,
+          )
+          .map(({ scope }) => scope.resourceId),
+      );
+      const children = [...node.children];
+      for (const child of children) {
+        children.push(...child.children);
+        if (draftedIds.has(child.id)) await prepare(child);
+      }
+    }
+    const scope = nodeScope(account.id, project.id, node.id);
+    await store.waitForSave(scope);
+    const draft = ownDraft(scope);
+    let revision = Math.max(
+      node.revision,
+      savedRevisions.current.get(node.id) ?? 0,
+    );
+    if (!draft) return revision;
+    if (draft.retryRequired || draft.failed) throw structureError();
+    await store.save(draft, async () => {
+      const confirmed = await patchNode(api, draft);
+      revision = confirmed.revision;
+      cache.setQueryData(outlineKeys.node(project.id, node.id), confirmed);
+      return confirmed.revision;
+    });
+    if (ownDraft(scope)) throw structureError();
+    return revision;
   }
 
   function complete(id: string | undefined) {
@@ -379,14 +456,15 @@ export function Outline() {
       );
       if (data?.id !== removed.id)
         throw new ApiError(0, "unexpected", t("errors:writeOutcomeUnknown"));
+      cache.setQueryData(outlineKeys.node(project.id, data.id), data);
       await refresh();
       void cache.invalidateQueries({
         queryKey: outlineKeys.node(project.id, data.id),
       });
-      focusAfterUndo.current = true;
       setRemoved(undefined);
       setMessage(t("outline:restored"));
       show(data.id);
+      requestFocus((count) => count + 1);
     } catch (failure) {
       if (
         failure instanceof ApiError &&
@@ -409,15 +487,73 @@ export function Outline() {
     const entry = index.get(id);
     if (!entry) return;
     if (kind === "after" || kind === "under") {
-      if (!entry.placed || (kind === "under" && entry.level >= depthLimit)) {
+      if (!entry.placed) {
+        setMessage(t("outline:placeBeforeAdding"));
+        return;
+      }
+      if (kind === "under" && entry.level >= depthLimit) {
         setMessage(t("outline:depthLimit"));
         return;
       }
       begin({ kind: "create", placement: near(entry, kind) });
     } else {
-      const move = keyboardMove(entry, kind, index);
-      if (move) begin({ kind: "move", source: entry, ...move });
-      else setMessage(t("outline:moveUnavailable"));
+      void moveByKeyboard(entry, kind);
+    }
+  }
+
+  async function moveByKeyboard(entry: Entry, direction: MoveDirection) {
+    if (keyboardBusy.current) return;
+    const { node } = entry;
+    const previous = keyboardUndo.current;
+    const undo =
+      previous?.id === node.id && previous.direction === direction
+        ? previous
+        : undefined;
+    const move = undo ? undefined : keyboardMove(entry, direction, index);
+    const destination = move && index.get(move.target);
+    const placement =
+      undo?.placement ??
+      (destination && move ? near(destination, move.relation) : undefined);
+    if (!placement) {
+      setMessage(t("outline:moveUnavailable"));
+      return;
+    }
+    keyboardBusy.current = true;
+    setMessage(undefined);
+    try {
+      const revision = await prepare({
+        ...node,
+        revision: undo?.revision ?? node.revision,
+      });
+      const moved = await moveNode(
+        api,
+        project.id,
+        node.id,
+        revision,
+        placement,
+      );
+      cache.setQueryData(outlineKeys.node(project.id, node.id), moved);
+      keyboardUndo.current = undo
+        ? undefined
+        : {
+            id: node.id,
+            direction: opposite[direction],
+            placement: originalPlacement(entry),
+            revision: moved.revision,
+          };
+      await refresh();
+      void cache.invalidateQueries({
+        queryKey: outlineKeys.node(project.id, node.id),
+      });
+      setMessage(undo ? t("outline:moveUndone") : t("outline:keyboardMoved"));
+      show(node.id);
+      requestFocus((count) => count + 1);
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      setMessage(structureFailure(error, t).message);
+      await refresh();
+    } finally {
+      keyboardBusy.current = false;
     }
   }
 
@@ -910,7 +1046,18 @@ export function Outline() {
             </FoldingDetails>
           </div>
         )}
-        {action && (
+        {action?.kind === "create" && (
+          <CreateNodeDialog
+            project={project.id}
+            placement={action.placement}
+            unplaced={action.unplaced}
+            refresh={refresh}
+            complete={complete}
+            restoreFocus={operationFocus}
+            close={() => setAction(undefined)}
+          />
+        )}
+        {action && action.kind !== "create" && (
           <StructureDialog
             action={action}
             index={index}
@@ -919,6 +1066,7 @@ export function Outline() {
             refresh={refresh}
             complete={complete}
             restoreFocus={operationFocus}
+            prepare={prepare}
             close={() => setAction(undefined)}
           />
         )}

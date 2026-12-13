@@ -328,6 +328,10 @@ export class DraftStore {
     return work;
   }
 
+  async waitForSave(scope: DraftScope) {
+    await this.pending.get(editorKey({ scope, tabId: this.tabId }))?.work;
+  }
+
   async flush(accountId: string, api: Api): Promise<Draft[]> {
     this.flushing += 1;
     try {

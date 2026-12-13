@@ -14,6 +14,8 @@ const strings = {
     addBefore: "Add before",
     addAfter: "Add after",
     move: "Move node",
+    moved: "Node moved. Press Alt and the opposite arrow to undo.",
+    moveUndone: "Node returned to its previous position.",
     filter: "Filter",
     find: "Find text",
     remove: "Delete node",
@@ -38,6 +40,8 @@ const strings = {
     addBefore: "在前面添加",
     addAfter: "在后面添加",
     move: "移动节点",
+    moved: "已移动节点。按 Alt 加反方向键可撤销。",
+    moveUndone: "节点已放回原位。",
     filter: "筛选",
     find: "查找文字",
     remove: "删除节点",
@@ -153,22 +157,42 @@ for (const locale of ["en", "zh-CN"] as const) {
     await screenshot(page, `${locale}-1366-stretch`);
 
     await row(title).press("Control+Shift+Enter");
-    await page
+    const newTitle = page
       .getByRole("dialog")
-      .getByLabel(labels.nodeName, { exact: true })
-      .fill("石阶下的字条");
-    await confirm(labels.add);
+      .getByLabel(labels.nodeName, { exact: true });
+    await expect(newTitle).toBeFocused();
+    await newTitle.fill("石阶下的字条");
+    await newTitle.press("Enter");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(row("石阶下的字条")).toBeFocused();
 
-    await row(title).press("Alt+ArrowDown");
+    await row(title).click();
+    await menu(labels.move);
     await expect(page.getByRole("dialog", { name: labels.move })).toBeVisible();
     await screenshot(page, `${locale}-1366-move`);
-    await confirm(labels.move);
+    await page.keyboard.press("Escape");
+    const body = page.getByRole("textbox", { name: labels.body });
+    const manuscript = (await body.inputValue()) + "她绕过堤边的灯。";
+    await body.fill(manuscript);
+    await row(title).press("Alt+ArrowDown");
+    await expect(
+      page.getByRole("status").filter({ hasText: labels.moved }),
+    ).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(row(title)).toBeFocused();
     const moved = await page.request.get(`${endpoint}/${first.id}`);
     expect(
       ((await moved.json()) as components["schemas"]["NodeDetail"]).position,
     ).toBeGreaterThan(middle.position!);
+    await expect(body).toHaveValue(manuscript);
+    await row(title).press("Alt+ArrowUp");
+    await expect(
+      page.getByRole("status").filter({ hasText: labels.moveUndone }),
+    ).toBeVisible();
+    const undone = await page.request.get(`${endpoint}/${first.id}`);
+    expect(
+      ((await undone.json()) as components["schemas"]["NodeDetail"]).position,
+    ).toBeLessThan(middle.position!);
 
     await page.getByRole("button", { name: labels.filter }).click();
     await page.getByRole("searchbox", { name: labels.find }).fill("账册");
