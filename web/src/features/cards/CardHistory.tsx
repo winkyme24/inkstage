@@ -15,12 +15,16 @@ import {
   displayValue,
   failureMessage,
   fieldValue,
+  object,
   pageSize,
   pathFor,
+  rows,
+  string,
 } from "./card-data";
 import type { Card, Snapshot } from "./card-data";
 import { useCardLabels } from "./CardFields";
 import { cardKeys } from "./keys";
+import { ReferenceName } from "./ReferencePicker";
 import styles from "./Cards.module.css";
 
 type Props = { project: string; card: Card; revision?: number };
@@ -196,7 +200,11 @@ function VersionDetail({
             {"　"}
             {result.data.note}
           </Notice>
-          <SnapshotView snapshot={result.data.snapshot} language={language} />
+          <SnapshotView
+            project={project}
+            snapshot={result.data.snapshot}
+            language={language}
+          />
         </>
       ) : (
         <EmptyState
@@ -210,9 +218,11 @@ function VersionDetail({
 }
 
 function SnapshotView({
+  project,
   snapshot,
   language,
 }: {
+  project: string;
   snapshot: Snapshot;
   language: string;
 }) {
@@ -224,14 +234,44 @@ function SnapshotView({
     { path: "summary", label: fields.summary },
     ...(snapshot.kind === "character" ? persona : byKind[snapshot.kind]),
   ];
+  function readValue(path: string) {
+    const value = fieldValue(snapshot, path);
+    if (path === "name")
+      return [snapshot.name, ...snapshot.aliases].join(" · ");
+    if (path === "data.relations") {
+      const relations = rows(value);
+      return relations.length
+        ? relations.map((relation, index) => (
+            <div key={index}>
+              {string(relation.label) && `${string(relation.label)} · `}
+              <ReferenceName
+                project={project}
+                id={string(relation.entity_id)}
+                missing={relation.missing === true}
+              />
+            </div>
+          ))
+        : null;
+    }
+    if (path === "data.parent_place_id" || path === "data.initial_holder_id") {
+      const id = string(value);
+      return id ? (
+        <ReferenceName
+          project={project}
+          id={id}
+          missing={
+            object(fieldValue(snapshot, path.slice(0, -3))).missing === true
+          }
+        />
+      ) : null;
+    }
+    return displayValue(value);
+  }
   function details(fields: { path: string; label: string }[]) {
     return (
       <dl className={styles.readFields}>
         {fields.map(({ path, label }) => {
-          const value =
-            path === "name"
-              ? [snapshot.name, ...snapshot.aliases].join(" · ")
-              : displayValue(fieldValue(snapshot, path));
+          const value = readValue(path);
           return value ? (
             <div key={path}>
               <dt>{label}</dt>

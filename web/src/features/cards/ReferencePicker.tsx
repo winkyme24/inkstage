@@ -12,6 +12,31 @@ import styles from "./Cards.module.css";
 
 const limit = 12;
 
+function useReferenceName(project: string, id: string, missing?: boolean) {
+  const { t } = useTranslation();
+  const api = useApi();
+  const target = useQuery({
+    queryKey: cardKeys.detail(project, id),
+    queryFn: ({ signal }) => loadCard(api, project, id, signal),
+    enabled: Boolean(id) && !missing,
+  });
+  return missing || target.isError
+    ? t("cards:missing")
+    : (target.data?.name ?? t("common:loading"));
+}
+
+export function ReferenceName({
+  project,
+  id,
+  missing,
+}: {
+  project: string;
+  id: string;
+  missing?: boolean;
+}) {
+  return <span>{useReferenceName(project, id, missing)}</span>;
+}
+
 export function ReferencePicker({
   project,
   label,
@@ -34,11 +59,7 @@ export function ReferencePicker({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);
-  const target = useQuery({
-    queryKey: cardKeys.detail(project, id),
-    queryFn: ({ signal }) => loadCard(api, project, id, signal),
-    enabled: Boolean(id) && !missing,
-  });
+  const name = useReferenceName(project, id, missing);
   const matches = useQueries({
     queries: kinds.map((kind) => ({
       queryKey: cardKeys.picker(project, [kind], query, page),
@@ -69,11 +90,7 @@ export function ReferencePicker({
           onClick={() => setOpen(true)}
           aria-label={label}
         >
-          {id
-            ? missing || target.isError
-              ? t("cards:missing")
-              : (target.data?.name ?? t("common:loading"))
-            : label}
+          {id ? name : label}
         </QuietAction>
         {id && (
           <QuietAction type="button" onClick={() => onChange(null)}>

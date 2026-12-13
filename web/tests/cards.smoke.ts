@@ -21,6 +21,8 @@ const texts = {
     kind: "Kind",
     name: "Name",
     save: "Save",
+    historyExtras: "Relations, sources and extra fields",
+    missing: "Missing reference",
   },
   "zh-CN": {
     history: "历史版本",
@@ -36,6 +38,8 @@ const texts = {
     kind: "类别",
     name: "名称",
     save: "保存",
+    historyExtras: "关系、来源与补充字段",
+    missing: "引用缺失",
   },
 } as const;
 
@@ -162,6 +166,14 @@ for (const [locale, labels] of Object.entries(texts)) {
       });
       await expect(restoreVersion).toBeVisible();
       await screenshot(page, `${locale}-${width}-history`);
+      const historyExtras = page.getByText(labels.historyExtras, {
+        exact: true,
+      });
+      await historyExtras.click();
+      await expect(
+        page.getByText(labels.missing, { exact: true }),
+      ).toBeVisible();
+      await historyExtras.click();
       await restoreVersion.focus();
       await page.keyboard.press("Enter");
       await expect(page.getByRole("dialog")).toBeVisible();
