@@ -278,17 +278,23 @@ async def test_usage_detail_orders_tied_attempts(
     await login(client, user.email)
     credential_id = await add_credential(client)
     recorded_at = datetime(2026, 1, 1, tzinfo=UTC)
+    later = recorded_at + timedelta(seconds=1)
     async with fake.meter.write.begin() as session:
         action = await actions(session, user.id).create(
             type="playground",
             status="succeeded",
             created_at=recorded_at,
-            finished_at=recorded_at,
+            finished_at=later,
         )
-        for number, status, error in ((1, "error", "RateLimited"), (2, "ok", None)):
+        # Reverse UUID order within each timestamp. The later call starts at attempt 1.
+        for at, identifier, number, status, error in (
+            (recorded_at, 2, 1, "error", "RateLimited"),
+            (recorded_at, 1, 2, "ok", None),
+            (later, 4, 1, "error", "RateLimited"),
+            (later, 3, 2, "ok", None),
+        ):
             await calls(session, user.id).create(
-                # Sorting the tied timestamp by UUID would reverse the attempts.
-                id=UUID(int=3 - number),
+                id=UUID(int=identifier),
                 action_id=action.id,
                 attempt=number,
                 provider="anthropic",
@@ -300,13 +306,18 @@ async def test_usage_detail_orders_tied_attempts(
                 latency_ms=0,
                 usage_reported=False,
                 usage_complete=False,
-                created_at=recorded_at,
+                created_at=at,
             )
     detail = await client.get(f"/api/me/usage/actions/{action.id}")
     assert detail.status_code == 200, detail.text
-    assert [(row["attempt"], row["status"]) for row in detail.json()["calls"]] == [
-        (1, "error"),
-        (2, "ok"),
+    assert [
+        (datetime.fromisoformat(row["created_at"]), row["attempt"], row["status"])
+        for row in detail.json()["calls"]
+    ] == [
+        (recorded_at, 1, "error"),
+        (recorded_at, 2, "ok"),
+        (later, 1, "error"),
+        (later, 2, "ok"),
     ]
 
 
