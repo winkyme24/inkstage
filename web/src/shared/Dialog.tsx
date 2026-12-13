@@ -109,6 +109,8 @@ export function ConfirmDialog({
   cancelLabel,
   destructive,
   beforeConfirm,
+  initialFocus,
+  focusConfirm,
   confirmDisabled,
   onConfirm,
   ...dialog
@@ -117,11 +119,14 @@ export function ConfirmDialog({
   cancelLabel?: string;
   destructive?: boolean;
   beforeConfirm?: ReactNode;
+  initialFocus?: RefObject<HTMLElement | null>;
+  focusConfirm?: boolean;
   confirmDisabled?: boolean;
   onConfirm: () => void | false | Promise<void | false>;
 }) {
   const { t } = useTranslation();
   const cancel = useRef<HTMLButtonElement>(null);
+  const primary = useRef<HTMLButtonElement>(null);
   const locked = useRef<symbol | undefined>(undefined);
   const wasBusy = useRef(dialog.busy);
   const [confirming, setConfirming] = useState(false);
@@ -153,7 +158,9 @@ export function ConfirmDialog({
     <Dialog
       {...dialog}
       busy={busy}
-      initialFocus={cancel}
+      initialFocus={
+        initialFocus ?? (focusConfirm && !confirmDisabled ? primary : cancel)
+      }
       actions={
         <>
           <QuietAction
@@ -165,6 +172,7 @@ export function ConfirmDialog({
           </QuietAction>
           {beforeConfirm}
           <PrimaryAction
+            ref={primary}
             destructive={destructive}
             aria-disabled={busy || undefined}
             disabled={confirmDisabled}
