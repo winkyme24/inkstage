@@ -5,6 +5,15 @@ import ts from "typescript";
 import { expect, it } from "vitest";
 
 const sourceDir = new URL("../src/", import.meta.url);
+it("ties the manuscript rule to the manuscript line height and palette", () => {
+  const tokens = readFileSync(new URL("styles/tokens.css", sourceDir), "utf8");
+  expect(tokens).toContain(
+    "--size-manuscript-line: calc(var(--leading-story) * var(--text-story));",
+  );
+  expect(tokens).toMatch(
+    /--fill-manuscript-lines: repeating-linear-gradient\([^;]+var\(--color-manuscript-rule\) var\(--size-manuscript-line\)/u,
+  );
+});
 const components = import.meta.glob<string>("../src/**/*.tsx", {
   eager: true,
   query: "?raw",
