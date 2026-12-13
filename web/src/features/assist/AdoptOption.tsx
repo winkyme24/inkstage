@@ -87,7 +87,7 @@ type Options = {
 type AdoptionDraft = {
   nodes: DraftNode[];
   fixAnchor: boolean;
-  figureCard: FigureCardDraft;
+  figureCard: string;
   existingCardId: string | null;
 };
 type Receipt = { id: string; nodes?: TreeNode[]; elsewhere?: boolean };
@@ -338,7 +338,7 @@ function AdoptionEditor({
   const [approve, setApprove] = useState(false);
   const [discarding, setDiscarding] = useState(false);
   const [error, setError] = useState<ApiError>();
-  const card = draft.fields.figureCard ?? figureCard;
+  const card = figureFromDraft(draft.fields.figureCard, figureCard);
   const chosen = draft.fields.existingCardId ?? undefined;
   const refusedCards =
     error?.code === "assist.figure_card_exists" &&
@@ -407,7 +407,11 @@ function AdoptionEditor({
               nodes: adoptionNodes(fields.nodes ?? baseline),
               fix_anchor: fields.fixAnchor ?? false,
               accept_changes: anyway,
-              ...(card ? repeatCardWrite(fields, card, existing?.id) : {}),
+              ...(card
+                ? existing
+                  ? { existing_card_id: existing.id }
+                  : { cards: [card] }
+                : {}),
             },
           },
         );
@@ -562,7 +566,10 @@ function AdoptionEditor({
                   change={(figureCard) => {
                     if (error?.code === "assist.figure_card_exists")
                       setError(undefined);
-                    draft.change({ figureCard, existingCardId: null });
+                    draft.change({
+                      figureCard: JSON.stringify(figureCard),
+                      existingCardId: null,
+                    });
                   }}
                   language={language}
                 />
@@ -635,14 +642,16 @@ function AdoptionEditor({
   );
 }
 
-function repeatCardWrite(
-  fields: Partial<AdoptionDraft>,
-  card: FigureCardDraft,
-  existingId: string | undefined,
-) {
-  return existingId
-    ? { existing_card_id: existingId }
-    : { cards: [fields.figureCard ?? card] };
+function figureFromDraft(serialized?: string, proposal?: FigureCardDraft) {
+  if (!serialized || !proposal) return proposal;
+  try {
+    const stored = JSON.parse(serialized) as FigureCardDraft | null;
+    return stored?.kind === proposal.kind && typeof stored.name === "string"
+      ? stored
+      : proposal;
+  } catch {
+    return proposal;
+  }
 }
 
 function ChangedOutline({

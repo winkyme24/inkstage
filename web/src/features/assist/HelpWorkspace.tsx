@@ -508,9 +508,12 @@ export function HelpWorkspace({
       return data;
     },
   });
-  const finding = previousRun.data?.items.find(
-    (item) => item.id === findingId && item.kind === "finding",
-  );
+  const finding =
+    previousRun.data && "items" in previousRun.data
+      ? previousRun.data.items.find(
+          (item) => item.id === findingId && item.kind === "finding",
+        )
+      : undefined;
   const findingText =
     typeof finding?.content.problem === "string"
       ? Array.from(finding.content.problem).slice(0, 2000).join("")
