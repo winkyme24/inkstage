@@ -21,6 +21,7 @@ export function ConflictDialog({
   title,
   note,
   lang,
+  variant,
   archived,
 }: {
   fields: ComparisonField[];
@@ -31,6 +32,7 @@ export function ConflictDialog({
   title?: string;
   note?: string;
   lang?: string;
+  variant?: "settings";
   archived?: {
     description: string;
     later: string;
@@ -109,6 +111,9 @@ export function ConflictDialog({
       open
       wide
       busy={busy}
+      descriptionClassName={
+        variant === "settings" ? styles.settingsDescription : undefined
+      }
       initialFocus={cancel}
       title={deleted?.title ?? title ?? t("drafts:conflict")}
       description={
@@ -146,6 +151,7 @@ export function ConflictDialog({
       <div
         className={styles.compare}
         data-archived={Boolean(archived) || undefined}
+        data-variant={variant}
       >
         <section>
           <h3>{archived?.mine ?? t("drafts:mine")}</h3>

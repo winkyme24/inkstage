@@ -65,7 +65,8 @@
   grid-template-columns: var(--scene-sidebar) minmax(0, 1fr);
 }
 
-.page[data-kind="project"][data-layout="scenes"] .pageContent {
+.page[data-kind="project"]:is([data-layout="scenes"], [data-layout="book"])
+  .pageContent {
   padding: var(--space-0);
 }
 
@@ -922,6 +923,20 @@
 
 .dialogHeading h2 {
   font-size: var(--text-brand);
+}
+
+.dialog[data-scroll-body="true"] .dialogHeading {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+
+.dialog[data-scroll-body="true"] .dialogHeading h2 {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.dialog[data-scroll-body="true"] .dialogClose {
+  flex-shrink: 0;
 }
 
 .dialogClose {
