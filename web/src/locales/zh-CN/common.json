@@ -141,6 +141,58 @@
       "fast": "快档",
       "strong": "强档"
     },
+    "AnchorOutcome": {
+      "gone": "锚点已不存在",
+      "kept": "保留锚点",
+      "restored": "已恢复锚点",
+      "shared": "与另一次采纳共用锚点"
+    },
+    "EffectPreview": {
+      "status": {
+        "changed": "已改动",
+        "gone": "已不存在",
+        "untouched": "未改动"
+      }
+    },
+    "GapDetail": {
+      "next_sibling_status": {
+        "changed": "已改动",
+        "gone": "已不存在",
+        "untouched": "未改动"
+      },
+      "previous_sibling_status": {
+        "changed": "已改动",
+        "gone": "已不存在",
+        "untouched": "未改动"
+      }
+    },
+    "GapOutcome": {
+      "gone": "空位已不存在",
+      "kept": "保持空位现状",
+      "restored": "已恢复空位",
+      "restored_elsewhere": "空位已恢复至其他位置"
+    },
+    "GapParent": {
+      "depth_limit": "已达深度上限",
+      "gone": "父节点已不存在",
+      "present": "父节点仍在",
+      "root": "顶层",
+      "unplaced": "父节点未定位"
+    },
+    "UndoEffectKind": {
+      "anchor": "锚点",
+      "card": "卡片",
+      "gap": "空位",
+      "node": "节点",
+      "piece": "片段"
+    },
+    "UndoEffectReason": {
+      "edited": "已编辑",
+      "has_children": "有子节点",
+      "moved": "已移动",
+      "referenced": "仍被引用",
+      "replaced": "已被另一次采纳替换"
+    },
     "operations": {
       "download_api_projects__project_id__export_get": {
         "parameters": {

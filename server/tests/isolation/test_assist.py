@@ -37,6 +37,7 @@ ASSIST_ROUTES = {
     ("POST", PREFIX + "/{run_id}/items/{item_id}/adopt"),
     ("GET", ADOPTIONS),
     ("GET", ADOPTIONS + "/{adoption_id}"),
+    ("POST", ADOPTIONS + "/{adoption_id}/undo"),
 }
 ANSWER = {"kind": "answer", "content": {"text": "Invented assist answer"}}
 BODY = {"tool": "free_question", "input": {"question": "Invented assist question"}}

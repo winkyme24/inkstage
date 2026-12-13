@@ -350,18 +350,22 @@ async def test_save_credential_uses_configured_dns_timeout(
     user = await account_factory()
     await login(client, user.email)
     settings.dns_timeout_seconds = 0.01
+    loop = asyncio.get_running_loop()
+    dns_watchdog = asyncio.timeout(None)
     cancelled = asyncio.Event()
 
     async def slow_resolution(*args: object, **kwargs: object) -> None:
+        # Authentication does not count against the DNS watchdog.
+        dns_watchdog.reschedule(loop.time() + 1)
         try:
             await asyncio.Event().wait()
         finally:
             cancelled.set()
 
-    with monkeypatch.context() as dns:
-        dns.setattr(asyncio.get_running_loop(), "getaddrinfo", slow_resolution)
-        result = await asyncio.wait_for(
-            client.post(
+    async with dns_watchdog:
+        with monkeypatch.context() as dns:
+            dns.setattr(loop, "getaddrinfo", slow_resolution)
+            result = await client.post(
                 "/api/me/credentials",
                 json={
                     "provider": "openai_compatible",
@@ -369,9 +373,7 @@ async def test_save_credential_uses_configured_dns_timeout(
                     "key": "invented-key",
                     "base_url": "https://slow.example.test",
                 },
-            ),
-            timeout=1,
-        )
+            )
     assert result.status_code == 422
     assert result.json()["error"]["code"] == "credentials.invalid_base_url"
     assert cancelled.is_set()
