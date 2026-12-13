@@ -120,7 +120,10 @@ async def read_context(
             excluded=frozenset(mark.scene_id for mark in layout.marks if mark.left_out),
         )
         assembly = OutputScenes(
-            tuple(selected.scenes), selected.report, tuple(selected.titles)
+            tuple(selected.scenes),
+            selected.report,
+            tuple(selected.titles),
+            selected.placed_ids,
         )
     public_layout = layout if "layout" in info.inputs else None
     messages = request.app.state.messages
@@ -155,10 +158,19 @@ async def output_report(
     user: CurrentUser,
     session: SessionDependency,
     include_contents: bool = False,
+    format: Annotated[FileFormat | None, Query()] = None,
+    first: Annotated[int | None, Query(alias="from", ge=1)] = None,
+    last: Annotated[int | None, Query(alias="to", ge=1)] = None,
+    split: bool = False,
 ) -> OutputReport:
     output = file_output(form)
+    if format is not None and format not in output.info.formats:
+        raise invalid_field("query.format", "export_format")
+    if split and format != "txt":
+        raise invalid_field("query.split", "export_format")
     context = await read_context(project_id, output.info, request, user, session)
-    report = await run_in_threadpool(output.report, context)
+    options = ExportOptions(first, last, split)
+    report = await run_in_threadpool(output.report, context, options)
     if not include_contents:
         report.contents = []
     return report

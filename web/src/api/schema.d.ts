@@ -2839,6 +2839,8 @@ export interface components {
             layout_revision?: number | null;
             /** Left Out */
             left_out?: string[];
+            /** @default placeholder */
+            missing_text: components["schemas"]["MissingText"];
             /** Not Chosen */
             not_chosen?: string[];
             /** Punctuation */
@@ -6213,6 +6215,10 @@ export interface operations {
         parameters: {
             query?: {
                 include_contents?: boolean;
+                format?: components["schemas"]["FileFormat"] | null;
+                from?: number | null;
+                to?: number | null;
+                split?: boolean;
             };
             header?: never;
             path: {

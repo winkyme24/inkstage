@@ -5,7 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from app.services.output_data import LayoutMark, LayoutSettings, OutputForm
+from app.services.output_data import LayoutMark, LayoutSettings, MissingText, OutputForm
 from app.services.scene_assembly import AssemblyReport, AssemblyScene
 from app.services.scene_data import VersionFormat
 
@@ -35,6 +35,7 @@ class OutputScenes:
     scenes: tuple[AssemblyScene, ...]
     report: AssemblyReport
     live_ids: tuple[UUID, ...]
+    placed_ids: tuple[UUID, ...]
 
 
 @dataclass(frozen=True)
@@ -106,12 +107,13 @@ class OutputReport(AssemblyReport):
     characters: int = 0
     contents: list[ContentsChapter] = Field(default_factory=list)
     layout_revision: int | None = None
+    missing_text: MissingText = "placeholder"
 
     def counts(self) -> dict[str, int]:
         return {
             field: len(value) if isinstance(value, list) else value
             for field, value in self
-            if field not in {"contents", "layout_revision"}
+            if field not in {"contents", "layout_revision", "missing_text"}
         }
 
 
@@ -126,7 +128,9 @@ class RenderedOutput:
 class FileOutput(Protocol):
     info: OutputInfo
 
-    def report(self, ctx: OutputContext) -> OutputReport: ...
+    def report(
+        self, ctx: OutputContext, options: ExportOptions | None = None
+    ) -> OutputReport: ...
 
     def render(
         self, ctx: OutputContext, format: FileFormat, options: ExportOptions
