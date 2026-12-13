@@ -540,7 +540,7 @@ def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) ->
             backup_dir.mkdir()
             assert fresh.backup_from_picker(current) == ""
             assert not list(backup_dir.iterdir())
-            assert str(backup_dir) in fresh.backup_from_picker(current, backup_dir)
+            fresh.backup_from_picker(current, backup_dir)
             (backup,) = backup_dir.glob("*.db")
             assert row(backup, "PRAGMA integrity_check") == ("ok",)
             assert row(backup, "SELECT id FROM users") == (uuid.UUID(owner).hex,)

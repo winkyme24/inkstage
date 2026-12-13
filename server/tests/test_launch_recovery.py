@@ -349,7 +349,9 @@ def test_real_start_distinguishes_locked_newer_and_damaged(
     database.write_bytes(b"broken SQLite file")
     damaged = _run("start", "--no-browser")
     assert damaged.returncode == 1 and "is damaged" in damaged.stdout
-    assert "Restore Inkstage" in damaged.stdout and copy.name in damaged.stdout
+    assert (
+        "python -m app.launch restore" in damaged.stdout and copy.name in damaged.stdout
+    )
     assert database.read_bytes() == b"broken SQLite file"
 
 
