@@ -34,7 +34,7 @@ it("pairs each of the three distinct state shapes with a visible Chinese label",
     ["已定", "fixed"],
     ["草拟", "rough"],
     ["空缺", "open"],
-  ]) {
+  ] as const) {
     const mark = screen.getByText(label);
     expect(mark).toHaveAttribute("data-state", state);
     expect(mark.firstElementChild).toHaveAttribute("aria-hidden", "true");
