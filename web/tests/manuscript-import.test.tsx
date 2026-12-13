@@ -50,7 +50,6 @@ const scene = {
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
   deleted_at: null,
-  budget_usd: null,
 } satisfies Schema["SceneSummary"];
 const baseChoices: Schema["ImportChoices"] = {
   entries: [],
@@ -123,7 +122,7 @@ const upload = (name = "bell.txt") =>
     },
   });
 async function click(name: string) {
-  const button = await screen.findByRole("button", { name, exact: true });
+  const button = await screen.findByRole("button", { name });
   await waitFor(() => expect(button).toBeEnabled());
   await userEvent.click(button);
 }
