@@ -106,3 +106,32 @@
 .form select {
   inline-size: 100%;
 }
+
+.form[data-presentation="setup"],
+.setupGroup {
+  display: grid;
+  gap: var(--space-form-row);
+}
+
+.form[data-presentation="setup"] .actions {
+  order: 1;
+  padding-block-start: var(--space-0);
+  border: none;
+}
+
+.form[data-presentation="setup"] .results {
+  order: 2;
+  margin-block-end: var(--space-0);
+}
+
+.setupStored {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.setupStored input {
+  flex: 1 1 var(--pattern-inline-input-min);
+  min-inline-size: var(--space-0);
+}

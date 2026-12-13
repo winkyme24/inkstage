@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, fieldErrors } from "../../api/errors";
 import { Field, FormSection } from "../../shared/Fields";
@@ -32,6 +32,7 @@ const editableFields = [
 ];
 
 export interface CredentialFormProps {
+  presentation?: "setup";
   credential?: Credential;
   replace?: boolean;
   presets: readonly ModelPreset[];
@@ -47,6 +48,7 @@ export interface CredentialFormProps {
 }
 
 export function CredentialForm({
+  presentation,
   credential,
   replace = false,
   presets,
@@ -70,6 +72,7 @@ export function CredentialForm({
   const [saved, setSaved] = useState(credential);
   const [replacing, setReplacing] = useState(replace);
   const [presetIndex, setPresetIndex] = useState("");
+  const [setupService, setSetupService] = useState("");
   const [provider, setProvider] = useState(credential?.provider ?? "openai");
   const [baseUrl, setBaseUrl] = useState(credential?.base_url ?? "");
   const [label, setLabel] = useState(credential?.label ?? "");
@@ -84,6 +87,7 @@ export function CredentialForm({
   const [saveError, setSaveError] = useState<ApiError>();
   const [results, setResults] = useState<Partial<Record<Tier, TestResult>>>({});
   const [testModels, setTestModels] = useState(models);
+  const setup = presentation === "setup";
 
   const needsKey = !saved || replacing;
   const canTest =
@@ -129,7 +133,27 @@ export function CredentialForm({
       "text.fast": preset.tier_models["text.fast"] ?? "",
       "text.strong": preset.tier_models["text.strong"] ?? "",
     });
-    if (!label.trim()) setLabel(preset.name);
+    if (setup || !label.trim()) setLabel(preset.name);
+  }
+
+  function chooseProvider(value: string) {
+    const next = providers.find((item) => item === value);
+    if (!next) return;
+    setPresetIndex("");
+    setProvider(next);
+    setBaseUrl("");
+    setModels({ "text.fast": "", "text.strong": "" });
+    if (setup) setLabel(t(`common:codes.Provider.${next}`));
+  }
+
+  function grouped(title: string, children: ReactNode) {
+    return setup ? (
+      <div className={styles.setupGroup}>{children}</div>
+    ) : (
+      <FormSection title={title} columns={2}>
+        {children}
+      </FormSection>
+    );
   }
 
   async function save(): Promise<Credential> {
@@ -233,6 +257,7 @@ export function CredentialForm({
     <form
       ref={form}
       className={styles.form}
+      data-presentation={presentation}
       onChange={() => {
         dirty.current = true;
       }}
@@ -253,7 +278,67 @@ export function CredentialForm({
       }}
       onSubmit={(event) => void submit(event)}
     >
-      {!saved && (
+      {setup && (
+        <Field
+          label={t("keys:provider")}
+          hint={!saved && presetsLoading ? t("common:loading") : undefined}
+          error={fields.provider ?? (!saved ? presetsError : undefined)}
+          control={(props) =>
+            saved ? (
+              <input {...props} value={saved.label} readOnly />
+            ) : (
+              <div>
+                <select
+                  {...props}
+                  required
+                  disabled={busy}
+                  value={setupService}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    setSetupService(value);
+                    if (value.startsWith("preset:"))
+                      choosePreset(value.slice("preset:".length));
+                    else chooseProvider(value);
+                  }}
+                >
+                  <option value="">{t("keys:chooseService")}</option>
+                  {presets.map((preset, index) => (
+                    <option key={preset.name} value={"preset:" + index}>
+                      {preset.name}
+                    </option>
+                  ))}
+                  {providers
+                    .filter(
+                      (item) =>
+                        item === "openai_compatible" ||
+                        !presets.some((preset) => preset.provider === item),
+                    )
+                    .map((item) => (
+                      <option key={item} value={item}>
+                        {item === "openai_compatible"
+                          ? t("keys:otherCompatible")
+                          : t(`common:codes.Provider.${item}`)}
+                      </option>
+                    ))}
+                </select>
+                {presetsError && retryPresets && (
+                  <button type="button" onClick={retryPresets}>
+                    {t("common:retry")}
+                  </button>
+                )}
+                {selectedPreset && selectedPreset.gaps.length > 0 && (
+                  <ul className={styles.presetNotes}>
+                    {selectedPreset.gaps.map((gap, index) => (
+                      <li key={index}>{gap}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )
+          }
+        />
+      )}
+      {!setup && !saved && (
         <Field
           label={t("keys:preset")}
           hint={presetsLoading ? t("common:loading") : undefined}
@@ -289,254 +374,285 @@ export function CredentialForm({
           )}
         />
       )}
-      <FormSection title={t("keys:credential")} columns={2}>
-        {saved ? (
-          <LabelValueList
-            items={[
-              {
-                id: "provider",
-                label: t("keys:provider"),
-                value: t(`common:codes.Provider.${provider}`),
-              },
-            ]}
-          />
-        ) : (
-          <Field
-            label={t("keys:provider")}
-            error={fields.provider}
-            control={(props) => (
-              <select
-                {...props}
-                name="provider"
-                value={provider}
-                disabled={busy}
-                onChange={(event) => {
-                  const next = providers.find(
-                    (item) => item === event.target.value,
-                  );
-                  if (next) {
-                    setPresetIndex("");
-                    setProvider(next);
-                    setBaseUrl("");
-                    setModels({ "text.fast": "", "text.strong": "" });
-                  }
-                }}
-              >
-                {providers.map((item) => (
-                  <option key={item} value={item}>
-                    {t(`common:codes.Provider.${item}`)}
-                  </option>
-                ))}
-              </select>
-            )}
-          />
-        )}
-        <Field
-          label={t("keys:label")}
-          error={fields.label}
-          control={(props) => (
-            <input
-              {...props}
-              name="label"
-              value={label}
-              maxLength={120}
-              required
-              disabled={busy}
-              onChange={(event) => setLabel(event.target.value)}
+      {grouped(
+        t("keys:credential"),
+        <>
+          {!setup &&
+            (saved ? (
+              <LabelValueList
+                items={[
+                  {
+                    id: "provider",
+                    label: t("keys:provider"),
+                    value: t(`common:codes.Provider.${provider}`),
+                  },
+                ]}
+              />
+            ) : (
+              <Field
+                label={t("keys:provider")}
+                error={fields.provider}
+                control={(props) => (
+                  <select
+                    {...props}
+                    name="provider"
+                    value={provider}
+                    disabled={busy}
+                    onChange={(event) => chooseProvider(event.target.value)}
+                  >
+                    {providers.map((item) => (
+                      <option key={item} value={item}>
+                        {t(`common:codes.Provider.${item}`)}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              />
+            ))}
+          {!setup && (
+            <Field
+              label={t("keys:label")}
+              error={fields.label}
+              control={(props) => (
+                <input
+                  {...props}
+                  name="label"
+                  value={label}
+                  maxLength={120}
+                  required
+                  disabled={busy}
+                  onChange={(event) => setLabel(event.target.value)}
+                />
+              )}
             />
           )}
-        />
-        {provider === "openai_compatible" &&
-          (saved ? (
+          {provider === "openai_compatible" &&
+            (saved && !setup ? (
+              <div className={styles.fullWidth}>
+                <LabelValueList
+                  items={[
+                    {
+                      id: "base_url",
+                      label: t("keys:baseUrl"),
+                      value: saved.base_url,
+                    },
+                  ]}
+                />
+                <p>{t("keys:fixedAddress")}</p>
+              </div>
+            ) : (
+              <Field
+                className={styles.fullWidth}
+                label={t("keys:baseUrl")}
+                error={fields.base_url}
+                control={(props) => (
+                  <input
+                    {...props}
+                    name="base_url"
+                    type="url"
+                    value={baseUrl}
+                    required={!saved}
+                    readOnly={Boolean(saved)}
+                    maxLength={2048}
+                    disabled={busy}
+                    onChange={(event) => setBaseUrl(event.target.value)}
+                  />
+                )}
+              />
+            ))}
+          {needsKey ? (
+            <Field
+              className={styles.fullWidth}
+              label={t("keys:secret")}
+              error={fields.key}
+              control={(props) => (
+                <input
+                  {...props}
+                  ref={secret}
+                  name="key"
+                  type="password"
+                  autoComplete="off"
+                  spellCheck={false}
+                  required
+                  maxLength={16384}
+                  disabled={busy}
+                />
+              )}
+            />
+          ) : setup ? (
+            <Field
+              label={t("keys:secret")}
+              control={(props) => (
+                <div className={styles.setupStored}>
+                  <input {...props} readOnly value={saved.masked_key} />
+                  <span className={styles.success}>
+                    <span aria-hidden="true">✓ </span>
+                    {t("patterns:saved")}
+                  </span>
+                  <button
+                    type="button"
+                    className={styles.textButton}
+                    disabled={busy}
+                    onClick={() => setReplacing(true)}
+                  >
+                    {t("keys:replace")}
+                  </button>
+                </div>
+              )}
+            />
+          ) : (
             <div className={styles.fullWidth}>
               <LabelValueList
                 items={[
                   {
-                    id: "base_url",
-                    label: t("keys:baseUrl"),
-                    value: saved.base_url,
+                    id: "key",
+                    label: t("keys:secret"),
+                    value: (
+                      <span className={styles.storedKey}>
+                        <bdi>{saved.masked_key}</bdi>
+                        <span className={styles.success}>
+                          <span aria-hidden="true">✓ </span>
+                          {t("patterns:saved")}
+                        </span>
+                        <button
+                          className={styles.textButton}
+                          type="button"
+                          disabled={busy}
+                          onClick={() => setReplacing(true)}
+                        >
+                          {t("keys:replace")}
+                        </button>
+                      </span>
+                    ),
                   },
                 ]}
               />
-              <p>{t("keys:fixedAddress")}</p>
             </div>
-          ) : (
-            <Field
-              className={styles.fullWidth}
-              label={t("keys:baseUrl")}
-              error={fields.base_url}
-              control={(props) => (
-                <input
-                  {...props}
-                  name="base_url"
-                  type="url"
-                  value={baseUrl}
-                  required
-                  maxLength={2048}
-                  disabled={busy}
-                  onChange={(event) => setBaseUrl(event.target.value)}
-                />
-              )}
-            />
-          ))}
-        {needsKey ? (
+          )}
+        </>,
+      )}
+      {grouped(
+        t("keys:models"),
+        <>
+          {tiers.map((tier) => {
+            const result = results[tier];
+            const failed =
+              result?.state === "failed" &&
+              models[tier].trim() === testModels[tier];
+            const resultId = id + tier;
+            return (
+              <Field
+                key={tier}
+                label={
+                  tier === "text.fast"
+                    ? setup
+                      ? t("keys:fastModel")
+                      : t("keys:fast")
+                    : setup
+                      ? t("keys:strongModel")
+                      : t("keys:strong")
+                }
+                error={fields["tier_models." + tier] ?? fields.tier_models}
+                control={(props) => (
+                  <input
+                    {...props}
+                    name={tier}
+                    required
+                    value={models[tier]}
+                    disabled={busy}
+                    aria-invalid={failed || props["aria-invalid"]}
+                    aria-describedby={
+                      [props["aria-describedby"], failed && resultId]
+                        .filter(Boolean)
+                        .join(" ") || undefined
+                    }
+                    onChange={(event) =>
+                      setModels((current) => ({
+                        ...current,
+                        [tier]: event.target.value,
+                      }))
+                    }
+                  />
+                )}
+              />
+            );
+          })}
+        </>,
+      )}
+      {!setup && (
+        <FormSection title={t("keys:routing")} columns={2}>
           <Field
-            className={styles.fullWidth}
-            label={t("keys:secret")}
-            error={fields.key}
+            label={t("keys:priority")}
+            hint={t("keys:priorityHint")}
+            error={fields.priority}
             control={(props) => (
               <input
                 {...props}
-                ref={secret}
-                name="key"
-                type="password"
-                autoComplete="off"
-                spellCheck={false}
+                name="priority"
+                type="number"
+                step={1}
+                min={-(2 ** 31)}
+                max={2 ** 31 - 1}
                 required
-                maxLength={16384}
+                value={priority}
                 disabled={busy}
+                onChange={(event) => setPriority(event.target.value)}
               />
             )}
           />
-        ) : (
-          <div className={styles.fullWidth}>
-            <LabelValueList
-              items={[
-                {
-                  id: "key",
-                  label: t("keys:secret"),
-                  value: (
-                    <span className={styles.storedKey}>
-                      <bdi>{saved.masked_key}</bdi>
-                      <span className={styles.success}>
-                        <span aria-hidden="true">✓ </span>
-                        {t("patterns:saved")}
-                      </span>
-                      <button
-                        className={styles.textButton}
-                        type="button"
-                        disabled={busy}
-                        onClick={() => setReplacing(true)}
-                      >
-                        {t("keys:replace")}
-                      </button>
-                    </span>
-                  ),
-                },
-              ]}
-            />
-          </div>
-        )}
-      </FormSection>
-      <FormSection title={t("keys:models")} columns={2}>
-        {tiers.map((tier) => {
-          const result = results[tier];
-          const failed =
-            result?.state === "failed" &&
-            models[tier].trim() === testModels[tier];
-          const resultId = id + tier;
-          return (
+          <Field
+            label={t("keys:cap")}
+            hint={t("keys:optionalCap")}
+            error={fields.monthly_cap_usd}
+            control={(props) => (
+              <div>
+                <input
+                  {...props}
+                  name="monthly_cap_usd"
+                  inputMode="decimal"
+                  maxLength={128}
+                  value={cap}
+                  disabled={busy}
+                  onChange={(event) => setCap(event.target.value)}
+                />
+                <ul className={styles.prices}>
+                  {tiers.map((tier) => (
+                    <li key={tier}>
+                      <TierName tier={tier} /> ·{" "}
+                      {!models[tier].trim()
+                        ? t("keys:noModel")
+                        : models[tier].trim() !== saved?.tier_models?.[tier]
+                          ? t("keys:priceAfterSave")
+                          : saved.priced[tier]
+                            ? t("keys:priced")
+                            : t("keys:unpriced")}
+                    </li>
+                  ))}
+                </ul>
+                {hasUnpricedModel && <p>{t("keys:unpricedCap")}</p>}
+                {saved?.cap_unreliable && <p>{t("keys:unreliableCap")}</p>}
+                {cap && <p>{t("keys:capInFlight")}</p>}
+              </div>
+            )}
+          />
+          {saved && (
             <Field
-              key={tier}
-              label={tier === "text.fast" ? t("keys:fast") : t("keys:strong")}
-              error={fields["tier_models." + tier] ?? fields.tier_models}
+              label={t("keys:enabled")}
+              error={fields.status}
               control={(props) => (
                 <input
                   {...props}
-                  name={tier}
-                  required
-                  value={models[tier]}
+                  name="status"
+                  type="checkbox"
+                  checked={enabled}
                   disabled={busy}
-                  aria-invalid={failed || props["aria-invalid"]}
-                  aria-describedby={
-                    [props["aria-describedby"], failed && resultId]
-                      .filter(Boolean)
-                      .join(" ") || undefined
-                  }
-                  onChange={(event) =>
-                    setModels((current) => ({
-                      ...current,
-                      [tier]: event.target.value,
-                    }))
-                  }
+                  onChange={(event) => setEnabled(event.target.checked)}
                 />
               )}
             />
-          );
-        })}
-      </FormSection>
-      <FormSection title={t("keys:routing")} columns={2}>
-        <Field
-          label={t("keys:priority")}
-          hint={t("keys:priorityHint")}
-          error={fields.priority}
-          control={(props) => (
-            <input
-              {...props}
-              name="priority"
-              type="number"
-              step={1}
-              min={-(2 ** 31)}
-              max={2 ** 31 - 1}
-              required
-              value={priority}
-              disabled={busy}
-              onChange={(event) => setPriority(event.target.value)}
-            />
           )}
-        />
-        <Field
-          label={t("keys:cap")}
-          hint={t("keys:optionalCap")}
-          error={fields.monthly_cap_usd}
-          control={(props) => (
-            <div>
-              <input
-                {...props}
-                name="monthly_cap_usd"
-                inputMode="decimal"
-                maxLength={128}
-                value={cap}
-                disabled={busy}
-                onChange={(event) => setCap(event.target.value)}
-              />
-              <ul className={styles.prices}>
-                {tiers.map((tier) => (
-                  <li key={tier}>
-                    <TierName tier={tier} /> ·{" "}
-                    {!models[tier].trim()
-                      ? t("keys:noModel")
-                      : models[tier].trim() !== saved?.tier_models?.[tier]
-                        ? t("keys:priceAfterSave")
-                        : saved.priced[tier]
-                          ? t("keys:priced")
-                          : t("keys:unpriced")}
-                  </li>
-                ))}
-              </ul>
-              {hasUnpricedModel && <p>{t("keys:unpricedCap")}</p>}
-              {saved?.cap_unreliable && <p>{t("keys:unreliableCap")}</p>}
-              {cap && <p>{t("keys:capInFlight")}</p>}
-            </div>
-          )}
-        />
-        {saved && (
-          <Field
-            label={t("keys:enabled")}
-            error={fields.status}
-            control={(props) => (
-              <input
-                {...props}
-                name="status"
-                type="checkbox"
-                checked={enabled}
-                disabled={busy}
-                onChange={(event) => setEnabled(event.target.checked)}
-              />
-            )}
-          />
-        )}
-      </FormSection>
+        </FormSection>
+      )}
       {saveError && <Notice tone="warning">{saveError.message}</Notice>}
       <div className={styles.results}>
         {tiers.map((tier) => {
@@ -555,7 +671,7 @@ export function CredentialForm({
         })}
       </div>
       <div className={styles.actions}>
-        {saved && (!replacing || !enabled) && (
+        {!setup && saved && (!replacing || !enabled) && (
           <button type="submit" disabled={busy} value="save">
             {t("keys:saveOnly")}
           </button>
