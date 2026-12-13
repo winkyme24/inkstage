@@ -947,6 +947,266 @@
         "title": "CredentialUsage",
         "type": "object"
       },
+      "DeletedEntityOutput": {
+        "properties": {
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Aliases",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          },
+          "deleted_at": {
+            "format": "date-time",
+            "title": "Deleted At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EntityKind"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "provenance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Provenance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "secret": {
+            "title": "Secret",
+            "type": "boolean"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/CitationOutput"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "aliases",
+          "summary",
+          "data",
+          "provenance",
+          "sources",
+          "secret",
+          "id",
+          "project_id",
+          "revision",
+          "created_at",
+          "updated_at",
+          "deleted_at"
+        ],
+        "title": "DeletedEntityOutput",
+        "type": "object"
+      },
+      "DeletedIdeaOutput": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "deleted_at": {
+            "format": "date-time",
+            "title": "Deleted At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/IdeaStatus"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "verification": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verification"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "text",
+          "tags",
+          "status",
+          "verification",
+          "created_at",
+          "updated_at",
+          "deleted_at"
+        ],
+        "title": "DeletedIdeaOutput",
+        "type": "object"
+      },
+      "DeletedProjectOutput": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "deleted_at": {
+            "format": "date-time",
+            "title": "Deleted At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "writing_language": {
+            "title": "Writing Language",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "writing_language",
+          "created_at",
+          "updated_at",
+          "deleted_at"
+        ],
+        "title": "DeletedProjectOutput",
+        "type": "object"
+      },
+      "DeletedProjectRuleOutput": {
+        "properties": {
+          "applies_to": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewCheck"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "deleted_at": {
+            "format": "date-time",
+            "title": "Deleted At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "created_at",
+          "text",
+          "applies_to",
+          "deleted_at"
+        ],
+        "title": "DeletedProjectRuleOutput",
+        "type": "object"
+      },
       "DroppedReference": {
         "additionalProperties": false,
         "properties": {
@@ -6403,6 +6663,16 @@
               "title": "Limit",
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "deleted",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Deleted",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -6411,7 +6681,14 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/ProjectOutput"
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/DeletedProjectOutput"
+                      },
+                      {
+                        "$ref": "#/components/schemas/ProjectOutput"
+                      }
+                    ]
                   },
                   "title": "Response List Projects Api Projects Get",
                   "type": "array"
@@ -6645,6 +6922,46 @@
           }
         },
         "summary": "Update Project"
+      }
+    },
+    "/api/projects/{identifier}/restore": {
+      "post": {
+        "operationId": "restore_project_api_projects__identifier__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identifier",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Identifier",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectOutput"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Project"
       }
     },
     "/api/projects/{project_id}/assist/adoptions": {
@@ -7390,6 +7707,16 @@
               "title": "Limit",
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "deleted",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Deleted",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -7398,7 +7725,14 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/EntityOutput"
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/DeletedEntityOutput"
+                      },
+                      {
+                        "$ref": "#/components/schemas/EntityOutput"
+                      }
+                    ]
                   },
                   "title": "Response List Entities Api Projects  Project Id  Entities Get",
                   "type": "array"
@@ -7616,6 +7950,56 @@
           }
         },
         "summary": "Change Entity"
+      }
+    },
+    "/api/projects/{project_id}/entities/{entity_id}/restore": {
+      "post": {
+        "operationId": "restore_entity_api_projects__project_id__entities__entity_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Entity Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntityOutput"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Entity"
       }
     },
     "/api/projects/{project_id}/entities/{entity_id}/revisions": {
@@ -7932,6 +8316,7 @@
     },
     "/api/projects/{project_id}/ideas": {
       "get": {
+        "description": "List live ideas, or deleted ideas of all statuses when no status is given.",
         "operationId": "list_ideas_api_projects__project_id__ideas_get",
         "parameters": [
           {
@@ -8006,6 +8391,16 @@
               "title": "Limit",
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "deleted",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Deleted",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -8014,7 +8409,14 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/IdeaOutput"
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/DeletedIdeaOutput"
+                      },
+                      {
+                        "$ref": "#/components/schemas/IdeaOutput"
+                      }
+                    ]
                   },
                   "title": "Response List Ideas Api Projects  Project Id  Ideas Get",
                   "type": "array"
@@ -8276,6 +8678,56 @@
           }
         },
         "summary": "Change Idea"
+      }
+    },
+    "/api/projects/{project_id}/ideas/{idea_id}/restore": {
+      "post": {
+        "operationId": "restore_idea_api_projects__project_id__ideas__idea_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "idea_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Idea Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdeaOutput"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Idea"
       }
     },
     "/api/projects/{project_id}/outline/nodes": {
@@ -8704,6 +9156,16 @@
               "title": "Limit",
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "deleted",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Deleted",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -8712,7 +9174,14 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/ProjectRuleOutput"
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/DeletedProjectRuleOutput"
+                      },
+                      {
+                        "$ref": "#/components/schemas/ProjectRuleOutput"
+                      }
+                    ]
                   },
                   "title": "Response List Project Rules Api Projects  Project Id  Rules Get",
                   "type": "array"
@@ -8882,6 +9351,56 @@
           }
         },
         "summary": "Update Project Rule"
+      }
+    },
+    "/api/projects/{project_id}/rules/{rule_id}/restore": {
+      "post": {
+        "operationId": "restore_project_rule_api_projects__project_id__rules__rule_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Rule Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectRuleOutput"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Project Rule"
       }
     },
     "/api/projects/{project_id}/settings": {
