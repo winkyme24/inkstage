@@ -139,6 +139,8 @@ The story layer is format-agnostic. Each output is a pluggable module that decla
 
 Walk the whole path, or use just one step. Import a half-finished manuscript, run only the storyboard, and take the result to your own tools.
 
+This table is the plan, not what exists today: at the moment a project can be exported as Markdown or as a project bundle, and only the bundle can be imported. Each other format is named here as available once it is merged and has been opened in the programs it is meant for.
+
 | Stage | Import | Export |
 | --- | --- | --- |
 | World & characters | Markdown, Word, plain text, JSON | Markdown, JSON, PDF |

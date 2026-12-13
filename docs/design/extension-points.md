@@ -89,6 +89,7 @@ class OutputModule(Protocol):
 - Its model calls go through `app/ai/` with a call context like any other action, so payer, metering and retry rules apply unchanged.
 - Capabilities beyond text (image, speech, video) are added to the core's model layer when the first module needs them; the adapter and metering unit are core, the module is not.
 - Core modules are registered the same way as extension modules, so the path is exercised without any extension.
+- `text-outputs.md` section 8 says what of this is built with the first two modules, and adds `formats` and `render` for a module that produces a file at once.
 
 ## 5. Entitlements
 
