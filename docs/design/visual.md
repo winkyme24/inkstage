@@ -79,7 +79,7 @@ The owner approved this direction on 2026-12-13. Dimensions below are CSS pixels
 
 ### Account forms
 
-Sign-in and password change reuse the setup paper, 30% illustration column and form controls. The account header contains the brand, with the existing account actions when available. Use the form title and existing account instructions in the form column. At widths of 1050 and below, stack the illustration above the form and keep the art centered. Keep both forms reachable by natural scrolling.
+Sign-in and password change reuse the setup paper, 30% illustration column and form controls. The account header contains the brand, with the existing account actions when available. Place the form title and existing account instructions above the illustration. At widths of 1050 and below, stack the illustration above the form and keep the art centered. Keep both forms reachable by natural scrolling.
 
 ## 三、组件与状态
 

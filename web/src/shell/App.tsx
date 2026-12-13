@@ -7,7 +7,7 @@ import { createApi } from "../api/client";
 import { ApiError } from "../api/errors";
 import type { Meta } from "../api/untyped";
 import { EmptyState, ErrorState, LoadingState } from "../shared/RegionStates";
-import { AppFrame } from "./AppFrame";
+import { AccountHeader, AppFrame } from "./AppFrame";
 import { AuthScreen } from "./AuthScreen";
 import { ProjectsLanding, projectsNavigation } from "./ProjectsLanding";
 import { RenderBoundary } from "./RenderBoundary";
@@ -53,14 +53,25 @@ function SignOut({ perform }: { perform: () => Promise<void> }) {
   );
 }
 
-function Main({ children }: { children: React.ReactNode }) {
+function Main({
+  children,
+  account = false,
+}: {
+  children: React.ReactNode;
+  account?: boolean;
+}) {
   const main = useRef<HTMLElement>(null);
   const { pathname } = useLocation();
   useEffect(() => {
     main.current?.focus();
   }, [pathname]);
   return (
-    <main ref={main} id="main" tabIndex={-1} className={styles.main}>
+    <main
+      ref={main}
+      id="main"
+      tabIndex={-1}
+      className={account ? styles.accountMain : styles.main}
+    >
       {children}
     </main>
   );
@@ -241,14 +252,17 @@ function Shell({
 
     if (user?.must_change_password) {
       return pathname === "/password" ? (
-        <Main>
-          <AuthScreen
-            key="forced"
-            mode="password"
-            submit={changePassword}
-            signOut={<SignOut perform={signOut} />}
-          />
-        </Main>
+        <>
+          <AccountHeader />
+          <Main account>
+            <AuthScreen
+              key="forced"
+              mode="password"
+              submit={changePassword}
+              signOut={<SignOut perform={signOut} />}
+            />
+          </Main>
+        </>
       ) : (
         <Navigate replace to="/password" state={returnState} />
       );
@@ -269,9 +283,12 @@ function Shell({
       }
 
       return pathname === "/login" ? (
-        <Main>
-          <AuthScreen mode="login" submit={signIn} />
-        </Main>
+        <>
+          <AccountHeader />
+          <Main account>
+            <AuthScreen mode="login" submit={signIn} />
+          </Main>
+        </>
       ) : (
         <Navigate replace to="/login" state={returnState} />
       );
@@ -282,7 +299,7 @@ function Shell({
     }
     return (
       <AppFrame signOut={<SignOut perform={signOut} />}>
-        <Main>
+        <Main account={pathname === "/password"}>
           {pathname === "/password" ? (
             <AuthScreen mode="password" submit={changePassword} />
           ) : pathname === projectsPath ? (

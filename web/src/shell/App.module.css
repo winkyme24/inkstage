@@ -2,6 +2,10 @@
   padding: var(--space-main);
 }
 
+.accountMain {
+  padding: var(--space-0);
+}
+
 .toast {
   margin: var(--space-3) var(--space-main);
   padding: var(--space-3);

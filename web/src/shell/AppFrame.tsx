@@ -6,6 +6,26 @@ import type { NavigationEntry } from "./navigation";
 import { useFeatures } from "./useFeatures";
 import styles from "./AppFrame.module.css";
 
+function Brand() {
+  const { t } = useTranslation();
+  return (
+    <span className={styles.brand}>
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M2 17l10 4 10-4M2 12l10 4 10-4M2 7l10-4 10 4-10 4z" />
+      </svg>
+      {t("common:title")}
+    </span>
+  );
+}
+
+export function AccountHeader() {
+  return (
+    <header className={styles.header}>
+      <Brand />
+    </header>
+  );
+}
+
 export function AppFrame({
   children,
   projectLabel,
@@ -45,7 +65,7 @@ export function AppFrame({
         {t("shell:skip")}
       </a>
       <header className={styles.header}>
-        <span className={styles.brand}>{t("common:title")}</span>
+        <Brand />
         {projectLabel && <span className={styles.project}>{projectLabel}</span>}
         {projectLinks.length > 0 && (
           <nav aria-label={t("shell:projectNav")} className={styles.nav}>
