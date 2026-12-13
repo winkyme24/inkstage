@@ -184,7 +184,7 @@ An `offscreen` scene has no cast requirement and at most one version, written by
 | action_id | nullable → actions (cost of producing it) |
 | manifest (JSON) | exactly which entity and fact revisions were put in the model context |
 
-Editing a version creates a new row. Versions are never updated or deleted while their scene exists.
+Editing a version creates a new row. Its text, origin, parents and manifest are immutable. Erasure empties its text and manifest and keeps the row; the author's separate note remains editable until erasure. See [the scene workbench](scene-workbench.md), D5.
 
 ### `scene_refs`
 What a version relies on or does.
