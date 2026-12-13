@@ -331,6 +331,20 @@ describe("shell session and route guards", () => {
 });
 
 describe("authentication form errors", () => {
+  it("keeps pending form input in place when an asset reload is requested", async () => {
+    await show();
+    const email = await screen.findByLabelText("Email");
+    fireEvent.change(email, { target: { value: account.email } });
+    const requestReload = () =>
+      window.dispatchEvent(
+        new Event("inkstage:before-asset-reload", { cancelable: true }),
+      );
+    expect(requestReload()).toBe(false);
+    expect(email).toHaveValue(account.email);
+    fireEvent.change(email, { target: { value: "" } });
+    expect(requestReload()).toBe(true);
+  });
+
   it("associates server validation with the field and focuses it", async () => {
     server.use(
       http.post(url("/api/auth/login"), () =>

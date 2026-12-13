@@ -23,6 +23,9 @@ const expected = sortedKeys([
   ...validationKeys,
   ...providerCauseKeys,
   ...navigationEntries().map((entry) => entry.labelKey),
+  "upgrade:notice",
+  "upgrade:reload",
+  "upgrade:reloadBlocked",
 ]);
 
 describe("locale coverage", () => {

@@ -16,6 +16,8 @@
 6. Define neutral roles for typography, colour, spacing, sizing, borders, focus and motion in `tokens.css` before applying them. Keep document defaults in `base.css` and component styles in colocated CSS Modules. Use relative imports so the existing feature boundary applies.
 7. Supply i18next through `I18nextProvider` and apply account locale changes with `changeLanguage`. Declare the runtime error translation families as typed lists for locale coverage.
 8. Keep both navigation regions in the header, with a slot for the current project title. Reserve neutral token roles for the outline columns and folding thresholds, state marks, form results and notices.
+9. For a 404 from a same-origin app asset, show a plain upgrade notice and a reload button. Leave the page mounted and let draft editors veto reload until unsaved text is safe.
+10. Keep the built app compatible with the server's CSP. Use external same-origin files for scripts and styles, with no inline scripts, inline styles, `data:` images or external requests.
 
 ## Tests required
 
@@ -23,6 +25,7 @@
 - Check accessibility for each screen's main states, keyboard form input including composition, and locale coverage.
 - Use jsdom for component tests. Check that component styles contain no literal colours, fonts or pixels outside `styles/`.
 - Run the Playwright smoke test against the built app served by FastAPI with SQLite.
+- Check that an asset 404 shows the notice and preserves the open form. Fail Playwright on CSP violations reported in the browser console.
 
 ## Acceptance criteria
 

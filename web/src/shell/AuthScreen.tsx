@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, fieldErrors } from "../api/errors";
@@ -24,6 +24,24 @@ export function AuthScreen({ mode, submit, signOut }: AuthScreenProps) {
   const [error, setError] = useState<ApiError>();
   const [failures, setFailures] = useState(0);
   const fields = error ? fieldErrors(error, i18n, [first, second]) : {};
+
+  useEffect(() => {
+    function protectFormBeforeReload(event: Event) {
+      const inputs = Array.from(form.current?.querySelectorAll("input") ?? []);
+      if (inputs.some((input) => input.value !== "")) {
+        event.preventDefault();
+      }
+    }
+    window.addEventListener(
+      "inkstage:before-asset-reload",
+      protectFormBeforeReload,
+    );
+    return () =>
+      window.removeEventListener(
+        "inkstage:before-asset-reload",
+        protectFormBeforeReload,
+      );
+  }, []);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
