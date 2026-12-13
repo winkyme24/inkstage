@@ -514,14 +514,9 @@ function UndoEffects({
           <h3 className={styles.heading}>{t("assist:originalGap")}</h3>
           <p>
             {result.gap === "kept"
-              ? t(
-                  gapStillFilled
-                    ? "assist:undoGapFilled"
-                    : "assist:undoGapKept",
-                  {
-                    title: gapLabel,
-                  },
-                )
+              ? gapStillFilled
+                ? t("assist:undoGapFilled", { title: gapLabel })
+                : t("assist:undoGapKept", { title: gapLabel })
               : result.gap === "gone"
                 ? t("assist:undoGapGone", { title: gapLabel })
                 : result.gap === "restored_elsewhere"
