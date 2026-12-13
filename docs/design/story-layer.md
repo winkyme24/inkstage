@@ -9,8 +9,10 @@
 > 6. **人物、地点、势力、器物、设定条目放在同一张表里**，不同题材的差异放在可扩展的字段里。
 >
 > 2026-12-06 与项目所有者确认后的补充：一个项目只有一条时间线，时间循环和失忆按"认知被遮蔽"处理；同时发生的场景可以标成一组；章节、集、幕是各产出形态自己的分组，默认一场戏就是一节；定稿就是并入正史并且记账，没想好的戏留在草稿；动手做场景相关的表之前先做一次抽取实验，做法见第 8 节。
+>
+> 2026-12-13 架构师的两条裁定（第 11 节）：**最小写作工作台可以先于抽取实验建场景表**，但只建"场景"和"场景版本"，不碰事实和知情账，也不出现"定稿进正史"这个状态；作者选定的那一版正文单独记一个指针。抽取实验改为把守事实、依赖、知情、伏笔这几张表。**大纲节点和场景是多对多**：一场戏可以落实几个节点，一个节点也可以由几场戏写出来，用一张关联表记录。
 
-Status: **proposed**, revised after owner review on 2026-12-06; approved when this PR is merged. Author: architect. Nothing here is implemented; tasks are cut from it after approval.
+Status: **approved** (PR #4, merged 2026-12-06, after the owner's review of that day). Author: architect. Amended on 2026-12-13 by section 11. Built so far: step 1 of section 9 (`entities`, `entity_revisions`, project settings and rules, `ideas`). No scene, fact or knowledge table exists yet.
 
 All examples are invented. No user manuscript content appears in this repository (`AGENTS.md` rule 1).
 
@@ -51,7 +53,7 @@ Things that happen but are never written as a scene — backstory, events betwee
 
 `narrative_pos` is the separate order in which the reader meets the scenes (flashbacks differ from `story_pos`). Chapters and volumes belong to the novel output module, not here.
 
-The author's **outline** (`outline-and-assist.md`) is the plan that comes before scenes: a tree of nodes in the author's own order. A scene will refer to the outline node it realises; the two stay separate tables.
+The author's **outline** (`outline-and-assist.md`) is the plan that comes before scenes: a tree of nodes in the author's own order. A scene refers to the outline node or nodes it realises (section 11); the two stay separate tables.
 
 ### D3. Knowledge is derived by folding events along story order
 We store **knowledge events**: "in this scene, this character's stance on this fact became X, because Y". We do not store "what A knows now".
@@ -281,9 +283,9 @@ Un-finalising clears `canon_version_id`; the version and its rows stay.
 - **Position renumbering under concurrent edits.** Single-user per project for now; renumber inside one transaction.
 - **JSON `data` drift.** Every JSON field is validated by a versioned Pydantic model; migrations upgrade old `schema_version`s explicitly.
 
-## 8. Experiment before building scenes
+## 8. Experiment before building the ledger
 
-Purpose: find out whether a model can propose a scene's bookkeeping well enough that confirming it is quick. Do this before any task creates `scenes`, `facts` or `knowledge_events`. It needs no code and does not wait for Task 004: it runs in an ordinary chat. Only the cost figure waits for the playground.
+Purpose: find out whether a model can propose a scene's bookkeeping well enough that confirming it is quick. Do this before any task creates `facts`, `scene_refs`, `knowledge_events` or `threads`, and before any code can set a scene to `final`. (Until 2026-12-13 this sentence also named `scenes`; section 11 says why that changed and on what conditions.) It needs no code and does not wait for Task 004: it runs in an ordinary chat. Only the cost figure waits for the playground.
 
 **Material (the owner's own, never committed):**
 - Three consecutive scenes, roughly 800–3000 characters each. Ideally one where someone lies or hides something, one where information changes hands in dialogue, one that is mostly action or emotion.
@@ -303,15 +305,15 @@ Purpose: find out whether a model can propose a scene's bookkeeping well enough 
 - *Adjust the prompt and repeat once:* results close to that.
 - *Change the approach:* the author rewrites most proposals or finds the marking tedious. Then keep D1, D2, D5 and D6, and make references and knowledge events author-initiated: the author marks what matters and the model only assists. The tables stay the same; the workbench changes.
 
-The coordinator can run the session; the result table (numbers only, no manuscript text) goes into the PR or issue that cuts the first scene task.
+The coordinator can run the session; the result table (numbers only, no manuscript text) goes into the PR or issue that cuts the first ledger task.
 
 ## 9. Build order
 
 The tables are independent enough to arrive with the features that need them:
 
 1. `entities`, `entity_revisions`, project `settings`, `ideas` — enough for character cards, world entries, the idea pool and single-question help (roadmap phase 1). No dependency on the experiment.
-2. `scenes`, `scene_cast`, `scene_versions` — the workbench shell.
-3. `facts`, `fact_subjects`, `fact_revisions`, `scene_refs` — debts, retcon impact.
+2. `scenes`, `scene_cast`, `scene_versions`, and the link from scenes to outline nodes — the workbench shell. May be built before the experiment, within the limits of section 11.
+3. `facts`, `fact_subjects`, `fact_revisions`, `scene_refs` — debts, retcon impact. Steps 3 to 5 wait for the experiment.
 4. `knowledge_events` — per-character knowledge and the information checks.
 5. `threads`, `thread_links` — foreshadowing ledger.
 
@@ -324,6 +326,51 @@ Each step is one or two tasks. All these tables are owned tables and go into the
 3. **Four stances, no numeric confidence**: `knows`, `suspects`, `disbelieves`, and `unaware` for forgetting.
 4. **Final means in canon, with bookkeeping.** There is no "final but unindexed" state; undecided scenes stay drafts.
 5. **The extraction experiment** runs as described in section 8.
+
+## 11. Rulings of 2026-12-13 (architect)
+
+Made after a review of the architecture by three models and the owner's decision to build a minimal writing workbench before anything else in this layer.
+
+### 11.1 A minimal workbench may be built before the experiment
+
+**Ruling: yes, for `scenes`, `scene_cast` and `scene_versions` only.** The experiment keeps its place in front of `facts`, `scene_refs`, `knowledge_events` and `threads`.
+
+Why this is safe. Section 8 was written to protect the part of this design that depends on a model proposing bookkeeping: D3 and D4. It says itself what happens if the experiment fails: D1, D2, D5 and D6 are kept and the tables stay the same; only the way the ledger is filled changes. So no result of the experiment changes `scenes` or `scene_versions`. Making the workbench wait for it would buy nothing, and the workbench is what produces real scenes to run the experiment on.
+
+Finishing the experiment before any scene table was considered and not taken, for the reason above. The concern behind it is met by the conditions below.
+
+Conditions, binding on the scene-workbench design and on every task cut from it:
+
+1. **No ledger.** The minimal workbench creates no fact, reference, knowledge event or thread, and runs no extraction. Nothing in it claims to check knowledge, debts or consistency.
+2. **No canon.** Decision 4 of section 10 stands: `final` means in canon, with bookkeeping. The bookkeeping does not exist yet, so no code path sets `status = final` or `canon_version_id`. Scenes are `idea` or `draft`.
+3. **"Finished as text" is its own pointer.** The author's choice of the version that is the scene's text is stored in a separate nullable column on `scenes` (working name `chosen_version_id`), not in `canon_version_id`. Its foreign key carries the scene as well as the owner, `(chosen_version_id, id, owner_id, project_id) → scene_versions (id, scene_id, owner_id, project_id)`, so that it cannot point at another scene's version. Text outputs (novel, screenplay) read the chosen version of draft scenes; section 4 already lets tools that need no ledger work on drafts. When finalising arrives it starts from the chosen version. Whether the two pointers later become one is for the scene-workbench design to say.
+4. **Versions are immutable from the first row** (D5), and carry `manifest` and `action_id` from the start, so that versions written now can be given their bookkeeping later.
+5. **Only the columns in use.** Columns that serve the ledger alone (`reset`, `parallel_key`, `story_day`) arrive by add-column migrations with the features that need them.
+6. **The scene-workbench design settles, before any table task:** how an immutable version is reconciled with the author's right to erase their text (compare the erasure of assist runs); which order the minimal workbench shows (`story_pos`, `narrative_pos` or both); what a single generation call costs. The backlog's requirement to measure one real scene's cost applies to the multi-call AI crew, which is not part of the minimal workbench.
+7. **Scenes travel with the project.** The first task that creates these tables also puts scenes, their versions and their links to outline nodes into the bundle, export and import. An alternative plot line is made by export and import, and would otherwise lose the written text.
+8. **The experiment is still run**, on real scenes, while the workbench is built and tried. Its result table goes into the PR that cuts the first ledger task, as section 8 says.
+
+### 11.2 Outline nodes and scenes: many-to-many
+
+The alternative considered was one node to many scenes: a single column on `scenes`. Until now this document and `outline-and-assist.md` D1 each said, in passing, that a scene refers to "the node" it realises. Neither listed that as a decision, and neither had examined the question.
+
+**Ruling: many-to-many, stored as a link table.** The documents decide it, by cases they already contain:
+
+- **An imported manuscript** (section 4): each chapter or passage becomes one scene. An outline node is one event or turn (`outline-and-assist.md`, `import_outline`). A passage routinely holds several. With one node per scene, imported scenes could not be tied to the outline without first being cut to its grain.
+- **A way through that does several jobs at once** is what the outline tools are told to prefer (`outline-and-assist.md` D3), and `enrich_cast` proposes side lines that cross the main line. A scene where a main-line node and a side-line node both happen is the intended result, not an exception. The tree cannot stand in for the second link, because the two nodes sit in different branches.
+- **One node, several scenes** is not disputed: a coarse node is written as more than one scene.
+
+It is also the cheaper mistake. If real use shows that authors almost always link one node, a link table has cost one small table. If a single column had been chosen and real use needed more, the cost would be a data migration, a change to the public API and a rebuilt screen, after authors have worked around it by bending their outlines.
+
+What is fixed here; the rest belongs to the scene-workbench design:
+
+- An owned project-child table (working name `scene_nodes`): `scene_id`, `node_id`, with composite foreign keys to `scenes` and to `outline_nodes` that carry `owner_id` and `project_id`, and `UNIQUE (scene_id, node_id)`. It goes into the isolation suite.
+- The link belongs to the **scene**, not to a version: which nodes a scene realises is part of its plan. Changing the links raises `scenes.revision`.
+- A link to a deleted node reads as missing. No link is required: a scene may realise no node.
+- The API gives a scene its `outline_node_ids` as a list from the first version, and lets the outline say which nodes have scenes.
+- Whether a node has changed since a version was written is read from that version's `manifest` (D4), not from the link.
+
+To confirm in the trial, as a number and not as a gate: how many scenes link more than one node, and how many nodes have more than one scene.
 
 ## Appendix — draft extraction prompt for the experiment
 

@@ -14,8 +14,10 @@
 > **其余决定不变：**求助记录与条目共用一套结构；在后台运行；对贴进来的正文做逻辑与考据审核时用"主审、独立复核、对账"三步；考据先凭模型知识，联网核实是随时可发起的单独一步，用作者自己的密钥；点子不筛；提示词是带版本号的文件。
 >
 > 2026-12-06 与项目所有者四次确认后的版本。
+>
+> 2026-12-13 补充：第 16 节的第 1–5 步已经做完并合并；第 6–8 步（引导、正文审核、联网核实）按所有者决定推迟，先做最小写作工作台。采纳的记录与撤销另见 `adoption-undo.md`。剧情分叉暂时用"导出，再导入成新项目"来做。
 
-Status: **proposed**; approved when this PR is merged. Author: architect. Tasks are cut from it after approval.
+Status: **approved** (PR #22, merged 2026-12-06). Author: architect. Build steps 1–5 of section 16 are merged; steps 6–8 are postponed by the owner's decision of 2026-12-13 and stay as designed. Amended by `adoption-undo.md` (sections 3, 6, 7 and 8: the record of an adoption, undo, and what `picked` means) and by `story-layer.md` section 11 (a scene may realise several nodes).
 
 All examples are invented (`AGENTS.md` rule 1).
 
@@ -57,7 +59,7 @@ A node can be **unplaced**: it exists, but the author has not decided where it g
 
 Rejected: a free-text outline field (the earlier draft of this design). A tool cannot be pointed at a place in a paragraph, cannot tell settled from unsettled, and cannot write its result back.
 
-Outline nodes are the plan; scenes (story-layer design) are what gets written. When the workbench arrives, a scene refers to the node it realises. They stay separate tables: the outline is hierarchical and in the author's order, scenes are flat and ordered by story time.
+Outline nodes are the plan; scenes (story-layer design) are what gets written. When the workbench arrives, a scene refers to the node or nodes it realises (`story-layer.md` section 11). They stay separate tables: the outline is hierarchical and in the author's order, scenes are flat and ordered by story time.
 
 ### D2. Help is anchored
 Every outline tool runs against an **anchor**: a span between two sibling-level positions, a single node, or the whole outline. The anchor decides what the model is shown and where an adopted result is written.
@@ -133,7 +135,7 @@ Section 9 specifies the two export forms and the import.
 
 - Writes go through the shared project writer (project lock). Moving a node under one of its own descendants is refused, with the same chain walk as places.
 - Deleting a node deletes its subtree (soft). Unplaced nodes have no parent.
-- No revision history in this version. Nodes written by an adoption carry `origin_item_id`, so an adoption can be found and undone as a group.
+- No revision history in this version. Nodes written by an adoption carry `origin_item_id`; the full record of an adoption, and its undo, are designed in `adoption-undo.md`.
 
 ### API, under `/api/projects/{project_id}/outline`
 - `GET /nodes` — the whole tree (titles, state, pinned, position, parent; bodies on request), plus the unplaced nodes.
@@ -287,6 +289,7 @@ Never exported: credentials, usage and cost records, other users' anything. Assi
 ### Import
 - `POST /api/projects/import` with a bundle → a **new project** owned by the caller. Every id is regenerated and every reference inside the bundle (parents, entity links, relations) is remapped; a reference that points outside the bundle is dropped and reported. The content is validated by the same models as the ordinary endpoints, so an edited or hand-written bundle is checked like any other input. Size limit 20 MB.
 - Merging a bundle into an existing project is not in this version; it is noted in the backlog.
+- **An alternative plot line** (owner, 2026-12-13): for now the author exports the project and imports it as a new project, and continues each on its own. There is no branching inside a project.
 - Text from elsewhere comes in through `import_outline` (section 4), which uses a model and therefore does not promise an exact round trip. Markdown exported from here is ordinary text to that tool.
 
 A bundle's format version lets later releases read older files; a bundle from a newer release is refused with a clear error.
@@ -409,6 +412,8 @@ What to look for, as a judgement and not a measured standard: at least one way p
 8. **Online verification.** Architect review (model layer and metering).
 
 Steps 5, 6 and 7 are independent of one another. Step 2 can run alongside step 3.
+
+**State on 2026-12-13:** steps 1–5 are merged. Steps 6, 7 and 8 are postponed by the owner; they are cut after the minimal writing workbench has been tried on real work. Who reviews what is now in `docs/workflow.md` rule 2.
 
 Everything here is reachable only through the API until the frontend shell exists. The outline is the screen the frontend should be built around.
 
