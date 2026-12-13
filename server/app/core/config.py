@@ -1,10 +1,11 @@
 from pathlib import Path
-from typing import Self
+from typing import Literal, Self
 
 from pydantic import Field, HttpUrl, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 SERVER_DIR = Path(__file__).resolve().parents[2]
+type Locale = Literal["en", "zh-CN"]
 
 
 class Settings(BaseSettings):
