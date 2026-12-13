@@ -6,7 +6,7 @@ import { WarningMark } from "./WarningMark";
 import styles from "./ScreenPatterns.module.css";
 
 type PageProps = {
-  title: string;
+  title?: string;
   children?: ReactNode;
   actions?: ReactNode;
   subNavigation?: ReactNode;
@@ -17,7 +17,9 @@ export function AccountPage(props: PageProps) {
   return <PageFrame {...props} kind="account" />;
 }
 
-export function ProjectPage(props: PageProps & { sidebar?: ReactNode }) {
+export function ProjectPage(
+  props: PageProps & { sidebar?: ReactNode; layout?: "standard" | "outline" },
+) {
   return <PageFrame {...props} kind="project" />;
 }
 
@@ -25,6 +27,7 @@ function PageFrame({
   title,
   kind,
   sidebar,
+  layout,
   children,
   actions,
   subNavigation,
@@ -32,6 +35,7 @@ function PageFrame({
 }: PageProps & {
   kind: "project" | "account";
   sidebar?: ReactNode;
+  layout?: "standard" | "outline";
 }) {
   const { t } = useTranslation();
   const loading = state === "loading";
@@ -39,6 +43,7 @@ function PageFrame({
     <div
       className={styles.page}
       data-kind={kind}
+      data-layout={layout}
       data-sidebar={Boolean(sidebar) || undefined}
       aria-busy={state === "refreshing" || undefined}
     >
@@ -56,12 +61,14 @@ function PageFrame({
         </aside>
       )}
       <div className={styles.pageContent}>
-        <div className={styles.pageHeading}>
-          <h1>{title}</h1>
-          {!loading && actions && (
-            <div className={styles.headerActions}>{actions}</div>
-          )}
-        </div>
+        {(title || (!loading && actions)) && (
+          <div className={styles.pageHeading}>
+            {title && <h1>{title}</h1>}
+            {!loading && actions && (
+              <div className={styles.headerActions}>{actions}</div>
+            )}
+          </div>
+        )}
         {subNavigation}
         {loading ? (
           <div

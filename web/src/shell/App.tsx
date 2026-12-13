@@ -116,11 +116,11 @@ function RegisteredScreen({ pattern }: { pattern: string }) {
 function Main({
   children,
   pattern,
-  account = false,
+  flush = false,
 }: {
   children: ReactNode;
   pattern?: string;
-  account?: boolean;
+  flush?: boolean;
 }) {
   const main = useRef<HTMLElement>(null);
   const { pathname } = useLocation();
@@ -133,7 +133,7 @@ function Main({
       ref={main}
       id="main"
       tabIndex={-1}
-      className={account ? styles.accountMain : styles.main}
+      className={flush ? styles.flushMain : styles.main}
     >
       {children}
     </main>
@@ -400,7 +400,7 @@ function Shell({
       return pathname === "/password" ? (
         <>
           <AccountHeader />
-          <Main account>
+          <Main flush>
             <AuthScreen
               key="forced"
               mode="password"
@@ -431,7 +431,7 @@ function Shell({
       return pathname === "/login" ? (
         <>
           <AccountHeader />
-          <Main account>
+          <Main flush>
             <AuthScreen mode="login" submit={signIn} />
           </Main>
         </>
@@ -468,7 +468,7 @@ function Shell({
           projectMissing={projectMissing}
           signOut={<SignOut perform={signOut} />}
         >
-          <Main pattern={pattern} account={pathname === "/password"}>
+          <Main pattern={pattern} flush>
             {region}
           </Main>
         </AppFrame>

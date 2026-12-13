@@ -9,6 +9,8 @@
   --pattern-project-columns: var(--size-tree-panel) minmax(0, 1fr);
   --pattern-sidebar-block: 3.5vh;
   --pattern-sidebar-inline: 1.7vw;
+  --pattern-outline-sidebar-top: 2.7vh;
+  --pattern-outline-sidebar-inline: 1.15vw;
   --pattern-sidebar-border: var(--border-width);
   --pattern-list-block: 15px;
   --pattern-list-inline: 10px;

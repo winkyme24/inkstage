@@ -22,6 +22,22 @@
   padding: var(--pattern-sidebar-block) var(--space-workspace);
 }
 
+.page[data-layout="outline"] .sidebar {
+  padding-block-start: var(--pattern-outline-sidebar-top);
+  padding-inline: var(--pattern-outline-sidebar-inline);
+}
+
+.page[data-layout="outline"] .pageContent {
+  padding-block: var(--space-0);
+}
+
+@media (--breakpoint-form-labels) {
+  .page[data-sidebar="true"] {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+  }
+}
+
 .pageHeading,
 .editorHeading,
 .headerActions,
@@ -57,7 +73,7 @@
   font-size: var(--pattern-page-title);
 }
 
-.page[data-kind="project"] h1 {
+.page[data-kind="project"] .pageHeading h1 {
   font-size: var(--text-setup-heading);
 }
 

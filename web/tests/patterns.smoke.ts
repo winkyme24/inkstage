@@ -83,6 +83,35 @@ async function capture(page: Page, name: string, fullPage = true) {
     });
 }
 
+test("project paper starts at the header and fills the viewport", async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const violations = await openFixture(page, request, "?look&lang=en");
+  const header = page.getByRole("banner");
+  const sidebar = page.getByRole("complementary");
+  const [bar, paper] = await Promise.all([
+    header.boundingBox(),
+    sidebar.boundingBox(),
+  ]);
+  expect(paper?.x).toBe(0);
+  expect(paper?.y).toBe(bar?.height);
+  expect((paper?.y ?? 0) + (paper?.height ?? 0)).toBeGreaterThanOrEqual(768);
+  const captureAction = page.getByRole("button", { name: "+ Add idea" });
+  const account = page.getByRole("button", { name: "Sign out" });
+  expect((await captureAction.boundingBox())?.x).toBeLessThan(
+    (await account.boundingBox())?.x ?? 0,
+  );
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "The ferry landing",
+  );
+  await capture(page, "look-1366x768");
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await capture(page, "look-1920x1080");
+  expect(violations).toEqual([]);
+});
+
 async function checkContrast(page: Page) {
   const pairs = await page.evaluate(() => {
     const pairs = [
