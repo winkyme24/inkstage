@@ -370,6 +370,13 @@ export function Cards() {
       !window.matchMedia?.("(max-width: 1050px)").matches
     )
       return;
+    const header = workspace.current.closest("main")?.previousElementSibling;
+    if (header?.tagName === "HEADER") {
+      workspace.current.style.setProperty(
+        "--card-header-height",
+        `${header.getBoundingClientRect().height}px`,
+      );
+    }
     workspace.current.scrollIntoView?.({ block: "start" });
     workspace.current.focus({ preventScroll: true });
   }, [visibleCard, history]);

@@ -326,6 +326,21 @@ for (const [locale, labels] of Object.entries(texts)) {
       await page.getByRole("button", { name, exact: true }).click();
       const cardName = page.getByLabel(labels.name, { exact: true });
       await expect(cardName).toBeInViewport();
+      await expect
+        .poll(async () => {
+          const banner = await page.getByRole("banner").boundingBox();
+          const heading = await page
+            .getByRole("heading", { name, exact: true })
+            .boundingBox();
+          return Boolean(
+            banner && heading && heading.y >= banner.y + banner.height,
+          );
+        })
+        .toBe(true);
+      const original = await page.request.get(`${api}/${lead.id}`);
+      await expect(original).toBeOK();
+      const { revision } =
+        (await original.json()) as components["schemas"]["EntityOutput"];
       await screenshot(page, "en-150-percent-editor");
 
       const aliases = page.getByLabel("Aliases", { exact: true });
@@ -391,8 +406,12 @@ for (const [locale, labels] of Object.entries(texts)) {
       await page
         .getByRole("button", { name: labels.save, exact: true })
         .click();
-      await expect(page.getByText("Revision 5", { exact: true })).toBeVisible();
-      const saved = await page.request.get(`${api}/${lead.id}/revisions/5`);
+      await expect(
+        page.getByText(`Revision ${revision + 1}`, { exact: true }),
+      ).toBeVisible();
+      const saved = await page.request.get(
+        `${api}/${lead.id}/revisions/${revision + 1}`,
+      );
       await expect(saved).toBeOK();
       expect(await saved.json()).toMatchObject({
         note,

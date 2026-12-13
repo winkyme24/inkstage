@@ -101,7 +101,7 @@
 }
 
 .workspace {
-  scroll-margin-block-start: var(--size-header);
+  scroll-margin-block-start: var(--card-header-height, var(--size-header));
   min-inline-size: 0;
   padding: var(--pattern-sidebar-block) var(--space-workspace);
 }
