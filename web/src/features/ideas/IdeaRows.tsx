@@ -19,7 +19,7 @@ import styles from "./Ideas.module.css";
 
 type RowActions = {
   allowAction: (action: string, event: MouseEvent) => boolean;
-  receipt: (message: string) => void;
+  receipt: (message: string, changedId: string) => void;
 };
 
 function IdeaText({ idea }: { idea: Idea }) {
@@ -68,6 +68,7 @@ export function IdeaRow({
     async onSuccess() {
       receipt(
         idea.status === "loose" ? t("ideas:discarded") : t("ideas:broughtBack"),
+        idea.id,
       );
       await refresh();
     },
@@ -80,7 +81,7 @@ export function IdeaRow({
       api.DELETE("/api/projects/{project_id}/ideas/{idea_id}", { params }),
     async onSuccess() {
       setDeleting(false);
-      receipt(t("ideas:deleted"));
+      receipt(t("ideas:deleted"), idea.id);
       await refresh(true);
     },
     onError(error) {
@@ -90,7 +91,7 @@ export function IdeaRow({
   const statusFailure = visibleFailure(status.error);
   const deleteFailure = visibleFailure(remove.error);
   return (
-    <li className={styles.ideaRow}>
+    <li className={styles.ideaRow} data-idea-row="">
       <IdeaText idea={idea} />
       <div className={styles.rowFooter}>
         <ul
@@ -176,7 +177,7 @@ export function DeletedIdeaRow({
         params: { path: { project_id: id, idea_id: idea.id } },
       }),
     async onSuccess() {
-      receipt(t("ideas:restored"));
+      receipt(t("ideas:restored"), idea.id);
       await refresh(true);
     },
     onError(error) {
@@ -189,7 +190,7 @@ export function DeletedIdeaRow({
     timeStyle: "short",
   }).format(new Date(idea.deleted_at));
   return (
-    <li className={styles.ideaRow}>
+    <li className={styles.ideaRow} data-idea-row="">
       <IdeaText idea={idea} />
       <div className={styles.rowFooter}>
         <span className={styles.note}>{t("ideas:deletedAt", { time })}</span>

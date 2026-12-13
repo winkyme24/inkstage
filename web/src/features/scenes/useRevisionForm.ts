@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import type { KeyboardEvent } from "react";
+import { isSaveShortcut } from "../../shared/save-shortcut";
 import { ApiError } from "../../api/errors";
 import type {
   Draft,
@@ -209,6 +211,11 @@ export function useRevisionForm<Fields extends DraftFields>({
     review,
     discard,
     composition: {
+      onKeyDown: (event: KeyboardEvent<HTMLFormElement>) => {
+        if (composing.current || !isSaveShortcut(event)) return;
+        event.preventDefault();
+        if (!event.repeat) event.currentTarget.requestSubmit();
+      },
       onCompositionStart: () => {
         composing.current = true;
       },

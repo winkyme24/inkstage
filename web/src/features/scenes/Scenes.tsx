@@ -102,7 +102,7 @@ export function Scenes() {
       list.scrollTop += position.top - container.top;
     else if (position.bottom > container.bottom)
       list.scrollTop += position.bottom - container.bottom;
-  }, [selected, readingOrderOpen, list.data]);
+  }, [selected, readingOrderOpen, list.data, writing]);
 
   function show(id: string) {
     setMode("plan");
@@ -189,6 +189,14 @@ export function Scenes() {
 
   async function move(scene: SceneSummary, placement: Placement) {
     if (!store || movement) return;
+    const trigger = document.activeElement;
+    const focusAction =
+      trigger instanceof HTMLButtonElement &&
+      trigger
+        .closest("[data-order-scene]")
+        ?.getAttribute("data-order-scene") === scene.id
+        ? trigger.dataset.orderAction
+        : undefined;
     setMovement(scene.id);
     setOrderSaved(false);
     setFailure(undefined);
@@ -201,7 +209,7 @@ export function Scenes() {
         scene.revision,
         () => moveScene(api, project.id, scene, placement),
       );
-      update(moved);
+      update(moved, false);
       setGrouping(moved.layout_changes ?? []);
       void cache.invalidateQueries({ queryKey: bookKeys.all(project.id) });
       await cache.invalidateQueries({ queryKey: sceneKeys.list(project.id) });
@@ -223,6 +231,20 @@ export function Scenes() {
       }
     } finally {
       setMovement(undefined);
+      if (focusAction)
+        requestAnimationFrame(() => {
+          if (
+            document.activeElement !== document.body &&
+            document.activeElement !== trigger
+          )
+            return;
+          const actions = document.getElementById(`scene-order-${scene.id}`);
+          (
+            actions?.querySelector<HTMLButtonElement>(
+              `[data-order-action="${focusAction}"]:enabled`,
+            ) ?? actions?.querySelector<HTMLButtonElement>("button:enabled")
+          )?.focus();
+        });
     }
   }
 
@@ -457,9 +479,14 @@ export function Scenes() {
                   cell: (scene) => {
                     const index = placed.indexOf(scene);
                     return (
-                      <div className={styles.actions}>
+                      <div
+                        className={styles.actions}
+                        id={`scene-order-${scene.id}`}
+                        data-order-scene={scene.id}
+                      >
                         {index > 0 && (
                           <QuietAction
+                            data-order-action="up"
                             onClick={() =>
                               void move(scene, {
                                 placed: true,
@@ -476,6 +503,7 @@ export function Scenes() {
                         )}
                         {index >= 0 && index < placed.length - 1 && (
                           <QuietAction
+                            data-order-action="down"
                             onClick={() =>
                               void move(scene, {
                                 placed: true,
@@ -491,6 +519,7 @@ export function Scenes() {
                           </QuietAction>
                         )}
                         <QuietAction
+                          data-order-action="placement"
                           disabled={Boolean(movement)}
                           onClick={() =>
                             void move(scene, { placed: index < 0 })

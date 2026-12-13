@@ -184,6 +184,11 @@ function TransferContent({
         <div className={styles.fields}>
           <Field
             label={t("transfer:format")}
+            hint={
+              format === "markdown"
+                ? t("transfer:markdownIncludesHidden")
+                : undefined
+            }
             control={(props) => (
               <select
                 {...props}

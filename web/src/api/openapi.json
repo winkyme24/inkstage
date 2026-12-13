@@ -3665,6 +3665,17 @@
             "title": "Content",
             "type": "object"
           },
+          "finding_followup_applied": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finding Followup Applied"
+          },
           "finding_gap_created": {
             "default": false,
             "title": "Finding Gap Created",

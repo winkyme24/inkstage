@@ -5,6 +5,7 @@
   "bundle": "Project file",
   "bundleFormat": "Project file · can be imported into Inkstage",
   "markdownFormat": "Markdown · for reading and sharing",
+  "markdownIncludesHidden": "Markdown includes hidden card details. Check what the file contains before sharing it.",
   "scope": "Export scope",
   "wholeProject": "Whole project",
   "oneNode": "One outline node",

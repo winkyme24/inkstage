@@ -1,6 +1,7 @@
 @import "../../styles/breakpoints.css";
 
 .book {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 56fr) minmax(0, 44fr);
   min-width: 0;
@@ -14,7 +15,7 @@
 }
 
 .reviewJump {
-  display: none;
+  color: var(--color-action);
 }
 
 .readingTools {
@@ -302,6 +303,22 @@
 }
 
 @media not (--breakpoint-book-stacked) {
+  .reviewJump {
+    position: absolute;
+    inset-block-start: var(--space-2);
+    inset-inline-start: var(--space-workspace);
+    z-index: 2;
+    padding: var(--space-2);
+    background: var(--color-surface);
+  }
+
+  .reviewJump:not(:focus) {
+    inline-size: var(--size-hidden);
+    block-size: var(--size-hidden);
+    clip-path: inset(var(--clip-hidden));
+    overflow: hidden;
+    padding: 0;
+  }
   .book {
     block-size: calc(100dvh - var(--size-header));
   }

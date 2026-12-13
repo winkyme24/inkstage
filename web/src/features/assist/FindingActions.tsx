@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
 import { ApiError } from "../../api/errors";
@@ -77,6 +77,8 @@ export function FindingActions({
   const account = useSignedInUser();
   const [, setParams] = useSearchParams();
   const [dialog, setDialog] = useState<"gap" | "rule">();
+  const receipt = useRef<HTMLDivElement>(null);
+  const focusReceipt = useRef(false);
   const [error, setError] = useState<ApiError>();
   const [saved, setSaved] = useState<Partial<Record<"gap" | "rule", boolean>>>(
     {},
@@ -117,6 +119,7 @@ export function FindingActions({
     });
 
   function open(target: "gap" | "rule") {
+    focusReceipt.current = false;
     setError(undefined);
     setDialog(target);
   }
@@ -152,6 +155,14 @@ export function FindingActions({
         const result = await patchItem(api, projectId, runId, findingId, {
           followup,
         });
+        if (result.finding_followup_applied === false) {
+          setSaved((previous) => ({ ...previous, [dialog]: true }));
+          throw new ApiError(
+            409,
+            "assist.finding_already_recorded",
+            t("assist:findingAlreadyRecorded"),
+          );
+        }
         if (
           !(dialog === "gap"
             ? result.finding_gap_created
@@ -160,6 +171,7 @@ export function FindingActions({
           throw new ApiError(0, "unexpected", t("errors:writeOutcomeUnknown"));
       });
       setSaved((previous) => ({ ...previous, [dialog]: true }));
+      focusReceipt.current = true;
       setDialog(undefined);
     } catch (failure) {
       setError(
@@ -200,38 +212,47 @@ export function FindingActions({
     <>
       <div className={styles.links}>
         <QuietAction
-          disabled={!place || gapCreated}
+          disabled={(!place || gapCreated) && !gapDraft.changed}
           onClick={() => open("gap")}
         >
-          {t("assist:makeFindingGap")}
+          {gapCreated && gapDraft.changed
+            ? t("assist:editFindingGapDraft")
+            : t("assist:makeFindingGap")}
         </QuietAction>
         <QuietAction disabled={!place} onClick={follow}>
           {t("assist:followFinding")}
         </QuietAction>
-        <QuietAction disabled={ruleCreated} onClick={() => open("rule")}>
-          {t("assist:findingRule")}
+        <QuietAction
+          disabled={ruleCreated && !ruleDraft.changed}
+          onClick={() => open("rule")}
+        >
+          {ruleCreated && ruleDraft.changed
+            ? t("assist:editFindingRuleDraft")
+            : t("assist:findingRule")}
         </QuietAction>
       </div>
       {!place && (
         <p className={styles.metadata}>{t("assist:findingPlaceMissing")}</p>
       )}
       {(gapCreated || ruleCreated) && (
-        <Notice
-          tone="success"
-          action={
-            item.state !== "fixed" && (
-              <QuietAction
-                disabled={resolving}
-                onClick={() => void markResolved()}
-              >
-                {t("assist:markFindingResolved")}
-              </QuietAction>
-            )
-          }
-        >
-          {gapCreated && <p>{t("assist:findingGapSaved")}</p>}
-          {ruleCreated && <p>{t("assist:findingRuleSaved")}</p>}
-        </Notice>
+        <div ref={receipt} tabIndex={-1}>
+          <Notice
+            tone="success"
+            action={
+              item.state !== "fixed" && (
+                <QuietAction
+                  disabled={resolving}
+                  onClick={() => void markResolved()}
+                >
+                  {t("assist:markFindingResolved")}
+                </QuietAction>
+              )
+            }
+          >
+            {gapCreated && <p>{t("assist:findingGapSaved")}</p>}
+            {ruleCreated && <p>{t("assist:findingRuleSaved")}</p>}
+          </Notice>
+        </div>
       )}
       {resolveError && <Notice tone="warning">{resolveError}</Notice>}
       {((gapDraft.retryRequired && !gapCreated) ||
@@ -241,6 +262,9 @@ export function FindingActions({
       {dialog && (
         <ConfirmDialog
           open
+          restoreFocus={() =>
+            focusReceipt.current ? receipt.current : undefined
+          }
           title={
             dialog === "gap"
               ? t("assist:makeFindingGap")
@@ -285,6 +309,9 @@ export function FindingActions({
             )}
           />
           {error && <Notice tone="warning">{error.message}</Notice>}
+          {created && draft.changed && !error && (
+            <Notice tone="info">{t("assist:findingAlreadyRecorded")}</Notice>
+          )}
           {draft.retryRequired && !created && (
             <Notice tone="warning">{t("assist:findingOutcomeUnknown")}</Notice>
           )}

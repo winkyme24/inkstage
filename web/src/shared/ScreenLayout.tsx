@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
 import { WarningMark } from "./WarningMark";
+import { isSaveShortcut } from "./save-shortcut";
 import styles from "./ScreenPatterns.module.css";
 
 type PageProps = {
@@ -14,7 +15,8 @@ type PageProps = {
   compact?: boolean;
 };
 
-type ProjectLayout = "standard" | "outline" | "centered" | "scenes" | "book";
+type ProjectLayout =
+  "standard" | "outline" | "outline-help" | "centered" | "scenes" | "book";
 
 export function AccountPage(props: PageProps) {
   return <PageFrame {...props} kind="account" />;
@@ -176,19 +178,7 @@ export function EditorFrame({
         composing.current = false;
       }}
       onKeyDown={(event) => {
-        if (
-          !onSave ||
-          !(
-            event.target instanceof Node &&
-            event.currentTarget.contains(event.target)
-          ) ||
-          composing.current ||
-          event.nativeEvent.isComposing ||
-          event.keyCode === 229 ||
-          !event.ctrlKey ||
-          event.key.toLowerCase() !== "s"
-        )
-          return;
+        if (!onSave || composing.current || !isSaveShortcut(event)) return;
         event.preventDefault();
         if (
           !event.repeat &&

@@ -57,6 +57,8 @@
   "deletedNotice_zero": "已删除「{{title}}」。",
   "deletedNotice_other": "已删除「{{title}}」及其 {{count}} 个下级节点。",
   "navigation": "脉络",
+  "openHelpTree": "展开脉络",
+  "closeHelpTree": "收起脉络",
   "tree": "已安放节点",
   "unplaced": "未安放",
   "title": "标题",

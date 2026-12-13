@@ -11,6 +11,7 @@ import { Field } from "../../shared/Fields";
 import { Notice } from "../../shared/Notice";
 import { ErrorState, LoadingState } from "../../shared/RegionStates";
 import { ProjectPage } from "../../shared/ScreenLayout";
+import { isSaveShortcut } from "../../shared/save-shortcut";
 import { getDraftStore } from "../../shared/draft-store";
 import type { DraftStore, DraftValue } from "../../shared/draft-store";
 import { useDraftedRecord } from "../../shared/useDraftedRecord";
@@ -414,13 +415,14 @@ function BookEditor({
     setRangeOpen(true);
   }
 
-  async function saveLayout(button: HTMLButtonElement) {
+  async function saveLayout(button?: HTMLButtonElement) {
     setSavingLayout(true);
     try {
       if (await editor.save()) {
         if (
-          document.activeElement === button ||
-          document.activeElement === document.body
+          button &&
+          (document.activeElement === button ||
+            document.activeElement === document.body)
         )
           document
             .getElementById("book-contents-title")
@@ -497,7 +499,21 @@ function BookEditor({
     conflict && conflict !== "deleted" ? trackLayout(conflict) : {};
 
   return (
-    <div className={styles.book}>
+    <div
+      className={styles.book}
+      onKeyDown={(event) => {
+        if (!isSaveShortcut(event)) return;
+        event.preventDefault();
+        if (
+          !event.repeat &&
+          pendingDraft &&
+          valid &&
+          !savingLayout &&
+          !conflict
+        )
+          void saveLayout();
+      }}
+    >
       <a className={styles.reviewJump} href="#book-reading-tools">
         {needsReview === undefined
           ? t("book:export.review")
@@ -525,6 +541,7 @@ function BookEditor({
       <aside
         className={styles.readingTools}
         id="book-reading-tools"
+        aria-label={t("book:export.review")}
         tabIndex={-1}
       >
         {(pendingDraft || editor.status.state === "saved") && (

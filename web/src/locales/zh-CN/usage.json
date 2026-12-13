@@ -15,6 +15,7 @@
   "latency": "耗时",
   "quantities": "用量",
   "actions": "操作记录",
+  "backToActions": "返回操作记录",
   "allMonths": "全部月份",
   "localTime": "本地时间",
   "selectedAction": "选中的操作",

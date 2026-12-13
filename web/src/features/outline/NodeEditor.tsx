@@ -285,16 +285,6 @@ export function NodeEditor({
               {t("outline:editCards")}
             </QuietAction>
           )}
-          {draft && status.state !== "saving" && (
-            <QuietAction
-              ref={editor.discardButton}
-              onPointerDown={(event) => event.currentTarget.focus()}
-              onBlur={editor.resumeAfterDiscardFocus}
-              onClick={() => discard()}
-            >
-              {t("outline:discardDraft")}
-            </QuietAction>
-          )}
         </>
       }
     >
@@ -309,7 +299,10 @@ export function NodeEditor({
         onBlur={(event) => {
           const target = event.relatedTarget;
           // Let header actions receive their click before saving changes the layout.
-          if (!target?.closest("[data-outline-editor-action]"))
+          if (
+            !event.currentTarget.contains(target) &&
+            !target?.closest("[data-outline-editor-action]")
+          )
             editor.fieldEvents.onBlur(event);
         }}
       >
@@ -372,6 +365,16 @@ export function NodeEditor({
             />
           )}
         />
+        {draft && status.state !== "saving" && (
+          <QuietAction
+            ref={editor.discardButton}
+            onPointerDown={(event) => event.currentTarget.focus()}
+            onBlur={editor.resumeAfterDiscardFocus}
+            onClick={() => discard()}
+          >
+            {t("outline:discardDraft")}
+          </QuietAction>
+        )}
       </div>
       {picker && !deleted && (
         <OutlinePicker

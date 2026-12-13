@@ -17,6 +17,24 @@
   overflow: auto;
 }
 
+.outlineSidebar .helpTreeToggle {
+  display: none;
+}
+
+@media (--breakpoint-stacked) {
+  .outlineSidebar[data-help] .helpTreeToggle {
+    display: inline-flex;
+  }
+
+  .outlineSidebar[data-help]:not([data-expanded]) .sidebarTree {
+    display: none;
+  }
+
+  .outlineSidebar[data-help] .treePane {
+    max-block-size: 35dvh;
+  }
+}
+
 @media (--breakpoint-form-labels) {
   .treePane {
     max-block-size: calc((100dvh - var(--size-header)) / 3);

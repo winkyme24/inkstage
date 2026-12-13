@@ -153,6 +153,11 @@ function DraftEditor({
   const [submitted, setSubmitted] = useState<string>();
   const [cleanedPaste, setCleanedPaste] = useState(false);
   const resolution = useRef<"mine" | "other" | undefined>(undefined);
+  const manuscript = useRef<HTMLTextAreaElement>(null);
+  const versionToggle = useRef<HTMLButtonElement>(null);
+  const focusAfterAction = useRef<"manuscript" | "history" | undefined>(
+    undefined,
+  );
   const versions = useQuery({
     queryKey: sceneKeys.versions(project.id, scene.id),
     queryFn: ({ signal }) => listVersions(api, project.id, scene.id, signal),
@@ -234,6 +239,7 @@ function DraftEditor({
       : t("common:codes.Origin.author");
 
   function open(next: Action) {
+    focusAfterAction.current = undefined;
     setSubmitted(undefined);
     setFailure(undefined);
     setAction(next);
@@ -288,10 +294,12 @@ function DraftEditor({
           });
           remember(next);
           setHistory(false);
+          focusAfterAction.current = "manuscript";
           break;
         }
         case "erase":
           await eraseVersion(api, project.id, scene.id, action.version.id);
+          focusAfterAction.current = "history";
           break;
       }
       refresh();
@@ -376,6 +384,7 @@ function DraftEditor({
         )}
         {scene.chosen_unfinished && <span>{t("scenes:unfinished")}</span>}
         <QuietAction
+          ref={versionToggle}
           aria-pressed={history}
           onClick={() => setHistory((open) => !open)}
         >
@@ -385,12 +394,7 @@ function DraftEditor({
       {submitted && <Notice tone="success">{submitted}</Notice>}
       {sceneRefreshNotice}
       {backgroundNotice}
-      <DraftRecovery
-        {...editor.recovery}
-        candidates={editor.recovery.candidates.filter(
-          (entry) => entry.version !== editor.draft?.version,
-        )}
-      />
+      {!editor.draft && <DraftRecovery {...editor.recovery} />}
       {!editor.stored && (
         <Notice tone="warning">{t("scenes:storageFailure")}</Notice>
       )}
@@ -487,6 +491,7 @@ function DraftEditor({
               )}
               <div className={styles.proseGrowth}>
                 <textarea
+                  ref={manuscript}
                   id={countId + "-draft"}
                   className={styles.manuscript}
                   lang={project.writing_language}
@@ -543,6 +548,13 @@ function DraftEditor({
               : actionText[action.kind][0]!
           }
           destructive={action.kind === "erase"}
+          restoreFocus={() =>
+            focusAfterAction.current === "manuscript"
+              ? manuscript.current
+              : focusAfterAction.current === "history"
+                ? versionToggle.current
+                : undefined
+          }
           onOpenChange={(open) => {
             if (!open) setAction(undefined);
           }}
