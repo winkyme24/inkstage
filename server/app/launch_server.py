@@ -230,13 +230,16 @@ def _console_shutdown(server: _Server) -> Iterator[None]:
     stopped = Event()
 
     def close_window(event: int) -> int:
-        if event not in {2, 5, 6}:  # Close, logoff and system shutdown.
+        if event not in {0, 1, 2, 5, 6}:
             return 0
         server.should_exit = True
-        stopped.wait(4)
+        if event in {2, 5, 6}:  # Windows may terminate once this callback returns.
+            stopped.wait(4)
         return 1
 
     register = ctypes.windll.kernel32.SetConsoleCtrlHandler
+    # Windows can inherit a disabled Ctrl+C from the console process that starts us.
+    register(None, False)
     callback = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_uint)(close_window)
     installed = register(callback, True)
     try:

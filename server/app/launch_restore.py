@@ -40,13 +40,13 @@ def _regular(path: Path) -> bool:
 
 def finish_restore(database: Path) -> None:
     pending = _journal(database)
-    if not pending.exists():
+    if not pending.exists() and not pending.is_symlink():
         return
     try:
-        if pending.is_symlink():
+        if pending.is_symlink() or pending.is_junction():
             raise PermissionError
         (archive,) = pending.glob("restore-safety-*")
-        if not archive.is_dir() or archive.is_symlink():
+        if not archive.is_dir() or archive.is_symlink() or archive.is_junction():
             raise PermissionError
         incoming = pending / "incoming"
         if _regular(incoming):

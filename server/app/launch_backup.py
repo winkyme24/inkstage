@@ -225,6 +225,7 @@ def _clean_auto_temps(folder: Path) -> None:
                 not _AUTO_TEMP.fullmatch(path.name)
                 or not path.is_dir()
                 or path.is_symlink()
+                or path.is_junction()
             ):
                 continue
             files = list(path.iterdir())

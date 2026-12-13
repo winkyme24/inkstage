@@ -342,6 +342,7 @@ def test_foreign_pid_and_unrelated_http_server(home: Path) -> None:
 _START = r"""
 import hashlib
 import os
+import signal
 import sys
 import threading
 import webbrowser
@@ -354,11 +355,15 @@ from app.launch_server import _Server
 Settings.model_config["env_file"] = None
 launch_messages._language = lambda: "en"
 original = _Server.startup
+serving = False
 
 async def startup(self, sockets=None):
+    global serving
+    serving = True
+
     def stop():
         if sys.stdin.readline() == "stop\n":
-            self.should_exit = True
+            signal.raise_signal(signal.SIGINT)
 
     threading.Thread(target=stop, daemon=True).start()
     await original(self, sockets)
@@ -368,6 +373,9 @@ def browser(url):
     assert "INKSTAGE_SETUP_TOKEN" not in os.environ
     prefix, _, fragment = url.partition("#")
     print("BROWSER", prefix, hashlib.sha256(fragment.encode()).hexdigest(), flush=True)
+    if serving:
+        # A browser handler that never returns must not hold up shutdown.
+        threading.Event().wait()
     return True
 
 _Server.startup = startup
@@ -424,7 +432,7 @@ def test_simultaneous_starts_setup_and_restart(
         return process
 
     def stop(process: subprocess.Popen[str]) -> str:
-        process.communicate("stop\n", timeout=20)
+        process.communicate("stop\n", timeout=6)
         assert process.returncode == 0
         assert not lock.exists()
         return processes[process].read_text("utf-8")

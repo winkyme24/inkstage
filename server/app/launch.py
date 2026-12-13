@@ -1,5 +1,7 @@
 """Launch and maintain a local Inkstage installation."""
 
+from __future__ import annotations
+
 import argparse
 import asyncio
 import getpass
@@ -7,26 +9,15 @@ import sys
 import warnings
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Never
+from typing import TYPE_CHECKING, Never
 
-from pydantic import TypeAdapter, ValidationError
-from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
-from app import cli
-from app.api.auth import Password
-from app.core.errors import AppError
-from app.core.permissions import Role
-from app.core.security import Passwords
-from app.db.models.accounts import User
-from app.db.session import make_engine, make_session_factory
-from app.launch_backup import write_backup
-from app.launch_config import LaunchConfig, configure
 from app.launch_files import write_private
 from app.launch_messages import LaunchError, message, say
-from app.launch_restore import restore
-from app.launch_server import start
-from app.services.accounts import reset_password
+
+if TYPE_CHECKING:
+    from app.launch_config import LaunchConfig
 
 
 class _Parser(argparse.ArgumentParser):
@@ -54,6 +45,8 @@ def _parse(argv: Sequence[str]) -> argparse.Namespace:
 
 
 def _backup(config: LaunchConfig, destination: Path, include_key: bool) -> None:
+    from app.launch_backup import write_backup
+
     database = config.database
     if database is None:
         raise LaunchError("backup_postgres")
@@ -72,6 +65,10 @@ def _backup(config: LaunchConfig, destination: Path, include_key: bool) -> None:
 
 
 def _prompt_password() -> str:
+    from pydantic import TypeAdapter, ValidationError
+
+    from app.api.auth import Password
+
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", getpass.GetPassWarning)
@@ -85,6 +82,15 @@ def _prompt_password() -> str:
 
 
 async def _reset(config: LaunchConfig) -> None:
+    from sqlalchemy import select
+
+    from app.core.errors import AppError
+    from app.core.permissions import Role
+    from app.core.security import Passwords
+    from app.db.models.accounts import User
+    from app.db.session import make_engine, make_session_factory
+    from app.services.accounts import reset_password
+
     settings = config.settings
     assert settings.database_url is not None
     if config.database is not None and not config.database.is_file():
@@ -130,15 +136,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         args = None if passthrough else _parse(argv)
         if args is not None and args.command == "start":
             say("boot")
+        from app.launch_config import configure
+
         config = configure(load_keys=passthrough)
         if args is not None and args.command == "start":
+            from app.launch_server import start
+
             return start(config, args.no_browser, empty=args.empty)
         config.export()
         if args is None:
+            from app import cli
+
             return cli.main(argv[1:])
         if args.command == "backup":
             _backup(config, args.to, args.include_key)
         elif args.command == "restore":
+            from app.launch_restore import restore
+
             restore(config, args.source, args.folder)
         else:
             asyncio.run(_reset(config))
