@@ -281,7 +281,8 @@
     },
     "HeadingKind": {
       "chapter": "章",
-      "volume": "卷"
+      "volume": "卷",
+      "episode": "集"
     },
     "HeadingNumberIssue": {
       "repeated": "编号重复",
@@ -307,7 +308,26 @@
     },
     "OutputInput": {
       "scenes": "场景",
-      "layout": "排版"
+      "layout": "排版",
+      "speakers": "说话人物",
+      "prose_choice": "选用正文"
+    },
+    "ScreenplayOutcome": {
+      "pending": "等待处理",
+      "running": "正在改编",
+      "saved": "已保存",
+      "unfinished": "未完成",
+      "refused": "模型拒绝",
+      "empty": "未返回剧本",
+      "unavailable": "场次或原文不可用",
+      "failed": "失败",
+      "cancelled": "已取消",
+      "interrupted": "已中断",
+      "not_started": "尚未开始",
+      "left_out": "不收录",
+      "no_room": "超出模型输出上限",
+      "over_budget": "超出预算",
+      "skipped": "已跳过"
     },
     "ScreenplayKind": {
       "film": "电影",

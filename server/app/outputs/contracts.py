@@ -10,10 +10,12 @@ from app.services.scene_assembly import AssemblyReport, AssemblyScene
 from app.services.scene_data import VersionFormat
 
 type FileFormat = Literal["txt", "markdown", "docx", "epub"]
-type OutputInput = Literal["scenes", "layout"]
-type OutputWord = Literal["unplaced", "missing_text", "contents", "untitled"]
+type OutputInput = Literal["scenes", "layout", "speakers", "prose_choice"]
+type OutputWord = Literal[
+    "unplaced", "missing_text", "contents", "untitled", "speakers"
+]
 type OutputCapability = Literal["text"]
-type HeadingKind = Literal["chapter", "volume"]
+type HeadingKind = Literal["chapter", "volume", "episode"]
 type HeadingNumberIssue = Literal["repeated", "skipped", "unreadable"]
 DOCX_MEDIA_TYPE = (
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -51,6 +53,8 @@ class OutputContext:
     assembly: OutputScenes | None
     words: Mapping[OutputWord, str]
     layout_revision: int | None = None
+    speakers: tuple[str, ...] = ()
+    prose_changed: tuple[UUID, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -97,6 +101,11 @@ class ContentsChapter(BaseModel):
     scenes: list[UUID]
 
 
+class DoubtfulScreenplayLines(BaseModel):
+    scene_id: UUID
+    lines: list[int]
+
+
 class OutputReport(AssemblyReport):
     left_out: list[UUID] = Field(default_factory=list)
     stranded_marks: list[UUID] = Field(default_factory=list)
@@ -110,6 +119,9 @@ class OutputReport(AssemblyReport):
     contents: list[ContentsChapter] = Field(default_factory=list)
     layout_revision: int | None = None
     missing_text: MissingText = "placeholder"
+    not_adapted: list[UUID] = Field(default_factory=list)
+    prose_changed: list[UUID] = Field(default_factory=list)
+    doubtful_lines: list[DoubtfulScreenplayLines] = Field(default_factory=list)
 
     def counts(self) -> dict[str, int]:
         return {

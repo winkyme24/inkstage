@@ -14,11 +14,14 @@ from app.core.user_text import STORED_TEXT
 from app.db.models import Scene, SceneDraft, SceneVersion
 from app.db.session import SessionDependency, begin_read_snapshot
 from app.db.types import nusd_to_usd_str
-from app.services.assist.context import entities
 from app.services.entity_data import RevisionNumber, StrictFields, invalid_field
 from app.services.output_data import LayoutChange, ScreenplayForm
 from app.services.projects import project_repository, project_writer
-from app.services.scene_adaptations import SceneAdaptations
+from app.services.scene_adaptations import (
+    SceneAdaptations,
+    prose_has_changed,
+    screenplay_speakers,
+)
 from app.services.scene_assembly import AssemblyReport, assemble_scenes
 from app.services.scene_context import context_preview, load_scene_prompts
 from app.services.scene_context_data import ContextPreview, ContextRequest
@@ -569,29 +572,18 @@ async def adaptation_state(store: SceneStore, scene_id: UUID) -> ScreenplayState
     versions = SceneVersions(store, "screenplay")
     version = await versions.get_version(scene_id, choice.chosen_version_id)
     differs, unfinished = await versions.choice_state(scene_id)
-    cards = await entities(store.session, store.project).list(limit=None)
     text = VersionText.model_validate(version.content, context=STORED_TEXT).text
-    people = (
-        name
-        for card in cards
-        if card.kind == "character"
-        for name in (card.name, *card.aliases)
-    )
+    people = await screenplay_speakers(store.session, store.project)
     reading = read_screenplay(text, people)
-    unchanged = (
-        (version.source_version_id is None and choice.checked_version_id is None)
-        or scene.chosen_version_id == version.source_version_id
-        or (
-            choice.checked_version_id is not None
-            and choice.checked_version_id == scene.chosen_version_id
-        )
+    changed = prose_has_changed(
+        scene.chosen_version_id, version.source_version_id, choice.checked_version_id
     )
     return ScreenplayState(
         chosen_version_id=version.id,
         prose_version_id=scene.chosen_version_id,
         source_version_id=version.source_version_id,
         checked_version_id=choice.checked_version_id,
-        status="adapted" if unchanged else "prose_changed",
+        status="prose_changed" if changed else "adapted",
         unfinished=unfinished,
         draft_differs=differs,
         doubtful_lines=list(reading.doubtful_lines),

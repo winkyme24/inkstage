@@ -17,12 +17,18 @@ from app.outputs.contracts import (
     OutputInfo,
     OutputReport,
     PunctuationNotice,
-    RemovedCharacters,
     RenderedOutput,
 )
 from app.outputs.epub import write_epub
 from app.outputs.headings import HeadingCounter
-from app.outputs.publication import Paragraph, Publication, Section, paragraphs
+from app.outputs.publication import (
+    Paragraph,
+    Publication,
+    Section,
+    measure_text,
+    paragraphs,
+    publication_for,
+)
 from app.outputs.word import write_word
 from app.services.entity_data import invalid_field
 from app.services.output_data import LayoutMark, NovelLayoutSettings, ReadingScene
@@ -31,7 +37,6 @@ from app.services.scene_assembly import AssemblyScene
 from app.services.text_markdown import (
     escape_line,
     file_text,
-    invalid_file_character_count,
     markdown_paragraphs,
     text_lines,
 )
@@ -175,12 +180,7 @@ def analyse(ctx: OutputContext) -> NovelPlan:
     ]
 
     def check_text(value: str, field_name: str, scene_id: UUID | None = None) -> int:
-        removed = invalid_file_character_count(value)
-        if removed:
-            report.removed_characters.append(
-                RemovedCharacters(field=field_name, scene_id=scene_id, count=removed)
-            )
-        return len(value) - removed
+        return measure_text(report, value, field_name, scene_id)
 
     for name, value in (
         ("title", settings.title if settings.title is not None else ctx.project_name),
@@ -471,23 +471,12 @@ def publication(
             )
             for scene in unplaced
         )
-    front = [
-        paragraph
-        for text in (settings.synopsis, settings.note, *settings.imported_front_matter)
-        if text
-        for paragraph in paragraphs(text)
-    ]
-    return Publication(
-        ctx.project_id,
-        ctx.form,
-        ctx.writing_language,
-        settings.title if settings.title is not None else ctx.project_name,
-        settings.author,
-        front,
+    return publication_for(
+        ctx,
+        settings,
         sections,
-        ctx.words["contents"],
-        ctx.words["untitled"],
-        settings.word_chapter_page_break,
+        extra_front=settings.imported_front_matter,
+        chapter_page_break=settings.word_chapter_page_break,
     )
 
 

@@ -33,6 +33,7 @@ from app.services.output_data import (
 )
 from app.services.output_layouts import Layout, OutputLayouts
 from app.services.projects import project_repository
+from app.services.scene_adaptations import screenplay_speakers
 from app.services.scene_assembly import assemble_scenes
 from app.services.scenes import SceneStore
 
@@ -44,6 +45,7 @@ _OUTPUT_WORD_KEYS: dict[OutputWord, str] = {
     "missing_text": "export.scene_placeholder",
     "contents": "export.contents",
     "untitled": "export.untitled",
+    "speakers": "export.screenplay_speakers",
 }
 
 
@@ -112,12 +114,14 @@ async def read_context(
         else None
     )
     assembly = None
+    prose_changed: tuple[UUID, ...] = ()
     if "scenes" in info.inputs and layout is not None:
         selected = await assemble_scenes(
             SceneStore(session, project),
             include_text=True,
             format=info.text_format,
             excluded=frozenset(mark.scene_id for mark in layout.marks if mark.left_out),
+            include_prose_choice="prose_choice" in info.inputs,
         )
         assembly = OutputScenes(
             tuple(selected.scenes),
@@ -125,6 +129,7 @@ async def read_context(
             tuple(selected.titles),
             selected.placed_ids,
         )
+        prose_changed = selected.prose_changed
     public_layout = layout if "layout" in info.inputs else None
     messages = request.app.state.messages
     language = (
@@ -145,6 +150,10 @@ async def read_context(
             }
         ),
         public_layout.revision if public_layout else None,
+        await screenplay_speakers(session, project)
+        if "speakers" in info.inputs
+        else (),
+        prose_changed,
     )
     await session.commit()
     return context

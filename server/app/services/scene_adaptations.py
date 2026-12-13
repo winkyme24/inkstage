@@ -2,10 +2,35 @@ from uuid import UUID
 
 from sqlalchemy import true
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import load_only
 
 from app.db.base import utc_now
-from app.db.models import Project, Scene, SceneAdaptation, SceneVersion
+from app.db.models import Entity, Project, Scene, SceneAdaptation, SceneVersion
 from app.services.projects import ProjectChildRepository, project_repository
+
+
+async def screenplay_speakers(
+    session: AsyncSession, project: Project
+) -> tuple[str, ...]:
+    cards = await ProjectChildRepository(
+        session,
+        Entity,
+        project,
+        Entity.deleted_at.is_(None) & (Entity.kind == "character"),
+    ).list(
+        limit=None, options=(load_only(Entity.name, Entity.aliases, raiseload=True),)
+    )
+    return tuple(
+        dict.fromkeys(name for card in cards for name in (card.name, *card.aliases))
+    )
+
+
+def prose_has_changed(
+    current: UUID | None, source: UUID | None, checked: UUID | None
+) -> bool:
+    return (source is not None or checked is not None) and current not in {
+        identifier for identifier in (source, checked) if identifier is not None
+    }
 
 
 class SceneAdaptations:
@@ -47,6 +72,7 @@ class SceneAdaptations:
 
         await self._lock()
         scene = await self._scene(scene_id)
+        checked = None
         if version_id is not None:
             versions = ProjectChildRepository(
                 self.session,
@@ -57,11 +83,13 @@ class SceneAdaptations:
                 & SceneVersion.erased_at.is_(None),
             )
             version = await versions.get(version_id)
+            if version.source_version_id is None:
+                checked = scene.chosen_version_id
             await SceneVersions(
                 SceneStore(self.session, self.project), "screenplay"
             )._record_choice(version)
         result = await self._save(
-            scene_id, chosen_version_id=version_id, checked_version_id=None
+            scene_id, chosen_version_id=version_id, checked_version_id=checked
         )
         await ProjectChildRepository(self.session, Scene, self.project, true()).update(
             scene.id, updated_at=utc_now()
