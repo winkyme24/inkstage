@@ -81,7 +81,7 @@
   margin-inline-start: auto;
 }
 
-.row:hover,
+.row:not([aria-current]):hover,
 .kindToggle:hover {
   background: var(--pattern-list-hover);
 }

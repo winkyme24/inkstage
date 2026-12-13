@@ -32,8 +32,8 @@
   "missing": "引用缺失",
   "clearReference": "清除引用",
   "requestFailed": "未能确认操作结果。",
-  "relationsSources": "关系与来源",
-  "missingCount_other": "{{count}} 处引用缺失",
+  "provenanceSources": "出处与来源",
+  "relationsWithMissing_other": "关系 · {{count}} 处引用缺失",
   "relationTarget": "选择关联卡片",
   "relationLabel": "关系名",
   "remove": "移除",
@@ -85,5 +85,6 @@
   "backToCard": "返回卡片",
   "noVersion": "找不到这个版本",
   "selectVersion": "请从左边选择其他版本。",
-  "historyExtras": "关系、来源与补充字段"
+  "historyRelations": "关系与补充字段",
+  "historySources": "出处、来源与补充字段"
 }

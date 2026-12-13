@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { components } from "../src/api/schema";
@@ -21,8 +21,13 @@ const texts = {
     kind: "Kind",
     name: "Name",
     save: "Save",
-    historyExtras: "Relations, sources and extra fields",
+    historyExtras: "Relations and extra fields",
     missing: "Missing reference",
+    relations: "Relations · 1 missing reference",
+    loreSources: "Provenance and sources",
+    loreKind: "Lore",
+    secret: "Keep this card private",
+    sourceTitle: "Source title",
   },
   "zh-CN": {
     history: "历史版本",
@@ -38,10 +43,23 @@ const texts = {
     kind: "类别",
     name: "名称",
     save: "保存",
-    historyExtras: "关系、来源与补充字段",
+    historyExtras: "关系与补充字段",
     missing: "引用缺失",
+    relations: "关系 · 1 处引用缺失",
+    loreSources: "出处与来源",
+    loreKind: "设定",
+    secret: "整张卡片保密",
+    sourceTitle: "来源标题",
   },
 } as const;
+
+async function checkRowHover(selected: Locator, other: Locator) {
+  await other.hover();
+  await expect(other).toHaveCSS("background-color", "rgb(246, 241, 234)");
+  await selected.hover();
+  await expect(selected).toHaveCSS("background-color", "rgb(224, 214, 226)");
+  await expect(selected).toHaveCSS("font-weight", "700");
+}
 
 async function screenshot(page: Page, title: string) {
   expect(
@@ -123,6 +141,12 @@ for (const [locale, labels] of Object.entries(texts)) {
     await add("place", "南堤旧埠");
     await add("place", "清水桥");
     await add("faction", "修舟行");
+    await add("lore", "夜渡灯号", {
+      provenance: "invented",
+      sources: [{ title: "渡口值夜簿", locator: "卷二，第七页" }],
+      secret: true,
+      data: { content: "入夜后，渡船以两明一暗的灯号报平安。" },
+    });
     await expect(await page.request.delete(`${api}/${missing.id}`)).toBeOK();
     for (const [revision, summary, note] of [
       [1, "熟悉南堤的渡船人", "补了一句作者说明。"],
@@ -153,18 +177,32 @@ for (const [locale, labels] of Object.entries(texts)) {
         page.getByLabel(labels.summary, { exact: true }),
       ).toHaveValue("南堤夜渡的船工");
       await page.getByRole("heading", { name, exact: true }).click();
+      await expect(
+        page.getByText(labels.relations, { exact: true }),
+      ).toBeVisible();
+      await checkRowHover(
+        selected,
+        page.getByRole("button", { name: "裴秋槐", exact: true }),
+      );
       await screenshot(page, `${locale}-${width}-editor`);
       await page
         .getByRole("button", { name: labels.history, exact: true })
         .click();
-      await page
-        .getByRole("button", { name: new RegExp(labels.revision, "u") })
-        .click();
+      const chosenVersion = page.getByRole("button", {
+        name: new RegExp(labels.revision, "u"),
+      });
+      await chosenVersion.click();
       const restoreVersion = page.getByRole("button", {
         name: labels.restoreVersion,
         exact: true,
       });
       await expect(restoreVersion).toBeVisible();
+      await checkRowHover(
+        chosenVersion,
+        page.getByRole("button", {
+          name: new RegExp(locale === "en" ? "Revision 4" : "第 4 版", "u"),
+        }),
+      );
       await screenshot(page, `${locale}-${width}-history`);
       const historyExtras = page.getByText(labels.historyExtras, {
         exact: true,
@@ -188,6 +226,20 @@ for (const [locale, labels] of Object.entries(texts)) {
       await expect(page.getByRole("dialog")).toBeVisible();
       await screenshot(page, `${locale}-${width}-delete`);
       await page.keyboard.press("Escape");
+      await page
+        .getByRole("button", { name: labels.loreKind, exact: true })
+        .click();
+      await page.getByRole("button", { name: "夜渡灯号", exact: true }).click();
+      const sources = page.getByText(labels.loreSources, { exact: true });
+      await expect(
+        page.getByRole("checkbox", { name: labels.secret }),
+      ).toBeChecked();
+      await sources.click();
+      await expect(page.getByLabel(labels.sourceTitle)).toHaveValue(
+        "渡口值夜簿",
+      );
+      await screenshot(page, `${locale}-${width}-lore-sources`);
+      await page.getByRole("button", { name, exact: true }).click();
     }
     await page
       .getByRole("button", { name: labels.delete, exact: true })
@@ -198,11 +250,19 @@ for (const [locale, labels] of Object.entries(texts)) {
       .click();
     await page.getByRole("button", { name: labels.trash, exact: true }).click();
     const deletedRow = page.getByRole("listitem").filter({ hasText: name });
-    await expect(deletedRow).toBeVisible();
-    await screenshot(page, `${locale}-1920-trash`);
-    await deletedRow
-      .getByRole("button", { name: labels.restore, exact: true })
-      .click();
+    const restoreDeleted = deletedRow.getByRole("button", {
+      name: labels.restore,
+      exact: true,
+    });
+    await expect(restoreDeleted).toBeVisible();
+    for (const [width, height] of [
+      [1366, 768],
+      [1920, 1080],
+    ]) {
+      await page.setViewportSize({ width, height });
+      await screenshot(page, `${locale}-${width}-trash`);
+    }
+    await restoreDeleted.click();
     await page
       .getByRole("dialog")
       .getByRole("button", { name: labels.restore, exact: true })

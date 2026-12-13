@@ -151,6 +151,8 @@ it("shows the public and hidden side together and saves only the changed fields"
     await screen.findByRole("heading", { name: "Public side" }),
   ).toBeVisible();
   expect(screen.getByRole("heading", { name: "Hidden side" })).toBeVisible();
+  expect(screen.getByText("Relations")).toBeVisible();
+  expect(screen.queryByText("Provenance and sources")).not.toBeInTheDocument();
   expect(screen.getByLabelText("True identity")).toHaveValue(
     "Works for the harbour watch",
   );

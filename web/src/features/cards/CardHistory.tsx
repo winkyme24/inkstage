@@ -229,10 +229,33 @@ function SnapshotView({
   const { t } = useTranslation();
   const { fields, persona, hidden, byKind } = useCardLabels();
   const character = snapshot.kind === "character";
+  const lore = snapshot.kind === "lore";
   const publicFields = [
     { path: "name", label: character ? fields.name : t("cards:otherName") },
     { path: "summary", label: fields.summary },
     ...(snapshot.kind === "character" ? persona : byKind[snapshot.kind]),
+  ];
+  if (snapshot.kind === "place")
+    publicFields.push({
+      path: "data.parent_place_id",
+      label: fields["data.parent_place_id"],
+    });
+  if (snapshot.kind === "item")
+    publicFields.push({
+      path: "data.initial_holder_id",
+      label: fields["data.initial_holder_id"],
+    });
+  const additionalFields = [
+    ...(character
+      ? [{ path: "data.relations", label: fields["data.relations"] }]
+      : []),
+    ...(lore
+      ? [
+          { path: "provenance", label: fields.provenance },
+          { path: "sources", label: fields.sources },
+        ]
+      : []),
+    { path: "data.extra_fields", label: fields["data.extra_fields"] },
   ];
   function readValue(path: string) {
     const value = fieldValue(snapshot, path);
@@ -294,21 +317,16 @@ function SnapshotView({
           {details(hidden)}
         </section>
       )}
-      <CollapsibleSection title={t("cards:historyExtras")}>
-        {details([
-          { path: "data.relations", label: fields["data.relations"] },
-          {
-            path: "data.parent_place_id",
-            label: fields["data.parent_place_id"],
-          },
-          {
-            path: "data.initial_holder_id",
-            label: fields["data.initial_holder_id"],
-          },
-          { path: "provenance", label: fields.provenance },
-          { path: "sources", label: fields.sources },
-          { path: "data.extra_fields", label: fields["data.extra_fields"] },
-        ])}
+      <CollapsibleSection
+        title={
+          character
+            ? t("cards:historyRelations")
+            : lore
+              ? t("cards:historySources")
+              : fields["data.extra_fields"]
+        }
+      >
+        {details(additionalFields)}
       </CollapsibleSection>
     </>
   );

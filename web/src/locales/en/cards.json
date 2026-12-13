@@ -32,9 +32,9 @@
   "missing": "Missing reference",
   "clearReference": "Clear reference",
   "requestFailed": "The request could not be confirmed.",
-  "relationsSources": "Relations and sources",
-  "missingCount_one": "{{count}} missing reference",
-  "missingCount_other": "{{count}} missing references",
+  "provenanceSources": "Provenance and sources",
+  "relationsWithMissing_one": "Relations · {{count}} missing reference",
+  "relationsWithMissing_other": "Relations · {{count}} missing references",
   "relationTarget": "Choose related card",
   "relationLabel": "Relationship",
   "remove": "Remove",
@@ -86,5 +86,6 @@
   "backToCard": "Back to card",
   "noVersion": "Revision unavailable",
   "selectVersion": "Choose another revision from the list.",
-  "historyExtras": "Relations, sources and extra fields"
+  "historyRelations": "Relations and extra fields",
+  "historySources": "Provenance, sources and extra fields"
 }

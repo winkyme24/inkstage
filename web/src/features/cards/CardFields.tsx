@@ -202,9 +202,12 @@ function Details({ project, kind, get, change, errors }: Editor) {
     <>
       {(kind === "character" || kind === "lore") && (
         <CollapsibleSection
-          title={t("cards:relationsSources")}
-          summary={
-            missing ? t("cards:missingCount", { count: missing }) : undefined
+          title={
+            kind === "lore"
+              ? t("cards:provenanceSources")
+              : missing
+                ? t("cards:relationsWithMissing", { count: missing })
+                : fields["data.relations"]
           }
           defaultOpen={Boolean(
             errors["data.relations"] || errors.sources || errors.provenance,
