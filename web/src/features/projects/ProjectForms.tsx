@@ -4,7 +4,7 @@ import { fieldErrors } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { PrimaryAction, PrimaryLink, QuietAction } from "../../shared/Actions";
 import { ConfirmDialog, Dialog } from "../../shared/Dialog";
-import { Field, FormSection } from "../../shared/Fields";
+import { Field } from "../../shared/Fields";
 import { Notice } from "../../shared/Notice";
 import { useApi } from "../../shell/api-context";
 import { projectPath } from "../../shell/last-project";
