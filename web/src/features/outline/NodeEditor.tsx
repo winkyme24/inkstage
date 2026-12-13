@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, fieldErrors } from "../../api/errors";
@@ -91,6 +91,8 @@ export function NodeEditor({
   const [timing, setTiming] = useState(0);
   const composing = useRef(false);
   const pending = useRef(false);
+  const closed = useRef(false);
+  const closingVersion = useRef<string | undefined>(undefined);
   const remoteRevision = useRef(0);
   const discardButton = useRef<HTMLButtonElement>(null);
   const autoBlocked = useRef(
@@ -274,6 +276,7 @@ export function NodeEditor({
     pending.current = true;
     setStatus({ state: "saving" });
     setErrors({});
+    let followUp: Draft<Editable> | undefined;
     try {
       await store.save(snapshot, async () => {
         const next = await patchNode(api, snapshot, revision);
@@ -282,7 +285,26 @@ export function NodeEditor({
         );
         return next.revision;
       });
+      if (closed.current) {
+        void cache.invalidateQueries({
+          queryKey: outlineKeys.tree(scope.projectId),
+          exact: true,
+        });
+        // The first confirmation may have rebased typing that was still waiting
+        // when the editor closed. Only send the draft this editor left behind.
+        if (closingVersion.current !== snapshot.version)
+          followUp = (
+            store.list(scope.accountId, scope) as Draft<Editable>[]
+          ).find(
+            (entry) =>
+              entry.version === closingVersion.current &&
+              entry.tabId === store.tabId &&
+              !entry.failed &&
+              !entry.retryRequired,
+          );
+      }
     } catch (failure) {
+      if (closed.current) return;
       autoBlocked.current = true;
       resumeOnEdit.current = isConfirmedDraftRefusal(failure);
       if (failure instanceof DOMException && failure.name === "AbortError")
@@ -353,13 +375,26 @@ export function NodeEditor({
     } finally {
       pending.current = false;
     }
+    if (followUp) {
+      current.current = followUp;
+      await save(false);
+    }
   }
 
   const saveAutomatically = useRef(() => void save(false));
   saveAutomatically.current = () => void save(false);
 
+  useLayoutEffect(() => {
+    closed.current = false;
+    return () => {
+      closed.current = true;
+      closingVersion.current = current.current?.version;
+      saveAutomatically.current();
+    };
+  }, []);
+
   useEffect(() => {
-    if (timing === 0) return;
+    if (!current.current || autoBlocked.current) return;
     const timeout = window.setTimeout(
       () => saveAutomatically.current(),
       autosaveDelay,
@@ -524,6 +559,13 @@ export function NodeEditor({
       <div
         className={styles.fields}
         ref={form}
+        onBlur={(event) => {
+          if (
+            !event.relatedTarget ||
+            event.relatedTarget !== discardButton.current
+          )
+            saveAutomatically.current();
+        }}
         onCompositionStart={() => {
           composing.current = true;
         }}

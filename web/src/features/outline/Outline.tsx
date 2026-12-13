@@ -239,17 +239,17 @@ export function Outline() {
     if (!store) return;
     function inspect() {
       if (!store) return;
-      setDraftIssues(
-        store
-          .list(account.id)
-          .filter(
-            (draft) =>
-              draft.tabId === store.tabId &&
-              draft.scope.projectId === project.id &&
-              draft.scope.resource === nodeResource &&
-              (draft.failed || draft.retryRequired || !store.isStored(draft)),
-          ),
-      );
+      const unsent = new Map<string, Draft>();
+      for (const draft of store.list(account.id)) {
+        if (
+          draft.tabId === store.tabId &&
+          draft.scope.projectId === project.id &&
+          draft.scope.resource === nodeResource &&
+          !unsent.has(draft.scope.resourceId)
+        )
+          unsent.set(draft.scope.resourceId, draft);
+      }
+      setDraftIssues([...unsent.values()]);
     }
     inspect();
     return store.subscribe(({ draft }) => {
