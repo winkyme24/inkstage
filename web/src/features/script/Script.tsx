@@ -570,6 +570,13 @@ function SelectedScene({
                         data-kind={line?.kind}
                         data-voice={voice || undefined}
                       >
+                        {line && raw.trim() && (
+                          <span className={styles.visuallyHidden}>
+                            {t(
+                              `common:codes.ScreenplayLineKind.${line.kind}`,
+                            )}{" "}
+                          </span>
+                        )}
                         {line?.aside && asideStart >= 0 ? (
                           <>
                             {raw.slice(0, asideStart)}

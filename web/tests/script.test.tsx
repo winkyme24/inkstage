@@ -112,7 +112,7 @@ it("shows an accessible empty screenplay and can retry a failed layout read", as
   );
   await renderWithProviders({ path: route });
   expect(await screen.findByText("Layout not available")).toBeVisible();
-  await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(
     await screen.findByRole("heading", { name: "No scenes in reading order" }),
   ).toBeVisible();

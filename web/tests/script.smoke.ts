@@ -211,7 +211,7 @@ test("adapts a screenplay once, protects prose, checks changes and exports", asy
       .getByRole("dialog")
       .getByRole("button", { name: "下载" })
       .click();
-    expect((await download).suggestedFilename()).toBe("screenplay.docx");
+    expect((await download).suggestedFilename()).toBe("潮汐站.docx");
   } finally {
     await expect(await page.request.delete(api)).toBeOK();
   }
