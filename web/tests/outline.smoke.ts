@@ -198,7 +198,7 @@ for (const [locale, strings] of Object.entries(languages)) {
     await expect(body).toHaveValue(strings.change);
 
     const remote = await page.request.patch(`${endpoint}/${node.id}`, {
-      data: { revision: node.revision, body: strings.remote },
+      data: { revision: node.revision, body: strings.remote, state: "fixed" },
     });
     await expect(remote).toBeOK();
     await body.press("Control+s");
@@ -238,5 +238,6 @@ for (const [locale, strings] of Object.entries(languages)) {
       await page.request.get(`${endpoint}/${node.id}`)
     ).json()) as Node;
     expect(saved.body).toBe(strings.change);
+    expect(saved.state).toBe("fixed");
   });
 }

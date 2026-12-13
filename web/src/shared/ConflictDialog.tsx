@@ -16,17 +16,22 @@ export function ConflictDialog({
   onClose,
   keepMine,
   keepCurrent,
+  deleted,
+  note,
+  lang,
 }: {
   fields: ComparisonField[];
   onClose: () => void;
   keepMine: () => Promise<void>;
-  keepCurrent?: () => void;
+  keepCurrent?: () => void | Promise<void>;
+  deleted?: { title: string; description: string; restoreLabel: string };
+  note?: string;
+  lang?: string;
 }) {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
   const [error, setError] = useState<string>();
-  const deleted = !keepCurrent;
 
   async function act(action: () => void | Promise<void>) {
     if (inFlight.current) return;
@@ -57,7 +62,7 @@ export function ConflictDialog({
       } catch {
         throw new ApiError(0, "clipboard_failed", t("drafts:copyFailed"));
       }
-      keepCurrent?.();
+      await keepCurrent?.();
     });
   }
 
@@ -66,8 +71,8 @@ export function ConflictDialog({
       open
       wide
       busy={busy}
-      title={deleted ? t("drafts:deleted") : t("drafts:conflict")}
-      description={deleted ? t("drafts:deletedHelp") : t("drafts:conflictHelp")}
+      title={deleted?.title ?? t("drafts:conflict")}
+      description={deleted?.description ?? t("drafts:conflictHelp")}
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
@@ -93,19 +98,20 @@ export function ConflictDialog({
             disabled={busy}
             onClick={() => void act(keepMine)}
           >
-            {deleted ? t("drafts:saveUnplaced") : t("drafts:keepMine")}
+            {deleted?.restoreLabel ?? t("drafts:keepMine")}
           </button>
         </>
       }
     >
+      {note && <p>{note}</p>}
       <div className={styles.compare}>
         <section>
           <h3>{t("drafts:mine")}</h3>
           <dl>
-            {fields.map(({ label, mine }) => (
-              <div key={label}>
+            {fields.map(({ label, mine }, index) => (
+              <div key={index}>
                 <dt>{label}</dt>
-                <dd>{mine}</dd>
+                <dd lang={lang}>{mine}</dd>
               </div>
             ))}
           </dl>
@@ -114,10 +120,10 @@ export function ConflictDialog({
           <section>
             <h3>{t("drafts:current")}</h3>
             <dl>
-              {fields.map(({ label, current }) => (
-                <div key={label}>
+              {fields.map(({ label, current }, index) => (
+                <div key={index}>
                   <dt>{label}</dt>
-                  <dd>{current}</dd>
+                  <dd lang={lang}>{current}</dd>
                 </div>
               ))}
             </dl>
