@@ -27,7 +27,7 @@ import {
   ReadOnlyList,
   SelectionList,
 } from "../src/shared/Collection";
-import { ConfirmDialog, Dialog } from "../src/shared/Dialog";
+import { ConfirmDialog, Dialog, DraftDialog } from "../src/shared/Dialog";
 import {
   CollapsibleSection,
   Field,
@@ -203,6 +203,52 @@ async function accessible(root: HTMLElement) {
       .violations,
   ).toEqual([]);
 }
+
+it.each(["Cancel", "Escape", "Close"])(
+  "asks before discarding text with %s",
+  async (close) => {
+    const discard = vi.fn(() => true);
+    function Example() {
+      const [open, setOpen] = useState(true);
+      return (
+        <DraftDialog
+          title="Edit text"
+          dirty
+          discard={discard}
+          open={open}
+          onOpenChange={setOpen}
+        >
+          <textarea aria-label="Text" defaultValue="An unsaved sentence." />
+        </DraftDialog>
+      );
+    }
+    await show("en", <Example />);
+    async function attemptClose() {
+      if (close === "Escape") await userEvent.keyboard("{Escape}");
+      else await userEvent.click(screen.getByRole("button", { name: close }));
+      return within(
+        await screen.findByRole("dialog", { name: "Discard these changes?" }),
+      );
+    }
+    const confirmation = await attemptClose();
+    expect(
+      confirmation.getByRole("button", { name: "Keep editing" }),
+    ).toHaveFocus();
+    await userEvent.click(
+      confirmation.getByRole("button", { name: "Keep editing" }),
+    );
+    expect(screen.getByRole("textbox", { name: "Text" })).toHaveValue(
+      "An unsaved sentence.",
+    );
+    expect(discard).not.toHaveBeenCalled();
+    const repeated = await attemptClose();
+    await userEvent.click(
+      repeated.getByRole("button", { name: "Discard changes" }),
+    );
+    expect(discard).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  },
+);
 
 it("lets a controlled disclosure follow both external selection and activation", async () => {
   function Controlled() {
