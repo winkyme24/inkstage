@@ -1,3 +1,4 @@
+import logging
 from collections.abc import AsyncGenerator, Mapping
 from dataclasses import dataclass
 from time import monotonic
@@ -31,6 +32,8 @@ from app.core.errors import AppError
 from app.db.base import utc_now
 from app.db.models import Credential, ModelCall
 from app.services.credentials import CredentialRepository, decrypt_key
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -161,10 +164,9 @@ class AiRouter:
                     if sum(record.total or 0 for record in records) >= cap:
                         return "over_cap"
                 ciphertext = row.encrypted_key
-                if ciphertext is None:
-                    return "unreadable"
                 key = decrypt_key(ciphertext, self.keyring)
-                if key is None:
+                if ciphertext is None or key is None:
+                    logger.warning("Skipping unreadable credential %s", row.id)
                     return "unreadable"
                 return (
                     ProviderCredential(
