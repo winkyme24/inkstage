@@ -883,6 +883,25 @@
   inline-size: var(--pattern-dialog-wide);
 }
 
+.dialog[data-scroll-body="true"] {
+  display: flex;
+  flex-direction: column;
+  inline-size: var(--pattern-dialog-wide);
+  max-block-size: var(--pattern-dialog-height);
+  overflow: hidden;
+}
+
+.dialogBody {
+  min-block-size: 0;
+  overflow-y: auto;
+  padding: var(--space-2);
+  margin: calc(-1 * var(--space-2));
+}
+
+.dialog[data-scroll-body="true"] > :not(.dialogBody) {
+  flex-shrink: 0;
+}
+
 .dialogHeading {
   margin-block-end: var(--space-3);
 }

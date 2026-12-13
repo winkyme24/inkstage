@@ -162,6 +162,7 @@
   "assist.outline_changed": "本次求助开始后，落点周围的大纲节点已发生变化。",
   "assist.not_adoptable": "此求助条目无法采纳。",
   "assist.already_adopted": "此求助条目已经采纳。",
+  "assist.figure_card_exists": "已有卡片使用这个名字或别名。请选择已有卡片，或为新卡片另取名字。",
   "assist.adoption_edited": "这次采纳的部分内容需要保留。请确认后撤销其余部分。",
   "assist.already_undone": "这次采纳已经撤销。",
   "validation.export_format": "请选择可用的导出格式。",
