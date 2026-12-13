@@ -18,14 +18,15 @@ from app.ai.types import ProviderCredential, TextRequest, TextResult, Usage
 from app.core.errors import AppError
 from app.core.permissions import Role
 from app.db.base import utc_now
-from app.db.models import AssistItem, AssistRun, OutlineNode
+from app.db.models import AssistAdoption, AssistItem, AssistRun, OutlineNode
 from app.services.assist.context import Anchor
 from app.services.assist.runs import interrupt_stale_runs, project_runs, run_items
 from tests.accounts.conftest import AccountFactory
 from tests.accounts.test_auth import login
 
 PREFIX = "/api/projects/{project_id}/assist/runs"
-ASSIST_REGISTRY = {AssistRun, AssistItem}
+ADOPTIONS = "/api/projects/{project_id}/assist/adoptions"
+ASSIST_REGISTRY = {AssistRun, AssistItem, AssistAdoption}
 ASSIST_ROUTES = {
     ("POST", PREFIX),
     ("GET", PREFIX),
@@ -34,6 +35,8 @@ ASSIST_ROUTES = {
     ("POST", PREFIX + "/{run_id}/cancel"),
     ("PATCH", PREFIX + "/{run_id}/items/{item_id}"),
     ("POST", PREFIX + "/{run_id}/items/{item_id}/adopt"),
+    ("GET", ADOPTIONS),
+    ("GET", ADOPTIONS + "/{adoption_id}"),
 }
 ANSWER = {"kind": "answer", "content": {"text": "Invented assist answer"}}
 BODY = {"tool": "free_question", "input": {"question": "Invented assist question"}}

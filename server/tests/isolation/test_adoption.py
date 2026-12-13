@@ -11,6 +11,7 @@ from app.services.projects import ProjectChildRepository, project_writer
 from tests.accounts.conftest import AccountFactory
 from tests.accounts.test_auth import login
 from tests.isolation.test_assist import (
+    ADOPTIONS,
     ANSWER,
     PREFIX,
     enqueue,
@@ -129,7 +130,7 @@ async def test_adoption_lands_at_anchor_and_can_find_nodes_by_origin(
     await conflict(client, endpoint, "assist.already_adopted")
 
 
-async def test_adoption_can_be_repeated_after_all_its_nodes_are_deleted(
+async def test_active_adoption_survives_manual_deletion_of_all_its_nodes(
     client, configured
 ):
     _, project_id, _, _ = configured
@@ -141,23 +142,13 @@ async def test_adoption_can_be_repeated_after_all_its_nodes_are_deleted(
     assert adopted.status_code == 201, adopted.text
     first, second = adopted.json()["nodes"]
     outline = outline_url(project_id)
-    assert (
-        await client.delete(
-            f"{outline}/{first['id']}", params={"revision": first["revision"]}
+    expected = {"adoption_id": adopted.json()["adoption"]["id"]}
+    for node in (first, second):
+        deleted = await client.delete(
+            f"{outline}/{node['id']}", params={"revision": node["revision"]}
         )
-    ).status_code == 204
-    await conflict(client, endpoint, "assist.already_adopted")
-    assert (
-        await client.delete(
-            f"{outline}/{second['id']}", params={"revision": second["revision"]}
-        )
-    ).status_code == 204
-
-    repeated = await client.post(endpoint, json=body)
-    assert repeated.status_code == 201, repeated.text
-    for old, new in zip((first, second), repeated.json()["nodes"], strict=True):
-        assert new["id"] != old["id"]
-        assert new["origin_item_id"] == old["origin_item_id"] == items[1]["id"]
+        assert deleted.status_code == 204
+        assert await conflict(client, endpoint, "assist.already_adopted") == expected
 
 
 async def test_nodes_cap_counts_nested_nodes(client, configured):
@@ -404,6 +395,7 @@ async def test_cards_and_nodes_roll_back_together(client, configured):
             "children"
         ] == []
         assert (await client.get(path)).json()["items"][1]["state"] == "open"
+        assert (await client.get(ADOPTIONS.format(project_id=project_id))).json() == []
 
     response = await client.post(endpoint, json=body)
     assert response.status_code == 201, response.text

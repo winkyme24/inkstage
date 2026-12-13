@@ -7,6 +7,7 @@ from pydantic import Field, ValidationError, field_validator
 from app.core.errors import AppError
 from app.core.user_text import UserText
 from app.db.models import OutlineNode
+from app.services.assist.adoption_records import AdoptionEffects, Created, PiecePlaced
 from app.services.entity_data import invalid_field
 from app.services.outline import OutlineBranch, OutlineStore
 from app.services.outline_data import (
@@ -178,7 +179,7 @@ async def apply_ordering(
     item_id: UUID,
     manifest: Mapping[str, object],
     data: ArrangeAdoption,
-) -> list[OutlineBranch]:
+) -> tuple[list[OutlineBranch], AdoptionEffects]:
     snapshot = Snapshot.from_manifest(manifest)
     unplaced = set(snapshot.nodes) - snapshot.placed.keys()
     validate_moves(data.moves, unplaced, snapshot.placed)
@@ -219,19 +220,32 @@ async def apply_ordering(
 
     ids = {key: live[key].id for key in placed}
     applied: list[OutlineBranch] = []
+    effects = AdoptionEffects()
     for move in data.moves:
         after = ids[move.after_id] if move.after_id is not None else None
         placement = await store.arrange_placement(move.parent_id, after)
         if isinstance(move, PieceMove):
+            piece = live[str(move.node_id)]
+            revision_before, order_before = piece.revision, piece.unplaced_order
             node = await store.move(move.node_id, OutlineMove(**placement.model_dump()))
             ids[str(node.id)] = node.id
             applied.append(OutlineBranch(node))
+            effects.pieces_placed.append(
+                PiecePlaced(
+                    node_id=node.id,
+                    effective_revision_before=revision_before,
+                    revision_after=node.revision,
+                    unplaced_order_before=order_before,
+                )
+            )
         else:
             branches = await store.create_tree(
                 [BulkNode(title=move.title, purpose=move.purpose, state="open")],
                 placement,
                 origin_item_id=item_id,
             )
-            ids[move.gap] = branches[0].node.id
+            gap = branches[0].node
+            ids[move.gap] = gap.id
+            effects.nodes_created.append(Created(id=gap.id, revision=gap.revision))
             applied.extend(branches)
-    return applied
+    return applied, effects

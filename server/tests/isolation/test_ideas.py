@@ -1,8 +1,10 @@
+from collections.abc import Callable
+from datetime import datetime
 from uuid import UUID, uuid4
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import insert
+from sqlalchemy import Column, insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -27,8 +29,10 @@ async def test_idea_pool_lifecycle_filters_and_tags(
     client: AsyncClient,
     account_factory: AccountFactory,
     caplog: pytest.LogCaptureFixture,
+    increasing_created_at: Callable[[Column[datetime]], None],
 ) -> None:
     caplog.set_level("DEBUG")
+    increasing_created_at(Idea.__table__.c.created_at)
     owner = await account_factory()
     await login(client, owner.email)
     project = f"/api/projects/{await create_project(client)}"

@@ -9,6 +9,7 @@ from sqlalchemy import (
     String,
     UniqueConstraint,
     false,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -90,4 +91,33 @@ class AssistItem(ProjectChildMixin, Base):
     )
     state: Mapped[str] = mapped_column(String(16), server_default="open")
     note: Mapped[str | None] = mapped_column(String(500))
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
+
+
+class AssistAdoption(ProjectChildMixin, Base):
+    __tablename__ = "assist_adoptions"
+    __table_args__ = (
+        *project_child_constraints(__tablename__),
+        ForeignKeyConstraint(
+            ("item_id", "owner_id", "project_id"),
+            ("assist_items.id", "assist_items.owner_id", "assist_items.project_id"),
+        ),
+        Index("ix_assist_adoptions_item_id", "item_id"),
+        Index("ix_assist_adoptions_project_created", "project_id", "created_at", "id"),
+        Index(
+            "uq_assist_adoptions_active_item",
+            "item_id",
+            unique=True,
+            sqlite_where=text("undone_at IS NULL"),
+            postgresql_where=text("undone_at IS NULL"),
+        ),
+    )
+
+    item_id: Mapped[UUID]
+    tool: Mapped[str] = mapped_column(String(32))
+    effects: Mapped[dict[str, object]] = mapped_column(JSON(none_as_null=True))
+    undone_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    undo_report: Mapped[dict[str, object] | None] = mapped_column(
+        JSON(none_as_null=True)
+    )
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)

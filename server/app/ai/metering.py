@@ -1,7 +1,7 @@
 from asyncio import CancelledError
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from time import monotonic
 from typing import Literal, cast
@@ -60,6 +60,7 @@ class Attempt:
     credential: ProviderCredential
     streamed: bool
     started: float
+    encrypted_key: bytes = field(repr=False)
     status: Literal["ok", "error", "aborted"] = "aborted"
     error_class: str | None = None
     invalidate: bool = False
@@ -174,10 +175,11 @@ class Metering:
                         Credential,
                         ctx.user,
                         Credential.revoked_at.is_(None)
-                        & (Credential.status == "active"),
+                        & (Credential.status == "active")
+                        & (Credential.encrypted_key == attempt.encrypted_key),
                     ).update(attempt.credential_id, status="invalid")
                 except AppError as exc:
-                    # Keep a concurrent revocation or disable in effect.
+                    # A rejection of the old key must not invalidate its replacement.
                     if exc.code != "not_found":
                         raise
             return row.id, total
