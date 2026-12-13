@@ -186,9 +186,25 @@ for (const locale of ["en", "zh-CN"] as const) {
     await screenshot(page, `${locale}-1920-delete`);
     await confirm(labels.remove);
     await expect(row(title)).toHaveCount(0);
-    await page
-      .getByRole("button", { name: labels.restore, exact: true })
-      .press("Enter");
+    const putBack = page.getByRole("button", {
+      name: labels.restore,
+      exact: true,
+    });
+    let interrupted = false;
+    await page.route(
+      `**${endpoint}/${first.id}/restore`,
+      async (route) => {
+        interrupted = true;
+        await route.abort("failed");
+      },
+      { times: 1 },
+    );
+    await putBack.press("Enter");
+    await expect.poll(() => interrupted).toBe(true);
+    await expect(putBack).toBeEnabled();
+    await expect(putBack).toBeFocused();
+    await putBack.press("Enter");
+    await expect(row(title)).toBeFocused();
     await expect(row("石阶下的字条")).toBeVisible();
     await menu(labels.remove);
     await confirm(labels.remove);
