@@ -1,0 +1,39 @@
+.header,
+.nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.header {
+  min-block-size: var(--size-header);
+  padding-block-end: var(--space-3);
+  margin-block-end: var(--space-4);
+  border-block-end: var(--border-width) solid var(--color-border);
+  background: var(--color-header);
+}
+
+.brand {
+  color: var(--color-brand);
+  font-size: var(--text-brand);
+  font-weight: var(--weight-strong);
+}
+
+.skip:not(:focus) {
+  position: absolute;
+  inline-size: var(--size-hidden);
+  block-size: var(--size-hidden);
+  clip-path: inset(var(--clip-hidden));
+  overflow: hidden;
+}
+
+.nav a {
+  color: var(--color-nav);
+}
+
+.nav a[aria-current="page"] {
+  border-block-end: var(--border-indicator) solid var(--color-nav-indicator);
+  color: var(--color-nav-current);
+  font-weight: var(--weight-strong);
+}

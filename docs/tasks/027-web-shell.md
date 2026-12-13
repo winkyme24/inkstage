@@ -13,11 +13,14 @@
 3. Add sign-in, password change, sign-out and the app frame. Build navigation from the core registry and expose the request-free features hook. Use Radix Primitives for unstyled controls that require an accessible interaction pattern.
 4. Add shared loading, empty and error components, with neutral tokens and English and Simplified Chinese strings.
 5. Add the SQLite real-server Playwright sign-in/sign-out smoke test and its CI job when G1 and G2 are integrated.
+6. Define neutral roles for typography, colour, spacing, sizing, borders, focus and motion in `tokens.css` before applying them. Keep document defaults in `base.css` and component styles in colocated CSS Modules. Use relative imports so the existing feature boundary applies.
+7. Supply i18next through `I18nextProvider` and apply account locale changes with `changeLanguage`. Declare the runtime error translation families as typed lists for locale coverage.
 
 ## Tests required
 
 - Exercise startup and mid-session 401s, forced password change while metadata stays available, origin mismatch, envelope and fallback errors, field validation, and ungated core navigation.
 - Check accessibility for each screen's main states, keyboard form input including composition, and locale coverage.
+- Use jsdom for component tests. Check that component styles contain no literal colours, fonts or pixels outside `styles/`.
 - Run the Playwright smoke test against the built app served by FastAPI with SQLite.
 
 ## Acceptance criteria

@@ -1,0 +1,59 @@
+import type { ReactNode } from "react";
+import { NavLink, generatePath, useMatch } from "react-router";
+import { useTranslation } from "react-i18next";
+import { navigationEntries } from "./navigation";
+import type { NavigationEntry } from "./navigation";
+import { useFeatures } from "./useFeatures";
+import styles from "./AppFrame.module.css";
+
+export function AppFrame({
+  children,
+  signOut,
+}: {
+  children: ReactNode;
+  signOut: ReactNode;
+}) {
+  const { t, i18n } = useTranslation();
+  const project = useMatch("/p/:project/*")?.params.project;
+  const features = useFeatures();
+  const entries = navigationEntries();
+
+  function links(area: NavigationEntry["area"]) {
+    return entries
+      .filter(
+        (entry) =>
+          entry.area === area &&
+          (!entry.feature || features[entry.feature] !== "locked"),
+      )
+      .map((entry) => (
+        <NavLink
+          key={entry.id}
+          to={generatePath(entry.route, { project: project ?? null })}
+        >
+          {i18n.getFixedT(i18n.language)(entry.labelKey)}
+        </NavLink>
+      ));
+  }
+
+  const projectLinks = project ? links("project") : [];
+  return (
+    <>
+      <a className={styles.skip} href="#main">
+        {t("shell:skip")}
+      </a>
+      <header className={styles.header}>
+        <span className={styles.brand}>{t("common:title")}</span>
+        <nav aria-label={t("shell:accountNav")} className={styles.nav}>
+          {links("account")}
+        </nav>
+        {signOut}
+      </header>
+      {projectLinks.length > 0 && (
+        <nav aria-label={t("shell:projectNav")} className={styles.nav}>
+          {projectLinks}
+        </nav>
+      )}
+      {children}
+    </>
+  );
+}

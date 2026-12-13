@@ -2,6 +2,21 @@ import type { components } from "./schema";
 
 type Schemas = components["schemas"];
 
+// G2 publishes this path when the real-server integration lands.
+export interface Meta {
+  version: string;
+  setup_required: boolean;
+  public_url: string | null;
+  supported_locales: string[];
+  default_locale: string;
+}
+
+export interface MetaPath {
+  "/api/meta": {
+    get: { responses: { 200: { content: { "application/json": Meta } } } };
+  };
+}
+
 // Remove these interim response types when G5a publishes the response schemas.
 export type EntitySnapshot = Required<Schemas["EntityContent"]>;
 

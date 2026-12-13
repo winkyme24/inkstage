@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { providerCauseKeys, validationKeys } from "../src/api/errors";
 import openapi from "../src/api/openapi.json";
 import { initializeI18n, resources } from "../src/locales/i18n";
+import { navigationEntries } from "../src/shell/navigation";
+import "../src/shell/ProjectsLanding";
 import {
   apiCodeKeys,
   localeKeys,
@@ -14,7 +17,13 @@ const source = import.meta.glob<string>("../src/**/*.{ts,tsx}", {
   query: "?raw",
   import: "default",
 });
-const expected = sortedKeys([...sourceKeys(source, apiKeys), ...apiKeys]);
+const expected = sortedKeys([
+  ...sourceKeys(source, apiKeys),
+  ...apiKeys,
+  ...validationKeys,
+  ...providerCauseKeys,
+  ...navigationEntries().map((entry) => entry.labelKey),
+]);
 
 describe("locale coverage", () => {
   it("includes every namespace in both locales", () => {

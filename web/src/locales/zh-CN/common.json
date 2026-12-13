@@ -1,4 +1,8 @@
 {
+  "loading": "正在加载…",
+  "problem": "出了点问题",
+  "retry": "重试",
+  "dismiss": "关闭",
   "title": "墨台",
   "codes": {
     "CredentialPatch": {

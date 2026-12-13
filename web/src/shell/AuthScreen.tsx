@@ -1,0 +1,132 @@
+import { useRef, useState } from "react";
+import type { FormEvent } from "react";
+import { useTranslation } from "react-i18next";
+import { ApiError, fieldErrors } from "../api/errors";
+import styles from "./AuthScreen.module.css";
+
+const loginFields = ["email", "password"] as const;
+const passwordFields = ["current_password", "new_password"] as const;
+
+interface AuthScreenProps {
+  mode: "login" | "password";
+  submit: (first: string, second: string) => Promise<void>;
+  signOut?: React.ReactNode;
+}
+
+export function AuthScreen({ mode, submit, signOut }: AuthScreenProps) {
+  const { t, i18n } = useTranslation();
+  const login = mode === "login";
+  const [first, second] = login ? loginFields : passwordFields;
+  const form = useRef<HTMLFormElement>(null);
+  const composing = useRef(false);
+  const submitting = useRef(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<ApiError>();
+  const [failures, setFailures] = useState(0);
+  const fields = error ? fieldErrors(error, i18n, [first, second]) : {};
+
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (composing.current || submitting.current) return;
+    const values = new FormData(event.currentTarget);
+    submitting.current = true;
+    setPending(true);
+    setError(undefined);
+    try {
+      await submit(
+        String(values.get(first) ?? ""),
+        String(values.get(second) ?? ""),
+      );
+    } catch (failure) {
+      if (!(failure instanceof ApiError)) throw failure;
+      setError(failure);
+      if (failure.code === "auth.invalid_credentials")
+        setFailures((count) => count + 1);
+      const [firstInvalid] = Object.keys(
+        fieldErrors(failure, i18n, [first, second]),
+      );
+      if (firstInvalid) {
+        const input = form.current?.elements.namedItem(firstInvalid);
+        if (input instanceof HTMLElement) input.focus();
+      }
+    } finally {
+      submitting.current = false;
+      setPending(false);
+    }
+  }
+
+  return (
+    <section className={styles.panel}>
+      <h1>{login ? t("auth:signIn") : t("auth:changePassword")}</h1>
+      {!login && <p>{t("auth:passwordHint")}</p>}
+      <form
+        ref={form}
+        className={styles.form}
+        onSubmit={(event) => void onSubmit(event)}
+        onCompositionStart={() => {
+          composing.current = true;
+        }}
+        onCompositionEnd={() => {
+          composing.current = false;
+        }}
+        onKeyDown={(event) => {
+          if (
+            event.key === "Enter" &&
+            (composing.current || event.nativeEvent.isComposing)
+          ) {
+            event.preventDefault();
+          }
+        }}
+      >
+        <label htmlFor={first}>
+          {login ? t("auth:email") : t("auth:currentPassword")}
+        </label>
+        <input
+          id={first}
+          name={first}
+          type={login ? "email" : "password"}
+          autoComplete={login ? "username" : "current-password"}
+          required
+          aria-invalid={Boolean(fields[first])}
+          aria-describedby={fields[first] ? first + "-error" : undefined}
+        />
+        {fields[first] && (
+          <p id={first + "-error"} role="alert">
+            {fields[first]}
+          </p>
+        )}
+        <label htmlFor={second}>
+          {login ? t("auth:password") : t("auth:newPassword")}
+        </label>
+        <input
+          id={second}
+          name={second}
+          type="password"
+          autoComplete={login ? "current-password" : "new-password"}
+          required
+          aria-invalid={Boolean(fields[second])}
+          aria-describedby={fields[second] ? second + "-error" : undefined}
+        />
+        {fields[second] && (
+          <p id={second + "-error"} role="alert">
+            {fields[second]}
+          </p>
+        )}
+        {error && Object.keys(fields).length === 0 && (
+          <p role="alert">{error.message}</p>
+        )}
+        {failures >= 2 && <p>{t("auth:lockHint")}</p>}
+        <div className={styles.actions}>
+          <button type="submit" aria-disabled={pending}>
+            {pending
+              ? t("auth:submitting")
+              : login
+                ? t("auth:signIn")
+                : t("auth:changePassword")}
+          </button>
+          {signOut}
+        </div>
+      </form>
+    </section>
+  );
+}
