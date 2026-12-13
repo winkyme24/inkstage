@@ -1,11 +1,13 @@
 import asyncio
 import ipaddress
+import re
 import socket
 from urllib.parse import urlsplit
 
 from app.core.errors import AppError
 
 NAT64 = ipaddress.IPv6Network("64:ff9b::/96")
+NUMERIC_LABEL = re.compile(r"[0-9]+|0x[0-9a-f]+", re.IGNORECASE)
 
 
 def ipv4_payloads(address: ipaddress.IPv6Address) -> tuple[ipaddress.IPv4Address, ...]:
@@ -16,17 +18,6 @@ def ipv4_payloads(address: ipaddress.IPv6Address) -> tuple[ipaddress.IPv4Address
     if address in NAT64:
         return (ipaddress.IPv4Address(int(address) & 0xFFFFFFFF),)
     return ()
-
-
-def _is_loopback_host(host: str) -> bool:
-    name = host.rstrip(".")
-    if name in {"localhost", "localhost.localdomain"} or name.endswith(".localhost"):
-        return True
-    try:
-        # The OS can also interpret legacy IPv4 spellings as addresses.
-        return ipaddress.IPv4Address(socket.inet_aton(name)).is_loopback
-    except OSError:
-        return False
 
 
 def _inspect_outbound_url(
@@ -55,12 +46,22 @@ def _inspect_outbound_url(
         raise error
 
     port = port or (443 if parts.scheme == "https" else 80)
+    name = host.removesuffix(".")
     try:
-        address = ipaddress.ip_address(host)
+        address = ipaddress.ip_address(name)
     except ValueError:
-        if not allow_private and _is_loopback_host(host):
-            raise error from None
-        return host, port, None
+        try:
+            # Interpret legacy IPv4 spellings before applying the address policy.
+            address = ipaddress.IPv4Address(socket.inet_aton(name))
+        except OSError:
+            if all(NUMERIC_LABEL.fullmatch(part) for part in name.split(".")):
+                raise error from None
+            if not allow_private and (
+                name in {"localhost", "localhost.localdomain"}
+                or name.endswith(".localhost")
+            ):
+                raise error from None
+            return host, port, None
     _validate_addresses([address], allow_private)
     return host, port, address
 
