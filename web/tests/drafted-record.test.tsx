@@ -63,6 +63,7 @@ function editor(
   load: () => Promise<RecordValue>,
   write: (draft: Draft<Fields>, conflict?: RecordValue) => Promise<RecordValue>,
   record = snapshot,
+  options: { versioned?: boolean; automatic?: boolean } = {},
 ) {
   return renderHook(() =>
     useDraftedRecord({
@@ -74,6 +75,7 @@ function editor(
       load,
       write,
       automatic: false,
+      ...options,
       title: () => "Sample",
       merge: (previous, changes, confirmed) => ({
         ...previous,
@@ -217,7 +219,7 @@ it("keeps the model text through randomized edits, conflicts and window changes 
             slot.store.has(incoming)
           ) {
             covered.add("copy");
-            slot.hook.openDraft(incoming as Draft<Fields>);
+            slot.hook.recovery.openDraft(incoming as Draft<Fields>);
             slot.body = String(incoming.fields.body);
           }
         } else if (operation === 8) {
@@ -270,16 +272,20 @@ it("keeps a staged empty record through cancel and skips explicit drafts at sign
   const flushWrite = vi.fn();
   registerDraftWriter(scope.resource, flushWrite);
   const record = { body: "", revision: 0 };
-  const view = editor(store, async () => record, write, record);
+  const view = editor(store, async () => record, write, record, {
+    versioned: false,
+  });
   act(() => view.result.current.stage({}));
   expect(view.result.current.draft?.fields).toEqual({});
-  act(() => expect(view.result.current.requestCancel()).toBe(false));
-  expect(view.result.current.confirmCancel).toBe(true);
+  act(() => expect(view.result.current.cancel.request()).toBe(false));
+  expect(view.result.current.cancel.open).toBe(true);
   await store.flush(scope.accountId, unusedApi);
   expect(flushWrite).not.toHaveBeenCalled();
   view.unmount();
   expect(write).not.toHaveBeenCalled();
-  const reopened = editor(store, async () => record, write, record);
+  const reopened = editor(store, async () => record, write, record, {
+    versioned: false,
+  });
   expect(reopened.result.current.draft?.fields).toEqual({});
   await act(async () =>
     expect(await reopened.result.current.save()).toBe(true),
@@ -296,7 +302,9 @@ it("does not repeat an unversioned write whose outcome is unknown", async () => 
   const write = vi.fn(async () => {
     throw new ApiError(0, "network", "Unknown");
   });
-  const view = editor(store, async () => record, write, record);
+  const view = editor(store, async () => record, write, record, {
+    versioned: false,
+  });
   act(() =>
     view.result.current.update("body", "Unsure whether this was saved."),
   );
@@ -306,6 +314,33 @@ it("does not repeat an unversioned write whose outcome is unknown", async () => 
   expect(view.result.current.values.body).toBe(
     "Unsure whether this was saved.",
   );
+  view.unmount();
+});
+
+it("still offers a conflict when an unversioned adapter detects a changed record", async () => {
+  await initializeI18n("en");
+  const record = { body: "Original settings", revision: 0 };
+  const latest = { body: "Changed elsewhere", revision: 0 };
+  const store = new DraftStore("current", backingStorage()().storage);
+  const write = vi.fn(async () => {
+    throw new ApiError(409, "revision_conflict", "Conflict");
+  });
+  const view = editor(store, async () => latest, write, record, {
+    versioned: false,
+  });
+  act(() => view.result.current.update("body", "Mine"));
+  await act(async () =>
+    expect(await view.result.current.flushDraft()).toEqual({
+      status: "unsaved",
+      reason: "conflict",
+    }),
+  );
+  expect(view.result.current.conflict.current).toEqual(latest);
+  act(() => view.result.current.conflict.close());
+  expect(view.result.current.conflict.open).toBe(false);
+  await act(async () => expect(await view.result.current.save()).toBe(false));
+  expect(view.result.current.conflict.open).toBe(true);
+  expect(write).toHaveBeenCalledTimes(1);
   view.unmount();
 });
 
@@ -324,14 +359,92 @@ it("lets prose archive a long draft and keep the confirmed server record", async
   const view = editor(store, async () => current, write);
   act(() => view.result.current.update("body", text));
   await act(async () => expect(await view.result.current.save()).toBe(false));
-  expect(view.result.current.conflict).toEqual(current);
+  expect(view.result.current.conflict.current).toEqual(current);
   await act(async () =>
-    expect(await view.result.current.save(true, current, archive)).toBe(true),
+    expect(await view.result.current.conflict.resolve(archive)).toBe(true),
   );
   expect(archive).toHaveBeenCalledTimes(1);
   expect(view.result.current.values.body).toBe(current.body);
   expect(own(store)).toBeUndefined();
   view.unmount();
+});
+
+it("retries a versioned draft safely at revision zero and returns the record", async () => {
+  await initializeI18n("en");
+  const record = { body: "", revision: 0 };
+  const saved = { body: "First scene draft", revision: 1 };
+  const store = new DraftStore("current", backingStorage()().storage);
+  const write = vi
+    .fn()
+    .mockRejectedValueOnce(new ApiError(0, "network", "Unknown"))
+    .mockResolvedValueOnce(saved);
+  const view = editor(store, async () => record, write, record);
+  act(() => view.result.current.update("body", saved.body));
+  await act(async () =>
+    expect(await view.result.current.flushDraft()).toEqual({
+      status: "unsaved",
+      reason: "unknown",
+    }),
+  );
+  await act(async () =>
+    expect(await view.result.current.flushDraft()).toEqual({
+      status: "confirmed",
+      record: saved,
+    }),
+  );
+  expect(write.mock.calls.map(([draft]) => draft.revision)).toEqual([0, 0]);
+  view.unmount();
+});
+
+it("waits for the active save and confirms the newer text before returning", async () => {
+  await initializeI18n("en");
+  const store = new DraftStore("current", backingStorage()().storage);
+  const first = deferred<RecordValue>();
+  const saved = { body: "Latest text", revision: 3 };
+  const write = vi
+    .fn()
+    .mockReturnValueOnce(first.promise)
+    .mockResolvedValueOnce(saved);
+  const view = editor(store, async () => snapshot, write);
+  act(() => view.result.current.update("body", "First text"));
+  await act(async () => {
+    void view.result.current.save();
+    view.result.current.update("body", saved.body);
+    const confirmed = view.result.current.flushDraft();
+    await Promise.resolve();
+    expect(write).toHaveBeenCalledTimes(1);
+    first.resolve({ body: "First text", revision: 2 });
+    expect(await confirmed).toEqual({ status: "confirmed", record: saved });
+  });
+  expect(write.mock.calls.map(([draft]) => draft.revision)).toEqual([1, 2]);
+  view.unmount();
+});
+
+it("resumes autosave after an open dialog closes without another edit", async () => {
+  await initializeI18n("en");
+  vi.useFakeTimers();
+  const modal = document.createElement("div");
+  modal.setAttribute("aria-modal", "true");
+  document.body.append(modal);
+  const store = new DraftStore("current", backingStorage()().storage);
+  const write = vi.fn(async () => ({ body: "Waiting text", revision: 2 }));
+  const view = editor(store, async () => snapshot, write, snapshot, {
+    automatic: true,
+  });
+  try {
+    act(() => view.result.current.update("body", "Waiting text"));
+    await act(async () => vi.advanceTimersByTimeAsync(2500));
+    expect(write).not.toHaveBeenCalled();
+    await act(async () => {
+      modal.remove();
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(2500));
+    expect(write).toHaveBeenCalledTimes(1);
+  } finally {
+    view.unmount();
+    modal.remove();
+    vi.useRealTimers();
+  }
 });
 
 it("keeps live or changed source drafts and removes an unchanged closed source after confirmation", async () => {
@@ -359,23 +472,25 @@ it("keeps live or changed source drafts and removes an unchanged closed source a
   }).draft;
   expect(await current.owner(source)).toBe("open");
   expect(await current.discardClosed(scope, source)).toBe(false);
-  act(() => view.result.current.openDraft(source));
+  act(() => view.result.current.recovery.openDraft(source));
   await act(async () => expect(await view.result.current.save()).toBe(true));
   expect(first.has(source)).toBe(true);
-  act(() => view.result.current.openDraft(source));
+  act(() => view.result.current.recovery.openDraft(source));
   const newer = first.write(scope, 1, "Sample", { body: "New text" }).draft;
   live.delete("first");
   expect(await current.owner(newer)).toBe("closed");
   await act(async () => expect(await view.result.current.save()).toBe(true));
   expect(first.has(newer)).toBe(true);
-  act(() => view.result.current.openDraft(newer));
+  act(() => view.result.current.recovery.openDraft(newer));
   await act(async () => expect(await view.result.current.save()).toBe(true));
   expect(first.has(newer)).toBe(false);
   const discard = first.write(scope, 2, "Sample", {
     body: "Explicit discard",
   }).draft;
   await act(async () =>
-    expect(await view.result.current.discardSource(discard)).toBe(true),
+    expect(await view.result.current.recovery.discardSource(discard)).toBe(
+      true,
+    ),
   );
   expect(first.has(discard)).toBe(false);
   view.unmount();

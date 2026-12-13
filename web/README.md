@@ -85,23 +85,32 @@ Use a stable scope that includes the account, project, resource and record IDs.
   fields at once. One prose document is one field, including long documents.
 - For an explicit-save dialog pass `automatic: false`. Call `save()` on Save
   and close after it returns true. Route Escape, Cancel and outside dismissal
-  through `requestCancel()`. If it returns false, consult `confirmCancel` and
-  use `ConfirmDraftDiscard` to ask before discarding. A pending write cannot
+  through `cancel.request()`. Use `cancel.open`, `cancel.close()` and
+  `cancel.discard()` with `ConfirmDraftDiscard` to ask before discarding. A pending write cannot
   be discarded. Explicit-save drafts also skip the sign-out flush.
 - For automatically saved records, register a writer in the route module so
   sign-out can save eligible drafts after an editor has closed. Writers
-  return the confirmed revision. Pass revision zero for an unversioned
-  resource. An unknown unversioned outcome cannot be retried unless
+  return the confirmed revision. Versioned is the default, including for a
+  scene draft that starts at revision zero. Pass `versioned: false` and
+  a zero revision accessor for settings, ideas and rules. A versioned retry
+  uses the same revision after a fresh read verifies it. An unknown unversioned outcome cannot be retried unless
   `reviewUnknown` confirms what happened or establishes that retry is safe.
+- Before a server action that depends on saved text, await `flushDraft()`.
+  It waits for an active save and saves newer edits if needed. Continue only
+  on `{ status: "confirmed", record }` and use that record. An unsaved result
+  reports whether the editor is blocked, conflicted, deleted, failed or
+  still has an unknown write outcome. Autosave resumes after dialogs close.
+  For a caller-controlled suspension, pass `suspended` and clear it to resume.
 - Render `status`, `errors` and `stored`. If local storage refuses a write,
   keep the editor usable and show that the text is only in memory. Show
-  `conflict` with the shared conflict dialog. For versioned writes, pass the
-  current record to `save(true, current)` to keep the edited fields at that
-  revision. Keep-current may use `discard(current)`. If prose must archive
-  the losing side on the server, run the archive operation as the
-  `save(true, current, writeResolution)` callback and return the record the
-  server confirmed. A callback failure keeps the local draft.
-- Use `DraftRecovery` with the hook's candidates and recovery actions.
+  `conflict.current` in the shared dialog when `conflict.open`. Connect its
+  close action to `conflict.close()` and its keep-mine action to
+  `conflict.resolve()`. Ordinary records can keep the server version with
+  `discard(conflict.current)`. In prose, both keep-mine and keep-the-other
+  must call `conflict.resolve(writeResolution)` to archive the losing side
+  on the server and return the confirmed winner. A callback failure keeps
+  the local draft.
+- Spread `recovery` into `DraftRecovery`.
   Opening another window's draft makes a copy. Discarding a closed source
   requires confirmation and repeats the ownership and exact-version checks
   at the time of removal. Browsers that cannot prove ownership can still

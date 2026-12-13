@@ -13,6 +13,12 @@ import type { Draft, DraftFields, DraftScope, DraftStore } from "./draft-store";
 import type { EditorFrame } from "./ScreenLayout";
 
 type SaveStatus = NonNullable<Parameters<typeof EditorFrame>[0]["status"]>;
+export type DraftSaveResult<RecordType> =
+  | { status: "confirmed"; record: RecordType }
+  | {
+      status: "unsaved";
+      reason: "blocked" | "conflict" | "deleted" | "unknown" | "failed";
+    };
 const autosaveDelay = 2200;
 
 function matches<Fields extends DraftFields>(
@@ -41,6 +47,8 @@ type Editor<Fields extends DraftFields, RecordType> = {
   onSaved?: () => void;
   immediate?: readonly (keyof Fields)[];
   automatic?: boolean;
+  versioned?: boolean;
+  suspended?: boolean;
   deleted?: boolean;
   describeError?: (error: unknown, draft: Draft<Fields>) => string | undefined;
   errorFields?: (
@@ -67,6 +75,8 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
   onSaved,
   immediate,
   automatic = true,
+  versioned = true,
+  suspended,
   deleted = false,
   describeError,
   errorFields,
@@ -74,6 +84,7 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
 }: Editor<Fields, RecordType>) {
   const { t } = useTranslation();
   const [base, setBase] = useState(record);
+  const confirmedRecord = useRef(record);
   const [candidates, setCandidates] = useState(
     () => store.list(scope.accountId, scope) as Draft<Fields>[],
   );
@@ -97,6 +108,11 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
   const [conflict, setConflict] = useState<RecordType | "deleted" | undefined>(
     () => (deleted && draft ? "deleted" : undefined),
   );
+  const [conflictOpen, setConflictOpen] = useState(true);
+  function showConflict(value: RecordType | "deleted") {
+    setConflict(value);
+    setConflictOpen(true);
+  }
   const [remote, setRemote] = useState<RecordType>();
   const mergeWritten = useRef<RecordType | undefined>(undefined);
   const published = useRef(onSaved);
@@ -108,7 +124,10 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [timing, setTiming] = useState(0);
   const composing = useRef(false);
-  const pending = useRef(false);
+  const pending = useRef<Promise<DraftSaveResult<RecordType>> | undefined>(
+    undefined,
+  );
+  const pendingVersion = useRef<string | undefined>(undefined);
   const closed = useRef(false);
   const closingVersion = useRef<string | undefined>(undefined);
   const remoteRevision = useRef(0);
@@ -122,9 +141,30 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
     (candidate: Draft<Fields>) => store.owner(candidate),
     [store],
   );
+  const [modalOpen, setModalOpen] = useState(
+    () => !!document.querySelector('[aria-modal="true"]'),
+  );
+  const autosaveSuspended = suspended ?? modalOpen;
+  useEffect(() => {
+    if (!automatic || suspended !== undefined) return;
+    const refresh = () =>
+      setModalOpen(!!document.querySelector('[aria-modal="true"]'));
+    const observer = new MutationObserver(refresh);
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["aria-modal"],
+    });
+    refresh();
+    return () => observer.disconnect();
+  }, [automatic, suspended]);
 
   useEffect(() => {
-    if (!current.current && !pending.current) setBase(record);
+    if (!current.current && !pending.current) {
+      confirmedRecord.current = record;
+      setBase(record);
+    }
   }, [record]);
   useEffect(
     () =>
@@ -170,15 +210,14 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
         const next = event.current as Draft<Fields> | undefined;
         const confirmed = mergeWritten.current;
         mergeWritten.current = undefined;
-        setBase(
-          (previous) =>
-            confirmed ??
-            mergeLatest.current(
-              previous,
-              event.draft.fields as Partial<Fields>,
-              event.revision,
-            ),
-        );
+        confirmedRecord.current =
+          confirmed ??
+          mergeLatest.current(
+            confirmedRecord.current,
+            event.draft.fields as Partial<Fields>,
+            event.revision,
+          );
+        setBase(confirmedRecord.current);
         current.current = next;
         setDraft(next);
         setStored(!next || store.isStored(next));
@@ -202,6 +241,7 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
       remoteRevision.current > 0 && revision(node) >= remoteRevision.current;
     if (
       snapshot &&
+      versioned &&
       (snapshot.retryRequired || remotelySaved) &&
       !deleted &&
       revision(node) > snapshot.revision &&
@@ -209,11 +249,11 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
     )
       store.acknowledge(snapshot, revision(node));
     if (remotelySaved) remoteRevision.current = 0;
-  }, [deleted, remote, record, store, revision, fields]);
+  }, [deleted, remote, record, store, revision, fields, versioned]);
   useEffect(() => {
     if (deleted) {
       autoBlocked.current = true;
-      if (current.current) setConflict("deleted");
+      if (current.current) showConflict("deleted");
     }
   }, [deleted]);
 
@@ -257,11 +297,11 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
     const change: Partial<Fields> = {};
     change[field] = input;
     stage(change);
-    if (immediate?.includes(field) && automatic && !autoBlocked.current)
-      void save(false);
+    if (immediate?.includes(field) && !pending.current) void attempt(false);
   }
 
   function reset(next: RecordType) {
+    confirmedRecord.current = next;
     setBase(next);
     publish(undefined);
     setStored(true);
@@ -271,34 +311,42 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
     resumeOnEdit.current = false;
   }
 
-  async function save(
+  function acknowledge(snapshot: Draft<Fields>, confirmed: RecordType) {
+    mergeWritten.current = confirmed;
+    if (store.acknowledge(snapshot, revision(confirmed))) {
+      confirmedRecord.current = confirmed;
+      return true;
+    }
+    mergeWritten.current = undefined;
+    return false;
+  }
+
+  async function performSave(
     manual = true,
     resolution?: RecordType,
     customWrite?: (draft: Draft<Fields>) => Promise<RecordType | void>,
-  ): Promise<boolean> {
+  ): Promise<DraftSaveResult<RecordType>> {
     const snapshot = current.current;
     if (
       !snapshot ||
-      pending.current ||
       composing.current ||
       (!manual &&
         (!automatic ||
           autoBlocked.current ||
           document.activeElement === discardButton.current ||
           store.isFlushing() ||
-          document.querySelector('[aria-modal="true"]') !== null))
+          (suspended ?? !!document.querySelector('[aria-modal="true"]'))))
     )
-      return false;
+      return { status: "unsaved", reason: "blocked" };
     if (deleted && !customWrite) {
-      setConflict("deleted");
-      return false;
+      showConflict("deleted");
+      return { status: "unsaved", reason: "deleted" };
     }
-    pending.current = true;
     setStatus({ state: "saving" });
     setErrors({});
     let followUp: Draft<Fields> | undefined;
     try {
-      if (snapshot.retryRequired && !resolution) {
+      if (snapshot.retryRequired) {
         const latest = await load();
         const latestRevision = revision(latest);
         const decision = reviewUnknown
@@ -306,19 +354,35 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
           : undefined;
         if (
           decision === "confirmed" ||
-          (!customWrite &&
+          (versioned &&
+            !customWrite &&
             latestRevision > snapshot.revision &&
             matches(snapshot.fields, fields(latest)))
         )
-          return store.acknowledge(snapshot, latestRevision);
-        if (latestRevision > snapshot.revision) {
-          setConflict(latest);
+          return acknowledge(snapshot, latest)
+            ? { status: "confirmed", record: latest }
+            : { status: "unsaved", reason: "blocked" };
+        const resolutionMatches =
+          versioned &&
+          resolution !== undefined &&
+          revision(resolution) === latestRevision;
+        if (
+          versioned &&
+          latestRevision > snapshot.revision &&
+          !resolutionMatches
+        ) {
+          showConflict(latest);
           setStatus({ state: "failed", reason: t("drafts:resolveConflict") });
-          return false;
+          return { status: "unsaved", reason: "conflict" };
         }
-        if ((latestRevision === 0 || customWrite) && decision !== "retry") {
+        if (
+          (!versioned ||
+            customWrite ||
+            (latestRevision !== snapshot.revision && !resolutionMatches)) &&
+          decision !== "retry"
+        ) {
           setStatus({ state: "failed", reason: t("drafts:checkUnknown") });
-          return false;
+          return { status: "unsaved", reason: "unknown" };
         }
       }
       await store.save(snapshot, async () => {
@@ -327,7 +391,8 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
           : await write(snapshot, resolution);
         if (next === undefined) return;
         mergeWritten.current = next;
-        return revision(next);
+        confirmedRecord.current = next;
+        return versioned ? revision(next) : 0;
       });
       if (closed.current) {
         published.current?.();
@@ -345,11 +410,11 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
           );
       }
     } catch (failure) {
-      if (closed.current) return false;
+      if (closed.current) return { status: "unsaved", reason: "failed" };
       autoBlocked.current = true;
       resumeOnEdit.current = isConfirmedDraftRefusal(failure);
       if (failure instanceof DOMException && failure.name === "AbortError")
-        return false;
+        return { status: "unsaved", reason: "blocked" };
       const reason =
         describeError?.(failure, snapshot) ??
         (failure instanceof ApiError
@@ -370,26 +435,27 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
           (failure.code === "not_found" || failure.status === 404) &&
           !store.isFlushing()
         )
-          setConflict("deleted");
+          showConflict("deleted");
         if (failure.code === "revision_conflict" && !store.isFlushing()) {
           try {
             const remote = await load();
             if (
               remote &&
-              revision(remote) > 0 &&
+              versioned &&
+              revision(remote) > snapshot.revision &&
               matches(snapshot.fields, fields(remote)) &&
-              store.acknowledge(snapshot, revision(remote))
+              acknowledge(snapshot, remote)
             )
-              return true;
+              return { status: "confirmed", record: remote };
             if (remote)
               setStatus({
                 state: "failed",
                 reason: t("drafts:resolveConflict"),
               });
-            setConflict(remote);
+            showConflict(remote);
           } catch (refreshError) {
             if (refreshError instanceof ApiError && refreshError.status === 404)
-              setConflict("deleted");
+              showConflict("deleted");
             else if (refreshError instanceof ApiError) {
               setStatus({
                 state: "failed",
@@ -402,9 +468,18 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
           failure.code === "network" ||
           failure.code === "unexpected"
         ) {
-          await load()
-            .then(setRemote)
-            .catch(() => undefined);
+          const latest = await load().catch(() => undefined);
+          if (latest) {
+            if (
+              versioned &&
+              !customWrite &&
+              revision(latest) > snapshot.revision &&
+              matches(snapshot.fields, fields(latest)) &&
+              acknowledge(snapshot, latest)
+            )
+              return { status: "confirmed", record: latest };
+            setRemote(latest);
+          }
         }
       } else {
         await load()
@@ -412,19 +487,69 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
           .catch(() => undefined);
       }
       if (resolution || customWrite) throw failure;
-      return false;
-    } finally {
-      pending.current = false;
+      const reasonCode =
+        failure instanceof ApiError &&
+        (failure.code === "not_found" || failure.status === 404)
+          ? "deleted"
+          : failure instanceof ApiError && failure.code === "revision_conflict"
+            ? "conflict"
+            : isConfirmedDraftRefusal(failure)
+              ? "failed"
+              : "unknown";
+      return { status: "unsaved", reason: reasonCode };
     }
     if (followUp) {
       current.current = followUp;
-      return save(false);
+      return performSave(false);
     }
-    return true;
+    return { status: "confirmed", record: confirmedRecord.current };
   }
 
-  const saveAutomatically = useRef(() => void save(false));
-  saveAutomatically.current = () => void save(false);
+  function attempt(...args: Parameters<typeof performSave>) {
+    pendingVersion.current = current.current?.version;
+    const work = performSave(...args).finally(() => {
+      if (pending.current === work) pending.current = undefined;
+    });
+    pending.current = work;
+    return work;
+  }
+
+  const saveLatest = useRef(attempt);
+  saveLatest.current = attempt;
+
+  async function flushDraft(): Promise<DraftSaveResult<RecordType>> {
+    if (deleted) return { status: "unsaved", reason: "deleted" };
+    if (conflict && !pending.current)
+      return {
+        status: "unsaved",
+        reason: conflict === "deleted" ? "deleted" : "conflict",
+      };
+    while (pending.current || current.current) {
+      const version = pending.current
+        ? pendingVersion.current
+        : current.current?.version;
+      const result = await (pending.current ?? saveLatest.current()).catch(
+        () => ({ status: "unsaved", reason: "failed" }) as const,
+      );
+      if (result.status === "unsaved") return result;
+      if (current.current?.version === version) return result;
+    }
+    return { status: "confirmed", record: confirmedRecord.current };
+  }
+
+  async function save() {
+    if (pending.current) return false;
+    if (conflict) {
+      setConflictOpen(true);
+      return false;
+    }
+    return (await attempt()).status === "confirmed";
+  }
+
+  const saveAutomatically = useRef(() => {});
+  saveAutomatically.current = () => {
+    if (!pending.current) void attempt(false);
+  };
 
   useLayoutEffect(() => {
     closed.current = false;
@@ -436,13 +561,19 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
   }, []);
 
   useEffect(() => {
-    if (!automatic || !current.current || autoBlocked.current) return;
+    if (
+      !automatic ||
+      autosaveSuspended ||
+      !current.current ||
+      autoBlocked.current
+    )
+      return;
     const timeout = window.setTimeout(
       () => saveAutomatically.current(),
       autosaveDelay,
     );
     return () => window.clearTimeout(timeout);
-  }, [automatic, timing]);
+  }, [automatic, autosaveSuspended, timing]);
 
   function openDraft(candidate: Draft<Fields>) {
     if (current.current || !store.has(candidate)) {
@@ -470,7 +601,7 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
     setCandidates((entries) =>
       entries.filter((entry) => entry.version !== candidate.version),
     );
-    if (deleted) setConflict("deleted");
+    if (deleted) showConflict("deleted");
   }
 
   function discard(next = record) {
@@ -481,6 +612,7 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
     }
     setCandidates(store.list(scope.accountId, scope) as Draft<Fields>[]);
     reset(next);
+    setConflict(undefined);
     return true;
   }
 
@@ -513,19 +645,45 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
     stored,
     status,
     errors,
-    conflict,
-    setConflict,
+    conflict: {
+      current: conflict,
+      open: conflictOpen && conflict !== undefined,
+      close: () => setConflictOpen(false),
+      async resolve(customWrite?: Parameters<typeof performSave>[2]) {
+        if (!conflict || pending.current) return false;
+        return (
+          (
+            await attempt(
+              true,
+              conflict === "deleted" ? undefined : conflict,
+              customWrite,
+            )
+          ).status === "confirmed"
+        );
+      },
+    },
     update,
     stage,
     save,
-    candidates,
-    openDraft,
+    flushDraft,
     discard,
-    discardSource,
-    owner,
-    confirmCancel,
-    setConfirmCancel,
-    requestCancel,
+    recovery: {
+      candidates,
+      currentTab: store.tabId,
+      openDraft,
+      discardSource,
+      owner,
+    },
+    cancel: {
+      open: confirmCancel,
+      request: requestCancel,
+      close: () => setConfirmCancel(false),
+      discard() {
+        if (!discard()) return false;
+        setConfirmCancel(false);
+        return true;
+      },
+    },
     discardButton,
     resumeAfterDiscardFocus: () => setTiming((value) => value + 1),
     fieldEvents: {

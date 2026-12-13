@@ -111,8 +111,8 @@ export function NodeEditor({
           }
         : {},
   });
-  const { base, values, draft, stored, status, errors, conflict, setConflict } =
-    editor;
+  const { base, values, draft, stored, status, errors } = editor;
+  const conflict = editor.conflict.current;
   useEffect(() => {
     if (editIntent) {
       form.current
@@ -170,7 +170,7 @@ export function NodeEditor({
   async function recoverDeleted() {
     let created: NodeDetail | undefined;
     try {
-      await editor.save(true, undefined, async () => {
+      await editor.conflict.resolve(async () => {
         created = await addNode(api, scope.projectId, values, true);
       });
     } catch (error) {
@@ -219,11 +219,7 @@ export function NodeEditor({
             : status
           : { state: "failed", reason: t("outline:storageFailed") }
       }
-      onSave={
-        draft
-          ? () => (conflict ? setConflict(conflict) : void editor.save())
-          : undefined
-      }
+      onSave={draft ? () => void editor.save() : undefined}
       actions={
         draft &&
         status.state !== "saving" && (
@@ -238,15 +234,7 @@ export function NodeEditor({
         )
       }
     >
-      {!draft && (
-        <DraftRecovery
-          candidates={editor.candidates}
-          currentTab={store.tabId}
-          owner={editor.owner}
-          openDraft={editor.openDraft}
-          discardSource={editor.discardSource}
-        />
-      )}
+      {!draft && <DraftRecovery {...editor.recovery} />}
       {removedControls && <Notice>{t("outline:controlsRemoved")}</Notice>}
       {errors.state && <Notice tone="warning">{errors.state}</Notice>}
       {errors.pinned && <Notice tone="warning">{errors.pinned}</Notice>}
@@ -311,7 +299,7 @@ export function NodeEditor({
           )}
         />
       </div>
-      {conflict && (
+      {conflict && editor.conflict.open && (
         <ConflictDialog
           title={
             conflict === "deleted"
@@ -332,10 +320,10 @@ export function NodeEditor({
                 }
               : undefined
           }
-          onClose={() => setConflict(undefined)}
+          onClose={editor.conflict.close}
           keepMine={async () => {
             if (conflict === "deleted") await recoverDeleted();
-            else await editor.save(true, conflict);
+            else await editor.conflict.resolve();
           }}
           keepCurrent={
             conflict === "deleted"
