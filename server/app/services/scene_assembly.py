@@ -1,0 +1,104 @@
+from dataclasses import dataclass
+from typing import Any
+from uuid import UUID
+
+from pydantic import BaseModel, Field
+from sqlalchemy import Select, select
+from sqlalchemy.sql.selectable import Subquery
+
+from app.core.errors import AppError
+from app.core.ownership import read_from_visible
+from app.db.models import Scene, SceneDraft, SceneVersion
+from app.services.projects import ProjectChildRepository
+from app.services.scenes import SceneStore
+
+
+class AssemblyReport(BaseModel):
+    not_chosen: list[UUID] = Field(default_factory=list)
+    unplaced: list[UUID] = Field(default_factory=list)
+    draft_differs: list[UUID] = Field(default_factory=list)
+    unfinished: list[UUID] = Field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class AssemblyScene:
+    id: UUID
+    title: str
+    placed: bool
+    text: str | None
+
+
+@dataclass(frozen=True)
+class Assembly:
+    scenes: list[AssemblyScene]
+    report: AssemblyReport
+    titles: dict[UUID, str]
+
+
+async def assemble_scenes(
+    store: SceneStore,
+    *,
+    selected: set[UUID] | None = None,
+    include_text: bool = False,
+    deleted: bool = False,
+) -> Assembly:
+    versions = ProjectChildRepository(
+        store.session, SceneVersion, store.project, SceneVersion.erased_at.is_(None)
+    )
+    drafts = ProjectChildRepository(
+        store.session, SceneDraft, store.project, SceneDraft.format == "prose"
+    )
+    repo = store.trash if deleted else store.live
+    scene_source = (
+        repo.visible_rows()
+        if selected is None
+        else repo.visible_rows(Scene.id.in_(selected))
+    )
+
+    def query(scenes: Subquery, version: Subquery, draft: Subquery) -> Select[Any]:
+        return (
+            select(
+                scenes.c.id,
+                scenes.c.title,
+                scenes.c.narrative_pos,
+                version.c.id.label("version_id"),
+                version.c.stop,
+                (
+                    (draft.c.text_hash != version.c.text_hash) & (draft.c.text != "")
+                ).label("draft_differs"),
+                *(
+                    [version.c.content["text"].as_string().label("text")]
+                    if include_text
+                    else []
+                ),
+            )
+            .outerjoin(version, version.c.id == scenes.c.chosen_version_id)
+            .outerjoin(draft, draft.c.scene_id == scenes.c.id)
+            .order_by(scenes.c.narrative_pos.asc().nulls_last(), scenes.c.id.asc())
+        )
+
+    results = await read_from_visible(
+        store.session,
+        query,
+        scene_source,
+        versions.visible_rows(),
+        drafts.visible_rows(),
+    )
+    rows = results.mappings().all()
+    if selected is not None and selected != {row.id for row in rows}:
+        raise AppError("not_found", 404)
+    assembled: list[AssemblyScene] = []
+    report = AssemblyReport()
+    for row in rows:
+        placed = row.narrative_pos is not None
+        if row.version_id is None:
+            report.not_chosen.append(row.id)
+        elif not placed:
+            report.unplaced.append(row.id)
+        if row.draft_differs:
+            report.draft_differs.append(row.id)
+        if row.stop is not None:
+            report.unfinished.append(row.id)
+        if placed or row.version_id is not None:
+            assembled.append(AssemblyScene(row.id, row.title, placed, row.get("text")))
+    return Assembly(assembled, report, {row.id: row.title for row in rows})

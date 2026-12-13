@@ -183,6 +183,32 @@ ROUTE_ALLOW_LIST = {
     ("GET", "/redoc"): "Public ReDoc documentation.",
 }
 
+SCENES_PATH = "/api/projects/{project_id}/scenes"
+SCENE_ROUTES = {
+    (method, SCENES_PATH + suffix)
+    for method, suffix in (
+        ("GET", ""),
+        ("POST", ""),
+        ("GET", "/assembly"),
+        ("GET", "/{scene_id}"),
+        ("PATCH", "/{scene_id}"),
+        ("DELETE", "/{scene_id}"),
+        ("POST", "/{scene_id}/move"),
+        ("POST", "/{scene_id}/restore"),
+        ("POST", "/{scene_id}/erase"),
+        ("GET", "/{scene_id}/draft"),
+        ("PUT", "/{scene_id}/draft"),
+        ("POST", "/{scene_id}/draft/replace"),
+        ("GET", "/{scene_id}/versions"),
+        ("POST", "/{scene_id}/versions"),
+        ("GET", "/{scene_id}/versions/{version_id}"),
+        ("PATCH", "/{scene_id}/versions/{version_id}"),
+        ("DELETE", "/{scene_id}/versions/{version_id}"),
+        ("PUT", "/{scene_id}/chosen"),
+        ("DELETE", "/{scene_id}/chosen"),
+    )
+}
+
 
 def assert_route_coverage(app: FastAPI) -> None:
     actual: set[tuple[str, str]] = set()
@@ -194,6 +220,7 @@ def assert_route_coverage(app: FastAPI) -> None:
     covered = (
         METERING_ROUTES
         | ASSIST_ROUTES
+        | SCENE_ROUTES
         | {
             ("GET", "/api/projects/{project_id}/export"),
             ("POST", "/api/projects/import"),
