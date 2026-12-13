@@ -178,6 +178,8 @@
   --size-setup-panel: min(1050px, 86vw);
   --size-setup-guide: 30%;
   --size-cover: 21vh;
+  --size-prose-conflict: 36vh;
+  --size-prose-editor: 62dvh;
   --size-card-mark: 39px;
   --size-hidden: 1px;
   --layer-header: 1;

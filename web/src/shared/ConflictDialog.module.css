@@ -7,7 +7,11 @@
   gap: var(--pattern-editor-gap);
 }
 
-.compare dd {
+.compare dd,
+.prose {
+  font-size: var(--scene-conflict-font);
+  line-height: var(--scene-conflict-leading);
+  -webkit-text-stroke-width: var(--scene-conflict-stroke);
   margin-inline-start: var(--space-0);
   margin-block-end: var(--space-3);
   white-space: pre-wrap;
@@ -20,6 +24,14 @@
 .compare dt {
   font-size: var(--text-result);
   font-weight: var(--weight-strong);
+}
+
+.prose {
+  max-block-size: var(--size-prose-conflict);
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--color-background);
+  padding-inline: var(--space-2);
 }
 
 @media (--breakpoint-stacked) {
