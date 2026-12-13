@@ -6,6 +6,9 @@ import { App } from "./shell/App";
 import "./styles/tokens.css";
 import "./styles/base.css";
 
+// Feature modules register their routes and navigation when the app starts.
+import.meta.glob("./features/**/*.route.tsx", { eager: true });
+
 const i18n = await initializeI18n(navigator.language);
 
 function updateDocumentLanguage(language: string) {

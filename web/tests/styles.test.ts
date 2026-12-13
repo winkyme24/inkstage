@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 import { expect, it } from "vitest";
 
 const sourceDir = new URL("../src/", import.meta.url);
@@ -11,34 +12,97 @@ const components = import.meta.glob<string>("../src/**/*.tsx", {
 });
 
 function literalStyles(css: string) {
+  const source = css.replace(/\/\*[\s\S]*?\*\//gu, "");
+  const literals = [
+    ...source.matchAll(/(?:\d*\.)?\d+px\b|url\(\s*["']?\s*data\s*:/giu),
+  ].map(([value]) => value);
+  const keywords =
+    /^(?:(?:0|none|solid|dashed|dotted|double|auto|inset|inherit|initial|unset|revert|transparent|currentcolor|collapse|separate|normal|underline|overline|line-through|wavy|disc|circle|square|inside|outside)\s*)*$/iu;
   return [
-    ...css
-      .replace(/\/\*[\s\S]*?\*\//gu, "")
-      .matchAll(/([\w-]+)\s*:\s*([^;{}]+)[;}]/gu),
-  ]
-    .filter(([, property, value]) => {
-      if (!property || !value) return false;
-      const unbound = value.replace(/var\(--[\w-]+\)/gu, "").trim();
+    ...literals,
+    ...[...source.matchAll(/([\w-]+)\s*:\s*([^;{}]+)[;}]/gu)]
+      .filter(([, property, value]) => {
+        if (!property || !value) return false;
+        const unbound = value.replace(/var\(--[\w-]+\)/gu, "").trim();
+        if (
+          /#[\da-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix)\(/iu.test(
+            unbound,
+          )
+        ) {
+          return true;
+        }
+        if (property === "filter") {
+          return [...unbound.matchAll(/drop-shadow\(([^)]*)\)/giu)].some(
+            ([, args]) =>
+              !keywords.test(
+                (args ?? "")
+                  .replace(/-?(?:\d*\.)?\d+(?:rem|em|%)?\b/gu, "")
+                  .trim(),
+              ),
+          );
+        }
+        if (
+          /^(?:font|.*color|fill|stroke|background|border|outline|box-shadow|text-shadow|text-decoration|column-rule)(?:-|$)/u.test(
+            property,
+          )
+        ) {
+          return !keywords.test(unbound);
+        }
+        return property.startsWith("--");
+      })
+      .map(([declaration]) => declaration),
+  ];
+}
+
+function literalAttributes(source: string, file: string) {
+  const tree = ts.createSourceFile(
+    file,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TSX,
+  );
+  const literals: string[] = [];
+  const paint = new Set([
+    "fill",
+    "stroke",
+    "color",
+    "stopColor",
+    "floodColor",
+    "lightingColor",
+  ]);
+  function visit(node: ts.Node) {
+    if (ts.isJsxAttribute(node) && ts.isIdentifier(node.name)) {
+      const name = node.name.text;
+      const value = node.initializer;
+      const expression =
+        value && ts.isJsxExpression(value) ? value.expression : value;
       if (
-        /\d(?:\.\d+)?px\b|#[\da-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix)\(/iu.test(
-          unbound,
-        )
+        name === "style" ||
+        (expression &&
+          ts.isStringLiteralLike(expression) &&
+          ((/^(?:src|href)$/u.test(name) &&
+            /^data:/iu.test(expression.text.trim())) ||
+            (paint.has(name) &&
+              !/^(?:none|currentcolor|transparent|inherit|var\(--[\w-]+\))$/iu.test(
+                expression.text.trim(),
+              ))))
       ) {
-        return true;
+        literals.push(node.getText(tree));
       }
-      if (/^(?:font|.*color|fill|stroke)(?:-|$)/u.test(property)) {
-        return !/^(?:inherit|initial|unset|revert)?$/u.test(unbound);
-      }
-      if (
-        /^(?:background|border|outline|box-shadow|text-shadow)/u.test(property)
-      ) {
-        return !/^(?:(?:none|solid|dashed|dotted|double|auto|inset|inherit|initial|unset|revert)\s*)*$/u.test(
-          unbound,
-        );
-      }
-      return property.startsWith("--");
-    })
-    .map(([declaration]) => declaration);
+    }
+    if (
+      (ts.isJsxElement(node) &&
+        /^(style|font)$/u.test(node.openingElement.tagName.getText(tree))) ||
+      (ts.isJsxSelfClosingElement(node) &&
+        /^(style|font)$/u.test(node.tagName.getText(tree)))
+    ) {
+      literals.push(node.getText(tree));
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(tree);
+  return literals;
 }
 
 it("keeps component CSS in modules and requires tokens for colours, fonts and pixel lengths", () => {
@@ -54,8 +118,35 @@ it("keeps component CSS in modules and requires tokens for colours, fonts and pi
     expect(literalStyles(readFileSync(file, "utf8")), file).toEqual([]);
   }
   for (const [file, source] of Object.entries(components)) {
-    expect(source, file).not.toMatch(/\bstyle\s*=|<(?:style|font)\b/u);
+    expect(literalAttributes(source, file), file).toEqual([]);
   }
+});
+
+it("checks decoration, filter, media and SVG literals while allowing CSS keywords", () => {
+  expect(
+    literalStyles(`
+    @media (min-width: 600px) {
+      .a {
+        text-decoration: underline red;
+        column-rule: solid red;
+        filter: drop-shadow(0 0 red);
+        mask: url("data:image/svg+xml;base64,example");
+        list-style: url("data:image/gif;base64,example");
+      }
+    }
+  `).length,
+  ).toBeGreaterThanOrEqual(6);
+  expect(
+    literalStyles(
+      ".a { border-radius: 0; background: transparent; font-style: normal; border-collapse: collapse; filter: drop-shadow(0 0 var(--color-text)); }",
+    ),
+  ).toEqual([]);
+  expect(
+    literalAttributes('<path fill="red" stroke={"black"} />', "icon.tsx"),
+  ).toHaveLength(2);
+  expect(
+    literalAttributes('<path fill="none" stroke="currentColor" />', "icon.tsx"),
+  ).toEqual([]);
 });
 
 it("rejects colour, font and pixel literals and accepts token values", () => {

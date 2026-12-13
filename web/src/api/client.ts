@@ -7,44 +7,92 @@ export function createApi(
   language: i18n,
   handleError: (error: ApiError) => void,
   origin = window.location.origin,
+  sessionSignal?: () => AbortSignal,
 ) {
   // Request requires an absolute URL. The browser's own origin is the only base.
   const api = createClient<paths>({
     baseUrl: origin,
     credentials: "include",
   });
+
+  function reject(request: Request, error: ApiError): never {
+    request.signal.throwIfAborted();
+    handleError(error);
+    throw error;
+  }
+
+  function unreadable(
+    request: Request,
+    status: number,
+    code: "network" | "unexpected",
+  ) {
+    const write = !["GET", "HEAD", "OPTIONS"].includes(request.method);
+    return new ApiError(
+      status,
+      code,
+      write
+        ? language.t("errors:writeOutcomeUnknown")
+        : code === "network"
+          ? language.t("errors:network")
+          : language.t("errors:unexpected"),
+    );
+  }
+
   api.use({
     onRequest({ request }) {
       request.headers.set("Accept-Language", language.language);
-      return request;
+      return sessionSignal
+        ? new Request(request, {
+            signal: AbortSignal.any([request.signal, sessionSignal()]),
+          })
+        : request;
     },
-    async onResponse({ request, response }) {
+    async onResponse({ request, response, options }) {
+      request.signal.throwIfAborted();
       if (!response.ok) {
-        const error = await responseError(response, language);
-        if (!request.signal.aborted) handleError(error);
-        throw error;
+        reject(request, await responseError(response, language));
+      }
+      if (
+        response.status === 204 ||
+        response.status === 205 ||
+        request.method === "HEAD" ||
+        options.parseAs !== "json"
+      ) {
+        return;
+      }
+      const mediaType = response.headers
+        .get("content-type")
+        ?.split(";")[0]
+        ?.trim();
+      if (
+        !mediaType ||
+        !/^application\/(?:[\w.-]+\+)?json$/iu.test(mediaType)
+      ) {
+        reject(request, unreadable(request, response.status, "unexpected"));
+      }
+      if (
+        response.headers.get("content-length") === "0" &&
+        !response.headers.get("transfer-encoding")?.includes("chunked")
+      ) {
+        reject(request, unreadable(request, response.status, "unexpected"));
       }
 
-      // An upstream proxy can return a successful HTML page in place of JSON.
-      if (
-        response.status !== 204 &&
-        response.headers.get("content-type")?.includes("text/html")
-      ) {
-        const error = new ApiError(
-          response.status,
-          "unexpected",
-          language.t("errors:unexpected"),
-        );
-        if (!request.signal.aborted) handleError(error);
-        throw error;
+      // openapi-fetch parses JSON after middleware and outside its error hook.
+      let body: string;
+      try {
+        body = await response.clone().text();
+      } catch {
+        reject(request, unreadable(request, response.status, "network"));
+      }
+      request.signal.throwIfAborted();
+      try {
+        JSON.parse(body);
+      } catch {
+        reject(request, unreadable(request, response.status, "unexpected"));
       }
     },
-    onError({ error, request }) {
-      if (request.signal.aborted) return;
-      if (error instanceof ApiError) return error;
-      const failure = new ApiError(0, "network", language.t("errors:network"));
-      handleError(failure);
-      return failure;
+    onError({ request }) {
+      reject(request, unreadable(request, 0, "network"));
     },
   });
   return api;

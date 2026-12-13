@@ -1,0 +1,12 @@
+@custom-media --breakpoint-details (min-width: 80rem);
+@custom-media --breakpoint-stacked (max-width: 64rem);
+@custom-media --breakpoint-wide-inline (min-width: 96rem);
+@custom-media --breakpoint-wide-block (min-height: 56rem);
+
+/* Preserve the existing custom properties for consumers of the skin tokens. */
+:root {
+  --breakpoint-details: 80rem;
+  --breakpoint-stacked: 64rem;
+  --breakpoint-wide-inline: 96rem;
+  --breakpoint-wide-block: 56rem;
+}

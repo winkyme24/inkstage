@@ -26,6 +26,16 @@ export function AuthScreen({ mode, submit, signOut }: AuthScreenProps) {
   const fields = error ? fieldErrors(error, i18n, [first, second]) : {};
 
   useEffect(() => {
+    if (!error) return;
+    const [firstInvalid] = Object.keys(
+      fieldErrors(error, i18n, [first, second]),
+    );
+    const input =
+      firstInvalid && form.current?.elements.namedItem(firstInvalid);
+    if (input instanceof HTMLElement) input.focus();
+  }, [error, first, second, i18n]);
+
+  useEffect(() => {
     function protectFormBeforeReload(event: Event) {
       const inputs = Array.from(form.current?.querySelectorAll("input") ?? []);
       if (inputs.some((input) => input.value !== "")) {
@@ -56,17 +66,12 @@ export function AuthScreen({ mode, submit, signOut }: AuthScreenProps) {
         String(values.get(second) ?? ""),
       );
     } catch (failure) {
+      if (failure instanceof DOMException && failure.name === "AbortError")
+        return;
       if (!(failure instanceof ApiError)) throw failure;
       setError(failure);
       if (failure.code === "auth.invalid_credentials")
         setFailures((count) => count + 1);
-      const [firstInvalid] = Object.keys(
-        fieldErrors(failure, i18n, [first, second]),
-      );
-      if (firstInvalid) {
-        const input = form.current?.elements.namedItem(firstInvalid);
-        if (input instanceof HTMLElement) input.focus();
-      }
     } finally {
       submitting.current = false;
       setPending(false);
@@ -80,6 +85,7 @@ export function AuthScreen({ mode, submit, signOut }: AuthScreenProps) {
       <form
         ref={form}
         className={styles.form}
+        noValidate
         onSubmit={(event) => void onSubmit(event)}
         onCompositionStart={() => {
           composing.current = true;
@@ -90,7 +96,9 @@ export function AuthScreen({ mode, submit, signOut }: AuthScreenProps) {
         onKeyDown={(event) => {
           if (
             event.key === "Enter" &&
-            (composing.current || event.nativeEvent.isComposing)
+            (composing.current ||
+              event.nativeEvent.isComposing ||
+              event.keyCode === 229)
           ) {
             event.preventDefault();
           }

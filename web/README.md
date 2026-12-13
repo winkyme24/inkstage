@@ -17,6 +17,17 @@ web serving enabled so cookies, history routing and the relative API share an
 origin. The shell requires the server's `GET /api/meta` endpoint. Component
 tests use MSW and run independently of a local server.
 
+`pnpm test` expects the full suite and fails if a test file is missing or
+unfinished. For a focused run, use `pnpm exec vitest run tests/api.test.ts`.
+
+Register new authenticated screens with `registerShellRoute` in a
+`src/features/**/*.route.tsx` module. The app loads those modules automatically.
+
+For a component stylesheet that uses shared media queries, import
+`styles/breakpoints.css` with the appropriate relative path and use
+`@media (--breakpoint-details)` or one of the other names declared there.
+The build expands these into standard media queries.
+
 ## Browser smoke tests
 
 With uv and Python 3.12 available, run these commands from `web/`.

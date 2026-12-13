@@ -1,3 +1,5 @@
+@import "./breakpoints.css";
+
 :root {
   --color-background: #ffffff;
   --color-surface: #f5f5f5;
@@ -182,8 +184,4 @@
   --size-form-label: 8rem;
   --size-setup-step-line: 3rem;
   --size-cover-expanded: 12rem;
-  --breakpoint-details: 80rem;
-  --breakpoint-stacked: 64rem;
-  --breakpoint-wide-inline: 96rem;
-  --breakpoint-wide-block: 56rem;
 }

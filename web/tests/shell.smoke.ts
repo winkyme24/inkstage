@@ -1,4 +1,5 @@
 import { expect, test as base } from "@playwright/test";
+import { validationKeys } from "../src/api/errors";
 
 const test = base.extend<{ browserContract: void }>({
   browserContract: [
@@ -46,6 +47,14 @@ test("signs in and out with the SQLite-backed server", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Projects" })).toBeVisible();
   await expect(await page.request.get("/api/auth/me")).toBeOK();
 
+  const rejectedPassword = await page.request.post("/api/auth/password", {
+    data: { current_password: password, new_password: "short" },
+  });
+  expect(rejectedPassword.status()).toBe(422);
+  const field = (await rejectedPassword.json()).error.params.errors[0];
+  expect(field).toEqual({ field: "body.new_password", type: "too_short" });
+  expect(validationKeys).toContain(`errors:validation.${field.type}`);
+
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   expect((await page.request.get("/api/auth/me")).status()).toBe(401);
@@ -83,4 +92,36 @@ test("recovers from a missing asset without replacing an open form", async ({
   await expect(
     page.locator('script:not([src]), style, [style], img[src^="data:"]'),
   ).toHaveCount(0);
+});
+
+test("maps the validation types the real sign-in route produces", async ({
+  request,
+}) => {
+  const cases = [
+    [{ email: "x", password: "invented" }, "too_short"],
+    [
+      { email: `${"x".repeat(255)}@example.test`, password: "invented" },
+      "too_long",
+    ],
+    [{ email: 12, password: "invented" }, "string_type"],
+    [{ email: "invalid", password: "invented" }, "string_pattern_mismatch"],
+    [{ password: "invented" }, "missing"],
+    [
+      { email: "invalid\u0000@example.test", password: "invented" },
+      "value_error",
+    ],
+  ] as const;
+
+  for (const [data, expectedType] of cases) {
+    const response = await request.post("/api/auth/login", { data });
+    expect(response.status()).toBe(422);
+    const body = await response.json();
+    expect(body.error.params.errors).toContainEqual({
+      field: "body.email",
+      type: expectedType,
+    });
+    for (const { type } of body.error.params.errors) {
+      expect(validationKeys).toContain(`errors:validation.${type}`);
+    }
+  }
 });

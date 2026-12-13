@@ -1,9 +1,14 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { useQueryClient } from "@tanstack/react-query";
+import {
+  MutationObserver,
+  onlineManager,
+  useQueryClient,
+} from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import {
   cleanup,
+  configure,
   fireEvent,
   render,
   renderHook,
@@ -31,6 +36,7 @@ import { initializeI18n } from "../src/locales/i18n";
 import { App } from "../src/shell/App";
 import { useApi } from "../src/shell/api-context";
 import * as navigation from "../src/shell/navigation";
+import { registerShellRoute } from "../src/shell/routes";
 import type { User } from "../src/shell/session-types";
 import { useFeatures } from "../src/shell/useFeatures";
 
@@ -42,6 +48,16 @@ const account = {
   locale: "en",
   must_change_password: false,
 } satisfies User;
+
+const otherAccount = {
+  ...account,
+  id: "00000000-0000-4000-8000-000000000002",
+  email: "other@example.test",
+};
+
+const initiallyOnline = onlineManager.isOnline();
+configure({ asyncUtilTimeout: 5000 });
+vi.setConfig({ testTimeout: 15_000 });
 
 const meta = {
   version: "0.1.0",
@@ -73,8 +89,20 @@ const server = setupServer(
   ),
 );
 
-type Observed = { api?: Api; cache?: QueryClient; path?: string };
+type Observed = {
+  api?: Api;
+  cache?: QueryClient;
+  path?: string;
+  historyState?: unknown;
+};
 const observed: Observed = {};
+
+function LocationProbe() {
+  const { pathname, search, hash, state } = useLocation();
+  observed.path = pathname + search + hash;
+  observed.historyState = state;
+  return null;
+}
 
 vi.mock("../src/shared/RegionStates", async (load) => {
   const actual = await load<typeof import("../src/shared/RegionStates")>();
@@ -83,8 +111,6 @@ vi.mock("../src/shared/RegionStates", async (load) => {
     EmptyState(props: Parameters<typeof actual.EmptyState>[0]) {
       observed.api = useApi();
       observed.cache = useQueryClient();
-      const { pathname, search, hash } = useLocation();
-      observed.path = pathname + search + hash;
       return <actual.EmptyState {...props} />;
     },
   };
@@ -93,10 +119,12 @@ vi.mock("../src/shared/RegionStates", async (load) => {
 beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
 afterEach(() => {
   cleanup();
+  onlineManager.setOnline(initiallyOnline);
   server.resetHandlers();
   delete observed.api;
   delete observed.cache;
   delete observed.path;
+  delete observed.historyState;
 });
 afterAll(() => server.close());
 
@@ -104,15 +132,16 @@ async function show(path = "/projects", browserLanguage = "en") {
   const language = await initializeI18n(browserLanguage);
   const rendered = render(
     <MemoryRouter initialEntries={[path]}>
+      <LocationProbe />
       <App language={language} />
     </MemoryRouter>,
   );
   return { ...rendered, language };
 }
 
-async function login() {
+async function login(email = account.email) {
   fireEvent.change(await screen.findByLabelText("Email"), {
-    target: { value: account.email },
+    target: { value: email },
   });
   fireEvent.change(screen.getByLabelText("Password"), {
     target: { value: "invented-initial-value" },
@@ -193,6 +222,152 @@ describe("shell session and route guards", () => {
     await login();
     await screen.findByRole("heading", { name: "Projects" });
     expect(observed.path).toBe("/projects?view=recent");
+  });
+
+  it.each(["sign-out", "session expiry"])(
+    "drops the first account's return address after %s and signs the second account in at Projects",
+    async (reason) => {
+      server.use(
+        http.get(url("/api/auth/me"), () => HttpResponse.json(account)),
+        http.post(
+          url("/api/auth/logout"),
+          () => new HttpResponse(null, { status: 204 }),
+        ),
+        http.post(url("/api/auth/login"), () =>
+          HttpResponse.json(otherAccount),
+        ),
+      );
+      await show("/p/example?node=9#note");
+      await screen.findByRole("heading", { name: "Page not found" });
+      if (reason === "sign-out") {
+        await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+      } else {
+        server.use(
+          http.get(url("/api/auth/me"), () =>
+            error(401, "auth.authentication_required"),
+          ),
+        );
+        await expect(observed.api?.GET("/api/auth/me")).rejects.toMatchObject({
+          status: 401,
+        });
+      }
+      await screen.findByRole("heading", { name: "Sign in" });
+      expect(observed.historyState).toBeNull();
+      await login(otherAccount.email);
+      await screen.findByRole("heading", { name: "Projects" });
+      expect(observed.path).toBe("/projects");
+    },
+  );
+
+  it("discards a return address after an explicit sign-out even for the same account", async () => {
+    server.use(
+      http.get(url("/api/auth/me"), () => HttpResponse.json(account)),
+      http.post(
+        url("/api/auth/logout"),
+        () => new HttpResponse(null, { status: 204 }),
+      ),
+      http.post(url("/api/auth/login"), () => HttpResponse.json(account)),
+    );
+    await show("/projects?view=previous");
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Sign out" }),
+    );
+    await login();
+    await screen.findByRole("heading", { name: "Projects" });
+    expect(observed.path).toBe("/projects");
+  });
+
+  it("runs localhost queries and writes offline and never replays a failed write on reconnect", async () => {
+    server.use(http.get(url("/api/auth/me"), () => HttpResponse.json(account)));
+    await show();
+    await screen.findByRole("heading", { name: "Projects" });
+    const cache = observed.cache!;
+    const write = vi.fn(async () => {
+      throw new Error("write failed");
+    });
+    const mutation = new MutationObserver(cache, { mutationFn: write });
+    onlineManager.setOnline(false);
+    await expect(
+      cache.fetchQuery({
+        queryKey: ["local"],
+        queryFn: async () => (await observed.api!.GET("/api/auth/me")).data,
+      }),
+    ).resolves.toMatchObject({ id: account.id });
+    await expect(mutation.mutate(undefined)).rejects.toThrow("write failed");
+    expect(mutation.getCurrentResult().isPaused).toBe(false);
+    onlineManager.setOnline(true);
+    await cache.resumePausedMutations();
+    expect(write).toHaveBeenCalledOnce();
+  });
+
+  it("renders an independently registered route under the shell guard", async () => {
+    registerShellRoute({
+      path: "/example-route/:id",
+      Component: () => <h1>Registered screen</h1>,
+    });
+    server.use(http.get(url("/api/auth/me"), () => HttpResponse.json(account)));
+    await show("/example-route/sample/");
+    expect(
+      await screen.findByRole("heading", { name: "Registered screen" }),
+    ).toBeVisible();
+  });
+
+  it("keeps sign-out focused when the request fails", async () => {
+    server.use(
+      http.get(url("/api/auth/me"), () => HttpResponse.json(account)),
+      http.post(url("/api/auth/logout"), () =>
+        error(503, "unavailable", "Sign-out failed"),
+      ),
+    );
+    await show();
+    const button = await screen.findByRole("button", { name: "Sign out" });
+    await userEvent.click(button);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Sign-out failed",
+    );
+    expect(button).toHaveFocus();
+  });
+
+  it("cancels an old account's outstanding request before a different account signs in", async () => {
+    server.use(
+      http.get(url("/api/auth/me"), () => HttpResponse.json(account)),
+      http.post(
+        url("/api/auth/logout"),
+        () => new HttpResponse(null, { status: 204 }),
+      ),
+      http.post(url("/api/auth/login"), () => HttpResponse.json(otherAccount)),
+    );
+    await show();
+    await screen.findByRole("heading", { name: "Projects" });
+
+    let began!: () => void;
+    let finish!: () => void;
+    const started = new Promise<void>((resolve) => {
+      began = resolve;
+    });
+    const outstanding = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    server.use(
+      http.get(url("/api/auth/me"), async () => {
+        began();
+        await outstanding;
+        return error(401, "auth.authentication_required");
+      }),
+    );
+    const result = observed
+      .api!.GET("/api/auth/me")
+      .catch((failure: unknown) => failure);
+    try {
+      await started;
+      await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+      await login(otherAccount.email);
+      await screen.findByRole("heading", { name: "Projects" });
+    } finally {
+      finish();
+    }
+    expect(await result).toMatchObject({ name: "AbortError" });
+    expect(screen.getByRole("heading", { name: "Projects" })).toBeVisible();
   });
 
   it.each([
@@ -328,6 +503,27 @@ describe("shell session and route guards", () => {
     expect(
       await screen.findByRole("heading", { name: "Sign in" }),
     ).toBeVisible();
+    expect(screen.getByRole("main")).toHaveFocus();
+  });
+
+  it("shows a malformed startup response and returns focus to main when its toast is dismissed", async () => {
+    server.use(
+      http.get(
+        url("/api/meta"),
+        () =>
+          new HttpResponse('{"version":', {
+            headers: { "content-type": "application/json" },
+          }),
+      ),
+    );
+    await show();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "unexpected response",
+    );
+    const dismiss = await screen.findByRole("button", { name: "Dismiss" });
+    await userEvent.click(dismiss);
+    expect(dismiss).not.toBeInTheDocument();
+    expect(screen.getByRole("main")).toHaveFocus();
   });
 });
 
@@ -350,7 +546,7 @@ describe("authentication form errors", () => {
     server.use(
       http.post(url("/api/auth/login"), () =>
         error(422, "validation_failed", "Invalid", {
-          errors: [{ field: "body.email", type: "string_too_long" }],
+          errors: [{ field: "body.email", type: "too_long" }],
         }),
       ),
     );
@@ -400,6 +596,9 @@ describe("authentication form errors", () => {
     fireEvent.submit(password.closest("form")!);
     expect(submit).not.toHaveBeenCalled();
     fireEvent.compositionEnd(password);
+    expect(fireEvent.keyDown(password, { key: "Enter", keyCode: 229 })).toBe(
+      false,
+    );
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
     await screen.findByRole("heading", { name: "Projects" });
     expect(submit).toHaveBeenCalledOnce();

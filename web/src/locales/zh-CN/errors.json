@@ -1,8 +1,11 @@
 {
+  "writeOutcomeUnknown": "墨台无法确认操作结果。请先检查修改是否已保存，再决定是否重试。",
   "network": "无法连接到墨台。请检查连接后重试。",
   "unexpected": "墨台收到了无法识别的响应。",
   "render": "无法打开此页面。请重新加载墨台后重试。",
   "validation": {
+    "too_short": "请输入更多字符。",
+    "too_long": "请输入更少字符。",
     "missing": "请填写此项。",
     "string_type": "请输入文字。",
     "string_too_short": "请输入更多字符。",
