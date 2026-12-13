@@ -379,7 +379,9 @@ class SceneGeneration:
                     )
                     if repeated:
                         remarks.append(
-                            self.continuation_repeat_remark.format(count=repeated)
+                            self.continuation_repeat_remark.format(
+                                base_count=len(original)
+                            )
                         )
             keep_prose = bool(prose.strip()) and not (
                 partial and len(prose) < PARTIAL_MINIMUM

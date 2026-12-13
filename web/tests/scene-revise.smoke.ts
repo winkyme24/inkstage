@@ -90,6 +90,7 @@ test("revises and continues against exact bases while preserving the draft", asy
     await expect(
       dialog.getByText("每次开始前都询问，这次仍可能收费。"),
     ).toBeVisible();
+    await expect(dialog.getByText(/本次费用可能超过新额度/u)).toHaveCount(0);
     if (screenshot) await capture(page, screenshot);
     await dialog.getByRole("button", { name: "确认并开始" }).click();
     await expect(dialog).toBeHidden();
@@ -105,6 +106,11 @@ test("revises and continues against exact bases while preserving the draft", asy
   await instructions.fill("校样改写");
   await preview.click();
   await expect(send).toBeEnabled();
+  await expect(dialog).toHaveAccessibleName("照说明改写 · 工作稿");
+  await expect(dialog.getByText("结果另存为新版，工作稿保持原样。")).toHaveCSS(
+    "font-size",
+    "14px",
+  );
   await expect(
     dialog.getByRole("region", { name: "原文 · 工作稿" }),
   ).toContainText(kept);
@@ -124,22 +130,33 @@ test("revises and continues against exact bases while preserving the draft", asy
   await expect(page).toHaveURL(/\?view=compare$/u);
 
   const revised = page.getByRole("article").filter({
-    has: page.getByRole("heading", { name: "第 2 版", exact: true }),
+    has: page.getByRole("heading", { name: "改写稿 · 第 2 版", exact: true }),
   });
-  await expect(revised.getByText("未改", { exact: true })).toHaveCount(2);
-  await expect(revised.getByText("有改动", { exact: true })).toHaveCount(1);
+  await expect(revised.getByText("＝ 未改", { exact: true })).toHaveCount(2);
+  await expect(revised.getByText("✎ 已改写", { exact: true })).toHaveCount(1);
+  await expect(revised.getByText("与第 1 版整段相同即为未改")).toBeVisible();
+  await expect(revised.getByText("✎ 已改写", { exact: true })).toHaveCSS(
+    "font-size",
+    "13px",
+  );
   await expect(revised.getByText(newParagraph, { exact: true })).toBeVisible();
   await expect(
-    page.getByRole("region", { name: "第 1 版", exact: true }),
+    page.getByRole("region", { name: "底稿 · 第 1 版", exact: true }),
   ).toContainText(kept);
   await capture(page, "03-revise-compare-1366");
   await page.setViewportSize({ width: 1920, height: 1080 });
   await capture(page, "04-revise-compare-1920");
   await page.setViewportSize({ width: 1050, height: 768 });
   await expect(revised).toBeVisible();
-  await page.getByRole("button", { name: "原文 · 第 1 版" }).click();
+  const baseSwitch = page.getByRole("button", {
+    name: "底稿 · 第 1 版",
+    exact: true,
+  });
+  await baseSwitch.click();
+  await expect(baseSwitch).toHaveAttribute("aria-pressed", "true");
+  await expect(baseSwitch).toHaveCSS("border-bottom-width", "3px");
   await expect(
-    page.getByRole("region", { name: "第 1 版", exact: true }),
+    page.getByRole("region", { name: "底稿 · 第 1 版", exact: true }),
   ).toBeVisible();
   await capture(page, "05-revise-base-1050");
 
@@ -153,12 +170,31 @@ test("revises and continues against exact bases while preserving the draft", asy
     .fill("重复开头再接着写");
   await preview.click();
   await expect(send).toBeEnabled();
+  await expect(dialog).toHaveAccessibleName("接着写 · 第 2 版");
   await capture(page, "06-continue-preview-1920");
   await confirmBudget();
   const continued = page.getByRole("article").filter({
-    has: page.getByRole("heading", { name: "第 3 版", exact: true }),
+    has: page.getByRole("heading", { name: "续写稿 · 第 3 版", exact: true }),
   });
-  await expect(continued.getByText(/已移除与原文重复的 \d+ 字/u)).toBeVisible();
+  await expect(
+    continued.getByText("底稿 78 字完整保留，已去掉写手重复写出的开头。"),
+  ).toBeVisible();
+  const continuedBase = page.getByRole("region", {
+    name: "底稿 · 第 2 版",
+    exact: true,
+  });
+  await expect(
+    continuedBase.getByText(newParagraph, { exact: true }),
+  ).toBeVisible();
+  await expect(continuedBase.getByText(/未改|已改写|从这里接写/u)).toHaveCount(
+    0,
+  );
+  const seam = continued.getByText("从这里接写", { exact: true });
+  await expect(seam).toHaveCSS("font-size", "13px");
+  await expect(seam).toHaveCSS("border-top-width", "1px");
+  await expect(seam.locator("xpath=following-sibling::p")).toHaveText(
+    continuation,
+  );
   await expect(continued.getByText(continuation, { exact: true })).toHaveCount(
     1,
   );
@@ -174,7 +210,7 @@ test("revises and continues against exact bases while preserving the draft", asy
   await preview.click();
   await confirmBudget();
   const cut = page.getByRole("article").filter({
-    has: page.getByRole("heading", { name: "第 4 版", exact: true }),
+    has: page.getByRole("heading", { name: "改写稿 · 第 4 版", exact: true }),
   });
   await expect(cut.getByText(/缺少原文的结尾/u)).toBeVisible();
   await expect(
@@ -201,7 +237,12 @@ test("revises and continues against exact bases while preserving the draft", asy
   await revise.click();
   await instructions.fill("缩短结尾");
   await preview.click();
-  await expect(dialog.getByText(/请拆分场景或缩短原文/u)).toBeVisible();
+  await expect(
+    dialog.getByText(
+      /30,000 字，当前模型最多可改写 7,791 字。请分场或选较短的底稿/u,
+    ),
+  ).toBeVisible();
+  await expect(dialog.getByText(/未发送，原文不变/u)).toBeVisible();
   await expect(send).toBeDisabled();
   await capture(page, "08-revise-no-room-1920");
   await cancel.click();
@@ -209,7 +250,10 @@ test("revises and continues against exact bases while preserving the draft", asy
   await cancel.click();
   await page.getByRole("button", { name: "接着写", exact: true }).click();
   await preview.click();
-  await expect(dialog.getByText(/请选择较短的原文再续写/u)).toBeVisible();
+  await expect(
+    dialog.getByText(/请另起一场接着写，或选择较短的底稿/u),
+  ).toBeVisible();
+  await expect(dialog.getByText(/未发送，原文不变/u)).toBeVisible();
   await expect(send).toBeDisabled();
   await capture(page, "09-continue-no-room-1920");
   await cancel.click();

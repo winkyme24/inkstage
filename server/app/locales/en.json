@@ -57,7 +57,7 @@
   "scenes.continuation_no_room": "The base has reached the {limit}-character version limit. Choose a shorter base to continue.",
   "scenes.revise_no_room": "This base has {length} characters. The available models can revise up to {limit} characters. Split the scene or shorten the text.",
   "scenes.revise_cut": "This revision was cut off and is missing the end of the base. Revise the base again.",
-  "scenes.continuation_repeat_removed": "Removed {count} characters that repeated the base.",
+  "scenes.continuation_repeat_removed": "Kept all {base_count} characters of the base and removed the writer's repeated opening.",
   "scenes.extra_remarks_delimiter": "The model added an extra remarks divider. Text before the last divider was kept as prose.",
   "scenes.approaches_shortened": "One or more approaches were shortened to fit the length limit.",
   "import.unsupported_version": "This bundle format version is newer than supported version {supported}.",

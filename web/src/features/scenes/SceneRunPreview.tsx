@@ -265,6 +265,18 @@ export function SceneRunPreview({
     count: preview?.calls ?? 0,
     cap: preview?.output_cap_tokens ?? 0,
   };
+  const noRoom =
+    query.error instanceof ApiError &&
+    (query.error.code === "scenes.revise_no_room" ||
+      query.error.code === "scenes.continuation_no_room")
+      ? query.error
+      : undefined;
+  const editTitle =
+    base &&
+    (request.tool === "scene_revise"
+      ? t("scenes:revisePreviewTitle", { title: base.title })
+      : t("scenes:continuePreviewTitle", { title: base.title }));
+  const numbers = new Intl.NumberFormat(i18n.language);
   function send(confirmation?: string) {
     if (selected)
       submit(
@@ -285,7 +297,9 @@ export function SceneRunPreview({
         }}
         actions={
           <>
-            <p className={styles.budgetRule}>{t("scenes:runBudgetRule")}</p>
+            {budgetQuestion.next !== null && (
+              <p className={styles.budgetRule}>{t("scenes:runBudgetRule")}</p>
+            )}
             <QuietAction disabled={submitting} onClick={close}>
               {t("patterns:cancel")}
             </QuietAction>
@@ -341,7 +355,7 @@ export function SceneRunPreview({
       wide
       scrollBody
       busy={submitting}
-      title={t("scenes:runPreview")}
+      title={editTitle || t("scenes:runPreview")}
       onOpenChange={(open) => {
         if (!open) close();
       }}
@@ -359,11 +373,27 @@ export function SceneRunPreview({
         </>
       }
     >
-      {base && <EditBaseText base={base} />}
-      {query.error instanceof ApiError &&
-      (query.error.code === "scenes.revise_no_room" ||
-        query.error.code === "scenes.continuation_no_room") ? (
-        <Notice tone="warning">{query.error.message}</Notice>
+      {base && (
+        <>
+          <p className={styles.editPreviewNote}>
+            {t("scenes:editPreviewNote")}
+          </p>
+          <EditBaseText base={base} />
+        </>
+      )}
+      {noRoom ? (
+        <Notice tone="warning">
+          {noRoom.code === "scenes.revise_no_room"
+            ? typeof noRoom.params.length === "number" &&
+              typeof noRoom.params.limit === "number"
+              ? t("scenes:reviseNoRoom", {
+                  length: numbers.format(noRoom.params.length),
+                  limit: numbers.format(noRoom.params.limit),
+                })
+              : noRoom.message
+            : t("scenes:continueNoRoom")}{" "}
+          {t("scenes:editNotSent")}
+        </Notice>
       ) : query.error ? (
         <ErrorState
           heading="h3"

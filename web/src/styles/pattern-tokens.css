@@ -170,6 +170,10 @@
   --scene-reading-top: 5px;
   --scene-compare-reading-reserve: 25rem;
   --scene-compare-header-max: 13rem;
+  --scene-edit-base-max: 9rem;
+  --scene-edit-mark-text: 13px;
+  --scene-edit-mark-height: 20px;
+  --scene-edit-mark-color: #79401d;
   --scene-approach-title: 17px;
   --scene-approach-radius: 6px;
   --scene-table-pad: 6px;

@@ -156,7 +156,10 @@ async def test_continuation_only_stores_new_words_after_a_repeated_base(
     continuation = ending if removed else " \n" + copied + ending
     assert saved["content"] == {
         "text": base_text + continuation,
-        "remarks": f"Removed {removed} characters that repeated the base."
+        "remarks": (
+            f"Kept all {len(base_text)} characters of the base "
+            "and removed the writer's repeated opening."
+        )
         if removed
         else None,
     }

@@ -28,6 +28,7 @@ type CompareActions = {
   take: (version: SceneVersion, paragraph: string) => Promise<boolean>;
   startEdit?: (edit: SceneEdit) => void;
 };
+type ReadingRole = "base" | "revise" | "continue";
 
 export function SceneCompare({
   scene,
@@ -46,10 +47,44 @@ export function SceneCompare({
   destination: string;
 }) {
   const { t } = useTranslation();
+  const api = useApi();
   const project = useProject();
   const [left, setLeft] = useState<string>();
   const [right, setRight] = useState<string>();
-  const [active, setActive] = useState<"left" | "right">("left");
+  const [active, setActive] = useState<"left" | "right">();
+  const latest =
+    versions.find(
+      ({ run_id }) => acceptedEdit && run_id === acceptedEdit.runId,
+    ) ?? versions[0];
+  const selectedLeft = versions.find(({ id }) => id === left);
+  const selectedRight = versions.find(({ id }) => id === right);
+  const candidate = selectedRight ?? latest;
+  const candidateParent = versions.find(
+    ({ id }) => id === candidate?.parent_ids[0],
+  );
+  const candidateRun = useQuery({
+    queryKey: sceneKeys.run(project.id, scene.id, candidate?.run_id ?? ""),
+    enabled: Boolean(!live && candidate?.run_id && candidateParent),
+    queryFn: ({ signal }) =>
+      readSceneRun(api, project.id, candidate!.run_id!, signal),
+  });
+  const tool = live?.tool ?? candidateRun.data?.tool;
+  const paired =
+    !live &&
+    candidateParent &&
+    tool &&
+    isSceneEdit(tool) &&
+    (!selectedLeft || selectedLeft.id === candidateParent.id);
+  const resultRole = tool === "scene_revise" ? "revise" : "continue";
+  const liveEdit = Boolean(live && tool && isSceneEdit(tool));
+  const visibleSide = active ?? (paired || liveEdit ? "right" : "left");
+  function versionLabel(version: SceneVersion, role?: ReadingRole) {
+    const title = t("scenes:versionNumber", { number: version.version_number });
+    if (role === "base") return t("scenes:compareBase", { title });
+    if (role === "revise") return t("scenes:compareRevision", { title });
+    if (role === "continue") return t("scenes:compareContinuation", { title });
+    return title;
+  }
   const liveBaseId = live?.input.base_version_id;
   const draftBase =
     live?.id &&
@@ -60,16 +95,16 @@ export function SceneCompare({
   const first = live
     ? (versions.find(({ id }) => id === liveBaseId) ??
       versions.find(({ run_id }) => run_id === live.id))
-    : (versions.find(({ id }) => id === left) ??
-      versions.find(
-        ({ run_id }) => acceptedEdit && run_id === acceptedEdit.runId,
-      ) ??
-      versions[0]);
+    : paired
+      ? candidateParent
+      : (selectedLeft ?? latest);
   const second = live
     ? undefined
-    : (versions.find(({ id }) => id === right && id !== first?.id) ??
-      versions.find(({ id }) => id === first?.parent_ids[0]) ??
-      versions.find(({ id }) => id !== first?.id));
+    : paired
+      ? candidate
+      : (versions.find(({ id }) => id === right && id !== first?.id) ??
+        versions.find(({ id }) => id === first?.parent_ids[0]) ??
+        versions.find(({ id }) => id !== first?.id));
   const hasFirst = Boolean(first || draftBase);
   if (!first && !live)
     return (
@@ -88,19 +123,19 @@ export function SceneCompare({
       {hasFirst && (second || live) && (
         <div className={styles.compareSwitch}>
           <QuietAction
-            aria-pressed={active === "left"}
+            aria-pressed={visibleSide === "left"}
             onClick={() => setActive("left")}
           >
             {first
-              ? t("scenes:versionNumber", { number: first.version_number })
-              : draftBase?.title}
+              ? versionLabel(first, paired || liveEdit ? "base" : undefined)
+              : t("scenes:compareBase", { title: draftBase?.title })}
           </QuietAction>
           <QuietAction
-            aria-pressed={active === "right"}
+            aria-pressed={visibleSide === "right"}
             onClick={() => setActive("right")}
           >
             {second
-              ? t("scenes:versionNumber", { number: second.version_number })
+              ? versionLabel(second, paired ? resultRole : undefined)
               : t("scenes:runArriving")}
           </QuietAction>
         </div>
@@ -110,10 +145,12 @@ export function SceneCompare({
         data-single={(!second && (!live || !hasFirst)) || undefined}
       >
         {!first && draftBase && (
-          <div className={styles.side} data-current={active === "left"}>
+          <div className={styles.side} data-current={visibleSide === "left"}>
             <article className={styles.versionPage}>
               <header>
-                <h3>{t("scenes:editBase", { title: draftBase.title })}</h3>
+                <h3 className={styles.roleTitle}>
+                  {t("scenes:compareBase", { title: draftBase.title })}
+                </h3>
               </header>
               <div
                 className={styles.reading}
@@ -138,7 +175,7 @@ export function SceneCompare({
               <div
                 key={side}
                 className={styles.side}
-                data-current={side === active || (!second && !live)}
+                data-current={side === visibleSide || (!second && !live)}
               >
                 <Field
                   label={t("scenes:runCompareVersion")}
@@ -169,15 +206,22 @@ export function SceneCompare({
                   key={version.id}
                   scene={scene}
                   version={version}
+                  role={
+                    side === "left" && (paired || liveEdit)
+                      ? "base"
+                      : side === "right" && paired
+                        ? resultRole
+                        : undefined
+                  }
                   parent={versions.find(
                     ({ id }) => id === version.parent_ids[0],
                   )}
                   destination={destination}
                   {...actions}
                   showBase={(id) => {
-                    if (side === "left") setRight(id);
-                    else setLeft(id);
-                    setActive(side === "left" ? "right" : "left");
+                    setRight(version.id);
+                    setLeft(id);
+                    setActive("left");
                   }}
                   take={(source, paragraph) => {
                     setActive(side);
@@ -190,7 +234,7 @@ export function SceneCompare({
         {live && (
           <div
             className={styles.side}
-            data-current={!hasFirst || active === "right"}
+            data-current={!hasFirst || visibleSide === "right"}
           >
             <article className={styles.versionPage} data-origin="generated">
               <header>
@@ -228,6 +272,7 @@ function ReadingPage({
   scene,
   version,
   parent,
+  role,
   choose,
   replace,
   clear,
@@ -239,6 +284,7 @@ function ReadingPage({
   scene: Scene;
   version: SceneVersion;
   parent?: SceneVersion;
+  role?: ReadingRole;
   destination: string;
   showBase: (id: string) => void;
 }) {
@@ -272,14 +318,42 @@ function ReadingPage({
   const title = version.title
     ? t("scenes:numberAndTitle", { number, title: version.title })
     : number;
-  const paragraphs = data.data?.content.text.split("\n") ?? [];
+  const heading =
+    role === "base"
+      ? t("scenes:compareBase", { title })
+      : role === "revise"
+        ? t("scenes:compareRevision", { title })
+        : role === "continue"
+          ? t("scenes:compareContinuation", { title })
+          : title;
+  const text = data.data?.content.text;
+  const paragraphs = text?.split("\n") ?? [];
   const [focusedParagraph, setFocusedParagraph] = useState<number>();
   const tabbable =
     focusedParagraph ?? paragraphs.findIndex((paragraph) => paragraph.trim());
   const remarks = data.data?.content.remarks;
   const original = parent && !base.error ? base.data?.content : undefined;
   const originalParagraphs =
-    revised && original ? new Set(original.text.split("\n")) : undefined;
+    role === "revise" && original
+      ? new Set(original.text.split("\n"))
+      : undefined;
+  const appended =
+    role === "continue" && original?.text && text?.startsWith(original.text)
+      ? text.slice(original.text.length)
+      : undefined;
+  const seam =
+    appended?.trimStart() && text
+      ? text.length - appended.trimStart().length
+      : undefined;
+  let offset = 0;
+  const rows = paragraphs.map((paragraph) => {
+    const boundary =
+      seam !== undefined && seam >= offset && seam < offset + paragraph.length
+        ? seam - offset
+        : undefined;
+    offset += paragraph.length + 1;
+    return { paragraph, boundary };
+  });
   const baseNumber =
     parent && t("scenes:versionNumber", { number: parent.version_number });
   const parentTitle = parent?.title
@@ -290,7 +364,7 @@ function ReadingPage({
   return (
     <article className={styles.versionPage} data-origin={version.origin}>
       <header>
-        <h3 lang={project.writing_language}>{title}</h3>
+        <h3 className={role ? styles.roleTitle : undefined}>{heading}</h3>
         {chosen && <ChosenMark>{t("scenes:chosen")}</ChosenMark>}
         <p className={styles.versionMeta}>
           {version.origin === "generated"
@@ -310,7 +384,16 @@ function ReadingPage({
             {t("scenes:unfinished")} · {t(`common:codes.Stop.${version.stop}`)}
           </Notice>
         )}
-        {baseTitle && parentId && (
+        {role === "revise" && parent && (
+          <p className={styles.versionMeta}>
+            {t("scenes:reviseLegend", {
+              version: t("scenes:versionNumber", {
+                number: parent.version_number,
+              }),
+            })}
+          </p>
+        )}
+        {baseTitle && parentId && role !== "base" && (
           <QuietAction onClick={() => showBase(parentId)}>
             {t("scenes:editBase", { title: baseTitle })}
           </QuietAction>
@@ -329,7 +412,7 @@ function ReadingPage({
         className={styles.reading}
         role="region"
         tabIndex={0}
-        aria-label={title}
+        aria-label={heading}
         onKeyDown={(event) => {
           if (
             !(event.target instanceof HTMLButtonElement) ||
@@ -356,7 +439,7 @@ function ReadingPage({
           />
         )}
         {data.isPending && <LoadingState />}
-        {paragraphs.map((paragraph, index) => (
+        {rows.map(({ paragraph, boundary }, index) => (
           <div key={index} className={styles.paragraph}>
             {paragraph.trim() && (
               <QuietAction
@@ -385,17 +468,37 @@ function ReadingPage({
               </QuietAction>
             )}
             <div>
-              {originalParagraphs && paragraph.trim() && (
-                <span
-                  className={styles.paragraphStatus}
-                  data-unchanged={originalParagraphs.has(paragraph)}
-                >
-                  {originalParagraphs.has(paragraph)
-                    ? t("scenes:editUnchanged")
-                    : t("scenes:editChanged")}
-                </span>
+              {boundary === undefined ? (
+                <p>
+                  {originalParagraphs && paragraph.trim() && (
+                    <span
+                      className={styles.paragraphStatus}
+                      data-unchanged={originalParagraphs.has(paragraph)}
+                    >
+                      {originalParagraphs.has(paragraph)
+                        ? t("scenes:editUnchanged")
+                        : t("scenes:editChanged")}
+                    </span>
+                  )}
+                  <span lang={project.writing_language}>
+                    {paragraph || "\u00a0"}
+                  </span>
+                </p>
+              ) : (
+                <>
+                  {boundary > 0 && (
+                    <p lang={project.writing_language}>
+                      {paragraph.slice(0, boundary)}
+                    </p>
+                  )}
+                  <div className={styles.continuationSeam}>
+                    {t("scenes:continuationSeam")}
+                  </div>
+                  <p lang={project.writing_language}>
+                    {paragraph.slice(boundary)}
+                  </p>
+                </>
               )}
-              <p lang={project.writing_language}>{paragraph || "\u00a0"}</p>
             </div>
           </div>
         ))}
