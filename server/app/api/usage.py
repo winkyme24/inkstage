@@ -151,7 +151,9 @@ async def list_actions(
     offset: Annotated[int, Query(ge=0, le=2**31 - 1)] = 0,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> list[dict[str, object]]:
-    page = await actions(session, user.id).list(offset=offset, limit=limit)
+    page = await actions(session, user.id).list(
+        offset=offset, limit=limit, newest_first=True
+    )
     totals = await action_cost_totals(session, user.id, [row.id for row in page])
     return [action_output(row, totals.get(row.id, CostTotals())) for row in page]
 
