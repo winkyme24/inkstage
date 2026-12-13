@@ -136,6 +136,7 @@ for (const locale of ["en", "zh-CN"] as const) {
         await draft.press("Enter");
         await expect(dialog).toBeVisible();
         await draft.dispatchEvent("compositionend");
+        await draft.fill(text.text);
         await captureState(page, name, "capture");
         await draft.press("Escape");
         const discard = page.getByRole("dialog", { name: text.discardDraft });
@@ -143,7 +144,6 @@ for (const locale of ["en", "zh-CN"] as const) {
         await captureState(page, name, "discard-draft");
         await discard.getByRole("button", { name: text.keepEditing }).click();
         await expect(draft).toHaveValue(text.text);
-        await draft.fill(text.text);
         await draft.press("Enter");
         await expect(dialog).toBeHidden();
         await expect(open).toBeFocused();
