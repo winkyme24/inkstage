@@ -63,7 +63,6 @@ export function SelectionList({
   onSelect,
   paging,
   state = "ready",
-  density,
   empty,
   layout = "standard",
   density = "regular",
@@ -74,7 +73,6 @@ export function SelectionList({
   onSelect?: (id: string) => void;
   paging?: Paging;
   state?: "loading" | "refreshing" | "ready";
-  density?: "compact";
   empty?: ReactNode;
   layout?: "standard" | "project";
   density?: "regular" | "compact";
