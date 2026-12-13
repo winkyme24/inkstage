@@ -19,6 +19,7 @@ const labels = {
     trash: "Recently deleted scenes",
     restore: "Restore",
     erase: "Erase scene",
+    permanentErase: "Erase (cannot be undone)",
     mine: "Use this window’s draft",
     other: "Use the other window’s draft",
     earlierDraft: "Unsaved text from an earlier window",
@@ -37,6 +38,7 @@ const labels = {
     trash: "最近删除的场",
     restore: "放回",
     erase: "抹掉整场",
+    permanentErase: "抹掉（不能恢复）",
     mine: "用这个窗口的稿",
     other: "用另一个窗口的稿",
     earlierDraft: "其他窗口留有未保存的文字",
@@ -100,7 +102,10 @@ for (const locale of ["en", "zh-CN"] as const) {
       await expect(result).toBeOK();
       const node = (await result.json()) as components["schemas"]["NodeDetail"];
       await page.goto(`/p/${project}?node=${node.id}`);
-      await page.getByRole("button", { name: words.write }).click();
+      const write = page.getByRole("button", { name: words.write });
+      await expect(write).toBeVisible();
+      await capture(page, locale + "-06-outline-entry");
+      await write.click();
       const draft = page.getByRole("textbox", { name: words.draft });
       const first =
         "井边的风转暖了。陆芒把陶盆移进门廊，给路过的人留出半步。\n\n她把铜勺倒扣在台阶上，等它干透。";
@@ -108,7 +113,16 @@ for (const locale of ["en", "zh-CN"] as const) {
       await expect(page.getByText(words.earlierDraft)).toBeHidden();
       await capture(page, locale + "-01-working-draft");
       await confirm(page, words.save);
-      await confirm(page, words.choose);
+      await page
+        .getByRole("button", { name: words.choose, exact: true })
+        .click();
+      const choice = page.getByRole("dialog");
+      await expect(choice).toContainText("水井边的花盆");
+      await capture(page, locale + "-07-choose-confirmation");
+      await choice
+        .getByRole("button", { name: words.choose, exact: true })
+        .click();
+      await expect(choice).toBeHidden();
       const chosen = page.url();
       const updated = first + "\n\n门外有人停了一会儿，才把手收回去。";
       await draft.fill(updated);
@@ -140,11 +154,16 @@ for (const locale of ["en", "zh-CN"] as const) {
       await page.keyboard.press("Escape");
       await confirm(page, words.delete);
       await page.getByRole("button", { name: words.trash }).click();
-      await confirm(
-        page,
-        words.restore,
-        page.getByRole("table", { name: words.trash }),
-      );
+      await page
+        .getByRole("table", { name: words.trash })
+        .getByRole("button", { name: words.restore, exact: true })
+        .click();
+      const restore = page.getByRole("dialog");
+      await capture(page, locale + "-08-restore");
+      await restore
+        .getByRole("button", { name: words.restore, exact: true })
+        .click();
+      await expect(restore).toBeHidden();
       await page.goto(chosen);
       await expect(draft).toHaveValue(updated);
       await page.getByRole("button", { name: words.back }).click();
@@ -156,7 +175,7 @@ for (const locale of ["en", "zh-CN"] as const) {
       await capture(page, locale + "-04-erase-scene");
       await page
         .getByRole("dialog")
-        .getByRole("button", { name: words.erase, exact: true })
+        .getByRole("button", { name: words.permanentErase, exact: true })
         .click();
       await expect(page.getByRole("dialog")).toBeHidden();
     },
@@ -263,6 +282,78 @@ for (const locale of ["en", "zh-CN"] as const) {
     },
   );
 }
+
+test("keeps a long manuscript on one sheet at both desktop widths", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const project = await setup(page, "zh-CN");
+  const created = await page.request.post(`/api/projects/${project}/scenes`, {
+    data: { title: "修钟的人" },
+  });
+  await expect(created).toBeOK();
+  const scene = (await created.json()) as components["schemas"]["SceneDetail"];
+  await page.goto(`/p/${project}/scenes/${scene.id}?view=write`);
+  const draft = page.getByRole("textbox", { name: "工作稿" });
+  await draft.fill("钟楼里响了一声，推门的人收住了脚步。");
+  await confirm(page, labels["zh-CN"].choose);
+  const passages = [
+    "钟楼里的光刚好照进小窗，桌上的弹簧便亮了起来。她把两只螺丝按长短排在布上，继续拧那颗被油泥遮住的。楼梯下有人敲了两下铜栏，说门口放了一篮梨。",
+    "她记得这座钟第一次停下的那个冬天。那时上楼的人都带灯，照见的只有墙皮和同伴的鞋底。后来窗玻璃换了新的，太阳一出来，连表盘背面那些旧划痕都能数清。",
+    "匣子在桌边轻轻响了一下，齿轮已经转过半圈。街上卖饼的人拉开篷子，巷口的狗开始跟着推车跑。她停手听了许久，等响声落到心里，才继续把下一根簧片往上抬。",
+    "楼下的孩子问她什么时候能听到报时。她说要等阴影走到石阶旁边，再试一次。孩子把剩下的梨放在窗台上，扑扑袖子走了，像是真打算去看那块不肯挪动的阴影。",
+    "她用白布擦了一遍钟锤，没有擦掉背面的铅笔印。那是师傅留下给她的记号，一横一竖，提醒她哪一边先入槽。街边的人说这是新钟，只有她知道这些铜件已经陪过多少个冬天。",
+    "忽然有风穿过木窗，桌角那页纸就翻了过去。纸背记着前一次修理的日子，下面是鞋匠画的一只小鸟。她伸手把纸压好，才发现窗外真的停着一只鸟，正侧头看她。",
+  ];
+  const finalLine = "她合上钟匣，听见桥那边也有人轻轻应了一声。";
+  const changed = [
+    ...passages,
+    ...passages,
+    ...passages,
+    ...passages,
+    ...passages,
+    finalLine,
+  ].join("\n\n");
+  expect(changed.length).toBeGreaterThan(2_000);
+  await draft.fill(changed);
+  await draft.press("Control+s");
+  await expect(page.getByText(/工作稿与选定正文不同，导出用第/u)).toBeVisible();
+
+  for (const [width, height, measure] of [
+    [1366, 768, 714],
+    [1920, 1080, 850],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await draft.press("Control+Home");
+    const dimensions = await draft.evaluate((node) => {
+      const rect = node.getBoundingClientRect();
+      return {
+        width: rect.width,
+        height: rect.height,
+        scrollHeight: node.scrollHeight,
+      };
+    });
+    expect(dimensions.width).toBeCloseTo(measure, 0);
+    expect(
+      Math.abs(dimensions.height - dimensions.scrollHeight),
+    ).toBeLessThanOrEqual(2);
+    await capture(page, `zh-CN-09-long-draft-${width}-top`);
+    await draft.press("Control+End");
+    expect(
+      await draft.evaluate((node) =>
+        node instanceof HTMLTextAreaElement ? node.selectionStart : null,
+      ),
+    ).toBe(changed.length);
+    expect(await draft.evaluate((node) => node.scrollTop)).toBe(0);
+    await page.mouse.move(width / 2, height / 2);
+    await page.mouse.wheel(0, height);
+    await expect
+      .poll(() => draft.evaluate((node) => node.getBoundingClientRect().bottom))
+      .toBeLessThanOrEqual(height + 1);
+    await expect(draft).toHaveValue(changed);
+    await capture(page, `zh-CN-10-long-draft-${width}-last-line`);
+  }
+});
 
 test("keeps a failed or lost draft and resumes after the session ends", async ({
   page,

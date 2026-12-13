@@ -16,14 +16,17 @@ import { useProject } from "../../shell/project-context";
 import { eraseScene, listDeletedScenes, restoreScene } from "./draft-data";
 import { sceneKeys } from "./keys";
 import type { Scene, SceneSummary } from "./scene-data";
+import { ErasureWarning } from "./VersionHistory";
 import styles from "./Scenes.module.css";
 
 export function RecentlyDeletedScenes({
   onBack,
   onRestored,
+  placed,
 }: {
   onBack: () => void;
   onRestored: (scene: Scene) => void;
+  placed: readonly SceneSummary[];
 }) {
   const { t, i18n } = useTranslation();
   const api = useApi();
@@ -42,6 +45,22 @@ export function RecentlyDeletedScenes({
   function select(kind: "restore" | "erase", scene: SceneSummary) {
     setFailure(undefined);
     setAction({ kind, scene });
+  }
+
+  function formerPosition(scene: SceneSummary) {
+    const position = scene.narrative_pos;
+    if (position === null) return t("scenes:unplaced");
+    const previous = placed
+      .filter(
+        ({ narrative_pos }) =>
+          narrative_pos !== null && narrative_pos < position,
+      )
+      .at(-1);
+    if (previous) return t("scenes:oldPlaceAfter", { title: previous.title });
+    const next = placed.find(
+      ({ narrative_pos }) => narrative_pos !== null && narrative_pos > position,
+    );
+    if (next) return t("scenes:oldPlaceBefore", { title: next.title });
   }
 
   return (
@@ -74,7 +93,12 @@ export function RecentlyDeletedScenes({
               id: "title",
               kind: "rowHeader",
               label: t("scenes:sceneName"),
-              cell: (scene) => scene.title,
+              cell: (scene) => (
+                <>
+                  <div>{scene.title}</div>
+                  <small>{formerPosition(scene)}</small>
+                </>
+              ),
             },
             {
               id: "when",
@@ -128,7 +152,7 @@ export function RecentlyDeletedScenes({
           }
           confirmLabel={
             action.kind === "erase"
-              ? t("scenes:eraseScene")
+              ? t("scenes:permanentErase")
               : t("scenes:restore")
           }
           onOpenChange={(open) => {
@@ -164,6 +188,7 @@ export function RecentlyDeletedScenes({
             }
           }}
         >
+          {action.kind === "erase" && <ErasureWarning />}
           {failure && <Notice tone="warning">{failure}</Notice>}
         </ConfirmDialog>
       )}

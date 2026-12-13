@@ -34,6 +34,12 @@
   --scene-title-size-large: 40px;
   --scene-tab-height: 43px;
   --scene-tab-border: 3px;
+  --scene-focus-header: 58px;
+  --scene-focus-padding: 10px;
+  --scene-difference-text: #743318;
+  --scene-conflict-font: 18px;
+  --scene-conflict-leading: 1.85;
+  --scene-conflict-stroke: 0.28px;
   --pattern-settings-columns: minmax(0, 1.15fr) minmax(0, 1fr);
   --pattern-settings-rule-inset: 2.5vw;
   --pattern-settings-rule-text: 19px;
@@ -181,6 +187,8 @@
     --scene-involved: 335px;
     --scene-title: var(--scene-title-size-large);
     --scene-notes-font: 25px;
+    --scene-focus-header: var(--size-header);
+    --scene-focus-padding: var(--space-3);
     --scene-row-height: 63px;
   }
 }

@@ -18,6 +18,7 @@ import {
   draftText,
   eraseVersion,
   loadProse,
+  listVersions,
   proseFields,
   proseLimit,
   proseResource,
@@ -30,12 +31,25 @@ import type { ProseDraft, SceneVersion } from "./draft-data";
 import { sceneKeys } from "./keys";
 import { scopeFor } from "./scene-data";
 import type { Scene } from "./scene-data";
-import { VersionHistory } from "./VersionHistory";
+import {
+  ChosenMark,
+  ErasureWarning,
+  VersionHistory,
+  versionNumbers,
+} from "./VersionHistory";
 import styles from "./SceneDraft.module.css";
 
 type Action =
-  | { kind: "save" | "chooseDraft" | "clear" }
-  | { kind: "choose" | "replace" | "erase"; version: SceneVersion };
+  | { kind: "save" }
+  | { kind: "chooseDraft" }
+  | { kind: "clear" }
+  | {
+      kind: "choose" | "replace" | "restoreChosen" | "erase";
+      version: SceneVersion;
+    };
+
+const nativeProseGrowth =
+  typeof CSS !== "undefined" && CSS.supports?.("field-sizing", "content");
 
 type Props = {
   scene: Scene;
@@ -85,11 +99,14 @@ function DraftEditor({
   );
   const [history, setHistory] = useState(false);
   const [historyDialog, setHistoryDialog] = useState(false);
-  const [readVersion, setReadVersion] = useState<string>();
   const [action, setAction] = useState<Action>();
   const [failure, setFailure] = useState<string>();
   const [submitted, setSubmitted] = useState<string>();
   const resolution = useRef<"mine" | "other" | undefined>(undefined);
+  const versions = useQuery({
+    queryKey: sceneKeys.versions(project.id, scene.id),
+    queryFn: ({ signal }) => listVersions(api, project.id, scene.id, signal),
+  });
 
   function refresh() {
     void cache.invalidateQueries({ queryKey: sceneKeys.list(project.id) });
@@ -139,6 +156,25 @@ function DraftEditor({
   });
   const length = Array.from(editor.values.text).length;
   const tooLong = length > proseLimit;
+  const chosen = versions.data?.find(
+    ({ id }) => id === scene.chosen_version_id,
+  );
+  const numbers = versionNumbers(versions.data ?? []);
+  const chosenNumber =
+    chosen &&
+    t("scenes:versionNumber", {
+      number: numbers.get(chosen.id),
+    });
+  const parents = editor.values.parent_ids.map((id) =>
+    versions.data?.find((version) => version.id === id),
+  );
+  const draftOrigin = parents.some((parent) => !parent)
+    ? t("scenes:draftOriginUnknown")
+    : parents.some((parent) => parent?.origin !== "author")
+      ? parents.length === 1
+        ? t("common:codes.Origin.edited")
+        : t("common:codes.Origin.mixed")
+      : t("common:codes.Origin.author");
 
   function open(next: Action) {
     setSubmitted(undefined);
@@ -187,7 +223,8 @@ function DraftEditor({
         case "clear":
           onSceneSaved(await setChoice(api, project.id, scene.id));
           break;
-        case "replace": {
+        case "replace":
+        case "restoreChosen": {
           const next = await replaceProse(api, project.id, scene.id, {
             revision,
             version_id: action.version.id,
@@ -252,7 +289,13 @@ function DraftEditor({
     choose: [t("scenes:chooseVersion"), t("scenes:chooseVersionHelp")],
     clear: [t("scenes:clearChoice"), t("scenes:clearChoiceHelp")],
     replace: [t("scenes:replaceDraft"), t("scenes:replaceDraftHelp")],
-    erase: [t("scenes:eraseVersion"), t("scenes:eraseVersionHelp")],
+    restoreChosen: [t("scenes:restoreChosen"), t("scenes:replaceDraftHelp")],
+    erase: [
+      t("scenes:eraseVersionTitle", {
+        number: action?.kind === "erase" ? numbers.get(action.version.id) : 0,
+      }),
+      t("scenes:eraseVersionHelp"),
+    ],
   };
   return (
     <section
@@ -265,7 +308,13 @@ function DraftEditor({
         <h1 id={titleId} lang={project.writing_language}>
           {scene.title}
         </h1>
-        {scene.chosen_version_id && <span>{t("scenes:chosen")}</span>}
+        {scene.chosen_version_id && (
+          <ChosenMark>
+            {chosenNumber
+              ? t("scenes:chosenNumber", { version: chosenNumber })
+              : t("scenes:chosen")}
+          </ChosenMark>
+        )}
         {scene.chosen_unfinished && <span>{t("scenes:unfinished")}</span>}
         <QuietAction
           aria-pressed={history}
@@ -274,24 +323,6 @@ function DraftEditor({
           {history ? t("scenes:editDraft") : t("scenes:history")}
         </QuietAction>
       </div>
-      {scene.draft_differs && (
-        <Notice
-          action={
-            scene.chosen_version_id ? (
-              <QuietAction
-                onClick={() => {
-                  setReadVersion(scene.chosen_version_id ?? undefined);
-                  setHistory(true);
-                }}
-              >
-                {t("scenes:readChosen")}
-              </QuietAction>
-            ) : undefined
-          }
-        >
-          {t("scenes:draftDiffersHelp")}
-        </Notice>
-      )}
       {submitted && <Notice tone="success">{submitted}</Notice>}
       <DraftRecovery
         {...editor.recovery}
@@ -307,14 +338,9 @@ function DraftEditor({
       )}
       {history ? (
         <VersionHistory
-          key={readVersion ?? "history"}
           scene={scene}
           store={store}
-          initialVersion={readVersion}
-          onDialog={(open) => {
-            setHistoryDialog(open);
-            if (!open) setReadVersion(undefined);
-          }}
+          onDialog={setHistoryDialog}
           choose={(version) => open({ kind: "choose", version })}
           replace={(version) => open({ kind: "replace", version })}
           erase={(version) => open({ kind: "erase", version })}
@@ -323,8 +349,18 @@ function DraftEditor({
       ) : (
         <EditorFrame
           headingClassName={styles.editorBar}
+          bodyClassName={styles.editorBody}
+          headingLeading={
+            <div className={styles.draftOrigin}>
+              <span>{draftOrigin}</span>
+              {editor.status.state === "idle" && (
+                <span role="status">{t("patterns:saved")}</span>
+              )}
+            </div>
+          }
           status={editor.status}
           onSave={() => void editor.save()}
+          secondarySave
           actions={
             <>
               <QuietAction
@@ -333,42 +369,80 @@ function DraftEditor({
               >
                 {t("scenes:saveVersion")}
               </QuietAction>
-              <PrimaryAction
-                disabled={tooLong || !length}
-                onClick={() => open({ kind: "chooseDraft" })}
-              >
-                {t("scenes:chooseDraft")}
-              </PrimaryAction>
+              {!scene.draft_differs && (
+                <PrimaryAction
+                  disabled={tooLong || !length}
+                  onClick={() => open({ kind: "chooseDraft" })}
+                >
+                  {t("scenes:chooseDraft")}
+                </PrimaryAction>
+              )}
             </>
           }
         >
-          <div className={styles.paper} {...editor.fieldEvents}>
-            <div className={styles.paperHeading}>
-              <label htmlFor={countId + "-draft"}>
-                {t("scenes:workingDraft")}
-              </label>
-              <span id={countId}>
-                {t("patterns:characterCount", { length, limit: proseLimit })}
-              </span>
+          {scene.draft_differs && (
+            <div className={styles.difference}>
+              <p>
+                {chosenNumber
+                  ? t("scenes:exportsVersion", { version: chosenNumber })
+                  : t("scenes:draftDiffersHelp")}
+              </p>
+              <div className={styles.historyActions}>
+                <QuietAction
+                  disabled={!chosen || tooLong}
+                  onClick={() => {
+                    if (chosen)
+                      open({ kind: "restoreChosen", version: chosen });
+                  }}
+                >
+                  {t("scenes:restoreChosen")}
+                </QuietAction>
+                <PrimaryAction
+                  disabled={tooLong || !length}
+                  onClick={() => open({ kind: "chooseDraft" })}
+                >
+                  {t("scenes:chooseDraft")}
+                </PrimaryAction>
+              </div>
             </div>
-            {tooLong && (
-              <Notice tone="warning">{t("scenes:proseTooLong")}</Notice>
-            )}
-            <textarea
-              id={countId + "-draft"}
-              className={styles.manuscript}
-              lang={project.writing_language}
-              rows={12}
-              aria-describedby={countId}
-              aria-invalid={tooLong || undefined}
-              value={editor.values.text}
-              onChange={(event) =>
-                editor.stage({
-                  text: event.currentTarget.value,
-                  parent_ids: editor.values.parent_ids,
-                })
-              }
-            />
+          )}
+          <div className={styles.paperScroll}>
+            <div className={styles.paper} {...editor.fieldEvents}>
+              <div className={styles.paperHeading}>
+                <label htmlFor={countId + "-draft"}>
+                  {t("scenes:workingDraft")}
+                </label>
+                <span id={countId}>
+                  {t("patterns:characterCount", { length, limit: proseLimit })}
+                </span>
+              </div>
+              {tooLong && (
+                <Notice tone="warning">{t("scenes:proseTooLong")}</Notice>
+              )}
+              <div className={styles.proseGrowth}>
+                <textarea
+                  id={countId + "-draft"}
+                  className={styles.manuscript}
+                  lang={project.writing_language}
+                  rows={1}
+                  aria-describedby={countId}
+                  aria-invalid={tooLong || undefined}
+                  value={editor.values.text}
+                  onChange={(event) =>
+                    editor.stage({
+                      text: event.currentTarget.value,
+                      parent_ids: editor.values.parent_ids,
+                    })
+                  }
+                />
+                {!nativeProseGrowth && (
+                  <div aria-hidden="true" className={styles.proseMirror}>
+                    {editor.values.text}
+                    {"\u00a0"}
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
         </EditorFrame>
       )}
@@ -377,13 +451,41 @@ function DraftEditor({
           open
           title={actionText[action.kind][0]!}
           description={actionText[action.kind][1]!}
-          confirmLabel={actionText[action.kind][0]!}
+          confirmLabel={
+            action.kind === "erase"
+              ? t("scenes:permanentErase")
+              : actionText[action.kind][0]!
+          }
           destructive={action.kind === "erase"}
           onOpenChange={(open) => {
             if (!open) setAction(undefined);
           }}
           onConfirm={confirm}
         >
+          {(action.kind === "chooseDraft" || action.kind === "choose") && (
+            <p>
+              {t("scenes:choiceExport", {
+                title: scene.title,
+                source:
+                  action.kind === "chooseDraft"
+                    ? t("scenes:workingDraft")
+                    : t("scenes:versionNumber", {
+                        number: numbers.get(action.version.id),
+                      }),
+                origin:
+                  action.kind === "chooseDraft"
+                    ? draftOrigin
+                    : t(`common:codes.Origin.${action.version.origin}`),
+                length: t("scenes:chosenLength", {
+                  count:
+                    action.kind === "chooseDraft"
+                      ? length
+                      : action.version.char_count,
+                }),
+              })}
+            </p>
+          )}
+          {action.kind === "erase" && <ErasureWarning />}
           {failure && <Notice tone="warning">{failure}</Notice>}
         </ConfirmDialog>
       )}

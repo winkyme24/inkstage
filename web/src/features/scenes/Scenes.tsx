@@ -360,6 +360,7 @@ export function Scenes() {
         {undoError && <Notice tone="warning">{undoError}</Notice>}
         {mode === "deleted" ? (
           <RecentlyDeletedScenes
+            placed={placed}
             onBack={() => setMode("plan")}
             onRestored={restored}
           />
