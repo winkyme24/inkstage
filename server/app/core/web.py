@@ -9,7 +9,7 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, Response
 from starlette.routing import Match, Mount
 from starlette.staticfiles import NotModifiedResponse, StaticFiles
-from starlette.types import Message, Receive, Scope, Send
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.core.errors import http_error_handler
 
@@ -58,13 +58,32 @@ def _usable_path(path: str) -> bool:
     )
 
 
+def _api_path(scope: Scope) -> bool:
+    path = get_route_path(scope)
+    return path == "/api" or path.startswith("/api/")
+
+
+class ApiNosniff:
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        async def secure_send(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                MutableHeaders(scope=message)["X-Content-Type-Options"] = "nosniff"
+            await send(message)
+
+        if scope["type"] == "http" and _api_path(scope):
+            await self.app(scope, receive, secure_send)
+        else:
+            await self.app(scope, receive, send)
+
+
 class WebMount(Mount):
     def matches(self, scope: Scope) -> tuple[Match, Scope]:
         # Leave API misses, method errors and slash redirects to the main router.
-        if scope["type"] in {"http", "websocket"}:
-            path = get_route_path(scope)
-            if path == "/api" or path.startswith("/api/"):
-                return Match.NONE, {}
+        if scope["type"] in {"http", "websocket"} and _api_path(scope):
+            return Match.NONE, {}
         return super().matches(scope)
 
 

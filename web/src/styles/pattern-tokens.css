@@ -1,0 +1,110 @@
+:root {
+  --pattern-page-size: min(1160px, 91vw);
+  --pattern-empty-layout: 38% minmax(0, 1fr);
+  --pattern-empty-size: 880px;
+  --pattern-empty-gap: 48px;
+  --pattern-page-top: 4.6vh;
+  --pattern-page-title: 32px;
+  --pattern-heading-gap: 14px;
+  --pattern-project-columns: var(--size-tree-panel) minmax(0, 1fr);
+  --pattern-sidebar-block: 3.5vh;
+  --pattern-sidebar-inline: 1.7vw;
+  --pattern-sidebar-border: var(--border-width);
+  --pattern-list-block: 15px;
+  --pattern-list-inline: 10px;
+  --pattern-list-gap: 18px;
+  --pattern-list-title: 21px;
+  --pattern-list-title-basis: 9rem;
+  --pattern-list-hover: #f6f1ea;
+  --pattern-selected-small: #594951;
+  --pattern-search-gap: 14px;
+  --pattern-editor-gap: 15px;
+  --pattern-editor-columns: repeat(2, minmax(0, 1fr));
+  --pattern-editor-placeholder: 8rem;
+  --pattern-form-column-gap: 22px;
+  --pattern-field-size: 96px;
+  --pattern-field-columns: var(--pattern-field-size) minmax(0, 1fr);
+  --pattern-field-label: #503950;
+  --pattern-placeholder: #74666c;
+  --pattern-section-top: 22px;
+  --pattern-section-after: 14px;
+  --pattern-section-title: 16px;
+  --pattern-input-inline: 11px;
+  --pattern-input-text: 15px;
+  --pattern-label-columns: 108px minmax(0, 1fr);
+  --pattern-value-leading: 1.75;
+  --pattern-inline-input-min: min(8rem, 100%);
+  --pattern-manuscript-text: 21px;
+  --pattern-manuscript-stroke: 0.3px;
+  --pattern-table-min: 28rem;
+  --pattern-table-text: 15px;
+  --pattern-table-block: 12px;
+  --pattern-table-inline: 14px;
+  --pattern-disclosure-text: #513753;
+  --pattern-menu-size: 18rem;
+  --pattern-menu-height: min(70dvh, 24rem);
+  --pattern-menu-start-area: block-end span-inline-end;
+  --pattern-menu-end-area: block-end span-inline-start;
+  --pattern-menu-inset: auto;
+  --pattern-menu-margin: var(--space-0);
+  --pattern-menu-max: 88vw;
+  --pattern-menu-layer: 2;
+  --pattern-menu-block: 6px;
+  --pattern-menu-current-text: #594951;
+  --pattern-disabled-surface: #f5f0ec;
+  --pattern-dialog-layer: 3;
+  --pattern-dialog-size: min(580px, 92vw);
+  --pattern-dialog-wide: min(890px, 92vw);
+  --pattern-dialog-padding: 26px min(30px, 5vw);
+  --pattern-dialog-height: calc(100dvh - 64px);
+  --pattern-dialog-field-columns: 105px minmax(0, 1fr);
+  --pattern-dialog-shadow: 0 12px 60px #27142e25;
+  --pattern-dialog-shade: #26162f62;
+  --pattern-dialog-close: 32px;
+  --pattern-dialog-actions-margin: 20px;
+  --pattern-dialog-actions-padding: 17px;
+  --pattern-danger: #8b301a;
+  --pattern-danger-hover: #71220f;
+  --pattern-notice-block: 13px;
+  --pattern-notice-marker: #917e89;
+  --pattern-notice-text: #594751;
+  --pattern-notice-leading: 1.8;
+}
+
+@media (--breakpoint-wide-inline) and (--breakpoint-wide-block) {
+  :root {
+    --pattern-page-size: min(1340px, 88vw);
+    --pattern-page-title: 37px;
+    --pattern-list-block: 24px;
+    --pattern-editor-gap: 20px;
+    --pattern-table-text: 16px;
+    --pattern-table-block: 17px;
+  }
+}
+
+@media (max-width: 1100px) {
+  :root {
+    --pattern-editor-columns: minmax(0, 1fr);
+  }
+}
+
+@media (--breakpoint-stacked) {
+  :root {
+    --pattern-project-columns: minmax(0, 1fr);
+    --pattern-sidebar-border: var(--space-0);
+  }
+}
+
+@media (--breakpoint-form-labels) {
+  :root {
+    --pattern-field-columns: minmax(0, 1fr);
+    --pattern-dialog-field-columns: var(--pattern-field-columns);
+    --pattern-label-columns: minmax(0, 1fr);
+    --pattern-menu-start-area: none;
+    --pattern-menu-end-area: none;
+    --pattern-menu-inset: var(--space-0);
+    --pattern-menu-margin: auto;
+    --pattern-empty-layout: minmax(0, 1fr);
+    --pattern-empty-gap: var(--space-3);
+  }
+}

@@ -6,7 +6,15 @@ import pytest
 from fastapi import APIRouter, FastAPI
 from fastapi.routing import iter_route_contexts
 from httpx import AsyncClient
-from sqlalchemy import UniqueConstraint, delete, func, select, text, update
+from sqlalchemy import (
+    UniqueConstraint,
+    delete,
+    func,
+    literal_column,
+    select,
+    text,
+    update,
+)
 from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlalchemy.orm import DeclarativeBase, Mapper, aliased
 
@@ -391,7 +399,7 @@ async def test_owner_guard(
         for statement in (
             select(Project),
             select(aliased(Project)),
-            select(func.count()).select_from(Project.__table__),
+            select(func.count(Project.__table__.c.id)),
             select(select(Project.id).subquery()),
             update(Project).values(name="Blocked"),
             delete(Project),
@@ -401,9 +409,17 @@ async def test_owner_guard(
         with unscoped("test a content-free aggregate"):
             assert await session.scalar(select(func.count()).select_from(Project)) == 1
             assert await session.scalar(text("SELECT count(*) FROM projects")) == 1
-        for statement in (text("SELECT 1"), select(Project).where(text("1 = 1"))):
+            assert await session.scalar(select(literal_column("1"))) == 1
+        for statement in (
+            text("SELECT 1"),
+            select(Project).where(text("1 = 1")),
+            select(literal_column("1")),
+            select(Project).where(Project.name == literal_column("'Sample'")),
+        ):
             with pytest.raises(RuntimeError, match="Textual SQL requires unscoped"):
                 await session.execute(statement)
+        with pytest.raises(RuntimeError, match="Textual SQL requires unscoped"):
+            await repo.list(extra=(Project.name == literal_column("'Sample'"),))
         with pytest.raises(RuntimeError, match="requires an owner scope"):
             await session.execute(select(Project))
         with pytest.raises(ValueError, match="requires a reason"), unscoped(" "):
