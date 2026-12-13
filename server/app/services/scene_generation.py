@@ -41,7 +41,11 @@ from app.services.scene_context import (
     prepare_context,
     select_context,
 )
-from app.services.scene_context_data import SCENE_RUN_TOOLS, ContextRequest, SceneTool
+from app.services.scene_context_data import (
+    SCENE_RUN_TOOLS,
+    ContextRequest,
+    SceneRunTool,
+)
 from app.services.scene_context_limits import wire
 from app.services.scene_data import (
     PROSE_LIMIT,
@@ -87,6 +91,7 @@ class ApproachesOutput(StrictFields):
 class SceneWriteRemarks(StrictFields):
     position: int
     text: UserText
+    scene_id: UUID | None = None
 
 
 def approach_options(result: MeteredResult) -> tuple[list[ApproachOption], bool, bool]:
@@ -186,7 +191,7 @@ class SceneGeneration:
     run_id: UUID
     scene_id: UUID
     action_id: UUID
-    tool: SceneTool
+    tool: SceneRunTool
     prepared: PreparedScene = field(repr=False)
     cleanup_remark: str = field(repr=False)
     delimiter_remark: str = field(repr=False)
@@ -227,6 +232,16 @@ class SceneGeneration:
         runner = self.assist.runner
         total = len(self.prepared.calls)
         runner.write_progress(self.run_id, index + 1, total, "")
+
+        async def before_attempt(attempt: PendingAttempt) -> None:
+            await self.assist.record_scene_dispatch(
+                self.owner,
+                self.project,
+                self.run_id,
+                attempt,
+                scene_id=self.prepared.calls[index].scene_id,
+            )
+
         async with aclosing(
             self.assist.ai.stream_text(
                 context,
@@ -235,7 +250,7 @@ class SceneGeneration:
                 request,
                 can_start=self.can_start,
                 on_record=pending.recorded,
-                before_attempt=self.before_attempt,
+                before_attempt=before_attempt,
             )
         ) as chunks:
             async for chunk in chunks:
@@ -283,6 +298,11 @@ class SceneGeneration:
                 raise
             if run.status not in ACTIVE and run.status != "interrupted":
                 return None
+            block = self.prepared.calls[index]
+            scene_id = block.scene_id or self.scene_id
+            erased_scenes = run.anchor.get("erased_scene_ids", [])
+            if isinstance(erased_scenes, list) and str(scene_id) in erased_scenes:
+                return None
             if not keep_prose:
                 assert text.remarks is not None
                 items = run_items(session, run)
@@ -297,8 +317,10 @@ class SceneGeneration:
                         position=position,
                         kind="answer",
                         content=SceneWriteRemarks(
-                            position=position, text=text.remarks
-                        ).model_dump(),
+                            position=position,
+                            text=text.remarks,
+                            scene_id=block.scene_id,
+                        ).model_dump(mode="json", exclude_none=True),
                     )
                 return None
             call = await calls(session, self.owner).get(pending.call_id)
@@ -309,14 +331,16 @@ class SceneGeneration:
                 model=call.model,
                 call_id=call.id,
             )
-            block = self.prepared.calls[index]
-            versions = SceneVersions(SceneStore(session, project), "prose")
+            versions = SceneVersions(
+                SceneStore(session, project),
+                "screenplay" if block.screenplay else "prose",
+            )
             parent_ids = []
+            source_version_id = block.source_version_id
             if block.base_version_id is not None:
-                base = await versions.generation_base(
-                    self.scene_id, block.base_version_id
-                )
+                base = await versions.generation_base(scene_id, block.base_version_id)
                 parent_ids.append(base.id)
+                source_version_id = base.source_version_id
                 if base.erased_at is not None:
                     text.remarks = "\n".join(
                         filter(None, (text.remarks, self.erased_base_remark))
@@ -332,7 +356,7 @@ class SceneGeneration:
                     if len(joined) > PROSE_LIMIT and stop is None:
                         stop = "max_tokens"
             version = await versions.add_generated(
-                self.scene_id,
+                scene_id,
                 self.run_id,
                 text,
                 manifest,
@@ -340,6 +364,7 @@ class SceneGeneration:
                 title=block.title,
                 flavour=block.flavour,
                 stop=stop,
+                source_version_id=source_version_id,
                 identifier=pending.version_id,
             )
             await record_scene_measurement(repo, run, pending.measurement)
@@ -364,7 +389,9 @@ class SceneGeneration:
 
     async def execute(self) -> None:
         runner = self.assist.runner
-        tier, role = SCENE_RUN_TOOLS[self.tool]
+        tier, role = SCENE_RUN_TOOLS[
+            "screenplay_adapt" if self.prepared.calls[0].screenplay else self.tool
+        ]
         context = CallContext(self.owner, self.action_id, self.project, role)
         written = 0
         skipped = 0
@@ -415,6 +442,10 @@ class SceneGeneration:
                 try:
                     result = await self.stream(index, current, context, request, tier)
                 except AppError as exc:
+                    if exc.code == "scenes.adaptation_scene_erased":
+                        skipped += 1
+                        runner.clear_progress(self.run_id)
+                        continue
                     if exc.code != "ai.content_refused":
                         raise
                     current.stop = "failed"
@@ -532,7 +563,9 @@ async def prepare_scene_generation(
         + ":"
         + ":".join(hash_text(call.block.content) for call in context.calls)
     )
-    _, pricing_status = await scene_pricing(assist.ai, store, request.tool)
+    _, pricing_status = await scene_pricing(
+        assist.ai, store, request.tool, screenplay=request.format == "screenplay"
+    )
     await confirm_scene_budget(
         store,
         source.scene,

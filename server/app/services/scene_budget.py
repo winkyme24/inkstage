@@ -7,11 +7,13 @@ from uuid import UUID
 
 from sqlalchemy.orm import load_only
 
-from app.ai.usage_totals import CostTotals, action_cost_totals
+from app.ai.metering import calls
+from app.ai.usage_totals import CostTotals, action_cost_totals, call_cost_total
 from app.core.errors import AppError
 from app.db.base import utc_now
-from app.db.models import AssistRun, Scene
+from app.db.models import AssistRun, ModelCall, Scene
 from app.db.types import nusd_to_usd_str, usd_to_nusd
+from app.services.assist.context import run_scene_filter
 from app.services.assist.runs import (
     ACTIVE,
     CONFIRMATION_RECEIPT,
@@ -60,11 +62,12 @@ async def scene_spend(
         store.session, store.project.owner_id, store.project.id, include_erased=True
     ).list(
         limit=None,
-        extra=(AssistRun.anchor["scene_id"].as_string() == str(scene_id),),
+        extra=(run_scene_filter(scene_id),),
         options=(
             load_only(
                 AssistRun.id,
                 AssistRun.action_id,
+                AssistRun.anchor,
                 AssistRun.status,
                 AssistRun.manifest,
                 raiseload=True,
@@ -72,17 +75,49 @@ async def scene_spend(
         ),
     )
     relevant = [row for row in rows if row.id != excluding]
-    totals = await action_cost_totals(
-        store.session, store.project.owner_id, [row.action_id for row in relevant]
+    owner = store.project.owner_id
+    solo = [row.action_id for row in relevant if "scene_ids" not in row.anchor]
+    totals = await action_cost_totals(store.session, owner, solo)
+    batch = {row.action_id: row for row in relevant if "scene_ids" in row.anchor}
+    batch_calls = (
+        await calls(store.session, owner).list(
+            limit=None,
+            extra=(ModelCall.action_id.in_(batch),),
+            options=(
+                load_only(
+                    ModelCall.id, ModelCall.action_id, ModelCall.attempt, raiseload=True
+                ),
+            ),
+        )
+        if batch
+        else []
     )
-    spend = sum(totals.values(), CostTotals())
+    attempts_recorded = {(call.action_id, call.attempt) for call in batch_calls}
+    call_ids = []
+    for call in batch_calls:
+        mapping = batch[call.action_id].anchor.get("attempt_scenes")
+        if isinstance(mapping, dict) and mapping.get(str(call.attempt)) == str(
+            scene_id
+        ):
+            call_ids.append(call.id)
+    spend = sum(totals.values(), CostTotals()) + await call_cost_total(
+        store.session, owner, call_ids
+    )
     active = [row for row in relevant if row.status in ACTIVE]
     unknown_pending = 0
     for row in active:
         pending = row.manifest.get("pending_attempt")
         previous = totals.get(row.action_id, CostTotals()).call_count
         if isinstance(pending, dict) and type(number := pending.get("number")) is int:
-            unknown_pending += number > previous
+            if row.action_id in batch:
+                mapping = row.anchor.get("attempt_scenes")
+                unknown_pending += (
+                    isinstance(mapping, dict)
+                    and mapping.get(str(number)) == str(scene_id)
+                    and (row.action_id, number) not in attempts_recorded
+                )
+            else:
+                unknown_pending += number > previous
     return SceneSpend(
         spend + CostTotals(unknown_cost_calls=unknown_pending),
         len(active),
@@ -93,6 +128,103 @@ async def scene_spend(
 def signature(timestamp: int, snapshot: dict[str, object]) -> str:
     message = json.dumps([timestamp, snapshot], sort_keys=True).encode("utf-8")
     return f"{timestamp}.{hmac.digest(CONFIRMATION_KEY, message, 'sha256').hex()}"
+
+
+async def confirm_screenplay_budget(
+    store: SceneStore,
+    writing: Writing,
+    run: AssistRun,
+    scenes: list[tuple[Scene, str]],
+    confirmation: str | None,
+    skip_over_budget: bool,
+    pricing_status: ScenePricingStatus,
+) -> set[UUID]:
+    increment = project_budget(writing)
+    limits: dict[UUID, int | None] = {}
+    questions = []
+    snapshots = []
+    unknown_cost_calls = 0
+    for scene, context_digest in scenes:
+        spend = await scene_spend(store, scene.id, excluding=run.id)
+        unknown_cost_calls += spend.totals.unknown_cost_calls
+        limit = budget_limit(scene, writing)
+        fields = {
+            "scene_id": str(scene.id),
+            "budget_usd": nusd_to_usd_str(limit),
+            **spend.fields(pricing_status=pricing_status),
+        }
+        snapshots.append(
+            {
+                **fields,
+                "revision": scene.revision,
+                "context": context_digest,
+                "run_ids": spend.run_ids,
+            }
+        )
+        if not increment or spend.totals.known_nusd >= limit:
+            new = (
+                min(MAX_BUDGET, spend.totals.known_nusd + increment)
+                if increment
+                else None
+            )
+            limits[scene.id] = new
+            questions.append(
+                {
+                    **fields,
+                    "new_budget_usd": nusd_to_usd_str(new) if new is not None else None,
+                }
+            )
+    if not questions:
+        if confirmation is not None:
+            raise AppError("scenes.budget_confirmation_stale", 409)
+        return set()
+    now = int(utc_now().timestamp())
+    snapshot: dict[str, object] = {
+        "owner": str(run.owner_id),
+        "project": str(run.project_id),
+        "tool": run.tool,
+        "session": str(run.session_id),
+        "writing_revision": writing.revision,
+        "increment": increment,
+        "scenes": snapshots,
+    }
+    if confirmation is not None:
+        timestamp = int(confirmation.split(".", 1)[0])
+        if 0 <= now - timestamp <= CONFIRMATION_SECONDS and hmac.compare_digest(
+            confirmation, signature(timestamp, snapshot)
+        ):
+            if not skip_over_budget:
+                for scene_id, new_limit in limits.items():
+                    if new_limit is not None:
+                        await store.set_budget(scene_id, new_limit)
+            await project_runs(store.session, run.owner_id, run.project_id).update(
+                run.id,
+                manifest={
+                    **run.manifest,
+                    CONFIRMATION_RECEIPT: confirmation_receipt(confirmation),
+                },
+            )
+            return set(limits) if skip_over_budget else set()
+    suffixes = []
+    if not increment:
+        suffixes.append("scenes.budget_every_run")
+    if unknown_cost_calls:
+        suffixes.append("scenes.budget_unknown_calls")
+    if pricing_status == "missing_price":
+        suffixes.append("scenes.budget_no_price")
+    elif pricing_status == "no_usable_key":
+        suffixes.append("scenes.budget_no_usable_key")
+    raise AppError(
+        "scenes.screenplay_budget_reached",
+        409,
+        {
+            "scenes": questions,
+            "confirmation": signature(now, snapshot),
+            "budget_every_run": not increment,
+            "unknown_cost_calls": unknown_cost_calls,
+        },
+        message_suffixes=tuple(suffixes),
+    )
 
 
 async def confirm_scene_budget(

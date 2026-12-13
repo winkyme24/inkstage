@@ -408,7 +408,7 @@ The marks are a JSON list and not a table because they are one document with one
 | `scene_versions.origin` gains `imported`; `saved_as` gains `imported`; a nullable `import_id` | T4 (the decision) |
 | `scene_drafts` gains `format` and is unique on `(scene_id, format)`. The reviewer and the coordinator agreed to put this into S1a; T0 then only adds the second format's value | T5 |
 | `scene_versions.format` gains `screenplay`; a nullable `source_version_id` (same scene) | T5, T7 |
-| the anchor of a run stays `{scene_id}`; the tool says which format | — |
+| A screenplay adaptation run accepts `{scene_ids}` for a batch. The run retains scene ids for its call receipts, including after erasure. Other scene runs keep `{scene_id}` | T4 |
 
 ### Bundle
 **T0 owns `format_version` 3, complete:** layouts with their settings of both forms, their marks (scene ids remapped; a mark whose scene is not in the bundle is dropped and reported) and their act records (a record naming a scene that is not in the bundle is dropped, without a report, since it is not the author's text), adaptations, screenplay versions and drafts with `source_version_id` remapped, and the origin `imported`. No later task of this design changes what version 3 means; a later need gets version 4. Versions 1 and 2 still import. `import_id` is not exported.
@@ -480,7 +480,8 @@ Invented sample: a book titled 寒江录 with two volumes, 第一回　渡口夜
 - `GET /api/projects/{id}/outputs/{form}/export?format=…&from=…&to=…` (the file; the report's counts in response headers).
 - `POST /api/projects/{id}/manuscript-import/preview` (file, encoding, and the choices once the author has made any) and `POST …/manuscript-import` (file, encoding, choices, the preview's token, and the accepted difference if there is one); `DELETE …/manuscript-import/{import_id}`.
 - The workbench's scene routes that move, delete, restore or create a scene return `layout_changes` (T1).
-- Screenplay: the workbench's version, draft and choice routes take `format`; `PUT` and `DELETE /scenes/{id}/adaptations/{form}/chosen`; `POST /scenes/{id}/adaptations/{form}/checked`; runs with the tool `screenplay_adapt` and a list of scene ids.
+- Screenplay: the workbench's version, draft and choice routes take `format`. `GET /scenes/{id}/adaptations/screenplay` gives the chosen adaptation's state and doubtful line numbers. Use `PUT` and `DELETE /scenes/{id}/adaptations/screenplay/chosen` for its choice and `POST /scenes/{id}/adaptations/screenplay/checked` with the two version ids the author checked.
+- `POST /assist/runs/screenplay-preview` takes `scene_ids`. Enqueue uses `screenplay_adapt` and `anchor: {scene_ids}`. A batch budget question returns one confirmation and identifies the affected scenes by id. Resubmit the same selection with the confirmation and set `skip_over_budget` to skip the scenes named in the question.
 
 Every route is owner-scoped and in the isolation suite. No manuscript, layout or screenplay text is logged.
 

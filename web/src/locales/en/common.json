@@ -5,6 +5,11 @@
   "dismiss": "Dismiss",
   "title": "Inkstage",
   "codes": {
+    "AdaptationStatus": {
+      "not_adapted": "Not adapted",
+      "adapted": "Adapted",
+      "prose_changed": "Prose changed"
+    },
     "EstimateSource": {
       "scene_calls": "Earlier scene calls",
       "outline_runs": "Earlier outline runs"
@@ -330,6 +335,7 @@
       "strong": "Strong tier"
     },
     "ToolCode": {
+      "screenplay_adapt": "Adapt to screenplay",
       "scene_approaches": "Plan approaches",
       "scene_write": "Write scene",
       "scene_revise": "Revise scene",

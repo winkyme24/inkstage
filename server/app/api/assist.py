@@ -11,6 +11,7 @@ from starlette.concurrency import run_in_threadpool
 from app.ai.types import Tier
 from app.ai.usage_totals import CostTotals, action_cost_totals
 from app.api.outline import TreeNode, tree_node
+from app.api.scenes import ReadStore
 from app.core.auth import CurrentUser
 from app.core.errors import error_message
 from app.db.models import AssistAdoption, AssistItem, AssistRun, Scene
@@ -18,6 +19,7 @@ from app.db.session import SessionDependency
 from app.services.assist.adoption import Adoption, adopt_item
 from app.services.assist.adoption_records import project_adoptions
 from app.services.assist.arrange import ArrangeAdoption
+from app.services.assist.context import anchored_scene_ids
 from app.services.assist.runs import (
     ACTIVE,
     CONFIRMATION_RECEIPT,
@@ -43,6 +45,14 @@ from app.services.projects import (
 from app.services.scene_context import load_scene_prompts
 from app.services.scene_context_data import SCENE_RUN_TOOLS
 from app.services.scene_generation import prepare_scene_generation
+from app.services.scenes import SceneStore
+from app.services.screenplay_runs import (
+    ScreenplayPreview,
+    ScreenplaySelection,
+    prepare_screenplay_generation,
+    screenplay_preview,
+    screenplay_prompts,
+)
 
 router = APIRouter(prefix="/api/projects/{project_id}/assist/runs")
 tools_router = APIRouter(prefix="/api/assist")
@@ -183,6 +193,11 @@ class RunOutput(BaseModel):
         }
         payload = dict(run.input)
         values.update(input=payload, entity_ids=payload.pop("entity_ids", []))
+        values["anchor"] = {
+            key: value
+            for key, value in run.anchor.items()
+            if key not in {"attempt_scenes", "erased_scene_ids"}
+        }
         values["manifest"] = {
             key: value
             for key, value in run.manifest.items()
@@ -206,6 +221,7 @@ class SceneWriteProgress(BaseModel):
     position: int
     total: int
     text: str
+    scene_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class RunDetail(RunWithCost):
@@ -248,9 +264,13 @@ async def enqueue(
 ) -> RunOutput:
     assist = service(request)
     await session.commit()
+    is_screenplay = data.tool == "screenplay_adapt"
+    adaptation_prompts = (
+        await run_in_threadpool(screenplay_prompts) if is_screenplay else None
+    )
     prompts = (
         await run_in_threadpool(load_scene_prompts)
-        if data.tool in SCENE_RUN_TOOLS
+        if data.tool in SCENE_RUN_TOOLS and not is_screenplay
         else None
     )
     async with assist.ai.meter.write.begin() as writer:
@@ -274,6 +294,19 @@ async def enqueue(
             if prompts is not None
             else None
         )
+        if adaptation_prompts is not None:
+            project = await project_repository(writer, user.id).get(project_id)
+            scene = await prepare_screenplay_generation(
+                assist,
+                SceneStore(writer, project),
+                run,
+                adaptation_prompts,
+                data.budget_confirmation,
+                data.skip_over_budget is True,
+                error_message(request, "scenes.controls_replaced"),
+                error_message(request, "scenes.extra_remarks_delimiter"),
+                error_message(request, "scenes.base_erased"),
+            )
     assist.runner.spawn(
         run.id,
         scene.execute()
@@ -281,6 +314,14 @@ async def enqueue(
         else assist.execute(user.id, project_id, run.id),
     )
     return RunOutput.from_run(run, request)
+
+
+@router.post("/screenplay-preview")
+async def preview_adaptation(
+    data: ScreenplaySelection, store: ReadStore, request: Request
+) -> ScreenplayPreview:
+    prompts = await run_in_threadpool(screenplay_prompts)
+    return await screenplay_preview(store, data.scene_ids, prompts, service(request).ai)
 
 
 @router.get("")
@@ -356,6 +397,15 @@ async def show(
     progress = (
         service(request).runner.progress(run.id) if run.status in ACTIVE else None
     )
+    progress_scene = None
+    if progress and run.tool == "screenplay_adapt":
+        identifiers = anchored_scene_ids(run.anchor)
+        identifier = identifiers[progress[0] - 1]
+        erased = run.anchor.get("erased_scene_ids")
+        if isinstance(erased, list) and identifier in erased:
+            progress = None
+        else:
+            progress_scene = UUID(identifier)
     return RunDetail.model_validate(
         {
             **RunOutput.from_run(run, request).model_dump(),
@@ -363,7 +413,10 @@ async def show(
             "items": await item_outputs(session, run, items),
             "writing": (
                 SceneWriteProgress(
-                    position=progress[0], total=progress[1], text=progress[2]
+                    position=progress[0],
+                    total=progress[1],
+                    text=progress[2],
+                    scene_id=progress_scene,
                 )
                 if progress is not None
                 else None

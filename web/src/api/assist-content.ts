@@ -15,6 +15,7 @@ export const assistContentSchemas = {
   scene_continue: { answer: "SceneWriteRemarks" },
   scene_revise: { answer: "SceneWriteRemarks" },
   scene_write: { answer: "SceneWriteRemarks" },
+  screenplay_adapt: { answer: "SceneWriteRemarks" },
   stress_test: { finding: "FindingContent" },
 } as const satisfies Record<
   Schemas["ToolCode"],

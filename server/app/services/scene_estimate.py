@@ -24,7 +24,7 @@ from app.services.scene_context_data import (
     EstimateSource,
     SceneCostEstimate,
     ScenePricingStatus,
-    SceneTool,
+    SceneRunTool,
 )
 from app.services.scenes import SceneStore
 
@@ -54,15 +54,23 @@ class EstimatePricing:
 
 
 async def scene_pricing(
-    ai: AiRouter, store: SceneStore, tool: SceneTool
+    ai: AiRouter, store: SceneStore, tool: SceneRunTool, *, screenplay: bool = False
 ) -> tuple[EstimatePricing | None, ScenePricingStatus]:
-    tier, role = SCENE_RUN_TOOLS[tool]
+    tier, role = SCENE_RUN_TOOLS["screenplay_adapt" if screenplay else tool]
     project = store.project
     pair = await ai.estimate_pair(store.session, project.owner_id, tier, role)
     if pair is None:
         return None, "no_usable_key"
     prices = ai.meter.prices.get(cast(Provider, pair.provider), {}).get(pair.model, {})
-    cached = pair.supports_cache_marks and tool != "scene_approaches"
+    cached = (
+        pair.supports_cache_marks
+        and not screenplay
+        and tool
+        not in {
+            "scene_approaches",
+            "screenplay_adapt",
+        }
+    )
     required: set[Unit] = {"token_in", "token_out"}
     if cached:
         required.update(("token_cache_write", "token_cache_read"))
@@ -84,7 +92,7 @@ async def rates_for_scene(
             select(runs.c.tool, runs.c.manifest, receipts.c.id)
             .select_from(receipts.join(runs, receipts.c.action_id == runs.c.action_id))
             .order_by(
-                case((runs.c.anchor["scene_id"].as_string().is_not(None), 0), else_=1),
+                case((runs.c.tool.in_(SCENE_RUN_TOOLS), 0), else_=1),
                 receipts.c.created_at.desc(),
                 receipts.c.id.desc(),
             )
@@ -142,7 +150,7 @@ async def rates_for_scene(
             sample.output_characters,
             sample.target_output_characters,
         )
-        (scenes if run_tool.startswith("scene_") else outlines).append(observed)
+        (scenes if run_tool in SCENE_RUN_TOOLS else outlines).append(observed)
     samples = scenes or outlines
     if not samples:
         return None
@@ -157,7 +165,7 @@ async def rates_for_scene(
 def estimate_cost(
     preview: ContextSizePreview,
     rates: EstimateRates,
-    tool: SceneTool,
+    tool: SceneRunTool,
     output_characters: int,
     output_cap: int,
 ) -> SceneCostEstimate | None:

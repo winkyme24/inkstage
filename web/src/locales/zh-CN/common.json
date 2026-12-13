@@ -5,6 +5,11 @@
   "dismiss": "关闭",
   "title": "墨台",
   "codes": {
+    "AdaptationStatus": {
+      "not_adapted": "尚未改编",
+      "adapted": "已改编",
+      "prose_changed": "正文已变更"
+    },
     "EstimateSource": {
       "scene_calls": "以往的场景调用",
       "outline_runs": "以往的大纲运行"
@@ -330,6 +335,7 @@
       "strong": "强档"
     },
     "ToolCode": {
+      "screenplay_adapt": "改编剧本",
       "scene_approaches": "拟定写法",
       "scene_write": "撰写场景",
       "scene_revise": "改写场景",
