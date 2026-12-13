@@ -161,7 +161,8 @@ async def test_round_trip_with_history_across_owners(
     await add(client, nodes, title="Sample unplaced first", unplaced=True)
     await add(client, nodes, title="Sample unplaced second", unplaced=True)
     response = await client.patch(
-        f"{nodes}/{child['id']}", json={"title": "Sample child revised"}
+        f"{nodes}/{child['id']}",
+        json={"title": "Sample child revised", "revision": child["revision"]},
     )
     assert response.json()["revision"] == 2
     idea = await add(

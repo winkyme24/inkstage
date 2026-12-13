@@ -115,7 +115,9 @@ async def test_all_check_categories_and_severities(client, configured, caplog):
     )
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "assist.not_adoptable"
-    assert (await client.delete(f"{outline_url(project)}/{right}")).status_code == 204
+    assert (
+        await client.delete(f"{outline_url(project)}/{right}", params={"revision": 1})
+    ).status_code == 204
     assert (await client.get(path)).json()["items"][0]["content"]["node_ids"] == [left]
     assert (await client.patch(endpoint, json={"state": "fixed"})).json()["content"][
         "node_ids"

@@ -47,6 +47,7 @@ class Resource:
     collection_key: str | None = None
     collection_posts: tuple[tuple[str, dict[str, object]], ...] = ()
     item_posts: tuple[tuple[str, dict[str, object]], ...] = ()
+    delete_params: dict[str, int] | None = None
 
     @property
     def routes(self) -> set[tuple[str, str]]:
@@ -107,7 +108,7 @@ REGISTRY: dict[type[OwnedMixin], Resource] = {
         "/api/projects/{project_id}/outline/nodes",
         "/api/projects/{project_id}/outline/nodes/{node_id}",
         {"title": "Sample node"},
-        {"title": "Updated node"},
+        {"title": "Updated node", "revision": 1},
         item_methods=("GET", "PATCH", "DELETE"),
         parent=create_project,
         collection_key="tree",
@@ -120,9 +121,10 @@ REGISTRY: dict[type[OwnedMixin], Resource] = {
         item_posts=(
             (
                 "/api/projects/{project_id}/outline/nodes/{node_id}/move",
-                {"parent_id": None},
+                {"parent_id": None, "revision": 1},
             ),
         ),
+        delete_params={"revision": 1},
     ),
 }
 
@@ -331,8 +333,9 @@ async def test_cross_owner_isolation(
                 )
                 for item_id in (identifier, str(uuid4()))
             )
-            foreign = await client.request(method, existing, json=body)
-            absent = await client.request(method, missing, json=body)
+            params = resource.delete_params if method == "DELETE" else None
+            foreign = await client.request(method, existing, json=body, params=params)
+            absent = await client.request(method, missing, json=body, params=params)
             assert foreign.status_code == absent.status_code == 404
             assert foreign.json() == absent.json()
             assert foreign.json()["error"]["code"] == "not_found"
