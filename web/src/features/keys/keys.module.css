@@ -108,6 +108,19 @@
   -webkit-text-security: disc;
 }
 
+.form .readOnly {
+  background: var(--color-tree-surface);
+}
+
+.form .storedKey input {
+  flex: 1 1 var(--size-control);
+}
+
+.storedKey button,
+.storedKey span {
+  white-space: nowrap;
+}
+
 @media (--breakpoint-form-labels) {
   .fields {
     grid-template-columns: minmax(0, 1fr);

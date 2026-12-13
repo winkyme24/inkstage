@@ -4,7 +4,6 @@ import { useTranslation } from "react-i18next";
 import { ApiError, fieldErrors } from "../../api/errors";
 import { Field } from "../../shared/Fields";
 import { PrimaryAction, QuietAction } from "../../shared/Actions";
-import { LabelValueList } from "../../shared/Collection";
 import { Notice } from "../../shared/Notice";
 import { WarningMark } from "../../shared/WarningMark";
 import { apiMessage, providers, tiers } from "./model";
@@ -149,7 +148,7 @@ export function CredentialForm({
 
   useEffect(() => {
     if (testing || testFinished) {
-      resultRegion.current?.focus();
+      resultRegion.current?.focus({ preventScroll: true });
       resultRegion.current?.scrollIntoView?.({ block: "nearest" });
     }
   }, [testing, testFinished]);
@@ -379,7 +378,6 @@ export function CredentialForm({
                 : undefined
             }
             label={t("keys:preset")}
-            variant="compact"
             hint={presetsLoading ? t("common:loading") : undefined}
             error={presetsError}
             control={(props) => (
@@ -419,19 +417,20 @@ export function CredentialForm({
         {(saved || presetIndex !== "") && (
           <>
             {saved ? (
-              <LabelValueList
-                items={[
-                  {
-                    id: "provider",
-                    label: t("keys:provider"),
-                    value: t(`common:codes.Provider.${provider}`),
-                  },
-                ]}
+              <Field
+                label={t("keys:provider")}
+                control={(props) => (
+                  <input
+                    {...props}
+                    className={styles.readOnly}
+                    value={t(`common:codes.Provider.${provider}`)}
+                    readOnly
+                  />
+                )}
               />
             ) : (
               presetIndex === "manual" && (
                 <Field
-                  variant="compact"
                   label={t("keys:provider")}
                   error={fields.provider}
                   control={(props) => (
@@ -462,7 +461,6 @@ export function CredentialForm({
               )
             )}
             <Field
-              variant="compact"
               label={t("keys:label")}
               error={fields.label}
               control={(props) => (
@@ -479,21 +477,21 @@ export function CredentialForm({
             />
             {provider === "openai_compatible" &&
               (saved ? (
-                <div className={styles.fullWidth}>
-                  <LabelValueList
-                    items={[
-                      {
-                        id: "base_url",
-                        label: t("keys:baseUrl"),
-                        value: saved.base_url,
-                      },
-                    ]}
-                  />
-                  <p>{t("keys:fixedAddress")}</p>
-                </div>
+                <Field
+                  className={styles.fullWidth}
+                  label={t("keys:baseUrl")}
+                  hint={t("keys:fixedAddress")}
+                  control={(props) => (
+                    <input
+                      {...props}
+                      className={styles.readOnly}
+                      value={saved.base_url ?? ""}
+                      readOnly
+                    />
+                  )}
+                />
               ) : (
                 <Field
-                  variant="compact"
                   className={styles.fullWidth}
                   label={t("keys:baseUrl")}
                   error={fields.base_url}
@@ -513,7 +511,6 @@ export function CredentialForm({
               ))}
             {needsKey ? (
               <Field
-                variant="compact"
                 className={styles.fullWidth}
                 label={t("keys:secret")}
                 error={fields.key}
@@ -541,38 +538,37 @@ export function CredentialForm({
                 )}
               />
             ) : (
-              <div className={styles.fullWidth}>
-                <LabelValueList
-                  items={[
-                    {
-                      id: "key",
-                      label: t("keys:secret"),
-                      value: (
-                        <span className={styles.storedKey}>
-                          <bdi>{saved.masked_key}</bdi>
-                          <span className={styles.success}>
-                            <span aria-hidden="true">✓ </span>
-                            {t("patterns:saved")}
-                          </span>
-                          <button
-                            className={styles.textButton}
-                            type="button"
-                            disabled={busy || testing}
-                            onClick={() => {
-                              setReplacing(true);
-                              setResults({});
-                              setTestFinished(false);
-                              onReplace?.();
-                            }}
-                          >
-                            {t("keys:replace")}
-                          </button>
-                        </span>
-                      ),
-                    },
-                  ]}
-                />
-              </div>
+              <Field
+                className={styles.fullWidth}
+                label={t("keys:secret")}
+                control={(props) => (
+                  <span className={styles.storedKey}>
+                    <input
+                      {...props}
+                      className={styles.readOnly}
+                      value={saved.masked_key}
+                      readOnly
+                    />
+                    <span className={styles.success}>
+                      <span aria-hidden="true">✓ </span>
+                      {t("patterns:saved")}
+                    </span>
+                    <button
+                      className={styles.textButton}
+                      type="button"
+                      disabled={busy || testing}
+                      onClick={() => {
+                        setReplacing(true);
+                        setResults({});
+                        setTestFinished(false);
+                        onReplace?.();
+                      }}
+                    >
+                      {t("keys:replace")}
+                    </button>
+                  </span>
+                )}
+              />
             )}
             {tiers.map((tier) => {
               const result = results[tier];
@@ -582,7 +578,6 @@ export function CredentialForm({
               const resultId = id + tier;
               return (
                 <Field
-                  variant="compact"
                   key={tier}
                   label={
                     tier === "text.fast" ? t("keys:fast") : t("keys:strong")
@@ -630,7 +625,6 @@ export function CredentialForm({
               );
             })}
             <Field
-              variant="compact"
               label={t("keys:priority")}
               hint={t("keys:priorityHint")}
               error={fields.priority}
@@ -650,7 +644,6 @@ export function CredentialForm({
               )}
             />
             <Field
-              variant="compact"
               label={t("keys:cap")}
               hint={t("keys:optionalCap")}
               error={fields.monthly_cap_usd}
@@ -693,7 +686,6 @@ export function CredentialForm({
             </div>
             {saved && (
               <Field
-                variant="compact"
                 label={t("keys:enabled")}
                 error={fields.status}
                 control={(props) => (

@@ -29,6 +29,7 @@ for (const sample of [
     revoked: "Model key deleted.",
     replaceNamed: "Replace key for Repair sample",
     results: "Model test results",
+    done: "Done",
   },
   {
     locale: "zh-CN",
@@ -47,6 +48,7 @@ for (const sample of [
     revoked: "已删除模型密钥。",
     replaceNamed: "更换「样例·待读取」的密钥",
     results: "模型测试结果",
+    done: "完成",
   },
 ] as const) {
   test(`uses model keys in ${sample.locale} with the SQLite-backed server`, async ({
@@ -184,8 +186,22 @@ for (const sample of [
               {
                 ...original,
                 id: "00000000-0000-4000-8000-000000000011",
-                label: "Rejected sample",
+                label:
+                  sample.locale === "zh-CN"
+                    ? "样例·服务拒绝"
+                    : "Rejected sample",
                 status: "invalid",
+                base_url: "https://rejected.example.test/v1",
+                provider: "openai_compatible",
+              },
+              {
+                ...original,
+                id: "00000000-0000-4000-8000-000000000012",
+                label:
+                  sample.locale === "zh-CN" ? "样例·已暂存" : "Disabled sample",
+                status: "disabled",
+                base_url: "https://standby.example.test/v1",
+                provider: "openai_compatible",
               },
             ]
           : [];
@@ -197,7 +213,7 @@ for (const sample of [
       await page.getByRole("button", { name: sample.replaceNamed }).click();
       await expect(dialog.locator('input[name="key"]')).toBeFocused();
       await expect(
-        dialog.getByText("https://models.example.test/v1"),
+        dialog.locator('input[value="https://models.example.test/v1"]'),
       ).toBeVisible();
       await capture("unreadable-replacement");
       await page.keyboard.press("Escape");
@@ -206,9 +222,9 @@ for (const sample of [
     }
     await edit.click();
     dialog = page.getByRole("dialog");
-    await expect(dialog.getByText("…-key")).toBeVisible();
+    await expect(dialog.locator('input[value="…-key"]')).toBeVisible();
     await capture("edit");
-    if (screenshotDir) {
+    {
       const modelTest = "**/api/playground/generate";
       await page.route(modelTest, async (route) => {
         const { model } = route.request().postDataJSON() as { model: string };
@@ -234,6 +250,9 @@ for (const sample of [
         dialog.getByRole("region", { name: sample.results }),
       ).toBeFocused();
       await expect(result).toBeInViewport();
+      await expect(
+        dialog.getByRole("button", { name: sample.done }),
+      ).toBeInViewport();
       await capture("test-results");
       await page.unroute(modelTest);
     }
