@@ -6,13 +6,16 @@ from uuid import UUID
 
 from sqlalchemy import true
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import load_only
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.errors import AppError
 from app.core.user_text import STORED_TEXT
 from app.db.base import utc_now
+from app.db.models.assist import AssistAdoption
 from app.db.models.entities import Entity, EntityRevision
 from app.db.models.projects import Project
+from app.services.assist.adoption_records import project_adoptions
 from app.services.entity_data import (
     CharacterData,
     EntityContent,
@@ -147,22 +150,37 @@ class EntityStore:
         await self._entities.soft_delete(entity_id, deleted_at=now, updated_at=now)
 
     async def list_entities(
-        self, kind: EntityKind | None, q: str | None, offset: int, limit: int
+        self,
+        kind: EntityKind | None,
+        q: str | None,
+        offset: int,
+        limit: int,
+        *,
+        deleted: bool = False,
     ) -> list[Entity]:
         filters: tuple[ColumnElement[bool], ...] = (
             (Entity.kind == kind,) if kind else ()
         )
-        if not q:
+        if not q and not deleted:
             return await self._entities.list(offset=offset, limit=limit, extra=filters)
+        repo = self._including_deleted if deleted else self._entities
+        order = (Entity.deleted_at.desc(), Entity.id.desc()) if deleted else ()
+        if deleted:
+            filters = (*filters, Entity.deleted_at.is_not(None))
 
         # Search individual values with the same Unicode case folding on both engines.
         matched: list[Entity] = []
-        needle = q.casefold()
+        needle = (q or "").casefold()
         start = 0
         while len(matched) < limit:
-            rows = await self._entities.list(offset=start, limit=200, extra=filters)
+            rows = await repo.list(
+                offset=start, limit=200, extra=filters, order_by=order
+            )
+            # Read the reports after the tombstones so a concurrent undo cannot
+            # expose a card from a deletion whose report we read too early.
+            excluded = await self._undo_removed_ids() if deleted and rows else set()
             for row in rows:
-                if any(
+                if row.id not in excluded and any(
                     needle in value.casefold() for value in (row.name, *row.aliases)
                 ):
                     if offset:
@@ -175,6 +193,22 @@ class EntityStore:
                 break
             start += len(rows)
         return matched
+
+    async def _undo_removed_ids(self) -> set[UUID]:
+        repo = project_adoptions(
+            self._entities.session, self._entities.owner_id, self._entities.project_id
+        )
+        records = await repo.list(
+            limit=None,
+            extra=(AssistAdoption.undone_at.is_not(None),),
+            options=(load_only(AssistAdoption.undo_report, raiseload=True),),
+        )
+        removed: set[UUID] = set()
+        for record in records:
+            ids = (record.undo_report or {}).get("removed_entity_ids")
+            if isinstance(ids, list):
+                removed.update(UUID(value) for value in ids)
+        return removed
 
     async def resolve(self, data: EntityData) -> dict[str, object]:
         refs = list(references(data))
@@ -236,6 +270,8 @@ class EntityStore:
             assert isinstance(data, PlaceData)
             if data.parent_place_id is None:
                 return
+            if data.parent_place_id in seen:
+                raise invalid_field("body.data.parent_place_id", "reference_cycle")
             try:
                 current = await self._entities.get(data.parent_place_id)
             except AppError as exc:
@@ -322,10 +358,42 @@ class EntityStore:
             await self.validate_references(
                 data, entity.id, existing_targets=existing_targets
             )
+        return await self._save_revision(entity, snapshot, note)
+
+    async def restore_deleted(self, entity_id: UUID) -> Entity:
+        self._require_lock()
+        entity = await self._including_deleted.get(entity_id)
+        if entity.deleted_at is None or entity_id in await self._undo_removed_ids():
+            raise AppError("not_found", 404)
+        content = stored_content(entity)
+        data = content.validated_data(from_storage=True)
+        if isinstance(data, PlaceData) and data.parent_place_id is not None:
+            parent_id = data.parent_place_id
+            if parent_id == entity.id:
+                raise invalid_field("body.data.parent_place_id", "reference_cycle")
+            parents = await self._entities.list(
+                limit=1, extra=(Entity.id == parent_id,)
+            )
+            if parents:
+                await self.check_place_chain(parents[0], entity.id)
+        return await self._save_revision(
+            entity, content.model_dump(mode="json"), None, undelete=True
+        )
+
+    async def _save_revision(
+        self,
+        entity: Entity,
+        snapshot: dict[str, object],
+        note: str | None,
+        *,
+        undelete: bool = False,
+    ) -> Entity:
         if entity.revision == 2**31 - 1:
             raise AppError("entity.revision_limit", 409)
-        updated = await self._entities.update(
-            entity.id, **snapshot, revision=entity.revision + 1, updated_at=utc_now()
+        repo = self._including_deleted if undelete else self._entities
+        changes = {"deleted_at": None} if undelete else snapshot
+        updated = await repo.update(
+            entity.id, **changes, revision=entity.revision + 1, updated_at=utc_now()
         )
         await self._record(updated, snapshot, note)
         return updated
@@ -369,7 +437,7 @@ class EntityStore:
             if content.kind == "character"
             else parse_data(content.kind, content.data, from_storage=True)
         )
-        return {
+        output = {
             **content.model_dump(mode="json"),
             "id": entity.id,
             "project_id": entity.project_id,
@@ -378,6 +446,9 @@ class EntityStore:
             "updated_at": entity.updated_at,
             "data": await self.resolve(data),
         }
+        if entity.deleted_at is not None:
+            output["deleted_at"] = entity.deleted_at
+        return output
 
     async def snapshot_output(self, row: EntityRevision) -> dict[str, object]:
         content = snapshot_content(row)

@@ -315,6 +315,23 @@ export interface paths {
         patch: operations["update_project_api_projects__identifier__patch"];
         trace?: never;
     };
+    "/api/projects/{identifier}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore Project */
+        post: operations["restore_project_api_projects__identifier__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/assist/adoptions": {
         parameters: {
             query?: never;
@@ -490,6 +507,23 @@ export interface paths {
         patch: operations["change_entity_api_projects__project_id__entities__entity_id__patch"];
         trace?: never;
     };
+    "/api/projects/{project_id}/entities/{entity_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore Entity */
+        post: operations["restore_entity_api_projects__project_id__entities__entity_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/entities/{entity_id}/revisions": {
         parameters: {
             query?: never;
@@ -565,7 +599,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Ideas */
+        /**
+         * List Ideas
+         * @description List live ideas, or deleted ideas of all statuses when no status is given.
+         */
         get: operations["list_ideas_api_projects__project_id__ideas_get"];
         put?: never;
         /** Create Idea */
@@ -610,6 +647,23 @@ export interface paths {
         head?: never;
         /** Change Idea */
         patch: operations["change_idea_api_projects__project_id__ideas__idea_id__patch"];
+        trace?: never;
+    };
+    "/api/projects/{project_id}/ideas/{idea_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore Idea */
+        post: operations["restore_idea_api_projects__project_id__ideas__idea_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/projects/{project_id}/outline/nodes": {
@@ -717,6 +771,23 @@ export interface paths {
         head?: never;
         /** Update Project Rule */
         patch: operations["update_project_rule_api_projects__project_id__rules__rule_id__patch"];
+        trace?: never;
+    };
+    "/api/projects/{project_id}/rules/{rule_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore Project Rule */
+        post: operations["restore_project_rule_api_projects__project_id__rules__rule_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/projects/{project_id}/settings": {
@@ -1056,6 +1127,142 @@ export interface components {
             label: string;
             /** Unknown Cost Calls */
             unknown_cost_calls: number;
+        };
+        /** DeletedEntityOutput */
+        DeletedEntityOutput: {
+            /** Aliases */
+            aliases: string[];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Data */
+            data: {
+                [key: string]: unknown;
+            };
+            /**
+             * Deleted At
+             * Format: date-time
+             */
+            deleted_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            kind: components["schemas"]["EntityKind"];
+            /** Name */
+            name: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            provenance: components["schemas"]["Provenance"] | null;
+            /** Revision */
+            revision: number;
+            /** Secret */
+            secret: boolean;
+            /** Sources */
+            sources: components["schemas"]["CitationOutput"][];
+            /** Summary */
+            summary: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** DeletedIdeaOutput */
+        DeletedIdeaOutput: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Deleted At
+             * Format: date-time
+             */
+            deleted_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            status: components["schemas"]["IdeaStatus"];
+            /** Tags */
+            tags: string[];
+            /** Text */
+            text: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Verification */
+            verification: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** DeletedProjectOutput */
+        DeletedProjectOutput: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Deleted At
+             * Format: date-time
+             */
+            deleted_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Writing Language */
+            writing_language: string;
+        };
+        /** DeletedProjectRuleOutput */
+        DeletedProjectRuleOutput: {
+            applies_to: components["schemas"]["ReviewCheck"] | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Deleted At
+             * Format: date-time
+             */
+            deleted_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Text */
+            text: string;
         };
         /** DroppedReference */
         DroppedReference: {
@@ -2991,6 +3198,7 @@ export interface operations {
             query?: {
                 offset?: number;
                 limit?: number;
+                deleted?: boolean;
             };
             header?: never;
             path?: never;
@@ -3004,7 +3212,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ProjectOutput"][];
+                    "application/json": (components["schemas"]["DeletedProjectOutput"] | components["schemas"]["ProjectOutput"])[];
                 };
             };
             /** @description Validation Error */
@@ -3160,6 +3368,37 @@ export interface operations {
                 "application/json": components["schemas"]["ProjectPatch"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectOutput"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_project_api_projects__identifier__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                identifier: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -3532,6 +3771,7 @@ export interface operations {
                 q?: string | null;
                 offset?: number;
                 limit?: number;
+                deleted?: boolean;
             };
             header?: never;
             path: {
@@ -3547,7 +3787,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["EntityOutput"][];
+                    "application/json": (components["schemas"]["DeletedEntityOutput"] | components["schemas"]["EntityOutput"])[];
                 };
             };
             /** @description Validation Error */
@@ -3673,6 +3913,38 @@ export interface operations {
                 "application/json": components["schemas"]["EntityPatch"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntityOutput"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_entity_api_projects__project_id__entities__entity_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entity_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -3844,6 +4116,7 @@ export interface operations {
                 q?: string;
                 offset?: number;
                 limit?: number;
+                deleted?: boolean;
             };
             header?: never;
             path: {
@@ -3859,7 +4132,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["IdeaOutput"][];
+                    "application/json": (components["schemas"]["DeletedIdeaOutput"] | components["schemas"]["IdeaOutput"])[];
                 };
             };
             /** @description Validation Error */
@@ -4016,6 +4289,38 @@ export interface operations {
                 "application/json": components["schemas"]["IdeaPatch"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdeaOutput"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_idea_api_projects__project_id__ideas__idea_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                idea_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -4282,6 +4587,7 @@ export interface operations {
             query?: {
                 offset?: number;
                 limit?: number;
+                deleted?: boolean;
             };
             header?: never;
             path: {
@@ -4297,7 +4603,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ProjectRuleOutput"][];
+                    "application/json": (components["schemas"]["DeletedProjectRuleOutput"] | components["schemas"]["ProjectRuleOutput"])[];
                 };
             };
             /** @description Validation Error */
@@ -4391,6 +4697,38 @@ export interface operations {
                 "application/json": components["schemas"]["ProjectRulePatch"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectRuleOutput"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_project_rule_api_projects__project_id__rules__rule_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                rule_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
