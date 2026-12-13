@@ -144,7 +144,7 @@ it("moves once per quick shortcut using the refreshed sibling order", async () =
     http.get(endpoint, () =>
       HttpResponse.json<Tree>({
         tree: [first, neighbor, current]
-          .toSorted((left, right) => left.position! - right.position!)
+          .sort((left, right) => left.position! - right.position!)
           .map((node) => ({ ...node, children: [] })),
         unplaced: [],
       }),
