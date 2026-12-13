@@ -66,7 +66,7 @@ MESSAGES = {
         "empty_database": "The database at {path} is empty.",
         "backup_date": "Backup date {date}.",
         "recovery_copy": "In Restore Inkstage, select the verified copy at {path}.",
-        "safety_available": "Restore Inkstage also lists the states before earlier restores.",
+        "safety_available": "Restore Inkstage also lists earlier safety folders.",
         "no_recovery_copy": "No verified copy in {path}. Check other backup folders.",
         "choose_empty": (
             "Open Restore Inkstage to recover a copy, or choose an empty start "
