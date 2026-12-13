@@ -6,6 +6,7 @@ from fastapi import APIRouter, Request
 from app.core.auth import CurrentUser
 from app.core.errors import AppError
 from app.db.session import SessionDependency
+from app.services.manuscript_import.book_preview import fill_book_headings
 from app.services.manuscript_import.data import (
     ImportedManuscript,
     ManuscriptImportSummary,
@@ -129,6 +130,7 @@ async def preview(
     prepared.preview.import_id = await next_manuscript_id(
         store, prepared.preview.import_id
     )
+    await fill_book_headings(store, prepared)
     return prepared.preview
 
 

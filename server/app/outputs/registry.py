@@ -1,6 +1,7 @@
 from app.core.errors import AppError
 from app.outputs.contracts import FileOutput, OutputInfo
 from app.outputs.novel import NovelOutput
+from app.outputs.screenplay import ScreenplayOutput
 from app.services.output_data import OutputForm
 
 _FILE_OUTPUTS: dict[OutputForm, FileOutput] = {}
@@ -17,15 +18,8 @@ def _register(info: OutputInfo, renderer: FileOutput | None = None) -> None:
 
 _novel = NovelOutput()
 _register(_novel.info, _novel)
-# T5 supplies the renderer. Register the form without advertising a download.
-_register(
-    OutputInfo(
-        id="screenplay",
-        inputs=("scenes", "layout"),
-        text_format="screenplay",
-        capabilities=(),
-    )
-)
+_screenplay = ScreenplayOutput()
+_register(_screenplay.info, _screenplay)
 
 
 def output_modules() -> list[OutputInfo]:

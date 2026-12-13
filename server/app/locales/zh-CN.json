@@ -69,6 +69,7 @@
   "export.scene_unplaced_report": "未安放",
   "export.contents": "目录",
   "export.untitled": "无标题",
+  "export.screenplay_speakers": "人物",
   "export.scene_placeholder": "【此处缺：{title}】",
   "export.scene_draft_differs": "工作稿与选定正文不同。导出用选定正文。",
   "export.scene_unfinished": "没写完",

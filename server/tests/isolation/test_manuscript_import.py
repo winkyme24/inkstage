@@ -222,6 +222,13 @@ async def test_preview_confirm_binds_exact_file_choices_project_and_owner(
     assert response.status_code == 409
 
     preview = await post_preview(client, path, source, choices=next_choices)
+    assert preview["front_matter"] == [{"entry_id": 1, "characters": len("Preface")}]
+    first_plan, next_plan = preview["scenes"]
+    assert first_plan["characters"] == len("  BodyNext")
+    assert next_plan["characters"] == len("  Last")
+    assert first_plan["book_volume"] == next_plan["book_volume"] == "第一卷"
+    assert first_plan["book_heading"].startswith("第一章")
+    assert next_plan["book_heading"].startswith("第二章")
     response = await client.post(
         path, files=files(source, choices=next_choices, token=preview["token"])
     )

@@ -152,10 +152,13 @@ async def test_registry_layout_export_and_isolation(
     registry = await send(client, "GET", "/api/outputs")
     assert [(item["id"], item["formats"]) for item in registry] == [
         ("novel", ["txt", "markdown", "docx", "epub"]),
-        ("screenplay", []),
+        ("screenplay", ["txt", "docx"]),
     ]
     assert [item["text_format"] for item in registry] == ["prose", "screenplay"]
-    assert all(item["inputs"] == ["scenes", "layout"] for item in registry)
+    assert [item["inputs"] for item in registry] == [
+        ["scenes", "layout"],
+        ["scenes", "layout", "speakers", "prose_choice"],
+    ]
     assert all(item["capabilities"] == [] for item in registry)
     endpoint = novel_path(project)
     scene = await make_scene(client, project, "Example title", placed=True)
@@ -274,12 +277,16 @@ async def test_registry_layout_export_and_isolation(
         json={**screenplay_write, "revision": 1},
     )
     await send(
-        client, "GET", f"{screenplay}/export", params={"format": "txt"}, status=404
+        client, "GET", f"{screenplay}/export", params={"format": "epub"}, status=422
     )
 
     other = await account_factory()
     client.cookies.clear()
     await login(client, other.email)
+    await send(client, "GET", f"{screenplay}/report", status=404)
+    await send(
+        client, "GET", f"{screenplay}/export", params={"format": "docx"}, status=404
+    )
     for method, template in OUTPUT_ROUTES:
         options = {}
         if method == "PUT":
