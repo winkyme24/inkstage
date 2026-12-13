@@ -46,7 +46,7 @@ def writer(app, configured):
     return project_writer(app.state.write_session_factory, configured[0], configured[1])
 
 
-async def generated(session, project, scene, *, text, stop=None):
+async def start_run(session, project, scene):
     action = await actions(session, project.owner_id).create(
         project_id=project.id, type="scene_write", status="running"
     )
@@ -97,6 +97,11 @@ async def generated(session, project, scene, *, text, stop=None):
         model="fake",
         call_id=call.id,
     )
+    return run, manifest
+
+
+async def generated(session, project, scene, *, text, stop=None):
+    run, manifest = await start_run(session, project, scene)
     version = await SceneVersions(SceneStore(session, project)).add_generated(
         scene.id, run.id, VersionText(text=text), manifest, parent_ids=[], stop=stop
     )
@@ -164,6 +169,7 @@ async def test_two_windows_and_run_completion_keep_both_texts(
         await SceneVersions(store).save_draft(
             scene.id, 0, DraftText(text="Shared start")
         )
+        run, manifest = await start_run(session, project, scene)
 
     async def window(text):
         try:
@@ -181,7 +187,9 @@ async def test_two_windows_and_run_completion_keep_both_texts(
     async with writer(app, configured) as (session, project):
         store = SceneStore(session, project)
         versions = SceneVersions(store)
-        await generated(session, project, scene, text="Run finished")
+        await versions.add_generated(
+            scene.id, run.id, VersionText(text="Run finished"), manifest, parent_ids=[]
+        )
         draft = await versions.get_draft(scene.id)
         assert (draft.text, draft.revision) == (winner, 2)
         settled = await versions.resolve_conflict(
