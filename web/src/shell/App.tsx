@@ -55,7 +55,7 @@ function noticeScreen({
 }
 
 function focusMain() {
-  document.getElementById("main")?.focus({ preventScroll: true });
+  document.getElementById("main")?.focus();
 }
 
 type ReturnAddress = { path: string; userId?: string };
@@ -138,7 +138,7 @@ function Main({
   const { pathname } = useLocation();
   const focusKey = pattern ?? pathname;
   useEffect(() => {
-    main.current?.focus({ preventScroll: true });
+    main.current?.focus();
   }, [focusKey]);
   return (
     <main
