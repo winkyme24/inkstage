@@ -159,6 +159,7 @@ function TransferContent({
 }) {
   const { t } = useTranslation();
   const selectionHint = useId();
+  const exportNotice = useId();
   const [format, setFormat] = useState<ExportOptions["format"]>("bundle");
   const [scope, setScope] = useState<Destination["scope"]>("project");
   const [nodeId, setNodeId] = useState<string>();
@@ -187,6 +188,7 @@ function TransferContent({
             control={(props) => (
               <select
                 {...props}
+                aria-describedby={exportNotice}
                 value={format}
                 onChange={(event) => {
                   const next = event.target.value;
@@ -247,8 +249,12 @@ function TransferContent({
             {t("transfer:history")}
           </label>
         )}
-        <div className={styles.exclusions}>
-          <Notice>{t("transfer:exclusions")}</Notice>
+        <div className={styles.exclusions} id={exportNotice}>
+          <Notice>
+            {format === "markdown"
+              ? t("transfer:markdownIncludesHidden")
+              : t("transfer:exclusions")}
+          </Notice>
         </div>
         {!options ? (
           <div className={styles.download}>

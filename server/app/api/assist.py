@@ -135,6 +135,7 @@ class ItemOutput(BaseModel):
     adoption_id: UUID | None = None
     finding_gap_created: bool = False
     finding_rule_created: bool = False
+    finding_followup_applied: bool | None = None
     ordering_counts: OrderingCounts | None = None
 
 
@@ -539,8 +540,10 @@ async def patch_item(
         run = await project_runs(writer, user.id, project_id).get(
             run_id, for_update=True
         )
-        item = await item_patch(writer, project, run, item_id, data)
-        return (await item_outputs(writer, run, [item]))[0]
+        item, applied = await item_patch(writer, project, run, item_id, data)
+        output = (await item_outputs(writer, run, [item]))[0]
+        output.finding_followup_applied = applied
+        return output
 
 
 @router.post("/{run_id}/items/{item_id}/adopt", status_code=201)

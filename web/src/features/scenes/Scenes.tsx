@@ -8,6 +8,7 @@ import { ActionMenu } from "../../shared/ActionMenu";
 import { PrimaryAction, QuietAction, QuietLink } from "../../shared/Actions";
 import { DataTable, SelectionList } from "../../shared/Collection";
 import { ConfirmDialog } from "../../shared/Dialog";
+import { useActionFocus } from "../../shared/useActionFocus";
 import { Notice } from "../../shared/Notice";
 import {
   EmptyState,
@@ -70,6 +71,7 @@ export function Scenes() {
   const [undoBusy, setUndoBusy] = useState(false);
   const [undoError, setUndoError] = useState<string>();
   const readingOrder = useRef<HTMLElement>(null);
+  const actionFocus = useActionFocus();
   const restoreImportFocus = useRef(false);
   useEffect(() => {
     void getDraftStore().then(setStore);
@@ -107,12 +109,25 @@ export function Scenes() {
       list.scrollTop += position.top - container.top;
     else if (position.bottom > container.bottom)
       list.scrollTop += position.bottom - container.bottom;
-  }, [selected, readingOrderOpen, list.data]);
+  }, [selected, readingOrderOpen, list.data, writing]);
 
   function show(id: string) {
     setMode("plan");
     setReadingOrderOpen(false);
     void navigate(scenePath(project.id, id));
+  }
+
+  function openDraft(id: string) {
+    actionFocus.request(() =>
+      document.querySelector<HTMLElement>(`[data-scene-draft="${id}"]`),
+    );
+    void navigate(scenePath(project.id, id) + "?view=write");
+  }
+
+  function focusPlan(id: string) {
+    actionFocus.request(() =>
+      document.querySelector<HTMLElement>(`[data-scene-plan-title="${id}"]`),
+    );
   }
 
   function update(scene: Scene, refreshList = true) {
@@ -144,6 +159,7 @@ export function Scenes() {
     );
     setJustDeleted(undefined);
     update(scene, false);
+    focusPlan(scene.id);
     show(scene.id);
     await refreshStructure();
     setGrouping(scene.layout_changes ?? []);
@@ -169,7 +185,8 @@ export function Scenes() {
     setDeleteError(undefined);
     try {
       setGrouping(await deleteScene(api, project.id, deleting));
-      const next = scenes.find((scene) => scene.id !== deleting.id);
+      const position = scenes.findIndex(({ id }) => id === deleting.id);
+      const next = scenes[position + 1] ?? scenes[position - 1];
       cache.setQueryData<SceneSummary[]>(
         sceneKeys.list(project.id),
         (previous) => previous?.filter((scene) => scene.id !== deleting.id),
@@ -178,6 +195,9 @@ export function Scenes() {
         queryKey: sceneKeys.detail(project.id, deleting.id),
       });
       setJustDeleted({ ...deleting, revision: deleting.revision + 1 });
+      actionFocus.afterDialog(() =>
+        document.querySelector<HTMLElement>("[data-restore-deleted-scene]"),
+      );
       setUndoError(undefined);
       setDeleting(undefined);
       void refreshStructure();
@@ -194,6 +214,14 @@ export function Scenes() {
 
   async function move(scene: SceneSummary, placement: Placement) {
     if (!store || movement) return;
+    const trigger = document.activeElement;
+    const focusAction =
+      trigger instanceof HTMLButtonElement &&
+      trigger
+        .closest("[data-order-scene]")
+        ?.getAttribute("data-order-scene") === scene.id
+        ? trigger.dataset.orderAction
+        : undefined;
     setMovement(scene.id);
     setOrderSaved(false);
     setFailure(undefined);
@@ -206,7 +234,7 @@ export function Scenes() {
         scene.revision,
         () => moveScene(api, project.id, scene, placement),
       );
-      update(moved);
+      update(moved, false);
       setGrouping(moved.layout_changes ?? []);
       void cache.invalidateQueries({ queryKey: bookKeys.all(project.id) });
       await cache.invalidateQueries({ queryKey: sceneKeys.list(project.id) });
@@ -228,6 +256,20 @@ export function Scenes() {
       }
     } finally {
       setMovement(undefined);
+      if (focusAction)
+        requestAnimationFrame(() => {
+          if (
+            document.activeElement !== document.body &&
+            document.activeElement !== trigger
+          )
+            return;
+          const actions = document.getElementById(`scene-order-${scene.id}`);
+          (
+            actions?.querySelector<HTMLButtonElement>(
+              `[data-order-action="${focusAction}"]:enabled`,
+            ) ?? actions?.querySelector<HTMLButtonElement>("button:enabled")
+          )?.focus();
+        });
     }
   }
 
@@ -301,7 +343,7 @@ export function Scenes() {
         }}
         openScene={(id) => {
           setImporting(false);
-          void navigate(`${scenePath(project.id, id)}?view=write`);
+          openDraft(id);
         }}
       />
     );
@@ -429,6 +471,7 @@ export function Scenes() {
             tone="success"
             action={
               <QuietAction
+                data-restore-deleted-scene
                 disabled={undoBusy}
                 onClick={() => void undoDelete()}
               >
@@ -520,9 +563,14 @@ export function Scenes() {
                   cell: (scene) => {
                     const index = placed.indexOf(scene);
                     return (
-                      <div className={styles.actions}>
+                      <div
+                        className={styles.actions}
+                        id={`scene-order-${scene.id}`}
+                        data-order-scene={scene.id}
+                      >
                         {index > 0 && (
                           <QuietAction
+                            data-order-action="up"
                             onClick={() =>
                               void move(scene, {
                                 placed: true,
@@ -539,6 +587,7 @@ export function Scenes() {
                         )}
                         {index >= 0 && index < placed.length - 1 && (
                           <QuietAction
+                            data-order-action="down"
                             onClick={() =>
                               void move(scene, {
                                 placed: true,
@@ -554,6 +603,7 @@ export function Scenes() {
                           </QuietAction>
                         )}
                         <QuietAction
+                          data-order-action="placement"
                           disabled={Boolean(movement)}
                           onClick={() =>
                             void move(scene, { placed: index < 0 })
@@ -593,7 +643,10 @@ export function Scenes() {
           <SceneDraft
             scene={detail.data}
             store={store}
-            onPlan={() => show(detail.data!.id)}
+            onPlan={() => {
+              focusPlan(detail.data!.id);
+              show(detail.data!.id);
+            }}
             onSceneSaved={update}
             comparing={comparing}
             readingOrder={scenes}
@@ -605,11 +658,7 @@ export function Scenes() {
             onCompareScene={(id) =>
               void navigate(scenePath(project.id, id) + "?view=compare")
             }
-            onWrite={() =>
-              void navigate(
-                scenePath(project.id, detail.data!.id) + "?view=write",
-              )
-            }
+            onWrite={() => openDraft(detail.data!.id)}
             sceneRefreshNotice={
               detail.error && (
                 <Notice
@@ -666,11 +715,7 @@ export function Scenes() {
                 setDeleteError(undefined);
                 setDeleting(detail.data);
               }}
-              onWrite={() =>
-                void navigate(
-                  scenePath(project.id, detail.data!.id) + "?view=write",
-                )
-              }
+              onWrite={() => openDraft(detail.data!.id)}
               onCompare={() =>
                 void navigate(
                   scenePath(project.id, detail.data!.id) + "?view=compare",
@@ -707,6 +752,7 @@ export function Scenes() {
           title={t("scenes:deleteTitle", { title: deleting.title })}
           description={t("scenes:deleteHelp")}
           confirmLabel={t("scenes:delete")}
+          restoreFocus={actionFocus.restoreFocus}
           onOpenChange={(open) => {
             if (!open) setDeleting(undefined);
           }}

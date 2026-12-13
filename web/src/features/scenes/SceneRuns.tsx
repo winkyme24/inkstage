@@ -119,6 +119,7 @@ export function SceneRuns({
   const [detailsOpen, setDetailsOpen] = useState<boolean>();
   const [intent, setIntent] = useState<"approaches" | "direction">();
   const [review, setReview] = useState<Review>();
+  const reviewOpener = useRef<HTMLElement | null>(null);
   const [recovered, setRecovered] = useState(false);
   const draftScope = {
     accountId: account.id,
@@ -350,6 +351,8 @@ export function SceneRuns({
   const checking = Boolean(receipt && !found && !lookup.isSuccess);
   function openReview(request: SceneRunRequest) {
     if (!history.isSuccess || planDirty || busy || checking) return;
+    if (!intent && document.activeElement instanceof HTMLElement)
+      reviewOpener.current = document.activeElement;
     setFailure(undefined);
     setBudgetQuestion(undefined);
     setIntent(undefined);
@@ -544,13 +547,19 @@ export function SceneRuns({
       <div className={styles.actions}>
         <PrimaryAction
           disabled={blocked || !approachesDraft.ready}
-          onClick={() => setIntent("approaches")}
+          onClick={(event) => {
+            reviewOpener.current = event.currentTarget;
+            setIntent("approaches");
+          }}
         >
           {t("scenes:runAskApproaches")}
         </PrimaryAction>
         <QuietAction
           disabled={blocked || !directionDraft.ready}
-          onClick={() => setIntent("direction")}
+          onClick={(event) => {
+            reviewOpener.current = event.currentTarget;
+            setIntent("direction");
+          }}
         >
           {t("scenes:runAskDirection")}
         </QuietAction>
@@ -879,6 +888,7 @@ export function SceneRuns({
           }
           submitting={submitting}
           budgetQuestion={budgetQuestion}
+          restoreFocus={() => reviewOpener.current}
           close={() => {
             setReview(undefined);
             setBudgetQuestion(undefined);

@@ -466,7 +466,7 @@ async def item_patch(
     run: AssistRun,
     item_id: UUID,
     data: ItemPatch,
-) -> AssistItem:
+) -> tuple[AssistItem, bool | None]:
     repo = run_items(session, run)
     item = await repo.get(item_id)
     if data.state is not None and data.state != item.state:
@@ -482,13 +482,14 @@ async def item_patch(
     if data.state is not None and data.state not in ITEM_STATES[item.kind]:
         raise invalid_field("body.state", "assist_item_state")
     values = data.model_dump(exclude_unset=True, exclude={"followup"})
+    applied = None
     if data.followup is not None:
-        values.update(
-            await apply_finding_followup(session, project, item, data.followup)
-        )
-    return (
-        await repo.update(item.id, updated_at=utc_now(), **values) if values else item
-    )
+        followup = await apply_finding_followup(session, project, item, data.followup)
+        applied = bool(followup)
+        values.update(followup)
+    if values:
+        item = await repo.update(item.id, updated_at=utc_now(), **values)
+    return item, applied
 
 
 async def erase(repo: OwnedRepository[AssistRun], run: AssistRun) -> None:

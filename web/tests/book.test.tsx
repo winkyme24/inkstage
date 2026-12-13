@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { expect, it } from "vitest";
@@ -179,9 +179,50 @@ it("shows an applied heading as unsaved before it is written", async () => {
     screen.getByRole("textbox", { name: "Chapter title or original heading" }),
     "Ferry lights",
   );
-  await user.click(screen.getByRole("button", { name: "Apply" }));
+  await user.keyboard("{Enter}");
   const heading = within(book).getByRole("heading", { name: "Ferry lights" });
   expect(heading.parentElement).toHaveTextContent("Unsaved");
   expect(screen.getByRole("button", { name: "Save layout" })).toBeEnabled();
   expect(read().revision).toBe(0);
+});
+
+it("saves from chapter settings and from unfocused Book contents", async () => {
+  const read = fixture(2);
+  const user = userEvent.setup();
+  await renderWithProviders({ path: route });
+  const book = await screen.findByRole("region", { name: "Book" });
+  await user.click(
+    within(book).getByRole("button", { name: /settings.*Chapter 1/iu }),
+  );
+  await user.type(
+    screen.getByRole("textbox", { name: "Chapter title or original heading" }),
+    "Ferry lights",
+  );
+  await user.keyboard("{Control>}s{/Control}");
+  expect(await screen.findByText("Layout saved.")).toBeVisible();
+  expect(read()).toMatchObject({
+    revision: 1,
+    marks: [{ title: "Ferry lights" }],
+  });
+
+  await user.click(
+    within(book).getByRole("button", { name: /^Harbour scene 1$/u }),
+  );
+  await user.click(screen.getByRole("button", { name: "Leave out" }));
+  await user.click(screen.getByRole("button", { name: "Discard changes" }));
+  await user.click(
+    within(await screen.findByRole("dialog")).getByRole("button", {
+      name: "Discard changes",
+    }),
+  );
+  await waitFor(() =>
+    expect(within(book).getByRole("heading", { level: 1 })).toHaveFocus(),
+  );
+  expect(read().revision).toBe(1);
+
+  await user.click(screen.getByRole("button", { name: "Leave out" }));
+  (document.activeElement as HTMLElement).blur();
+  expect(document.body).toHaveFocus();
+  await user.keyboard("{Control>}s{/Control}");
+  await waitFor(() => expect(read().revision).toBe(2));
 });

@@ -7,6 +7,7 @@ import { PrimaryAction, QuietAction } from "../../shared/Actions";
 import type { CardPickerSelection } from "../../shared/CardPicker";
 import { SelectionList } from "../../shared/Collection";
 import { ConfirmDialog, Dialog } from "../../shared/Dialog";
+import { useActionFocus } from "../../shared/useActionFocus";
 import { Field, GrowingTextarea } from "../../shared/Fields";
 import { Notice } from "../../shared/Notice";
 import { CardStamp, CoverSwitch } from "../../shared/VisualPieces";
@@ -119,6 +120,7 @@ export function ScenePlan({
   const [picker, setPicker] = useState<Picker>();
   const [review, setReview] = useState<Scene>();
   const [discard, setDiscard] = useState(false);
+  const discardFocus = useActionFocus();
   const [discardFailed, setDiscardFailed] = useState(false);
   const [saved, setSaved] = useState(false);
   const [showCover, setShowCover] = useState(true);
@@ -376,7 +378,12 @@ export function ScenePlan({
     <div className={styles.planColumns} data-expanded={expanded || undefined}>
       <section className={styles.plan} aria-labelledby="scene-title">
         <div className={styles.titleLine}>
-          <h1 id="scene-title" lang={project.writing_language}>
+          <h1
+            id="scene-title"
+            data-scene-plan-title={scene.id}
+            lang={project.writing_language}
+            tabIndex={-1}
+          >
             {scene.title}
           </h1>
           <div className={styles.actions}>
@@ -728,11 +735,22 @@ export function ScenePlan({
           destructive
           title={t("scenes:discardTitle")}
           confirmLabel={t("scenes:discard")}
+          restoreFocus={discardFocus.restoreFocus}
           onOpenChange={(open) => {
             if (!open) setDiscard(false);
           }}
           onConfirm={() => {
-            if (!form.discard()) setDiscardFailed(true);
+            const field = Object.keys(form.draft?.fields ?? {}).at(-1);
+            if (!form.discard()) {
+              setDiscardFailed(true);
+              return false;
+            }
+            discardFocus.afterDialog(
+              () =>
+                formElement.current?.querySelector<HTMLElement>(
+                  `[data-scene-field="brief.${field}"]`,
+                ) ?? document.getElementById("scene-title"),
+            );
             setDiscard(false);
           }}
         />
