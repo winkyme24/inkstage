@@ -55,6 +55,7 @@
   --pattern-ruled-font: clamp(21px, 1.45vw, 25px);
   --pattern-ruled-leading: 2.05;
   --pattern-ruled-step: 2.05em;
+  --pattern-ruled-attachment: local;
   --pattern-ruled-stroke: 0.32px;
   --pattern-ruled-background: repeating-linear-gradient(
     transparent 0 calc(var(--pattern-ruled-step) - var(--border-width)),

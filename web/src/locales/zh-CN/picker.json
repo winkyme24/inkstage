@@ -1,0 +1,13 @@
+{
+  "search": "搜索卡片",
+  "searchClipped": "只搜索前 {{limit}} 个字符。",
+  "refreshing": "正在更新卡片结果……",
+  "noResults": "没有匹配的卡片。",
+  "selectionCount": "已选 {{selected}} 张，最多 {{limit}} 张。",
+  "limitReached": "移除一张已选卡片后可继续添加。",
+  "replaceSelection": "选择另一张卡片会替换当前卡片。",
+  "selectedCards": "已选卡片",
+  "missing": "引用缺失",
+  "remove": "移除 {{title}}",
+  "create": "新建卡片"
+}
