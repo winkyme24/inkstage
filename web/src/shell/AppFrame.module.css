@@ -108,12 +108,24 @@
   }
 
   .header[data-project-actions="true"] .project {
-    min-inline-size: var(--space-0);
+    min-inline-size: var(--size-header-row);
   }
 
+  .header[data-project-actions="true"] .brand,
   .header[data-project-actions="true"] > .nav,
   .header[data-project-actions="true"] .rightGroup {
     flex: none;
+  }
+}
+
+@media (--breakpoint-details) and (not (--breakpoint-wide-inline)) {
+  .header[data-project-actions="true"],
+  .header[data-project-actions="true"] :is(.nav, .account, .rightGroup) {
+    column-gap: var(--space-form-field);
+  }
+
+  .header[data-project-actions="true"] .receiptSlot {
+    inline-size: var(--size-header-row);
   }
 }
 

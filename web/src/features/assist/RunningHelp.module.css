@@ -1,0 +1,12 @@
+.runs {
+  display: contents;
+}
+
+.active {
+  color: var(--color-nav);
+  font-size: var(--text-account-nav);
+}
+
+.active:hover {
+  color: var(--color-nav-hover);
+}

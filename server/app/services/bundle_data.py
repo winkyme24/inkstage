@@ -16,7 +16,7 @@ from app.db.base import utc_now
 from app.services.entity_data import EntityContent, Note, RevisionNumber, StrictFields
 from app.services.ideas import IdeaCreate, IdeaStatus
 from app.services.outline_data import NodeFields
-from app.services.output_data import LayoutMark, LayoutSettings, OutputForm
+from app.services.output_data import ActRecord, LayoutMark, LayoutSettings, OutputForm
 from app.services.project_data import ProjectCreate, ProjectRuleCreate
 from app.services.project_settings import ProjectSettings
 from app.services.scene_data import (
@@ -136,6 +136,17 @@ class BundleLayout(Record):
     marks: list[LayoutMark] = Field(
         default_factory=list, max_length=BUNDLE_LIST_LIMITS["scenes"]
     )
+    act_records: list[ActRecord] = Field(
+        default_factory=list, max_length=BUNDLE_LIST_LIMITS["scenes"]
+    )
+
+    @model_validator(mode="after")
+    def check_form_and_records(self) -> Self:
+        if self.settings.form != self.form:
+            raise ValueError("Layout settings must match the layout form")
+        if len({item.scene_id for item in self.act_records}) != len(self.act_records):
+            raise ValueError("A scene can have only one act record in a layout")
+        return self
 
 
 class DroppedReference(StrictFields):

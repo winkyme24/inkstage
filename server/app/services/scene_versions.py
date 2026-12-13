@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from datetime import datetime
+from enum import Enum, auto
 from typing import Literal
 from uuid import UUID
 
@@ -24,6 +25,7 @@ from app.db.models import (
 )
 from app.services.assist.runs import complete, erase, project_runs
 from app.services.entity_data import invalid_field
+from app.services.output_layouts import OutputLayouts
 from app.services.projects import ProjectChildRepository
 from app.services.scene_adaptations import SceneAdaptations
 from app.services.scene_data import (
@@ -50,6 +52,10 @@ from app.services.scenes import SceneStore, check_revision
 class MissingDraftParents:
     count: int = 0
     has_model_parent: bool = False
+
+
+class DraftSource(Enum):
+    INHERIT = auto()
 
 
 class SceneVersions:
@@ -139,17 +145,16 @@ class SceneVersions:
         data: DraftText,
         *,
         missing: MissingDraftParents = MissingDraftParents(),
-        source_version_id: UUID | None = None,
+        source_version_id: UUID | None | DraftSource = DraftSource.INHERIT,
     ) -> SceneDraft:
         parents = await self._parents(scene.id, data.parent_ids)
-        source_version_id = source_version_id or (
-            old.source_version_id if old else None
-        )
-        if source_version_id is None:
-            source_version_id = next(
-                (row.source_version_id for row in parents if row.source_version_id),
-                None,
-            )
+        if source_version_id is DraftSource.INHERIT:
+            source_version_id = old.source_version_id if old else None
+            if source_version_id is None:
+                source_version_id = next(
+                    (row.source_version_id for row in parents if row.source_version_id),
+                    None,
+                )
         await self._validate_source(scene.id, source_version_id)
         repo = self._drafts(scene.id)
         values = {
@@ -358,7 +363,7 @@ class SceneVersions:
             data,
             source_version_id=version.source_version_id
             if from_version is not None
-            else None,
+            else DraftSource.INHERIT,
         )
 
     async def resolve_conflict(
@@ -458,14 +463,23 @@ class SceneVersions:
         title: SceneTitle | None = None,
         stop: Stop | None = None,
         source_version_id: UUID | None = None,
+        identifier: UUID | None = None,
     ) -> SceneVersion:
-        await self.store.lock()
+        await self.store.lock(include_deleted=True)
         scene = await self.store.all.get(scene_id, for_update=True)
         run = await project_runs(
             self.store.session, scene.owner_id, scene.project_id
         ).get(run_id, for_update=True)
         if run.anchor != {"scene_id": str(scene_id)}:
             raise AppError("not_found", 404)
+        if identifier is not None:
+            # A retry with the same version id must also respect an intervening erase.
+            existing = await self._versions(scene_id, erased=True).list(
+                limit=1,
+                extra=(SceneVersion.id == identifier, SceneVersion.run_id == run.id),
+            )
+            if existing:
+                return existing[0]
         await self._validate_manifest(scene, run, manifest)
         parents = await self._parents(scene_id, parent_ids)
         # Run completion only appends a version, even when an author is typing.
@@ -481,6 +495,7 @@ class SceneVersions:
             title=title,
             stop=stop,
             source_version_id=source_version_id,
+            identifier=identifier,
         )
 
     async def _validate_manifest(
@@ -661,10 +676,14 @@ class SceneVersions:
     async def erase_deleted_scene(
         self, scene_id: UUID, *, revision: int | None = None
     ) -> None:
+        """Erase the scene's writing in every format, keeping its bookkeeping."""
         await self.store.lock()
         scene = await self.store.trash.get(scene_id, for_update=True)
         if revision is not None:
             check_revision(scene.revision, revision)
+        await OutputLayouts(self.store.session, self.store.project).erase_act_records(
+            scene_id
+        )
         brief = SceneBrief.model_validate(scene.brief, context=STORED_TEXT)
         brief = brief.model_copy(update={"notes": "", "reveals": ""})
         await self.store.trash.update(

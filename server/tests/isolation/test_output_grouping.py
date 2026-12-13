@@ -1,9 +1,15 @@
+from random import Random
 from uuid import UUID, uuid4
 
 import pytest
 
 from app.core.errors import AppError
-from app.services.output_data import LayoutMark, LayoutSettings, ReadingScene
+from app.services.output_data import (
+    LayoutMark,
+    NovelLayoutSettings,
+    ReadingScene,
+    ScreenplayLayoutSettings,
+)
 from app.services.output_grouping import chapters, revise_grouping
 from app.services.output_layouts import OutputLayouts
 from app.services.scene_data import ScenePlan
@@ -82,7 +88,7 @@ def test_first_middle_and_last_joined_scene_removed_and_restored(index, operatio
         assert not changed
     restored = revise_grouping("novel", subject.id, after, before, marks, history)
     if index == 1:
-        assert "chapter_restored" in codes(restored)
+        assert "marks_restored" in codes(restored)
     assert {chapters(before, marks, "novel")[scene.id].first for scene in group} == {
         first.id
     }
@@ -130,12 +136,12 @@ def test_second_volume_keeps_its_chapters_when_opening_chapter_leaves(operation)
         history,
         left_out=False if operation == "left_out" else None,
     )
-    assert "volume_restored" in codes(changes)
+    assert "marks_restored" in codes(changes)
     grouped = chapters(before, marks, "novel")
     assert grouped[four.id].volume == grouped[five.id].volume == opener.id
 
 
-def test_only_chapter_keeps_volume_and_restores_unless_holder_changed():
+def test_only_chapter_moves_its_volume_and_an_edited_holder_keeps_the_start():
     one, two, three = before = reading(3)
     marks = by_id(mark(two, "volume", volume_title="Only volume"))
     history = {}
@@ -143,10 +149,10 @@ def test_only_chapter_keeps_volume_and_restores_unless_holder_changed():
     # Explicitly start the volume that follows, so two is a one-chapter volume.
     marks[three.id] = mark(three, "volume", volume_title="Following volume")
     changes = revise_grouping("novel", two.id, before, after, marks, history)
-    assert codes(changes) == ["volume_empty", "volume_changed"]
+    assert codes(changes) == ["volume_moved", "volume_changed"]
     assert marks[two.id].volume_title == "Only volume"
     assert codes(revise_grouping("novel", two.id, after, before, marks, history)) == [
-        "volume_restored",
+        "volume_transferred",
         "volume_changed",
     ]
 
@@ -155,7 +161,7 @@ def test_only_chapter_keeps_volume_and_restores_unless_holder_changed():
     revise_grouping("novel", two.id, before, after, marks, history)
     marks[three.id] = mark(three, "volume", volume_title="Changed volume")
     assert codes(revise_grouping("novel", two.id, after, before, marks, history)) == [
-        "volume_changed"
+        "start_retained"
     ]
     assert marks[three.id].volume_title == "Changed volume"
     assert chapters(before, marks, "novel")[two.id].volume is None
@@ -191,7 +197,7 @@ def test_only_chapter_can_leave_an_empty_volume(left_out):
             history,
             left_out=False if left_out else None,
         )
-    ) == ["volume_restored"]
+    ) == (["marks_restored"] if left_out else [])
 
 
 def test_front_boundary_and_inserting_between_continued_pieces():
@@ -269,7 +275,7 @@ def test_opening_scene_hands_both_starts_to_its_chapter():
     assert marks[follower.id].heading == "Own chapter"
     assert marks[follower.id].volume_heading == "Own volume"
     changes = revise_grouping("novel", opener.id, after, before, marks, history)
-    assert codes(changes) == ["chapter_restored", "volume_restored"]
+    assert codes(changes) == ["marks_restored"]
     assert chapters(before, marks, "novel")[next_chapter.id].volume == opener.id
 
 
@@ -284,6 +290,402 @@ def test_new_scene_joins_between_members_of_a_chapter():
     assert chapters(after, marks, "novel")[inserted.id].first == first.id
 
 
+def test_second_departure_replaces_or_retires_the_record():
+    a, b, c = original = reading(3)
+    marks = by_id(
+        mark(a, "chapter", heading="1"),
+        mark(b, "chapter", heading="2"),
+        mark(c, "volume", heading="3", volume_heading="V"),
+    )
+    records = {}
+    first = [a, c, b]
+    second = [c, a, b]
+    end = [a, b, c]
+    revise_grouping("novel", c.id, original, first, marks, records)
+    revise_grouping("novel", c.id, first, second, marks, records)
+    assert records[c.id].before.left == a.id
+    revise_grouping("novel", c.id, second, end, marks, records)
+    assert c.id not in records
+    assert [item.scene_id for item in marks.values() if item.start == "volume"] == [
+        b.id
+    ]
+    assert chapters(end, marks, "novel")[c.id].volume == b.id
+
+
+def test_delete_after_regrouping_uses_current_marks():
+    a, b, c, d = original = reading(4)
+    marks = by_id(
+        mark(a, "chapter", heading="1"),
+        mark(b, "chapter", heading="2"),
+        mark(c, "join"),
+        mark(d, "chapter", heading="4"),
+    )
+    records = {}
+    moved = [a, c, d, b]
+    revise_grouping("novel", b.id, original, moved, marks, records)
+    marks[b.id] = mark(b, "chapter", heading="New heading")
+    regrouped = [a, d, b, c]
+    revise_grouping("novel", c.id, moved, regrouped, marks, records)
+    removed = [a, d, c]
+    revise_grouping("novel", b.id, regrouped, removed, marks, records)
+    assert b.id not in records
+    revise_grouping("novel", b.id, removed, regrouped, marks, records)
+    assert chapters(regrouped, marks, "novel")[b.id].name == "New heading"
+    assert chapters(regrouped, marks, "novel")[c.id].name == "2"
+
+
+def test_delete_replaces_a_move_record_and_restore_gives_new_volume_back():
+    a, b, c, d, e = original = reading()
+    marks = by_id(
+        mark(a, "volume", heading="1", volume_heading="V1"),
+        mark(b, "volume", heading="2", volume_heading="V2"),
+    )
+    records = {}
+    moved = [a, c, d, b, e]
+    revise_grouping("novel", b.id, original, moved, marks, records)
+    marks[b.id] = mark(b, "volume", heading="2", volume_heading="New volume")
+    deleted = [a, c, d, e]
+    revise_grouping("novel", b.id, moved, deleted, marks, records)
+    assert marks[e.id].volume_heading == "New volume"
+    assert marks[b.id].volume_heading is None
+    assert records[b.id].before.left == d.id and records[b.id].before.right == e.id
+    assert codes(revise_grouping("novel", b.id, deleted, moved, marks, records)) == [
+        "marks_restored"
+    ]
+    assert marks[b.id].volume_heading == "New volume"
+    assert e.id not in marks
+
+
+@pytest.mark.parametrize(
+    "edited", ["moved_heading", "holder_heading", "volume_heading"]
+)
+def test_authors_edits_block_a_reverse_without_losing_their_words(edited):
+    a, b, c, d = original = reading(4)
+    marks = by_id(
+        mark(a, "volume", volume_heading="V1"),
+        mark(b, "volume", heading="2", volume_heading="V2"),
+        mark(c, "chapter", heading="3"),
+        mark(d, "chapter", heading="4"),
+    )
+    records = {}
+    moved = [a, c, d, b]
+    revise_grouping("novel", b.id, original, moved, marks, records)
+    edited_scene = b if edited == "moved_heading" else c
+    field = "volume_heading" if edited == "volume_heading" else "heading"
+    marks[edited_scene.id] = marks[edited_scene.id].model_copy(
+        update={field: "Own words"}
+    )
+    changes = revise_grouping("novel", b.id, moved, original, marks, records)
+    assert "marks_restored" not in codes(changes)
+    [notice] = [change for change in changes if change.code == "start_retained"]
+    assert notice.other_scene_id == c.id
+    assert getattr(marks[edited_scene.id], field) == "Own words"
+    assert marks[c.id].start == "volume"
+    assert b.id not in records
+
+
+def test_ordinary_return_joins_instead_of_splitting_someone_elses_chapter():
+    a, b, c, d, e = original = reading()
+    marks = by_id(
+        mark(a, "chapter", heading="1"),
+        mark(b, "join"),
+        mark(c, "join"),
+        mark(d, "volume", heading="4", volume_heading="V"),
+    )
+    records = {}
+    revise_grouping("novel", d.id, original, original, marks, records, left_out=True)
+    moved = [a, b, d, c, e]
+    revise_grouping("novel", c.id, original, moved, marks, records)
+    changes = revise_grouping(
+        "novel", d.id, moved, moved, marks, records, left_out=False
+    )
+    assert "scene_joined" in codes(changes)
+    assert "start_retained" in codes(changes)
+    grouped = chapters(moved, marks, "novel")
+    assert grouped[a.id] == grouped[b.id] == grouped[c.id] == grouped[d.id]
+    assert marks[e.id].volume_heading == "V"
+
+
+def test_return_checks_both_neighbours():
+    a, b, c, d, inserted = reading()
+    original = [a, b, c, d]
+    marks = by_id(
+        mark(a, "volume", volume_heading="V1"),
+        mark(b, "volume", volume_heading="V2"),
+    )
+    records = {}
+    moved = [a, c, d, b]
+    revise_grouping("novel", b.id, original, moved, marks, records)
+    with_insert = [a, inserted, c, d, b]
+    revise_grouping("novel", inserted.id, moved, with_insert, marks, records)
+    changes = revise_grouping(
+        "novel", b.id, with_insert, [a, inserted, b, c, d], marks, records
+    )
+    assert "marks_restored" not in codes(changes)
+    assert "start_retained" in codes(changes)
+    assert marks[c.id].volume_heading == "V2"
+
+
+def test_a_moved_one_chapter_volume_keeps_its_edited_heading():
+    a, b = original = reading(2)
+    marks = by_id(
+        mark(a, "volume", volume_heading="First"),
+        mark(b, "volume", volume_heading="Second"),
+    )
+    records = {}
+    moved = [b, a]
+    assert codes(revise_grouping("novel", b.id, original, moved, marks, records)) == [
+        "volume_moved"
+    ]
+    marks[b.id] = marks[b.id].model_copy(update={"volume_heading": "Renamed"})
+    revise_grouping("novel", b.id, moved, original, marks, records)
+    assert marks[b.id].volume_heading == "Renamed"
+
+
+@pytest.mark.parametrize("act", ["delete", "move", "leave_out", "insert"])
+def test_exact_reverse_repairs_all_continuation_marks(act):
+    a, b, c, d = original = reading(4)
+    before = [a, b, c] if act == "insert" else original
+    marks = by_id(mark(a, "chapter"), mark(b, "continue"), mark(c, "continue"))
+    expected = marks.copy()
+    records = {}
+    scene = d if act == "insert" else b
+    after = {
+        "delete": [a, c, d],
+        "move": [a, c, d, b],
+        "leave_out": before,
+        "insert": [a, b, d, c],
+    }[act]
+    revise_grouping(
+        "novel",
+        scene.id,
+        before,
+        after,
+        marks,
+        records,
+        left_out=True if act == "leave_out" else None,
+    )
+    assert marks[c.id].start == "join"
+    assert {item.scene_id for item in records[scene.id].marks} == {scene.id, c.id}
+    restored = revise_grouping(
+        "novel",
+        scene.id,
+        after,
+        before,
+        marks,
+        records,
+        left_out=False if act == "leave_out" else None,
+    )
+    assert codes(restored) == ["marks_restored"]
+    assert marks == expected
+    assert not records
+
+
+@pytest.mark.parametrize("reverse_order", [False, True])
+def test_overlapping_departures_are_only_undone_in_reverse_order(reverse_order):
+    previous, a, b, c = original = reading(4)
+    marks = by_id(
+        mark(a, "chapter", heading="Original"), mark(b, "join"), mark(c, "join")
+    )
+    expected = marks.copy()
+    records = {}
+    no_a = [previous, b, c]
+    neither = [previous, c]
+    revise_grouping("novel", a.id, original, no_a, marks, records)
+    revise_grouping("novel", b.id, no_a, neither, marks, records)
+    if reverse_order:
+        assert codes(revise_grouping("novel", b.id, neither, no_a, marks, records)) == [
+            "marks_restored"
+        ]
+        assert codes(
+            revise_grouping("novel", a.id, no_a, original, marks, records)
+        ) == ["marks_restored"]
+        assert marks == expected
+    else:
+        changes = revise_grouping(
+            "novel", a.id, neither, [previous, a, c], marks, records
+        )
+        [notice] = [change for change in changes if change.code == "start_retained"]
+        assert (notice.chapter, notice.other_scene_id) == ("Original", c.id)
+        assert marks[c.id].heading == "Original"
+        changes = revise_grouping(
+            "novel", b.id, [previous, a, c], original, marks, records
+        )
+        assert "marks_restored" not in codes(changes)
+
+
+def test_volume_closed_notice_keeps_its_words_and_only_exact_reverse_reopens_it():
+    opener, follower, subject, next_volume = original = reading(4)
+    marks = by_id(
+        mark(opener, "chapter", heading="Arrival"),
+        mark(follower, "join"),
+        mark(subject, "volume", volume_heading="Own volume"),
+        mark(next_volume, "volume", volume_heading="Next volume"),
+    )
+    expected = marks.copy()
+    records = {}
+    moved = [opener, subject, follower, next_volume]
+    changes = revise_grouping("novel", subject.id, original, moved, marks, records)
+    [closed] = [change for change in changes if change.code == "volume_closed"]
+    assert closed.volume == "Own volume"
+    assert marks[subject.id].start == "join"
+    assert marks[subject.id].volume_heading is None
+    assert codes(
+        revise_grouping("novel", subject.id, moved, original, marks, records)
+    ) == ["marks_restored"]
+    assert marks == expected
+    revise_grouping("novel", subject.id, original, moved, marks, records)
+    moved_away = [opener, follower, next_volume, subject]
+    revise_grouping("novel", subject.id, moved, moved_away, marks, records)
+    assert marks[subject.id].start == "join" and records.get(subject.id) is None
+
+
+def reading_groups(order, marks, form):
+    """Read markers in order without using the writer's grouping helpers."""
+    groups = {}
+    chapter = None
+    volume = None
+    volume_heading = None
+    for scene in order:
+        spec = marks.get(scene.id)
+        if spec and spec.left_out:
+            continue
+        boundary = spec.start if spec else None
+        if boundary == "volume":
+            volume = scene.id
+            volume_heading = spec.volume_heading or spec.volume_title or scene.title
+        if (
+            chapter is None
+            or boundary in ("chapter", "volume")
+            or (boundary is None and form == "novel")
+        ):
+            chapter = scene.id
+            heading = (spec.heading or spec.title if spec else None) or scene.title
+        groups[scene.id] = (chapter, heading, volume, volume_heading)
+    return groups
+
+
+def assert_notices_cover_changes(scene, before, after, changes):
+    for identifier in before.keys() & after.keys() - {scene.id}:
+        old = before[identifier]
+        new = after[identifier]
+        if old == new:
+            continue
+        assert any(
+            identifier in notice.affected_scene_ids
+            or (
+                (
+                    new[0] in (notice.other_scene_id, notice.scene_id)
+                    or (new[2] is not None and new[2] == notice.other_scene_id)
+                )
+                and (notice.chapter == new[1] or notice.volume == new[3])
+            )
+            for notice in changes
+        ), (identifier, old, new, changes)
+
+
+@pytest.mark.parametrize("form", ["novel", "screenplay"])
+def test_random_sequences_announce_changes_and_exact_reverse_restores_marks(form):
+    random = Random(6421)
+    for number in range(35):
+        order = reading(9)
+        marks = by_id(
+            *(
+                mark(
+                    scene,
+                    start,
+                    heading=f"Chapter {index}"
+                    if start in {"volume", "chapter"}
+                    else None,
+                    volume_heading=f"Volume {index}" if start == "volume" else None,
+                )
+                for index, scene in enumerate(order)
+                if (
+                    start := random.choice(
+                        ("chapter", "volume", "join", "continue", None)
+                    )
+                )
+                is not None
+            )
+        )
+        original = marks.copy()
+        records = {}
+        undo = []
+        actors = order.copy()
+        random.shuffle(actors)
+        for index, subject in enumerate(actors[:5]):
+            next_order = [scene for scene in order if scene != subject]
+            mode = (
+                "leave_out"
+                if index == 0
+                else random.choice(("move", "delete", "leave_out"))
+            )
+            if mode == "move":
+                next_order.insert(random.randrange(len(next_order) + 1), subject)
+            if mode == "leave_out":
+                next_order = order
+            prior, old_records = marks.copy(), records.copy()
+            changes = revise_grouping(
+                form,
+                subject.id,
+                order,
+                next_order,
+                marks,
+                records,
+                left_out=True if mode == "leave_out" else None,
+            )
+            assert_notices_cover_changes(
+                subject,
+                reading_groups(order, prior, form),
+                reading_groups(next_order, marks, form),
+                changes,
+            )
+            if subject.id not in records:
+                # A layout act without a mark change has no exact-reverse record.
+                marks, records = prior, old_records
+                continue
+            undo.append((subject, mode, order, prior))
+            order = next_order
+
+        assert undo, number
+        for subject, mode, restored_order, expected in reversed(undo):
+            old_groups = reading_groups(order, marks, form)
+            changes = revise_grouping(
+                form,
+                subject.id,
+                order,
+                restored_order,
+                marks,
+                records,
+                left_out=False if mode == "leave_out" else None,
+            )
+            assert codes(changes) == ["marks_restored"]
+            assert marks == expected
+            assert_notices_cover_changes(
+                subject,
+                old_groups,
+                reading_groups(restored_order, marks, form),
+                changes,
+            )
+            order = restored_order
+        assert marks == original
+
+        # Repeated acts on the same scene settle the previous record. Exercise
+        # ordinary arrivals and departures without assuming they can be undone.
+        for _ in range(20):
+            subject = random.choice(order)
+            next_order = [scene for scene in order if scene != subject]
+            next_order.insert(random.randrange(len(next_order) + 1), subject)
+            old_groups = reading_groups(order, marks, form)
+            changes = revise_grouping(
+                form, subject.id, order, next_order, marks, records
+            )
+            assert_notices_cover_changes(
+                subject, old_groups, reading_groups(next_order, marks, form), changes
+            )
+            order = next_order
+
+
 async def test_scene_routes_return_notices_and_update_layout_revision(
     app, client, configured
 ):
@@ -295,7 +697,9 @@ async def test_scene_routes_return_notices_and_update_layout_revision(
         for form in ("novel", "screenplay"):
             await layouts.save(
                 form,
-                LayoutSettings(),
+                NovelLayoutSettings()
+                if form == "novel"
+                else ScreenplayLayoutSettings(),
                 [
                     LayoutMark(
                         scene_id=first.id, start="chapter", heading="Original heading"
@@ -307,7 +711,7 @@ async def test_scene_routes_return_notices_and_update_layout_revision(
         with pytest.raises(AppError, match="validation_failed"):
             await layouts.save(
                 "novel",
-                LayoutSettings(),
+                NovelLayoutSettings(),
                 [LayoutMark(scene_id=uuid4())],
                 1,
             )
@@ -324,7 +728,7 @@ async def test_scene_routes_return_notices_and_update_layout_revision(
     response = await client.post(url + "/restore", json={"revision": 2})
     assert response.status_code == 200
     assert {item["code"] for item in response.json()["layout_changes"]} == {
-        "chapter_restored"
+        "marks_restored"
     }
     async with writer(app, configured) as (session, project):
         layout = await OutputLayouts(session, project).get("novel")

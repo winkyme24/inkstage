@@ -235,12 +235,14 @@
     "LayoutChangeCode": {
       "break_added": "已添加场景分隔",
       "chapter_changed": "场景的章节归属已改变",
-      "chapter_restored": "已恢复章节起点",
       "chapter_transferred": "章节起点已移动",
+      "marks_restored": "已恢复分组标记",
       "scene_joined": "场景已并入章节",
+      "start_retained": "章或卷的起点保持不变",
       "volume_changed": "章节的卷归属已改变",
+      "volume_closed": "卷已关闭",
       "volume_empty": "此卷没有章节",
-      "volume_restored": "已恢复卷的起点",
+      "volume_moved": "本卷随章节移动",
       "volume_transferred": "卷的起点已移动"
     },
     "ManuscriptKind": {
@@ -371,6 +373,8 @@
       "strong": "强档"
     },
     "ToolCode": {
+      "scene_approaches": "拟定写法",
+      "scene_write": "撰写场景",
       "import_outline": "导入大纲",
       "free_question": "自由提问",
       "bridge": "接续",

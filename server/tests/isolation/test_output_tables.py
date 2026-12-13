@@ -4,13 +4,20 @@ from uuid import uuid4
 import pytest
 from alembic import command
 from alembic.config import Config
+from pydantic import ValidationError
 from sqlalchemy import true
 
 from app.core.config import SERVER_DIR
 from app.core.errors import AppError
 from app.db.models import OutputLayout, SceneAdaptation, SceneVersion
 from app.services.bundle_import import import_project, parse_bundle
-from app.services.output_data import LayoutMark, LayoutSettings
+from app.services.output_data import (
+    ActRecord,
+    LayoutMark,
+    MarkChange,
+    NovelLayoutSettings,
+    ScreenplayLayoutSettings,
+)
 from app.services.output_layouts import OutputLayouts
 from app.services.projects import (
     ProjectChildRepository,
@@ -54,7 +61,7 @@ async def test_layout_and_adaptation_resolve_only_project_scenes(
         layouts = OutputLayouts(session, project)
         with pytest.raises(AppError, match="validation_failed"):
             await layouts.save(
-                "novel", LayoutSettings(), [LayoutMark(scene_id=hidden.id)], 0
+                "novel", NovelLayoutSettings(), [LayoutMark(scene_id=hidden.id)], 0
             )
         with pytest.raises(AppError, match="not_found"):
             await SceneAdaptations(session, project).choose(scene.id, hidden_version.id)
@@ -64,7 +71,7 @@ async def test_layout_and_adaptation_resolve_only_project_scenes(
         missing = uuid4()
         await ProjectChildRepository(session, OutputLayout, project, true()).create(
             form="novel",
-            settings=LayoutSettings().model_dump(mode="json"),
+            settings=NovelLayoutSettings().model_dump(mode="json"),
             marks=[
                 LayoutMark(scene_id=missing, start="chapter").model_dump(mode="json")
             ],
@@ -150,10 +157,29 @@ async def test_bundle_v3_keeps_layouts_formats_and_source(
         assert assembly.scenes[0].text == "Invented screenplay"
         with pytest.raises(AppError, match="scenes.version_chosen"):
             await screenplay.erase_version(scene.id, chosen.id)
+        defaults = (await layouts.get("screenplay")).settings
+        assert isinstance(defaults, ScreenplayLayoutSettings)
+        assert defaults.episode_word == "集"
+        assert defaults.screenplay_kind == "series"
+        assert defaults.allow_voice_over is False
+        assert defaults.scene_numbering == "continuous"
+        novel_defaults = (await layouts.get("novel")).settings
+        assert isinstance(novel_defaults, NovelLayoutSettings)
+        assert novel_defaults.chapter_word == "章"
+        screenplay_settings = ScreenplayLayoutSettings(
+            episode_word="集",
+            screenplay_kind="short_series",
+            allow_voice_over=True,
+            scene_numbering="per_episode",
+            note="Invented front matter",
+            adaptation_notes="Invented adaptation notes",
+        )
         for form in ("novel", "screenplay"):
             await layouts.save(
                 form,
-                LayoutSettings(note="Invented layout note"),
+                screenplay_settings
+                if form == "screenplay"
+                else NovelLayoutSettings(note="Invented layout note"),
                 [
                     LayoutMark(
                         scene_id=scene.id,
@@ -168,6 +194,10 @@ async def test_bundle_v3_keeps_layouts_formats_and_source(
             await prose.erase_version(scene.id, source.id)
         complete = await bundle_for(session, project)
         assert any(row.id == omitted.id for row in complete.scenes[0].versions)
+        assert (
+            next(row.settings for row in complete.layouts if row.form == "screenplay")
+            == screenplay_settings
+        )
         complete_import = await import_project(
             session,
             project.owner_id,
@@ -227,6 +257,8 @@ async def test_bundle_v3_keeps_layouts_formats_and_source(
             await prose.get_version(scene.id, scene.chosen_version_id)
         ).import_id is None
         novel = await OutputLayouts(session, project).get("novel")
+        restored_screenplay = await OutputLayouts(session, project).get("screenplay")
+        assert restored_screenplay.settings == screenplay_settings
         assert [mark.scene_id for mark in novel.marks] == [scene.id]
         assert novel.marks[0].volume_heading == "Volume heading"
         assert (await bundle_for(session, project)).scenes[0].erased_source_ids == (
@@ -240,6 +272,140 @@ async def test_bundle_v3_keeps_layouts_formats_and_source(
         assert not (await screenplay.get_draft(scene.id, deleted=True)).text
         cleared = await SceneAdaptations(session, project).get(scene.id)
         assert cleared.chosen_version_id is cleared.checked_version_id is None
+
+
+async def test_replacing_screenplay_draft_can_clear_its_source(app, configured):
+    async with writer(app, configured) as (session, project):
+        store = SceneStore(session, project)
+        scene = await store.create(ScenePlan(title="Example scene"))
+        prose = SceneVersions(store, "prose")
+        await prose.save_draft(scene.id, 0, DraftText(text="Invented prose"))
+        source = await prose.snapshot_draft(scene.id, 1, "kept")
+        screenplay = SceneVersions(store, "screenplay")
+        adapted = await screenplay.import_version(
+            scene,
+            uuid4(),
+            VersionText(text="Adapted text"),
+            "generated",
+            "generated",
+            [],
+            source_version_id=source.id,
+        )
+        hand_written = await screenplay.import_version(
+            scene,
+            uuid4(),
+            VersionText(text="Hand-written text"),
+            "author",
+            "kept",
+            [],
+        )
+        draft = await screenplay.replace_draft(scene.id, 0, from_version=adapted.id)
+        assert draft.source_version_id == source.id
+        edited = await screenplay.save_draft(
+            scene.id, draft.revision, DraftText(text="Edited adaptation")
+        )
+        assert edited.source_version_id == source.id
+        replaced = await screenplay.replace_draft(
+            scene.id, edited.revision, from_version=hand_written.id
+        )
+        assert replaced.source_version_id is None
+        assert (
+            await screenplay.choose_draft(scene.id, replaced.revision) == hand_written
+        )
+
+
+def test_layout_settings_reject_the_other_form_and_client_act_records():
+    for settings_type, field, value in (
+        (NovelLayoutSettings, "episode_word", "集"),
+        (ScreenplayLayoutSettings, "chapter_word", "章"),
+        (ScreenplayLayoutSettings, "imported_front_matter", []),
+        (NovelLayoutSettings, "act_records", []),
+        (ScreenplayLayoutSettings, "act_records", []),
+        (ScreenplayLayoutSettings, "adaptation_notes", "a" * 1001),
+    ):
+        with pytest.raises(ValidationError, match=field):
+            settings_type.model_validate({field: value})
+
+
+@pytest.mark.parametrize("small", [False, True])
+async def test_bundle_remaps_act_records_and_skips_missing_ones_without_reporting(
+    app, configured, small
+):
+    async with writer(app, configured) as (session, project):
+        store = SceneStore(session, project)
+        layouts = OutputLayouts(session, project)
+        a, b, c = [
+            await store.create(ScenePlan(title=title), place=True)
+            for title in ("Sample A", "Sample B", "Sample C")
+        ]
+        await layouts.save(
+            "novel",
+            NovelLayoutSettings(),
+            [
+                LayoutMark(
+                    scene_id=a.id, start="volume", volume_heading="Sample volume"
+                ),
+                LayoutMark(scene_id=b.id, start="continue"),
+                LayoutMark(scene_id=c.id, start="continue"),
+            ],
+            0,
+        )
+        await store.delete(b.id, b.revision)
+        exported = await bundle_for(session, project, small=small)
+        [layout] = exported.layouts
+        [record] = layout.act_records
+        assert record.scene_id == b.id
+        assert (record.before.left, record.before.right) == (a.id, c.id)
+        assert record.after is None
+        assert {change.scene_id for change in record.marks} == {b.id, c.id}
+        missing = uuid4()
+        layout.act_records.append(
+            ActRecord(
+                scene_id=missing,
+                before=None,
+                after=None,
+                marks=[
+                    MarkChange(
+                        scene_id=missing,
+                        before=None,
+                        after=LayoutMark(scene_id=missing, start="join"),
+                    )
+                ],
+            )
+        )
+        result = await import_project(
+            session,
+            project.owner_id,
+            parse_bundle(exported.model_dump_json().encode()),
+            name=None,
+        )
+        assert result.dropped_references == []
+        deleted = await store.trash.get(b.id)
+        await SceneVersions(store).erase_deleted_scene(b.id, revision=deleted.revision)
+        assert (await layouts._rows())["novel"].act_records == []
+
+    async with project_writer(
+        app.state.write_session_factory, configured[0], result.project_id
+    ) as (session, project):
+        store = SceneStore(session, project)
+        layouts = OutputLayouts(session, project)
+        first, last = await store.list_scenes()
+        [deleted] = await store.list_scenes(deleted=True)
+        records = layouts._records(
+            (await layouts._rows())["novel"], {first.id, deleted.id, last.id}
+        )
+        assert set(records) == {deleted.id}
+        assert records[deleted.id].before.left == first.id
+        assert records[deleted.id].before.right == last.id
+        await store.restore(deleted.id, revision=deleted.revision)
+        assert [change.code for change in store.layout_changes] == ["marks_restored"]
+        assert {
+            mark.scene_id: mark.start for mark in (await layouts.get("novel")).marks
+        } == {
+            first.id: "volume",
+            deleted.id: "continue",
+            last.id: "continue",
+        }
 
 
 @pytest.mark.parametrize("format_version", [1, 2])
@@ -307,7 +473,7 @@ async def test_output_migration_refuses_to_drop_new_layout_data(
     async with writer(app, configured) as (session, project):
         await OutputLayouts(session, project).save(
             "novel",
-            LayoutSettings(note="Invented note"),
+            NovelLayoutSettings(note="Invented note"),
             [],
             0,
         )

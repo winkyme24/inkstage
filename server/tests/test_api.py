@@ -207,7 +207,13 @@ async def test_openapi_cli_exports_named_api_types(
     schema = json.loads(capsys.readouterr().out)
     assert schema == (await client.get("/openapi.json")).json()
     components = schema["components"]["schemas"]
-    assert set(components["ToolCode"]["enum"]) == set(TOOLS)
+    assert set(components["ToolCode"]["enum"]) == set(TOOLS) | {
+        "scene_approaches",
+        "scene_write",
+    }
+    assert {"position", "total", "text"} == set(
+        components["SceneWriteProgress"]["required"]
+    )
     assert set(components["ResolvedProposal"]["required"]) >= {
         "entity_ids",
         "entity_names",
@@ -228,6 +234,7 @@ async def test_openapi_cli_exports_named_api_types(
         "FleshOutContent",
         "Ordering",
         "ImportedOutlineContent",
+        "SceneApproach",
     } <= components.keys()
     project = "/api/projects/{project_id}"
     for path, parameter, model in [

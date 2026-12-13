@@ -28,6 +28,8 @@
   "scenes.notes_too_long": "The scene notes exceed the context limit of {limit} characters. Shorten the notes before starting the run.",
   "scenes.note_conflict": "The version note changed in another window. Reload the version before saving the note.",
   "scenes.controls_replaced": "Unsupported control characters in the model output were replaced.",
+  "scenes.extra_remarks_delimiter": "The model added an extra remarks divider. Text before the last divider was kept as prose.",
+  "scenes.approaches_shortened": "One or more approaches were shortened to fit the length limit.",
   "import.unsupported_version": "This bundle format version is newer than supported version {supported}.",
   "export.writing_language": "Writing language",
   "export.scenes": "Scenes",
