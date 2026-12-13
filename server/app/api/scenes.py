@@ -48,6 +48,7 @@ class SceneSummary(BaseModel):
     narrative_pos: int | None
     status: SceneStatus
     chosen_version_id: UUID | None
+    chosen_char_count: int | None = None
     revision: int
     created_at: datetime
     updated_at: datetime
@@ -194,14 +195,20 @@ WriteStore = Annotated[SceneStore, Depends(write_store, scope="function")]
 async def detail(store: SceneStore, scene: Scene) -> SceneDetail:
     deleted = scene.deleted_at is not None
     plan, missing_cards = await store.plan_with_missing(scene.id, deleted=deleted)
-    report = (await assemble_scenes(store, selected={scene.id}, deleted=deleted)).report
+    assembly = await assemble_scenes(store, selected={scene.id}, deleted=deleted)
     return SceneDetail(
         **SceneSummary.model_validate(scene).model_dump(
-            exclude={"outline_node_ids", "draft_differs", "chosen_unfinished"}
+            exclude={
+                "outline_node_ids",
+                "draft_differs",
+                "chosen_unfinished",
+                "chosen_char_count",
+            }
         ),
         outline_node_ids=plan.outline_node_ids,
-        draft_differs=bool(report.draft_differs),
-        chosen_unfinished=bool(report.unfinished),
+        draft_differs=bool(assembly.report.draft_differs),
+        chosen_unfinished=bool(assembly.report.unfinished),
+        chosen_char_count=assembly.chosen_char_counts[scene.id],
         place_id=plan.place_id,
         cast=plan.cast,
         missing_cards=missing_cards,
@@ -233,15 +240,16 @@ async def list_scenes(store: ReadStore, deleted: bool = False) -> list[SceneSumm
     if not identifiers:
         return []
     links = await store.outline_links(identifiers)
-    report = (await assemble_scenes(store, deleted=deleted)).report
-    differs = set(report.draft_differs)
-    unfinished = set(report.unfinished)
+    assembly = await assemble_scenes(store, deleted=deleted)
+    differs = set(assembly.report.draft_differs)
+    unfinished = set(assembly.report.unfinished)
     return [
         SceneSummary.model_validate(row).model_copy(
             update={
                 "outline_node_ids": links.get(row.id, []),
                 "draft_differs": row.id in differs,
                 "chosen_unfinished": row.id in unfinished,
+                "chosen_char_count": assembly.chosen_char_counts[row.id],
             }
         )
         for row in rows
