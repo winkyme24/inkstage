@@ -23,6 +23,9 @@ const languages = {
     keep: "Keep my draft",
     change: "A sample draft from this window.",
     remote: "A sample revision from another window.",
+    seedBody: "A small boat crosses the harbour just before sunrise.",
+    seedPurpose: "Introduce the harbour and the ferryman.",
+    card: "Sample harbour",
   },
   "zh-CN": {
     project: "灯塔样例",
@@ -39,10 +42,18 @@ const languages = {
     keep: "保留我的草稿",
     change: "这一段是当前窗口的草稿。",
     remote: "这一段由另一个窗口修改。",
+    seedBody: "天刚亮，小船穿过港口。渡船上的人听见远处传来的钟声。",
+    seedPurpose: "交代渡口的环境，并引出船夫。",
+    card: "示例渡口",
   },
 } as const;
 
 async function shot(page: Page, file: string) {
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
   if (!screenshots) return;
   await mkdir(screenshots, { recursive: true });
   await page.screenshot({ path: join(screenshots, file + ".png") });
@@ -100,11 +111,30 @@ for (const [locale, strings] of Object.entries(languages)) {
     await expect(response).toBeOK();
     const tree =
       (await response.json()) as components["schemas"]["OutlineTree"];
-    const node = tree.tree[0];
-    if (!node)
+    const rootNode = tree.tree[0];
+    if (!rootNode)
       throw new Error(
         "The first node was missing after the create dialog closed.",
       );
+    const cardResponse = await page.request.post(
+      `/api/projects/${project.id}/entities`,
+      {
+        data: { kind: "place", name: strings.card },
+      },
+    );
+    await expect(cardResponse).toBeOK();
+    const card =
+      (await cardResponse.json()) as components["schemas"]["EntityOutput"];
+    const seed = await page.request.patch(`${endpoint}/${rootNode.id}`, {
+      data: {
+        revision: rootNode.revision,
+        body: strings.seedBody,
+        purpose: strings.seedPurpose,
+        entity_ids: [card.id],
+      },
+    });
+    await expect(seed).toBeOK();
+    const node = (await seed.json()) as Node;
     await expect(
       await page.request.post(endpoint, {
         data: { title: strings.child, parent_id: node.id },
@@ -131,6 +161,7 @@ for (const [locale, strings] of Object.entries(languages)) {
     await expect(
       page.getByRole("tree", { name: strings.unplaced }),
     ).toBeVisible();
+    await expect(page.getByText(strings.card, { exact: true })).toBeVisible();
     for (const width of widths) {
       await page.setViewportSize({
         width,
@@ -152,7 +183,7 @@ for (const [locale, strings] of Object.entries(languages)) {
       });
       const duplicate = await opened;
       const otherBody = duplicate.getByLabel(strings.body, { exact: true });
-      await expect(otherBody).toHaveValue("");
+      await expect(otherBody).toHaveValue(strings.seedBody);
       const secondTab = await duplicate.evaluate(() =>
         sessionStorage.getItem("inkstage:draft-tab"),
       );
