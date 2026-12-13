@@ -70,12 +70,15 @@ export function NodeEditor({
       ...fields,
       revision: revision ?? value.revision,
     }),
-    load: () =>
-      cache.fetchQuery({
+    load: async () => {
+      const loaded = await cache.fetchQuery({
         queryKey: nodeKey,
         queryFn: ({ signal }) =>
           loadNode(api, scope.projectId, scope.resourceId, signal),
-      }),
+      });
+      if (!loaded) throw new ApiError(0, "unexpected", t("errors:unexpected"));
+      return loaded;
+    },
     write: async (draft, conflict) => {
       const saved = await patchNode(api, draft, conflict?.revision);
       cache.setQueryData<NodeDetail>(nodeKey, (previous) =>

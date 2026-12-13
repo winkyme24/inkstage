@@ -295,7 +295,10 @@ export class DraftStore {
     const key = this.findKey(draft);
     if (!key) return false;
     this.complete(draft, key, revision);
-    return !this.findKey(draft);
+    const cleared = !this.findKey(draft);
+    if (cleared && draft.source)
+      void this.discardClosed(draft.scope, draft.source);
+    return cleared;
   }
 
   receiveReceipt(receipt: DraftReceipt) {

@@ -244,7 +244,9 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
     field: FieldName,
     input: Fields[FieldName],
   ) {
-    stage({ [field]: input } as Partial<Fields>);
+    const change: Partial<Fields> = {};
+    change[field] = input;
+    stage(change);
     if (immediate?.includes(field) && automatic && !autoBlocked.current)
       void save(false);
   }
@@ -286,7 +288,7 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
     setErrors({});
     let followUp: Draft<Fields> | undefined;
     try {
-      if (snapshot.retryRequired && !resolution && !customWrite) {
+      if (snapshot.retryRequired && !resolution) {
         const latest = await load();
         const latestRevision = revision(latest);
         const decision = reviewUnknown
@@ -294,7 +296,8 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
           : undefined;
         if (
           decision === "confirmed" ||
-          (latestRevision > snapshot.revision &&
+          (!customWrite &&
+            latestRevision > snapshot.revision &&
             matches(snapshot.fields, fields(latest)))
         )
           return store.acknowledge(snapshot, latestRevision);
@@ -303,7 +306,7 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
           setStatus({ state: "failed", reason: t("drafts:resolveConflict") });
           return false;
         }
-        if (latestRevision === 0 && decision !== "retry") {
+        if ((latestRevision === 0 || customWrite) && decision !== "retry") {
           setStatus({ state: "failed", reason: t("drafts:checkUnknown") });
           return false;
         }
@@ -479,7 +482,8 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
   }
 
   useEffect(() => {
-    const refresh = () => setCandidates(store.list(scope.accountId, scope) as Draft<Fields>[]);
+    const refresh = () =>
+      setCandidates(store.list(scope.accountId, scope) as Draft<Fields>[]);
     window.addEventListener("storage", refresh);
     return () => window.removeEventListener("storage", refresh);
   }, [scope, store]);

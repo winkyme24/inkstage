@@ -418,5 +418,36 @@ for (const [locale, strings] of Object.entries(languages)) {
     ).json()) as Node;
     expect(saved.body).toBe(strings.change);
     expect(saved.state).toBe("fixed");
+    if (locale === "en") {
+      await expect(
+        page.getByText("A closed window left unsaved text."),
+      ).toBeVisible();
+      await page.getByRole("button", { name: "Discard", exact: true }).click();
+      const discard = page.getByRole("dialog", { name: "Discard this draft?" });
+      await discard
+        .getByRole("button", { name: "Cancel", exact: true })
+        .click();
+      await page
+        .getByRole("button", { name: "Open draft", exact: true })
+        .click();
+      await expect(body).toHaveValue("Sample draft in the duplicated tab.");
+      await body.press("Control+s");
+      await conflict.getByRole("button", { name: strings.keep }).click();
+      await expect(conflict).toBeHidden();
+      await expect
+        .poll(async () =>
+          page.evaluate(() =>
+            Object.values(localStorage).some((text) =>
+              text.includes("Sample draft in the duplicated tab."),
+            ),
+          ),
+        )
+        .toBe(false);
+      await page.reload();
+      await expect(body).toHaveValue("Sample draft in the duplicated tab.");
+      await expect(
+        page.getByRole("button", { name: "Open draft", exact: true }),
+      ).toHaveCount(0);
+    }
   });
 }
