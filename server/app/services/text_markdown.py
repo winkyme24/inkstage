@@ -3,7 +3,7 @@ from collections.abc import Iterator
 
 FILE_NONCHARACTERS = "\ufffe\uffff"
 _DROP = str.maketrans("", "", FILE_NONCHARACTERS)
-_INLINE = re.compile(r"([\\\x60*_\[\]<&~])")
+_INLINE = re.compile(r"([\\\x60*_\[<&~])")
 _BLOCK = re.compile(r"^([ \t]*)([#\-+>])")
 _ORDERED = re.compile(r"^([ \t]*[0-9]+)([.)])(?=[ \t]|$)")
 _EDGE_SPACE = re.compile(r"^[ \t]+|[ \t]+$")
