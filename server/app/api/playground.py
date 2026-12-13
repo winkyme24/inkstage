@@ -68,7 +68,9 @@ class PlaygroundOutput(BaseModel):
     cost_usd: str | None
     action_id: UUID
     call_id: UUID
-    proxy_reached: bool | None = None
+    proxy_reached: bool | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 def output(result: MeteredResult) -> PlaygroundOutput:
@@ -128,9 +130,7 @@ async def events_for(
                     if isinstance(item, TextDelta):
                         yield event("delta", {"text": item.text})
                     else:
-                        result = output(item).model_dump(
-                            mode="json", exclude={"text", "proxy_reached"}
-                        )
+                        result = output(item).model_dump(mode="json", exclude={"text"})
         yield event("done", result)
     except AppError as exc:
         response = error_response(request, exc)
