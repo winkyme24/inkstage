@@ -50,7 +50,7 @@ jobs:
           "Package ZIP: $($zip.Length) bytes" >> $env:GITHUB_STEP_SUMMARY
       - name: Test unpacked package offline
         run: |
-          pnpm --dir web exec playwright install chromium
+          pnpm --dir web exec playwright install --only-shell chromium
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           uv run --no-project --python 3.12.16 python packaging/windows/acceptance.py $env:INKSTAGE_ARCHIVE --block-outbound
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

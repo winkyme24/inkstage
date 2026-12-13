@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
 import { chromium } from "@playwright/test";
 
-const { url, email, password } = JSON.parse(readFileSync(0, "utf8"));
+const { url, email, password, accountOnly } = JSON.parse(
+  readFileSync(0, "utf8"),
+);
 const origin = new URL(url).origin;
 let step = "open Chromium";
 const browser = await chromium.launch({
@@ -32,17 +34,33 @@ try {
   await confirmation.fill(password);
   await confirmation.press("Enter");
 
-  step = "skip the model key";
-  await page.getByRole("button", { name: /^(Skip for now|先跳过)$/u }).click();
-
-  step = "create the first project";
-  const name = page.getByLabel(/^(Project name|项目名称)$/u);
-  await name.fill("Sample project");
-  await name.press("Enter");
-  await page.waitForURL(/\/p\/[^/]+$/u);
+  step = "reach the model-key step";
+  const skip = page.getByRole("button", { name: /^(Skip for now|先跳过)$/u });
+  await skip.waitFor();
+  let project = null;
+  if (!accountOnly) {
+    await skip.click();
+    step = "fill the first project form";
+    const name = page.getByLabel(/^(Project name|项目名称)$/u);
+    await name.fill("Sample project");
+    step = "submit the first project form";
+    const created = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === "/api/projects" &&
+        response.request().method() === "POST",
+    );
+    await name.press("Enter");
+    const response = await created;
+    if (response.status() !== 201) {
+      console.error(`Project creation returned HTTP ${response.status()}`);
+      throw new Error("Project creation failed");
+    }
+    project = (await response.json()).id;
+    step = "open the first project";
+    await page.waitForURL(`${origin}/p/${project}`);
+  }
   const account = await context.request.get(`${origin}/api/auth/me`);
   if (!account.ok() || outbound) throw new Error("Setup checks failed");
-  const project = new URL(page.url()).pathname.split("/").at(-1);
   process.stdout.write(
     JSON.stringify({ id: (await account.json()).id, project }),
   );

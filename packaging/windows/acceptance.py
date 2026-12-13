@@ -238,7 +238,9 @@ class Installation:
         output = log.read_text(locale.getpreferredencoding(False), errors="replace")
         raise RuntimeError(f"Package startup timed out or exited: {output}")
 
-    def signup(self, instance: dict) -> tuple[str, str]:
+    def signup(
+        self, instance: dict, *, account_only: bool = False
+    ) -> tuple[str, str | None]:
         connection, _ = self.handoff.accept()
         with connection, connection.makefile("rb") as stream:
             connection.settimeout(5)
@@ -255,7 +257,12 @@ class Installation:
         result = subprocess.run(
             ["node", str(script)],
             input=json.dumps(
-                {"url": url, "email": self.email, "password": self.password}
+                {
+                    "url": url,
+                    "email": self.email,
+                    "password": self.password,
+                    "accountOnly": account_only,
+                }
             ),
             encoding="utf-8",
             stdout=subprocess.PIPE,
@@ -466,6 +473,7 @@ def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) ->
             assert not setup_marker.exists()
             owner, project = fresh.signup(instance)
             assert setup_marker.is_file()
+            assert project is not None
             identifier = seed_running(fresh, owner, project)
             fresh.stop(primary, instance["pid"])
             assert row(
@@ -516,7 +524,9 @@ def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) ->
                 "older Inkstage build is open" in warning or "旧版墨台还开着" in warning
             )
             assert old_process.poll() is None and len(upgrade.browser_records()) == 1
-            old_owner, _ = upgrade.signup(old_instance)
+            # This fixture pairs the current code with the previous schema.
+            # Account setup works there, but project creation uses new columns.
+            old_owner, _ = upgrade.signup(old_instance, account_only=True)
             upgrade.stop(old_process, old_instance["pid"])
             assert row(upgrade.database, "SELECT version_num FROM alembic_version") == (
                 old_revision,

@@ -299,7 +299,7 @@ Path.rename = rename
     database.rename(home / "displaced.db")
     refused = _run("start", "--no-browser")
     assert refused.returncode == 1
-    assert "Restore Inkstage also lists" in refused.stdout
+    assert "also lists earlier safety folders" in refused.stdout
     assert not database.exists()
 
 

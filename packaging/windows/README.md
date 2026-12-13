@@ -7,7 +7,7 @@ pnpm version specified in `web/package.json`.
 $packageOutput = Join-Path $env:TEMP ('inkstage-package-' + [guid]::NewGuid().ToString('N'))
 uv run --no-project --python 3.12.16 python packaging/windows/build.py --output $packageOutput
 $packageZip = Get-Item -Path (Join-Path $packageOutput 'Inkstage-*-Windows-x64.zip')
-pnpm --dir web exec playwright install chromium
+pnpm --dir web exec playwright install --only-shell chromium
 uv run --no-project --python 3.12.16 python packaging/windows/acceptance.py $packageZip.FullName --block-outbound
 ```
 
