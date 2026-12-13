@@ -49,7 +49,7 @@ export function ManuscriptImport({
     uncertain,
     writeError,
   } = flow;
-  const [previous, setPrevious] = useState<Selection>();
+  const [earlierFiles, setEarlierFiles] = useState<Selection[]>([]);
   const [step, setStep] = useState(0);
   const [fileError, setFileError] = useState<string>();
   const [accepted, setAccepted] = useState<Preview>();
@@ -111,7 +111,7 @@ export function ManuscriptImport({
       );
       return;
     }
-    setPrevious(selection);
+    if (selection) setEarlierFiles((files) => [selection, ...files]);
     choose(
       {
         file,
@@ -219,11 +219,15 @@ export function ManuscriptImport({
                   })}
                 </p>
               )}
-              {previous && (
+              {earlierFiles.map((previous, index) => (
                 <QuietAction
+                  key={index}
                   onClick={() => {
                     choose(previous, true);
-                    setPrevious(selection);
+                    setEarlierFiles((files) => [
+                      ...(selection ? [selection] : []),
+                      ...files.filter((file) => file !== previous),
+                    ]);
                     setFileError(undefined);
                   }}
                 >
@@ -231,7 +235,7 @@ export function ManuscriptImport({
                     name: previous.file.name,
                   })}
                 </QuietAction>
-              )}
+              ))}
               <Notice>{t("manuscript-import:temporaryUpload")}</Notice>
             </>
           )}
