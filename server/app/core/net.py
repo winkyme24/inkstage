@@ -18,12 +18,20 @@ def ipv4_payloads(address: ipaddress.IPv6Address) -> tuple[ipaddress.IPv4Address
     return ()
 
 
-async def validate_outbound_url(
-    url: str,
-    *,
-    allow_private: bool = False,
-    dns_timeout: float = 5,
-) -> tuple[str, ...]:
+def _is_loopback_host(host: str) -> bool:
+    name = host.rstrip(".")
+    if name in {"localhost", "localhost.localdomain"} or name.endswith(".localhost"):
+        return True
+    try:
+        # The OS can also interpret legacy IPv4 spellings as addresses.
+        return ipaddress.IPv4Address(socket.inet_aton(name)).is_loopback
+    except OSError:
+        return False
+
+
+def _inspect_outbound_url(
+    url: str, allow_private: bool
+) -> tuple[str, int, ipaddress.IPv4Address | ipaddress.IPv6Address | None]:
     error = AppError("credentials.invalid_base_url", 422)
     if any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in url):
         raise error
@@ -46,19 +54,21 @@ async def validate_outbound_url(
     ):
         raise error
 
+    port = port or (443 if parts.scheme == "https" else 80)
     try:
-        addresses = [ipaddress.ip_address(host)]
+        address = ipaddress.ip_address(host)
     except ValueError:
-        try:
-            async with asyncio.timeout(dns_timeout):
-                records = await asyncio.get_running_loop().getaddrinfo(
-                    host,
-                    port or (443 if parts.scheme == "https" else 80),
-                    type=socket.SOCK_STREAM,
-                )
-            addresses = [ipaddress.ip_address(record[4][0]) for record in records]
-        except (OSError, ValueError, TimeoutError):
+        if not allow_private and _is_loopback_host(host):
             raise error from None
+        return host, port, None
+    _validate_addresses([address], allow_private)
+    return host, port, address
+
+
+def _validate_addresses(
+    addresses: list[ipaddress.IPv4Address | ipaddress.IPv6Address], allow_private: bool
+) -> None:
+    error = AppError("credentials.invalid_base_url", 422)
     if not addresses:
         raise error
     for address in addresses:
@@ -80,4 +90,29 @@ async def validate_outbound_url(
         ):
             raise error
 
+
+def validate_outbound_url_offline(url: str, *, allow_private: bool = False) -> None:
+    """Check syntax, literal addresses, and known loopback names without DNS."""
+    # Ordinary hostnames still need DNS validation when saved and before use.
+    _inspect_outbound_url(url, allow_private)
+
+
+async def validate_outbound_url(
+    url: str,
+    *,
+    allow_private: bool = False,
+    dns_timeout: float = 5,
+) -> tuple[str, ...]:
+    host, port, literal = _inspect_outbound_url(url, allow_private)
+    if literal is not None:
+        return (str(literal),)
+    try:
+        async with asyncio.timeout(dns_timeout):
+            records = await asyncio.get_running_loop().getaddrinfo(
+                host, port, type=socket.SOCK_STREAM
+            )
+        addresses = [ipaddress.ip_address(record[4][0]) for record in records]
+    except (OSError, ValueError, TimeoutError):
+        raise AppError("credentials.invalid_base_url", 422) from None
+    _validate_addresses(addresses, allow_private)
     return tuple(dict.fromkeys(str(address) for address in addresses))

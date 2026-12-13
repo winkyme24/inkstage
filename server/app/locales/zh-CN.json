@@ -1,4 +1,9 @@
 {
+  "model_presets.grok_same_model": "快速和高质量都使用 Grok 4.7。用量相同时，两者的费用一样。",
+  "model_presets.grok_chat": "xAI 已将墨台连接 Grok 的方式标为弃用，尚未公布停止使用的日期。",
+  "model_presets.gemini_same_model": "快速和高质量都使用 Gemini Hydrogen。",
+  "model_presets.gemini_neon_paid": "如果换用 Gemini Neon，需要开通 Google 的付费档位。",
+  "model_presets.missing_usage": "如果供应商没有提供用量，墨台就无法显示费用。",
   "import.too_large": "项目包超过 20 MB 限制。",
   "import.unsupported_version": "该项目包的格式版本高于本服务支持的版本 {supported}。",
   "export.writing_language": "写作语言",
