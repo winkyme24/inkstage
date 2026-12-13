@@ -35,8 +35,10 @@ import { ApiContext } from "./api-context";
 import { lastOpenedProject, projectPath } from "./last-project";
 import { NotifyContext } from "./notifications";
 import type { Notice, Notify } from "./notifications";
-import { screenPattern, shellRoutes } from "./routes";
+import { screenPattern, setupRoute, shellRoutes } from "./routes";
 import type { User } from "./session-types";
+import { watchSetupToken } from "./setup-token";
+import type { SetupToken } from "./setup-token";
 import { UserContext } from "./user-context";
 import styles from "./App.module.css";
 
@@ -186,10 +188,12 @@ function Shell({
   language,
   initialLocale,
   cache,
+  setupToken,
 }: {
   language: i18n;
   initialLocale: string;
   cache: QueryClient;
+  setupToken: SetupToken;
 }) {
   const { t } = useTranslation();
   const location = useLocation();
@@ -251,6 +255,7 @@ function Shell({
   }
 
   function changeSession(nextUser: User | null) {
+    if (nextUser || identity.current) setSetupCompleted(false);
     session.current?.abort();
     session.current = new AbortController();
     cache.clear();
@@ -296,6 +301,17 @@ function Shell({
   );
 
   const [meta, setMeta] = useState<components["schemas"]["MetaResponse"]>();
+  const [setupCompleted, setSetupCompleted] = useState(false);
+  const [, setSetupLinkVersion] = useState(0);
+  const [dismissedSetupFor, setDismissedSetupFor] = useState<string>();
+
+  useEffect(
+    () =>
+      watchSetupToken(setupToken, () =>
+        setSetupLinkVersion((value) => value + 1),
+      ),
+    [setupToken],
+  );
 
   useEffect(() => {
     const controller = new AbortController();
@@ -309,6 +325,14 @@ function Shell({
         });
         if (signal.aborted) return;
         setMeta(metadata);
+        if (!metadata?.setup_required) {
+          if (
+            setupToken.current &&
+            routePath(currentLocation.current.pathname) === "/setup"
+          )
+            setSetupCompleted(true);
+          setupToken.current = undefined;
+        }
         const { data } = await api.GET("/api/auth/me", {
           signal,
           cache: "no-store",
@@ -332,7 +356,7 @@ function Shell({
 
     void bootstrap();
     return () => controller.abort();
-  }, [api, attempt, language]);
+  }, [api, attempt, language, setupToken]);
 
   useEffect(() => {
     if (
@@ -384,6 +408,49 @@ function Shell({
     address.current = undefined;
     changeSession(null);
     void language.changeLanguage(initialLocale);
+    void navigate("/login", { replace: true });
+  }
+
+  async function accountReady(account: User) {
+    setupToken.current = undefined;
+    await language.changeLanguage(account.locale);
+    changeSession(account);
+  }
+
+  async function returnToSignIn() {
+    const { data: metadata } = await api.GET("/api/meta", {
+      cache: "no-store",
+    });
+    if (metadata?.setup_required) {
+      setupToken.current = undefined;
+      setMeta(metadata);
+      return;
+    }
+    try {
+      const probe = createApi(
+        language,
+        () => {},
+        undefined,
+        () => session.current!.signal,
+      );
+      const { data: account } = await probe.GET("/api/auth/me", {
+        cache: "no-store",
+      });
+      if (account) {
+        await accountReady(account);
+        setMeta(metadata);
+        return;
+      }
+    } catch (error) {
+      if (
+        !(error instanceof ApiError) ||
+        error.code !== "auth.authentication_required"
+      )
+        throw error;
+    }
+    setupToken.current = undefined;
+    setMeta(metadata);
+    setSetupCompleted(true);
     void navigate("/login", { replace: true });
   }
 
@@ -465,8 +532,26 @@ function Shell({
       );
     }
 
+    const setup = setupRoute();
+    const setupRequired = meta?.setup_required;
+    if (setup && pathname === setup.path && (user || setupRequired)) {
+      return (
+        <UserContext.Provider value={user}>
+          <RenderBoundary>
+            <setup.Screen
+              user={user}
+              token={setupToken}
+              accountReady={accountReady}
+              returnToSignIn={returnToSignIn}
+              dismissOffer={() => setDismissedSetupFor(user?.id)}
+            />
+          </RenderBoundary>
+        </UserContext.Provider>
+      );
+    }
+
     if (!user) {
-      if (meta?.setup_required) {
+      if (setupRequired) {
         return pathname === "/setup" ? (
           <Main>
             <EmptyState
@@ -487,6 +572,7 @@ function Shell({
               mode="login"
               submit={signIn}
               sessionEnded={Boolean(address.current?.userId)}
+              setupCompleted={setupCompleted}
             />
           </Main>
         </>
@@ -522,6 +608,7 @@ function Shell({
           projectLabel={title}
           projectMissing={projectMissing}
           signOut={<SignOut perform={signOut} />}
+          accountHint={setup?.AccountHint}
           savedRevision={
             notices.find((notice) => notice.savedOn === noticeScreen(location))
               ?.id
@@ -534,6 +621,11 @@ function Shell({
             )
           }
         >
+          {setup &&
+            dismissedSetupFor !== user?.id &&
+            pathname === "/projects" && (
+              <setup.Offer dismiss={() => setDismissedSetupFor(user?.id)} />
+            )}
           <Main pattern={pattern} flush={pathname === "/password"}>
             {region}
           </Main>
@@ -651,8 +743,17 @@ function Shell({
   );
 }
 
-export function App({ language }: { language: i18n }) {
+export function App({
+  language,
+  setupToken,
+}: {
+  language: i18n;
+  setupToken?: SetupToken;
+}) {
   const [initialLocale] = useState(language.language);
+  const [token] = useState<SetupToken>(
+    () => setupToken ?? { current: undefined },
+  );
   const [cache] = useState(
     () =>
       new QueryClient({
@@ -670,6 +771,7 @@ export function App({ language }: { language: i18n }) {
             language={language}
             initialLocale={initialLocale}
             cache={cache}
+            setupToken={token}
           />
         </RenderBoundary>
       </QueryClientProvider>

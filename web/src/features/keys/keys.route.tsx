@@ -435,7 +435,8 @@ function KeysScreen() {
             onDirtyChange={setDirty}
             onReplace={() => setReplacement(editorId)}
             onBusyChange={setBusy}
-            onComplete={(_row, tested) => {
+            onComplete={(row, tested, passed) => {
+              actions.onComplete(row, tested, passed);
               if (!tested) {
                 closeForm();
                 notify.saved();
