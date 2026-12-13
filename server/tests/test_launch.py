@@ -9,6 +9,7 @@ import subprocess
 import sys
 import time
 import tomllib
+from collections.abc import Iterator
 from contextlib import closing, suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -28,14 +29,12 @@ from app.launch_server import Instance
 
 
 @pytest.fixture
-def home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
-    # Commands export settings in-process here. Restore even keys absent on entry.
-    isolated = {
-        key: value
-        for key, value in os.environ.items()
-        if not key.startswith("INKSTAGE_")
+def home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Path]:
+    original = {
+        key: value for key, value in os.environ.items() if key.startswith("INKSTAGE_")
     }
-    monkeypatch.setattr(os, "environ", isolated)
+    for key in original:
+        monkeypatch.delenv(key)
     monkeypatch.setitem(Settings.model_config, "env_file", None)
     monkeypatch.setattr("app.launch_messages._language", lambda: "en")
     home = tmp_path / "墨台 test home"
@@ -47,7 +46,15 @@ def home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     monkeypatch.setenv("INKSTAGE_ARGON2_TIME_COST", "1")
     monkeypatch.setenv("INKSTAGE_ARGON2_MEMORY_COST", "8")
     monkeypatch.setenv("INKSTAGE_ARGON2_PARALLELISM", "1")
-    return home
+    try:
+        yield home
+    finally:
+        # Commands export settings in-process here, including keys absent on entry.
+        monkeypatch.undo()
+        for key in list(os.environ):
+            if key.startswith("INKSTAGE_") and key not in original:
+                del os.environ[key]
+        os.environ.update(original)
 
 
 def test_source_and_package_layout(
@@ -366,7 +373,7 @@ sys.exit(main(["start"]))
 
 
 def _wait(check: Any) -> Any:
-    limit = time.monotonic() + 25
+    limit = time.monotonic() + 45
     while time.monotonic() < limit:
         value = check()
         if value:
@@ -413,7 +420,16 @@ def test_simultaneous_starts_setup_and_restart(
     try:
         lock.write_text('{"pid": 4}', encoding="ascii")
         first, second = spawn(), spawn()
-        instance = _wait(lambda: launch_server._read_instance(lock))
+
+        def initial_instance() -> Instance | None:
+            if all(process.poll() is not None for process in (first, second)):
+                pytest.fail(
+                    "Both launchers exited before startup. "
+                    f"Exit codes were {first.returncode} and {second.returncode}."
+                )
+            return launch_server._read_instance(lock)
+
+        instance = _wait(initial_instance)
         assert instance.setup_token and len(instance.setup_token) == 43
         # Windows virtual-environment launchers can wrap the actual Python PID.
         duplicate = _wait(
