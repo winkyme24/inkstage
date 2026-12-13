@@ -19,6 +19,7 @@ from app.services.bundle_data import (
     BundleRule,
     ExportScope,
 )
+from app.services.bundle_scenes import SceneExport, export_scenes
 from app.services.entities import replace_entity_links, snapshot_content, stored_content
 from app.services.entity_data import (
     EntityContent,
@@ -28,6 +29,7 @@ from app.services.outline import OutlineStore, outline_tree
 from app.services.project_data import ProjectCreate
 from app.services.project_settings import ProjectSettings
 from app.services.projects import ProjectChildRepository, project_repository
+from app.services.scene_data import Writing
 
 
 @dataclass(frozen=True)
@@ -65,6 +67,8 @@ async def export_project(
     node_id: UUID | None,
     entity_ids: list[UUID],
     history: bool,
+    omit_unchosen_generated: bool = False,
+    include_scenes: bool = True,
 ) -> Export:
     # Keep the current card rows and their append-only revisions consistent
     # while ordinary project writers are active.
@@ -177,6 +181,14 @@ async def export_project(
             ).list(limit=None)
         ]
 
+    scene_export = SceneExport()
+    writing = None
+    if scope == "project" and include_scenes:
+        scene_export = await export_scenes(
+            session, project, portable_ref, small=omit_unchosen_generated
+        )
+        writing = Writing.model_validate(project.writing, context=STORED_TEXT)
+
     # Import limits bound write transactions. Exports still include all selected rows.
     bundle = Bundle.model_construct(
         format=FORMAT,
@@ -193,6 +205,9 @@ async def export_project(
         entities=entities,
         entity_revisions=revisions,
         ideas=ideas,
+        writing=writing,
+        scenes=scene_export.scenes,
+        omitted_generated_versions=scene_export.omitted,
         outline_nodes=[
             outline_record(
                 row,

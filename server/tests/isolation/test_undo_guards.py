@@ -18,6 +18,7 @@ from app.services.outline_data import (
     Placement,
 )
 from app.services.projects import ProjectChildRepository, project_writer
+from app.services.scene_data import SceneBrief
 from tests.isolation.test_adoption_records import Configured
 from tests.isolation.test_assist import configured as configured
 
@@ -50,6 +51,16 @@ def test_undo_classification_accounts_for_live_references() -> None:
         ("entity_revisions", "entity_id", "entities", "id"),
         ("entity_revisions", "owner_id", "entities", "owner_id"),
         ("entity_revisions", "project_id", "entities", "project_id"),
+        # The scene classifier uses live scenes' node links, places and cast.
+        ("scenes", "place_id", "entities", "id"),
+        ("scenes", "owner_id", "entities", "owner_id"),
+        ("scenes", "project_id", "entities", "project_id"),
+        ("scene_cast", "character_id", "entities", "id"),
+        ("scene_cast", "owner_id", "entities", "owner_id"),
+        ("scene_cast", "project_id", "entities", "project_id"),
+        ("scene_nodes", "node_id", "outline_nodes", "id"),
+        ("scene_nodes", "owner_id", "outline_nodes", "owner_id"),
+        ("scene_nodes", "project_id", "outline_nodes", "project_id"),
     }
     assert {
         f"{table.name}.{column.name}"
@@ -60,6 +71,7 @@ def test_undo_classification_accounts_for_live_references() -> None:
         # Live references handled by classify_cards.
         "outline_nodes.entity_ids",
         "entities.data",
+        "scenes.brief",
         # Archived snapshots and adoption bookkeeping tolerate missing targets.
         "entity_revisions.snapshot",
         # Trash anchors guide restore and do not keep a live node in place.
@@ -73,6 +85,9 @@ def test_undo_classification_accounts_for_live_references() -> None:
         "assist_adoptions.effects",
         "assist_adoptions.undo_report",
         "ideas.verification",
+        "scene_versions.manifest",
+        "scene_versions.parent_ids",
+        "scene_drafts.parent_ids",
         # Configuration, text, labels and account audit have no live references.
         "audit_log.details",
         "credentials.tier_models",
@@ -80,6 +95,8 @@ def test_undo_classification_accounts_for_live_references() -> None:
         "entities.sources",
         "ideas.tags",
         "projects.settings",
+        "projects.writing",
+        "scene_versions.content",
     }
 
 
@@ -109,6 +126,7 @@ def uuid_paths(schema: dict[str, Any]) -> set[str]:
 
 
 def test_card_reference_fields_are_all_accounted_for() -> None:
+    assert uuid_paths(SceneBrief.model_json_schema()) == {"pov_id", "extra_card_ids"}
     assert {
         kind: uuid_paths(model.model_json_schema()) for kind, model in MODELS.items()
     } == {

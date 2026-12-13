@@ -14,7 +14,8 @@
     "AnchorKind": {
       "outline": "Whole outline",
       "node": "Outline node",
-      "span": "Outline span"
+      "span": "Outline span",
+      "scene": "Scene"
     },
     "AnchorOutcome": {
       "gone": "Anchor gone",

@@ -1,0 +1,214 @@
+.tree {
+  display: grid;
+}
+
+.row {
+  position: relative;
+  display: flex;
+  cursor: pointer;
+  align-items: center;
+  text-align: start;
+  gap: var(--space-2);
+  min-inline-size: var(--space-0);
+  min-block-size: var(--size-tree-row);
+  padding: var(--space-outline-tree-row-block) var(--space-tree-heading-inline);
+  border: none;
+  border-radius: var(--radius-row);
+  background: transparent;
+  font-size: var(--text-tree-node);
+}
+
+.row[aria-level="1"]:has(.branch) {
+  padding-block: var(--space-2);
+  font-size: var(--text-tree-section);
+  font-weight: var(--weight-strong);
+}
+
+.row[aria-level="2"],
+.row[aria-level="3"],
+.row[aria-level="4"] {
+  padding-inline-start: var(--space-tree-indent);
+}
+
+.row[aria-level="2"]::before,
+.row[aria-level="3"]::before,
+.row[aria-level="4"]::before {
+  content: "";
+  position: absolute;
+  inset-block: var(--space-0);
+  inset-inline-start: var(--space-outline-tree-stem);
+  border-inline-start: var(--border-tree-line) solid var(--color-tree-line);
+}
+
+.row:is([aria-level="2"], [aria-level="3"], [aria-level="4"]):not(
+    :has(.branch)
+  )::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: var(--space-outline-tree-stem);
+  inline-size: var(--space-tree-heading-inline);
+  border-block-start: var(--border-tree-line) solid var(--color-tree-line);
+}
+
+.row:is([aria-level="2"], [aria-level="3"], [aria-level="4"]) > .branch {
+  position: absolute;
+  inset-inline-start: var(--space-outline-tree-stem);
+}
+
+.row[aria-level="3"] {
+  padding-inline-start: calc(
+    var(--space-tree-indent) + var(--space-outline-tree-stem)
+  );
+}
+
+.row[aria-level="4"] {
+  padding-inline-start: calc(
+    var(--space-tree-indent) + 2 * var(--space-outline-tree-stem)
+  );
+}
+
+.row[aria-level="3"]::before,
+.row[aria-level="3"]:not(:has(.branch))::after,
+.row[aria-level="3"] > .branch {
+  inset-inline-start: var(--space-tree-indent);
+}
+
+.row[aria-level="4"]::before,
+.row[aria-level="4"]:not(:has(.branch))::after,
+.row[aria-level="4"] > .branch {
+  inset-inline-start: calc(
+    var(--space-tree-indent) + var(--space-outline-tree-stem)
+  );
+}
+
+.tree[data-unplaced="true"] .row[aria-level="1"] {
+  padding-inline: var(--space-outline-tree-row-block);
+  font-size: var(--text-small);
+}
+
+.row:focus-visible {
+  outline-offset: var(--offset-focus-on-header);
+}
+
+.row:hover {
+  background: var(--color-tree-hover);
+}
+
+.row[aria-selected="true"] {
+  box-shadow: inset var(--border-tree-current) var(--space-0)
+    var(--color-tree-selected-marker);
+  background: var(--color-tree-selected);
+  font-weight: var(--weight-strong);
+}
+
+.row[data-state="open"] {
+  background: var(--color-node-gap-background);
+}
+
+.row[data-state="open"]:hover {
+  box-shadow: inset var(--border-tree-current) var(--space-0)
+    var(--color-node-gap);
+}
+
+.row[data-state="open"] .title {
+  color: var(--color-node-gap);
+  font-weight: var(--weight-strong);
+}
+
+.titleGroup {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-outline-tree-pin);
+  min-inline-size: var(--space-0);
+  margin-inline-end: auto;
+}
+
+.titleGroup > :not(.title),
+.row > :last-child {
+  flex: none;
+}
+
+.row[data-range],
+.row[data-range]:hover {
+  position: relative;
+  box-shadow: inset var(--border-tree-current-in-range) var(--space-0)
+    var(--color-range-line);
+  border-radius: 0;
+  background: var(--color-range-end);
+}
+
+.row[data-range="between"][data-state="open"] {
+  background: var(--color-range-middle);
+}
+
+.row[data-range][aria-selected="true"] {
+  background: var(--color-tree-selected);
+}
+
+.rangeLine {
+  position: absolute;
+  inset-inline-start: var(--space-outline-tree-stem);
+  inset-block: 0;
+  inline-size: var(--border-range-line);
+  background: var(--color-range-line);
+}
+
+.row[aria-level="3"] .rangeLine {
+  inset-inline-start: var(--space-tree-indent);
+}
+
+.row[aria-level="4"] .rangeLine {
+  inset-inline-start: calc(
+    var(--space-tree-indent) + var(--space-outline-tree-stem)
+  );
+}
+
+.row[data-range="start"] .rangeLine {
+  inset-block-start: 50%;
+}
+
+.row[data-range="end"] .rangeLine {
+  inset-block-end: 50%;
+}
+
+.rangeLine::after {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 50%;
+  transform: translate(-50%, -50%);
+  inline-size: var(--size-range-endpoint);
+  block-size: var(--size-range-endpoint);
+  border-radius: var(--radius-round-marker);
+  background: var(--color-range-line);
+  content: "";
+}
+
+.row[data-range="start"] .rangeLine::after {
+  inset-block-start: 0;
+}
+
+.row[data-range="end"] .rangeLine::after {
+  inset-block-start: 100%;
+}
+
+.row[data-range="between"][data-state="open"] .rangeLine::after {
+  border: var(--border-gap) dashed var(--color-range-gap-border);
+  border-radius: var(--radius-range-gap);
+  background: var(--color-range-gap-fill);
+}
+
+.title {
+  overflow-wrap: anywhere;
+}
+
+.branch {
+  flex: none;
+  inline-size: var(--size-tree-toggle);
+  text-align: center;
+  font-size: var(--size-tree-toggle);
+}
+.draftMark {
+  color: var(--color-error-text);
+  font-size: var(--text-small);
+}

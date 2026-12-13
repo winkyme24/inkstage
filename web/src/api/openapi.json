@@ -416,6 +416,18 @@
               }
             ],
             "title": "Parent Id"
+          },
+          "scene_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scene Id"
           }
         },
         "title": "Anchor",
@@ -425,7 +437,8 @@
         "enum": [
           "outline",
           "node",
-          "span"
+          "span",
+          "scene"
         ],
         "type": "string"
       },
@@ -5969,6 +5982,10 @@
             "title": "Credential Id",
             "type": "string"
           },
+          "credential_label": {
+            "title": "Credential Label",
+            "type": "string"
+          },
           "error_class": {
             "anyOf": [
               {
@@ -6067,6 +6084,7 @@
           "provider",
           "model",
           "credential_id",
+          "credential_label",
           "role",
           "streamed",
           "attempt",
@@ -6820,6 +6838,16 @@
             "schema": {
               "default": false,
               "title": "Deleted",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "newest_first",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Newest First",
               "type": "boolean"
             }
           }
@@ -8436,6 +8464,16 @@
             "schema": {
               "default": false,
               "title": "History",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "omit_unchosen_generated",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Omit Unchosen Generated",
               "type": "boolean"
             }
           }

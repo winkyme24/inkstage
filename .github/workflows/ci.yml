@@ -64,6 +64,20 @@ jobs:
           curl --fail --silent http://127.0.0.1:8765/api/health
           curl --fail --silent http://127.0.0.1:8765/docs > /dev/null
 
+  launcher-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run pytest tests/test_launch.py tests/test_launch_recovery.py
+
   web:
     runs-on: ubuntu-latest
     defaults:

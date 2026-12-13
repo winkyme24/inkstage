@@ -35,13 +35,19 @@ unfinished. For a focused run, use `pnpm exec vitest run tests/api.test.ts`.
 10. Tests: each main state (loading, empty, loaded, load failed, save failed) with scripted answers typed from the schema, plus the automated accessibility check. Invented sample text only.
 
 Register authenticated routes with `registerShellRoute` and navigation with
-`registerNavigation`. The app and locale suite load route modules automatically.
+`registerNavigation`. Use `registerProjectHeaderAction` from
+`shell/navigation.ts` to add an ordered component to the header of loaded
+project pages. Register it from the feature's route or a module imported by that
+route. The app and locale suite load route modules automatically.
 Use `useSignedInUser()` for the account and `useProject()` for the project.
 After saving its name, invalidate `keys.project(project.id)` to refresh the
 header and `keys.projects` to refresh the list. Use `keys.projectData(id, ...parts)`
 for reads within a project and `keys.projectScope(id)` to invalidate them as a
 group. Register the list and its
 selected-card view under one pattern if they share an editor.
+
+A feature can import another feature's `public.ts`, which names each export intended for reuse.
+Import another feature's `keys.ts` only to pass a query key to `invalidateQueries`.
 
 After deleting a project, call `forgetProject(user.id, project.id)` to clear
 that account's remembered project. Project headers refresh on invalidation
@@ -56,6 +62,59 @@ For a component stylesheet that uses shared media queries, import
 `styles/breakpoints.css` with the appropriate relative path and use
 `@media (--breakpoint-details)` or one of the other names declared there.
 The build expands these into standard media queries.
+
+## Drafts for editors
+
+Import `getDraftStore` and `registerDraftWriter` from `src/shared/draft-store.ts`.
+Follow these rules for every editor.
+
+- **A.** Await `getDraftStore()` before accepting input. Register a writer only
+  for an editor that already saves automatically. Sign-out lists manual-save
+  drafts and asks whether to keep them for the next sign-in.
+- **B.** Pass only fields the author changed to
+  `store.write(scope, revision, title, changedFields)`, on every keystroke.
+  Use the signed-in account ID, project ID, resource and resource ID in scope.
+- **C.** Send the loaded revision on each versioned write. Pass `0` for a
+  resource without a revision. A zero revision gives no conflict protection.
+- **D.** After a failed save, pause automatic saving and show that pause next
+  to Save. A definite server refusal allows another edit to resume it. An
+  unknown outcome requires the author to reload the resource and decide when
+  to save again.
+- **E.** Use `store.save(draft, write)` and allow one save at a time per editor.
+  Return the confirmed revision from the callback and registered writer for
+  versioned resources. The store clears that exact snapshot and rebases any
+  later edits without replacing their text. Existing unversioned callbacks
+  can continue to return nothing.
+- **F.** Use `store.discard(draft)` only for an explicit author discard, check
+  the result, and keep the text visible if storage refuses the removal.
+- **G.** Pass prose as one field per document or prose input. Conflict resolution
+  saves or discards an entire edited field.
+- **H.** Show a local-storage failure if `store.write()` returns `stored: false`.
+  Keep accepting changes in memory while the store vetoes reload.
+- **I.** Use `DraftDialog` when a dialog edits text. Cancel, Escape and the close
+  button ask whether to keep editing or discard unsaved changes. Discard
+  removes this dialog's draft. Leaving or reloading the page keeps it for
+  recovery, and sign-out lists it for the author to decide.
+
+List candidates with `store.list(accountId, scope)`. Restore drafts from this
+tab as unsaved input, using the store's order. Opening another window's draft
+means copying its fields through `store.write()` in the current tab. Subscribe
+with `store.subscribe(listener, scope)` so an open editor sees a confirmed save
+even when sign-out or an earlier editor made the request. A `remote` event
+reports only the scope and revision. Reload the resource and call
+`store.acknowledge(snapshot, revision)` only when every edited field matches
+what the server has now. Do the same after an unknown outcome with an exact
+match. A failed or missing read leaves the draft in place.
+
+| Event                                               | What is stored afterwards                                                                      | What the author sees                                                                                                 |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Type or reopen a node                               | One latest draft for the resource in this tab. Older-format copies can still be opened.        | The newest text returns after reopening or reloading.                                                                |
+| Copy a draft from another window or duplicate a tab | Each open editor keeps its own copy. Saving or discarding the copy cannot remove the original. | The other editor keeps its text. It can reconcile a confirmed save after checking the server.                        |
+| Save succeeds while more text is typed              | The saved snapshot is cleared. New text stays in the current draft at the confirmed revision.  | Saved text is reflected in the editor and newer input stays unsaved.                                                 |
+| Save fails or the answer is unknown                 | The latest text stays. A definite refusal allows another edit to resume saving.                | The failure stays visible when moving away. An unknown outcome requires checking the resource before trying again.   |
+| Explicit discard                                    | This editor's exact snapshot is removed if storage permits.                                    | The current server text returns. A failed removal leaves the draft visible.                                          |
+| Storage refuses a write                             | The latest text remains in memory.                                                             | The editor says it was not saved and vetoes reload while the text only exists in memory.                             |
+| Sign out, or return from the sign-out dialog        | This tab tries its registered writers for eligible drafts. Unconfirmed drafts are kept.        | A successful write clears the matching editor immediately. Unstored text prompts the author to keep the window open. |
 
 ## Browser smoke tests
 

@@ -233,6 +233,9 @@ async def test_round_trip_with_history_across_owners(
         "outline_nodes": 4,
         "ideas": 1,
         "rules": 1,
+        "scenes": 0,
+        "scene_versions": 0,
+        "scene_drafts": 0,
     }
     target_id = UUID(result["project_id"])
     target = (await download(client, target_id, history=True)).json()
@@ -666,12 +669,12 @@ async def test_bundle_validation_and_transactional_rollback(configured, client):
 async def test_refuses_new_version_and_large_bodies_before_parse(
     configured, client, monkeypatch
 ):
-    response = await client.post(IMPORT, json={**empty_bundle(), "format_version": 2})
+    response = await client.post(IMPORT, json={**empty_bundle(), "format_version": 3})
     assert (
         response.status_code == 422
         and response.json()["error"]["code"] == "import.unsupported_version"
     )
-    assert response.json()["error"]["params"] == {"supported": 1}
+    assert response.json()["error"]["params"] == {"supported": 2}
     response = await client.post(
         IMPORT, headers={"Content-Length": str(MAX_BUNDLE_BYTES + 1)}, content=b"{"
     )

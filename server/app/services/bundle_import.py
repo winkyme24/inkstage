@@ -21,6 +21,7 @@ from app.services.bundle_data import (
     DroppedReference,
     ImportResult,
 )
+from app.services.bundle_scenes import import_scenes
 from app.services.entities import EntityStore, references, replace_entity_links
 from app.services.entity_data import (
     EntityContent,
@@ -34,6 +35,8 @@ from app.services.outline import POSITION_GAP, NewOutlineNode, OutlineStore
 from app.services.outline_data import MAX_DEPTH, NodeFields
 from app.services.project_settings import ProjectSettings
 from app.services.projects import ProjectChildRepository, project_repository
+from app.services.scene_data import Writing
+from app.services.scenes import SceneStore
 
 
 def parse_bundle(payload: bytes | bytearray) -> Bundle:
@@ -81,11 +84,25 @@ def bundle_path(path: str) -> Iterator[None]:
 
 def validate_unique_ids(bundle: Bundle) -> None:
     seen: set[UUID] = set()
-    for group in ("rules", "entities", "entity_revisions", "outline_nodes", "ideas"):
+    for group in (
+        "rules",
+        "entities",
+        "entity_revisions",
+        "outline_nodes",
+        "ideas",
+        "scenes",
+    ):
         for index, row in enumerate(getattr(bundle, group) or []):
             if row.id in seen:
                 raise invalid_field(f"body.{group}.{index}.id", "duplicate_id")
             seen.add(row.id)
+    for index, scene in enumerate(bundle.scenes):
+        for offset, version in enumerate(scene.versions):
+            if version.id in seen:
+                raise invalid_field(
+                    f"body.scenes.{index}.versions.{offset}.id", "duplicate_id"
+                )
+            seen.add(version.id)
 
 
 class Remap:
@@ -258,7 +275,7 @@ async def import_outline(
     store: OutlineStore,
     nodes: list[BundleNode],
     remap: Remap,
-) -> None:
+) -> dict[UUID, UUID]:
     indexes = {node.id: index for index, node in enumerate(nodes)}
     by_id = {node.id: node for node in nodes}
     children: dict[UUID | None, list[BundleNode]] = defaultdict(list)
@@ -284,7 +301,7 @@ async def import_outline(
     for siblings in children.values():
         siblings.sort(key=lambda node: (node.position or 0, indexes[node.id]))
 
-    inserted: set[UUID] = set()
+    inserted: dict[UUID, UUID] = {}
     planned: list[NewOutlineNode] = []
 
     def add(
@@ -326,7 +343,7 @@ async def import_outline(
             unplaced_order=unplaced_order,
         )
         planned.append(row)
-        inserted.add(node.id)
+        inserted[node.id] = row.id
         for order, child in enumerate(children.get(node.id, []), 1):
             add(child, row.id, order * POSITION_GAP, depth + 1)
 
@@ -340,6 +357,7 @@ async def import_outline(
                 f"body.outline_nodes.{index}.parent_id", "outline_cycle"
             )
     await store.create_imported(planned)
+    return inserted
 
 
 async def import_project(
@@ -355,6 +373,9 @@ async def import_project(
         name=name if name is not None else bundle.project.name,
         writing_language=bundle.project.writing_language,
         settings=(bundle.settings or ProjectSettings()).model_dump(mode="json"),
+        writing=(bundle.writing or Writing())
+        .model_copy(update={"revision": 1})
+        .model_dump(mode="json"),
     )
     # This row was inserted by the enclosing write transaction and cannot be
     # changed by another writer until that transaction has committed.
@@ -374,7 +395,7 @@ async def import_project(
     revision_count = await import_entities(
         EntityStore.from_project(session, project, locked=True), bundle, remap
     )
-    await import_outline(
+    node_ids = await import_outline(
         OutlineStore(session, project, locked=True), bundle.outline_nodes, remap
     )
     ideas = ProjectChildRepository(session, Idea, project, Idea.deleted_at.is_(None))
@@ -389,6 +410,14 @@ async def import_project(
             for idea in bundle.ideas
         ]
     )
+    scene_counts = await import_scenes(
+        SceneStore(session, project),
+        bundle.scenes,
+        remap.entity_ids,
+        {row.id: row.kind for row in bundle.entities},
+        node_ids,
+        remap.dropped,
+    )
     return ImportResult(
         project_id=project.id,
         counts={
@@ -397,6 +426,7 @@ async def import_project(
             "entity_revisions": revision_count,
             "outline_nodes": len(bundle.outline_nodes),
             "ideas": len(bundle.ideas),
+            **(scene_counts if bundle.format_version >= 2 else {}),
         },
         dropped_references=remap.dropped,
     )
