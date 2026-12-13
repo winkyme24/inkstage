@@ -13,6 +13,7 @@ from app.ai.providers.fake import FakeAdapter
 from app.ai.types import TextDelta, TextResult, Usage
 from app.core.config import SERVER_DIR
 from app.db.base import utc_now
+from app.services import scene_generation
 from app.services.assist.runs import (
     AssistService,
     RunCreate,
@@ -157,16 +158,16 @@ def test_runtime_prompts_match_the_appendix():
 
 
 async def test_scene_versions_stream_separately_with_shared_blocks(
-    app, client, configured, caplog
+    app, client, configured, caplog, monkeypatch
 ):
     caplog.set_level("DEBUG")
     project = configured[1]
-    held = asyncio.Event()
+    first_held, held = asyncio.Event(), asyncio.Event()
     adapter = setup(
         app,
         configured,
         [
-            Shot("The bell rang.\n===REMARKS===\nInvented one bell."),
+            Shot("The bell rang.\n===REMARKS===\nInvented one bell.", pause=first_held),
             Shot("The gate swung inward.", pause=held, stop="max_tokens"),
         ],
     )
@@ -213,8 +214,25 @@ async def test_scene_versions_stream_separately_with_shared_blocks(
         f"{scene_url}/context-preview",
         json={"tool": "scene_write", **inputs},
     )
+    preparations = 0
+    original_prepare = scene_generation.prepare_context
+
+    async def counted(*args, **kwargs):
+        nonlocal preparations
+        preparations += 1
+        return await original_prepare(*args, **kwargs)
+
+    monkeypatch.setattr(scene_generation, "prepare_context", counted)
     run_url = await enqueue_scene(client, project, scene["id"], inputs)
     try:
+        await see_progress(client, run_url, 1)
+        await send(
+            client,
+            "PATCH",
+            scene_url,
+            json={"revision": 2, "brief": {"notes": "Changed during the first call."}},
+        )
+        first_held.set()
         progress = await see_progress(client, run_url, 2)
         assert progress == {"position": 2, "total": 2, "text": "The gate swung inward."}
         mid = await send(client, "GET", f"{scene_url}/versions")
@@ -241,6 +259,7 @@ async def test_scene_versions_stream_separately_with_shared_blocks(
             json={"revision": 1, "text": "Author's second window."},
         )
     finally:
+        first_held.set()
         held.set()
     run = await terminal(client, run_url)
     assert run["status"] == "succeeded" and run["writing"] is None
@@ -255,7 +274,17 @@ async def test_scene_versions_stream_separately_with_shared_blocks(
         "text"
     ] == "Author's second window."
     a, b = adapter.requests
+    assert preparations == 1
     assert a.system == b.system and a.messages[:-1] == b.messages[:-1]
+    assert all(
+        "Changed during the first call." not in block.content for block in b.messages
+    )
+    assert "Target length: 2500 characters." in a.messages[-1].content
+    assert all(
+        not re.search(r"<[a-z_]+>", block.content)
+        for request in (a, b)
+        for block in (request.system, *request.messages)
+    )
     assert [i for i, block in enumerate(a.messages, 1) if block.cache] == [3, 4, 5, 8]
     assert not any(block.cache for block in adapter.planner_requests[0].messages)
     planner = adapter.planner_requests[0]
@@ -292,6 +321,26 @@ async def test_scene_versions_stream_separately_with_shared_blocks(
         client, "GET", f"/api/me/usage/actions/{written_action['action_id']}"
     )
     assert [call["attempt"] for call in usage["calls"]] == [1, 2]
+
+
+async def test_enqueue_refuses_long_notes_without_dispatching_or_leaving_a_run(
+    app, client, configured
+):
+    project = configured[1]
+    adapter = setup(app, configured, [])
+    scene = await make_scene(client, project)
+    await send(
+        client,
+        "PATCH",
+        f"{path(project)}/{scene['id']}",
+        json={"revision": 1, "brief": {"notes": "n" * 4001}},
+    )
+    error = await enqueue_scene(
+        client, project, scene["id"], {"direction": "Begin."}, status=409
+    )
+    assert error["error"]["code"] == "scenes.notes_too_long"
+    assert await send(client, "GET", PREFIX.format(project_id=project)) == []
+    assert not adapter.requests
 
 
 @pytest.mark.parametrize("ending", ["cancelled", "interrupted", "broken", "short"])

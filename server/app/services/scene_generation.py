@@ -374,7 +374,7 @@ async def prepare_scene_generation(
     assert request.tool in ("scene_approaches", "scene_write")
     scene_id = UUID(str(run.anchor["scene_id"]))
     source, prepared = await prepare_context(
-        SceneStore(session, project), scene_id, request, prompts
+        SceneStore(session, project), scene_id, request, prompts, save_draft_base=True
     )
     return SceneGeneration(
         assist,

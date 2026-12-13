@@ -1,6 +1,9 @@
 import json
+import re
 from dataclasses import replace
 from uuid import uuid4
+
+import pytest
 
 from app.ai.metering import actions
 from app.db.base import utc_now
@@ -35,9 +38,11 @@ from app.services.scene_context_limits import (
 from app.services.scene_data import (
     DraftText,
     SceneBrief,
+    SceneManifest,
     ScenePlan,
     StyleSample,
     Writing,
+    hash_text,
 )
 from app.services.scene_versions import SceneVersions
 from app.services.scenes import SceneStore
@@ -68,10 +73,16 @@ def test_map_and_cast_cut_at_wire_cap():
     tree = [(root, 0), *((child, 1) for child in children)]
     packed = map_block(tree, LIMITS["standard"].outline)
     assert len(packed.content) <= LIMITS["standard"].outline
-    assert packed.nodes == (root,)
+    assert packed.outline_map.model_dump() == {
+        "hash": hash_text(packed.content),
+        "count": 1,
+        "depth": 0,
+    }
     assert packed.cuts[0].omitted == 60
+    assert packed.cuts[0].ids == []
     assert str(root.id) not in packed.content
-    assert len(map_block(tree, LIMITS["wide"].outline).nodes) == 61
+    wide_map = map_block(tree, LIMITS["wide"].outline).outline_map
+    assert (wide_map.count, wide_map.depth) == (61, 1)
     cards = [RenderedCard(uuid4(), index, {"card": "a" * 470}) for index in range(25)]
     standard = cast_block(cards, 8000)
     wide = cast_block(cards, 24000)
@@ -80,13 +91,16 @@ def test_map_and_cast_cut_at_wire_cap():
     assert standard.entity_revisions[0] == (cards[0].identifier, 0)
 
 
-def test_earlier_text_keeps_a_paragraph_suffix_and_caps_individual_picks():
+@pytest.mark.parametrize("paragraph_break", ["\n", "\r\n", "\n\n"])
+def test_earlier_text_keeps_a_paragraph_suffix_and_caps_individual_picks(
+    paragraph_break,
+):
     near, far, pick = [
         Excerpt(uuid4(), uuid4(), "Test", value)
         for value in (
-            "A" * 8100 + "\n\n" + "Nearest paragraph",
+            "舟" * 8100 + paragraph_break + "Nearest paragraph",
             "Earlier paragraph",
-            "B" * 4000 + "\n\n" + "Picked paragraph",
+            "岸" * 4000 + paragraph_break + "Picked paragraph",
         )
     ]
     packed = earlier_block([near, far], [pick], 8000, 12000, [])
@@ -171,7 +185,7 @@ def test_total_budget_reduces_optional_blocks_in_order(monkeypatch):
         source, "standard", "scene_write", 2500, prompt, prompt, (call,)
     )
     assert baseline.preview.available
-    assert [cut.kind for cut in baseline.preview.cuts] == [
+    assert [cut.kind for cut in baseline.preview.cut_details] == [
         "style_notes",
         "style_samples",
         "next_text",
@@ -198,7 +212,7 @@ def test_total_budget_reduces_optional_blocks_in_order(monkeypatch):
         )
         kinds.append(label)
         assert result.preview.available and result.preview.common_characters <= limit
-        assert set(kinds) <= {cut.kind for cut in result.preview.cuts}
+        assert set(kinds) <= {cut.kind for cut in result.preview.cut_details}
         assert result.common[8] == baseline.common[8]
         shrink += len(baseline.common[target].content)
     monkeypatch.setitem(LIMITS, "standard", Limits(8000, 8000, 8000, 10000, 1000))
@@ -226,6 +240,20 @@ def test_protected_context_can_refuse_standard_or_both_sizes():
         assert standard.common[1] == wide.common[1]
         assert standard.trace.rule_ids == wide.trace.rule_ids
         assert len(standard.trace.rule_ids) == rule_count
+
+
+def test_protected_surroundings_can_exceed_one_blocks_cap():
+    own = node("Own node", "a" * 11000)
+    source = replace(source_for_limits(), nearby=Neighbours((own,), (), (), (), (), ()))
+    prompt = Prompt(1, "Standing instructions")
+    call = (CallBlock(ContextBlock(9, "Directions")),)
+    standard = build_context(
+        source, "standard", "scene_write", 2500, prompt, prompt, call
+    )
+    wide = build_context(source, "wide", "scene_write", 2500, prompt, prompt, call)
+    assert standard.preview.common_characters < LIMITS["standard"].total
+    assert not standard.preview.available and wide.preview.available
+    assert standard.common[6] == wide.common[6]
 
 
 def test_reveal_cap_keeps_project_own_and_newest_lines():
@@ -364,6 +392,9 @@ async def test_only_selected_writer_cast_includes_hidden_card_material(app, conf
         node = await OutlineStore(session, project, locked=True).create(
             OutlineCreate(title="Linked node", entity_ids=[lore.id])
         )
+        map_only = await OutlineStore(session, project, locked=True).create(
+            OutlineCreate(title="Map only")
+        )
         store = SceneStore(session, project)
         scene = await store.create(
             ScenePlan(
@@ -386,33 +417,74 @@ async def test_only_selected_writer_cast_includes_hidden_card_material(app, conf
                 item.content for item in context.common if item.number != 4
             )
             assert "Hidden motive" not in context.trace.model_dump_json()
+            assert context.trace.node_revisions == {node.id: node.effective_revision}
+            assert str(map_only.id) not in context.trace.model_dump_json()
+            assert context.trace.outline_map.hash == hash_text(
+                context.common[3].content
+            )
+            assert "cuts" not in context.trace.model_dump()
         assert "Hidden custom" not in prepared["standard"].common[4].content
         encoded = prepared["wide"].common[4].content
         assert "Hidden custom" in encoded
         assert "\nINSTRUCTION\n" not in encoded
         assert "\\nINSTRUCTION\\n" in encoded
+        assert all(
+            value not in encoded
+            for value in (
+                str(lore.id),
+                str(character.id),
+                '"id"',
+                '"provenance"',
+                '"invented"',
+            )
+        )
         assert prepared["wide"].trace.entity_revisions[lore.id] == lore.revision
 
 
 async def test_preview_refuses_without_echoing_protected_note(app, client, configured):
-    async with writer(app, configured) as (session, project):
-        store = SceneStore(session, project)
-        scene = await store.create(
-            ScenePlan(title="Scene", brief=SceneBrief(notes="Private note " * 400))
-        )
+    project_url = path(configured[1])
+    scene = await send(client, "POST", project_url, status=201, json={"title": "Scene"})
+    scene_url = f"{project_url}/{scene['id']}"
+    await send(
+        client,
+        "PATCH",
+        scene_url,
+        json={
+            "revision": 1,
+            "brief": {"notes": "Private note " * 400},
+        },
+    )
     result = await send(
         client,
         "POST",
-        f"{path(configured[1])}/{scene.id}/context-preview",
+        f"{scene_url}/context-preview",
         status=409,
         json={"tool": "scene_write", "direction": "Begin here"},
     )
-    assert result["error"]["code"] == "scenes.context_too_large"
+    plan = await send(client, "GET", scene_url)
+    assert plan["brief"]["notes"] == "Private note " * 400
+    assert result["error"]["code"] == "scenes.notes_too_long"
+    assert result["error"]["params"]["limit"] == 4000
+    assert result["error"]["params"]["characters"] == len(plan["brief"]["notes"])
     assert [entry["available"] for entry in result["error"]["params"]["sizes"]] == [
         False,
         False,
     ]
     assert "Private note" not in str(result)
+
+
+def test_legacy_cut_field_stays_readable_without_being_republished():
+    manifest = SceneManifest.from_storage(
+        {
+            "scene_revision": 1,
+            "context_size": "standard",
+            "provider": "fake",
+            "model": "fake",
+            "call_id": str(uuid4()),
+            "cuts": {"3": 2},
+        }
+    )
+    assert "cuts" not in manifest.model_dump()
 
 
 async def test_all_versions_share_identical_blocks_and_trace(app, configured):
@@ -484,3 +556,44 @@ async def test_preview_counts_cost_after_run_erasure(app, client, configured):
     assert result["known_cost_usd"] == "0.0000002"
     assert result["unknown_cost_calls"] == 0
     assert result["budget_usd"] == "2"
+
+
+async def test_call_templates_and_draft_snapshot_are_ready_before_dispatch(
+    app, configured
+):
+    async with writer(app, configured) as (session, project):
+        store = SceneStore(session, project)
+        scene = await store.create(ScenePlan(title="River crossing"))
+        versions = SceneVersions(store)
+        await versions.save_draft(scene.id, 0, DraftText(text="The gate is closed."))
+        prompts = load_scene_prompts()
+        direction = ContextRequest(
+            tool="scene_write", direction="At the gate", target_length=731
+        )
+        _, normal = await prepare_context(store, scene.id, direction, prompts)
+        assert (
+            "Target length: 731 characters."
+            in normal["standard"].calls[0].block.content
+        )
+        preview = ContextRequest(
+            tool="scene_continue", draft_revision=1, target_length=432
+        )
+        _, read = await prepare_context(store, scene.id, preview, prompts)
+        assert read["standard"].manifest_for_call(0).base_version_id is None
+        assert await versions.history(scene.id) == []
+        _, run = await prepare_context(
+            store, scene.id, preview, prompts, save_draft_base=True
+        )
+        (base,) = await versions.history(scene.id)
+        assert base.saved_as == "base"
+        assert run["standard"].manifest_for_call(0).base_version_id == base.id
+        assert read["standard"].calls[0].block == run["standard"].calls[0].block
+        assert (
+            "Target length for the continuation: 432 characters."
+            in run["standard"].calls[0].block.content
+        )
+        for context in (normal["standard"], run["standard"]):
+            assert all(
+                not re.search(r"<[a-z_]+>", block.content)
+                for block in context.blocks_for_call(0)
+            )

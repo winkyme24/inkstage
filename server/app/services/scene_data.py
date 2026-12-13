@@ -124,9 +124,16 @@ class EarlierText(StrictFields):
     characters: Annotated[StrictInt, Field(ge=0)]
 
 
+class SceneOutlineMap(StrictFields):
+    hash: Digest
+    depth: Annotated[StrictInt, Field(ge=0)] | None
+    count: Annotated[StrictInt, Field(ge=0)]
+
+
 class SceneContextManifest(StrictFields):
     # Only structured identifiers and measurements from context assembly belong here.
     schema_version: Literal[1] = 1
+    outline_map: SceneOutlineMap | None = None
     node_revisions: dict[UUID, int] = Field(default_factory=dict)
     entity_revisions: dict[UUID, int] = Field(default_factory=dict)
     reveal_scene_ids: list[UUID] = Field(default_factory=list)
@@ -141,7 +148,6 @@ class SceneContextManifest(StrictFields):
     instruction_hash: Digest | None = None
     base_version_id: UUID | None = None
     prompt_versions: list[int] = Field(default_factory=list)
-    cuts: dict[Annotated[int, Field(ge=0, le=9)], int] = Field(default_factory=dict)
     cut_details: list[ContextCut] = Field(default_factory=list)
 
 
@@ -149,3 +155,10 @@ class SceneManifest(SceneContextManifest):
     provider: Annotated[str, Field(pattern=r"^[a-zA-Z0-9_.:-]{1,64}$")]
     model: Annotated[str, Field(pattern=r"^[a-zA-Z0-9_./:-]{1,255}$")]
     call_id: UUID
+
+    @classmethod
+    def from_storage(cls, data: dict[str, object]) -> Self:
+        # Early stored manifests used a second, unstructured cuts field.
+        return cls.model_validate(
+            {key: value for key, value in data.items() if key != "cuts"}
+        )
