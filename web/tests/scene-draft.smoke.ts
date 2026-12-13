@@ -159,7 +159,7 @@ test("keeps composing through failed refreshes and reopens on the latest save", 
   await expect(page.getByRole("dialog")).toBeHidden();
 });
 
-test("drops stale draft answers and measures typing on a 30,000-character sheet", async ({
+test("drops stale draft answers while saving a 30,000-character paste", async ({
   page,
   context,
 }) => {
@@ -223,41 +223,107 @@ test("drops stale draft answers and measures typing on a 30,000-character sheet"
   await delivered;
   await page.evaluate(() => new Promise(requestAnimationFrame));
   await expect(prose).toHaveValue(clean);
+});
 
-  // Measure from the input event to the second frame, after the sheet has laid out.
-  const previous = await prose.evaluate(
-    (element) => element.getBoundingClientRect().height,
-  );
-  const timings = await prose.evaluate(async (element) => {
-    const area = element as HTMLTextAreaElement;
-    const processing: number[] = [];
-    const frames: number[] = [];
-    const setValue = Object.getOwnPropertyDescriptor(
-      HTMLTextAreaElement.prototype,
-      "value",
-    )!.set!;
-    for (let index = 0; index < 20; index += 1) {
-      const text = area.value;
-      const start = performance.now();
-      setValue.call(area, text.slice(0, -1) + (index % 2 === 0 ? "雨" : "风"));
-      area.dispatchEvent(
-        new InputEvent("input", { bubbles: true, inputType: "insertText" }),
-      );
-      area.getBoundingClientRect();
-      processing.push(performance.now() - start);
-      await new Promise<void>((resolve) =>
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-      );
-      frames.push(performance.now() - start);
+test("measures native typing and IME on a growing 30,000-character sheet", async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(180_000);
+  const project = await setup(page, "zh-CN");
+  const api = `/api/projects/${project}/scenes`;
+  const scene = await page.request.post(api, { data: { title: "钟声到门外" } });
+  await expect(scene).toBeOK();
+  const { id } = (await scene.json()) as components["schemas"]["SceneDetail"];
+  const passage = "入夜，雨水顺着瓦檐滴落。\n\n";
+  const full = passage
+    .repeat(Math.ceil(30_000 / passage.length))
+    .slice(0, 30_000);
+  await expect(
+    await page.request.put(`${api}/${id}/draft`, {
+      data: { revision: 0, text: full },
+    }),
+  ).toBeOK();
+  await page.goto(`/p/${project}/scenes/${id}?view=write`);
+  const prose = page.getByRole("textbox", { name: labels["zh-CN"].draft });
+  await expect(prose).toHaveValue(full);
+  await prose.focus();
+  const cdp = await context.newCDPSession(page);
+  try {
+    await prose.evaluate((element) => {
+      const node = element as HTMLTextAreaElement & {
+        times: number[];
+        composingTimes: number[];
+      };
+      node.times = [];
+      node.composingTimes = [];
+      // Observe native input without replacing the value or forcing layout in its handler.
+      node.addEventListener("input", (event) => {
+        if (!(event instanceof InputEvent) || !event.isTrusted) return;
+        const times = event.isComposing ? node.composingTimes : node.times;
+        requestAnimationFrame(() => {
+          node.getBoundingClientRect();
+          times.push(performance.now() - event.timeStamp);
+        });
+      });
+    });
+    async function selectLast() {
+      await prose.evaluate(async (element) => {
+        const area = element as HTMLTextAreaElement;
+        area.setSelectionRange(area.value.length - 1, area.value.length);
+        await new Promise(requestAnimationFrame);
+      });
     }
-    return { processing, frames };
-  });
-  expect(previous).toBeGreaterThan(768);
-  const timing = (samples: number[]) =>
-    `mean ${(samples.reduce((sum, sample) => sum + sample, 0) / samples.length).toFixed(1)} ms, max ${Math.max(...samples).toFixed(1)} ms`;
-  console.log(
-    `30,000 characters, Chromium input and layout: ${timing(timings.processing)}. Input to second frame: ${timing(timings.frames)}.`,
-  );
+    for (let index = 0; index < 20; index += 1) {
+      await selectLast();
+      await page.keyboard.insertText(index % 2 ? "雨" : "风");
+    }
+    for (let index = 0; index < 10; index += 1) {
+      await selectLast();
+      await cdp.send("Input.imeSetComposition", {
+        text: "yu",
+        selectionStart: 2,
+        selectionEnd: 2,
+      });
+      await page.evaluate(() => new Promise(requestAnimationFrame));
+      await cdp.send("Input.imeSetComposition", {
+        text: "雨",
+        selectionStart: 1,
+        selectionEnd: 1,
+      });
+      await page.evaluate(() => new Promise(requestAnimationFrame));
+      await cdp.send("Input.insertText", { text: "雾" });
+    }
+    await expect(prose).toHaveValue(full.slice(0, -1) + "雾");
+    const results = await prose.evaluate(async (element) => {
+      await new Promise(requestAnimationFrame);
+      const area = element as HTMLTextAreaElement & {
+        times: number[];
+        composingTimes: number[];
+      };
+      return {
+        ordinary: area.times.slice(0, 20),
+        composition: area.composingTimes,
+        height: area.getBoundingClientRect().height,
+      };
+    });
+    expect(results.ordinary).toHaveLength(20);
+    expect(results.composition.length).toBeGreaterThanOrEqual(20);
+    expect(results.height).toBeGreaterThan(768);
+    await expect
+      .poll(
+        async () =>
+          (await (await page.request.get(`${api}/${id}/draft`)).json()).text,
+      )
+      .toBe(full.slice(0, -1) + "雾");
+    const timing = (samples: number[]) =>
+      `mean ${(samples.reduce((sum, sample) => sum + sample, 0) / samples.length).toFixed(1)} ms, max ${Math.max(...samples).toFixed(1)} ms`;
+    console.log(
+      `30,000 characters, native input to the first frame: typing ${timing(results.ordinary)}; composition ${timing(results.composition)}.`,
+    );
+  } finally {
+    await cdp.detach();
+  }
 });
 
 for (const locale of ["en", "zh-CN"] as const) {
