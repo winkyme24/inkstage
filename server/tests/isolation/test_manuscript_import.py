@@ -1,0 +1,406 @@
+import asyncio
+import hashlib
+import json
+import os
+import tracemalloc
+from time import perf_counter
+from uuid import UUID, uuid4
+
+import pytest
+
+from app.services.manuscript_import import prepare, word_archive
+from app.services.output_layouts import OutputLayouts
+from app.services.projects import project_writer
+from tests.accounts.test_auth import login
+from tests.isolation.test_isolation import create_project
+from tests.isolation.test_manuscript_reader import document, paragraph
+
+
+@pytest.fixture
+async def manuscript_project(client, account_factory):
+    account = await account_factory()
+    await login(client, account.email)
+    project = await create_project(client)
+    root = f"/api/projects/{project}"
+    return account.id, project, root
+
+
+def files(
+    source,
+    *,
+    name="sample.txt",
+    choices=None,
+    encoding=None,
+    token=None,
+    accepted_difference=None,
+):
+    result = {"file": (name, source.encode() if isinstance(source, str) else source)}
+    for field, value in {
+        "choices": json.dumps(choices) if choices is not None else None,
+        "encoding": encoding,
+        "token": token,
+        "accepted_difference": accepted_difference,
+    }.items():
+        if value is not None:
+            result[field] = (None, str(value))
+    return result
+
+
+async def post_preview(client, path, source, **options):
+    response = await client.post(f"{path}/preview", files=files(source, **options))
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+async def scene_and_text(client, root, identifier):
+    response = await client.get(f"{root}/scenes/{identifier}")
+    assert response.status_code == 200, response.text
+    scene = response.json()
+    response = await client.get(
+        f"{root}/scenes/{identifier}/versions/{scene['chosen_version_id']}"
+    )
+    assert response.status_code == 200, response.text
+    version = response.json()
+    assert version["origin"] == version["saved_as"] == "imported"
+    assert version["manifest"] is None
+    return scene, version["content"]["text"]
+
+
+async def test_preview_confirm_binds_exact_file_choices_project_and_owner(
+    app, client, account_factory, manuscript_project
+):
+    owner, project_id, root = manuscript_project
+    path = f"{root}/manuscript-import"
+    source = "Preface\n第一卷\n第一章 云\n  Body\n\nNext\n第二章 风\n  Last"
+    choices = {"entries": [{"id": 1, "placement": "front_matter"}]}
+    decoded = await post_preview(client, path, source, choices=choices)
+    assert decoded == await post_preview(client, path, source, choices=choices)
+    assert decoded["file_hash"] == hashlib.sha256(source.encode()).hexdigest()
+    assert decoded["sample"][0].startswith("Preface\n第一卷\n第一章 云")
+    assert (
+        decoded["report"]["figures"]["source"] == decoded["report"]["figures"]["kept"]
+    )
+    assert (await client.get(f"{root}/scenes")).json() == []
+    async with project_writer(app.state.write_session_factory, owner, project_id) as (
+        session,
+        project,
+    ):
+        layout = await OutputLayouts(session, project).get("novel")
+        assert layout.revision == 0
+        assert not layout.marks and not layout.settings.imported_front_matter
+
+    created = await client.post(
+        f"{root}/scenes",
+        json={"title": "Existing sample", "placement": {"placed": True}},
+    )
+    assert created.status_code == 201, created.text
+    existing = created.json()["id"]
+    following = await client.post(
+        f"{root}/scenes",
+        json={"title": "Following sample", "placement": {"placed": True}},
+    )
+    assert following.status_code == 201, following.text
+    next_choices = choices | {"after_scene_id": existing}
+    untrusted = [
+        files(source + "!", choices=choices, token=decoded["token"]),
+        files(source, choices=next_choices, token=decoded["token"]),
+        files(source, choices=choices, encoding="utf-8", token=decoded["token"]),
+    ]
+    for form in untrusted:
+        response = await client.post(path, files=form)
+        assert response.status_code == 409
+        assert response.json()["error"]["code"] == "import.preview_changed"
+
+    other_project = await create_project(client)
+    response = await client.post(
+        f"/api/projects/{other_project}/manuscript-import",
+        files=files(source, choices=choices, token=decoded["token"]),
+    )
+    assert response.status_code == 409
+
+    preview = await post_preview(client, path, source, choices=next_choices)
+    response = await client.post(
+        path, files=files(source, choices=next_choices, token=preview["token"])
+    )
+    assert response.status_code == 201, response.text
+    imported = response.json()
+    assert imported["report"] == preview["report"]
+    scenes = (await client.get(f"{root}/scenes")).json()
+    assert [scene["id"] for scene in scenes] == [
+        existing,
+        *imported["scene_ids"],
+        following.json()["id"],
+    ]
+    assert [scene["title"] for scene in scenes[1:-1]] == ["云", "风"]
+    scene, text = await scene_and_text(client, root, imported["scene_ids"][0])
+    assert text == "  Body\n\nNext"
+    assert scene["outline_node_ids"] == []
+    assert scene["cast"] == [] and scene["place_id"] is None
+    async with project_writer(app.state.write_session_factory, owner, project_id) as (
+        session,
+        project,
+    ):
+        layout = await OutputLayouts(session, project).get("novel")
+        assert layout.settings.imported_front_matter == ["Preface"]
+        assert [
+            (mark.start, mark.heading, mark.volume_heading) for mark in layout.marks
+        ] == [
+            ("volume", "第一章 云", "第一卷"),
+            ("chapter", "第二章 风", None),
+        ]
+
+    other = await account_factory()
+    await login(client, other.email)
+    other_project = await create_project(client)
+    assert (
+        await client.post(f"{path}/preview", files=files(source))
+    ).status_code == 404
+    assert (
+        await client.post(path, files=files(source, token=preview["token"]))
+    ).status_code == 404
+    assert (await client.delete(f"{path}/{imported['import_id']}")).status_code == 404
+    other_path = f"/api/projects/{other_project}/manuscript-import"
+    assert (
+        await client.delete(f"{other_path}/{imported['import_id']}")
+    ).status_code == 404
+
+
+async def test_preview_reports_exact_difference_and_confirm_requires_it(
+    client, manuscript_project, monkeypatch, caplog
+):
+    path = f"{manuscript_project[2]}/manuscript-import"
+    source = "Chapter 1 Sample\nInvented removed words\nChapter 2 End\nBody"
+    read = prepare.read_manuscript
+
+    def lose_words(*args):
+        parsed = read(*args)
+        parsed.blocks[1].text = parsed.blocks[1].text.removesuffix(" words")
+        return parsed
+
+    monkeypatch.setattr(prepare, "read_manuscript", lose_words)
+    preview = await post_preview(client, path, source)
+    report = preview["report"]
+    assert report["figures"]["difference"] == len(" words")
+    assert report["entries_with_difference"] == [1]
+    assert report["difference_outside_entries"] == 0
+    assert report["entries"][0]["heading"] == "Chapter 1 Sample"
+    first = report["entries"][0]["figures"]
+    assert first["source"] - first["kept"] - first["reported"] == 6
+    for difference in [None, 0, 7]:
+        response = await client.post(
+            path,
+            files=files(source, token=preview["token"], accepted_difference=difference),
+        )
+        assert response.status_code == 422
+        assert response.json()["error"]["code"] == "import.difference_unaccepted"
+        assert response.json()["error"]["params"] == {"difference": 6}
+    assert (await client.get(f"{manuscript_project[2]}/scenes")).json() == []
+    response = await client.post(
+        path, files=files(source, token=preview["token"], accepted_difference=6)
+    )
+    assert response.status_code == 201, response.text
+    assert "kind=text difference=6 entries=1" in caplog.text
+    assert "Invented removed" not in caplog.text
+
+
+async def test_import_can_be_removed_but_changed_marks_drafts_and_titles_stay(
+    app, client, manuscript_project
+):
+    owner, project_id, root = manuscript_project
+    path = f"{root}/manuscript-import"
+    source = "\n".join(f"Chapter {i} Sample\nInvented text {i}" for i in range(1, 5))
+    preview = await post_preview(client, path, source)
+    result = await client.post(path, files=files(source, token=preview["token"]))
+    assert result.status_code == 201, result.text
+    removed, changed_title, changed_draft, changed_mark = result.json()["scene_ids"]
+    response = await client.patch(
+        f"{root}/scenes/{changed_title}", json={"revision": 1, "title": "Edited sample"}
+    )
+    assert response.status_code == 200, response.text
+    response = await client.put(
+        f"{root}/scenes/{changed_draft}/draft",
+        json={"revision": 0, "text": "Edited prose"},
+    )
+    assert response.status_code == 200, response.text
+    async with project_writer(app.state.write_session_factory, owner, project_id) as (
+        session,
+        project,
+    ):
+        layouts = OutputLayouts(session, project)
+        current = await layouts.get("novel")
+        marks = [
+            mark.model_copy(update={"heading": "Edited mark"})
+            if mark.scene_id == UUID(changed_mark)
+            else mark
+            for mark in current.marks
+        ]
+        await layouts.save("novel", current.settings, marks, current.revision)
+    response = await client.delete(f"{path}/{result.json()['import_id']}")
+    assert response.status_code == 200, response.text
+    assert response.json()["removed_scene_ids"] == [removed]
+    assert set(response.json()["kept_scene_ids"]) == {
+        changed_title,
+        changed_draft,
+        changed_mark,
+    }
+    async with project_writer(app.state.write_session_factory, owner, project_id) as (
+        session,
+        project,
+    ):
+        current = await OutputLayouts(session, project).get("novel")
+        assert {str(mark.scene_id) for mark in current.marks} == {
+            changed_title,
+            changed_draft,
+            changed_mark,
+        }
+    [deleted] = (await client.get(f"{root}/scenes", params={"deleted": True})).json()
+    assert deleted["id"] == removed
+    response = await client.post(
+        f"{root}/scenes/{removed}/restore", json={"revision": deleted["revision"]}
+    )
+    assert response.status_code == 200, response.text
+    assert (await scene_and_text(client, root, removed))[1] == "Invented text 1"
+    assert (await client.delete(f"{path}/{uuid4()}")).status_code == 404
+
+
+async def test_changed_encoding_changes_sample_and_keeps_project_empty(
+    client, manuscript_project, monkeypatch
+):
+    source = "楔子\n窗邊".encode("big5")
+    path = f"{manuscript_project[2]}/manuscript-import"
+    default = await post_preview(client, path, source)
+    chosen = await post_preview(client, path, source, encoding="big5")
+    assert default["encoding"] == "gb18030"
+    assert chosen["encoding"] == "big5"
+    assert chosen["sample"][0] == "楔子\n窗邊"
+    assert default["sample"] != chosen["sample"]
+    assert default["token"] != chosen["token"]
+    for payload, name, expected in [
+        (
+            document("", {"word/document.xml": b"<!DOCTYPE a><a/>"}),
+            "a.docx",
+            "import.word_invalid",
+        ),
+        (b"\xff", "a.txt", "import.encoding_invalid"),
+    ]:
+        response = await client.post(f"{path}/preview", files=files(payload, name=name))
+        assert response.status_code == 422
+        assert response.json()["error"]["code"] == expected
+    monkeypatch.setattr(word_archive, "reader_safe", lambda: False)
+    response = await client.post(
+        f"{path}/preview",
+        files=files(document(paragraph("Invented text")), name="sample.docx"),
+    )
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "import.reader_unsafe"
+    assert (await post_preview(client, path, "Invented text"))["kind"] == "text"
+    assert (await client.get(f"{manuscript_project[2]}/scenes")).json() == []
+
+
+@pytest.mark.parametrize("word", [False, True])
+async def test_round_trip_preserves_headings_indents_empty_lines_and_continuations(
+    app, client, manuscript_project, word
+):
+    owner, project_id, root = manuscript_project
+    path = f"{root}/manuscript-import"
+    lines = [
+        "第一卷",
+        "第37章 风",
+        "　　Sample",
+        "",
+        "X" * 18_000,
+        "Y" * 18_000,
+        "Chapter 38",
+        "End",
+    ]
+    source = document("".join(map(paragraph, lines))) if word else "\n".join(lines)
+    options = {"name": "sample.docx" if word else "sample.txt"}
+    preview = await post_preview(client, path, source, **options)
+    response = await client.post(
+        path, files=files(source, token=preview["token"], **options)
+    )
+    assert response.status_code == 201, response.text
+    identifiers = response.json()["scene_ids"]
+    assert len(identifiers) == 3
+    async with project_writer(app.state.write_session_factory, owner, project_id) as (
+        session,
+        project,
+    ):
+        layout = await OutputLayouts(session, project).get("novel")
+        marks = {str(mark.scene_id): mark for mark in layout.marks}
+    assert [marks[identifier].start for identifier in identifiers] == [
+        "volume",
+        "continue",
+        "chapter",
+    ]
+    # Render the stored novel marks and paragraphs for the read-back fixture.
+    # The production exporters are built in another task.
+    exported = []
+    for identifier in identifiers:
+        mark = marks[identifier]
+        exported.extend(
+            heading for heading in (mark.volume_heading, mark.heading) if heading
+        )
+        _, text = await scene_and_text(client, root, identifier)
+        exported.extend(text.split("\n"))
+    assert exported == lines
+    rendered = (
+        document("".join(map(paragraph, exported))) if word else "\n".join(exported)
+    )
+    read_back = await post_preview(client, path, rendered, **options)
+    assert read_back["entries"] == preview["entries"]
+    assert read_back["report"]["figures"] == preview["report"]["figures"]
+
+
+@pytest.mark.skipif(
+    os.getenv("INKSTAGE_MANUSCRIPT_BENCHMARK") != "1", reason="opt-in import benchmark"
+)
+@pytest.mark.parametrize("word", [False, True])
+async def test_large_manuscript_benchmark(client, manuscript_project, word):
+    path = f"{manuscript_project[2]}/manuscript-import"
+    source = "\n".join(
+        f"Chapter {number}\n" + "\n".join(["一" * 1000] * 30) for number in range(1, 26)
+    )
+    assert source.count("一") == 750_000
+    payload = document("".join(map(paragraph, source.splitlines()))) if word else source
+    options = {"name": "sample.docx" if word else "sample.txt"}
+    running = True
+    delays = []
+    health_times = []
+
+    async def ticker():
+        while running:
+            started = perf_counter()
+            await asyncio.sleep(0.01)
+            delays.append(perf_counter() - started)
+            started = perf_counter()
+            assert (await client.get("/api/health")).status_code == 200
+            health_times.append(perf_counter() - started)
+
+    tick = asyncio.create_task(ticker())
+    tracemalloc.start()
+    try:
+        started = perf_counter()
+        preview = await post_preview(client, path, payload, **options)
+        preview_time = perf_counter() - started
+        _, preview_peak = tracemalloc.get_traced_memory()
+        tracemalloc.reset_peak()
+        started = perf_counter()
+        response = await client.post(
+            path, files=files(payload, token=preview["token"], **options)
+        )
+        confirm_time = perf_counter() - started
+        _, confirm_peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+        running = False
+        await tick
+    assert response.status_code == 201, response.text
+    assert len(response.json()["scene_ids"]) == 50
+    print(
+        f"{options['name']}: preview={preview_time:.3f}s "
+        f"peak={preview_peak / 1048576:.1f}MiB "
+        f"confirm={confirm_time:.3f}s peak={confirm_peak / 1048576:.1f}MiB "
+        f"longest loop interval={max(delays):.3f}s "
+        f"health requests={len(health_times)} slowest={max(health_times):.3f}s"
+    )

@@ -516,6 +516,23 @@ async def test_project_trash_keeps_dispatched_version_on_restore(
     held = asyncio.Event()
     fake = setup(app, configured, [Shot("The cart waited.", pause=held)])
     scene_id = (await make_scene(client, project))["id"]
+    scene_url = f"{path(project)}/{scene_id}"
+    screenplay = {"format": "screenplay"}
+    screenplay_draft = await send(
+        client,
+        "PUT",
+        f"{scene_url}/draft",
+        params=screenplay,
+        json={"revision": 0, "text": "Screenplay draft."},
+    )
+    screenplay_version = await send(
+        client,
+        "POST",
+        f"{scene_url}/versions",
+        status=201,
+        params=screenplay,
+        json={"draft_revision": screenplay_draft["revision"]},
+    )
     url = await enqueue_scene(client, project, scene_id, {"direction": "Begin."})
     task = app.state.runner._tasks[UUID(url.rsplit("/", 1)[1])]
     project_url = f"/api/projects/{project}"
@@ -536,6 +553,14 @@ async def test_project_trash_keeps_dispatched_version_on_restore(
     assert (await send(client, "GET", f"{versions_url}/{row['id']}"))["content"][
         "text"
     ] == "The cart waited."
+    assert row["format"] == "prose"
+    assert await send(client, "GET", versions_url, params=screenplay) == [
+        screenplay_version
+    ]
+    assert (
+        await send(client, "GET", f"{scene_url}/draft", params=screenplay)
+        == screenplay_draft
+    )
     assert len(fake.requests) == 1
 
 
@@ -655,7 +680,9 @@ async def test_refusal_skips_one_call_and_deleted_scene_keeps_next(
     )
     try:
         await see_progress(client, run_url, 2)
-        await send(client, "DELETE", scene_url, status=204, params={"revision": 1})
+        assert await send(client, "DELETE", scene_url, params={"revision": 1}) == {
+            "layout_changes": []
+        }
     finally:
         held.set()
     result = await terminal(client, run_url)

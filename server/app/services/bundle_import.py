@@ -21,6 +21,7 @@ from app.services.bundle_data import (
     DroppedReference,
     ImportResult,
 )
+from app.services.bundle_layouts import import_layouts
 from app.services.bundle_scenes import import_scenes
 from app.services.entities import EntityStore, references, replace_entity_links
 from app.services.entity_data import (
@@ -33,6 +34,7 @@ from app.services.entity_data import (
 )
 from app.services.outline import POSITION_GAP, NewOutlineNode, OutlineStore
 from app.services.outline_data import MAX_DEPTH, NodeFields
+from app.services.output_layouts import OutputLayouts
 from app.services.project_settings import ProjectSettings
 from app.services.projects import ProjectChildRepository, project_repository
 from app.services.scene_data import Writing
@@ -91,6 +93,7 @@ def validate_unique_ids(bundle: Bundle) -> None:
         "outline_nodes",
         "ideas",
         "scenes",
+        "layouts",
     ):
         for index, row in enumerate(getattr(bundle, group) or []):
             if row.id in seen:
@@ -103,6 +106,12 @@ def validate_unique_ids(bundle: Bundle) -> None:
                     f"body.scenes.{index}.versions.{offset}.id", "duplicate_id"
                 )
             seen.add(version.id)
+        for identifier in scene.erased_source_ids:
+            if identifier in seen:
+                raise invalid_field(
+                    f"body.scenes.{index}.erased_source_ids", "duplicate_id"
+                )
+            seen.add(identifier)
 
 
 class Remap:
@@ -416,6 +425,7 @@ async def import_project(
             for idea in bundle.ideas
         ]
     )
+    scene_ids: dict[UUID, UUID] = {}
     scene_counts = await import_scenes(
         SceneStore(session, project),
         bundle.scenes,
@@ -423,7 +433,13 @@ async def import_project(
         {row.id: row.kind for row in bundle.entities},
         node_ids,
         remap.dropped,
+        scene_ids,
     )
+    await import_layouts(
+        OutputLayouts(session, project), bundle.layouts, scene_ids, remap.dropped
+    )
+    if bundle.format_version < 3:
+        scene_counts.pop("scene_adaptations")
     return ImportResult(
         project_id=project.id,
         counts={
@@ -433,6 +449,11 @@ async def import_project(
             "outline_nodes": len(bundle.outline_nodes),
             "ideas": len(bundle.ideas),
             **(scene_counts if bundle.format_version >= 2 else {}),
+            **(
+                {"output_layouts": len(bundle.layouts)}
+                if bundle.format_version >= 3
+                else {}
+            ),
         },
         dropped_references=remap.dropped,
     )

@@ -2487,6 +2487,119 @@
         "title": "EntitySnapshot",
         "type": "object"
       },
+      "EntryChoice": {
+        "additionalProperties": false,
+        "properties": {
+          "heading": {
+            "anyOf": [
+              {
+                "pattern": "^[^\\r\\n]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heading"
+          },
+          "id": {
+            "maximum": 2000.0,
+            "minimum": 1.0,
+            "title": "Id",
+            "type": "integer"
+          },
+          "merge": {
+            "default": false,
+            "title": "Merge",
+            "type": "boolean"
+          },
+          "placement": {
+            "$ref": "#/components/schemas/EntryPlacement",
+            "default": "scene"
+          },
+          "volume_heading": {
+            "anyOf": [
+              {
+                "pattern": "^[^\\r\\n]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume Heading"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "EntryChoice",
+        "type": "object"
+      },
+      "EntryPlacement": {
+        "enum": [
+          "scene",
+          "front_matter",
+          "prepend",
+          "omit"
+        ],
+        "type": "string"
+      },
+      "EntryPreview": {
+        "additionalProperties": false,
+        "properties": {
+          "figures": {
+            "$ref": "#/components/schemas/Figures"
+          },
+          "first_line": {
+            "title": "First Line",
+            "type": "string"
+          },
+          "heading": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heading"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ManuscriptEntryKind"
+          },
+          "place": {
+            "$ref": "#/components/schemas/SourcePlace"
+          },
+          "volume_heading": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume Heading"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "heading",
+          "volume_heading",
+          "first_line",
+          "place",
+          "figures"
+        ],
+        "title": "EntryPreview",
+        "type": "object"
+      },
       "EstimateSource": {
         "enum": [
           "scene_calls",
@@ -2679,6 +2792,98 @@
           "how"
         ],
         "title": "FigureTie",
+        "type": "object"
+      },
+      "Figures": {
+        "additionalProperties": false,
+        "properties": {
+          "added": {
+            "default": 0,
+            "title": "Added",
+            "type": "integer"
+          },
+          "difference": {
+            "default": 0,
+            "title": "Difference",
+            "type": "integer"
+          },
+          "kept": {
+            "default": 0,
+            "title": "Kept",
+            "type": "integer"
+          },
+          "reported": {
+            "default": 0,
+            "title": "Reported",
+            "type": "integer"
+          },
+          "source": {
+            "default": 0,
+            "title": "Source",
+            "type": "integer"
+          }
+        },
+        "title": "Figures",
+        "type": "object"
+      },
+      "Finding": {
+        "additionalProperties": false,
+        "properties": {
+          "characters": {
+            "default": 0,
+            "title": "Characters",
+            "type": "integer"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "entry_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Id"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ManuscriptFinding"
+          },
+          "occurrences": {
+            "default": 1,
+            "title": "Occurrences",
+            "type": "integer"
+          },
+          "place": {
+            "$ref": "#/components/schemas/SourcePlace"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "required": [
+          "kind",
+          "place"
+        ],
+        "title": "Finding",
         "type": "object"
       },
       "FindingCheck": {
@@ -3250,6 +3455,103 @@
         "minLength": 1,
         "type": "string"
       },
+      "ImportChoices": {
+        "additionalProperties": false,
+        "properties": {
+          "after_scene_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After Scene Id"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/EntryChoice"
+            },
+            "maxItems": 2000,
+            "title": "Entries",
+            "type": "array"
+          },
+          "marker": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Marker"
+          },
+          "one_chapter": {
+            "default": false,
+            "title": "One Chapter",
+            "type": "boolean"
+          },
+          "sections_as_chapters": {
+            "default": false,
+            "title": "Sections As Chapters",
+            "type": "boolean"
+          }
+        },
+        "title": "ImportChoices",
+        "type": "object"
+      },
+      "ImportReport": {
+        "additionalProperties": false,
+        "properties": {
+          "difference_outside_entries": {
+            "title": "Difference Outside Entries",
+            "type": "integer"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/EntryPreview"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "entries_with_difference": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Entries With Difference",
+            "type": "array"
+          },
+          "figures": {
+            "$ref": "#/components/schemas/Figures"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/Finding"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "sections_inside_chapters": {
+            "title": "Sections Inside Chapters",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "figures",
+          "entries_with_difference",
+          "difference_outside_entries",
+          "findings",
+          "sections_inside_chapters",
+          "entries"
+        ],
+        "title": "ImportReport",
+        "type": "object"
+      },
       "ImportResult": {
         "additionalProperties": false,
         "properties": {
@@ -3279,6 +3581,42 @@
           "dropped_references"
         ],
         "title": "ImportResult",
+        "type": "object"
+      },
+      "ImportedManuscript": {
+        "additionalProperties": false,
+        "properties": {
+          "import_id": {
+            "format": "uuid",
+            "title": "Import Id",
+            "type": "string"
+          },
+          "layout_changes": {
+            "items": {
+              "$ref": "#/components/schemas/LayoutChange"
+            },
+            "title": "Layout Changes",
+            "type": "array"
+          },
+          "report": {
+            "$ref": "#/components/schemas/ImportReport"
+          },
+          "scene_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Scene Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "import_id",
+          "scene_ids",
+          "report",
+          "layout_changes"
+        ],
+        "title": "ImportedManuscript",
         "type": "object"
       },
       "ImportedNode": {
@@ -3647,6 +3985,113 @@
         "title": "KeptEffect",
         "type": "object"
       },
+      "LayoutChange": {
+        "additionalProperties": false,
+        "properties": {
+          "affected_scene_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Affected Scene Ids",
+            "type": "array"
+          },
+          "chapter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chapter"
+          },
+          "code": {
+            "$ref": "#/components/schemas/LayoutChangeCode"
+          },
+          "form": {
+            "$ref": "#/components/schemas/OutputForm"
+          },
+          "other_scene_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Other Scene Id"
+          },
+          "previous_scene_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Scene Id"
+          },
+          "scene_id": {
+            "format": "uuid",
+            "title": "Scene Id",
+            "type": "string"
+          },
+          "volume": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume"
+          }
+        },
+        "required": [
+          "form",
+          "code",
+          "scene_id"
+        ],
+        "title": "LayoutChange",
+        "type": "object"
+      },
+      "LayoutChangeCode": {
+        "enum": [
+          "chapter_transferred",
+          "volume_transferred",
+          "volume_empty",
+          "volume_changed",
+          "marks_restored",
+          "start_retained",
+          "volume_closed",
+          "volume_moved",
+          "scene_joined",
+          "chapter_changed",
+          "break_added"
+        ],
+        "type": "string"
+      },
+      "LayoutChanges": {
+        "additionalProperties": false,
+        "properties": {
+          "layout_changes": {
+            "items": {
+              "$ref": "#/components/schemas/LayoutChange"
+            },
+            "title": "Layout Changes",
+            "type": "array"
+          }
+        },
+        "title": "LayoutChanges",
+        "type": "object"
+      },
       "Leftover": {
         "additionalProperties": false,
         "properties": {
@@ -3697,6 +4142,122 @@
           "password"
         ],
         "title": "LoginInput",
+        "type": "object"
+      },
+      "ManuscriptEncoding": {
+        "enum": [
+          "utf-8",
+          "utf-16",
+          "utf-16-le",
+          "utf-16-be",
+          "gb18030",
+          "big5"
+        ],
+        "type": "string"
+      },
+      "ManuscriptEntryKind": {
+        "enum": [
+          "chapter",
+          "front",
+          "volume_head"
+        ],
+        "type": "string"
+      },
+      "ManuscriptFinding": {
+        "enum": [
+          "contents",
+          "undefined_number",
+          "added_number",
+          "emphasis",
+          "footnote",
+          "endnote",
+          "comment",
+          "table",
+          "object",
+          "text_box",
+          "ruby",
+          "tracked_change",
+          "deleted_text",
+          "hidden_text",
+          "manual_break",
+          "link",
+          "field_instruction",
+          "empty_field",
+          "header_footer",
+          "control_break",
+          "control_removed",
+          "unknown_element",
+          "paragraph_cut",
+          "corrected_heading",
+          "excluded",
+          "sections"
+        ],
+        "type": "string"
+      },
+      "ManuscriptKind": {
+        "enum": [
+          "text",
+          "markdown",
+          "word"
+        ],
+        "type": "string"
+      },
+      "ManuscriptPreview": {
+        "additionalProperties": false,
+        "properties": {
+          "choices": {
+            "$ref": "#/components/schemas/ImportChoices"
+          },
+          "encoding": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ManuscriptEncoding"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/EntryPreview"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "file_hash": {
+            "title": "File Hash",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ManuscriptKind"
+          },
+          "report": {
+            "$ref": "#/components/schemas/ImportReport"
+          },
+          "sample": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Sample",
+            "type": "array"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "encoding",
+          "sample",
+          "file_hash",
+          "token",
+          "entries",
+          "choices",
+          "report"
+        ],
+        "title": "ManuscriptPreview",
         "type": "object"
       },
       "Message": {
@@ -4273,7 +4834,8 @@
           "generated",
           "author",
           "edited",
-          "mixed"
+          "mixed",
+          "imported"
         ],
         "type": "string"
       },
@@ -4569,6 +5131,13 @@
         ],
         "title": "OutlineTree",
         "type": "object"
+      },
+      "OutputForm": {
+        "enum": [
+          "novel",
+          "screenplay"
+        ],
+        "type": "string"
       },
       "PasswordInput": {
         "properties": {
@@ -5145,6 +5714,41 @@
         "maxLength": 4000,
         "minLength": 1,
         "type": "string"
+      },
+      "RemovedManuscript": {
+        "additionalProperties": false,
+        "properties": {
+          "kept_scene_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Kept Scene Ids",
+            "type": "array"
+          },
+          "layout_changes": {
+            "items": {
+              "$ref": "#/components/schemas/LayoutChange"
+            },
+            "title": "Layout Changes",
+            "type": "array"
+          },
+          "removed_scene_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Removed Scene Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "removed_scene_ids",
+          "kept_scene_ids",
+          "layout_changes"
+        ],
+        "title": "RemovedManuscript",
+        "type": "object"
       },
       "ResolvedEntity": {
         "properties": {
@@ -6001,7 +6605,8 @@
           "chosen",
           "before_replace",
           "conflict",
-          "base"
+          "base",
+          "imported"
         ],
         "type": "string"
       },
@@ -6225,6 +6830,7 @@
         "type": "object"
       },
       "SceneDetail": {
+        "additionalProperties": false,
         "properties": {
           "brief": {
             "$ref": "#/components/schemas/SceneBrief-Output"
@@ -6290,6 +6896,13 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "layout_changes": {
+            "items": {
+              "$ref": "#/components/schemas/LayoutChange"
+            },
+            "title": "Layout Changes",
+            "type": "array"
           },
           "missing_cards": {
             "$ref": "#/components/schemas/MissingSceneCards"
@@ -6928,6 +7541,53 @@
         },
         "maxItems": 20,
         "type": "array"
+      },
+      "SourcePlace": {
+        "additionalProperties": false,
+        "properties": {
+          "end": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line"
+          },
+          "paragraph": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paragraph"
+          },
+          "part": {
+            "title": "Part",
+            "type": "string"
+          }
+        },
+        "required": [
+          "part"
+        ],
+        "title": "SourcePlace",
+        "type": "object"
       },
       "State": {
         "enum": [
@@ -7999,6 +8659,9 @@
               }
             ]
           },
+          "format": {
+            "$ref": "#/components/schemas/VersionFormat"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -8067,6 +8730,18 @@
             "title": "Scene Id",
             "type": "string"
           },
+          "source_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Version Id"
+          },
           "stop": {
             "anyOf": [
               {
@@ -8103,6 +8778,8 @@
         "required": [
           "id",
           "scene_id",
+          "format",
+          "source_version_id",
           "origin",
           "saved_as",
           "parent_ids",
@@ -8118,6 +8795,13 @@
         ],
         "title": "VersionDetail",
         "type": "object"
+      },
+      "VersionFormat": {
+        "enum": [
+          "prose",
+          "screenplay"
+        ],
+        "type": "string"
       },
       "VersionSummary": {
         "properties": {
@@ -8150,6 +8834,9 @@
                 "type": "null"
               }
             ]
+          },
+          "format": {
+            "$ref": "#/components/schemas/VersionFormat"
           },
           "id": {
             "format": "uuid",
@@ -8209,6 +8896,18 @@
             "title": "Scene Id",
             "type": "string"
           },
+          "source_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Version Id"
+          },
           "stop": {
             "anyOf": [
               {
@@ -8245,6 +8944,8 @@
         "required": [
           "id",
           "scene_id",
+          "format",
+          "source_version_id",
           "origin",
           "saved_as",
           "parent_ids",
@@ -11048,6 +11749,201 @@
         "summary": "Restore Idea"
       }
     },
+    "/api/projects/{project_id}/manuscript-import": {
+      "post": {
+        "operationId": "confirm_api_projects__project_id__manuscript_import_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "accepted_difference": {
+                    "type": "integer"
+                  },
+                  "choices": {
+                    "contentMediaType": "application/json",
+                    "contentSchema": {
+                      "$ref": "#/components/schemas/ImportChoices"
+                    },
+                    "type": "string"
+                  },
+                  "encoding": {
+                    "$ref": "#/components/schemas/ManuscriptEncoding"
+                  },
+                  "file": {
+                    "format": "binary",
+                    "type": "string"
+                  },
+                  "token": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file",
+                  "token"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportedManuscript"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Confirm"
+      }
+    },
+    "/api/projects/{project_id}/manuscript-import/preview": {
+      "post": {
+        "operationId": "preview_api_projects__project_id__manuscript_import_preview_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "choices": {
+                    "contentMediaType": "application/json",
+                    "contentSchema": {
+                      "$ref": "#/components/schemas/ImportChoices"
+                    },
+                    "type": "string"
+                  },
+                  "encoding": {
+                    "$ref": "#/components/schemas/ManuscriptEncoding"
+                  },
+                  "file": {
+                    "format": "binary",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManuscriptPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview"
+      }
+    },
+    "/api/projects/{project_id}/manuscript-import/{import_id}": {
+      "delete": {
+        "operationId": "remove_api_projects__project_id__manuscript_import__import_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "import_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Import Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemovedManuscript"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove"
+      }
+    },
     "/api/projects/{project_id}/outline/nodes": {
       "get": {
         "description": "Return the live outline or one page of deletion roots and their subtrees.",
@@ -11963,6 +12859,15 @@
               ],
               "title": "Scene Id"
             }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/VersionFormat",
+              "default": "prose"
+            }
           }
         ],
         "responses": {
@@ -12027,7 +12932,14 @@
           }
         ],
         "responses": {
-          "204": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LayoutChanges"
+                }
+              }
+            },
             "description": "Successful Response"
           },
           "422": {
@@ -12193,6 +13105,15 @@
               "title": "Deleted",
               "type": "boolean"
             }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/VersionFormat",
+              "default": "prose"
+            }
           }
         ],
         "responses": {
@@ -12240,6 +13161,15 @@
               "format": "uuid",
               "title": "Project Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/VersionFormat",
+              "default": "prose"
             }
           }
         ],
@@ -12379,6 +13309,15 @@
               "title": "Deleted",
               "type": "boolean"
             }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/VersionFormat",
+              "default": "prose"
+            }
           }
         ],
         "responses": {
@@ -12426,6 +13365,15 @@
               "format": "uuid",
               "title": "Project Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/VersionFormat",
+              "default": "prose"
             }
           }
         ],
@@ -12486,6 +13434,15 @@
               "format": "uuid",
               "title": "Project Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/VersionFormat",
+              "default": "prose"
             }
           }
         ],
@@ -12746,6 +13703,15 @@
               "title": "Deleted",
               "type": "boolean"
             }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/VersionFormat",
+              "default": "prose"
+            }
           }
         ],
         "responses": {
@@ -12797,6 +13763,15 @@
               "format": "uuid",
               "title": "Project Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/VersionFormat",
+              "default": "prose"
             }
           }
         ],
@@ -12894,6 +13869,15 @@
               "title": "Project Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/VersionFormat",
+              "default": "prose"
+            }
           }
         ],
         "responses": {
@@ -12955,6 +13939,15 @@
               "title": "Deleted",
               "type": "boolean"
             }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/VersionFormat",
+              "default": "prose"
+            }
           }
         ],
         "responses": {
@@ -13012,6 +14005,15 @@
               "format": "uuid",
               "title": "Project Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/VersionFormat",
+              "default": "prose"
             }
           }
         ],

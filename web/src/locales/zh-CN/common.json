@@ -224,6 +224,7 @@
       "author": "我写的",
       "edited": "改过的",
       "generated": "生成的",
+      "imported": "导入的",
       "mixed": "拼稿"
     },
     "SavedAs": {
@@ -232,7 +233,81 @@
       "chosen": "已选定",
       "conflict": "冲突时存档",
       "generated": "生成",
+      "imported": "导入时存档",
       "kept": "已留存"
+    },
+    "LayoutChangeCode": {
+      "break_added": "已添加场景分隔",
+      "chapter_changed": "场景的章节归属已改变",
+      "chapter_transferred": "章节起点已移动",
+      "marks_restored": "已恢复分组标记",
+      "scene_joined": "场景已并入章节",
+      "start_retained": "章或卷的起点保持不变",
+      "volume_changed": "章节的卷归属已改变",
+      "volume_closed": "卷已关闭",
+      "volume_empty": "此卷没有章节",
+      "volume_moved": "本卷随章节移动",
+      "volume_transferred": "卷的起点已移动"
+    },
+    "ManuscriptKind": {
+      "text": "纯文本",
+      "markdown": "Markdown",
+      "word": "Word"
+    },
+    "ManuscriptEncoding": {
+      "utf-8": "UTF-8",
+      "utf-16": "UTF-16",
+      "utf-16-le": "UTF-16 小端",
+      "utf-16-be": "UTF-16 大端",
+      "gb18030": "GB18030",
+      "big5": "Big5"
+    },
+    "ManuscriptEntryKind": {
+      "chapter": "章",
+      "front": "第一章之前",
+      "volume_head": "卷首"
+    },
+    "EntryPlacement": {
+      "scene": "新建场景",
+      "front_matter": "卷首资料",
+      "prepend": "放到第一章开头",
+      "omit": "不导入"
+    },
+    "ManuscriptFinding": {
+      "contents": "疑似目录",
+      "undefined_number": "无法识别的自动编号",
+      "added_number": "已写出的自动编号",
+      "emphasis": "强调格式",
+      "footnote": "脚注",
+      "endnote": "尾注",
+      "comment": "批注",
+      "table": "表格",
+      "object": "图形或对象",
+      "text_box": "文本框",
+      "ruby": "注音",
+      "tracked_change": "修订",
+      "deleted_text": "删除或移走的文字",
+      "hidden_text": "隐藏文字",
+      "manual_break": "手动换行",
+      "link": "链接",
+      "field_instruction": "域指令",
+      "empty_field": "无已存结果的域",
+      "header_footer": "页眉或页脚",
+      "control_break": "改为换行的控制字符",
+      "control_removed": "移除的控制字符",
+      "unknown_element": "未识别的元素",
+      "paragraph_cut": "长段落分段",
+      "corrected_heading": "原标题",
+      "excluded": "选择不导入",
+      "sections": "保留在章内的节"
+    },
+    "OutputForm": {
+      "novel": "小说",
+      "screenplay": "剧本"
+    },
+    "VersionFormat": {
+      "prose": "正文",
+      "screenplay": "剧本"
     },
     "ContextCutKind": {
       "cast": "人物与设定",
