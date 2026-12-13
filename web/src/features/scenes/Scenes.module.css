@@ -51,6 +51,10 @@
   min-block-size: calc(100dvh - var(--size-header-row));
 }
 
+.planColumns[data-expanded] .involved {
+  display: none;
+}
+
 .plan,
 .order {
   min-inline-size: var(--space-0);
@@ -143,7 +147,7 @@
 }
 
 @media (--breakpoint-details) {
-  .planColumns {
+  .planColumns:not([data-expanded]) {
     grid-template-columns: var(--layout-details-columns);
   }
 

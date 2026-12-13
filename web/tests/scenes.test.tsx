@@ -75,8 +75,14 @@ it("shows loading before the empty scene welcome", async () => {
     }),
   );
   const { container } = await renderWithProviders({ path: route });
-  expect((await screen.findAllByText("Loading…"))[0]).toBeVisible();
-  release();
+  try {
+    const sidebar = await screen.findByRole("region", {
+      name: "Reading order",
+    });
+    expect(within(sidebar).getByRole("status")).toHaveTextContent("Loading…");
+  } finally {
+    release();
+  }
   expect(
     await screen.findByRole("heading", { name: "Start with a scene" }),
   ).toBeVisible();

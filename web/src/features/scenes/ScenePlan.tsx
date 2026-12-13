@@ -85,6 +85,7 @@ export function ScenePlan({
   const [discardFailed, setDiscardFailed] = useState(false);
   const [saved, setSaved] = useState(false);
   const [showCover, setShowCover] = useState(true);
+  const [expanded, setExpanded] = useState(false);
   const ids = Array.from(
     new Set([
       ...cast.map(({ character_id }) => character_id),
@@ -179,7 +180,7 @@ export function ScenePlan({
           : cast.map((member) => member.character_id);
 
   return (
-    <div className={styles.planColumns}>
+    <div className={styles.planColumns} data-expanded={expanded || undefined}>
       <section className={styles.plan} aria-labelledby="scene-title">
         <div className={styles.titleLine}>
           <h1 id="scene-title" lang={project.writing_language}>
@@ -205,14 +206,14 @@ export function ScenePlan({
           }}
         >
           <Field
-            variant="ruled"
+            variant={expanded ? undefined : "ruled"}
             label={t("scenes:notes")}
             error={errors["brief.notes"]}
             control={(props) => (
               <GrowingTextarea
                 {...props}
-                variant="ruled"
-                rows={4}
+                variant={expanded ? "standard" : "ruled"}
+                rows={expanded ? 2 : 4}
                 limit={4000}
                 lang={project.writing_language}
                 value={notes}
@@ -255,7 +256,10 @@ export function ScenePlan({
               </QuietAction>
             )}
           </div>
-          <details className={styles.details}>
+          <details
+            className={styles.details}
+            onToggle={(event) => setExpanded(event.currentTarget.open)}
+          >
             <summary>{t("scenes:more")}</summary>
             <Field
               label={labels.nodes}
