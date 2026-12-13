@@ -89,6 +89,25 @@ for (const { locale, width, height, messages, byKeyboard } of layouts) {
     ).toBeVisible();
     await expect(page.getByText(messages.exclusions)).toBeVisible();
     await snapshot(page, `${prefix}-whole-project`);
+    const exportRegion = page.getByRole("region", { name: messages.export });
+    const importRegion = page.getByRole("region", {
+      name: messages.import,
+      exact: true,
+    });
+    const exportBox = await exportRegion.boundingBox();
+    const importBox = await importRegion.boundingBox();
+    expect((exportBox?.width ?? 0) / (importBox?.width ?? 1)).toBeCloseTo(
+      1.15,
+      2,
+    );
+    if (locale === "en" && width === 1366) {
+      await page.setViewportSize({ width: 1100, height });
+      await expect(importRegion).toHaveCSS("border-inline-start-width", "0px");
+      expect((await importRegion.boundingBox())?.x).toBe(
+        (await exportRegion.boundingBox())?.x,
+      );
+      await page.setViewportSize({ width, height });
+    }
 
     const markdown = page.getByRole("radio", { name: messages.markdown });
     if (byKeyboard) await markdown.press("Space");
