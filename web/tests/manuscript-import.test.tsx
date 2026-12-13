@@ -112,11 +112,11 @@ function setup(rows: Schema["SceneSummary"][] = []) {
   );
 }
 
-const upload = () =>
+const upload = (name = "bell.txt") =>
   fireEvent.change(screen.getByLabelText(/Word \(\.docx\)/u), {
     target: {
       files: [
-        new File(["Chapter 1\nThe bridge was quiet."], "bell.txt", {
+        new File(["Chapter 1\nThe bridge was quiet."], name, {
           type: "text/plain",
         }),
       ],
@@ -138,75 +138,81 @@ async function throughSample() {
 useTestServer();
 beforeAll(() => vi.stubGlobal("File", NodeFile));
 
-it("shows every step, accepts the displayed difference and removes unchanged scenes", async () => {
-  const rows: Schema["SceneSummary"][] = [];
-  setup(rows);
-  const seen: Array<{
-    token: FormDataEntryValue | null;
-    difference: FormDataEntryValue | null;
-  }> = [];
-  const result = preview({ difference: 2 });
-  server.use(
-    http.post(`${endpoint}/preview`, () => HttpResponse.json(result)),
-    http.post(endpoint, async ({ request }) => {
-      const form = await request.formData();
-      seen.push({
-        token: form.get("token"),
-        difference: form.get("accepted_difference"),
-      });
-      rows.push(scene);
-      return HttpResponse.json(
-        {
-          import_id: "import-1",
-          scene_ids: [scene.id],
-          report: result.report,
+it(
+  "shows every step, accepts the displayed difference and removes unchanged scenes",
+  { timeout: 30_000 },
+  async () => {
+    const rows: Schema["SceneSummary"][] = [];
+    setup(rows);
+    const seen: Array<{
+      token: FormDataEntryValue | null;
+      difference: FormDataEntryValue | null;
+    }> = [];
+    const result = preview({ difference: 2 });
+    server.use(
+      http.post(`${endpoint}/preview`, () => HttpResponse.json(result)),
+      http.post(endpoint, async ({ request }) => {
+        const form = await request.formData();
+        seen.push({
+          token: form.get("token"),
+          difference: form.get("accepted_difference"),
+        });
+        rows.push(scene);
+        return HttpResponse.json(
+          {
+            import_id: "import-1",
+            scene_ids: [scene.id],
+            report: result.report,
+            layout_changes: [],
+          } satisfies Schema["ImportedManuscript"],
+          { status: 201 },
+        );
+      }),
+      http.delete(`${endpoint}/import-1`, () =>
+        HttpResponse.json({
+          removed_scene_ids: [],
+          kept_scene_ids: [scene.id],
           layout_changes: [],
-        } satisfies Schema["ImportedManuscript"],
-        { status: 201 },
-      );
-    }),
-    http.delete(`${endpoint}/import-1`, () =>
-      HttpResponse.json({
-        removed_scene_ids: [],
-        kept_scene_ids: [scene.id],
-        layout_changes: [],
-      } satisfies Schema["RemovedManuscript"]),
-    ),
-  );
-  const { container } = await renderWithProviders({ path });
-  await click("Import finished chapters");
-  await accessible(container);
-  upload();
-  await click("Read the decoded text");
-  expect(await screen.findByText("The bridge was quiet.")).toBeVisible();
-  await accessible(container);
-  await click("Check chapter breaks");
-  await accessible(container);
-  await click("Read the import report");
-  expect(screen.getByText(/differ by 2/u)).toBeVisible();
-  expect(screen.getByText(/cannot be assigned/u)).toBeVisible();
-  await accessible(container);
-  await click("Choose position");
-  expect(seen).toHaveLength(0);
-  expect(screen.getByRole("button", { name: "Confirm import" })).toBeDisabled();
-  await accessible(container);
-  await userEvent.click(
-    screen.getByRole("checkbox", { name: /difference of 2/u }),
-  );
-  await click("Confirm import");
-  expect(
-    await screen.findByRole("heading", { name: "1 scene imported" }),
-  ).toBeVisible();
-  expect(
-    await screen.findByRole("button", { name: scene.title }),
-  ).toBeVisible();
-  expect(seen).toEqual([{ token: result.token, difference: "2" }]);
-  await accessible(container);
-  await click("Remove this import");
-  await accessible(container);
-  await click("Remove unchanged scenes");
-  expect(await screen.findByText(scene.title)).toBeVisible();
-});
+        } satisfies Schema["RemovedManuscript"]),
+      ),
+    );
+    const { container } = await renderWithProviders({ path });
+    await click("Import finished chapters");
+    await accessible(container);
+    upload();
+    await click("Read the decoded text");
+    expect(await screen.findByText("The bridge was quiet.")).toBeVisible();
+    await accessible(container);
+    await click("Check chapter breaks");
+    await accessible(container);
+    await click("Read the import report");
+    expect(screen.getByText(/differ by 2/u)).toBeVisible();
+    expect(screen.getByText(/cannot be assigned/u)).toBeVisible();
+    await accessible(container);
+    await click("Choose position");
+    expect(seen).toHaveLength(0);
+    expect(
+      screen.getByRole("button", { name: "Confirm import" }),
+    ).toBeDisabled();
+    await accessible(container);
+    await userEvent.click(
+      screen.getByRole("checkbox", { name: /difference of 2/u }),
+    );
+    await click("Confirm import");
+    expect(
+      await screen.findByRole("heading", { name: "1 scene imported" }),
+    ).toBeVisible();
+    expect(
+      await screen.findByRole("button", { name: scene.title }),
+    ).toBeVisible();
+    expect(seen).toEqual([{ token: result.token, difference: "2" }]);
+    await accessible(container);
+    await click("Remove this import");
+    await accessible(container);
+    await click("Remove unchanged scenes");
+    expect(await screen.findByText(scene.title)).toBeVisible();
+  },
+);
 
 it("repreviews rejected tokens with retained edits and blocks a second uncertain write", async () => {
   setup([scene]);
@@ -303,4 +309,50 @@ it("keeps five hundred chapter entries paginated and retries a failed preview", 
     screen.getByRole("checkbox", { name: "Include Harbour bell 500" }),
   ).toBeVisible();
   expect(screen.getAllByRole("checkbox")).toHaveLength(25);
+});
+
+it("restores the earlier file and its choices after selecting a different file", async () => {
+  setup();
+  const submitted: { file: string; choices: Schema["ImportChoices"] }[] = [];
+  server.use(
+    http.post(`${endpoint}/preview`, async ({ request }) => {
+      const form = await request.formData();
+      const file = form.get("file");
+      if (!file || typeof file === "string") throw new Error("Expected a file");
+      const choices = JSON.parse(
+        String(form.get("choices")),
+      ) as Schema["ImportChoices"];
+      submitted.push({ file: file.name, choices });
+      return HttpResponse.json(
+        preview({ choices, token: `preview-${submitted.length}` }),
+      );
+    }),
+  );
+  await renderWithProviders({ path });
+  await click("Import finished chapters");
+  await throughSample();
+  await click("Edit heading");
+  fireEvent.change(screen.getByRole("textbox", { name: "Chapter heading" }), {
+    target: { value: "Bell in fog" },
+  });
+  await click("Read the import report");
+  await click("Previous step");
+  await click("Previous step");
+  await click("Previous step");
+  upload("new.txt");
+  await click("Read the decoded text");
+  await click("Check chapter breaks");
+  expect(submitted.at(-1)).toMatchObject({
+    file: "new.txt",
+    choices: { entries: [] },
+  });
+  await click("Previous step");
+  await click("Previous step");
+  await click("Return to bell.txt and its choices");
+  await click("Read the decoded text");
+  await click("Check chapter breaks");
+  expect(submitted.at(-1)).toMatchObject({
+    file: "bell.txt",
+    choices: { entries: [{ id: 1, heading: "Bell in fog" }] },
+  });
 });

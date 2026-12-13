@@ -98,7 +98,7 @@ export function Chapters({
   refreshingSplit: boolean;
 }) {
   const { t } = useTranslation();
-  const { number, heading, place } = useImportLabels();
+  const { heading, place } = useImportLabels();
   const [page, setPage] = useState(0);
   const [choosingMarker, setChoosingMarker] = useState(
     Boolean(selection.rules.marker),
