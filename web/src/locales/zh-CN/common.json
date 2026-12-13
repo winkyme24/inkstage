@@ -251,6 +251,7 @@
       "marks_restored": "已恢复分组标记",
       "scene_joined": "场景已并入章节",
       "start_retained": "章或卷的起点保持不变",
+      "import_start_available": "可查看导入时的原分组",
       "volume_changed": "章节的卷归属已改变",
       "volume_closed": "卷已关闭",
       "volume_empty": "此卷没有章节",

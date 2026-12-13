@@ -24,6 +24,7 @@ from app.services.output_data import (
 )
 from app.services.output_grouping import (
     leave_out_without_group_changes,
+    record_import_deletions,
     revise_grouping,
 )
 from app.services.projects import ProjectChildRepository, project_repository
@@ -49,9 +50,6 @@ class ImportedLayout:
     created_at: datetime | None
 
 
-_MANUSCRIPT_RECEIPTS = "_manuscript_receipts"
-
-
 class OutputLayouts:
     def __init__(self, session: AsyncSession, project: Project) -> None:
         self.session = session
@@ -71,28 +69,13 @@ class OutputLayouts:
         if row is None:
             return Layout(settings_type(), [])
         return Layout(
-            settings_type.model_validate(
-                {
-                    key: value
-                    for key, value in row.settings.items()
-                    if key != _MANUSCRIPT_RECEIPTS
-                },
-                context=STORED_TEXT,
-            ),
+            settings_type.model_validate(row.settings, context=STORED_TEXT),
             [
                 LayoutMark.model_validate(mark, context=STORED_TEXT)
                 for mark in row.marks
             ],
             row.revision,
         )
-
-    @staticmethod
-    def _manuscript_receipts(row: OutputLayout | None) -> dict[str, object]:
-        stored = row.settings.get(_MANUSCRIPT_RECEIPTS) if row is not None else None
-        return dict(stored) if isinstance(stored, dict) else {}
-
-    async def manuscript_receipts(self) -> dict[str, object]:
-        return self._manuscript_receipts((await self._rows()).get("novel"))
 
     async def get(self, form: OutputForm) -> Layout:
         layout = self._layout((await self._rows()).get(form), form)
@@ -142,15 +125,9 @@ class OutputLayouts:
         row: OutputLayout | None,
         layout: Layout,
         records: dict[UUID, ActRecord],
-        manuscript_receipts: dict[str, object] | None = None,
     ) -> None:
-        settings = layout.settings.model_dump(mode="json")
-        if manuscript_receipts is None:
-            manuscript_receipts = self._manuscript_receipts(row)
-        if manuscript_receipts:
-            settings[_MANUSCRIPT_RECEIPTS] = manuscript_receipts
         values = {
-            "settings": settings,
+            "settings": layout.settings.model_dump(mode="json"),
             "marks": [mark.model_dump(mode="json") for mark in layout.marks],
             "act_records": [
                 record.model_dump(mode="json") for record in records.values()
@@ -175,7 +152,8 @@ class OutputLayouts:
         marks: list[LayoutMark],
         revision: int,
         *,
-        manuscript_receipts: dict[str, object] | None = None,
+        record_deleted_marks: set[UUID] | None = None,
+        order_before_deletion: list[ReadingScene] | None = None,
     ) -> tuple[Layout, list[LayoutChange]]:
         from app.services.scenes import check_revision
 
@@ -188,6 +166,13 @@ class OutputLayouts:
         records = self._records(row, known)
         current = {mark.scene_id: mark for mark in old.marks}
         submitted = {mark.scene_id: mark for mark in marks}
+        notices = (
+            record_import_deletions(
+                order_before_deletion, record_deleted_marks, current, submitted, records
+            )
+            if order_before_deletion is not None and record_deleted_marks
+            else []
+        )
         toggled = {}
         for identifier in current.keys() | submitted.keys():
             baseline = current.get(identifier, LayoutMark(scene_id=identifier))
@@ -201,7 +186,6 @@ class OutputLayouts:
             else:
                 submitted[identifier] = before_toggle
 
-        notices: list[LayoutChange] = []
         order = await self._order() if toggled else []
         if toggled and not leave_out_without_group_changes(
             form, order, submitted, records, toggled
@@ -232,7 +216,7 @@ class OutputLayouts:
                     )
                 )
         layout = Layout(settings, list(submitted.values()), revision + 1)
-        await self._write(form, row, layout, records, manuscript_receipts)
+        await self._write(form, row, layout, records)
         return layout, notices
 
     @staticmethod

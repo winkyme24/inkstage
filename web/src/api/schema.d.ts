@@ -2699,7 +2699,7 @@ export interface components {
             volume?: string | null;
         };
         /** @enum {string} */
-        LayoutChangeCode: "chapter_transferred" | "volume_transferred" | "volume_empty" | "volume_changed" | "marks_restored" | "start_retained" | "volume_closed" | "volume_moved" | "scene_joined" | "chapter_changed" | "break_added";
+        LayoutChangeCode: "chapter_transferred" | "volume_transferred" | "volume_empty" | "volume_changed" | "marks_restored" | "start_retained" | "import_start_available" | "volume_closed" | "volume_moved" | "scene_joined" | "chapter_changed" | "break_added";
         /** LayoutChanges */
         LayoutChanges: {
             /** Layout Changes */
