@@ -61,7 +61,9 @@ it("keeps blocked drafts in memory and retains edits made during a save", async 
   );
   finish();
   await saved;
-  expect(store.list(scope.accountId)).toEqual([newer]);
+  expect(store.list(scope.accountId)).toEqual([
+    { ...newer, retryRequired: false },
+  ]);
   expect(store.discard(draft)).toBe(false);
   expect(store.discard(newer)).toBe(true);
 });
@@ -75,7 +77,7 @@ it("keeps a failed save and removes only a confirmed snapshot", async () => {
     }),
   ).rejects.toThrow("Failed write");
   expect(store.list(scope.accountId)).toEqual([
-    { ...draft, retryRequired: true },
+    { ...draft, retryRequired: true, failed: true },
   ]);
   await store.save(draft, async () => {});
   expect(store.list(scope.accountId)).toEqual([]);

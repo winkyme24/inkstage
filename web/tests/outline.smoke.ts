@@ -19,7 +19,7 @@ const languages = {
     child: "Sample crossing",
     parked: "Sample fragment",
     unplaced: "Unplaced",
-    conflict: "This version has changed",
+    conflict: /Two versions of/,
     keep: "Keep my draft",
     change: "A sample draft from this window.",
     remote: "A sample revision from another window.",
@@ -44,14 +44,14 @@ const languages = {
     child: "黎明前的渡船",
     parked: "值更人吞掉的半句话",
     unplaced: "未安放",
-    conflict: "当前版本已变化",
+    conflict: /有两份修改/,
     keep: "保留我的草稿",
     change: "这一段是当前窗口的草稿。",
     remote: "这一段由另一个窗口修改。",
     seedBody: "县里的封航令今早送到，北岸却还有一封急信等着摆渡。",
     seedPurpose: "让小满先认出票背的水线，再决定要不要把信交给水闸值守。",
     card: "回水渡口",
-    moreCards: ["磨边船票", "北岸水尺"],
+    moreCards: ["磨边船票", "北岸夜航旧例"],
     gap: "谁在票背画下了水线？",
     state: "节点状态",
     pin: "钉选",
@@ -152,7 +152,11 @@ for (const [locale, strings] of Object.entries(languages)) {
       const cardResponse = await page.request.post(
         `/api/projects/${project.id}/entities`,
         {
-          data: { kind: cardKinds[index], name },
+          data: {
+            kind: cardKinds[index],
+            name,
+            provenance: cardKinds[index] === "lore" ? "invented" : undefined,
+          },
         },
       );
       await expect(cardResponse).toBeOK();
