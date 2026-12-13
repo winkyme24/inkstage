@@ -753,6 +753,294 @@
         "title": "ConflictReplacement",
         "type": "object"
       },
+      "ContextBlockSize": {
+        "additionalProperties": false,
+        "properties": {
+          "block": {
+            "title": "Block",
+            "type": "integer"
+          },
+          "cache": {
+            "title": "Cache",
+            "type": "boolean"
+          },
+          "characters": {
+            "title": "Characters",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "block",
+          "characters",
+          "cache"
+        ],
+        "title": "ContextBlockSize",
+        "type": "object"
+      },
+      "ContextCut": {
+        "additionalProperties": false,
+        "properties": {
+          "ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Ids",
+            "type": "array"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ContextCutKind"
+          },
+          "omitted": {
+            "default": 0,
+            "title": "Omitted",
+            "type": "integer"
+          },
+          "shortened": {
+            "default": 0,
+            "title": "Shortened",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "ContextCut",
+        "type": "object"
+      },
+      "ContextCutKind": {
+        "enum": [
+          "style_notes",
+          "style_samples",
+          "outline",
+          "cast",
+          "earlier_text",
+          "picked_text",
+          "surroundings",
+          "next_text",
+          "reveal_lines"
+        ],
+        "type": "string"
+      },
+      "ContextPreview": {
+        "additionalProperties": false,
+        "properties": {
+          "budget_usd": {
+            "title": "Budget Usd",
+            "type": "string"
+          },
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "includes_earlier_reveals": {
+            "title": "Includes Earlier Reveals",
+            "type": "boolean"
+          },
+          "known_cost_usd": {
+            "title": "Known Cost Usd",
+            "type": "string"
+          },
+          "output_cap_tokens": {
+            "title": "Output Cap Tokens",
+            "type": "integer"
+          },
+          "selected_size": {
+            "$ref": "#/components/schemas/Size"
+          },
+          "sizes": {
+            "items": {
+              "$ref": "#/components/schemas/ContextSizePreview"
+            },
+            "title": "Sizes",
+            "type": "array"
+          },
+          "unknown_cost_calls": {
+            "title": "Unknown Cost Calls",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "selected_size",
+          "sizes",
+          "calls",
+          "output_cap_tokens",
+          "known_cost_usd",
+          "unknown_cost_calls",
+          "budget_usd",
+          "includes_earlier_reveals"
+        ],
+        "title": "ContextPreview",
+        "type": "object"
+      },
+      "ContextRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "approach_item_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 3,
+            "title": "Approach Item Ids",
+            "type": "array"
+          },
+          "author_note": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author Note"
+          },
+          "base_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Version Id"
+          },
+          "context_size": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Size"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "direction": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Direction"
+          },
+          "draft_revision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DraftRevision"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "earlier_scene_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 3,
+            "title": "Earlier Scene Ids",
+            "type": "array"
+          },
+          "instruction": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instruction"
+          },
+          "target_length": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SceneLength"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tool": {
+            "$ref": "#/components/schemas/SceneTool"
+          }
+        },
+        "required": [
+          "tool"
+        ],
+        "title": "ContextRequest",
+        "type": "object"
+      },
+      "ContextSizePreview": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "common_blocks": {
+            "items": {
+              "$ref": "#/components/schemas/ContextBlockSize"
+            },
+            "title": "Common Blocks",
+            "type": "array"
+          },
+          "common_characters": {
+            "title": "Common Characters",
+            "type": "integer"
+          },
+          "context_size": {
+            "$ref": "#/components/schemas/Size"
+          },
+          "cut_details": {
+            "items": {
+              "$ref": "#/components/schemas/ContextCut"
+            },
+            "title": "Cut Details",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "per_call_characters": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Per Call Characters",
+            "type": "array"
+          },
+          "pov_shortened": {
+            "title": "Pov Shortened",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "context_size",
+          "available",
+          "common_characters",
+          "limit",
+          "common_blocks",
+          "per_call_characters",
+          "cut_details",
+          "pov_shortened"
+        ],
+        "title": "ContextSizePreview",
+        "type": "object"
+      },
       "CredentialCreate": {
         "additionalProperties": false,
         "properties": {
@@ -6091,12 +6379,12 @@
           "context_size": {
             "$ref": "#/components/schemas/Size"
           },
-          "cuts": {
-            "additionalProperties": {
-              "type": "integer"
+          "cut_details": {
+            "items": {
+              "$ref": "#/components/schemas/ContextCut"
             },
-            "title": "Cuts",
-            "type": "object"
+            "title": "Cut Details",
+            "type": "array"
           },
           "earlier_text": {
             "items": {
@@ -6130,6 +6418,16 @@
             "title": "Model",
             "type": "string"
           },
+          "next_text": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EarlierText"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "node_revisions": {
             "additionalProperties": {
               "type": "integer"
@@ -6139,6 +6437,16 @@
             },
             "title": "Node Revisions",
             "type": "object"
+          },
+          "outline_map": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SceneOutlineMap"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "prompt_versions": {
             "items": {
@@ -6239,6 +6547,38 @@
       "SceneNote": {
         "maxLength": 200,
         "type": "string"
+      },
+      "SceneOutlineMap": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "minimum": 0.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "depth": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Depth"
+          },
+          "hash": {
+            "$ref": "#/components/schemas/Digest"
+          }
+        },
+        "required": [
+          "hash",
+          "depth",
+          "count"
+        ],
+        "title": "SceneOutlineMap",
+        "type": "object"
       },
       "ScenePatch": {
         "additionalProperties": false,
@@ -6435,6 +6775,15 @@
         "minLength": 1,
         "type": "string"
       },
+      "SceneTool": {
+        "enum": [
+          "scene_approaches",
+          "scene_write",
+          "scene_revise",
+          "scene_continue"
+        ],
+        "type": "string"
+      },
       "SetupInput": {
         "properties": {
           "display_name": {
@@ -6529,6 +6878,25 @@
           "refusal"
         ],
         "type": "string"
+      },
+      "StyleSample": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "text"
+        ],
+        "title": "StyleSample",
+        "type": "object"
       },
       "Tag": {
         "maxLength": 50,
@@ -7761,6 +8129,52 @@
           "text"
         ],
         "title": "VersionText",
+        "type": "object"
+      },
+      "Writing": {
+        "additionalProperties": false,
+        "properties": {
+          "context_size": {
+            "$ref": "#/components/schemas/Size",
+            "default": "standard"
+          },
+          "revealed_before": {
+            "default": "",
+            "maxLength": 1000,
+            "title": "Revealed Before",
+            "type": "string"
+          },
+          "revision": {
+            "default": 1,
+            "minimum": 1.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "scene_budget_usd": {
+            "default": "2",
+            "pattern": "^(0|[1-9][0-9]{0,8})(\\.[0-9]{1,9})?$",
+            "title": "Scene Budget Usd",
+            "type": "string"
+          },
+          "scene_length": {
+            "$ref": "#/components/schemas/SceneLength",
+            "default": 2500
+          },
+          "style_notes": {
+            "default": "",
+            "title": "Style Notes",
+            "type": "string"
+          },
+          "style_samples": {
+            "items": {
+              "$ref": "#/components/schemas/StyleSample"
+            },
+            "maxItems": 3,
+            "title": "Style Samples",
+            "type": "array"
+          }
+        },
+        "title": "Writing",
         "type": "object"
       }
     }
@@ -11727,6 +12141,66 @@
         "summary": "Choose Version"
       }
     },
+    "/api/projects/{project_id}/scenes/{scene_id}/context-preview": {
+      "post": {
+        "operationId": "preview_scene_context_api_projects__project_id__scenes__scene_id__context_preview_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContextRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContextPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Scene Context"
+      }
+    },
     "/api/projects/{project_id}/scenes/{scene_id}/draft": {
       "get": {
         "operationId": "get_draft_api_projects__project_id__scenes__scene_id__draft_get",
@@ -12517,6 +12991,94 @@
           }
         },
         "summary": "Replace Project Settings"
+      }
+    },
+    "/api/projects/{project_id}/writing": {
+      "get": {
+        "operationId": "get_writing_api_projects__project_id__writing_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Writing"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Writing"
+      },
+      "put": {
+        "operationId": "put_writing_api_projects__project_id__writing_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Writing"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Writing"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Writing"
       }
     },
     "/api/setup": {

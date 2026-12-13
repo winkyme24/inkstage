@@ -27,6 +27,24 @@ type DraftRevision = Annotated[StrictInt, Field(ge=0, le=2**31 - 1)]
 type Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 type Size = Literal["standard", "wide"]
 type ProseText = Annotated[UserText, Field(max_length=30_000)]
+type ContextCutKind = Literal[
+    "style_notes",
+    "style_samples",
+    "outline",
+    "cast",
+    "earlier_text",
+    "picked_text",
+    "surroundings",
+    "next_text",
+    "reveal_lines",
+]
+
+
+class ContextCut(StrictFields):
+    kind: ContextCutKind
+    ids: list[UUID] = Field(default_factory=list)
+    omitted: int = 0
+    shortened: int = 0
 
 
 def hash_text(text: str) -> str:
@@ -115,14 +133,22 @@ class EarlierText(StrictFields):
     characters: Annotated[StrictInt, Field(ge=0)]
 
 
-class SceneManifest(StrictFields):
+class SceneOutlineMap(StrictFields):
+    hash: Digest
+    depth: Annotated[StrictInt, Field(ge=0)] | None
+    count: Annotated[StrictInt, Field(ge=0)]
+
+
+class SceneContextManifest(StrictFields):
     # Only structured identifiers and measurements from context assembly belong here.
     schema_version: Literal[1] = 1
+    outline_map: SceneOutlineMap | None = None
     node_revisions: dict[UUID, int] = Field(default_factory=dict)
     entity_revisions: dict[UUID, int] = Field(default_factory=dict)
     reveal_scene_ids: list[UUID] = Field(default_factory=list)
     rule_ids: list[UUID] = Field(default_factory=list)
     earlier_text: list[EarlierText] = Field(default_factory=list)
+    next_text: EarlierText | None = None
     style_hash: Digest | None = None
     style_lengths: list[int] = Field(default_factory=list)
     scene_revision: int
@@ -131,7 +157,17 @@ class SceneManifest(StrictFields):
     instruction_hash: Digest | None = None
     base_version_id: UUID | None = None
     prompt_versions: list[int] = Field(default_factory=list)
+    cut_details: list[ContextCut] = Field(default_factory=list)
+
+
+class SceneManifest(SceneContextManifest):
     provider: Annotated[str, Field(pattern=r"^[a-zA-Z0-9_.:-]{1,64}$")]
     model: Annotated[str, Field(pattern=r"^[a-zA-Z0-9_./:-]{1,255}$")]
     call_id: UUID
-    cuts: dict[Annotated[int, Field(ge=0, le=9)], int] = Field(default_factory=dict)
+
+    @classmethod
+    def from_storage(cls, data: dict[str, object]) -> Self:
+        # Early stored manifests used a second, unstructured cuts field.
+        return cls.model_validate(
+            {key: value for key, value in data.items() if key != "cuts"}
+        )

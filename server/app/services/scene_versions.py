@@ -494,8 +494,9 @@ class SceneVersions:
         earlier = ProjectChildRepository(
             session, SceneVersion, project, SceneVersion.format == "prose"
         )
-        for entry in manifest.earlier_text:
-            await earlier.get(entry.version_id)
+        for entry in [*manifest.earlier_text, manifest.next_text]:
+            if entry is not None:
+                await earlier.get(entry.version_id)
         if manifest.base_version_id is not None:
             await self._versions(scene.id, erased=True).get(manifest.base_version_id)
         if manifest.approach_item_id is not None:

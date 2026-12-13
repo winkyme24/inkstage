@@ -230,6 +230,23 @@
       "generated": "Generated",
       "kept": "Kept"
     },
+    "ContextCutKind": {
+      "cast": "Cast",
+      "earlier_text": "Earlier text",
+      "next_text": "Next text",
+      "outline": "Outline",
+      "picked_text": "Picked text",
+      "reveal_lines": "Reveal lines",
+      "style_notes": "Style notes",
+      "style_samples": "Style samples",
+      "surroundings": "Surroundings"
+    },
+    "SceneTool": {
+      "scene_approaches": "Plan approaches",
+      "scene_continue": "Continue scene",
+      "scene_revise": "Revise scene",
+      "scene_write": "Write scene"
+    },
     "SceneStatus": {
       "draft": "Draft",
       "idea": "Idea"
