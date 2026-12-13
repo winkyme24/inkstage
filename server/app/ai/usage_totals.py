@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.sql.selectable import Subquery
 
-from app.ai.metering import calls, month_bounds, pending_calls, usage
+from app.ai.metering import actions, calls, month_bounds, pending_calls, usage
 from app.core.ownership import OwnedRepository, VisibleRows, read_from_visible
 from app.db.models import Credential, ModelCall, ModelCallPending
 from app.db.types import nusd_to_usd_str
@@ -66,6 +66,15 @@ class MonthlyTotals:
     credentials: dict[UUID, CostTotals]
     models: dict[tuple[str, str], CostTotals]
     labels: dict[UUID, str]
+
+
+def pending_with_action_status(pending: Subquery, action_rows: Subquery) -> Subquery:
+    # A stopped action may still have a producer saving its final usage.
+    return (
+        select(pending, (action_rows.c.status == "running").label("unsettled"))
+        .join(action_rows, action_rows.c.id == pending.c.action_id)
+        .subquery()
+    )
 
 
 WORD_BITS = 32
@@ -133,9 +142,14 @@ async def _group_totals(
     pending_filters: tuple[ColumnElement[bool], ...] | None = None,
 ) -> dict[tuple[object, ...], CostTotals]:
     def grouped(
-        selected: Subquery, lines: Subquery, pending: Subquery | None = None
+        selected: Subquery,
+        lines: Subquery,
+        pending: Subquery | None = None,
+        action_rows: Subquery | None = None,
     ) -> Select[Any]:
         if pending is not None:
+            assert action_rows is not None
+            pending = pending_with_action_status(pending, action_rows)
             fields = (
                 "id",
                 "created_at",
@@ -151,7 +165,11 @@ async def _group_totals(
                     false().label("unsettled"),
                 )
                 .union_all(
-                    select(*(pending.c[name] for name in fields), false(), true())
+                    select(
+                        *(pending.c[name] for name in fields),
+                        false(),
+                        pending.c.unsettled,
+                    )
                 )
                 .subquery()
             )
@@ -182,7 +200,10 @@ async def _group_totals(
         usage(session, owner).visible_rows(),
     )
     if pending_filters is not None:
-        sources += (pending_calls(session, owner).visible_rows(*pending_filters),)
+        sources += (
+            pending_calls(session, owner).visible_rows(*pending_filters),
+            actions(session, owner).visible_rows(),
+        )
     result = await read_from_visible(session, grouped, *sources)
     totals: dict[tuple[object, ...], CostTotals] = {}
     for row in result.mappings():

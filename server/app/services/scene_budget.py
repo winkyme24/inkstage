@@ -9,8 +9,13 @@ from sqlalchemy import Select, false, select, true
 from sqlalchemy.orm import load_only
 from sqlalchemy.sql.selectable import Subquery
 
-from app.ai.metering import calls, pending_calls
-from app.ai.usage_totals import CostTotals, action_cost_totals, call_cost_total
+from app.ai.metering import actions, calls, pending_calls
+from app.ai.usage_totals import (
+    CostTotals,
+    action_cost_totals,
+    call_cost_total,
+    pending_with_action_status,
+)
 from app.core.errors import AppError
 from app.core.ownership import read_from_visible
 from app.db.base import utc_now
@@ -84,25 +89,40 @@ async def scene_spend(
     batch = {row.action_id: row for row in relevant if "scene_ids" in row.anchor}
     call_ids: list[UUID] = []
     unsettled_calls = 0
+    unknown_calls = 0
     if batch:
 
         def attempts(
-            finished: Subquery, pending: Subquery
-        ) -> Select[UUID, UUID, int, bool]:
+            finished: Subquery, pending: Subquery, action_rows: Subquery
+        ) -> Select[UUID, UUID, int, bool, bool]:
             # Observe each attempt on only one side of its atomic settlement.
+            pending = pending_with_action_status(pending, action_rows)
             rows = (
                 select(
                     finished.c.id,
                     finished.c.action_id,
                     finished.c.attempt,
                     false().label("pending"),
+                    false().label("unsettled"),
                 )
                 .union_all(
-                    select(pending.c.id, pending.c.action_id, pending.c.attempt, true())
+                    select(
+                        pending.c.id,
+                        pending.c.action_id,
+                        pending.c.attempt,
+                        true(),
+                        pending.c.unsettled,
+                    )
                 )
                 .subquery()
             )
-            return select(rows.c.id, rows.c.action_id, rows.c.attempt, rows.c.pending)
+            return select(
+                rows.c.id,
+                rows.c.action_id,
+                rows.c.attempt,
+                rows.c.pending,
+                rows.c.unsettled,
+            )
 
         batch_attempts = await read_from_visible(
             store.session,
@@ -111,12 +131,15 @@ async def scene_spend(
             pending_calls(store.session, owner).visible_rows(
                 ModelCallPending.action_id.in_(batch)
             ),
+            actions(store.session, owner).visible_rows(),
         )
-        for call_id, action_id, attempt, pending in batch_attempts:
+        for call_id, action_id, attempt, pending, unsettled in batch_attempts:
             mapping = batch[action_id].anchor.get("attempt_scenes")
             if isinstance(mapping, dict) and mapping.get(str(attempt)) == str(scene_id):
-                if pending:
+                if unsettled:
                     unsettled_calls += 1
+                elif pending:
+                    unknown_calls += 1
                 else:
                     call_ids.append(call_id)
     spend = sum(totals.values(), CostTotals()) + await call_cost_total(
@@ -124,7 +147,12 @@ async def scene_spend(
     )
     active = [row for row in relevant if row.status in ACTIVE]
     return SceneSpend(
-        spend + CostTotals(call_count=unsettled_calls, unsettled_calls=unsettled_calls),
+        spend
+        + CostTotals(
+            call_count=unsettled_calls + unknown_calls,
+            unsettled_calls=unsettled_calls,
+            unknown_cost_calls=unknown_calls,
+        ),
         len(active),
         tuple(sorted(str(row.id) for row in relevant)),
     )

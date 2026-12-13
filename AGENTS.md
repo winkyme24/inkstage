@@ -53,6 +53,8 @@ Run lint, type check and tests before opening a PR.
 | Packaging | `uv` for Python dependencies, `pnpm` for the frontend |
 | Deploy | One launcher (`python -m app.launch`) for every packaging: a Windows package (embedded Python, no install) and Docker + docker compose |
 
+Run one server process per database. Startup recovery in a second process can mark the first process's in-flight calls as unknown.
+
 ## Repository layout
 
 ```
@@ -144,6 +146,7 @@ data/                  runtime data (database, uploads). Git-ignored. Never comm
 - Usage numbers come from the provider's response. If the provider reports none, record usage and cost as **unknown** (null), never as zero and never estimated.
 - Usage records are append-only.
 - An unknown cost never becomes zero and never hides the known ones: wherever a total is shown, report the exact sum of the known costs together with the number of calls whose cost is unknown.
+- A call under way is recorded before the request is sent and is counted apart: in neither the known sum nor the calls of unknown cost, and shown wherever a total is shown. It becomes known or unknown when it ends; an attempt still open when its action has ended, or when the server starts, is unknown. A cap is checked before each call against the settled costs, so calls under way can carry a period over its cap; they do not make the cap unreliable.
 - Include every known cost line in that sum, even when the same call also has an unknown cost line.
 - A spending cap is checked against the same sum the totals show: every known cost line counts, including the known lines of a call that also has an unknown line; while the period holds any unknown cost, that sum is a lower bound and the cap is reported as unreliable.
 - **Money is stored as integers in nano-USD** (1 USD = 1 000 000 000) in `BIGINT` columns named `*_nusd`. Do not use floats, and do not use `NUMERIC` columns, which are not exact on SQLite.

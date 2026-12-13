@@ -6333,7 +6333,10 @@
         "type": "object"
       },
       "PendingCallStatus": {
-        "const": "pending",
+        "enum": [
+          "pending",
+          "unresolved"
+        ],
         "type": "string"
       },
       "PendingUsageCall": {

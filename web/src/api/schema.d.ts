@@ -3243,8 +3243,8 @@ export interface components {
             /** New Password */
             new_password: string;
         };
-        /** @constant */
-        PendingCallStatus: "pending";
+        /** @enum {string} */
+        PendingCallStatus: "pending" | "unresolved";
         /** PendingUsageCall */
         PendingUsageCall: {
             /** Attempt */

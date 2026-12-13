@@ -9,6 +9,7 @@ import type { components } from "../src/api/schema";
 import "../src/features/keys/keys.route";
 import {
   accessible,
+  account,
   error,
   meta,
   mockSignedIn,
@@ -61,6 +62,35 @@ async function page() {
 }
 
 useTestServer();
+
+it.each([
+  {
+    locale: "en",
+    note: "The limit is checked only before each call starts. When several calls run at the same time, spending for the month may exceed the limit.",
+    edit: "Edit Sample key",
+    cap: "Monthly cap (USD)",
+  },
+  {
+    locale: "zh-CN",
+    note: "限额只在每次调用开始前检查。几次调用同时进行时，本月花费可能超过限额。",
+    edit: "编辑「Sample key」",
+    cap: "月限额",
+  },
+] as const)(
+  "shows when the cap is checked in $locale",
+  async ({ locale, note, edit, cap }) => {
+    mockSignedIn({ ...account, locale });
+    recordList([key]);
+    presets();
+    await renderWithProviders({ path: "/me/keys" });
+    expect(await screen.findByText(note)).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: edit }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByLabelText(cap)).toHaveAccessibleDescription(
+      expect.stringContaining(note),
+    );
+  },
+);
 
 it("shows the date of the loaded official rates on the Model keys page", async () => {
   recordList([]);

@@ -1,5 +1,5 @@
 from asyncio import CancelledError, Event, Task, create_task, gather, shield
-from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Iterable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -147,26 +147,64 @@ async def record_unfinished_attempt(
     return row.id
 
 
-async def recover_pending_calls(session: AsyncSession) -> None:
-    for owner in await session.scalars(select(User.id)):
+async def lock_pending_call(
+    repository: OwnedRepository[ModelCallPending], identifier: UUID
+) -> ModelCallPending | None:
+    try:
+        return await repository.get(identifier, for_update=True)
+    except AppError as exc:
+        if exc.code != "not_found":
+            raise
+        return None
+
+
+async def settle_abandoned_attempt(
+    repository: OwnedRepository[ModelCallPending], identifier: UUID
+) -> ModelCallPending | None:
+    row = await lock_pending_call(repository, identifier)
+    if row is None:
+        return None
+    await record_unfinished_attempt(
+        repository.session,
+        CallContext(row.owner_id, row.action_id, row.project_id, row.role),
+        PendingAttempt(
+            number=row.attempt,
+            provider=row.provider,
+            model=row.model,
+            credential_id=row.credential_id,
+            streamed=row.streamed,
+            started_at=row.created_at,
+        ),
+        identifier=row.id,
+    )
+    await repository.delete_rows(ModelCallPending.id == row.id)
+    return row
+
+
+async def settle_action_attempts(
+    session: AsyncSession, owner: UUID, action_id: UUID
+) -> None:
+    repository = pending_calls(session, owner)
+    rows = await repository.list(
+        limit=None, extra=(ModelCallPending.action_id == action_id,)
+    )
+    for row in rows:
+        await settle_abandoned_attempt(repository, row.id)
+
+
+async def recover_pending_calls(
+    session: AsyncSession, owners: Iterable[UUID] | None = None
+) -> None:
+    if owners is None:
+        owners = await session.scalars(select(User.id))
+    for owner in owners:
         repository = pending_calls(session, owner)
         interrupted_actions: set[UUID] = set()
-        for row in await repository.list(limit=None):
-            await record_unfinished_attempt(
-                session,
-                CallContext(owner, row.action_id, row.project_id, row.role),
-                PendingAttempt(
-                    number=row.attempt,
-                    provider=row.provider,
-                    model=row.model,
-                    credential_id=row.credential_id,
-                    streamed=row.streamed,
-                    started_at=row.created_at,
-                ),
-                identifier=row.id,
-            )
-            interrupted_actions.add(row.action_id)
-            await repository.delete_rows(ModelCallPending.id == row.id)
+        for pending in await repository.list(limit=None):
+            if (
+                row := await settle_abandoned_attempt(repository, pending.id)
+            ) is not None:
+                interrupted_actions.add(row.action_id)
         if interrupted_actions:
             running = OwnedRepository(
                 session, Action, owner, Action.status == "running"
@@ -186,10 +224,13 @@ async def finish_action(
     status: str,
     *,
     finished_at: datetime,
+    settle_pending: bool = True,
 ) -> None:
     await actions(session, owner).update(
         action_id, status=status, finished_at=finished_at
     )
+    if settle_pending:
+        await settle_action_attempts(session, owner, action_id)
 
 
 class Metering:
@@ -273,6 +314,13 @@ class Metering:
         observation = credential.usage
         complete = observation is not None and observation.billable_counts_complete
         async with self.completion.begin() as session:
+            pending = pending_calls(session, ctx.user)
+            if await lock_pending_call(pending, attempt.id) is None:
+                # A recovery transaction already owns this immutable call ID.
+                [settled] = await load_usage(
+                    session, ctx.user, ModelCall.id == attempt.id
+                )
+                return settled.call.id, settled.total
             row = await calls(session, ctx.user).create(
                 id=attempt.id,
                 action_id=ctx.action_id,
@@ -326,9 +374,7 @@ class Metering:
                     # A rejection of the old key must not invalidate its replacement.
                     if exc.code != "not_found":
                         raise
-            await pending_calls(session, ctx.user).delete_rows(
-                ModelCallPending.id == row.id
-            )
+            await pending.delete_rows(ModelCallPending.id == row.id)
             return row.id, total
 
     async def dispatch(
@@ -345,7 +391,12 @@ class Metering:
                 pending = attempt.pending()
                 if check is not None:
                     await check(session, pending)
-                if can_start is not None and not can_start():
+                action = await actions(session, ctx.user).get(
+                    ctx.action_id, for_update=True
+                )
+                if action.status != "running" or (
+                    can_start is not None and not can_start()
+                ):
                     raise CancelledError
                 await pending_calls(session, ctx.user).create(
                     id=attempt.id,
