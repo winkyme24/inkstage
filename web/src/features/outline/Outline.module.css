@@ -73,6 +73,7 @@
 }
 
 .trashList {
+  margin: var(--space-0);
   padding: var(--space-0);
   list-style: none;
 }
@@ -83,7 +84,71 @@
 }
 
 .trashBranch {
-  margin-block: var(--space-2);
+  margin: var(--space-0);
+  padding-inline-start: var(--space-0);
+  list-style: none;
+}
+
+.trashBranch > li {
+  position: relative;
+  border-inline-start: var(--border-tree-line) solid var(--color-tree-line);
+  padding-inline-start: var(--space-outline-tree-stem);
+}
+
+.trashBranch > li::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: var(--space-0);
+  inset-block-start: 0.75em;
+  inline-size: var(--space-2);
+  border-block-start: var(--border-tree-line) solid var(--color-tree-line);
+}
+
+.trash {
+  padding-block-start: var(--pattern-page-top);
+}
+
+.trashHeading,
+.trashRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-form-field);
+}
+
+.trashHeading {
+  justify-content: space-between;
+  margin-block-end: var(--pattern-list-block);
+}
+
+.trashHeading h1,
+.trashRow h2 {
+  margin: var(--space-0);
+  font-weight: var(--weight-strong);
+}
+
+.trashHeading h1 {
+  font-size: var(--pattern-empty-title);
+}
+
+.trashRow h2 {
+  font-size: var(--pattern-list-title);
+}
+
+.trashRow > span {
+  color: var(--color-text-muted);
+  font-size: var(--text-result);
+}
+
+.trashRow > button {
+  margin-inline-start: auto;
+}
+
+.restoreContents {
+  padding: var(--pattern-notice-block) var(--space-3);
+  border-inline-start: var(--border-tree-current-in-range) solid
+    var(--pattern-notice-marker);
+  background: var(--color-tree-surface);
 }
 
 .unplaced {

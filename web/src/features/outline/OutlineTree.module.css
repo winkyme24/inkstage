@@ -131,18 +131,23 @@
 
 .row[data-range] {
   position: relative;
-  border-inline-start: var(--border-tree-current-in-range) solid
+  box-shadow: inset var(--border-tree-current-in-range) var(--space-0)
     var(--color-range-line);
   border-radius: 0;
   background: var(--color-range-end);
 }
 
-.row[data-range="between"] {
+.row[data-range="between"][data-state="open"] {
   background: var(--color-range-middle);
 }
 
 .row[data-range][aria-selected="true"] {
   background: var(--color-tree-selected);
+  box-shadow:
+    inset var(--border-tree-current-in-range) var(--space-0)
+      var(--color-range-line),
+    inset var(--border-tree-current) var(--space-0)
+      var(--color-tree-selected-marker);
 }
 
 .rangeLine {

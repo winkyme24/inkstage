@@ -5,10 +5,12 @@ import { ConfirmDialog } from "../../shared/Dialog";
 import { Field } from "../../shared/Fields";
 import { Notice } from "../../shared/Notice";
 import { useApi } from "../../shell/api-context";
+import { DeletedBranches } from "./OutlineTrash";
 import { addNode, cleanText, pathFor } from "./outline-data";
 import type { TreeNode } from "./outline-data";
 import { canMove, descendants, near } from "./structure";
 import type { Entry, Placement, Relation } from "./structure";
+import styles from "./Outline.module.css";
 
 const topLevel = "$root";
 
@@ -21,6 +23,7 @@ export type Operation =
 export function StructureDialog({
   action,
   project,
+  language,
   index,
   close,
   refresh,
@@ -29,6 +32,7 @@ export function StructureDialog({
 }: {
   action: Operation;
   project: string;
+  language: string;
   index: Map<string, Entry>;
   close: () => void;
   refresh: () => Promise<void>;
@@ -65,8 +69,12 @@ export function StructureDialog({
         : t("outline:move"),
     unplace: t("outline:takeOut"),
     delete: t("outline:delete"),
-    restore: t("outline:restore"),
+    restore: t("outline:restoreConfirm"),
   }[action.kind];
+  const number =
+    action.kind === "delete" || action.kind === "restore"
+      ? descendants(action.node)
+      : 0;
 
   async function confirm() {
     if (reopen) return false;
@@ -186,17 +194,22 @@ export function StructureDialog({
       onOpenChange={(open) => {
         if (!open) close();
       }}
-      title={action.kind === "create" ? t("outline:newNode") : label}
+      title={
+        action.kind === "create"
+          ? t("outline:newNode")
+          : action.kind === "restore"
+            ? t("outline:restoreTitle", { title: action.node.title })
+            : label
+      }
       description={
         action.kind === "delete"
           ? t("outline:deleteQuestion", {
               title: action.node.title,
-              number: descendants(action.node),
+              count: number,
             })
           : action.kind === "restore"
             ? t("outline:restoreQuestion", {
-                title: action.node.title,
-                number: descendants(action.node),
+                count: number,
               })
             : action.kind === "move"
               ? t("outline:depthLimit")
@@ -207,6 +220,11 @@ export function StructureDialog({
       destructive={action.kind === "delete"}
       onConfirm={confirm}
     >
+      {action.kind === "restore" && number > 0 && (
+        <div className={styles.restoreContents}>
+          <DeletedBranches nodes={action.node.children} language={language} />
+        </div>
+      )}
       {action.kind === "create" && (
         <Field
           label={t("outline:title")}

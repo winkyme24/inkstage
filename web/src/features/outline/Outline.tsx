@@ -723,12 +723,13 @@ export function Outline() {
           retry={() => void tree.refetch()}
         />
       );
-    if (!first && !selected)
+    if (emptyOutline)
       return (
         <EmptyState
-          title={t("outline:empty")}
+          title={project.name}
           description={t("outline:emptyHelp")}
           illustrated
+          standalone
           actions={
             <PrimaryAction onClick={() => begin({ kind: "create" })}>
               {t("outline:addFirst")}
@@ -821,6 +822,33 @@ export function Outline() {
     );
   }
 
+  const emptyOutline = Boolean(tree.data && !first && !selected);
+  const receipt = (
+    <>
+      {message && <p role="status">{message}</p>}
+      {removed && (
+        <Notice
+          tone="success"
+          action={
+            <button
+              className={styles.quiet}
+              type="button"
+              aria-disabled={undoing || undefined}
+              onClick={() => void undoRemoval()}
+            >
+              {t("outline:putBack")}
+            </button>
+          }
+        >
+          {t("outline:deletedNotice", {
+            title: removed.title,
+            count: descendants(removed),
+          })}
+        </Notice>
+      )}
+      {undoError && <Notice tone="warning">{undoError}</Notice>}
+    </>
+  );
   return (
     <ProjectPage
       layout="outline"
@@ -828,39 +856,21 @@ export function Outline() {
       state={tree.isFetching && tree.data ? "refreshing" : "ready"}
     >
       <div className={styles.work}>
-        {message && <p role="status">{message}</p>}
-        {removed && (
-          <Notice
-            tone="success"
-            action={
-              <button
-                className={styles.quiet}
-                type="button"
-                aria-disabled={undoing || undefined}
-                onClick={() => void undoRemoval()}
-              >
-                {t("outline:putBack")}
-              </button>
-            }
-          >
-            {t("outline:deletedNotice", {
-              title: removed.title,
-              number: descendants(removed),
-            })}
-          </Notice>
-        )}
-        {undoError && <Notice tone="warning">{undoError}</Notice>}
+        {!trash && receipt}
         {trash ? (
           <OutlineTrash
             project={project.id}
             language={project.writing_language}
             index={index}
+            receipt={receipt}
             back={() => {
               setTrash(false);
               requestAnimationFrame(() => heading.current?.focus());
             }}
             restore={(node) => begin({ kind: "restore", node })}
           />
+        ) : emptyOutline ? (
+          nodeRegion()
         ) : (
           <div className={styles.detailsFrame}>
             <FoldingDetails
@@ -905,6 +915,7 @@ export function Outline() {
             action={action}
             index={index}
             project={project.id}
+            language={project.writing_language}
             refresh={refresh}
             complete={complete}
             restoreFocus={operationFocus}

@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../api/errors";
 import { QuietAction } from "../../shared/Actions";
@@ -7,26 +8,26 @@ import { Pagination } from "../../shared/Collection";
 import { ErrorState, LoadingState } from "../../shared/RegionStates";
 import { useApi } from "../../shell/api-context";
 import { outlineKeys } from "./keys";
-import type { DeletedTreeNode } from "./outline-data";
+import type { DeletedTreeNode, TreeNode } from "./outline-data";
 import type { Entry } from "./structure";
 import styles from "./Outline.module.css";
 
 const pageSize = 25;
 
-function Branch({
+export function DeletedBranches({
   nodes,
   language,
 }: {
-  nodes: DeletedTreeNode[];
+  nodes: TreeNode[];
   language: string;
 }) {
   return (
-    <ul className={styles.trashBranch}>
+    <ul className={styles.trashBranch} role="list">
       {nodes.map((node) => (
         <li key={node.id}>
           <span lang={language}>{node.title}</span>
           {node.children.length > 0 && (
-            <Branch nodes={node.children} language={language} />
+            <DeletedBranches nodes={node.children} language={language} />
           )}
         </li>
       ))}
@@ -40,12 +41,14 @@ export function OutlineTrash({
   index,
   back,
   restore,
+  receipt,
 }: {
   project: string;
   language: string;
   index: Map<string, Entry>;
   back: () => void;
   restore: (node: DeletedTreeNode) => void;
+  receipt: ReactNode;
 }) {
   const { t } = useTranslation();
   const api = useApi();
@@ -85,13 +88,14 @@ export function OutlineTrash({
     return entry?.node.title;
   }
   return (
-    <section>
-      <div className={styles.heading}>
+    <section className={styles.trash}>
+      <div className={styles.trashHeading}>
         <h1 ref={heading} tabIndex={-1}>
           {t("outline:recentlyDeleted")}
         </h1>
         <QuietAction onClick={back}>{t("outline:backToTree")}</QuietAction>
       </div>
+      {receipt}
       {list.isPending && <LoadingState />}
       {list.error && !list.data && (
         <ErrorState
@@ -103,25 +107,32 @@ export function OutlineTrash({
       {list.data &&
         (nodes.length ? (
           <ul className={styles.trashList}>
-            {nodes.map((node) => (
-              <li key={node.id}>
-                <div className={styles.heading}>
-                  <h2 lang={language}>{node.title}</h2>
-                  <span lang={language}>{originalVolume(node)}</span>
-                  <QuietAction
-                    aria-label={t("outline:restoreNamed", {
-                      title: node.title,
-                    })}
-                    onClick={() => restore(node)}
-                  >
-                    {t("outline:restore")}
-                  </QuietAction>
-                </div>
-                {node.children.length > 0 && (
-                  <Branch nodes={node.children} language={language} />
-                )}
-              </li>
-            ))}
+            {nodes.map((node) => {
+              const volume = originalVolume(node);
+              return (
+                <li key={node.id}>
+                  <div className={styles.trashRow}>
+                    <h2 lang={language}>{node.title}</h2>
+                    {volume && <span lang={language}>{volume}</span>}
+                    <button
+                      type="button"
+                      aria-label={t("outline:restoreNamed", {
+                        title: node.title,
+                      })}
+                      onClick={() => restore(node)}
+                    >
+                      {t("outline:restore")}
+                    </button>
+                  </div>
+                  {node.children.length > 0 && (
+                    <DeletedBranches
+                      nodes={node.children}
+                      language={language}
+                    />
+                  )}
+                </li>
+              );
+            })}
           </ul>
         ) : (
           <p>{t("outline:trashEmpty")}</p>

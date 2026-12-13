@@ -19,7 +19,7 @@ const strings = {
     remove: "Delete node",
     restore: "Put it back",
     trash: "Recently deleted",
-    restoreEntry: "Restore subtree",
+    restoreEntry: "Put back in outline",
     restoreNamed: "Restore 东堤的空船",
     editCards: "Edit involved cards",
     save: "Save",
@@ -43,7 +43,7 @@ const strings = {
     remove: "删除节点",
     restore: "放回",
     trash: "最近删除",
-    restoreEntry: "恢复子树",
+    restoreEntry: "放回脉络",
     restoreNamed: "恢复「东堤的空船」",
     editCards: "编辑涉及卡片",
     save: "保存",
@@ -86,7 +86,7 @@ for (const locale of ["en", "zh-CN"] as const) {
     const create = async (
       data: Pick<
         components["schemas"]["OutlineCreate"],
-        "title" | "body" | "purpose" | "parent_id"
+        "title" | "body" | "purpose" | "parent_id" | "state"
       >,
     ) => {
       const response = await page.request.post(endpoint, { data });
@@ -101,6 +101,8 @@ for (const locale of ["en", "zh-CN"] as const) {
       purpose: "把迟到的来信与空船连在一起，让读者有理由怀疑夜里的渡口。",
     });
     const middle = await create({ title: "蓝布上的针脚", parent_id: part.id });
+    const gap = "谁在退潮时解开缆绳";
+    await create({ title: gap, parent_id: part.id, state: "open" });
     const last = await create({
       title: sibling,
       parent_id: part.id,
@@ -128,13 +130,24 @@ for (const locale of ["en", "zh-CN"] as const) {
       await expect(page.getByRole("dialog")).toHaveCount(0);
     };
     await expect(row(title)).toBeVisible();
-    await menu(labels.first);
+    await page.getByRole("button", { name: labels.actions }).click();
+    await expect(page.getByRole("menu")).toBeVisible();
+    await screenshot(page, `${locale}-1366-node-menu`);
+    await page
+      .getByRole("menuitem", { name: labels.first, exact: true })
+      .click();
     await row(sibling).click();
     await menu(labels.last);
     await expect(page).toHaveURL(
       new RegExp(`after=${first.id}.*before=${last.id}`),
     );
     await expect(row("蓝布上的针脚")).toHaveAttribute("data-range", "between");
+    await expect(row("蓝布上的针脚")).toHaveCSS(
+      "background-color",
+      "rgb(248, 230, 207)",
+    );
+    await expect(row(gap)).toHaveAttribute("data-range", "between");
+    await expect(row(gap)).toHaveCSS("background-color", "rgb(246, 212, 174)");
     await screenshot(page, `${locale}-1366-stretch`);
 
     await row(title).press("Control+Shift+Enter");
@@ -167,6 +180,7 @@ for (const locale of ["en", "zh-CN"] as const) {
     await page.getByRole("button", { name: labels.editCards }).click();
     const picker = page.getByRole("dialog");
     await picker.getByRole("button", { name: /东堤旧码头/u }).click();
+    await screenshot(page, `${locale}-1920-card-picker`);
     const write = page.waitForResponse(
       (response) =>
         new URL(response.url()).pathname === `${endpoint}/${first.id}` &&
@@ -214,6 +228,14 @@ for (const locale of ["en", "zh-CN"] as const) {
     ).toBeVisible();
     await screenshot(page, `${locale}-1920-trash`);
     await page.getByRole("button", { name: labels.restoreNamed }).click();
+    const restoration = page.getByRole("dialog");
+    await expect(
+      restoration.getByRole("heading", { name: /东堤的空船/u }),
+    ).toBeVisible();
+    await expect(
+      restoration.getByText("石阶下的字条", { exact: true }),
+    ).toBeVisible();
+    await screenshot(page, `${locale}-1920-restore-confirmation`);
     await confirm(labels.restoreEntry);
     await expect(row(title)).toBeFocused();
     await expect(row("石阶下的字条")).toBeVisible();

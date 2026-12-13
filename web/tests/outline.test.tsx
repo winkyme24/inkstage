@@ -116,8 +116,14 @@ it("offers only the first-node action in an empty outline", async () => {
   mockOutline({ tree: [], unplaced: [] });
   const { container } = await renderWithProviders({ path: root });
   expect(
-    await screen.findByRole("heading", { name: "Start your outline" }),
+    await screen.findByRole("heading", { name: project.name, level: 1 }),
   ).toBeVisible();
+  expect(
+    screen.queryByRole("heading", { name: "Involved cards" }),
+  ).not.toBeInTheDocument();
+  expect(
+    container.querySelectorAll('main img[src="/assets/lighthouse.svg"]'),
+  ).toHaveLength(1);
   await accessible(container);
   await userEvent.click(
     screen.getByRole("button", { name: "Add the first node" }),
