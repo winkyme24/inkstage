@@ -1,0 +1,282 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { ApiError } from "../../api/errors";
+import { ConfirmDialog } from "../../shared/Dialog";
+import { Field } from "../../shared/Fields";
+import { Notice } from "../../shared/Notice";
+import { useApi } from "../../shell/api-context";
+import { outlineKeys } from "./keys";
+import { DeletedBranches } from "./OutlineTrash";
+import { moveNode, pathFor } from "./outline-data";
+import type { TreeNode } from "./outline-data";
+import {
+  canMove,
+  descendants,
+  near,
+  nodePath,
+  structureFailure,
+} from "./structure";
+import type { Entry, Placement, Relation } from "./structure";
+import styles from "./Outline.module.css";
+
+const topLevel = "$root";
+
+export type Operation =
+  | { kind: "create"; placement?: Placement; unplaced?: boolean }
+  | { kind: "delete" | "restore"; node: TreeNode }
+  | { kind: "move"; source: Entry; target?: string; relation?: Relation }
+  | { kind: "unplace"; source: Entry };
+
+export function StructureDialog({
+  action,
+  project,
+  language,
+  index,
+  close,
+  refresh,
+  complete,
+  restoreFocus,
+  prepare,
+}: {
+  action: Exclude<Operation, { kind: "create" }>;
+  project: string;
+  language: string;
+  index: Map<string, Entry>;
+  close: () => void;
+  refresh: () => Promise<void>;
+  complete: (id: string | undefined) => void;
+  restoreFocus: () => HTMLElement | null | undefined;
+  prepare: (node: TreeNode, includeChildren?: boolean) => Promise<number>;
+}) {
+  const { t } = useTranslation();
+  const api = useApi();
+  const cache = useQueryClient();
+  const destination = useRef<HTMLSelectElement>(null);
+  const [working, setWorking] = useState(false);
+  const [target, setTarget] = useState(
+    action.kind === "move"
+      ? (action.target ?? (action.source.placed ? "" : topLevel))
+      : "",
+  );
+  const [relation, setRelation] = useState<Relation>(
+    action.kind === "move" ? (action.relation ?? "after") : "after",
+  );
+  const [error, setError] = useState<ApiError>();
+  const [missing, setMissing] = useState(false);
+  const [reopen, setReopen] = useState(false);
+  const candidate = index.get(target);
+  const destinations =
+    action.kind === "move"
+      ? [...index.values()].filter((entry) =>
+          canMove(action.source, entry, relation, index),
+        )
+      : [];
+  const label = {
+    move:
+      action.kind === "move" && !action.source.placed
+        ? t("outline:place")
+        : t("outline:move"),
+    unplace: t("outline:takeOut"),
+    delete: t("outline:delete"),
+    restore: t("outline:restoreConfirm"),
+  }[action.kind];
+  const number =
+    action.kind === "delete" || action.kind === "restore"
+      ? descendants(action.node)
+      : 0;
+
+  async function confirm() {
+    if (reopen) return false;
+    setWorking(true);
+    try {
+      let id: string | undefined;
+      switch (action.kind) {
+        case "delete": {
+          const revision = await prepare(action.node, true);
+          await api.DELETE(
+            "/api/projects/{project_id}/outline/nodes/{node_id}",
+            {
+              params: {
+                path: pathFor(project, action.node.id),
+                query: { revision },
+              },
+            },
+          );
+          break;
+        }
+        case "restore": {
+          const restored = await api.POST(
+            "/api/projects/{project_id}/outline/nodes/{node_id}/restore",
+            {
+              params: { path: pathFor(project, action.node.id) },
+            },
+          );
+          if (restored.data?.id !== action.node.id)
+            throw new ApiError(
+              0,
+              "unexpected",
+              t("errors:writeOutcomeUnknown"),
+            );
+          id = restored.data.id;
+          cache.setQueryData(outlineKeys.node(project, id), restored.data);
+          break;
+        }
+        case "unplace":
+        case "move": {
+          if (
+            action.kind === "move" &&
+            target !== topLevel &&
+            (!candidate || !canMove(action.source, candidate, relation, index))
+          ) {
+            setMissing(true);
+            return false;
+          }
+          const placement =
+            action.kind === "move"
+              ? candidate
+                ? near(candidate, relation)
+                : { parent_id: null }
+              : {};
+          const revision = await prepare(action.source.node);
+          const moved = await moveNode(
+            api,
+            project,
+            action.source.node.id,
+            revision,
+            placement,
+            action.kind === "unplace",
+          );
+          id = moved.id;
+          cache.setQueryData(outlineKeys.node(project, id), moved);
+          break;
+        }
+      }
+      await refresh();
+      complete(id);
+    } catch (failure) {
+      if (failure instanceof DOMException && failure.name === "AbortError")
+        return false;
+      if (
+        failure instanceof ApiError &&
+        [
+          "auth.authentication_required",
+          "auth.password_change_required",
+          "auth.origin_not_allowed",
+        ].includes(failure.code)
+      )
+        return false;
+      const issue = structureFailure(failure, t);
+      setError(issue);
+      if (["revision_conflict", "network", "unexpected"].includes(issue.code))
+        setReopen(true);
+      if (
+        [
+          "revision_conflict",
+          "network",
+          "unexpected",
+          "reference_missing",
+          "outline_cycle",
+          "outline_too_deep",
+        ].includes(issue.code)
+      )
+        await refresh();
+      return false;
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  return (
+    <ConfirmDialog
+      open
+      onOpenChange={(open) => {
+        if (!open) close();
+      }}
+      title={
+        action.kind === "restore"
+          ? t("outline:restoreTitle", { title: action.node.title })
+          : label
+      }
+      description={
+        action.kind === "delete"
+          ? t("outline:deleteQuestion", {
+              title: action.node.title,
+              count: number,
+            })
+          : action.kind === "restore"
+            ? t("outline:restoreQuestion", {
+                count: number,
+              })
+            : action.kind === "move"
+              ? t("outline:depthLimit")
+              : undefined
+      }
+      confirmLabel={working ? t("outline:structureWorking") : label}
+      restoreFocus={restoreFocus}
+      destructive={action.kind === "delete"}
+      {...(action.kind === "move" ? { initialFocus: destination } : {})}
+      focusConfirm={action.kind === "restore" || action.kind === "unplace"}
+      onConfirm={confirm}
+    >
+      {action.kind === "restore" && number > 0 && (
+        <div className={styles.restoreContents}>
+          <DeletedBranches nodes={action.node.children} language={language} />
+        </div>
+      )}
+      {action.kind === "move" && (
+        <>
+          <Field
+            label={t("outline:placement")}
+            control={(props) => (
+              <select
+                {...props}
+                disabled={working}
+                value={relation}
+                onChange={(event) => {
+                  setRelation(event.currentTarget.value as Relation);
+                  setMissing(false);
+                }}
+              >
+                <option value="before">{t("outline:before")}</option>
+                <option value="after">{t("outline:after")}</option>
+                <option value="under">{t("outline:under")}</option>
+              </select>
+            )}
+          />
+          <Field
+            label={t("outline:destination")}
+            error={missing ? t("outline:chooseDestination") : undefined}
+            control={(props) => (
+              <select
+                {...props}
+                ref={destination}
+                disabled={working}
+                value={
+                  target === topLevel ||
+                  destinations.some((entry) => entry.node.id === target)
+                    ? target
+                    : ""
+                }
+                onChange={(event) => {
+                  setTarget(event.currentTarget.value);
+                  setMissing(false);
+                }}
+              >
+                <option value="">{t("outline:chooseDestination")}</option>
+                <option value={topLevel}>{t("outline:topLevelEnd")}</option>
+                {destinations.map(({ node }) => (
+                  <option key={node.id} value={node.id}>
+                    {nodePath(node, index)}
+                  </option>
+                ))}
+              </select>
+            )}
+          />
+        </>
+      )}
+      {error && <Notice tone="warning">{error.message}</Notice>}
+      {reopen && <p>{t("outline:openActionAgain")}</p>}
+    </ConfirmDialog>
+  );
+}

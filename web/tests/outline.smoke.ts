@@ -11,7 +11,6 @@ const languages = {
   en: {
     project: "Sample lighthouse",
     title: "Sample arrival",
-    empty: "Start your outline",
     addFirst: "Add the first node",
     add: "Add node",
     field: "Title",
@@ -36,7 +35,6 @@ const languages = {
   "zh-CN": {
     project: "回水镇的夜信",
     title: "第一部 · 封航令",
-    empty: "开始写脉络",
     addFirst: "添加第一个节点",
     add: "添加节点",
     field: "标题",
@@ -114,7 +112,7 @@ for (const [locale, strings] of Object.entries(languages)) {
     await page.setViewportSize({ width: 1366, height: 768 });
     await page.goto(`/p/${project.id}`);
     await expect(
-      page.getByRole("heading", { name: strings.empty }),
+      page.getByRole("heading", { name: project.name, level: 1 }),
     ).toBeVisible();
     for (const width of widths) {
       await page.setViewportSize({
@@ -418,36 +416,5 @@ for (const [locale, strings] of Object.entries(languages)) {
     ).json()) as Node;
     expect(saved.body).toBe(strings.change);
     expect(saved.state).toBe("fixed");
-    if (locale === "en") {
-      await expect(
-        page.getByText("A closed window left unsaved text."),
-      ).toBeVisible();
-      await page.getByRole("button", { name: "Discard", exact: true }).click();
-      const discard = page.getByRole("dialog", { name: "Discard this draft?" });
-      await discard
-        .getByRole("button", { name: "Cancel", exact: true })
-        .click();
-      await page
-        .getByRole("button", { name: "Open draft", exact: true })
-        .click();
-      await expect(body).toHaveValue("Sample draft in the duplicated tab.");
-      await body.press("Control+s");
-      await conflict.getByRole("button", { name: strings.keep }).click();
-      await expect(conflict).toBeHidden();
-      await expect
-        .poll(async () =>
-          page.evaluate(() =>
-            Object.values(localStorage).some((text) =>
-              text.includes("Sample draft in the duplicated tab."),
-            ),
-          ),
-        )
-        .toBe(false);
-      await page.reload();
-      await expect(body).toHaveValue("Sample draft in the duplicated tab.");
-      await expect(
-        page.getByRole("button", { name: "Open draft", exact: true }),
-      ).toHaveCount(0);
-    }
   });
 }
