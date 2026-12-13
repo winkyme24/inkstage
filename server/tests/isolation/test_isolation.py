@@ -154,6 +154,7 @@ ROUTE_ALLOW_LIST = {
     ("GET", "/api/health"): "Platform and database health only.",
     ("GET", "/api/meta"): "Public configuration and account existence only.",
     ("POST", "/api/setup"): "First account and session creation.",
+    ("GET", "/api/model-presets"): "Shared read-only provider suggestions.",
     ("POST", "/api/auth/login"): "Account identity and session creation.",
     ("GET", "/api/auth/me"): "Current account identity only.",
     ("POST", "/api/auth/logout"): "Ends the current session.",

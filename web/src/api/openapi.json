@@ -1611,6 +1611,50 @@
         "title": "MissingEntity",
         "type": "object"
       },
+      "ModelPreset": {
+        "additionalProperties": false,
+        "properties": {
+          "base_url": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "gaps": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Gaps",
+            "type": "array"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/Provider"
+          },
+          "tier_models": {
+            "$ref": "#/components/schemas/PresetTierModels"
+          }
+        },
+        "required": [
+          "name",
+          "provider",
+          "tier_models"
+        ],
+        "title": "ModelPreset",
+        "type": "object"
+      },
       "Move": {
         "anyOf": [
           {
@@ -2184,6 +2228,41 @@
           "max_tokens"
         ],
         "title": "PlaygroundInput",
+        "type": "object"
+      },
+      "PresetTierModels": {
+        "additionalProperties": false,
+        "properties": {
+          "text.fast": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "minLength": 1,
+                "pattern": "^\\S+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text.Fast"
+          },
+          "text.strong": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "minLength": 1,
+                "pattern": "^\\S+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text.Strong"
+          }
+        },
+        "title": "PresetTierModels",
         "type": "object"
       },
       "ProfileInput": {
@@ -3794,6 +3873,28 @@
           }
         },
         "summary": "Meta"
+      }
+    },
+    "/api/model-presets": {
+      "get": {
+        "operationId": "list_model_presets_api_model_presets_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ModelPreset"
+                  },
+                  "title": "Response List Model Presets Api Model Presets Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Model Presets"
       }
     },
     "/api/playground/generate": {
