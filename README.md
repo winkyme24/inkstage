@@ -30,13 +30,14 @@ Inkstage is in early development. The browser app and portable Windows build are
 - **Organize a story in your browser.** Create projects, write an outline, plan scenes, keep cards for your characters and world, and collect ideas. Draft recovery helps you recover interrupted edits. You can find recently deleted projects, outline sections, cards, ideas and rules and restore them.
 - **Ask for help with the outline.** Use your own model key to ask a question, work through a gap, explore an emotion or stress-test a plot. You can edit, adopt and undo supported suggestions. The usage screen shows known costs and flags calls whose cost is unknown.
 - **Move your work.** Export a project file and import it as a separate project. You can also export the project, part of an outline or selected cards as Markdown. The app flags a project bundle that exceeds the import limits.
-- **Plan a scene.** The browser planner links scenes to the outline and records cast, place, notes and what is revealed. The server already supports saving and choosing scene text, asking for writing approaches, drafting and previewing what will be sent, and estimating costs. Those writing flows are still coming to the browser.
+- **Write and revise a scene.** Plan scenes in the browser, edit working drafts, save versions and choose the text that goes into the book. With a model key, preview what will be sent and its estimated cost, then ask for approaches, drafts, revisions or continuations.
+- **Import a manuscript and export a book.** Review chapter breaks when importing a Word, plain-text or Markdown manuscript. Export the chosen prose as Word, plain text, Markdown or EPUB from Book.
 
 With a remote model, the text a tool needs is sent to the provider you configure. Depending on the tool, that can include your question, relevant outline and cards, rules, earlier scene text, scene notes or style samples. The scene context preview shows what fits and what was cut.
 
 ### Still in development
 
-The browser drafting and version screens, the remaining adoption flows, book export and manuscript import, screenplay output, and the one-command Docker setup are still in development. The story ledger, AI panel review, images, audio, video, team collaboration and a hosted service are planned. Developers can [run the server directly](server/README.md).
+The screenplay workbench is in review. The remaining adoption flows and one-command Docker setup are in development. The story ledger, AI panel review, images, audio, video, team collaboration and a hosted service are planned. Developers can [run the server directly](server/README.md).
 
 ## Why Inkstage
 
@@ -133,7 +134,7 @@ The story layer is format-agnostic. Each output is a pluggable module that decla
 
 Walk the whole path, or use just one step. Import a half-finished manuscript, run only the storyboard, and take the result to your own tools.
 
-This table is the plan, not what exists today: at the moment a project can be exported as Markdown or as a project bundle, and only the bundle can be imported. Each other format is named here as available once it is merged and has been opened in the programs it is meant for.
+The table lists planned formats. The browser currently supports project bundle import and export, project Markdown export, manuscript import from Word, plain text or Markdown, and novel export to Word, plain text, Markdown or EPUB.
 
 | Stage | Import | Export |
 | --- | --- | --- |
@@ -162,7 +163,7 @@ Wuxia, xianxia, fantasy, sci-fi, mystery, detective, horror, the supernatural, h
 | Phase | Scope | Status |
 | --- | --- | --- |
 | 1 · Foundation | Accounts, model keys, costs, projects, outline, cards, ideas, adoption and undo, portable Windows start. Docker and the remaining screen work follow. | Usable |
-| 2 · Scene Workbench | Browser planning and server-side writing are available. The browser writing flows are in development. The review panel, knowledge states and canon come later. | In progress |
+| 2 · Scene Workbench | Planning, working drafts, versions and model-assisted writing are available in the browser. The review panel, knowledge states and canon come later. | In progress |
 | 3 · Structure & Growth | Owed promises, retcon analysis, foreshadowing ledger, twist re-reading, emotion curve, style & preference learning | Planned |
 | 4 · Scripts & Release | Screenplay, storyboard, translation, admin console, public release | Planned |
 | 5 · Multimedia | Visual & voice settings, images, comics, audio, video, 3D (reserved) | Planned |
