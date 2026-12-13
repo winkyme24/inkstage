@@ -1,0 +1,75 @@
+import json
+
+from app.ai.providers.fake import FakeAdapter
+from app.ai.types import ProviderCredential, TextRequest, TextResult, Usage
+
+MARKERS = [
+    {"title": title, "starts_with": start, "level": 1, "state": "rough"}
+    for title, start in [
+        ("河堤来信", "小满收到一封湿透的信"),
+        ("量水尺", "她在旧量水尺上划了一道线"),
+        ("渡口灯", "巡夜人把灯移到渡口东侧"),
+    ]
+]
+
+
+def choices(*, question: bool = False) -> dict[str, object]:
+    items: list[dict[str, object]] = [
+        {
+            "kind": "option",
+            "content": {
+                "title": title,
+                "flavour": "surprise" if index == 1 else "expected",
+                "nodes": [
+                    {
+                        "title": "系紧的引绳",
+                        "body": "雨势变大，小满把引绳绕过石柱，等对岸回应。",
+                        "state": "rough",
+                        "purpose": None,
+                        "entity_names": [],
+                    },
+                    {
+                        "title": "灯光照在绳上",
+                        "body": "巡夜人把灯放低，水面露出一段斜着晃动的绳影。",
+                        "state": "rough",
+                        "purpose": None,
+                        "entity_names": [],
+                    },
+                    {
+                        "title": "对岸的回音",
+                        "body": None,
+                        "state": "open",
+                        "purpose": None,
+                        "entity_names": [],
+                    },
+                ],
+                "holds_because": "旧渡口没有钟，渡船仍靠灯和引绳辨认水道。",
+                "draws_on": ["堤脚的石柱和巡夜人的灯。"],
+                "does": ["让小满找到可用的过河办法。"],
+                "sets_up": ["下一次涨水时，绳上的刻痕可以留下线索。"],
+                "costs": "她必须等到巡夜人走近。",
+                "conflicts_with": ["如果前一节已经写明石柱被冲倒，需要另找固定点。"],
+            },
+        }
+        for index, title in enumerate(("等水退", "用引绳过河", "换一处靠岸"))
+    ]
+    if question:
+        items.insert(0, {"kind": "answer", "content": {"text": "可以先听对岸的回音。"}})
+    return {"items": items}
+
+
+class AdoptionSmokeAdapter(FakeAdapter):
+    async def generate_text(
+        self, request: TextRequest, credential: ProviderCredential
+    ) -> TextResult:
+        payload = (
+            {"markers": MARKERS}
+            if request.max_tokens == 8000
+            else choices(
+                question="Ferry question for the fixture" in request.model_dump_json()
+            )
+        )
+        fake = FakeAdapter(
+            json.dumps(payload, ensure_ascii=False), Usage(token_in=1, token_out=1)
+        )
+        return await fake.generate_text(request, credential)

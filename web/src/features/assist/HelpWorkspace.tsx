@@ -1,7 +1,7 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useSearchParams } from "react-router";
+import { Link, useLocation, useSearchParams } from "react-router";
 import {
   EmptyState,
   ErrorState,
@@ -21,6 +21,7 @@ import type { OutlineSelection } from "../outline/selection";
 import { runKeys } from "./keys";
 import {
   type Run,
+  runPath,
   type RunEntry,
   type Tool,
   useToolCatalogue,
@@ -32,6 +33,7 @@ import {
   selectionFromRun,
 } from "./selectionContext";
 import { StartTool } from "./StartTool";
+import { Adoptions } from "./Adoptions";
 import { EraseRunDialog, RunPane, RunCost, RunStatus } from "./RunPane";
 import styles from "./Help.module.css";
 
@@ -99,7 +101,9 @@ export function useToolReason() {
   ) => {
     switch (toolUnavailable(tool, selection, outline, nodeDetail)) {
       case "stretch":
-        return t("assist:invalidStretch");
+        return tool.tool === "bridge"
+          ? t("assist:invalidStretch") + " " + t("assist:chooseBridgeStretch")
+          : t("assist:invalidStretch");
       case "missing":
         return t("assist:anchorMissing");
       case "checking":
@@ -113,6 +117,7 @@ export function useToolReason() {
       case "placed":
         return t("assist:needsPlaced");
       case "anchor":
+        if (tool.tool === "bridge") return t("assist:chooseBridgeStretch");
         if (tool.anchors.includes("span") && tool.anchors.includes("outline"))
           return t("assist:needsSpanOrOutline");
         if (tool.anchors.includes("span")) return t("assist:needsSpan");
@@ -204,7 +209,9 @@ function ToolMenu({
             }}
           >
             <span id={descriptionId + tool.tool + "-name"}>
-              {t(`common:codes.ToolCode.${tool.tool}`)}
+              {tool.tool === "import_outline"
+                ? t("assist:pasteOutline")
+                : t(`common:codes.ToolCode.${tool.tool}`)}
             </span>
             <small id={descriptionId + tool.tool}>
               {reason ?? summaries[tool.tool]}
@@ -473,9 +480,32 @@ export function HelpWorkspace({
   const [params, setParams] = useSearchParams();
   const selection = useMemo(() => readOutlineSelection(params), [params]);
   const index = useMemo(() => outlineIndex(outline), [outline]);
-  const [previousRun, setPreviousRun] = useState<Run>();
+  const location = useLocation();
   const run = params.get("run");
   const view = params.get("help");
+  const repeatKey = "inkstage:help-setup:" + projectId + ":" + location.key;
+  let lastStarted: string | null = null;
+  try {
+    lastStarted = sessionStorage.getItem(repeatKey);
+  } catch {
+    // Explicit repeat still works without session storage.
+  }
+  const source = params.get("repeat") ?? lastStarted;
+  const previousRun = useQuery({
+    queryKey: runKeys.detail(projectId, source ?? ""),
+    enabled: view === "start" && Boolean(source),
+    queryFn: async ({ signal }): Promise<Run> => {
+      const { data } = await api.GET(
+        "/api/projects/{project_id}/assist/runs/{run_id}",
+        {
+          params: { path: runPath(projectId, source ?? "") },
+          signal,
+        },
+      );
+      if (!data) throw new Error("Missing prior help run");
+      return data;
+    },
+  });
   const selectedId = selection.kind === "node" ? selection.nodeId : undefined;
   const nodeDetail = useQuery({
     queryKey: outlineKeys.node(projectId, selectedId ?? ""),
@@ -484,9 +514,12 @@ export function HelpWorkspace({
     ),
     queryFn: ({ signal }) => loadNode(api, projectId, selectedId ?? "", signal),
   });
-  const tools = useToolCatalogue(!run && view !== "history");
-  const entries =
-    tools.data?.filter(({ tool }) => tool !== "import_outline") ?? [];
+  const tools = useToolCatalogue(
+    !run && view !== "history" && view !== "adoptions",
+  );
+  const entries = (tools.data ?? []).filter(({ anchors }) =>
+    anchors.some((anchor) => anchor !== "scene"),
+  );
   const tool = entries.find((entry) => entry.tool === params.get("tool"));
   const reasonFor = useToolReason();
   const scopeTitle =
@@ -498,23 +531,42 @@ export function HelpWorkspace({
             .join(" → ") || t("assist:anchorMissing")
         : t("assist:wholeOutline");
 
-  function navigate(panel?: string, value?: string, anchor?: OutlineSelection) {
+  function navigate(
+    panel?: string,
+    value?: string,
+    anchor?: OutlineSelection,
+    repeat?: string,
+  ) {
     setParams(
       (current) => {
         const next = anchor
           ? writeOutlineSelection(current, anchor)
           : new URLSearchParams(current);
-        for (const key of ["help", "run", "tool", "page"]) next.delete(key);
+        for (const key of ["help", "run", "tool", "page", "adoption", "repeat"])
+          next.delete(key);
         if (panel === "run" && value) next.set("run", value);
         else if (panel) {
           next.set("help", panel);
           if (panel === "start" && value) next.set("tool", value);
+          if (panel === "start" && repeat) next.set("repeat", repeat);
+          if (panel === "adoptions" && value) next.set("adoption", value);
         }
         return next;
       },
       { preventScrollReset: true },
     );
   }
+  if (view === "adoptions")
+    return (
+      <Adoptions
+        projectId={projectId}
+        selected={params.get("adoption")}
+        index={index}
+        language={language}
+        open={(id) => navigate("adoptions", id)}
+        back={() => navigate("tools")}
+      />
+    );
   if (run)
     return (
       <RunPane
@@ -525,10 +577,11 @@ export function HelpWorkspace({
         language={language}
         back={() => navigate("history")}
         outline={() => navigate()}
-        start={(previous, anchor) => {
-          setPreviousRun(previous);
-          navigate("start", previous.tool, anchor);
-        }}
+        start={(previous, anchor) =>
+          navigate("start", previous.tool, anchor, previous.id)
+        }
+        adoptions={() => navigate("adoptions")}
+        openAdoption={(id) => navigate("adoptions", id)}
         selectNode={(nodeId) =>
           setParams(
             (current) =>
@@ -551,6 +604,13 @@ export function HelpWorkspace({
           {title}
         </h1>
         <nav className={styles.links} aria-label={t("assist:help")}>
+          <button
+            type="button"
+            className={styles.quiet}
+            onClick={() => navigate("adoptions")}
+          >
+            {t("assist:adoptionHistory")}
+          </button>
           {!history &&
             !tool &&
             selection.kind === "span" &&
@@ -645,14 +705,21 @@ export function HelpWorkspace({
                   reason={reasonFor(tool, selection, outline, nodeDetail.data)}
                   tool={tool}
                   previous={
-                    previousRun?.tool === tool.tool
-                      ? previousRun.input
+                    previousRun.data?.tool === tool.tool
+                      ? previousRun.data.input
                       : undefined
                   }
                   selection={selection}
                   projectId={projectId}
                   onCancel={() => navigate("tools")}
-                  onStart={(id) => navigate("run", id)}
+                  onStart={(started) => {
+                    try {
+                      sessionStorage.setItem(repeatKey, started.id);
+                    } catch {
+                      /* The run remains in history. */
+                    }
+                    navigate("run", started.id);
+                  }}
                   onHistory={() => navigate("history")}
                 />
               </>
@@ -663,7 +730,6 @@ export function HelpWorkspace({
                 outline={outline}
                 nodeDetail={nodeDetail.data}
                 open={({ tool }) => {
-                  setPreviousRun(undefined);
                   navigate("start", tool);
                 }}
                 close={() => navigate()}

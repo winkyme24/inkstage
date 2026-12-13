@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { ApiError, fieldErrors } from "../../api/errors";
-import { keys } from "../../api/keys";
 import { CardPicker } from "../../shared/CardPicker";
 import type { CardPickerSelection } from "../../shared/CardPicker";
 import { ConfirmDialog } from "../../shared/Dialog";
@@ -13,13 +12,14 @@ import { useApi } from "../../shell/api-context";
 import { useSignedInUser } from "../../shell/user-context";
 import { selectionAnchor } from "../outline/selection";
 import type { OutlineSelection } from "../outline/selection";
-import { runKeys } from "./keys";
-import type { RunCreate, Tool } from "./queries";
+import { assistCardKeys, runKeys } from "./keys";
+import type { Run, RunCreate, Tool } from "./queries";
 import { rememberRunProject } from "./RunningHelp";
 import { useHelpDraft } from "./useHelpDraft";
 import styles from "./Help.module.css";
 
 type Input = {
+  text: string;
   question: string;
   need: string;
   purpose: string;
@@ -31,7 +31,7 @@ type Input = {
 
 const cardPageSize = 12;
 
-function ChooseCards({
+export function ChooseCards({
   projectId,
   selected,
   change,
@@ -45,13 +45,7 @@ function ChooseCards({
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const results = useQuery({
-    queryKey: keys.projectData(
-      projectId,
-      "cards",
-      "assist-picker",
-      search,
-      page,
-    ),
+    queryKey: assistCardKeys.search(projectId, search, page),
     queryFn: async ({ signal }) =>
       (
         await api.GET("/api/projects/{project_id}/entities", {
@@ -121,7 +115,7 @@ export function StartTool({
   reason?: string;
   projectId: string;
   previous?: RunCreate["input"];
-  onStart: (id: string) => void;
+  onStart: (run: Run) => void;
   onCancel: () => void;
   onHistory: () => void;
 }) {
@@ -171,7 +165,7 @@ export function StartTool({
     .map(([, message]) => message);
   const priorText = (name: string) =>
     typeof previous?.[name] === "string" ? previous[name] : "";
-  const value = (name: "question" | "need" | "purpose" | "note") =>
+  const value = (name: "question" | "need" | "purpose" | "note" | "text") =>
     draft.fields[name] ?? priorText(name);
   const unknown =
     error?.code === "network" ||
@@ -179,6 +173,8 @@ export function StartTool({
     draft.retryRequired;
   const question = tool.tool === "free_question";
   const justify = tool.tool === "justify";
+  const importing = tool.tool === "import_outline";
+  const textLength = Array.from(value("text")).length;
   const keyNeeded =
     !tool.ready ||
     error?.code === "ai.no_credential_for_tier" ||
@@ -188,7 +184,8 @@ export function StartTool({
     if (pending.current || !draft.ready || reason) return;
     if (
       (question && !value("question").trim()) ||
-      (justify && !value("need").trim())
+      (justify && !value("need").trim()) ||
+      (importing && (!value("text").trim() || textLength > 30_000))
     ) {
       setMissing(true);
       return;
@@ -196,7 +193,7 @@ export function StartTool({
     setError(undefined);
     pending.current = true;
     setBusy(true);
-    let id: string | undefined;
+    let started: Run | undefined;
     try {
       if (!draft.changed)
         draft.change({
@@ -204,6 +201,7 @@ export function StartTool({
           need: value("need"),
           purpose: value("purpose"),
           note: value("note"),
+          text: value("text"),
           wantOptions: previous?.want_options === true,
         });
       await draft.save(async (fields) => {
@@ -218,7 +216,9 @@ export function StartTool({
                 need: fields.need ?? priorText("need"),
                 purpose: (fields.purpose ?? priorText("purpose")) || null,
               }
-            : { note: (fields.note ?? priorText("note")) || null };
+            : importing
+              ? { text: fields.text ?? priorText("text") }
+              : { note: (fields.note ?? priorText("note")) || null };
         const { data } = await api.POST(
           "/api/projects/{project_id}/assist/runs",
           {
@@ -241,13 +241,13 @@ export function StartTool({
             "unexpected",
             t("errors:writeOutcomeUnknown"),
           );
-        id = data.id;
+        started = data;
         cache.setQueryData(runKeys.detail(projectId, data.id), data);
       });
-      if (id) {
+      if (started) {
         rememberRunProject(user.id, projectId, true);
         void cache.invalidateQueries({ queryKey: runKeys.all(projectId) });
-        if (mounted.current) onStart(id);
+        if (mounted.current) onStart(started);
       }
     } catch (failure) {
       if (failure instanceof DOMException && failure.name === "AbortError")
@@ -325,6 +325,31 @@ export function StartTool({
             {textField("need", t("assist:need"), 2000, true)}
             {textField("purpose", t("assist:purpose"), 2000)}
           </>
+        ) : importing ? (
+          <Field
+            label={t("assist:pasteOutline")}
+            hint={t("assist:pasteCount", { count: textLength })}
+            error={
+              textLength > 30_000
+                ? t("assist:pasteTooLong")
+                : missing
+                  ? t("assist:required")
+                  : undefined
+            }
+            control={(props) => (
+              <textarea
+                {...props}
+                required
+                rows={8}
+                value={value("text")}
+                onChange={(event) => {
+                  draft.change({ text: event.target.value });
+                  setMissing(false);
+                  setError(undefined);
+                }}
+              />
+            )}
+          />
         ) : (
           textField("note", t("assist:instructions"), 2000)
         )}
@@ -358,6 +383,9 @@ export function StartTool({
           )}
         </details>
       </fieldset>
+      {importing && textLength > 12_000 && textLength <= 30_000 && (
+        <Notice>{t("assist:pasteLong")}</Notice>
+      )}
       <p className={styles.metadata}>
         {t(`common:codes.Tier.${tool.tier}`)} · {t("assist:costAfter")}
       </p>
@@ -408,7 +436,7 @@ export function StartTool({
         <button
           type="button"
           className={styles.primary}
-          disabled={!draft.ready || busy}
+          disabled={!draft.ready || busy || (importing && textLength > 30_000)}
           onClick={() => void start()}
         >
           {busy ? t("assist:starting") : t("assist:start")}

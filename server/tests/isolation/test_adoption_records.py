@@ -233,10 +233,13 @@ async def test_every_adopting_tool_writes_one_record(
     items_after = (await client.get(run_url)).json()["items"]
     item = next(item for item in items_after if item["id"] == result["item"]["id"])
     assert item["state"] == "open" and item["adoption_id"] is None
+    if tool == "free_question":
+        node_id = result["nodes"][0]["id"]
+        for read in (preview, detail):
+            assert read.json()["effects"]["names"][node_id] == "Sample record node"
+    assert "Sample record node" not in undone.text
     for payload in (preview.text, undone.text, detail.text):
-        assert (
-            "Sample record node" not in payload and "Sample record body" not in payload
-        )
+        assert "Sample record body" not in payload
     retry = await client.post(endpoint, json=body)
     assert retry.status_code == 201, retry.text
     retry_id = retry.json()["adoption"]["id"]
@@ -513,6 +516,7 @@ async def test_adoption_reads_are_scoped_and_erasure_keeps_record(
             "pieces_placed": [],
             "anchor_id": None,
             "gap_replaced": None,
+            "names": {adopted["nodes"][0]["id"]: "Kept beat"},
         },
     }
     [record_before] = await records(configured)
