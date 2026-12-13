@@ -26,7 +26,6 @@ from app.services.bundle_data import (
     DroppedReference,
 )
 from app.services.projects import ProjectChildRepository
-from app.services.scene_adaptations import SceneAdaptations
 from app.services.scene_data import (
     VERSION_FORMATS,
     CastEntry,
@@ -183,7 +182,7 @@ async def export_scenes(
         return result
 
     omitted = 0
-    for row in rows:
+    for row in sorted(rows, key=lambda item: (item.created_at, item.id)):
         scene = output[row.scene_id]
         if row.erased_at is not None:
             continue
@@ -248,7 +247,8 @@ async def import_scenes(
     scene_ids: dict[UUID, UUID] | None = None,
 ) -> dict[str, int]:
     versions = {format: SceneVersions(store, format) for format in VERSION_FORMATS}
-    version_count = draft_count = adaptation_count = 0
+    version_count = draft_count = 0
+    adaptations: list[dict[str, object]] = []
     # Preserve file order for position ties, since the imported ids are fresh.
     positions = sorted(
         (record for record in records if record.narrative_pos is not None),
@@ -333,6 +333,23 @@ async def import_scenes(
         )
 
     imported = await store.import_scenes(plans)
+    erased_sources = {
+        record.id: dict(
+            zip(
+                record.erased_source_ids,
+                ordered_uuids(len(record.erased_source_ids)),
+                strict=True,
+            )
+        )
+        for record in records
+    }
+    await versions["prose"].import_erased_sources(
+        [
+            (row, identifier)
+            for record, row in zip(records, imported, strict=True)
+            for identifier in erased_sources[record.id].values()
+        ]
+    )
     for record, row in zip(records, imported, strict=True):
         if scene_ids is not None:
             scene_ids[record.id] = row.id
@@ -349,48 +366,54 @@ async def import_scenes(
             }
             for format in VERSION_FORMATS
         }
-        erased_sources = {
-            identifier: uuid4() for identifier in record.erased_source_ids
-        }
-        for mapped in erased_sources.values():
-            await versions["prose"].import_erased_source(row, mapped)
-        prose_sources = {**by_format["prose"], **erased_sources}
-        times = list(batch_created_times(len(record.versions)))
-        ordered_versions = sorted(
-            enumerate(record.versions), key=lambda pair: pair[1].format != "prose"
-        )
-        for index, version in ordered_versions:
+        prose_sources = by_format["prose"] | erased_sources[record.id]
+        prepared = []
+        for index, (version, timestamp) in enumerate(
+            zip(record.versions, batch_created_times(len(record.versions)), strict=True)
+        ):
+            parents = [
+                mapped
+                for offset, target in enumerate(version.parent_ids)
+                if (
+                    mapped := reference(
+                        record.id,
+                        by_format[version.format],
+                        f"versions.{index}.parent_ids.{offset}",
+                        target,
+                    )
+                )
+                is not None
+            ]
+            source_version = reference(
+                record.id,
+                prose_sources,
+                f"versions.{index}.source_version_id",
+                version.source_version_id,
+            )
+            prepared.append((version, timestamp, parents, source_version))
+        for version, timestamp, parents, source_version in sorted(
+            prepared, key=lambda item: item[0].format != "prose"
+        ):
             await versions[version.format].import_version(
                 row,
                 identifiers[version.id],
                 VersionText(text=version.text, remarks=version.remarks),
                 version.origin,
                 version.saved_as,
-                [
-                    mapped
-                    for offset, target in enumerate(version.parent_ids)
-                    if (
-                        mapped := reference(
-                            record.id,
-                            by_format[version.format],
-                            f"versions.{index}.parent_ids.{offset}",
-                            target,
-                        )
-                    )
-                    is not None
-                ],
+                parents,
                 flavour=version.flavour,
                 title=version.title,
                 stop=version.stop,
                 note=version.note,
-                created_at=version.created_at or times[index],
-                ever_chosen=version.ever_chosen,
-                source_version_id=reference(
-                    record.id,
-                    prose_sources,
-                    f"versions.{index}.source_version_id",
-                    version.source_version_id,
+                created_at=version.created_at or timestamp,
+                ever_chosen=version.ever_chosen
+                or (
+                    version.origin == "generated"
+                    and version.format == "screenplay"
+                    and record.adaptation is not None
+                    and record.adaptation.chosen_version_id == version.id
                 ),
+                source_version_id=source_version,
             )
             version_count += 1
         chosen = reference(
@@ -401,7 +424,6 @@ async def import_scenes(
                 row.id, chosen, deleted=row.deleted_at is not None
             )
         if record.adaptation is not None:
-            adaptations = SceneAdaptations(store.session, store.project)
             choice = reference(
                 record.id,
                 by_format["screenplay"],
@@ -414,9 +436,14 @@ async def import_scenes(
                 "adaptation.checked_version_id",
                 record.adaptation.checked_version_id,
             )
-            await adaptations.choose(row.id, choice)
-            await adaptations.check(row.id, checked, allow_erased=True)
-            adaptation_count += 1
+            adaptations.append(
+                {
+                    "scene_id": row.id,
+                    "form": "screenplay",
+                    "chosen_version_id": choice,
+                    "checked_version_id": checked,
+                }
+            )
         for format in VERSION_FORMATS:
             source = record.draft if format == "prose" else record.screenplay_draft
             if source is None:
@@ -455,9 +482,15 @@ async def import_scenes(
             )
             draft_count += 1
         dropped.extend(missing[record.id])
+    await ProjectChildRepository(
+        store.session,
+        SceneAdaptation,
+        store.project,
+        SceneAdaptation.form == "screenplay",
+    ).create_many(adaptations)
     return {
         "scenes": len(records),
         "scene_versions": version_count,
         "scene_drafts": draft_count,
-        "scene_adaptations": adaptation_count,
+        "scene_adaptations": len(adaptations),
     }

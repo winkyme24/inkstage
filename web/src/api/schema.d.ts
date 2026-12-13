@@ -673,7 +673,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** List Imports */
+        get: operations["list_imports_api_projects__project_id__manuscript_import_get"];
         put?: never;
         /** Confirm */
         post: operations["confirm_api_projects__project_id__manuscript_import_post"];
@@ -2447,7 +2448,26 @@ export interface components {
         /** @enum {string} */
         ManuscriptEntryKind: "chapter" | "front" | "volume_head";
         /** @enum {string} */
-        ManuscriptFinding: "contents" | "undefined_number" | "added_number" | "emphasis" | "footnote" | "endnote" | "comment" | "table" | "object" | "text_box" | "ruby" | "tracked_change" | "deleted_text" | "hidden_text" | "manual_break" | "link" | "field_instruction" | "empty_field" | "header_footer" | "control_break" | "control_removed" | "unknown_element" | "paragraph_cut" | "corrected_heading" | "excluded" | "sections";
+        ManuscriptFinding: "contents" | "encoding_mark" | "encoding_unreadable" | "encoding_replacement" | "markdown_marker" | "doubtful_heading" | "heading_break" | "undefined_symbol" | "undefined_number" | "added_number" | "emphasis" | "footnote" | "endnote" | "comment" | "table" | "object" | "text_box" | "ruby" | "tracked_change" | "deleted_text" | "hidden_text" | "manual_break" | "link" | "field_instruction" | "empty_field" | "header_footer" | "control_break" | "control_removed" | "unknown_element" | "paragraph_cut" | "corrected_heading" | "excluded" | "sections";
+        /** ManuscriptImportSummary */
+        ManuscriptImportSummary: {
+            /** Chapter Count */
+            chapter_count: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Import Id
+             * Format: uuid
+             */
+            import_id: string;
+            /** Remaining Scene Count */
+            remaining_scene_count: number;
+            /** Scene Count */
+            scene_count: number;
+        };
         /** @enum {string} */
         ManuscriptKind: "text" | "markdown" | "word";
         /** ManuscriptPreview */
@@ -2458,10 +2478,17 @@ export interface components {
             entries: components["schemas"]["EntryPreview"][];
             /** File Hash */
             file_hash: string;
+            /**
+             * Import Id
+             * Format: uuid
+             */
+            import_id: string;
             kind: components["schemas"]["ManuscriptKind"];
             report: components["schemas"]["ImportReport"];
             /** Sample */
             sample: string[];
+            /** Scenes */
+            scenes: components["schemas"]["PlannedScene"][];
             /** Token */
             token: string;
         };
@@ -2735,6 +2762,20 @@ export interface components {
              * @default false
              */
             placed: boolean;
+        };
+        /** PlannedScene */
+        PlannedScene: {
+            /** Entry Id */
+            entry_id: number;
+            /** Part */
+            part: number;
+            /** Parts */
+            parts: number;
+            place: components["schemas"]["SourcePlace"];
+            /** Position */
+            position: number;
+            /** Title */
+            title: string;
         };
         /** PlaygroundInput */
         PlaygroundInput: {
@@ -5553,6 +5594,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IdeaOutput"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_imports_api_projects__project_id__manuscript_import_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManuscriptImportSummary"][];
                 };
             };
             /** @description Validation Error */

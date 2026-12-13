@@ -24,7 +24,9 @@ PARTS = (
 MAX_PARTS = 2048
 MAX_CENTRAL_DIRECTORY = 2 * 1024 * 1024
 MAX_EXPANDED = 64 * 1024 * 1024
-MAX_ELEMENTS = 400_000
+# 750,000 characters split into short paragraphs with several formatted runs
+# can exceed 400,000 XML elements even when well under the byte limit.
+MAX_ELEMENTS = 1_200_000
 MAX_DEPTH = 96
 CHUNK = 32 * 1024
 LOCAL_HEADER = struct.Struct("<IHHHHHIIIHH")
@@ -56,7 +58,7 @@ def parse_xml(chunks: Iterable[bytes]) -> Element:
         depth += 1
         count += 1
         if depth > MAX_DEPTH or count > MAX_ELEMENTS:
-            raise AppError("import.word_limits", 422)
+            raise AppError("import.word_complexity", 422)
         builder.start(
             name(tag), {name(key): value for key, value in attributes.items()}
         )

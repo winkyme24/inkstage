@@ -1,5 +1,5 @@
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from xml.etree.ElementTree import Element
 
 from app.core.errors import AppError
@@ -21,12 +21,12 @@ def integer(raw: str | None, default: int) -> int:
     return default
 
 
-def chinese(number: int) -> str | None:
+def chinese(number: int, *, japanese: bool = False) -> str | None:
     if not 0 <= number < 100_000_000:
         return None
     digits = "零一二三四五六七八九"
     if not number:
-        return digits[0]
+        return "〇" if japanese else digits[0]
 
     def group(value: int) -> str:
         result = ""
@@ -34,9 +34,11 @@ def chinese(number: int) -> str | None:
         for index, unit in reversed(list(enumerate(("", "十", "百", "千")))):
             digit = value // (10**index) % 10
             if digit:
-                if zero:
+                if zero and not japanese:
                     result += digits[0]
-                result += digits[digit] + unit
+                result += (
+                    "" if japanese and digit == 1 and index else digits[digit]
+                ) + unit
                 zero = False
             elif result:
                 zero = True
@@ -45,15 +47,22 @@ def chinese(number: int) -> str | None:
     high, low = divmod(number, 10_000)
     result = group(low)
     if high:
-        result = group(high) + "万" + (digits[0] if 0 < low < 1000 else "") + result
+        result = (
+            group(high)
+            + "万"
+            + (digits[0] if not japanese and 0 < low < 1000 else "")
+            + result
+        )
     return result.removeprefix("一") if result.startswith("一十") else result
 
 
 def render_counter(number: int, format: str) -> str | None:
     if format in {"decimal", "decimalZero"}:
         return str(number).zfill(2 if format == "decimalZero" else 0)
-    if format in {"chineseCounting", "chineseCountingThousand", "ideographTraditional"}:
-        return chinese(number)
+    if format in {"chineseCounting", "chineseCountingThousand", "japaneseCounting"}:
+        return chinese(number, japanese=format == "japaneseCounting")
+    if format == "ideographTraditional" and 1 <= number <= 10:
+        return "甲乙丙丁戊己庚辛壬癸"[number - 1]
     if format in {"upperLetter", "lowerLetter"} and 1 <= number <= 2600:
         letter = chr(ord("A" if format == "upperLetter" else "a") + (number - 1) % 26)
         return letter * ((number - 1) // 26 + 1)
@@ -66,25 +75,57 @@ class Level:
     format: str
     pattern: str
     suffix: str
+    restart_after: int | None
+    legal: bool
+    font: str | None
 
 
-def level(element: Element) -> Level:
+SYMBOLS = {
+    "symbol": {
+        0xB7: "•",
+        0x61: "α",
+        0x62: "β",
+        0x67: "γ",
+        0xB0: "°",
+        0xB1: "±",
+        0xA5: "∞",
+    },
+    "wingdings": {0x6C: "●", 0x6E: "■", 0xFC: "✓", 0xFB: "✗"},
+    "wingdings 2": {0x50: "✓", 0x4F: "✗"},
+}
+
+
+def symbol(font: str | None, code: int) -> str | None:
+    if 0xF000 <= code <= 0xF0FF:
+        code -= 0xF000
+    return SYMBOLS.get((font or "").strip().casefold(), {}).get(code)
+
+
+def level(element: Element, index: int) -> Level:
     suffix = {"tab": "\t", "space": " ", "nothing": ""}
     pattern = value(element, "lvlText") or ""
     if len(pattern) > 255:
         raise AppError("import.word_limits", 422)
+    restart = integer(value(element, "lvlRestart"), index)
+    if not 0 <= restart <= index:
+        restart = index
+    legal = element.find(W + "isLgl")
+    fonts = element.find(f"{W}rPr/{W}rFonts")
     return Level(
         integer(value(element, "start"), 1),
         value(element, "numFmt") or "decimal",
         pattern,
         suffix.get(value(element, "suff") or "tab", "\t"),
+        restart - 1 if restart else None,
+        legal is not None and attribute(legal, "val") not in {"0", "false", "off"},
+        attribute(fonts, "ascii") or attribute(fonts, "hAnsi"),
     )
 
 
 class WordNumbers:
     def __init__(self, root: Element | None) -> None:
-        self.definitions: dict[str, dict[int, Level]] = {}
-        self.counters: dict[str, dict[int, int]] = {}
+        self.definitions: dict[str, tuple[str, dict[int, Level], set[int]]] = {}
+        self.counters: dict[str, dict[tuple[str | None, int], tuple[int, Level]]] = {}
         if root is None:
             return
         abstract: dict[str, dict[int, Level]] = {}
@@ -92,7 +133,7 @@ class WordNumbers:
             identifier = attribute(element, "abstractNumId")
             if identifier is not None:
                 abstract[identifier] = {
-                    index: level(child)
+                    index: level(child, index)
                     for child in element.findall(W + "lvl")
                     if 0 <= (index := integer(attribute(child, "ilvl"), -1)) < 9
                 }
@@ -100,54 +141,89 @@ class WordNumbers:
             identifier = attribute(element, "numId")
             if identifier is None:
                 continue
-            levels = abstract.get(value(element, "abstractNumId") or "", {}).copy()
+            abstract_id = value(element, "abstractNumId") or ""
+            levels = abstract.get(abstract_id, {}).copy()
+            independent: set[int] = set()
             for override in element.findall(W + "lvlOverride"):
                 index = integer(attribute(override, "ilvl"), -1)
                 if not 0 <= index < 9:
                     continue
                 replacement = override.find(W + "lvl")
                 if replacement is not None:
-                    levels[index] = level(replacement)
+                    levels[index] = level(replacement, index)
+                    independent.add(index)
                 if (existing := levels.get(index)) and (
                     start := value(override, "startOverride")
                 ):
-                    levels[index] = Level(
-                        integer(start, existing.start),
-                        existing.format,
-                        existing.pattern,
-                        existing.suffix,
+                    levels[index] = replace(
+                        existing, start=integer(start, existing.start)
                     )
-            self.definitions[identifier] = levels
+                    independent.add(index)
+            self.definitions[identifier] = abstract_id, levels, independent
 
     def take(self, identifier: str, index: int) -> str | None:
-        levels = self.definitions.get(identifier, {})
+        definition = self.definitions.get(identifier)
+        if definition is None:
+            return None
+        abstract_id, levels, independent = definition
         current = levels.get(index)
         if current is None:
             return None
-        counters = self.counters.setdefault(identifier, {})
-        for deeper in list(counters):
-            if deeper > index:
-                del counters[deeper]
-        counters[index] = counters.get(index, current.start - 1) + 1
+
+        def key(level_index: int) -> tuple[str | None, int]:
+            return (identifier if level_index in independent else None, level_index)
+
+        counters = self.counters.setdefault(abstract_id, {})
+        for previous, (_, prior_level) in list(counters.items()):
+            if prior_level.restart_after == index:
+                del counters[previous]
+        current_key = key(index)
+        prior = (
+            counters[current_key][0] if current_key in counters else current.start - 1
+        )
+        counters[current_key] = prior + 1, current
         unknown = False
 
-        def replace(match: re.Match[str]) -> str:
+        def substitute(match: re.Match[str]) -> str:
             nonlocal unknown
             reference = int(match[1]) - 1
-            definition = levels.get(reference)
-            if definition is not None:
-                number = counters.get(reference, definition.start)
-                rendered = render_counter(number, definition.format)
+            if reference > index:
+                return ""
+            referenced = levels.get(reference)
+            if referenced is not None:
+                reference_key = key(reference)
+                number = (
+                    counters[reference_key][0]
+                    if reference_key in counters
+                    else referenced.start
+                )
+                rendered = render_counter(
+                    number, "decimal" if current.legal else referenced.format
+                )
                 if rendered is not None:
                     return rendered
             unknown = True
             return ""
 
         if current.format == "bullet":
-            return current.pattern + current.suffix
-        if render_counter(counters[index], current.format) is None:
+            if len(current.pattern) != 1:
+                return None
+            code = ord(current.pattern)
+            if (
+                0xE000 <= code <= 0xF8FF
+                or current.font
+                and current.font.casefold() in SYMBOLS
+            ):
+                glyph = symbol(current.font, code)
+            else:
+                glyph = current.pattern
+            return glyph + current.suffix if glyph else None
+        if (
+            render_counter(prior + 1, "decimal" if current.legal else current.format)
+            is None
+        ):
             return None
-        result = re.sub(r"%([1-9])", replace, current.pattern)
+        result = re.sub(r"%([1-9])", substitute, current.pattern)
         return None if unknown else result + current.suffix
 
 

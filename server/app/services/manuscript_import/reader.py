@@ -12,7 +12,6 @@ from app.services.manuscript_import.data import (
     Finding,
     ManuscriptEncoding,
     SourcePlace,
-    characters,
 )
 from app.services.manuscript_import.word_reader import read_word
 
@@ -20,29 +19,89 @@ CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\ufffe\uffff]")
 COMPOUND = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 
 
+def _big5_character(error: UnicodeError) -> tuple[str, int]:
+    if not isinstance(error, UnicodeDecodeError):
+        raise error
+    start = error.start
+    lead, *trail = error.object[start : start + 2]
+    width = 1
+    if (
+        0x81 <= lead <= 0xFE
+        and trail
+        and (0x40 <= trail[0] <= 0x7E or 0xA1 <= trail[0] <= 0xFE)
+    ):
+        width = 2
+        try:
+            return error.object[start : start + width].decode(
+                "big5hkscs"
+            ), start + width
+        except UnicodeDecodeError:
+            pass
+    code = int.from_bytes(error.object[start : start + width], "big")
+    return chr(0xD800 + (code >> 8)) + chr(0xDC00 + (code & 255)), start + width
+
+
+def _gb_character(error: UnicodeError) -> tuple[str, int]:
+    if isinstance(error, UnicodeDecodeError) and error.object[error.start] == 0x80:
+        return "\udc80", error.start + 1
+    raise error
+
+
+codecs.register_error("inkstage_big5", _big5_character)
+codecs.register_error("inkstage_gb18030", _gb_character)
+LEGACY_MARK = re.compile(r"[\ud800-\ud8ff][\udc00-\udcff]|\udc80")
+
+
 def decode_text(
     data: bytes,
     explicit: ManuscriptEncoding | None,
 ) -> tuple[str, ManuscriptEncoding]:
     if explicit is None:
-        if data.startswith(codecs.BOM_UTF8):
-            return _decode(data[len(codecs.BOM_UTF8) :], "utf-8"), "utf-8"
-        if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
-            return _decode(data, "utf-16"), "utf-16"
+        if data.startswith(codecs.BOM_UTF16_LE):
+            return _decode(data, "utf-16-le"), "utf-16"
+        if data.startswith(codecs.BOM_UTF16_BE):
+            return _decode(data, "utf-16-be"), "utf-16"
         try:
             return data.decode("utf-8"), "utf-8"
         except UnicodeDecodeError:
-            return _decode(data, "gb18030"), "gb18030"
-    if explicit == "utf-8":
-        data = data.removeprefix(codecs.BOM_UTF8)
-    if explicit in {"utf-16", "utf-16-le", "utf-16-be"}:
-        if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
-            return _decode(
-                data, "utf-16" if explicit == "utf-16" else explicit
-            ).removeprefix("\ufeff"), explicit
-        if explicit == "utf-16":
-            return _decode(data, "utf-16-le"), explicit
+            explicit = "gb18030"
+    if explicit == "utf-16":
+        endian = "utf-16-be" if data.startswith(codecs.BOM_UTF16_BE) else "utf-16-le"
+        return _decode(data, endian), explicit
+    if explicit == "big5":
+        return data.decode("cp950", errors="inkstage_big5"), explicit
+    if explicit == "gb18030":
+        try:
+            return data.decode("gb18030", errors="inkstage_gb18030"), explicit
+        except UnicodeDecodeError:
+            raise AppError("import.encoding_invalid", 422) from None
     return _decode(data, explicit), explicit
+
+
+def _legacy_line(block: Block) -> None:
+    def replace(match: re.Match[str]) -> str:
+        if len(block.findings) >= MAX_FINDINGS:
+            raise AppError("import.finding_limit", 422, {"count": MAX_FINDINGS})
+        place = block.place.model_copy(update={"column": match.start() + 1})
+        raw = match[0]
+        if raw == "\udc80":
+            block.findings.append(
+                Finding(kind="encoding_replacement", place=place, detail="80 → U+20AC")
+            )
+            return "€"
+        code = (ord(raw[0]) - 0xD800) * 256 + ord(raw[1]) - 0xDC00
+        block.source -= 1
+        block.findings.append(
+            Finding(
+                kind="encoding_unreadable",
+                place=place,
+                detail=f"{code:02X}",
+                characters=1,
+            )
+        )
+        return ""
+
+    block.text = LEGACY_MARK.sub(replace, block.text)
 
 
 def _decode(data: bytes, encoding: str) -> str:
@@ -81,6 +140,8 @@ def read_manuscript(
     filename: str,
     encoding: ManuscriptEncoding | None,
 ) -> Decoded:
+    if not data:
+        raise AppError("import.empty_manuscript", 422)
     if len(data) > MAX_UPLOAD:
         raise AppError("import.manuscript_too_large", 413)
     extension = PurePath(filename).suffix.lower()
@@ -106,7 +167,19 @@ def read_manuscript(
     blocks: list[Block] = []
     findings = 0
     for index, line in enumerate(normalized.split("\n"), 1):
-        block = clean(Block(line, SourcePlace(part="text", line=index), len(line)))
+        block = Block(line, SourcePlace(part="text", line=index), len(line))
+        if index == 1 and line.startswith("\ufeff"):
+            block.text = line[1:]
+            block.findings.append(
+                Finding(
+                    kind="encoding_mark",
+                    place=block.place.model_copy(update={"column": 1}),
+                    detail="U+FEFF",
+                    characters=1,
+                )
+            )
+        _legacy_line(block)
+        clean(block)
         findings += len(block.findings)
         if findings > MAX_FINDINGS:
             raise AppError("import.finding_limit", 422, {"count": MAX_FINDINGS})
@@ -115,5 +188,5 @@ def read_manuscript(
         "markdown" if extension in {".md", ".markdown"} else "text",
         chosen,
         blocks,
-        characters(value),
+        sum(block.source for block in blocks),
     )

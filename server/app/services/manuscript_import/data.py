@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
@@ -6,7 +7,7 @@ from pydantic import Field, StrictInt, model_validator
 
 from app.core.user_text import UserText
 from app.services.entity_data import StrictFields
-from app.services.output_data import LayoutChange
+from app.services.output_data import LayoutChange, LayoutMark
 
 MAX_UPLOAD = 20 * 1024 * 1024
 MAX_ENTRIES = 2000
@@ -21,6 +22,13 @@ type ManuscriptEncoding = Literal[
 type ManuscriptEntryKind = Literal["chapter", "front", "volume_head"]
 type ManuscriptFinding = Literal[
     "contents",
+    "encoding_mark",
+    "encoding_unreadable",
+    "encoding_replacement",
+    "markdown_marker",
+    "doubtful_heading",
+    "heading_break",
+    "undefined_symbol",
     "undefined_number",
     "added_number",
     "emphasis",
@@ -83,6 +91,7 @@ class SourcePlace(StrictFields):
     line: int | None = None
     paragraph: int | None = None
     end: int | None = None
+    column: int | None = None
 
 
 class Finding(StrictFields):
@@ -122,7 +131,26 @@ class ImportReport(StrictFields):
     entries: list[EntryPreview]
 
 
+class PlannedScene(StrictFields):
+    entry_id: int
+    title: str
+    part: int
+    parts: int
+    position: int
+    place: SourcePlace
+
+
+class ManuscriptImportSummary(StrictFields):
+    import_id: UUID
+    created_at: datetime
+    chapter_count: int
+    scene_count: int
+    remaining_scene_count: int
+
+
 class ManuscriptPreview(StrictFields):
+    import_id: UUID
+    scenes: list[PlannedScene]
     kind: ManuscriptKind
     encoding: ManuscriptEncoding | None
     sample: list[str]
@@ -177,6 +205,7 @@ class Chapter:
     place: SourcePlace
     continuation: bool = False
     kind: ManuscriptEntryKind = "chapter"
+    entry_id: int = 1
 
 
 @dataclass
@@ -184,6 +213,9 @@ class Prepared:
     preview: ManuscriptPreview
     chapters: list[Chapter]
     front_matter: list[str]
+    marks: list[LayoutMark]
+    versions: list[dict[str, object]]
+    numbered_entries: set[int]
 
 
 def characters(text: str) -> int:

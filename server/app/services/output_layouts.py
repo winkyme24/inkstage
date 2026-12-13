@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import true
@@ -11,6 +12,7 @@ from app.services.entity_data import invalid_field
 from app.services.output_data import (
     OUTPUT_FORMS,
     ActRecord,
+    LayoutAct,
     LayoutChange,
     LayoutMark,
     LayoutSettings,
@@ -36,6 +38,16 @@ class LayoutSnapshot:
     order: list[ReadingScene]
 
 
+@dataclass(frozen=True)
+class ImportedLayout:
+    layout: Layout
+    records: list[ActRecord]
+    created_at: datetime | None
+
+
+_MANUSCRIPT_RECEIPTS = "_manuscript_receipts"
+
+
 class OutputLayouts:
     def __init__(self, session: AsyncSession, project: Project) -> None:
         self.session = session
@@ -55,13 +67,28 @@ class OutputLayouts:
         if row is None:
             return Layout(settings_type(), [])
         return Layout(
-            settings_type.model_validate(row.settings, context=STORED_TEXT),
+            settings_type.model_validate(
+                {
+                    key: value
+                    for key, value in row.settings.items()
+                    if key != _MANUSCRIPT_RECEIPTS
+                },
+                context=STORED_TEXT,
+            ),
             [
                 LayoutMark.model_validate(mark, context=STORED_TEXT)
                 for mark in row.marks
             ],
             row.revision,
         )
+
+    @staticmethod
+    def _manuscript_receipts(row: OutputLayout | None) -> dict[str, object]:
+        stored = row.settings.get(_MANUSCRIPT_RECEIPTS) if row is not None else None
+        return dict(stored) if isinstance(stored, dict) else {}
+
+    async def manuscript_receipts(self) -> dict[str, object]:
+        return self._manuscript_receipts((await self._rows()).get("novel"))
 
     async def get(self, form: OutputForm) -> Layout:
         layout = self._layout((await self._rows()).get(form), form)
@@ -102,9 +129,15 @@ class OutputLayouts:
         row: OutputLayout | None,
         layout: Layout,
         records: dict[UUID, ActRecord],
+        manuscript_receipts: dict[str, object] | None = None,
     ) -> None:
+        settings = layout.settings.model_dump(mode="json")
+        if manuscript_receipts is None:
+            manuscript_receipts = self._manuscript_receipts(row)
+        if manuscript_receipts:
+            settings[_MANUSCRIPT_RECEIPTS] = manuscript_receipts
         values = {
-            "settings": layout.settings.model_dump(mode="json"),
+            "settings": settings,
             "marks": [mark.model_dump(mode="json") for mark in layout.marks],
             "act_records": [
                 record.model_dump(mode="json") for record in records.values()
@@ -128,6 +161,8 @@ class OutputLayouts:
         settings: LayoutSettings,
         marks: list[LayoutMark],
         revision: int,
+        *,
+        manuscript_receipts: dict[str, object] | None = None,
     ) -> tuple[Layout, list[LayoutChange]]:
         from app.services.scenes import check_revision
 
@@ -166,15 +201,23 @@ class OutputLayouts:
                             order,
                             submitted,
                             records,
-                            left_out=toggled.pop(scene.id),
+                            act="leave_out" if toggled.pop(scene.id) else "bring_back",
                         )
                     )
             for identifier, left_out in toggled.items():
-                mark = submitted.get(identifier, LayoutMark(scene_id=identifier))
-                submitted[identifier] = mark.model_copy(update={"left_out": left_out})
-                records.pop(identifier, None)
+                notices.extend(
+                    revise_grouping(
+                        form,
+                        identifier,
+                        order,
+                        order,
+                        submitted,
+                        records,
+                        act="leave_out" if left_out else "bring_back",
+                    )
+                )
         layout = Layout(settings, list(submitted.values()), revision + 1)
-        await self._write(form, row, layout, records)
+        await self._write(form, row, layout, records, manuscript_receipts)
         return layout, notices
 
     @staticmethod
@@ -191,26 +234,38 @@ class OutputLayouts:
         if any(mark.scene_id not in known for mark in marks):
             raise invalid_field("body.marks", "reference_missing")
 
-    async def import_layout(
-        self,
-        form: OutputForm,
-        settings: LayoutSettings,
-        marks: list[LayoutMark],
-        records: list[ActRecord],
-    ) -> None:
+    async def import_layouts(self, imports: list[ImportedLayout]) -> None:
         from app.services.scenes import check_revision
 
+        if not imports:
+            return
         await self._lock()
-        row = (await self._rows()).get(form)
-        check_revision(row.revision if row is not None else 0, 0)
+        existing = await self._rows()
         known = {scene.id for scene in await self.scenes.list(limit=None)}
-        self._validate(form, settings, marks, known)
-        by_scene = {item.scene_id: item for item in records}
-        if len(records) != len(by_scene):
-            raise invalid_field("body.act_records", "duplicate_id")
-        if any(not item.scene_ids() <= known for item in records):
-            raise invalid_field("body.act_records", "reference_missing")
-        await self._write(form, row, Layout(settings, marks, 1), by_scene)
+        rows: list[dict[str, object]] = []
+        for item in imports:
+            layout = item.layout
+            form = layout.settings.form
+            row = existing.get(form)
+            check_revision(row.revision if row is not None else 0, 0)
+            self._validate(form, layout.settings, layout.marks, known)
+            if len(item.records) != len({record.scene_id for record in item.records}):
+                raise invalid_field("body.act_records", "duplicate_id")
+            if any(not record.scene_ids() <= known for record in item.records):
+                raise invalid_field("body.act_records", "reference_missing")
+            rows.append(
+                {
+                    "form": form,
+                    "settings": layout.settings.model_dump(mode="json"),
+                    "marks": [mark.model_dump(mode="json") for mark in layout.marks],
+                    "act_records": [
+                        record.model_dump(mode="json") for record in item.records
+                    ],
+                    "revision": 1,
+                    "created_at": item.created_at,
+                }
+            )
+        await self.rows.create_many(rows)
 
     async def erase_act_records(self, scene_id: UUID) -> None:
         for row in (await self._rows()).values():
@@ -229,7 +284,7 @@ class OutputLayouts:
                 )
 
     async def scene_changed(
-        self, before: LayoutSnapshot, scene_id: UUID
+        self, before: LayoutSnapshot, scene_id: UUID, *, act: LayoutAct
     ) -> list[LayoutChange]:
         if not before.layouts:
             return []
@@ -242,7 +297,9 @@ class OutputLayouts:
             records = self._records(row, known)
             prior = records.copy()
             notices.extend(
-                revise_grouping(form, scene_id, before.order, order, marks, records)
+                revise_grouping(
+                    form, scene_id, before.order, order, marks, records, act=act
+                )
             )
             if list(marks.values()) != layout.marks or records != prior:
                 await self._write(

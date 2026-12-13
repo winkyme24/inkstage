@@ -2,13 +2,23 @@ import hashlib
 import hmac
 import json
 import logging
-from uuid import UUID
+from collections import Counter
+from collections.abc import Callable
+from uuid import NAMESPACE_OID, UUID, uuid5
 
 from app.core.errors import AppError
+from app.core.user_text import STORED_TEXT
 from app.services.manuscript_import.chapters import plan_chapters
-from app.services.manuscript_import.data import ManuscriptPreview, Prepared
+from app.services.manuscript_import.data import (
+    ManuscriptEntryKind,
+    ManuscriptPreview,
+    PlannedScene,
+    Prepared,
+)
 from app.services.manuscript_import.reader import read_manuscript
 from app.services.manuscript_import.upload import Upload, parse_upload
+from app.services.output_data import LayoutMark
+from app.services.scene_data import VersionText, hash_text
 
 logger = logging.getLogger(__name__)
 
@@ -20,6 +30,7 @@ def prepare(
     owner: UUID,
     project: UUID,
     *,
+    fallback_title: Callable[[ManuscriptEntryKind, int], str] | None = None,
     confirming: bool = False,
 ) -> tuple[Prepared, Upload]:
     upload = parse_upload(payload, content_type)
@@ -78,7 +89,31 @@ def prepare(
     # Choose the middle by character offset so huge unbroken paragraphs also
     # supply a useful sample. Slice the stored blocks without joining the book.
     sample = [_sample(visible, 0), _sample(visible, sum(map(len, visible)) // 2)]
+    parts = Counter(chapter.entry_id for chapter in chapters)
+    seen: Counter[int] = Counter()
+    scenes: list[PlannedScene] = []
+    for position, chapter in enumerate(chapters, 1):
+        seen[chapter.entry_id] += 1
+        title = chapter.title
+        if title is None:
+            title = (
+                fallback_title(chapter.kind, position)
+                if fallback_title
+                else str(position)
+            )
+        scenes.append(
+            PlannedScene(
+                entry_id=chapter.entry_id,
+                title=title,
+                part=seen[chapter.entry_id],
+                parts=parts[chapter.entry_id],
+                position=position,
+                place=chapter.place,
+            )
+        )
     preview = ManuscriptPreview(
+        import_id=uuid5(NAMESPACE_OID, token),
+        scenes=scenes,
         kind=decoded.kind,
         encoding=decoded.encoding,
         sample=sample,
@@ -88,7 +123,52 @@ def prepare(
         report=report,
         choices=upload.choices,
     )
-    return Prepared(preview, chapters, front), upload
+    marks: list[LayoutMark] = []
+    versions: list[dict[str, object]] = []
+    for plan, chapter in zip(scenes, chapters, strict=True):
+        if any(
+            len(value) > 500
+            for value in (chapter.heading, chapter.volume_heading)
+            if value is not None
+        ):
+            raise AppError("import.heading_limit", 422)
+        mark = LayoutMark(
+            scene_id=uuid5(preview.import_id, str(plan.position)),
+            start="continue"
+            if chapter.continuation
+            else ("volume" if chapter.volume_heading is not None else "chapter"),
+            heading=chapter.heading,
+            volume_heading=chapter.volume_heading,
+            numbered=chapter.numbered,
+        )
+        marks.append(mark)
+        if confirming:
+            version = VersionText.model_validate(
+                {"text": chapter.text}, context=STORED_TEXT
+            )
+            versions.append(
+                {
+                    "scene_id": mark.scene_id,
+                    "format": "prose",
+                    "origin": "imported",
+                    "saved_as": "imported",
+                    "parent_ids": [],
+                    "title": plan.title,
+                    "content": version.model_dump(mode="json"),
+                    "char_count": len(chapter.text),
+                    "text_hash": hash_text(chapter.text),
+                    "manifest": {"import_mark_hash": hash_text(mark.model_dump_json())},
+                    "import_id": preview.import_id,
+                }
+            )
+    return Prepared(
+        preview,
+        chapters,
+        front,
+        marks,
+        versions,
+        {chapter.entry_id for chapter in chapters if chapter.numbered},
+    ), upload
 
 
 def _sample(blocks: list[str], offset: int) -> str:
