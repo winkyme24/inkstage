@@ -252,6 +252,8 @@ async def test_scene_routes_are_all_isolated(client, configured, account_factory
             return {}
         if template == SCENES_PATH:
             return {"json": {"node_id": missing_parent}}
+        if template.endswith("/context-preview"):
+            return {"json": {"tool": "scene_approaches"}}
         if template.endswith("/move"):
             return {"json": {"revision": 1, "placed": False}}
         if template.endswith("/draft"):

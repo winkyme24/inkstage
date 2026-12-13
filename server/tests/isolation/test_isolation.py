@@ -46,6 +46,7 @@ from .test_usage_isolation import METERING_REGISTRY, METERING_ROUTES
 PROJECT_BODY = {"name": "Sample project", "writing_language": "zh-Hans"}
 RULE_BODY = {"text": "Accept sample exception", "applies_to": "setting"}
 SETTINGS_PATH = "/api/projects/{project_id}/settings"
+WRITING_PATH = "/api/projects/{project_id}/writing"
 
 
 @dataclass(frozen=True)
@@ -190,6 +191,7 @@ SCENE_ROUTES = {
         ("GET", ""),
         ("POST", ""),
         ("GET", "/assembly"),
+        ("POST", "/{scene_id}/context-preview"),
         ("GET", "/{scene_id}"),
         ("PATCH", "/{scene_id}"),
         ("DELETE", "/{scene_id}"),
@@ -226,6 +228,7 @@ def assert_route_coverage(app: FastAPI) -> None:
             ("POST", "/api/projects/import"),
         }
         | {("GET", SETTINGS_PATH), ("PUT", SETTINGS_PATH)}
+        | {("GET", WRITING_PATH), ("PUT", WRITING_PATH)}
     )
     for resource in REGISTRY.values():
         covered.update(resource.routes)
