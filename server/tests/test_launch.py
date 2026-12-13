@@ -389,7 +389,7 @@ def _wait(check: Any) -> Any:
 def test_simultaneous_starts_setup_and_restart(
     home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    config = configure()
+    config = configure(load_keys=False)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]

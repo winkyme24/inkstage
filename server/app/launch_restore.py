@@ -86,7 +86,7 @@ def _choose(folder: Path) -> Path | None:
     candidates = []
     for entry in copies(folder):
         try:
-            _, projects = _verify(entry.path)
+            projects = _verify(entry.path).projects
             size = entry.path.stat().st_size
         except (OSError, sqlite3.Error, LaunchError):
             continue
@@ -178,7 +178,7 @@ def _stage_restore(config: LaunchConfig, database: Path, source: Path | None) ->
 
 def _verify_restore(config: LaunchConfig, incoming: Path, source: Path) -> None:
     try:
-        revisions, _ = _verify(incoming)
+        revisions = _verify(incoming).revisions
     except (sqlite3.Error, LaunchError):
         raise LaunchError("restore_invalid", path=source) from None
     _, scripts = migration_scripts(config.settings)

@@ -104,6 +104,11 @@ if sys.platform == "win32":
         access = 0xC0000000 if flags & os.O_RDWR else 0x80000000
         if repair:
             access |= 0x40000  # WRITE_DAC
+            handle = _create_file(
+                str(path), access | 0x80000, 0x7, None, 3, 0x00200000, None
+            )
+            if handle != wintypes.HANDLE(-1).value:
+                return msvcrt.open_osfhandle(handle, flags | os.O_BINARY)
         handle = _create_file(str(path), access, 0x7, None, 3, 0x00200000, None)
         if handle == wintypes.HANDLE(-1).value:
             raise ctypes.WinError(ctypes.get_last_error())
@@ -118,7 +123,12 @@ if sys.platform == "win32":
         try:
             # Windows may flag a protected DACL as processed for auto inheritance.
             # The owner, protection flag and access entries must still match.
-            return (sddl.value or "").replace("D:PAI(", "D:P(", 1)
+            text = sddl.value or ""
+            header, separator, acl = text.partition("D:")
+            flags, start, entries = acl.partition("(")
+            if start:
+                flags = flags.replace("AI", "").replace("AR", "")
+            return header + separator + flags + start + entries
         finally:
             _local_free(ctypes.cast(sddl, wintypes.HLOCAL))
 
@@ -144,8 +154,13 @@ if sys.platform == "win32":
             raise PermissionError("File does not have the launcher ACL")
 
     def _restrict(fd: int) -> None:
-        access = _file_acl(fd)
-        if access.partition("D:")[0] != _expected_acl().partition("D:")[0]:
+        owner = _file_acl(fd).partition("D:")[0]
+        change_owner = owner != _expected_acl().partition("D:")[0]
+        # An elevated Windows copy can use Administrators as its default owner.
+        # Never take ownership of a file belonging to a different individual.
+        if change_owner and (
+            owner != "O:BA" or not ctypes.windll.shell32.IsUserAnAdmin()
+        ):
             raise PermissionError("File is owned by another user")
         with _private_descriptor() as descriptor:
             present, defaulted = wintypes.BOOL(), wintypes.BOOL()
@@ -164,6 +179,20 @@ if sys.platform == "win32":
                 ctypes.byref(defaulted),
             ):
                 raise ctypes.WinError(ctypes.get_last_error())
+            new_owner = wintypes.LPVOID()
+            info = 0x80000004  # PROTECTED_DACL_SECURITY_INFORMATION | DACL
+            if change_owner:
+                get_owner = _advapi.GetSecurityDescriptorOwner
+                get_owner.argtypes = [
+                    wintypes.LPVOID,
+                    ctypes.POINTER(wintypes.LPVOID),
+                    ctypes.POINTER(wintypes.BOOL),
+                ]
+                if not get_owner(
+                    descriptor, ctypes.byref(new_owner), ctypes.byref(defaulted)
+                ):
+                    raise ctypes.WinError(ctypes.get_last_error())
+                info |= 1  # OWNER_SECURITY_INFORMATION
             set_security = _advapi.SetSecurityInfo
             set_security.argtypes = [
                 wintypes.HANDLE,
@@ -175,7 +204,7 @@ if sys.platform == "win32":
                 wintypes.LPVOID,
             ]
             result = set_security(
-                msvcrt.get_osfhandle(fd), 1, 0x80000004, None, None, dacl, None
+                msvcrt.get_osfhandle(fd), 1, info, new_owner, None, dacl, None
             )
             if result:
                 raise ctypes.WinError(result)

@@ -92,7 +92,8 @@ def _running(home: Path, public: str, *args: str) -> Iterator[None]:
                         pass
                     time.sleep(0.1)
                 else:
-                    pytest.fail("The real launcher did not become ready")
+                    log.seek(0)
+                    pytest.fail(f"The real launcher did not become ready: {log.read()}")
             yield
             process.communicate("stop\n", timeout=10)
             assert process.returncode == 0

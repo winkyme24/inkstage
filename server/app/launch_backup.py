@@ -1,7 +1,6 @@
 import asyncio
 import os
 import re
-import shutil
 import sqlite3
 import time
 from collections.abc import Callable
@@ -27,6 +26,7 @@ _COPY = re.compile(
     r"-[a-zA-Z0-9_]+-[0-9a-f]{32}\.db"
 )
 _DATE = "%Y%m%dT%H%M%S%fZ"
+_AUTO_TEMP = re.compile(r"\.inkstage-auto-[a-z0-9_]{8}")
 
 
 def sqlite_path(settings: Settings) -> Path | None:
@@ -68,9 +68,14 @@ def _revisions(connection: sqlite3.Connection) -> tuple[str, ...]:
     return revisions
 
 
-def _verify(
-    path: Path, *, stopping: Callable[[], bool] | None = None
-) -> tuple[tuple[str, ...], int]:
+@dataclass(frozen=True)
+class VerifiedCopy:
+    revisions: tuple[str, ...]
+    projects: int
+    used_bytes: int
+
+
+def _verify(path: Path, *, stopping: Callable[[], bool] | None = None) -> VerifiedCopy:
     with closing(_read_database(path, immutable=True)) as copy:
         if stopping is not None:
             copy.set_progress_handler(lambda: int(stopping()), 1000)
@@ -78,8 +83,15 @@ def _verify(
             raise sqlite3.DatabaseError("Backup integrity check failed")
         projects = 0
         if "projects" in _tables(copy):
-            projects = int(copy.execute("SELECT count(*) FROM projects").fetchone()[0])
-        return _revisions(copy), projects
+            projects = copy.execute(
+                "SELECT count(*) FROM projects WHERE deleted_at IS NULL"
+            ).fetchone()[0]
+        pages = copy.execute("PRAGMA page_count").fetchone()[0]
+        unused = copy.execute("PRAGMA freelist_count").fetchone()[0]
+        page_size = copy.execute("PRAGMA page_size").fetchone()[0]
+        return VerifiedCopy(
+            _revisions(copy), int(projects), int((pages - unused) * page_size)
+        )
 
 
 def write_backup(database: Path, folder: Path, *, automatic: bool = True) -> Path:
@@ -104,7 +116,7 @@ def write_backup(database: Path, folder: Path, *, automatic: bool = True) -> Pat
 
                 source.backup(copy, pages=128, progress=check_progress)
                 copy.execute("PRAGMA journal_mode=DELETE")
-            revisions, _ = _verify(temporary)
+            revisions = _verify(temporary).revisions
             label = "_".join(sorted(revisions)) or "base"
             if not re.fullmatch(r"[a-zA-Z0-9_]{1,160}", label):
                 raise ValueError
@@ -189,14 +201,19 @@ def prune(folder: Path, *, stopping: Callable[[], bool] | None = None) -> None:
             if entry.kind != "-auto" or entry.date > datetime.now(UTC):
                 continue
             try:
-                _, projects = _verify(entry.path, stopping=stopping)
-                size = entry.path.stat().st_size
+                snapshot = _verify(entry.path, stopping=stopping)
             except (OSError, sqlite3.Error, LaunchError):
                 continue
-            if sum(p >= projects and s >= size for p, s in retained) >= 7:
+            if (
+                sum(
+                    projects >= snapshot.projects and size >= snapshot.used_bytes
+                    for projects, size in retained
+                )
+                >= 7
+            ):
                 entry.path.unlink()
             else:
-                retained.append((projects, size))
+                retained.append((snapshot.projects, snapshot.used_bytes))
     except OSError:
         say("prune", path=folder)
 
@@ -204,8 +221,22 @@ def prune(folder: Path, *, stopping: Callable[[], bool] | None = None) -> None:
 def _clean_auto_temps(folder: Path) -> None:
     if folder.is_dir():
         for path in folder.glob(".inkstage-auto-*"):
-            if path.is_dir() and not path.is_symlink():
-                shutil.rmtree(path)
+            if (
+                not _AUTO_TEMP.fullmatch(path.name)
+                or not path.is_dir()
+                or path.is_symlink()
+            ):
+                continue
+            files = list(path.iterdir())
+            if all(
+                child.name in {"copy", "copy-wal", "copy-shm", "copy-journal"}
+                and child.is_file()
+                and not child.is_symlink()
+                for child in files
+            ):
+                for child in files:
+                    child.unlink()
+                path.rmdir()
 
 
 def _sqlite_problem(exc: sqlite3.Error) -> str:
@@ -221,7 +252,7 @@ def _inspect_current(database: Path) -> tuple[str, ...]:
     # A write reservation detects external writers even when WAL permits reads.
     uri = f"{database.as_uri()}?mode=rw"
     with closing(sqlite3.connect(uri, uri=True, timeout=2)) as connection:
-        connection.execute("BEGIN IMMEDIATE")
+        connection.execute("BEGIN EXCLUSIVE")
         if connection.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
             raise LaunchError("db_damaged", path=database)
         return _revisions(connection)
