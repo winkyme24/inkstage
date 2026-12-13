@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import secrets
+import site
 import socket
 import sqlite3
 import subprocess
@@ -395,27 +396,35 @@ def test_simultaneous_starts_setup_and_restart(
     monkeypatch.setenv("INKSTAGE_ALLOWED_ORIGINS", json.dumps([public]))
     monkeypatch.setenv("INKSTAGE_COOKIE_SECURE", "true")
     lock = config.directory / "launch.lock"
-    create = [sys.executable, "-u", "-c", _START]
-    processes = []
+    environment = {**os.environ, "PYTHONUTF8": "1"}
+    executable = sys.executable
+    if sys.platform == "win32":
+        # Skip the venv redirector so the Popen PID is the one holding the lock.
+        executable = sys._base_executable
+        environment["PYTHONPATH"] = os.pathsep.join(site.getsitepackages())
+    create = [executable, "-u", "-c", _START]
+    processes: dict[subprocess.Popen[str], Path] = {}
 
     def spawn() -> subprocess.Popen[str]:
-        process = subprocess.Popen(
-            create,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            encoding="utf-8",
-            env={**os.environ, "PYTHONUTF8": "1"},
-        )
-        processes.append(process)
+        log = home / f"launcher-{len(processes)}.log"
+        with log.open("w", encoding="utf-8") as output:
+            process = subprocess.Popen(
+                create,
+                stdin=subprocess.PIPE,
+                stdout=output,
+                stderr=subprocess.STDOUT,
+                text=True,
+                encoding="utf-8",
+                env=environment,
+            )
+        processes[process] = log
         return process
 
     def stop(process: subprocess.Popen[str]) -> str:
-        output, _ = process.communicate("stop\n", timeout=20)
+        process.communicate("stop\n", timeout=20)
         assert process.returncode == 0
         assert not lock.exists()
-        return output
+        return processes[process].read_text("utf-8")
 
     try:
         lock.write_text('{"pid": 4}', encoding="ascii")
@@ -431,12 +440,11 @@ def test_simultaneous_starts_setup_and_restart(
 
         instance = _wait(initial_instance)
         assert instance.setup_token and len(instance.setup_token) == 43
-        # Windows virtual-environment launchers can wrap the actual Python PID.
-        duplicate = _wait(
-            lambda: next((p for p in (first, second) if p.poll() is not None), None)
+        primary, duplicate = (
+            (first, second) if instance.pid == first.pid else (second, first)
         )
-        primary = second if duplicate is first else first
-        duplicate_output, _ = duplicate.communicate(timeout=20)
+        duplicate.communicate(timeout=20)
+        duplicate_output = processes[duplicate].read_text("utf-8")
         assert duplicate.returncode == 0
         fragment = hashlib.sha256(f"token={instance.setup_token}".encode()).hexdigest()
         assert f"/setup {fragment}" in duplicate_output
