@@ -93,6 +93,7 @@ def main() -> None:
                 "arrange",
                 "book",
                 "help-cards",
+                "scene-revise",
                 "scene-runs-en",
                 "scene-runs-zh-cn",
                 "script",

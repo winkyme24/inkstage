@@ -8,9 +8,15 @@ import { Notice } from "../../shared/Notice";
 import { ErrorState, LoadingState } from "../../shared/RegionStates";
 import { useApi } from "../../shell/api-context";
 import { useProject } from "../../shell/project-context";
+import { proseLimit } from "./draft-data";
 import { sceneKeys } from "./keys";
 import { previewSceneRun } from "./run-data";
-import type { SceneRunRequest, SendScope, SendSize } from "./run-data";
+import type {
+  SceneEditBase,
+  SceneRunRequest,
+  SendScope,
+  SendSize,
+} from "./run-data";
 import { loadOutline, loadScenes } from "./scene-data";
 import styles from "./SceneRuns.module.css";
 
@@ -93,10 +99,31 @@ export function Estimate({ size }: { size: SendSize }) {
   );
 }
 
+export function EditBaseText({ base }: { base: SceneEditBase }) {
+  const { t } = useTranslation();
+  const project = useProject();
+  const title = t("scenes:editBase", { title: base.title });
+  return (
+    <section className={styles.editBase}>
+      <h3>{title}</h3>
+      <div
+        role="region"
+        aria-label={title}
+        tabIndex={0}
+        lang={project.writing_language}
+      >
+        {base.text}
+      </div>
+    </section>
+  );
+}
+
 export function SceneRunPreview({
   sceneId,
   revision,
   request,
+  base,
+  refreshBase,
   submitting,
   budgetQuestion,
   close,
@@ -105,6 +132,8 @@ export function SceneRunPreview({
   sceneId: string;
   revision: number;
   request: SceneRunRequest;
+  base?: SceneEditBase;
+  refreshBase?: () => void;
   submitting: boolean;
   budgetQuestion?: BudgetQuestion;
   close: () => void;
@@ -239,6 +268,18 @@ export function SceneRunPreview({
     count: preview?.calls ?? 0,
     cap: preview?.output_cap_tokens ?? 0,
   };
+  const noRoom =
+    query.error instanceof ApiError &&
+    (query.error.code === "scenes.revise_no_room" ||
+      query.error.code === "scenes.continuation_no_room")
+      ? query.error
+      : undefined;
+  const editTitle =
+    base &&
+    (request.tool === "scene_revise"
+      ? t("scenes:revisePreviewTitle", { title: base.title })
+      : t("scenes:continuePreviewTitle", { title: base.title }));
+  const numbers = new Intl.NumberFormat(i18n.language);
   function send(confirmation?: string) {
     if (selected)
       submit(
@@ -259,7 +300,9 @@ export function SceneRunPreview({
         }}
         actions={
           <>
-            <p className={styles.budgetRule}>{t("scenes:runBudgetRule")}</p>
+            {budgetQuestion.next !== null && (
+              <p className={styles.budgetRule}>{t("scenes:runBudgetRule")}</p>
+            )}
             <QuietAction disabled={submitting} onClick={close}>
               {t("patterns:cancel")}
             </QuietAction>
@@ -315,7 +358,7 @@ export function SceneRunPreview({
       wide
       scrollBody
       busy={submitting}
-      title={t("scenes:runPreview")}
+      title={editTitle || t("scenes:runPreview")}
       onOpenChange={(open) => {
         if (!open) close();
       }}
@@ -333,21 +376,54 @@ export function SceneRunPreview({
         </>
       }
     >
-      {query.error ? (
-        <ErrorState
-          heading="h3"
-          message={query.error.message}
-          retry={() => void query.refetch()}
-        >
-          {!previewWide &&
-            query.error instanceof ApiError &&
-            query.error.code === "scenes.context_too_large" &&
-            query.error.params.selected_size === "standard" && (
-              <QuietAction onClick={() => setPreviewWide(true)}>
-                {t("scenes:runTryWide")}
-              </QuietAction>
-            )}
-        </ErrorState>
+      {base && (
+        <>
+          <p className={styles.editPreviewNote}>
+            {t("scenes:editPreviewNote")}
+          </p>
+          <EditBaseText base={base} />
+        </>
+      )}
+      {noRoom ? (
+        <Notice tone="warning">
+          {noRoom.code === "scenes.revise_no_room"
+            ? typeof noRoom.params.length === "number" &&
+              typeof noRoom.params.limit === "number"
+              ? t("scenes:reviseNoRoom", {
+                  length: numbers.format(noRoom.params.length),
+                  limit: numbers.format(noRoom.params.limit),
+                })
+              : noRoom.message
+            : t("scenes:continueNoRoom")}{" "}
+          {t("scenes:editNotSent")}
+        </Notice>
+      ) : query.error ? (
+        base &&
+        query.error instanceof ApiError &&
+        query.error.status === 404 ? (
+          <Notice tone="warning">{t("scenes:editBaseMissing")}</Notice>
+        ) : (
+          <ErrorState
+            heading="h3"
+            message={query.error.message}
+            retry={
+              refreshBase &&
+              query.error instanceof ApiError &&
+              query.error.code === "revision_conflict"
+                ? refreshBase
+                : () => void query.refetch()
+            }
+          >
+            {!previewWide &&
+              query.error instanceof ApiError &&
+              query.error.code === "scenes.context_too_large" &&
+              query.error.params.selected_size === "standard" && (
+                <QuietAction onClick={() => setPreviewWide(true)}>
+                  {t("scenes:runTryWide")}
+                </QuietAction>
+              )}
+          </ErrorState>
+        )
       ) : !preview || !selected ? (
         <LoadingState />
       ) : (
@@ -372,6 +448,19 @@ export function SceneRunPreview({
             <Notice tone="warning">{t("scenes:runNoPrice")}</Notice>
           )}
           <Estimate size={selected} />
+          {base && request.tool === "scene_continue" && (
+            <p>
+              {t("scenes:continueRemaining", {
+                count: proseLimit - Array.from(base.text).length,
+              })}
+            </p>
+          )}
+          {request.instruction && (
+            <p className={styles.previewInstruction}>
+              {t("scenes:editInstruction")}{" "}
+              <span lang={project.writing_language}>{request.instruction}</span>
+            </p>
+          )}
           <fieldset disabled={submitting}>
             <legend>{t("scenes:runContextSize")}</legend>
             {preview.sizes.map((entry) => (
