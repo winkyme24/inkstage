@@ -32,12 +32,13 @@ Inkstage is in early development. The browser app and portable Windows build are
 - **Move your work.** Export a project file and import it as a separate project. You can also export the project, part of an outline or selected cards as Markdown. The app flags a project bundle that exceeds the import limits.
 - **Write and revise a scene.** Plan scenes in the browser, edit working drafts, save versions and choose the text that goes into the book. With a model key, preview what will be sent and its estimated cost, then ask for approaches, drafts, revisions or continuations.
 - **Import a manuscript and export a book.** Review chapter breaks when importing a Word, plain-text or Markdown manuscript. Export the chosen prose as Word, plain text, Markdown or EPUB from Book.
+- **Write and export a screenplay.** Adapt chosen prose one scene at a time or up to ten scenes per run. Compare and edit script versions, then export the chosen screenplay as Word or plain text. [Chinese screenplay guide](docs/guide/zh-CN/screenplay.md)
 
 With a remote model, the text a tool needs is sent to the provider you configure. Depending on the tool, that can include your question, relevant outline and cards, rules, earlier scene text, scene notes or style samples. The scene context preview shows what fits and what was cut.
 
 ### Still in development
 
-The screenplay workbench is in review. The remaining adoption flows and one-command Docker setup are in development. The story ledger, AI panel review, images, audio, video, team collaboration and a hosted service are planned. Developers can [run the server directly](server/README.md).
+The remaining adoption flows and one-command Docker setup are in development. The story ledger, AI panel review, images, audio, video, team collaboration and a hosted service are planned. Developers can [run the server directly](server/README.md).
 
 ## Why Inkstage
 
@@ -134,7 +135,7 @@ The story layer is format-agnostic. Each output is a pluggable module that decla
 
 Walk the whole path, or use just one step. Import a half-finished manuscript, run only the storyboard, and take the result to your own tools.
 
-The table lists planned formats. The browser currently supports project bundle import and export, project Markdown export, manuscript import from Word, plain text or Markdown, and novel export to Word, plain text, Markdown or EPUB.
+The table lists planned formats. The browser currently supports project bundle import and export, project Markdown export, manuscript import from Word, plain text or Markdown, novel export to Word, plain text, Markdown or EPUB, and screenplay export to Word or plain text.
 
 | Stage | Import | Export |
 | --- | --- | --- |
@@ -165,7 +166,7 @@ Wuxia, xianxia, fantasy, sci-fi, mystery, detective, horror, the supernatural, h
 | 1 · Foundation | Accounts, model keys, costs, projects, outline, cards, ideas, adoption and undo, portable Windows start. Docker and the remaining screen work follow. | Usable |
 | 2 · Scene Workbench | Planning, working drafts, versions and model-assisted writing are available in the browser. The review panel, knowledge states and canon come later. | In progress |
 | 3 · Structure & Growth | Owed promises, retcon analysis, foreshadowing ledger, twist re-reading, emotion curve, style & preference learning | Planned |
-| 4 · Scripts & Release | Screenplay, storyboard, translation, admin console, public release | Planned |
+| 4 · Scripts & Release | The screenplay workbench is available. Storyboards, translation, the admin console and public release are planned. | In progress |
 | 5 · Multimedia | Visual & voice settings, images, comics, audio, video, 3D (reserved) | Planned |
 | 6 · Hosted Edition | Official hosted service for creators who would rather not self-host | Planned |
 
