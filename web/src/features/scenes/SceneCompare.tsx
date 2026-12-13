@@ -390,11 +390,9 @@ function ReadingPage({
                   className={styles.paragraphStatus}
                   data-unchanged={originalParagraphs.has(paragraph)}
                 >
-                  {t(
-                    originalParagraphs.has(paragraph)
-                      ? "scenes:editUnchanged"
-                      : "scenes:editChanged",
-                  )}
+                  {originalParagraphs.has(paragraph)
+                    ? t("scenes:editUnchanged")
+                    : t("scenes:editChanged")}
                 </span>
               )}
               <p lang={project.writing_language}>{paragraph || "\u00a0"}</p>
@@ -437,11 +435,9 @@ function ReadingPage({
                           })
                         }
                       >
-                        {t(
-                          editTool === "scene_revise"
-                            ? "scenes:reviseText"
-                            : "scenes:continueText",
-                        )}
+                        {editTool === "scene_revise"
+                          ? t("scenes:reviseText")
+                          : t("scenes:continueText")}
                       </QuietAction>
                     ),
                   )}

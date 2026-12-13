@@ -18,18 +18,6 @@ export function isSceneEdit(tool: string): tool is SceneEditTool {
   return tool === "scene_revise" || tool === "scene_continue";
 }
 
-export function sceneToolLabel(tool: string) {
-  switch (tool) {
-    case "scene_approaches":
-      return "scenes:runAskApproaches";
-    case "scene_revise":
-      return "scenes:reviseText";
-    case "scene_continue":
-      return "scenes:continueText";
-    default:
-      return "scenes:runWriting";
-  }
-}
 export type SendPreview = Schema["ContextPreview"];
 export type SendSize = Schema["ContextSizePreview"];
 export type SendScope = Schema["Size"];

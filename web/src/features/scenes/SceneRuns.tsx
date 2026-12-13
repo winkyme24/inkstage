@@ -4,6 +4,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../api/errors";
 import { PrimaryAction, QuietAction } from "../../shared/Actions";
@@ -24,7 +25,6 @@ import {
   previewSceneRun,
   startSceneRun,
   stopSceneRun,
-  sceneToolLabel,
 } from "./run-data";
 import type { SceneEdit, SceneRun, SceneRunRequest } from "./run-data";
 import type { Scene } from "./scene-data";
@@ -42,6 +42,19 @@ type Review = { request: SceneRunRequest; receipt: Receipt };
 export type SentRun = Pick<SceneRun, "id" | "created_at" | "input" | "tool">;
 type RunHint = Omit<SentRun, "input">;
 const historyPageSize = 50;
+
+function sceneToolTitle(t: TFunction, tool: string) {
+  switch (tool) {
+    case "scene_approaches":
+      return t("scenes:runAskApproaches");
+    case "scene_revise":
+      return t("scenes:reviseText");
+    case "scene_continue":
+      return t("scenes:continueText");
+    default:
+      return t("scenes:runWriting");
+  }
+}
 
 function loadReceipt(key: string): Receipt | undefined {
   try {
@@ -429,7 +442,7 @@ export function SceneRuns({
   const runResult = current && (
     <section className={styles.runResult}>
       <div className={styles.actions}>
-        <h2>{t(sceneToolLabel(current.tool))}</h2>
+        <h2>{sceneToolTitle(t, current.tool)}</h2>
         <span role="status">
           {t(`common:codes.RunStatus.${current.status}`)}
         </span>
@@ -579,7 +592,7 @@ export function SceneRuns({
             >
               {historyRows.map((entry) => (
                 <option key={entry.id} value={entry.id}>
-                  {t(sceneToolLabel(entry.tool))}
+                  {sceneToolTitle(t, entry.tool)}
                   {" · "}
                   {new Intl.DateTimeFormat(i18n.language, {
                     dateStyle: "medium",
@@ -727,7 +740,7 @@ export function SceneRuns({
           open
           wide
           scrollBody
-          title={t(sceneToolLabel(edit.tool))}
+          title={sceneToolTitle(t, edit.tool)}
           onOpenChange={(open) => {
             if (!open) onEditClose?.();
           }}
@@ -757,11 +770,11 @@ export function SceneRuns({
         >
           <EditBaseText base={edit} />
           <Field
-            label={t(
+            label={
               edit.tool === "scene_revise"
-                ? "scenes:editInstruction"
-                : "scenes:continueInstruction",
-            )}
+                ? t("scenes:editInstruction")
+                : t("scenes:continueInstruction")
+            }
             control={(props) => (
               <textarea
                 {...props}
@@ -789,11 +802,9 @@ export function SceneRuns({
               }
             >
               {lookup.error?.message ??
-                t(
-                  lookup.isSuccess
-                    ? "scenes:runReceiptMissing"
-                    : "scenes:runOutcomeUnknown",
-                )}
+                (lookup.isSuccess
+                  ? t("scenes:runReceiptMissing")
+                  : t("scenes:runOutcomeUnknown"))}
             </Notice>
           )}
           {history.error && (
