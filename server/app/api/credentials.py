@@ -22,7 +22,7 @@ from app.ai.usage_totals import monthly_credential_totals
 from app.core.auth import CurrentUser
 from app.core.config import Settings
 from app.core.errors import AppError
-from app.core.net import validate_outbound_url
+from app.core.net import validate_outbound_url, validate_outbound_url_offline
 from app.core.user_text import UserText, reject_controls
 from app.db.base import utc_now
 from app.db.models.credentials import Credential
@@ -225,11 +225,14 @@ async def create_credential(
     await session.commit()
     if data.base_url is not None:
         settings: Settings = request.app.state.settings
-        await validate_outbound_url(
-            data.base_url,
-            allow_private=settings.allow_private_base_urls,
-            dns_timeout=settings.dns_timeout_seconds,
-        )
+        if settings.outbound_proxy is not None:
+            validate_outbound_url_offline(data.base_url)
+        else:
+            await validate_outbound_url(
+                data.base_url,
+                allow_private=settings.allow_private_base_urls,
+                dns_timeout=settings.dns_timeout_seconds,
+            )
     keyring: MultiFernet = request.app.state.keyring
     values = data.storage_values()
     values.pop("label")

@@ -18,6 +18,14 @@ class ProviderUnavailable(ProviderError):
     pass
 
 
+class ProxyConnectionFailed(ProviderError):
+    code = "ai.proxy_connection_failed"
+
+
+class ProxyTunnelRefused(ProviderError):
+    code = "ai.proxy_tunnel_refused"
+
+
 class Timeout(ProviderError):
     code = "ai.timeout"
     status = 504

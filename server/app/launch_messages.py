@@ -13,6 +13,7 @@ class EntryNames:
     backup: str = "python -m app.launch backup"
     restore: str = "python -m app.launch restore"
     reset: str = "python -m app.launch reset-password"
+    proxy: str = "python -m app.launch set-proxy"
 
 
 _SOURCE_ENTRIES = EntryNames()
@@ -35,7 +36,8 @@ MESSAGES = {
             "  {start} [--no-browser] [--empty]\n"
             "  {backup} --to FOLDER [--include-key]\n"
             "  {restore} [--from COPY | --folder FOLDER]\n"
-            "  {reset}"
+            "  {reset}\n"
+            "  {proxy}"
         ),
         "arguments": "Invalid command arguments. Use --help for usage.",
         "config": "Check the settings in {path} and any INKSTAGE environment settings.",
@@ -179,6 +181,22 @@ MESSAGES = {
         "password_invalid": "Enter a valid password with at least 10 characters.",
         "password_terminal": "Use a terminal that can accept a hidden password.",
         "reset_ok": "The administrator password was reset.",
+        "proxy_prompt": (
+            "Enter the HTTP or HTTPS address of your trusted proxy "
+            "(for example http://127.0.0.1:7890). Enter a blank line to turn "
+            "it off. Your input is hidden: "
+        ),
+        "proxy_terminal": "Use a terminal that can hide the proxy address.",
+        "proxy_socks": (
+            "A SOCKS address cannot be used. Enter the HTTP port of your proxy "
+            "program; most programs show one, often called the HTTP or mixed port."
+        ),
+        "proxy_invalid": (
+            "This is not a proxy address. It should look like http://127.0.0.1:7890, "
+            "without anything after the port."
+        ),
+        "proxy_saved": "Saved: {address}. Restart Inkstage to apply it.",
+        "proxy_off": "The proxy is turned off. Restart Inkstage to apply it.",
         "reset_failed": "The administrator password could not be reset.",
     },
     "zh": {
@@ -187,7 +205,8 @@ MESSAGES = {
             "  {start} [--no-browser] [--empty]\n"
             "  {backup} --to 目录 [--include-key]\n"
             "  {restore} [--from 副本 | --folder 目录]\n"
-            "  {reset}"
+            "  {reset}\n"
+            "  {proxy}"
         ),
         "arguments": "命令参数无效。请使用 --help 查看用法。",
         "config": "请检查 {path} 和以 INKSTAGE 开头的环境设置，再启动墨台。",
@@ -307,6 +326,18 @@ MESSAGES = {
         "password_invalid": "请输入至少 10 个字符的有效密码。",
         "password_terminal": "请使用能够隐藏密码输入的终端。",
         "reset_ok": "管理员密码已重置。",
+        "proxy_prompt": (
+            "请输入可信代理的 HTTP 或 HTTPS 地址（例如 http://127.0.0.1:7890）。"
+            "直接按回车可关闭代理。输入内容不会显示："
+        ),
+        "proxy_terminal": "请使用能够隐藏代理地址输入的终端。",
+        "proxy_socks": (
+            "不能使用 SOCKS 地址。请填写代理程序的 HTTP 端口，"
+            "多数代理程序会显示这个端口，常称为“HTTP 端口”或“混合端口”。"
+        ),
+        "proxy_invalid": "这不是有效的代理地址。应类似 http://127.0.0.1:7890，端口后面不要再有内容。",
+        "proxy_saved": "已保存：{address}。重启墨台后生效。",
+        "proxy_off": "已关闭代理。重启墨台后生效。",
         "reset_failed": "无法重置管理员密码，请确认数据文件夹正确后重试。",
     },
 }

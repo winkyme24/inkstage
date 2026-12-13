@@ -68,6 +68,9 @@ class PlaygroundOutput(BaseModel):
     cost_usd: str | None
     action_id: UUID
     call_id: UUID
+    proxy_reached: bool | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 def output(result: MeteredResult) -> PlaygroundOutput:
@@ -78,6 +81,7 @@ def output(result: MeteredResult) -> PlaygroundOutput:
         cost_usd=usd(result.cost_nusd),
         action_id=result.action_id,
         call_id=result.call_id,
+        proxy_reached=result.proxy_reached,
     )
 
 

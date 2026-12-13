@@ -115,6 +115,8 @@
   "ai.all_credentials_failed": "No credential could complete the call.",
   "ai.no_usable_credentials": "No usable credential is available. Check credential status, monthly caps, and whether the stored keys can be read.",
   "ai.provider_unavailable": "The model provider is unavailable.",
+  "ai.proxy_connection_failed": "Could not connect through the outbound model proxy. Check that the proxy is running and can reach the provider.",
+  "ai.proxy_tunnel_refused": "The outbound model proxy answered but refused the connection to the provider. Check the proxy's access settings.",
   "ai.rate_limited": "The model provider rejected the call due to its rate limit.",
   "ai.timeout": "The model provider timed out.",
   "ai.auth_failed": "The model provider rejected the credential.",

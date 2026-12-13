@@ -136,6 +136,7 @@ data/                  runtime data (database, uploads). Git-ignored. Never comm
 - The API shows keys only in masked form (`…a1b2`).
 - Deleting a credential **revokes** it: the ciphertext is wiped and the row stays, because usage records point to it.
 - A user-supplied `base_url` is validated when saved and again before every call: `https` only and no private, loopback or link-local address, unless the operator sets `INKSTAGE_ALLOW_PRIVATE_BASE_URLS=true`.
+- When the operator sets an outbound proxy (`INKSTAGE_OUTBOUND_PROXY`), provider hostnames are resolved by the proxy and are never looked up here. `https` only, and literal private, loopback or link-local addresses and known local names are still refused, also when private base URLs are allowed; what a hostname resolves to can then be limited only by the proxy's own rules. Never claim otherwise in docs or UI. A proxy failure never falls back to a direct connection, and the proxy's address never appears in the API, the logs or an error message.
 - Whoever holds the master keys and the database can decrypt the keys. Never claim otherwise in docs or UI.
 
 ### 7. Metering and money

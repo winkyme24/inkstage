@@ -20,6 +20,7 @@ from app.ai.errors import (
     InvalidRequest,
     OutcomeUnknown,
     ProviderUnavailable,
+    ProxyConnectionFailed,
     RateLimited,
     Timeout,
 )
@@ -92,6 +93,54 @@ async def add_credential(
     )
     assert response.status_code == 201, response.text
     return UUID(response.json()["id"])
+
+
+@pytest.mark.parametrize("outcome", ["success", "unreachable", "rejected_key"])
+async def test_playground_reports_proxy_contact(
+    fake: AiRouter,
+    client: AsyncClient,
+    account_factory: AccountFactory,
+    outcome: str,
+) -> None:
+    class ProxyAdapter(FakeAdapter):
+        async def generate_text(
+            self, request: TextRequest, credential: ProviderCredential
+        ) -> TextResult:
+            credential.proxy_reached = outcome != "unreachable"
+            if outcome == "unreachable":
+                raise ProxyConnectionFailed()
+            if outcome == "rejected_key":
+                raise AuthFailed()
+            return await super().generate_text(request, credential)
+
+    fake.adapters["anthropic"] = ProxyAdapter("Invented answer", OBSERVED)
+    user = await account_factory()
+    await login(client, user.email)
+    key = await add_credential(client)
+    reply = await client.post(
+        "/api/playground/generate",
+        json={
+            "credential_id": str(key),
+            "model": "sample",
+            "prompt": "Invented prompt",
+            "max_tokens": 32,
+        },
+    )
+    if outcome == "success":
+        assert reply.status_code == 200
+        assert reply.json()["proxy_reached"] is True
+    else:
+        assert reply.status_code == 502
+        failure = reply.json()["error"]
+        if outcome == "unreachable":
+            assert failure["code"] == "ai.proxy_connection_failed"
+            assert failure["params"]["proxy_reached"] is False
+        else:
+            assert failure["code"] == "ai.all_credentials_failed"
+            assert failure["params"] == {
+                "errors": ["AuthFailed"],
+                "proxy_reached": True,
+            }
 
 
 async def test_playground_metering_and_no_content_leaks(
