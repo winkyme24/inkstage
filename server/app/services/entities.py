@@ -144,8 +144,10 @@ class EntityStore:
     async def get(self, entity_id: UUID) -> Entity:
         return await self._entities.get(entity_id)
 
-    async def delete(self, entity_id: UUID) -> None:
+    async def delete(self, entity_id: UUID, *, revision: int | None = None) -> None:
         self._require_lock()
+        if revision is not None:
+            await self.checked(entity_id, revision)
         now = utc_now()
         await self._entities.soft_delete(entity_id, deleted_at=now, updated_at=now)
 
@@ -360,11 +362,15 @@ class EntityStore:
             )
         return await self._save_revision(entity, snapshot, note)
 
-    async def restore_deleted(self, entity_id: UUID) -> Entity:
+    async def restore_deleted(
+        self, entity_id: UUID, *, revision: int | None = None
+    ) -> Entity:
         self._require_lock()
         entity = await self._including_deleted.get(entity_id)
         if entity.deleted_at is None or entity_id in await self._undo_removed_ids():
             raise AppError("not_found", 404)
+        if revision is not None:
+            self._check_revision(entity, revision)
         content = stored_content(entity)
         data = content.validated_data(from_storage=True)
         if isinstance(data, PlaceData) and data.parent_place_id is not None:
@@ -400,11 +406,15 @@ class EntityStore:
 
     async def checked(self, entity_id: UUID, revision: int) -> Entity:
         entity = await self._entities.get(entity_id)
+        self._check_revision(entity, revision)
+        return entity
+
+    @staticmethod
+    def _check_revision(entity: Entity, revision: int) -> None:
         if entity.revision != revision:
             raise AppError(
                 "revision_conflict", 409, {"current_revision": entity.revision}
             )
-        return entity
 
     async def history(
         self, entity_id: UUID, offset: int, limit: int

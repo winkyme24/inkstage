@@ -34,6 +34,27 @@ async def create(client: AsyncClient, path: str, **changes: object) -> dict:
     return response.json()
 
 
+async def test_delete_and_restore_respect_the_supplied_revision(
+    client: AsyncClient, entities: str
+) -> None:
+    card = await create(client, entities)
+    path = f"{entities}/{card['id']}"
+    updated = await client.patch(path, json={"revision": 1, "name": "Revised card"})
+    assert updated.status_code == 200, updated.text
+    delete = await client.delete(path, params={"revision": 1})
+    assert delete.status_code == 409
+    assert delete.json()["error"]["params"] == {"current_revision": 2}
+    assert (await client.get(path)).status_code == 200
+    assert (await client.delete(path, params={"revision": 2})).status_code == 204
+    restore = await client.post(f"{path}/restore", params={"revision": 1})
+    assert restore.status_code == 409
+    assert restore.json()["error"]["params"] == {"current_revision": 2}
+    assert (await client.get(path)).status_code == 404
+    restored = await client.post(f"{path}/restore", params={"revision": 2})
+    assert restored.status_code == 200
+    assert restored.json()["revision"] == 3
+
+
 async def test_entity_response_json(client: AsyncClient, entities: str) -> None:
     row = await create(
         client,

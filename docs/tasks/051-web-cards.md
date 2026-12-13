@@ -11,6 +11,7 @@
 - Register `/p/:project/cards/:card?` as one project route. Navigation entry `cards` follows Outline at order 20 and uses `cards:navigation`. The locale namespace is `cards`.
 - Keep the five searchable kind groups and their pages mounted across card selection. Use `keys.projectData(id, "cards", "list", kind, search)`, `"detail", card`, `"history", card` and `"revision", card, revision`. Use the `"trash", "cards"` project key for paged deleted cards.
 - Use the shared draft store, conflict dialog, card picker, field, confirmation, error and paging patterns. Card drafts hold changed fields and the revision they started from. Use the card APIs for create, update, delete, deletion restore and version restore.
+- Accept an optional revision on the existing delete and deletion-restore endpoints. The cards screen always supplies it, and earlier clients can continue using the same endpoints.
 - Show the public and hidden parts together, and include relations, provenance, sources and extra fields where the API supports them. Preserve missing links. Keep failures beside the action or inside its dialog.
 
 ## Tests required
@@ -21,3 +22,7 @@
 ## Out of scope
 
 Other feature screens and changes to model behaviour.
+
+## Open questions
+
+The visual supplement depicts a whole-card secrecy checkbox on characters. The story-layer design and server reserve that flag for lore, so the editor gives characters their hidden fields and shows the checkbox on lore cards. The server also reserves provenance and source entries for lore.
