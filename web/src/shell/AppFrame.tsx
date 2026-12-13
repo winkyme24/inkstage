@@ -1,8 +1,12 @@
-import type { ReactNode } from "react";
+import { useContext } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { NavLink, generatePath, useMatch } from "react-router";
 import { useTranslation } from "react-i18next";
-import { navigationEntries } from "./navigation";
+import { SavedReceipt } from "../shared/SavedReceipt";
+import { navigationEntries, projectHeaderActions } from "./navigation";
 import type { NavigationEntry } from "./navigation";
+import { ProjectContext } from "./project-context";
+import { RenderBoundary } from "./RenderBoundary";
 import { useFeatures } from "./useFeatures";
 import styles from "./AppFrame.module.css";
 
@@ -26,19 +30,39 @@ export function AccountHeader() {
   );
 }
 
+export function HeaderAction({
+  className,
+  ...props
+}: ComponentProps<"button">) {
+  return (
+    <button
+      type="button"
+      {...props}
+      className={
+        className ? styles.quickAction + " " + className : styles.quickAction
+      }
+    />
+  );
+}
+
 export function AppFrame({
   children,
   projectLabel,
   projectMissing,
   signOut,
+  savedRevision,
+  clearReceipt,
 }: {
   children: ReactNode;
   projectLabel?: ReactNode;
   projectMissing?: boolean;
   signOut: ReactNode;
+  savedRevision?: number;
+  clearReceipt?: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const project = useMatch("/p/:project/*")?.params.project;
+  const loadedProject = useContext(ProjectContext);
   const features = useFeatures();
   const entries = navigationEntries();
 
@@ -62,26 +86,59 @@ export function AppFrame({
 
   const projectLinks = project && !projectMissing ? links("project") : [];
   return (
-    <>
+    <div
+      className={styles.frame}
+      onInputCapture={clearReceipt}
+      onFocusCapture={(event) => {
+        if (
+          event.target instanceof Element &&
+          event.target.closest('[aria-modal="true"]')
+        )
+          clearReceipt?.();
+      }}
+    >
       <a className={styles.skip} href="#main">
         {t("shell:skip")}
       </a>
       <header className={styles.header}>
         <Brand />
-        {projectLabel && <span className={styles.project}>{projectLabel}</span>}
+        {projectLabel && (
+          <span className={styles.project}>
+            <span
+              className={styles.projectName}
+              title={
+                loadedProject?.name ??
+                (typeof projectLabel === "string" ? projectLabel : undefined)
+              }
+            >
+              {projectLabel}
+            </span>
+          </span>
+        )}
         {projectLinks.length > 0 && (
           <nav aria-label={t("shell:projectNav")} className={styles.nav}>
             {projectLinks}
           </nav>
         )}
-        <div className={styles.account}>
-          <nav aria-label={t("shell:accountNav")} className={styles.nav}>
-            {links("account")}
-          </nav>
-          {signOut}
+        <div className={styles.rightGroup}>
+          <span className={styles.receiptSlot}>
+            <SavedReceipt revision={savedRevision} onHeader />
+          </span>
+          {loadedProject &&
+            projectHeaderActions().map(({ id, Component }) => (
+              <RenderBoundary key={id} fallback={null}>
+                <Component />
+              </RenderBoundary>
+            ))}
+          <div className={styles.account}>
+            <nav aria-label={t("shell:accountNav")} className={styles.nav}>
+              {links("account")}
+            </nav>
+            {signOut}
+          </div>
         </div>
       </header>
       {children}
-    </>
+    </div>
   );
 }
