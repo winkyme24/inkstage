@@ -1,6 +1,6 @@
 import { QuietAction } from "../../shared/Actions";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import { ApiError } from "../../api/errors";
@@ -104,21 +104,37 @@ function KindGroup({
         ) : (
           <>
             <ul className={styles.rows} role="list">
-              {result.data.slice(0, pageSize).map((card) => (
-                <li key={card.id}>
-                  <button
-                    className={styles.row}
-                    type="button"
-                    aria-current={card.id === selected ? "true" : undefined}
-                    onClick={() => choose(card.id)}
-                  >
-                    {card.id === selected && <span aria-hidden="true">›</span>}
-                    <span>{card.name}</span>
-                  </button>
-                </li>
-              ))}
+              {result.data.slice(0, pageSize).map((card) => {
+                const query = search.toLocaleLowerCase();
+                const alias =
+                  query &&
+                  "aliases" in card &&
+                  !card.name.toLocaleLowerCase().includes(query)
+                    ? card.aliases.find((name) =>
+                        name.toLocaleLowerCase().includes(query),
+                      )
+                    : undefined;
+                return (
+                  <li key={card.id}>
+                    <button
+                      className={styles.row}
+                      type="button"
+                      aria-current={card.id === selected ? "true" : undefined}
+                      onClick={() => choose(card.id)}
+                    >
+                      {card.id === selected && (
+                        <span aria-hidden="true">›</span>
+                      )}
+                      <span>{card.name}</span>
+                      {alias && (
+                        <span className={styles.mutedAlias}>{alias}</span>
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
-            {!result.data.length && (
+            {!result.data.length && search && (
               <p className={styles.muted}>{t("cards:noMatches")}</p>
             )}
             {(page > 0 || result.data.length > pageSize) && (
@@ -164,10 +180,14 @@ export function Cards() {
   const [composing, setComposing] = useState(false);
   const [trashPage, setTrashPage] = useState(0);
   const [action, setAction] = useState<Action>();
+  const [deletedReceipt, setDeletedReceipt] = useState<Card>();
   const [actionError, setActionError] = useState("");
   const [actionStale, setActionStale] = useState(false);
   const [busy, setBusy] = useState(false);
   const [navigationError, setNavigationError] = useState(false);
+  const [hasNewDraft, setHasNewDraft] = useState(false);
+  const workspace = useRef<HTMLDivElement>(null);
+  const createButton = useRef<HTMLButtonElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const restoreScroll = useRef(0);
   const base = `/p/${project.id}/cards`;
@@ -176,6 +196,33 @@ export function Cards() {
     queryFn: getDraftStore,
     staleTime: Infinity,
   });
+  const scope = useMemo(
+    () => ({
+      accountId: user.id,
+      projectId: project.id,
+      resource: cardResource,
+      resourceId: id ?? "",
+    }),
+    [user.id, project.id, id],
+  );
+  const blank = useMemo(() => blankCard(project.id), [project.id]);
+  useEffect(() => {
+    const drafts = store.data;
+    if (!drafts) return;
+    const newScope = { ...scope, resourceId: newCard };
+    function refresh() {
+      setHasNewDraft(
+        Boolean(drafts?.list(newScope.accountId, newScope).length),
+      );
+    }
+    refresh();
+    const unsubscribe = drafts.subscribe(refresh, newScope);
+    window.addEventListener("storage", refresh);
+    return () => {
+      unsubscribe();
+      window.removeEventListener("storage", refresh);
+    };
+  }, [scope, store.data]);
   const detail = useQuery({
     queryKey: cardKeys.detail(project.id, id ?? ""),
     queryFn: ({ signal }) => loadCard(api, project.id, id ?? "", signal),
@@ -215,12 +262,7 @@ export function Cards() {
   function safe() {
     if (
       store.data
-        ?.list(user.id, {
-          accountId: user.id,
-          projectId: project.id,
-          resource: cardResource,
-          resourceId: id ?? "",
-        })
+        ?.list(user.id, scope)
         .some(
           (draft) =>
             draft.tabId === store.data?.tabId && !store.data.isStored(draft),
@@ -254,12 +296,15 @@ export function Cards() {
         await api.DELETE("/api/projects/{project_id}/entities/{entity_id}", {
           params: { path, query: { revision: action.card.revision } },
         });
+        setDeletedReceipt(action.card);
         void navigate(base);
+        window.requestAnimationFrame(() => createButton.current?.focus());
       } else if (action.kind === "restore") {
         await api.POST(
           "/api/projects/{project_id}/entities/{entity_id}/restore",
           { params: { path, query: { revision: action.card.revision } } },
         );
+        if (deletedReceipt?.id === action.card.id) setDeletedReceipt(undefined);
       } else {
         const { data } = await api.POST(
           "/api/projects/{project_id}/entities/{entity_id}/revisions/{revision}/restore",
@@ -311,7 +356,18 @@ export function Cards() {
     }
   }
 
-  const selected = id === newCard ? blankCard(project.id) : detail.data;
+  const selected = id === newCard ? blank : detail.data;
+  const visibleCard = trash ? undefined : selected?.id;
+  useEffect(() => {
+    if (
+      !visibleCard ||
+      !workspace.current ||
+      !window.matchMedia?.("(max-width: 1050px)").matches
+    )
+      return;
+    workspace.current.scrollIntoView?.({ block: "start" });
+    workspace.current.focus({ preventScroll: true });
+  }, [visibleCard, history]);
   const revision = Number(params.get("revision")) || undefined;
   const date = dates(i18n.language);
   return (
@@ -353,9 +409,10 @@ export function Cards() {
             <button
               type="button"
               className={styles.create}
+              ref={createButton}
               onClick={() => choose(newCard)}
             >
-              {t("cards:addCard")}
+              {t(hasNewDraft ? "cards:newCardDraft" : "cards:addCard")}
             </button>
             <QuietAction
               type="button"
@@ -383,7 +440,20 @@ export function Cards() {
           />
         )}
       </aside>
-      <div className={styles.workspace}>
+      <div className={styles.workspace} ref={workspace} tabIndex={-1}>
+        {!trash && !id && deletedReceipt && (
+          <Notice
+            action={
+              <QuietAction
+                onClick={() => open({ kind: "restore", card: deletedReceipt })}
+              >
+                {t("cards:restore")}
+              </QuietAction>
+            }
+          >
+            <span role="status">{t("cards:deletedReceipt")}</span>
+          </Notice>
+        )}
         {navigationError && (
           <Notice tone="warning">{t("cards:draftNotStored")}</Notice>
         )}
@@ -478,12 +548,7 @@ export function Cards() {
               card={selected}
               store={store.data}
               language={project.writing_language}
-              scope={{
-                accountId: user.id,
-                projectId: project.id,
-                resource: cardResource,
-                resourceId: selected.id,
-              }}
+              scope={scope}
               onSaved={(saved) => {
                 if (selected.id === newCard && openedCard.current === newCard)
                   void navigate(`${base}/${saved.id}`, { replace: true });
@@ -500,7 +565,7 @@ export function Cards() {
             description={t("cards:selectCardHelp")}
             actions={
               <button type="button" onClick={() => choose(newCard)}>
-                {t("cards:addCard")}
+                {t(hasNewDraft ? "cards:newCardDraft" : "cards:addCard")}
               </button>
             }
           />
@@ -543,8 +608,20 @@ export function Cards() {
           {action.kind === "delete" && (
             <Notice tone="warning">{t("cards:confirmDeleteDetail")}</Notice>
           )}
+          {action.kind === "revision" &&
+          store.data?.list(user.id, scope).length ? (
+            <Notice>{t("cards:retainedDraft")}</Notice>
+          ) : null}
           {actionError && <Notice tone="warning">{actionError}</Notice>}
-          {actionStale && <p>{t("cards:confirmAfterReview")}</p>}
+          {actionStale && (
+            <p>
+              {t(
+                action.kind === "restore"
+                  ? "cards:reviewTrash"
+                  : "cards:confirmAfterReview",
+              )}
+            </p>
+          )}
         </ConfirmDialog>
       )}
     </div>

@@ -319,6 +319,87 @@ for (const [locale, labels] of Object.entries(texts)) {
         "盐纹灯匣",
       );
     }
+    if (locale === "en") {
+      // The CSS viewport of a 1366x768 window at 150% zoom.
+      await page.setViewportSize({ width: 911, height: 512 });
+      await page.goto(cards);
+      await page.getByRole("button", { name, exact: true }).click();
+      const cardName = page.getByLabel(labels.name, { exact: true });
+      await expect(cardName).toBeInViewport();
+      await screenshot(page, "en-150-percent-editor");
+
+      const aliases = page.getByLabel("Aliases", { exact: true });
+      await aliases.fill("沈二爷、");
+      // Wait beyond the former autosave delay.
+      await page.waitForTimeout(2600);
+      await expect(aliases).toHaveValue("沈二爷、");
+      await aliases.press("End");
+      await page.keyboard.insertText("沈三");
+      await expect(aliases).toHaveValue("沈二爷、沈三");
+
+      await page
+        .getByRole("button", { name: labels.delete, exact: true })
+        .click();
+      await expect(
+        page.getByRole("dialog", { name: "Delete card?" }),
+      ).toBeVisible();
+      await page.keyboard.press("Escape");
+      await page
+        .getByLabel(labels.summary, { exact: true })
+        .fill("守着南堤的灯");
+      await page
+        .getByRole("button", { name: labels.history, exact: true })
+        .click();
+      await page
+        .getByRole("button", { name: labels.back, exact: true })
+        .click();
+      await expect(aliases).toHaveValue("沈二爷、沈三");
+
+      await page.getByText(labels.relations, { exact: true }).click();
+      await page.getByRole("button", { name: "Add relation" }).click();
+      await page
+        .getByRole("button", { name: "Choose related card" })
+        .last()
+        .click();
+      const picker = page.getByRole("dialog", { name: "Choose related card" });
+      await expect(picker).toBeVisible();
+      await page.waitForTimeout(2600);
+      await expect(picker).toBeVisible();
+      await page.keyboard.press("Escape");
+      await page
+        .getByLabel("Relationship", { exact: true })
+        .last()
+        .fill("Fellow pilot");
+
+      await page.getByText("Extra fields", { exact: true }).click();
+      await page.getByRole("button", { name: "Add field" }).click();
+      const field = page.getByLabel("Field name", { exact: true }).last();
+      await page.waitForTimeout(2600);
+      await expect(field).toHaveValue("");
+
+      // Discard the unfinished rows, then save the aliases and the later note together.
+      await page
+        .getByRole("button", { name: "Discard draft", exact: true })
+        .click();
+      await page
+        .getByRole("dialog")
+        .getByRole("button", { name: "Discard draft" })
+        .click();
+      await aliases.fill("沈二爷、沈三");
+      const note = "Verified both aliases in the harbour register.";
+      await page.getByLabel("Note for this revision (optional)").fill(note);
+      await page
+        .getByRole("button", { name: labels.save, exact: true })
+        .click();
+      await expect(page.getByText("Revision 5", { exact: true })).toBeVisible();
+      const saved = await page.request.get(`${api}/${lead.id}/revisions/5`);
+      await expect(saved).toBeOK();
+      expect(await saved.json()).toMatchObject({
+        note,
+        snapshot: { aliases: ["沈二爷", "沈三"] },
+      });
+      await page.setViewportSize({ width: 1920, height: 1080 });
+    }
     if (artifacts) {
       for (let i = 0; i < 197; i += 1)
         await add("character", `渡口访客 ${i + 1}`);

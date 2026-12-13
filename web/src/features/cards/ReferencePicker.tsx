@@ -45,6 +45,8 @@ export function ReferencePicker({
   kinds,
   onChange,
   error,
+  exclude,
+  showLabel,
 }: {
   project: string;
   label: string;
@@ -53,6 +55,8 @@ export function ReferencePicker({
   kinds: readonly Kind[];
   onChange: (id: string | null) => void;
   error?: string;
+  exclude?: string;
+  showLabel?: boolean;
 }) {
   const { t } = useTranslation();
   const api = useApi();
@@ -85,6 +89,7 @@ export function ReferencePicker({
   return (
     <>
       <div className={styles.inline}>
+        {showLabel && id && <span>{label}</span>}
         <QuietAction
           type="button"
           onClick={() => setOpen(true)}
@@ -108,7 +113,9 @@ export function ReferencePicker({
             setPage(0);
           }}
           results={matches.flatMap((match) =>
-            (match.data ?? []).slice(0, limit),
+            (match.data ?? [])
+              .slice(0, limit)
+              .filter((card) => card.id !== exclude),
           )}
           selected={[]}
           maxSelections={1}

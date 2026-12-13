@@ -59,10 +59,8 @@
   "history": "历史版本",
   "discardDraft": "舍弃草稿",
   "discardFailed": "无法移除草稿，你写的内容仍然保留。",
-  "finishRows": "请为写了关系名的条目选择卡片，并为填写了内容的补充字段写上不重复的名称。",
+  "finishRows": "请补全或移除未完成的行。关系须填写对象和名称，来源须填写标题，扩展字段名不能重复。",
   "draftNotStored": "草稿未能存到这台电脑。离开卡片前请保存或复制。",
-  "openDraft": "打开草稿",
-  "earlierWindow": "另一个窗口有未保存的草稿。",
   "deletedDraft": "这张卡片已删除。草稿还在，可以复制。",
   "noMatches": "没有找到卡片。",
   "trash": "最近删除",
@@ -86,5 +84,14 @@
   "noVersion": "找不到这个版本",
   "selectVersion": "请从左边选择其他版本。",
   "historyRelations": "关系与补充字段",
-  "historySources": "出处、来源与补充字段"
+  "historySources": "出处、来源与补充字段",
+  "localDraft": "本机草稿",
+  "newCardDraft": "新卡片草稿",
+  "lockedKind": "清除与类别相关的改动后，即可切换类别。",
+  "checkCreation": "未能确认卡片是否已创建。请先在卡片列表中查找这个名称。本机仍保留草稿。",
+  "retainedDraft": "恢复此版本后，本机草稿仍可继续编辑。",
+  "sourceUrlError": "请输入以 http:// 或 https:// 开头的网址。",
+  "parentCycle": "请选择不属于此地点下级的地点。",
+  "deletedReceipt": "卡片已移至最近删除。",
+  "reviewTrash": "请关闭对话框，查看最近删除的卡片后再试。"
 }

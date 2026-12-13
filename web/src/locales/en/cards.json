@@ -60,10 +60,8 @@
   "history": "Version history",
   "discardDraft": "Discard draft",
   "discardFailed": "The draft could not be removed. Your text is still here.",
-  "finishRows": "Choose a target for each named relation and give each extra value a unique field name.",
+  "finishRows": "Complete or remove unfinished rows. Give each relation a target and a name, each source a title, and each extra field a unique name.",
   "draftNotStored": "The draft could not be kept on this device. Save or copy it before leaving the card.",
-  "openDraft": "Open draft",
-  "earlierWindow": "There is an unsaved draft from another window.",
   "deletedDraft": "This card was deleted. Your draft is still here and you can copy it.",
   "noMatches": "No cards found.",
   "trash": "Recently deleted",
@@ -87,5 +85,14 @@
   "noVersion": "Revision unavailable",
   "selectVersion": "Choose another revision from the list.",
   "historyRelations": "Relations and extra fields",
-  "historySources": "Provenance, sources and extra fields"
+  "historySources": "Provenance, sources and extra fields",
+  "localDraft": "Draft on this device",
+  "newCardDraft": "New card draft",
+  "lockedKind": "Remove the kind-specific edits to change the kind.",
+  "checkCreation": "The creation could not be confirmed. Check the card list for this name before starting again. Your draft is still here.",
+  "retainedDraft": "Your local draft will remain available after restoring this revision.",
+  "sourceUrlError": "Enter a URL beginning with http:// or https://.",
+  "parentCycle": "Choose a parent outside the descendants of this place.",
+  "deletedReceipt": "Card moved to Recently deleted.",
+  "reviewTrash": "Close this dialog and review Recently deleted before trying again."
 }

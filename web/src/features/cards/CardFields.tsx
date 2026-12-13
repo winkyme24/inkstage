@@ -135,6 +135,7 @@ export function CardText({
 type Editor = {
   project: string;
   kind: Kind;
+  cardId: string;
   get: (path: string) => DraftValue;
   change: (path: string, value: DraftValue) => void;
   errors: Record<string, string>;
@@ -148,6 +149,7 @@ function RowEditor({
   remove,
   addLabel,
   removeLabel,
+  error,
 }: {
   fields: readonly { key: string; label: string }[];
   values: Record<string, DraftValue>[];
@@ -156,6 +158,7 @@ function RowEditor({
   remove: (index: number) => void;
   addLabel: string;
   removeLabel: string;
+  error?: (index: number, field: string) => string | undefined;
 }) {
   return (
     <div className={styles.formGroup}>
@@ -166,6 +169,7 @@ function RowEditor({
               key={key}
               label={label}
               value={row[key] ?? ""}
+              error={error?.(index, key)}
               change={(value) => update(index, key, value)}
             />
           ))}
@@ -308,6 +312,7 @@ function Details({ project, kind, get, change, errors }: Editor) {
                   { key: "url", label: t("cards:url") },
                 ]}
                 values={sources}
+                error={(index, key) => errors[`sources.${index}.${key}`]}
                 addLabel={t("cards:addSource")}
                 removeLabel={t("cards:remove")}
                 add={() => {
@@ -370,7 +375,7 @@ function Details({ project, kind, get, change, errors }: Editor) {
 
 export function CardFields(editor: Editor) {
   const { t } = useTranslation();
-  const { project, kind, get, change, errors } = editor;
+  const { project, kind, cardId, get, change, errors } = editor;
   const { fields, persona, hidden, byKind } = useCardLabels();
   const input = ({ path, label, long }: FieldEntry, limit?: number) => (
     <CardText
@@ -418,6 +423,8 @@ export function CardFields(editor: Editor) {
             <ReferencePicker
               project={project}
               label={fields["data.parent_place_id"]}
+              showLabel
+              exclude={cardId}
               error={errors["data.parent_place_id"]}
               id={string(get("data.parent_place_id"))}
               missing={
@@ -432,6 +439,7 @@ export function CardFields(editor: Editor) {
             <ReferencePicker
               project={project}
               label={fields["data.initial_holder_id"]}
+              showLabel
               error={errors["data.initial_holder_id"]}
               id={string(get("data.initial_holder_id"))}
               missing={

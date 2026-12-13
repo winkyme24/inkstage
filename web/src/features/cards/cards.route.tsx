@@ -1,9 +1,7 @@
 import { lazy, Suspense } from "react";
 import { registerNavigation } from "../../shell/navigation";
 import { registerShellRoute } from "../../shell/routes";
-import { registerDraftWriter } from "../../shared/draft-store";
 import { LoadingState } from "../../shared/RegionStates";
-import { cardResource, writeCardDraft } from "./card-data";
 
 const Cards = lazy(() =>
   import("./Cards").then(({ Cards }) => ({ default: Cards })),
@@ -25,4 +23,3 @@ registerNavigation({
   order: 20,
 });
 registerShellRoute({ path: "/p/:project/cards/:card?", Component: CardsRoute });
-registerDraftWriter(cardResource, writeCardDraft);

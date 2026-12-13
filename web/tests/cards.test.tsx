@@ -161,6 +161,10 @@ it("shows the public and hidden side together and saves only the changed fields"
   fireEvent.change(field, {
     target: { value: "Keeps a light in the pilot house." },
   });
+  fireEvent.blur(field);
+  fireEvent.change(screen.getByLabelText("Note for this revision (optional)"), {
+    target: { value: "Updated after checking the route." },
+  });
   fireEvent.keyDown(field, {
     key: "s",
     ctrlKey: true,
@@ -183,6 +187,7 @@ it("shows the public and hidden side together and saves only the changed fields"
   expect(await payload).toEqual({
     revision: 4,
     summary: "Keeps a light in the pilot house.",
+    note: "Updated after checking the route.",
   });
   expect(await screen.findByText("Revision 5")).toBeVisible();
 });
@@ -201,7 +206,7 @@ it("keeps failed text when switching cards", async () => {
   fireEvent.change(summary, { target: { value: "Sample unsaved work." } });
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   expect(
-    await screen.findByText("The draft cannot be saved yet."),
+    await screen.findByText(/The draft cannot be saved yet\./u),
   ).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: lookout.name }));
   expect(
@@ -213,7 +218,7 @@ it("keeps failed text when switching cards", async () => {
   );
 });
 
-it("rebases newer text when an open editor's draft is saved in the background", async () => {
+it("rebases newer typing after an explicitly requested save", async () => {
   mockProject();
   const id = "00000000-0000-4000-8000-000000000204";
   let current = { ...pilot, id };
@@ -240,17 +245,17 @@ it("rebases newer text when an open editor's draft is saved in the background", 
     path: `${route}/${id}`,
   });
   const summary = await screen.findByLabelText("Summary");
-  fireEvent.compositionStart(summary);
-  fireEvent.change(summary, { target: { value: "Saved in the background." } });
+  fireEvent.change(summary, { target: { value: "First edit." } });
   const store = await getDraftStore();
   const api = createApi(language, () => {});
-  const flush = store.flush(account.id, api);
+  await act(async () => {
+    await store.flush(account.id, api);
+  });
+  expect(write).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
   fireEvent.change(summary, { target: { value: "Keeps this newer text." } });
-  await act(async () => {
-    release();
-    await flush;
-  });
+  await act(async () => release());
   expect(await screen.findByText("Revision 5")).toBeVisible();
   expect(summary).toHaveValue("Keeps this newer text.");
   expect(store.list(account.id)[0]).toMatchObject({
@@ -258,7 +263,6 @@ it("rebases newer text when an open editor's draft is saved in the background", 
     fields: { summary: "Keeps this newer text." },
   });
 
-  fireEvent.compositionEnd(summary);
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   expect(await screen.findByText("Revision 6")).toBeVisible();
   expect(store.list(account.id)).toEqual([]);
@@ -313,4 +317,35 @@ it("shows a retryable load error inside the cards workspace", async () => {
   expect(
     await screen.findByRole("heading", { name: pilot.name }),
   ).toBeVisible();
+});
+
+it("keeps a new card as a local draft when leaving or flushing on sign-out", async () => {
+  mockProject();
+  const create = vi.fn(() => HttpResponse.json(pilot));
+  server.use(lists(), details(), http.post(url(collection), create));
+  const { language } = await renderWithProviders({ path: `${route}/new` });
+  fireEvent.change(await screen.findByLabelText("Name"), {
+    target: { value: "A draft only" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: lookout.name }));
+  expect(
+    await screen.findByRole("heading", { name: lookout.name }),
+  ).toBeVisible();
+
+  const store = await getDraftStore();
+  await act(async () => {
+    await store.flush(
+      account.id,
+      createApi(language, () => {}),
+    );
+  });
+  expect(create).not.toHaveBeenCalled();
+  expect(store.list(account.id)).toEqual([
+    expect.objectContaining({
+      fields: { name: "A draft only" },
+      scope: expect.objectContaining({ resourceId: "new" }),
+    }),
+  ]);
+  fireEvent.click(screen.getByRole("button", { name: "New card draft" }));
+  expect(await screen.findByLabelText("Name")).toHaveValue("A draft only");
 });

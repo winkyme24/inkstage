@@ -72,6 +72,8 @@ function Versions({
   const date = new Intl.DateTimeFormat(i18n.language, {
     month: "short",
     day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
   });
   return (
     <div className={styles.listArea}>
@@ -162,6 +164,8 @@ function VersionDetail({
   const date = new Intl.DateTimeFormat(i18n.language, {
     month: "short",
     day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
   });
   return (
     <article className={styles.history}>

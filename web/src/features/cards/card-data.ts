@@ -8,7 +8,10 @@ export type DeletedCard = components["schemas"]["DeletedEntityOutput"];
 export type Snapshot = components["schemas"]["EntitySnapshot"];
 export type Kind = components["schemas"]["EntityKind"];
 type Content = components["schemas"]["EntityContent"];
-type Changes = Partial<Omit<Content, "kind">> & { note?: string | null };
+type Changes = Partial<Omit<Content, "kind" | "sources">> & {
+  sources?: Card["sources"];
+  note?: string | null;
+};
 export const cardResource = "cards";
 export const newCard = "new";
 export const kinds = ["character", "place", "faction", "item", "lore"] as const;
@@ -36,15 +39,22 @@ export function clean(value: string) {
   return value.replace(/[^\P{Cc}\n\r\t]/gu, "");
 }
 
-export function incompleteRows(fields: Partial<DraftFields>) {
+export function incompleteRows(fields: Partial<DraftFields>, base?: Card) {
+  const unnamed = new Set(
+    rows(base?.data.relations)
+      .filter(({ label }) => !string(label).trim())
+      .map(({ entity_id }) => entity_id),
+  );
   const names = new Set<string>();
   return (
+    rows(fields.sources).some(({ title }) => !string(title).trim()) ||
     rows(fields["data.relations"]).some(
-      ({ entity_id, label }) => !entity_id && string(label).trim(),
+      ({ entity_id, label }) =>
+        !entity_id || (!string(label).trim() && !unnamed.has(entity_id)),
     ) ||
-    rows(fields["data.extra_fields"]).some(({ key, value }) => {
+    rows(fields["data.extra_fields"]).some(({ key }) => {
       const name = string(key);
-      if (!name.trim()) return Boolean(string(value).trim());
+      if (!name.trim()) return true;
       if (names.has(name)) return true;
       names.add(name);
       return false;
@@ -114,6 +124,38 @@ const dataFields = new Set([
   "true_self.hides",
 ]);
 
+export function changedCardFields(card: Card, fields: Partial<DraftFields>) {
+  return Object.fromEntries(
+    Object.entries(fields).filter(
+      ([field, value]) =>
+        JSON.stringify(value) !== JSON.stringify(fieldValue(card, field)),
+    ),
+  );
+}
+
+export function cardFields(card: Card): DraftFields {
+  return Object.fromEntries(
+    [
+      ...editableFields,
+      ...Array.from(dataFields, (field) => `data.${field}`),
+      "kind",
+      "note",
+      "data.parent_place",
+      "data.initial_holder",
+    ].map((field) => [field, fieldValue(card, field)]),
+  );
+}
+
+export function mergeCard(
+  card: Card,
+  fields: Partial<DraftFields>,
+  revision = card.revision,
+): Card {
+  const { note, ...changes } = writeFields(card, fields);
+  void note;
+  return { ...card, ...changes, revision };
+}
+
 function writeFields(base: Snapshot, fields: Partial<DraftFields>): Changes {
   const patch: Record<string, unknown> = {};
   const data = structuredClone(base.data);
@@ -182,12 +224,14 @@ export async function loadCard(
   card: string,
   signal?: AbortSignal,
 ) {
-  return (
-    await api.GET("/api/projects/{project_id}/entities/{entity_id}", {
+  const result = await api.GET(
+    "/api/projects/{project_id}/entities/{entity_id}",
+    {
       params: { path: pathFor(project, card) },
       signal,
-    })
-  ).data;
+    },
+  );
+  return confirmed(result.data, card);
 }
 
 export function blankCard(project_id: string): Card {
@@ -208,26 +252,17 @@ export function blankCard(project_id: string): Card {
   };
 }
 
-async function saveCard(
+export async function saveCard(
   api: Api,
   draft: Draft,
-  base?: Card,
+  base: Card,
   revision = draft.revision,
 ) {
-  if (incompleteRows(draft.fields))
-    throw new Error(
-      "A relation or extra field needs a target or a unique name.",
-    );
-  if (!Object.keys(draft.fields).some((field) => field !== "note"))
-    throw new Error("A revision note needs a card change.");
   const { projectId, resourceId } = draft.scope;
   if (resourceId === newCard) {
     const kind =
       kinds.find((kind) => kind === draft.fields.kind) ?? "character";
-    const { note, ...content } = writeFields(
-      blankCard(projectId),
-      draft.fields,
-    );
+    const { note, ...content } = writeFields(base, draft.fields);
     void note;
     const body: Content = {
       ...content,
@@ -244,13 +279,19 @@ async function saveCard(
       ).data,
     );
   }
-  const current = base ?? (await loadCard(api, projectId, resourceId));
-  if (!current) throw new Error("The read response did not contain the card.");
   return confirmed(
     (
       await api.PATCH("/api/projects/{project_id}/entities/{entity_id}", {
         params: { path: pathFor(projectId, resourceId) },
-        body: { ...writeFields(current, draft.fields), revision },
+        body: {
+          ...writeFields(
+            base,
+            draft.revision === base.revision
+              ? changedCardFields(base, draft.fields)
+              : draft.fields,
+          ),
+          revision,
+        },
       })
     ).data,
     resourceId,
@@ -259,23 +300,4 @@ async function saveCard(
 
 export function failureMessage(failure: unknown, fallback: string) {
   return failure instanceof ApiError ? failure.message : fallback;
-}
-
-// The store confirms the revision. The editor also needs the server's
-// normalized fields and the new ID when the saved draft creates a card.
-const savedCards = new WeakMap<Draft, Card>();
-
-export function savedCard(draft: Draft) {
-  return savedCards.get(draft);
-}
-
-export async function writeCardDraft(
-  api: Api,
-  draft: Draft,
-  base?: Card,
-  revision?: number,
-) {
-  const card = await saveCard(api, draft, base, revision);
-  savedCards.set(draft, card);
-  return card.revision;
 }

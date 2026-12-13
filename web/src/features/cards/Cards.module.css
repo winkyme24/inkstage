@@ -101,6 +101,7 @@
 }
 
 .workspace {
+  scroll-margin-block-start: var(--size-header);
   min-inline-size: 0;
   padding: var(--pattern-sidebar-block) var(--space-workspace);
 }
@@ -123,6 +124,13 @@
   overflow-wrap: anywhere;
 }
 
+.editFields {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-inline-size: 0;
+}
+
 .editor .heading {
   margin-block-end: var(--space-2);
 }
@@ -137,6 +145,7 @@
 }
 
 .meta,
+.mutedAlias,
 .muted,
 .sideNote {
   color: var(--color-text-muted);
@@ -285,6 +294,12 @@
   gap: var(--space-form-field);
   border-block-end: var(--border-width) solid var(--color-border);
   padding: var(--space-2) var(--space-1);
+}
+
+@media (min-width: 1051px) {
+  .layout:lang(en) .field {
+    grid-template-columns: var(--pattern-field-columns);
+  }
 }
 
 @media (--breakpoint-stacked) {

@@ -14,6 +14,10 @@
 - Accept an optional revision on the existing delete and deletion-restore endpoints. The cards screen always supplies it, and earlier clients can continue using the same endpoints.
 - Show the public and hidden parts together, and include relations, provenance, sources and extra fields where the API supports them. Preserve missing links. Keep failures beside the action or inside its dialog.
 
+## Saving drafts
+
+The shared drafted-record hook keeps edits on this device as they are typed. Save or Ctrl+S sends the changed card fields and its revision. The revision note goes with the change it describes. Switching cards or signing out leaves a draft, including an unfinished new card or row. An uncertain creation is held for review so a second Save cannot silently create a duplicate.
+
 ## Tests required
 
 - Cover the card list and editor states, paging, keyboard access, drafts across selection and reload, revision conflicts, history and recovery.
