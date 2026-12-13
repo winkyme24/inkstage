@@ -70,6 +70,23 @@ for (const { locale, width, height, messages, byKeyboard } of layouts) {
     const outlinePath = `/api/projects/${project.id}/outline/nodes`;
     const chapter = chinese ? "雨停" : "The Rain Stops";
     const beat = chinese ? "灯亮了" : "The Lantern Lights";
+    const chosenCard = chinese ? "站台小屋" : "Platform Shelter";
+    const omittedCard = chinese ? "旧车票" : "Old Ticket";
+    const entityPath = `/api/projects/${project.id}/entities`;
+    expect(
+      (
+        await page.request.post(entityPath, {
+          data: { kind: "place", name: chosenCard },
+        })
+      ).status(),
+    ).toBe(201);
+    expect(
+      (
+        await page.request.post(entityPath, {
+          data: { kind: "item", name: omittedCard },
+        })
+      ).status(),
+    ).toBe(201);
     const parent = await page.request.post(outlinePath, {
       data: { title: chapter },
     });
@@ -128,6 +145,24 @@ for (const { locale, width, height, messages, byKeyboard } of layouts) {
     const subtree = await nodeEvent;
     expect(subtree.suggestedFilename()).toBe("inkstage-node.md");
     expect(await readFile(await subtree.path(), "utf8")).toContain(beat);
+    const cardScope = page.getByRole("radio", { name: messages.chosenCards });
+    if (byKeyboard) await cardScope.press("Space");
+    else await cardScope.click();
+    await expect(
+      page.getByRole("button", { name: messages.downloadMarkdown }),
+    ).toBeDisabled();
+    await page
+      .getByRole("combobox", { name: messages.cardKind })
+      .selectOption("place");
+    await activate(page.getByRole("button", { name: chosenCard }));
+    await snapshot(page, `${prefix}-cards-selected`);
+    const cardDownload = page.waitForEvent("download");
+    await activate(page.getByRole("link", { name: messages.downloadMarkdown }));
+    const cards = await cardDownload;
+    expect(cards.suggestedFilename()).toBe("inkstage-entities.md");
+    const cardContent = await readFile(await cards.path(), "utf8");
+    expect(cardContent).toContain(chosenCard);
+    expect(cardContent).not.toContain(omittedCard);
     const wholeProject = page.getByRole("radio", {
       name: messages.wholeProject,
     });

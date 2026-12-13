@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { ApiError } from "../../api/errors";
+import type { CardPickerSelection } from "../../shared/CardPicker";
 import { FormSection } from "../../shared/Fields";
 import { Notice } from "../../shared/Notice";
 import { ErrorState } from "../../shared/RegionStates";
@@ -10,6 +11,7 @@ import { useApi } from "../../shell/api-context";
 import { useProject } from "../../shell/project-context";
 import { checkBundle, exportAddress, isSessionError } from "./api";
 import type { Destination, ExportOptions } from "./api";
+import { CardSelection } from "./CardSelection";
 import { CopyProject } from "./CopyProject";
 import { NodeSelection } from "./NodeSelection";
 import styles from "./TransferScreen.module.css";
@@ -116,17 +118,18 @@ function TransferContent({
   const { t } = useTranslation();
   const radioName = useId();
   const scopeName = useId();
-  const chooseNodeHint = useId();
+  const selectionHint = useId();
   const [format, setFormat] = useState<ExportOptions["format"]>("bundle");
-  const [scope, setScope] = useState<"project" | "node">("project");
+  const [scope, setScope] = useState<Destination["scope"]>("project");
   const [nodeId, setNodeId] = useState<string>();
+  const [cards, setCards] = useState<CardPickerSelection[]>([]);
   const [history, setHistory] = useState(false);
-  const destination: Destination | undefined =
-    scope === "project"
-      ? { scope }
-      : nodeId
-        ? { scope, node_id: nodeId }
-        : undefined;
+  let destination: Destination | undefined;
+  if (scope === "project") destination = { scope };
+  if (scope === "node" && nodeId) destination = { scope, node_id: nodeId };
+  if (scope === "entities" && cards.length) {
+    destination = { scope, entity_id: cards.map(({ id }) => id) };
+  }
   const options: ExportOptions | undefined = destination && {
     ...destination,
     format,
@@ -176,12 +179,30 @@ function TransferContent({
             />
             {t("transfer:oneNode")}
           </label>
+          <label className={styles.choice}>
+            <input
+              type="radio"
+              name={scopeName}
+              checked={scope === "entities"}
+              onChange={() => setScope("entities")}
+            />
+            {t("transfer:chosenCards")}
+          </label>
         </FormSection>
         {scope === "node" && (
-          <NodeSelection
+          <div className={styles.picker}>
+            <NodeSelection
+              projectId={projectId}
+              selectedId={nodeId}
+              onSelect={setNodeId}
+            />
+          </div>
+        )}
+        {scope === "entities" && (
+          <CardSelection
             projectId={projectId}
-            selectedId={nodeId}
-            onSelect={setNodeId}
+            selected={cards}
+            onSelectionChange={setCards}
           />
         )}
         {format === "bundle" && (
@@ -197,12 +218,16 @@ function TransferContent({
         <p>{t("transfer:exclusions")}</p>
         {!options ? (
           <div className={styles.download}>
-            <button type="button" disabled aria-describedby={chooseNodeHint}>
+            <button type="button" disabled aria-describedby={selectionHint}>
               {format === "bundle"
                 ? t("transfer:downloadBundle")
                 : t("transfer:downloadMarkdown")}
             </button>
-            <p id={chooseNodeHint}>{t("transfer:chooseNode")}</p>
+            <p id={selectionHint}>
+              {scope === "entities"
+                ? t("transfer:chooseCards")
+                : t("transfer:chooseNode")}
+            </p>
           </div>
         ) : format === "bundle" ? (
           <BundleDownload

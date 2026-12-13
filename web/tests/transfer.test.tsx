@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { expect, test, vi } from "vitest";
@@ -21,6 +21,7 @@ useTestServer();
 const page = `/p/${project.id}/transfer`;
 const exportPath = `/api/projects/${project.id}/export`;
 const outlinePath = `/api/projects/${project.id}/outline/nodes`;
+const cardsPath = `/api/projects/${project.id}/entities`;
 const copyId = "00000000-0000-4000-8000-000000000004";
 
 async function renderTransfer() {
@@ -207,6 +208,130 @@ test("announces loading and recovers from an outline read failure to an empty li
     screen.getByRole("button", { name: "Download project file" }),
   ).toBeDisabled();
   await accessible();
+});
+
+function card(
+  id: string,
+  name: string,
+  kind: components["schemas"]["EntityKind"],
+): components["schemas"]["EntityOutput"] {
+  return {
+    id,
+    name,
+    kind,
+    project_id: project.id,
+    aliases: [],
+    created_at: project.created_at,
+    updated_at: project.updated_at,
+    data: {},
+    provenance: null,
+    revision: 1,
+    secret: false,
+    sources: [],
+    summary: null,
+  };
+}
+
+test("keeps chosen cards across searches and repeats each card ID in both export requests", async () => {
+  const mapId = "00000000-0000-4000-8000-000000000008";
+  const stationId = "00000000-0000-4000-8000-000000000009";
+  const map = card(mapId, "Harbor Map", "item");
+  const station = card(stationId, "Old Station", "place");
+  const load = vi.fn(({ request }: { request: Request }) => {
+    const query = new URL(request.url).searchParams;
+    expect(query.get("limit")).toBe("21");
+    expect(query.get("offset")).toBe("0");
+    const kind = query.get("kind");
+    const search = query.get("q");
+    return HttpResponse.json(
+      [map, station].filter(
+        (result) =>
+          (!kind || result.kind === kind) &&
+          (!search || result.name.toLowerCase().includes(search.toLowerCase())),
+      ),
+    );
+  });
+  const probe = vi.fn(({ request }: { request: Request }) => {
+    const query = new URL(request.url).searchParams;
+    expect(query.get("scope")).toBe("entities");
+    expect(query.getAll("entity_id")).toEqual([mapId, stationId]);
+    return HttpResponse.text("sample project file");
+  });
+  server.use(http.get(url(cardsPath), load), http.get(url(exportPath), probe));
+  const user = await renderTransfer();
+  await user.click(screen.getByRole("radio", { name: "Chosen cards" }));
+  expect(
+    screen.getByRole("button", { name: "Download project file" }),
+  ).toBeDisabled();
+  await user.click(await screen.findByRole("button", { name: "Harbor Map" }));
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "Card type" }),
+    "place",
+  );
+  await user.type(
+    screen.getByRole("searchbox", { name: "Search cards to export" }),
+    "station",
+  );
+  await user.click(await screen.findByRole("button", { name: "Old Station" }));
+  const selected = within(screen.getByRole("list", { name: "Selected cards" }));
+  expect(selected.getByText("Harbor Map")).toBeVisible();
+  expect(selected.getByText("Old Station")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Check project file" }));
+  const link = await screen.findByRole("link", {
+    name: "Download project file",
+  });
+  const href = link.getAttribute("href") ?? "";
+  const native = new URL(href, window.location.origin).searchParams;
+  expect(native.getAll("entity_id")).toEqual([mapId, stationId]);
+  expect(probe).toHaveBeenCalledTimes(1);
+  await waitFor(() =>
+    expect(
+      load.mock.calls.some(
+        ([{ request }]) =>
+          new URL(request.url).searchParams.get("q") === "station",
+      ),
+    ).toBe(true),
+  );
+  await accessible();
+});
+
+test("pages card search using a look-ahead row and can recover from a failed page", async () => {
+  const first = Array.from({ length: 21 }, (_, index) =>
+    card(
+      `00000000-0000-4000-8000-${String(index + 10).padStart(12, "0")}`,
+      `Harbor card ${index + 1}`,
+      "lore",
+    ),
+  );
+  let secondPageAttempts = 0;
+  const load = vi.fn(({ request }: { request: Request }) => {
+    if (new URL(request.url).searchParams.get("offset") === "0")
+      return HttpResponse.json(first);
+    secondPageAttempts += 1;
+    return secondPageAttempts === 1
+      ? error(404, "not_found", "Sample card page unavailable")
+      : HttpResponse.json(first.slice(-1));
+  });
+  server.use(http.get(url(cardsPath), load));
+  const user = await renderTransfer();
+  await user.click(screen.getByRole("radio", { name: "Chosen cards" }));
+  await user.click(
+    await screen.findByRole("button", { name: "Harbor card 1", exact: true }),
+  );
+  expect(screen.queryByRole("button", { name: "Harbor card 21" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Next page" }));
+  expect(await screen.findByText("Sample card page unavailable")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  expect(
+    await screen.findByRole("button", { name: "Harbor card 21" }),
+  ).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Next page" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Previous page" })).toBeVisible();
+  expect(
+    within(screen.getByRole("list", { name: "Selected cards" })).getByText(
+      "Harbor card 1",
+    ),
+  ).toBeVisible();
 });
 
 test("creates a named copy through the import route", async () => {
