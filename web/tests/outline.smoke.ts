@@ -48,9 +48,14 @@ async function shot(page: Page, file: string) {
   await page.screenshot({ path: join(screenshots, file + ".png") });
 }
 
+test.afterEach(async ({ page }) => {
+  const reset = await page.request.patch("/api/me", { data: { locale: "en" } });
+  if (reset.status() !== 401) await expect(reset).toBeOK();
+});
+
 for (const [locale, strings] of Object.entries(languages)) {
   test(`edits the outline against SQLite in ${locale}`, async ({ page }) => {
-    test.setTimeout(75_000);
+    test.setTimeout(120_000);
     const email = process.env.INKSTAGE_SMOKE_EMAIL;
     const password = process.env.INKSTAGE_SMOKE_PASSWORD;
     const login = await page.request.post("/api/auth/login", {
@@ -87,13 +92,19 @@ for (const [locale, strings] of Object.entries(languages)) {
     await dialog
       .getByRole("button", { name: strings.add, exact: true })
       .click();
+    await expect(dialog).toBeHidden();
     await expect(page.getByLabel(strings.field, { exact: true })).toHaveValue(
       strings.title,
     );
-    const tree = (await (
-      await page.request.get(endpoint)
-    ).json()) as components["schemas"]["OutlineTree"];
-    const node = tree.tree[0]!;
+    const response = await page.request.get(endpoint);
+    await expect(response).toBeOK();
+    const tree =
+      (await response.json()) as components["schemas"]["OutlineTree"];
+    const node = tree.tree[0];
+    if (!node)
+      throw new Error(
+        "The first node was missing after the create dialog closed.",
+      );
     await expect(
       await page.request.post(endpoint, {
         data: { title: strings.child, parent_id: node.id },
@@ -170,6 +181,25 @@ for (const [locale, strings] of Object.entries(languages)) {
         height: width === 1366 ? 768 : 1080,
       });
       await shot(page, `${locale}-${width}-conflict`);
+    }
+    if (locale === "en") {
+      await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: "Sign out", exact: true }).click();
+      await page
+        .getByRole("button", { name: "Keep drafts and sign out" })
+        .click();
+      await expect(
+        page.getByRole("heading", { name: "Sign in" }),
+      ).toBeVisible();
+      await expect(
+        await page.request.post("/api/auth/login", {
+          data: { email, password },
+        }),
+      ).toBeOK();
+      await page.goto(`/p/${project.id}?node=${node.id}`);
+      await expect(body).toHaveValue(strings.change);
+      await body.press("Control+s");
+      await expect(conflict).toBeVisible();
     }
     await conflict.getByRole("button", { name: strings.keep }).click();
     await expect(conflict).toBeHidden();

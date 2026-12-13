@@ -96,7 +96,7 @@ export function NodeEditor({
     if (editIntent) {
       form.current
         ?.querySelector<HTMLElement>(`[name="${editIntent.target}"]`)
-        ?.focus({ preventScroll: true });
+        ?.focus();
     }
   }, [editIntent]);
 
@@ -243,6 +243,8 @@ export function NodeEditor({
         ) {
           await latestNode().catch(() => undefined);
         }
+      } else {
+        await latestNode().catch(() => undefined);
       }
       if (revision !== undefined) throw failure;
     } finally {
@@ -280,7 +282,7 @@ export function NodeEditor({
     if (deleted) setConflict("deleted");
   }
 
-  function discard(next = base) {
+  function discard(next = node) {
     const original = current.current;
     if (original) store.discard(original);
     if (adopted.current) store.discard(adopted.current);
@@ -323,9 +325,22 @@ export function NodeEditor({
     const snapshot = current.current;
     if (!snapshot) return;
     let created: NodeDetail | undefined;
-    await store.save(snapshot, async () => {
-      created = await addNode(api, scope.projectId, values, true);
-    });
+    try {
+      await store.save(snapshot, async () => {
+        created = await addNode(api, scope.projectId, values, true);
+      });
+    } catch (error) {
+      if (
+        !(error instanceof ApiError) ||
+        error.code === "network" ||
+        error.code === "unexpected"
+      )
+        await cache.invalidateQueries({
+          queryKey: outlineKeys.tree(scope.projectId),
+          exact: true,
+        });
+      throw error;
+    }
     if (created) {
       if (adopted.current) store.discard(adopted.current);
       await cache.invalidateQueries({

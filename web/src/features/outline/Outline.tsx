@@ -119,9 +119,17 @@ function FirstNode({
       select(node.id);
       close();
     } catch (failure) {
-      if (!(failure instanceof ApiError)) return false;
-      setError(failure);
-      if (failure.code === "network" || failure.code === "unexpected")
+      if (failure instanceof DOMException && failure.name === "AbortError")
+        return false;
+      const failureDetails =
+        failure instanceof ApiError
+          ? failure
+          : new ApiError(0, "unexpected", t("errors:unexpected"));
+      setError(failureDetails);
+      if (
+        failureDetails.code === "network" ||
+        failureDetails.code === "unexpected"
+      )
         await cache.invalidateQueries({
           queryKey: outlineKeys.tree(project),
           exact: true,

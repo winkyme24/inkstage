@@ -50,12 +50,20 @@ export async function patchNode(
   draft: Draft<Editable>,
   revision = draft.revision,
 ) {
-  return (
-    await api.PATCH("/api/projects/{project_id}/outline/nodes/{node_id}", {
+  const { data } = await api.PATCH(
+    "/api/projects/{project_id}/outline/nodes/{node_id}",
+    {
       params: { path: pathFor(draft.scope.projectId, draft.scope.resourceId) },
       body: { ...draft.fields, revision },
-    })
-  ).data;
+    },
+  );
+  if (
+    !data ||
+    data.id !== draft.scope.resourceId ||
+    !Number.isInteger(data.revision)
+  )
+    throw new Error("The save response did not confirm the node revision.");
+  return data;
 }
 
 export async function addNode(
@@ -73,7 +81,8 @@ export async function addNode(
       unplaced,
     },
   });
-  if (!data) throw new Error("The create response did not contain a node.");
+  if (!data || typeof data.id !== "string" || !Number.isInteger(data.revision))
+    throw new Error("The create response did not confirm the node.");
   return data;
 }
 
