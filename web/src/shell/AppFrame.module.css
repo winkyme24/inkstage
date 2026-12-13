@@ -122,6 +122,10 @@
     min-inline-size: var(--space-0);
   }
 
+  .header[data-project-actions] .project {
+    min-inline-size: var(--size-header-row);
+  }
+
   .header:is([data-project-nav], [data-project-actions])
     :is(.brand, .rightGroup) {
     flex: none;
@@ -138,6 +142,18 @@
 
   .projectNav[data-compact] {
     column-gap: var(--space-nav-compact);
+  }
+}
+
+@media (--breakpoint-details) and (not (--breakpoint-wide-inline)) {
+  .header[data-project-actions="true"],
+  .header[data-project-actions="true"] :is(.account, .rightGroup),
+  .header[data-project-actions="true"] .account > .nav {
+    column-gap: var(--space-nav-compact);
+  }
+
+  .header[data-project-actions="true"] .receiptSlot {
+    inline-size: var(--size-header-row);
   }
 }
 

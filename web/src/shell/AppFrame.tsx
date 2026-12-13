@@ -8,6 +8,7 @@ import type { NavigationEntry } from "./navigation";
 import { ProjectContext } from "./project-context";
 import { ProjectNavigation } from "./ProjectNavigation";
 import { RenderBoundary } from "./RenderBoundary";
+import { shellHeaderStatuses } from "./routes";
 import { useFeatures } from "./useFeatures";
 import styles from "./AppFrame.module.css";
 
@@ -51,6 +52,7 @@ export function AppFrame({
   children,
   projectLabel,
   projectMissing,
+  showStatus = true,
   signOut,
   accountHint,
   savedRevision,
@@ -59,6 +61,7 @@ export function AppFrame({
   children: ReactNode;
   projectLabel?: ReactNode;
   projectMissing?: boolean;
+  showStatus?: boolean;
   signOut: ReactNode;
   accountHint?: ComponentType<{ fallback: string }>;
   savedRevision?: number;
@@ -128,6 +131,12 @@ export function AppFrame({
           <span className={styles.receiptSlot}>
             <SavedReceipt revision={savedRevision} onHeader />
           </span>
+          {showStatus &&
+            shellHeaderStatuses().map(([id, Status]) => (
+              <RenderBoundary key={id} fallback={null}>
+                <Status projectId={projectMissing ? undefined : project} />
+              </RenderBoundary>
+            ))}
           {projectActions.map(({ id, Component }) => (
             <RenderBoundary key={id} fallback={null}>
               <Component />

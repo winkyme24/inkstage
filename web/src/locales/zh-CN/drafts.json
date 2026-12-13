@@ -18,5 +18,13 @@
   "signOutUnsafeHelp": "可以返回复制或保存草稿，也可以退出登录并保持此窗口打开。",
   "signOutVolatile": "有草稿未能存到本机。请保持此浏览器窗口打开。",
   "keepAndSignOut": "保留草稿并退出登录",
-  "goBack": "返回"
+  "goBack": "返回",
+  "resolveConflict": "请选择要保留的版本。",
+  "checkUnknown": "请先检查上次修改是否已保存，再决定是否重试。",
+  "openDraft": "打开草稿",
+  "earlierDraft": "其他窗口留有未保存的文字",
+  "openWindowDraft": "另一个窗口仍开着，您可以打开其草稿的副本。",
+  "closedDraft": "已关闭的窗口留有未保存的文字。",
+  "discardDraft": "舍弃",
+  "discardQuestion": "舍弃这份草稿吗？"
 }

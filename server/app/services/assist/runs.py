@@ -1,6 +1,7 @@
 import logging
 from asyncio import CancelledError
 from dataclasses import dataclass
+from hashlib import sha256
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -9,7 +10,13 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
-from app.ai.metering import actions, calls, finish_action
+from app.ai.metering import (
+    PendingAttempt,
+    actions,
+    calls,
+    finish_action,
+    record_unfinished_attempt,
+)
 from app.ai.router import AiRouter
 from app.ai.types import CallContext, Capability, TextBlock, TextRequest
 from app.core.errors import AppError
@@ -38,6 +45,11 @@ from app.services.assist.context import (
 )
 from app.services.assist.figures import figure_card, match_card
 from app.services.assist.import_outline import import_nodes
+from app.services.assist.measurements import (
+    CallMeasurement,
+    measured_call,
+    with_measurement,
+)
 from app.services.assist.tools import (
     ITEM_STATES,
     TOOLS,
@@ -52,6 +64,7 @@ from app.services.outline import OutlineStore
 from app.services.outline_data import EntityIds
 from app.services.projects import project_repository
 from app.services.runner import Runner
+from app.services.scene_context_data import SCENE_RUN_TOOLS, ContextRequest
 
 logger = logging.getLogger(__name__)
 ACTIVE = ("queued", "running")
@@ -74,6 +87,9 @@ class RunCreate(Fields):
     entity_ids: EntityIds = Field(default_factory=list)
     session_id: UUID | None = None
     options: RunOptions = Field(default_factory=RunOptions)
+    budget_confirmation: (
+        Annotated[str, Field(pattern=r"^[0-9]{1,12}\.[a-f0-9]{64}$")] | None
+    ) = None
 
 
 class ItemPatch(Fields):
@@ -146,15 +162,39 @@ async def finding_anchors(
     }
 
 
+CONFIRMATION_RECEIPT = "budget_confirmation_receipt"
+
+
+def confirmation_receipt(token: str) -> str:
+    return sha256(token.encode("ascii")).hexdigest()
+
+
 async def create_run(
     session: AsyncSession, owner: UUID, project_id: UUID, data: RunCreate
 ) -> AssistRun:
     project = await project_repository(session, owner).get(project_id, for_update=True)
     tool = TOOLS.get(data.tool)
-    if tool is None:
+    is_scene = data.tool in SCENE_RUN_TOOLS
+    if tool is None and not is_scene:
         raise invalid_field("body.tool", "assist_unknown_tool")
-    if data.anchor.kind not in tool.anchors:
+    if not is_scene and data.budget_confirmation is not None:
+        raise invalid_field("body.budget_confirmation", "value_error")
+    if data.anchor.kind not in (tool.anchors if tool is not None else {"scene"}):
         raise invalid_field("body.anchor", "assist_anchor_shape")
+    if data.budget_confirmation is not None:
+        used = await project_runs(session, owner, project_id).list(
+            limit=1,
+            extra=(
+                AssistRun.anchor["scene_id"].as_string() == str(data.anchor.scene_id),
+                AssistRun.manifest[CONFIRMATION_RECEIPT].as_string()
+                == confirmation_receipt(data.budget_confirmation),
+            ),
+            options=(load_only(AssistRun.id, raiseload=True),),
+        )
+        if used:
+            raise AppError(
+                "scenes.budget_confirmation_used", 409, {"run_id": str(used[0].id)}
+            )
     if (
         data.tool == "bridge"
         and data.anchor.after_id is None
@@ -162,7 +202,20 @@ async def create_run(
     ):
         raise invalid_field("body.anchor", "assist_anchor_shape")
     try:
-        inputs = tool.input_model.model_validate(data.input).model_dump(mode="json")
+        if is_scene:
+            if (
+                data.entity_ids
+                or "tool" in data.input
+                or data.options.second_review
+                or not data.options.auto_context
+            ):
+                raise invalid_field("body.input", "value_error")
+            inputs = ContextRequest.model_validate(
+                {**data.input, "tool": data.tool}
+            ).model_dump(mode="json", exclude={"tool"}, exclude_none=True)
+        else:
+            assert tool is not None
+            inputs = tool.input_model.model_validate(data.input).model_dump(mode="json")
     except ValidationError as exc:
         raise entity_validation_error(exc, "body.input") from None
 
@@ -178,7 +231,7 @@ async def create_run(
         >= 2
     ):
         raise AppError("assist.too_many_runs", 429)
-    nodes = await OutlineStore(session, project).list_nodes()
+    nodes = [] if is_scene else await OutlineStore(session, project).list_nodes()
     if data.anchor.scene_id is not None:
         await validate_scene_anchor(session, project, data.anchor.scene_id)
     else:
@@ -199,7 +252,8 @@ async def create_run(
         for i, identifier in enumerate(data.entity_ids):
             if identifier not in found:
                 raise invalid_field(f"body.entity_ids.{i}", "reference_missing")
-    inputs["entity_ids"] = [str(identifier) for identifier in data.entity_ids]
+    if not is_scene:
+        inputs["entity_ids"] = [str(identifier) for identifier in data.entity_ids]
     action = await actions(session, owner).create(
         project_id=project_id, type=f"assist.{data.tool}", status="running"
     )
@@ -207,7 +261,11 @@ async def create_run(
         project_id=project_id,
         tool=data.tool,
         status="queued",
-        anchor=data.anchor.model_dump(mode="json", exclude_unset=True),
+        anchor=(
+            {"scene_id": str(data.anchor.scene_id)}
+            if is_scene
+            else data.anchor.model_dump(mode="json", exclude_unset=True)
+        ),
         session_id=data.session_id,
         input=inputs,
         options=data.options.model_dump(mode="json"),
@@ -232,13 +290,48 @@ async def complete(
     )
 
 
+async def record_scene_measurement(
+    repo: OwnedRepository[AssistRun],
+    run: AssistRun,
+    measurement: CallMeasurement | None,
+) -> None:
+    if measurement is not None:
+        await repo.update(run.id, manifest=with_measurement(run.manifest, measurement))
+
+
 async def interrupt_stale_runs(session: AsyncSession) -> None:
     # Startup can enumerate account IDs without bypassing owned-table scoping.
     owners = await session.scalars(select(User.id))
     for owner in owners:
         repo = runs(session, owner)
-        for run in await repo.list(limit=None, extra=(AssistRun.status.in_(ACTIVE),)):
-            await complete(repo, run, "interrupted")
+        for run in await repo.list(
+            limit=None,
+            extra=(
+                AssistRun.status.in_(ACTIVE)
+                | AssistRun.manifest["pending_attempt"]["number"]
+                .as_integer()
+                .is_not(None),
+            ),
+        ):
+            manifest = await settle_scene_attempt(session, run)
+            if run.status in ACTIVE:
+                await complete(repo, run, "interrupted", manifest=manifest)
+            else:
+                await repo.update(run.id, manifest=manifest)
+
+
+async def settle_scene_attempt(
+    session: AsyncSession, run: AssistRun
+) -> dict[str, object]:
+    manifest = dict(run.manifest)
+    value = manifest.pop("pending_attempt", None)
+    if value is not None and (tool := SCENE_RUN_TOOLS.get(run.tool)) is not None:
+        await record_unfinished_attempt(
+            session,
+            CallContext(run.owner_id, run.action_id, run.project_id, tool[1]),
+            PendingAttempt.model_validate(value),
+        )
+    return manifest
 
 
 async def interrupt_project_runs(
@@ -362,6 +455,44 @@ class AssistService:
     ai: AiRouter
     runner: Runner
 
+    async def record_scene_dispatch(
+        self, owner: UUID, project_id: UUID, run_id: UUID, pending: PendingAttempt
+    ) -> None:
+        async with self.ai.meter.write.begin() as session:
+            repo = project_runs(session, owner, project_id)
+            run = await repo.get(run_id, for_update=True)
+            if run.status not in ACTIVE or self.runner.is_stopping(run_id):
+                raise CancelledError
+            await repo.update(
+                run_id,
+                manifest={
+                    **run.manifest,
+                    "pending_attempt": pending.model_dump(mode="json"),
+                },
+                updated_at=utc_now(),
+            )
+
+    async def start_scene(
+        self,
+        owner: UUID,
+        project_id: UUID,
+        run_id: UUID,
+        context_manifest: dict[str, object],
+    ) -> bool:
+        async with self.ai.meter.write.begin() as session:
+            repo = project_runs(session, owner, project_id)
+            run = await repo.get(run_id, for_update=True)
+            if run.status != "queued":
+                return False
+            await repo.update(
+                run_id,
+                status="running",
+                step="generate",
+                manifest={**run.manifest, "scene_context": context_manifest},
+                updated_at=utc_now(),
+            )
+            return True
+
     async def cancel(self, owner: UUID, project_id: UUID, run_id: UUID) -> AssistRun:
         await self.runner.cancel(run_id)
         # The task may have been cancelled before its coroutine ever started.
@@ -391,16 +522,17 @@ class AssistService:
                     manifest=manifest,
                     updated_at=utc_now(),
                 )
+            request = TextRequest(
+                system=TextBlock(content=system, cache=True),
+                messages=messages,
+                max_tokens=tool.max_tokens,
+                json_schema=tool.output_model.model_json_schema(),
+            )
             result = await self.ai.generate_text(
                 CallContext(owner, run.action_id, project_id, tool.role),
                 Capability.TEXT,
                 tool.tier,
-                TextRequest(
-                    system=TextBlock(content=system, cache=True),
-                    messages=messages,
-                    max_tokens=tool.max_tokens,
-                    json_schema=tool.output_model.model_json_schema(),
-                ),
+                request,
                 can_start=lambda: not self.runner.is_stopping(run_id),
             )
             if result.result.stop_reason == "max_tokens":
@@ -416,7 +548,13 @@ class AssistService:
                     tool, result.result.text, run.input, node_map=manifest["nodes"]
                 )
             await self.finish(
-                owner, project_id, run_id, "succeeded", items=parsed, partial=partial
+                owner,
+                project_id,
+                run_id,
+                "succeeded",
+                items=parsed,
+                partial=partial,
+                measurement=measured_call(request, result),
             )
         except CancelledError:
             await self.finish(
@@ -441,18 +579,28 @@ class AssistService:
         items: list[tuple[str, BaseModel]] | None = None,
         partial: bool = False,
         error_code: str | None = None,
+        measurement: CallMeasurement | None = None,
+        preserve_interrupted: bool = False,
     ) -> None:
         async with self.ai.meter.write.begin() as session:
             repo = project_runs(session, owner, project_id)
-            run = await repo.get(run_id, for_update=True)
-            if run.status not in ACTIVE:
+            try:
+                run = await repo.get(run_id, for_update=True)
+            except AppError as exc:
+                if preserve_interrupted and exc.code == "not_found":
+                    return
+                raise
+            interrupted = preserve_interrupted and run.status == "interrupted"
+            if run.status not in ACTIVE and not interrupted:
                 return
+            manifest = with_measurement(
+                await settle_scene_attempt(session, run), measurement
+            )
             attempts = await calls(session, owner).list(
                 limit=None,
                 extra=(ModelCall.action_id == run.action_id,),
                 order_by=(ModelCall.attempt.asc(),),
             )
-            manifest = dict(run.manifest)
             if attempts:
                 manifest["steps"] = [
                     {
@@ -511,6 +659,14 @@ class AssistService:
                     kind=kind,
                     content=content,
                 )
+            if interrupted:
+                await repo.update(
+                    run.id,
+                    manifest=manifest,
+                    partial=partial or run.partial,
+                    updated_at=utc_now(),
+                )
+                return
             await complete(
                 repo,
                 run,
