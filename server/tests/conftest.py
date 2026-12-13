@@ -65,6 +65,8 @@ def settings(tmp_path: Path) -> Settings:
     return Settings(
         _env_file=None,
         data_dir=tmp_path / "data",
+        public_url=None,
+        web_dir=None,
         database_url=test_database_url
         or f"sqlite+aiosqlite:///{(tmp_path / 'test.db').as_posix()}",
         default_locale="en",

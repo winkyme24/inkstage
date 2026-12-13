@@ -193,6 +193,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/meta": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Meta */
+        get: operations["meta_api_meta_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/model-presets": {
         parameters: {
             query?: never;
@@ -1174,6 +1191,19 @@ export interface components {
              */
             role: "user" | "assistant";
         };
+        /** MetaResponse */
+        MetaResponse: {
+            /** Default Locale */
+            default_locale: string;
+            /** Public Url */
+            public_url: string | null;
+            /** Setup Required */
+            setup_required: boolean;
+            /** Supported Locales */
+            supported_locales: string[];
+            /** Version */
+            version: string;
+        };
         /** MissingEntity */
         MissingEntity: {
             /**
@@ -2122,6 +2152,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    meta_api_meta_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MetaResponse"];
                 };
             };
         };
