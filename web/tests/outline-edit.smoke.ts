@@ -55,7 +55,7 @@ const strings = {
     place: "安放节点",
     takeOut: "取出到未安放",
     unplacedTree: "未安放",
-    body: "正文",
+    body: "内容",
   },
 };
 const title = "东堤的空船";

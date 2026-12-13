@@ -121,7 +121,7 @@ it("shows blocked tools with reasons and starts an explicitly requested tool", a
     }),
   ).toHaveAttribute("aria-disabled", "true");
   expect(
-    within(menu).getByRole("button", { name: /paste an outline/i }),
+    within(menu).getByRole("button", { name: "Import outline" }),
   ).toHaveAttribute("aria-disabled", "true");
   await accessible(container);
   const first = within(menu).getAllByRole("button")[0]!;

@@ -2583,6 +2583,8 @@ export interface components {
             content: {
                 [key: string]: unknown;
             };
+            /** Finding Followup Applied */
+            finding_followup_applied?: boolean | null;
             /**
              * Finding Gap Created
              * @default false

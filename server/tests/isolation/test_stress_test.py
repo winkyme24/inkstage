@@ -65,6 +65,9 @@ async def test_finding_followups_are_recorded_once_and_keep_the_finding_open(
             detail = response.json()
             assert detail[f"finding_{action['kind']}_created"]
             assert detail["state"] == "open"
+        assert {
+            response.json()["finding_followup_applied"] for response in (first, second)
+        } == {True, False}
     detail = (await client.get(path)).json()["items"][0]
     assert detail["finding_gap_created"] and detail["finding_rule_created"]
     tree = (await client.get(outline_url(project))).json()["tree"]

@@ -334,7 +334,7 @@ export function StartTool({
         ) : importing ? (
           <Field
             label={t("assist:pasteOutline")}
-            hint={t("assist:pasteCount", { count: textLength })}
+            hint={`${t("assist:importOutlineHelp")} ${t("assist:pasteCount", { count: textLength })}`}
             error={
               textLength > 30_000
                 ? t("assist:pasteTooLong")

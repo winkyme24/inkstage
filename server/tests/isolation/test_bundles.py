@@ -345,7 +345,7 @@ async def test_subset_scopes_drop_external_references_and_localize_markdown(
     localized = (
         await download(client, project, "markdown", scope="node", node_id=root["id"])
     ).text
-    assert "## 大纲" in localized and "已定 · 已钉选" in localized
+    assert "## 脉络" in localized and "已定 · 已钉选" in localized
     assert "Sample parent" not in localized and "## 未安放" not in localized
 
     for scope, params in [
