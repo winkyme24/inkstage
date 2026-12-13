@@ -2,12 +2,14 @@ import { QuietAction } from "../../shared/Actions";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Api } from "../../api/client";
+import { ApiError } from "../../api/errors";
 import { Notice } from "../../shared/Notice";
 import { getDraftStore } from "../../shared/draft-store";
 import type { Draft, DraftFields, DraftStore } from "../../shared/draft-store";
 import { useProject } from "../../shell/project-context";
 import { useSignedInUser } from "../../shell/user-context";
 import { hasDraftText, ideaTextLimit, useRefreshIdeas } from "./idea-helpers";
+import type { Idea } from "./idea-helpers";
 
 export const captureResource = "idea-capture";
 export const editResource = "idea-edit";
@@ -188,11 +190,35 @@ export function withPendingTag(tags: string[], pendingTag: string) {
     : tags;
 }
 
-export async function sendEdit(
+export async function loadIdea(
+  api: Api,
+  id: string,
+  ideaId: string,
+  signal?: AbortSignal,
+) {
+  const { data } = await api.GET("/api/projects/{project_id}/ideas/{idea_id}", {
+    params: { path: { project_id: id, idea_id: ideaId } },
+    signal,
+  });
+  return data;
+}
+
+export class IdeaEditConflict extends ApiError {
+  constructor(
+    readonly latest: Idea,
+    message: string,
+  ) {
+    super(409, "revision_conflict", message);
+  }
+}
+
+export async function prepareIdeaEdit(
   api: Api,
   id: string,
   ideaId: string,
   draft: Draft<EditFields>,
+  conflictMessage: string,
+  compared?: Idea,
 ) {
   const { text, tags, pendingTag, baseText, baseTags } = draft.fields;
   if (text === undefined || !tags || !hasDraftText(text, ideaTextLimit))
@@ -201,17 +227,24 @@ export async function sendEdit(
   const changedTags = JSON.stringify(nextTags) !== JSON.stringify(baseTags);
   if (nextTags.length > 20 || nextTags.some((tag) => !hasDraftText(tag, 50)))
     throw new Error("Invalid idea tags");
-  if (text !== baseText || changedTags) {
-    const { data } = await api.PATCH(
-      "/api/projects/{project_id}/ideas/{idea_id}",
-      {
-        params: { path: { project_id: id, idea_id: ideaId } },
-        body: {
-          ...(text !== baseText ? { text } : {}),
-          ...(changedTags ? { tags: nextTags } : {}),
-        },
-      },
-    );
-    return data;
-  }
+  const latest = await loadIdea(api, id, ideaId);
+  const latestTags = JSON.stringify(latest.tags);
+  if (
+    (text !== baseText &&
+      latest.text !== text &&
+      latest.text !== (compared?.text ?? baseText)) ||
+    (changedTags &&
+      latestTags !== JSON.stringify(nextTags) &&
+      latestTags !== JSON.stringify(compared?.tags ?? baseTags))
+  )
+    throw new IdeaEditConflict(latest, conflictMessage);
+  return {
+    latest,
+    body: {
+      ...(text !== baseText && text !== latest.text ? { text } : {}),
+      ...(changedTags && latestTags !== JSON.stringify(nextTags)
+        ? { tags: nextTags }
+        : {}),
+    },
+  };
 }

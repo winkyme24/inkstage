@@ -2,6 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import { QueryClient } from "@tanstack/react-query";
 import {
+  act,
   createEvent,
   fireEvent,
   screen,
@@ -18,6 +19,7 @@ import {
   editResource,
 } from "../src/features/ideas/idea-drafts";
 import { DraftStore, getDraftStore } from "../src/shared/draft-store";
+import { ideasKey } from "../src/features/ideas/keys";
 import { registerShellRoute } from "../src/shell/routes";
 import {
   account,
@@ -434,6 +436,7 @@ it("discards and brings back an idea, then deletes and restores it", async () =>
 });
 
 it("reopens with the saved text and recovers an unsaved tag after leaving the page", async () => {
+  const mount = vi.spyOn(QueryClient.prototype, "mount");
   list();
   let current = idea;
   let offline = false;
@@ -471,12 +474,16 @@ it("reopens with the saved text and recovers an unsaved tag after leaving the pa
   });
   await userEvent.click(first.dialog.getByRole("button", { name: "Save" }));
   await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  offline = true;
-  detail.mockClear();
   const second = await openEdit();
-  await vi.waitFor(() => expect(detail).toHaveBeenCalled());
   expect(second.input).toHaveValue(current.text);
   expect(second.dialog.getByRole("button", { name: "Save" })).toBeDisabled();
+  offline = true;
+  await act(async () => {
+    await (mount.mock.contexts[0] as QueryClient).invalidateQueries({
+      queryKey: ideasKey.detail(project.id, idea.id),
+      exact: true,
+    });
+  });
   fireEvent.change(second.dialog.getByRole("textbox", { name: "Tags" }), {
     target: { value: "tower" },
   });
@@ -496,6 +503,76 @@ it("reopens with the saved text and recovers an unsaved tag after leaving the pa
     [{ tags: ["roof", "tower"] }],
   ]);
 });
+
+it("waits for a fresh read on reopening and compares edited fields before PATCH", async () => {
+  list();
+  let current = idea;
+  let reading: Promise<void> | undefined;
+  let release!: () => void;
+  let fail = false;
+  const load = vi.fn(async () => {
+    await reading;
+    return fail
+      ? error(503, "unexpected", "Temporarily offline")
+      : HttpResponse.json(current);
+  });
+  const patch = vi.fn(async ({ request }: { request: Request }) => {
+    current = {
+      ...current,
+      ...((await request.json()) as components["schemas"]["IdeaPatch"]),
+    };
+    return HttpResponse.json(current);
+  });
+  server.use(http.get(detailUrl, load), http.patch(detailUrl, patch));
+  await renderWithProviders({ path });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("link", { name: "Edit idea" }));
+  await screen.findByRole("textbox", { name: "Idea text" });
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  reading = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  fail = true;
+  current = { ...idea, text: "A newer copy from another window." };
+  try {
+    await user.click(await screen.findByRole("link", { name: "Edit idea" }));
+    await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole("textbox", { name: "Idea text" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+    release();
+    expect(await screen.findByText("Temporarily offline")).toBeVisible();
+    expect(screen.queryByRole("textbox", { name: "Idea text" })).toBeNull();
+    fail = false;
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    const input = await screen.findByRole("textbox", { name: "Idea text" });
+    expect(input).toHaveValue(current.text);
+    fireEvent.change(input, { target: { value: "My edited idea." } });
+    current = {
+      ...current,
+      text: "The other window has saved again.",
+      tags: ["new tag"],
+    };
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    const conflict = await screen.findByRole("dialog", {
+      name: "This version has changed",
+    });
+    expect(within(conflict).getByText(current.text)).toBeVisible();
+    expect(within(conflict).getByText("My edited idea.")).toBeVisible();
+    expect(patch).not.toHaveBeenCalled();
+    await user.click(
+      within(conflict).getByRole("button", { name: "Keep my draft" }),
+    );
+    await vi.waitFor(() => expect(patch).toHaveBeenCalledOnce());
+    await vi.waitFor(() =>
+      expect(current).toMatchObject({
+        text: "My edited idea.",
+        tags: ["new tag"],
+      }),
+    );
+  } finally {
+    release();
+  }
+}, 30_000);
 
 it.each(["discard", "leave"])(
   "sign-out never writes a manual idea edit after %s",
