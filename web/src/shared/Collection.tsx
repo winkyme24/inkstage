@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 import type { MouseEvent, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { CardStamp } from "./VisualPieces";
 import styles from "./ScreenPatterns.module.css";
 
 type Paging = {
@@ -50,6 +51,7 @@ type ListRow = {
   stamp?: string;
   description?: ReactNode;
   meta?: ReactNode;
+  time?: ReactNode;
   actions?: ReactNode;
 };
 
@@ -61,6 +63,8 @@ export function SelectionList({
   paging,
   state = "ready",
   empty,
+  layout = "standard",
+  density = "regular",
 }: {
   label: string;
   rows: readonly ListRow[];
@@ -69,6 +73,8 @@ export function SelectionList({
   paging?: Paging;
   state?: "loading" | "refreshing" | "ready";
   empty?: ReactNode;
+  layout?: "standard" | "project";
+  density?: "regular" | "compact";
 }) {
   const { t } = useTranslation();
   return (
@@ -85,7 +91,12 @@ export function SelectionList({
         </div>
       ) : rows.length ? (
         <>
-          <ul className={styles.list} role="list">
+          <ul
+            className={styles.list}
+            role="list"
+            data-layout={layout}
+            data-density={density}
+          >
             {rows.map((row) => (
               <li
                 className={styles.listRow}
@@ -93,9 +104,9 @@ export function SelectionList({
                 data-selected={row.id === selectedId || undefined}
               >
                 {row.stamp && (
-                  <span className={styles.stamp} aria-hidden="true">
+                  <CardStamp compact={density === "compact"}>
                     {row.stamp}
-                  </span>
+                  </CardStamp>
                 )}
                 <div className={styles.listContent}>
                   {onSelect ? (
@@ -114,8 +125,11 @@ export function SelectionList({
                     <div className={styles.listMeta}>{row.description}</div>
                   )}
                 </div>
-                {(row.meta || row.actions) && (
+                {(row.time || row.meta || row.actions) && (
                   <div className={styles.listEnd}>
+                    {row.time && (
+                      <span className={styles.rowTime}>{row.time}</span>
+                    )}
                     {row.meta}
                     {row.actions}
                   </div>
@@ -142,6 +156,9 @@ type Column<Row> = {
 
 export function DataTable<Row>({
   caption,
+  captionStyle = "default",
+  rowHeaderWeight = "bold",
+  verticalAlign = "top",
   columns,
   rows,
   rowId,
@@ -149,6 +166,9 @@ export function DataTable<Row>({
   empty,
 }: {
   caption: string;
+  captionStyle?: "default" | "section" | "hidden";
+  rowHeaderWeight?: "bold" | "normal";
+  verticalAlign?: "top" | "middle";
   columns: readonly Column<Row>[];
   rows: readonly Row[];
   rowId: (row: Row) => string;
@@ -165,9 +185,13 @@ export function DataTable<Row>({
     >
       <table
         className={styles.table}
+        data-row-header-weight={rowHeaderWeight}
+        data-vertical-align={verticalAlign}
         aria-busy={state === "refreshing" || undefined}
       >
-        <caption>{caption}</caption>
+        <caption data-style={captionStyle}>
+          <span>{caption}</span>
+        </caption>
         {columns.some((column) => column.widthPercent !== undefined) && (
           <colgroup>
             {columns.map((column) => (

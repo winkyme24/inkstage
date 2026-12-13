@@ -14,6 +14,7 @@ import {
   SelectionList,
 } from "../../src/shared/Collection";
 import { ConfirmDialog, Dialog } from "../../src/shared/Dialog";
+import { ConflictDialog } from "../../src/shared/ConflictDialog";
 import {
   CollapsibleSection,
   Field,
@@ -33,7 +34,12 @@ import {
 } from "../../src/shared/ScreenLayout";
 import "../../src/styles/tokens.css";
 import "../../src/styles/base.css";
+import {
+  CardPickerDialogExample,
+  CardPickerExample,
+} from "./CardPickerExample";
 import "./patterns.css";
+import { LookAccountExample, LookExample } from "./LookExample";
 
 const params = new URL(location.href).searchParams;
 const en = params.get("lang") === "en";
@@ -445,8 +451,32 @@ function PasswordExample() {
 const language = await initializeI18n(en ? "en" : "zh-CN");
 createRoot(document.getElementById("root")!).render(
   <I18nextProvider i18n={language}>
-    {params.has("password") ? (
+    {params.has("long-conflict") ? (
+      <ConflictDialog
+        fields={[
+          {
+            label: "Body",
+            mine: "一段用来核对滚动和键盘操作的示例文字。"
+              .repeat(2000)
+              .slice(0, 30_000),
+            current: "Sample current text",
+          },
+        ]}
+        lang="zh-CN"
+        onClose={() => {}}
+        keepMine={async () => {}}
+        keepCurrent={async () => {}}
+      />
+    ) : params.has("password") ? (
       <PasswordExample />
+    ) : params.has("look") ? (
+      <LookExample english={en} />
+    ) : params.has("look-account") ? (
+      <LookAccountExample empty={params.has("empty")} />
+    ) : params.has("picker-dialog") ? (
+      <CardPickerDialogExample many={params.has("picker-many")} />
+    ) : params.has("picker") ? (
+      <CardPickerExample />
     ) : (
       <BrowserRouter>
         <Gallery />

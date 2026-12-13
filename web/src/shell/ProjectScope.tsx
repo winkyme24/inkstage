@@ -47,8 +47,9 @@ export function ProjectScope({
     else if (data && !error) rememberProject(userId, data.id);
   }, [data, error, missing, projectId, userId]);
 
+  let framed: ReactNode;
   if (error && (!data || missing)) {
-    return frame(
+    framed = frame(
       <ErrorState
         message={malformed ? t("shell:projectNotFound") : error.message}
         retry={missing ? undefined : () => void refetch()}
@@ -60,12 +61,20 @@ export function ProjectScope({
       undefined,
       missing,
     );
+  } else if (data) {
+    framed = frame(
+      children,
+      <span lang={data.writing_language}>{data.name}</span>,
+    );
+  } else {
+    framed = frame(<LoadingState />);
   }
-  if (!data) return frame(<LoadingState />);
-  return frame(
-    <ProjectContext.Provider key={data.id} value={data}>
-      {children}
-    </ProjectContext.Provider>,
-    <span lang={data.writing_language}>{data.name}</span>,
+  return (
+    <ProjectContext.Provider
+      key={projectId}
+      value={missing ? null : (data ?? null)}
+    >
+      {framed}
+    </ProjectContext.Provider>
   );
 }

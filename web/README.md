@@ -59,29 +59,32 @@ The build expands these into standard media queries.
 
 ## Drafts for editors
 
-Import `getDraftStore` and `registerDraftWriter` from
-`src/shared/draft-store.ts`. Await the store before accepting input. Supply a
-`DraftScope` with the signed-in account ID, project ID, resource name and
-resource ID. Call `store.write(scope, serverRevision, title, changedFields)`
-on every change, including keystrokes. Pass the complete set of locally changed
-fields. Keep the returned draft snapshot and show a local-storage failure if
-`stored` is false.
+Import `getDraftStore` and `registerDraftWriter` from `src/shared/draft-store.ts`.
+Follow these rules for every editor.
 
-List candidates with `store.list(accountId, scope)`. Restore a draft from this
-tab as unsaved input. Offer drafts from other windows for the author to open.
-Never replace typing with query data. Use `store.save(draft, write)` to track a
-write and remove the exact saved snapshot only after the server confirms it.
-Keep changes typed during the request and save them against the confirmed
-revision. If a write fails, show it in place and let the author choose the next
-action. Only call `store.discard(draft)` after an explicit discard or after
-confirming that another write saved that exact draft.
+- **A.** Await `getDraftStore()` before accepting input. Register the writer in
+  the route module so sign-out can call it when the editor is closed.
+- **B.** Pass only fields the author changed to
+  `store.write(scope, revision, title, changedFields)`, on every keystroke.
+  Use the signed-in account ID, project ID, resource and resource ID in scope.
+- **C.** Send the loaded revision on each versioned write. Pass `0` for a
+  resource without a revision. A zero revision gives no conflict protection.
+- **D.** After a failed save, pause automatic saving and show that pause next
+  to Save. A definite server refusal allows another edit to resume it. An
+  unknown outcome requires the author to reload the resource and decide when
+  to save again.
+- **E.** Use `store.save(draft, write)` and allow one save at a time per draft.
+  Keep changes typed during the request and rebase them on its confirmed result.
+- **F.** Call `store.discard(draft)` only after the author explicitly discards a
+  draft or the server confirms the write of that exact snapshot.
+- **G.** Pass prose as one field per document or prose input. Conflict resolution
+  saves or discards an entire edited field.
+- **H.** Show a local-storage failure if `store.write()` returns `stored: false`.
+  Keep accepting changes in memory while the store vetoes reload.
 
-Register one writer from the route module for each resource so sign-out can
-reach its drafts even when the editor is closed. A writer accepts the app API
-and a draft and throws on failure. Use the draft revision for versioned writes.
-Sign-out saves drafts belonging to this tab, leaves drafts from other windows
-alone, and asks about any that remain. The store vetoes reload and warns before
-leaving while a write is in flight or local storage could not retain a draft.
+List candidates with `store.list(accountId, scope)`. Restore drafts from this
+tab as unsaved input and offer drafts from other windows for the author to open.
+Sign-out tries this tab's registered writers and asks about drafts that remain.
 
 ## Browser smoke tests
 
@@ -127,3 +130,43 @@ fixed API code group can interpolate one code because the test checks all
 published labels for the group. For plurals, use the base key with i18next's
 `count` option and supply the language's plural forms. English uses `_one` and
 `_other`, and Simplified Chinese uses `_other`.
+
+## Approved shared layouts (Task 055)
+
+- `ProjectPage` fills the available shell space. Remove page-level
+  compensation for the former main padding. Use `layout="outline"` for the
+  narrower tree inset and manage vertical spacing inside the work area.
+- Omit `title` on `ProjectPage` or `AccountPage` when its content already
+  provides an `h1`. The account frame supplies its own top padding.
+- Keep project shortcuts registered through `registerProjectHeaderAction`.
+  Use `HeaderAction` for their trigger and include the plus sign in the
+  translated idea-capture label. Keep account navigation in the right group.
+- Use `Field variant="compact"` with `GrowingTextarea variant="compact"` for
+  quick entry. The label stays available to assistive technology. Use
+  `variant="ruled"` on both for outline manuscript fields, with `rows={4}` for
+  body and `rows={3}` for purpose.
+- Set `EditorFrame metadata={{ path, state, pin }}` for an outline editor.
+  Pass the current title as `title` for the page heading and render its
+  editable control as a compact field with a `variant="title"` textarea.
+  Use `StateSelect` and `PinToggle` for the two independent controls.
+- Use `QuietAction` and `QuietLink` for row commands, with `destructive` for a
+  delete command. Place dialog commands in `actions` and use `PrimaryAction`
+  or `PrimaryLink` for the primary command. `ConfirmDialog beforeConfirm`
+  inserts a secondary command such as export between Cancel and Confirm.
+- Place `SavedReceipt` by the saved field or trigger. `useSavedReceipt()`
+  supplies `revision`, `saved()` and `clear()`. Clear local receipts on edit,
+  view changes and dialog open. The existing `notify.saved()` shows an inline
+  header receipt.
+- For project lists choose `SelectionList layout="project"`, optionally
+  `density="compact"`. Supply `description`, `time` and `actions` separately.
+  For a project landing with no rows, use `EmptyState illustrated standalone`
+  and its `afterActions` slot for the aligned recently deleted disclosure.
+- Choose `FoldingDetails layout="outline"` for the flush dividing rule and
+  manuscript inset. Use `CoverSwitch` and `CardStamp` for the cover control
+  and involved-card marks.
+- For usage tables choose `DataTable captionStyle="section"`; choose
+  `"hidden"` for a detail table with a screen-reader-only caption.
+  `rowHeaderWeight="normal"` and `verticalAlign="middle"` preserve table
+  semantics. Reserve number columns for values that should never wrap.
+- Use `CollapsibleSection emphasis` for a whole-row summary and
+  `Notice density="compact"` for consecutive test results.
