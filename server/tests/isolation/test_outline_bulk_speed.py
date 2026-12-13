@@ -8,6 +8,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import event, true
+from sqlalchemy.engine import Engine
 
 from app.core.errors import AppError
 from app.db.models import (
@@ -57,17 +58,18 @@ def count_statements(app):
     }
     statements = []
 
-    def capture(_conn, _cursor, statement, _params, _context, _executemany):
-        if not statement.startswith(("PRAGMA busy_timeout=", "PRAGMA query_only=")):
+    def capture(conn, _cursor, statement, _params, _context, _executemany):
+        if conn.engine in engines and not statement.startswith(
+            ("PRAGMA busy_timeout=", "PRAGMA query_only=")
+        ):
             statements.append(statement)
 
-    for engine in engines:
-        event.listen(engine, "before_cursor_execute", capture)
+    # Both session engines can inherit listeners from the same underlying engine.
+    event.listen(Engine, "before_cursor_execute", capture)
     try:
         yield statements
     finally:
-        for engine in engines:
-            event.remove(engine, "before_cursor_execute", capture)
+        event.remove(Engine, "before_cursor_execute", capture)
 
 
 @pytest.mark.parametrize(

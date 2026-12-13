@@ -176,6 +176,7 @@ async def test_playground_metering_and_no_content_leaks(
         "cost_usd": "0.000000004",
         "known_cost_usd": "0.000000004",
         "unknown_cost_calls": 0,
+        "unsettled_calls": 0,
     }
     action = (await client.get(f"/api/me/usage/actions/{data['action_id']}")).json()
     expected_action = {
@@ -238,6 +239,7 @@ async def test_playground_metering_and_no_content_leaks(
         "month": month,
         "known_cost_usd": "0.000000004",
         "unknown_cost_calls": 0,
+        "unsettled_calls": 0,
         "credentials": [{**costs, "credential_id": str(key), "label": "anthropic"}],
         "models": [{**costs, "provider": "anthropic", "model": "sample"}],
     }
@@ -496,13 +498,16 @@ async def test_context_required_and_stale_action_sweep(
             created_at=utc_now() - timedelta(hours=3),
         )
         fresh = await repo.create(type="playground", status="running")
+        other = await repo.create(type="assist.free_question", status="running")
     app = create_app(settings)
     async with app.router.lifespan_context(app):
         async with fake.meter.read() as session:
             repo = actions(session, user.id)
             finished = await repo.get(stale.id)
             assert finished.status == "interrupted" and finished.finished_at is not None
-            assert (await repo.get(fresh.id)).status == "running"
+            finished = await repo.get(fresh.id)
+            assert finished.status == "interrupted" and finished.finished_at is not None
+            assert (await repo.get(other.id)).status == "running"
 
 
 async def test_cap_uses_utc_completion_month(
@@ -556,6 +561,7 @@ async def test_cap_uses_utc_completion_month(
             "cost_usd": "0.000000004",
             "known_cost_usd": "0.000000004",
             "unknown_cost_calls": 0,
+            "unsettled_calls": 0,
         }
     ]
 

@@ -14,11 +14,10 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.catalogue import PriceMap, Provider, TextTier
 from app.ai.router import AiRouter
-from app.ai.usage_totals import monthly_credential_totals
+from app.ai.usage_totals import CostTotals, monthly_credential_totals
 from app.core.auth import CurrentUser
 from app.core.config import Settings
 from app.core.errors import AppError
@@ -138,6 +137,7 @@ class CredentialOutput(BaseModel):
     status: CredentialStatus
     created_at: datetime
     cap_unreliable: bool = False
+    unsettled_calls: int
     unreadable: bool
     priced: dict[TextTier, bool]
 
@@ -148,10 +148,13 @@ class CredentialOutput(BaseModel):
         keyring: MultiFernet,
         prices: PriceMap,
         *,
-        cap_unreliable: bool = False,
+        month_cost: CostTotals | None = None,
     ) -> "CredentialOutput":
+        month_cost = month_cost or CostTotals()
         return cls(
-            cap_unreliable=cap_unreliable,
+            cap_unreliable=row.monthly_cap_nusd is not None
+            and bool(month_cost.unknown_cost_calls),
+            unsettled_calls=month_cost.unsettled_calls,
             unreadable=decrypt_key(row.encrypted_key, keyring) is None,
             priced=priced_tiers(row, prices),
             id=row.id,
@@ -182,16 +185,6 @@ def priced_tiers(row: Credential, prices: PriceMap) -> dict[TextTier, bool]:
     }
 
 
-async def unreliable_caps(
-    session: AsyncSession, owner: UUID, credentials: list[Credential]
-) -> set[UUID]:
-    capped = [row.id for row in credentials if row.monthly_cap_nusd is not None]
-    totals = await monthly_credential_totals(session, owner, utc_now(), capped)
-    return {
-        identifier for identifier, total in totals.items() if total.unknown_cost_calls
-    }
-
-
 @router.get("")
 async def list_credentials(
     request: Request,
@@ -202,12 +195,14 @@ async def list_credentials(
 ) -> list[CredentialOutput]:
     repository = CredentialRepository(session, user.id)
     page = await repository.list(offset=offset, limit=limit)
-    unreliable = await unreliable_caps(session, user.id, page)
+    totals = await monthly_credential_totals(
+        session, user.id, utc_now(), [row.id for row in page]
+    )
     keyring: MultiFernet = request.app.state.keyring
     ai: AiRouter = request.app.state.ai
     return [
         CredentialOutput.from_row(
-            row, keyring, ai.meter.prices, cap_unreliable=row.id in unreliable
+            row, keyring, ai.meter.prices, month_cost=totals.get(row.id)
         )
         for row in page
     ]
@@ -261,9 +256,9 @@ async def update_credential(
         values.update(encrypt_key(data.key, keyring))
     row = await repository.change(identifier, **values)
     ai: AiRouter = request.app.state.ai
-    unreliable = await unreliable_caps(session, user.id, [row])
+    totals = await monthly_credential_totals(session, user.id, utc_now(), [row.id])
     return CredentialOutput.from_row(
-        row, keyring, ai.meter.prices, cap_unreliable=row.id in unreliable
+        row, keyring, ai.meter.prices, month_cost=totals.get(row.id)
     )
 
 

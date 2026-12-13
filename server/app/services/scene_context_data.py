@@ -116,6 +116,7 @@ class ContextPreview(StrictFields):
     output_cap_tokens: int
     known_cost_usd: str
     unknown_cost_calls: int
+    unsettled_calls: int
     active_runs: int
     budget_unreliable: bool
     price_unavailable: bool

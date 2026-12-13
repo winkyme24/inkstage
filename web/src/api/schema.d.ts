@@ -1603,6 +1603,8 @@ export interface components {
             sizes: components["schemas"]["ContextSizePreview"][];
             /** Unknown Cost Calls */
             unknown_cost_calls: number;
+            /** Unsettled Calls */
+            unsettled_calls: number;
         };
         /** ContextRequest */
         ContextRequest: {
@@ -1708,6 +1710,8 @@ export interface components {
             } | null;
             /** Unreadable */
             unreadable: boolean;
+            /** Unsettled Calls */
+            unsettled_calls: number;
         };
         /** CredentialPatch */
         CredentialPatch: {
@@ -1746,6 +1750,8 @@ export interface components {
             label: string;
             /** Unknown Cost Calls */
             unknown_cost_calls: number;
+            /** Unsettled Calls */
+            unsettled_calls: number;
         };
         /** DeletedEntityOutput */
         DeletedEntityOutput: {
@@ -2910,6 +2916,8 @@ export interface components {
             provider: components["schemas"]["Provider"];
             /** Unknown Cost Calls */
             unknown_cost_calls: number;
+            /** Unsettled Calls */
+            unsettled_calls: number;
         };
         /** MonthlyUsage */
         MonthlyUsage: {
@@ -2923,6 +2931,8 @@ export interface components {
             month: string;
             /** Unknown Cost Calls */
             unknown_cost_calls: number;
+            /** Unsettled Calls */
+            unsettled_calls: number;
         };
         Move: components["schemas"]["PieceMove"] | components["schemas"]["GapMove"];
         /** NodeDetail */
@@ -3233,6 +3243,34 @@ export interface components {
             current_password: string;
             /** New Password */
             new_password: string;
+        };
+        /** @constant */
+        PendingCallStatus: "pending";
+        /** PendingUsageCall */
+        PendingUsageCall: {
+            /** Attempt */
+            attempt: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Credential Id
+             * Format: uuid
+             */
+            credential_id: string;
+            /** Credential Label */
+            credential_label: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Model */
+            model: string;
+            provider: components["schemas"]["Provider"];
+            status: components["schemas"]["PendingCallStatus"];
         };
         /** PieceMove */
         PieceMove: {
@@ -3605,10 +3643,7 @@ export interface components {
             tool: components["schemas"]["ToolCode"];
             /** Unknown Cost Calls */
             unknown_cost_calls: number;
-            /**
-             * Unsettled Calls
-             * @default 0
-             */
+            /** Unsettled Calls */
             unsettled_calls: number;
             /**
              * Updated At
@@ -3681,6 +3716,8 @@ export interface components {
             tool: components["schemas"]["ToolCode"];
             /** Unknown Cost Calls */
             unknown_cost_calls: number;
+            /** Unsettled Calls */
+            unsettled_calls: number;
             /**
              * Updated At
              * Format: date-time
@@ -4221,6 +4258,8 @@ export interface components {
             source_version_id: string;
             /** Unknown Cost Calls */
             unknown_cost_calls: number;
+            /** Unsettled Calls */
+            unsettled_calls: number;
         };
         /** ScreenplaySelection */
         ScreenplaySelection: {
@@ -4465,13 +4504,15 @@ export interface components {
             type: string;
             /** Unknown Cost Calls */
             unknown_cost_calls: number;
+            /** Unsettled Calls */
+            unsettled_calls: number;
         };
         /** UsageActionDetail */
         UsageActionDetail: {
             /** Call Count */
             call_count: number;
             /** Calls */
-            calls: components["schemas"]["UsageCall"][];
+            calls: (components["schemas"]["UsageCall"] | components["schemas"]["PendingUsageCall"])[];
             /** Cost Usd */
             cost_usd: string | null;
             /**
@@ -4495,6 +4536,8 @@ export interface components {
             type: string;
             /** Unknown Cost Calls */
             unknown_cost_calls: number;
+            /** Unsettled Calls */
+            unsettled_calls: number;
         };
         /** UsageCall */
         UsageCall: {
@@ -4636,6 +4679,8 @@ export interface components {
             title: string | null;
             /** Unknown Cost Calls */
             unknown_cost_calls?: number | null;
+            /** Unsettled Calls */
+            unsettled_calls?: number | null;
             /** Version Number */
             version_number: number;
         };
@@ -4681,6 +4726,8 @@ export interface components {
             title: string | null;
             /** Unknown Cost Calls */
             unknown_cost_calls?: number | null;
+            /** Unsettled Calls */
+            unsettled_calls?: number | null;
             /** Version Number */
             version_number: number;
         };

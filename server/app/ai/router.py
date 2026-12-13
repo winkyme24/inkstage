@@ -22,9 +22,9 @@ from app.ai.errors import (
 )
 from app.ai.metering import (
     Attempt,
+    DispatchCheck,
     MeteredResult,
     Metering,
-    PendingAttempt,
     actions,
     calls,
 )
@@ -273,8 +273,9 @@ class AiRouter:
         *,
         explicit: ExplicitModel | None = None,
         can_start: Callable[[], bool] | None = None,
-        before_attempt: Callable[[PendingAttempt], Awaitable[None]] | None = None,
+        before_attempt: DispatchCheck | None = None,
         recording: Callable[[], AbstractContextManager[None]] = nullcontext,
+        on_result: Callable[[MeteredResult], Awaitable[None]] | None = None,
     ) -> MeteredResult:
         errors: list[str] = []
         proxy_reached: bool | None = None
@@ -310,10 +311,9 @@ class AiRouter:
                 encrypted_key=ciphertext,
             )
             failure: ProviderError | None = None
-            if before_attempt is not None:
-                await before_attempt(attempt.pending())
-                if can_start is not None and not can_start():
-                    raise InvalidRequest().as_app_error()
+            result: TextResult | None = None
+            await self.meter.dispatch(attempt, before_attempt, can_start)
+            attempt.started = monotonic()
             try:
                 adapter = self.adapters[pair.provider]
                 if payload.json_schema is not None and not adapter.supports_json_schema:
@@ -331,9 +331,20 @@ class AiRouter:
             finally:
                 with CancelScope(shield=True), recording():
                     call_id, cost = await self._record_attempt(attempt)
+                    if result is not None and on_result is not None:
+                        await on_result(
+                            MeteredResult(
+                                result,
+                                ctx.action_id,
+                                call_id,
+                                cost,
+                                credential.proxy_reached,
+                            )
+                        )
             if credential.proxy_reached is not None:
                 proxy_reached = (proxy_reached is True) or credential.proxy_reached
             if failure is None:
+                assert result is not None
                 return MeteredResult(
                     result, ctx.action_id, call_id, cost, credential.proxy_reached
                 )
@@ -360,7 +371,7 @@ class AiRouter:
         explicit: ExplicitModel | None = None,
         can_start: Callable[[], bool] | None = None,
         on_record: Callable[[UUID], None] | None = None,
-        before_attempt: Callable[[PendingAttempt], Awaitable[None]] | None = None,
+        before_attempt: DispatchCheck | None = None,
         recording: Callable[[], AbstractContextManager[None]] = nullcontext,
     ) -> AsyncGenerator[TextDelta | MeteredResult, None]:
         errors: list[str] = []
@@ -405,15 +416,14 @@ class AiRouter:
                 monotonic(),
                 encrypted_key=ciphertext,
             )
-            if before_attempt is not None:
-                await before_attempt(attempt.pending())
-                if can_start is not None and not can_start():
-                    raise InvalidRequest().as_app_error()
-            stream = self.adapters[pair.provider].stream_text(payload, credential)
+            await self.meter.dispatch(attempt, before_attempt, can_start)
+            attempt.started = monotonic()
+            stream: AsyncGenerator[TextDelta | TextResult, None] | None = None
             sent = False
             failure: ProviderError | None = None
             result: TextResult | None = None
             try:
+                stream = self.adapters[pair.provider].stream_text(payload, credential)
                 async for chunk in stream:
                     if isinstance(chunk, TextDelta):
                         sent = True
@@ -435,7 +445,8 @@ class AiRouter:
             finally:
                 with CancelScope(shield=True), recording():
                     try:
-                        await stream.aclose()
+                        if stream is not None:
+                            await stream.aclose()
                     finally:
                         observation = credential.usage
                         if (

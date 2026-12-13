@@ -101,6 +101,7 @@ class VersionSummary(BaseModel):
     cost_usd: str | None = None
     known_cost_usd: str | None = None
     unknown_cost_calls: int | None = None
+    unsettled_calls: int | None = None
 
 
 class VersionDetail(VersionSummary):

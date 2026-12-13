@@ -5,6 +5,7 @@ import type { components } from "../../api/schema";
 import { QuietLink } from "../../shared/Actions";
 import { DataTable } from "../../shared/Collection";
 import { ErrorState, LoadingState } from "../../shared/RegionStates";
+import { UnsettledCalls } from "../../shared/UnsettledCalls";
 import { useApi } from "../../shell/api-context";
 import { usageKeys } from "./keys";
 import { Money } from "./UsageCost";
@@ -94,6 +95,10 @@ export function ActionDetails({ actionId }: { actionId: string }) {
     style: "unit",
     unit: "millisecond",
   });
+  const started = new Intl.DateTimeFormat(i18n.language, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
   return (
     <DataTable
       caption={t("usage:attempts")}
@@ -124,23 +129,42 @@ export function ActionDetails({ actionId }: { actionId: string }) {
         {
           id: "status",
           label: t("usage:status"),
-          cell: (call) => t(`common:codes.CallStatus.${call.status}`),
+          cell: (call) =>
+            call.status === "pending" ? (
+              <>
+                {t("common:codes.PendingCallStatus.pending")}
+                <div>
+                  {t("usage:attemptStarted", {
+                    time: started.format(new Date(call.created_at)),
+                  })}
+                </div>
+              </>
+            ) : (
+              t(`common:codes.CallStatus.${call.status}`)
+            ),
         },
         {
           id: "usage",
           label: t("usage:quantities"),
-          cell: (call) => <Quantities call={call} />,
+          cell: (call) =>
+            call.status === "pending" ? null : <Quantities call={call} />,
         },
         {
           id: "latency",
           label: t("usage:latency"),
           kind: "number",
-          cell: (call) => latency.format(call.latency_ms),
+          cell: (call) =>
+            call.status === "pending" ? null : latency.format(call.latency_ms),
         },
         {
           id: "cost",
           label: t("usage:cost"),
-          cell: (call) => <AttemptCost call={call} />,
+          cell: (call) =>
+            call.status === "pending" ? (
+              <UnsettledCalls count={1} />
+            ) : (
+              <AttemptCost call={call} />
+            ),
         },
       ]}
     />
