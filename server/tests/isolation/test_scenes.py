@@ -704,6 +704,11 @@ async def test_deleted_outline_link_does_not_delete_the_scene(app, client, confi
         ).list()
         assert link.node_id == UUID(identifier)
         assert (await SceneVersions(store).get_draft(scene.id)).text == "Preserve this"
+    assert (await client.post(f"{node_url}/restore")).status_code == 200
+    async with writer(app, configured) as (session, project):
+        store = SceneStore(session, project)
+        assert await store.outline_node_ids(scene.id) == [UUID(identifier)]
+        assert await store.scene_ids(UUID(identifier)) == [scene.id]
 
 
 async def test_scene_migration_round_trip_with_data(app, configured, settings, engine):
