@@ -17,14 +17,23 @@ from app.ai.types import (
     TextBlock,
     TextDelta,
     TextRequest,
+    Tier,
 )
 from app.core.errors import AppError
 from app.core.user_text import UserText
 from app.db.models import AssistItem, AssistRun
-from app.services.assist.runs import ACTIVE, AssistService, project_runs, run_items
+from app.services.assist.measurements import CallMeasurement, measured_call
+from app.services.assist.runs import (
+    ACTIVE,
+    AssistService,
+    project_runs,
+    record_scene_measurement,
+    run_items,
+)
 from app.services.assist.tools import json_items
 from app.services.entity_data import StrictFields
 from app.services.projects import project_repository, project_writer
+from app.services.scene_budget import confirm_scene_budget
 from app.services.scene_context import (
     OUTPUT_CAPS,
     PreparedScene,
@@ -35,17 +44,19 @@ from app.services.scene_context import (
 from app.services.scene_context_data import SCENE_RUN_TOOLS, ContextRequest
 from app.services.scene_context_limits import wire
 from app.services.scene_data import (
+    PROSE_LIMIT,
     Flavour,
     SceneManifest,
     SceneTitle,
     Stop,
     VersionText,
+    hash_text,
 )
+from app.services.scene_estimate import scene_pricing
 from app.services.scene_versions import SceneVersions
 from app.services.scenes import SceneStore
 
 logger = logging.getLogger(__name__)
-PROSE_LIMIT = 30_000
 PARTIAL_MINIMUM = 200
 REMARKS_LINE = "===REMARKS==="
 REMARKS = re.compile(r"^[ \t]*===REMARKS===[ \t]*\r?$", re.MULTILINE)
@@ -133,6 +144,7 @@ class DraftingCall:
     text: str = field(default="", repr=False)
     complete: bool = False
     stop: Stop | None = None
+    measurement: CallMeasurement | None = None
     version_id: UUID = field(default_factory=uuid4)
 
     def recorded(self, call_id: UUID) -> None:
@@ -204,7 +216,12 @@ class SceneGeneration:
         )
 
     async def stream(
-        self, index: int, pending: DraftingCall, context: CallContext
+        self,
+        index: int,
+        pending: DraftingCall,
+        context: CallContext,
+        request: TextRequest,
+        tier: Tier,
     ) -> MeteredResult:
         runner = self.assist.runner
         total = len(self.prepared.calls)
@@ -213,8 +230,8 @@ class SceneGeneration:
             self.assist.ai.stream_text(
                 context,
                 Capability.TEXT,
-                "strong",
-                self.request(index),
+                tier,
+                request,
                 can_start=self.can_start,
                 on_record=pending.recorded,
                 before_attempt=self.before_attempt,
@@ -301,6 +318,7 @@ class SceneGeneration:
                 stop=stop,
                 identifier=pending.version_id,
             )
+            await record_scene_measurement(repo, run, pending.measurement)
         return True
 
     async def save_interrupted(
@@ -320,7 +338,7 @@ class SceneGeneration:
 
     async def execute(self) -> None:
         runner = self.assist.runner
-        role = SCENE_RUN_TOOLS[self.tool][1]
+        tier, role = SCENE_RUN_TOOLS[self.tool]
         context = CallContext(self.owner, self.action_id, self.project, role)
         written = 0
         skipped = 0
@@ -340,11 +358,12 @@ class SceneGeneration:
             if not self.can_start():
                 raise CancelledError
             if self.tool == "scene_approaches":
+                request = self.request(0)
                 result = await self.assist.ai.generate_text(
                     context,
                     Capability.TEXT,
-                    "fast",
-                    self.request(0),
+                    tier,
+                    request,
                     can_start=self.can_start,
                     before_attempt=self.before_attempt,
                 )
@@ -355,6 +374,7 @@ class SceneGeneration:
                         self.project,
                         self.run_id,
                         "succeeded",
+                        measurement=measured_call(request, result),
                         items=[(item.kind, item.content) for item in options],
                         partial=partial,
                         error_code="scenes.approaches_shortened" if shortened else None,
@@ -365,8 +385,9 @@ class SceneGeneration:
                 current = DraftingCall()
                 if not self.can_start():
                     raise CancelledError
+                request = self.request(index)
                 try:
-                    result = await self.stream(index, current, context)
+                    result = await self.stream(index, current, context, request, tier)
                 except AppError as exc:
                     if exc.code != "ai.content_refused":
                         raise
@@ -377,6 +398,11 @@ class SceneGeneration:
                         current.stop = "failed"
                     else:
                         current.text = result.result.text or current.text
+                        current.measurement = measured_call(
+                            request,
+                            result,
+                            self.prepared.calls[index].output_characters,
+                        )
                         if result.result.stop_reason == "max_tokens":
                             current.stop = "max_tokens"
                 current.complete = True
@@ -464,13 +490,31 @@ async def prepare_scene_generation(
     prompts: dict[str, Prompt],
     cleanup_remark: str,
     delimiter_remark: str,
+    budget_confirmation: str | None = None,
 ) -> SceneGeneration:
     project = await project_repository(session, run.owner_id).get(run.project_id)
     request = ContextRequest.model_validate({**run.input, "tool": run.tool})
     assert request.tool in ("scene_approaches", "scene_write")
     scene_id = UUID(str(run.anchor["scene_id"]))
+    store = SceneStore(session, project)
     source, prepared = await prepare_context(
-        SceneStore(session, project), scene_id, request, prompts, save_draft_base=True
+        store, scene_id, request, prompts, save_draft_base=True
+    )
+    context = select_context(source, request, prepared)
+    context_digest = hash_text(
+        ":".join(hash_text(block.content) for block in context.common)
+        + ":"
+        + ":".join(hash_text(call.block.content) for call in context.calls)
+    )
+    pricing = await scene_pricing(assist.ai, store, request.tool)
+    await confirm_scene_budget(
+        store,
+        source.scene,
+        source.writing,
+        run,
+        budget_confirmation,
+        context_digest,
+        price_unavailable=pricing is None,
     )
     return SceneGeneration(
         assist,
@@ -480,7 +524,7 @@ async def prepare_scene_generation(
         scene_id,
         run.action_id,
         request.tool,
-        select_context(source, request, prepared),
+        context,
         cleanup_remark,
         delimiter_remark,
     )

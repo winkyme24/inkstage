@@ -5,6 +5,10 @@
   "dismiss": "Dismiss",
   "title": "Inkstage",
   "codes": {
+    "EstimateSource": {
+      "scene_calls": "Earlier scene calls",
+      "outline_runs": "Earlier outline runs"
+    },
     "ActionStatus": {
       "running": "Running",
       "succeeded": "Succeeded",
