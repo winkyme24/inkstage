@@ -41,7 +41,7 @@ export function Field({
   hint?: string;
   error?: string;
   manuscript?: boolean;
-  variant?: "compact" | "ruled";
+  variant?: "compact" | "ruled" | "scene";
   className?: string;
   control: (props: FieldControlProps) => ReactNode;
 }) {
@@ -281,7 +281,7 @@ export function GrowingTextarea({
   onChange: (value: string) => void;
   limit?: number;
   variant?: "standard" | "compact" | "ruled" | "title";
-  rows?: 1 | 2 | 3 | 4;
+  rows?: 1 | 2 | 3 | 4 | 5;
 }) {
   const { t } = useTranslation();
   const counter = useId();
