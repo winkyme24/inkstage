@@ -39,10 +39,15 @@ export function ActionMenu({
   }
 
   useLayoutEffect(() => {
-    if (open)
-      menu.current
+    if (open) {
+      const popup = menu.current;
+      if (popup && typeof popup.showPopover === "function") {
+        popup.showPopover();
+      }
+      popup
         ?.querySelectorAll<HTMLButtonElement>("[role=menuitem]")
         [initial.current]?.focus();
+    }
   }, [open]);
 
   useEffect(() => {
@@ -63,6 +68,7 @@ export function ActionMenu({
       ref={wrapper}
       className={styles.menuWrapper}
       data-align={align}
+      data-open={open || undefined}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
       }}
@@ -91,6 +97,12 @@ export function ActionMenu({
         <div
           id={id}
           role="menu"
+          popover={
+            typeof HTMLElement !== "undefined" &&
+            typeof HTMLElement.prototype.showPopover === "function"
+              ? "manual"
+              : undefined
+          }
           aria-labelledby={id + "-trigger"}
           ref={menu}
           className={styles.menu}

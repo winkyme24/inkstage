@@ -10,17 +10,26 @@ import {
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import type { ReactNode } from "react";
+import { MemoryRouter } from "react-router";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { axe } from "vitest-axe";
+import { ApiError } from "../src/api/errors";
+import { AuthScreen } from "../src/shell/AuthScreen";
 import { initializeI18n } from "../src/locales/i18n";
 import { ActionMenu } from "../src/shared/ActionMenu";
-import { DataTable, SelectionList } from "../src/shared/Collection";
+import {
+  DataTable,
+  LabelValueList,
+  ReadOnlyList,
+  SelectionList,
+} from "../src/shared/Collection";
 import { ConfirmDialog, Dialog } from "../src/shared/Dialog";
 import {
   CollapsibleSection,
   Field,
   FormSection,
+  GrowingTextarea,
   SearchField,
   TagInput,
 } from "../src/shared/Fields";
@@ -39,7 +48,9 @@ async function show(locale: "en" | "zh-CN", children: ReactNode) {
   const language = await initializeI18n(locale);
   return render(
     <I18nextProvider i18n={language}>
-      <main lang={locale}>{children}</main>
+      <MemoryRouter>
+        <main lang={locale}>{children}</main>
+      </MemoryRouter>
     </I18nextProvider>,
   );
 }
@@ -221,7 +232,7 @@ describe.each(["en", "zh-CN"] as const)("shared patterns in %s", (locale) => {
       locale,
       <EditorFrame
         title={label("Edit", "编辑")}
-        status={{ state: "unsaved", reason: long, onRetry: retry }}
+        status={{ state: "failed", reason: long, onRetry: retry }}
         onSave={save}
       >
         <FormSection title={label("Details", "基本信息")}>
@@ -260,6 +271,7 @@ describe.each(["en", "zh-CN"] as const)("shared patterns in %s", (locale) => {
     function Fields() {
       const [query, setQuery] = useState(long);
       const [tags, setTags] = useState<string[]>([]);
+      const [draft, setDraft] = useState("");
       return (
         <>
           <SearchField
@@ -270,6 +282,8 @@ describe.each(["en", "zh-CN"] as const)("shared patterns in %s", (locale) => {
           <TagInput
             label={label("Labels", "标签")}
             tags={tags}
+            draft={draft}
+            onDraftChange={setDraft}
             onChange={setTags}
           />
         </>
@@ -300,6 +314,64 @@ describe.each(["en", "zh-CN"] as const)("shared patterns in %s", (locale) => {
     await user.keyboard(" ");
     expect(input).toHaveFocus();
     expect(screen.queryByRole("list")).toBeNull();
+    fireEvent.change(input, { target: { value: "Draft" } });
+    await user.keyboard("{Enter}");
+    fireEvent.change(input, { target: { value: "DRAFT" } });
+    expect(
+      screen.getByRole("button", { name: label("Add tag", "添加标签") }),
+    ).toBeDisabled();
+    expect(input).toHaveValue("DRAFT");
+    await accessible(container);
+  });
+
+  it("uses read-only titles and labels, and counts Unicode characters", async () => {
+    const change = vi.fn();
+    const { container } = await show(
+      locale,
+      <>
+        <EditorFrame title={label("History", "历史记录")}>
+          <ReadOnlyList
+            label={label("Versions", "版本")}
+            rows={[{ id: "previous", title: long }]}
+          />
+          <LabelValueList
+            items={[
+              {
+                id: "author",
+                label: label("Author", "作者"),
+                value: "Sample writer",
+              },
+            ]}
+          />
+        </EditorFrame>
+        <Field
+          label={label("Note", "说明")}
+          control={(props) => (
+            <GrowingTextarea
+              {...props}
+              value="中文🖋"
+              onChange={change}
+              limit={10}
+            />
+          )}
+        />
+      </>,
+    );
+    expect(screen.getByText(long)).toBeVisible();
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(container.querySelector("dt")).toHaveTextContent(
+      label("Author", "作者"),
+    );
+    expect(container.querySelector("dd")).toHaveTextContent("Sample writer");
+    const textarea = screen.getByRole("textbox", {
+      name: label("Note", "说明"),
+    });
+    expect(textarea).toHaveAccessibleDescription(
+      label("3 / 10 characters", "3 / 10 个字符"),
+    );
+    fireEvent.change(textarea, { target: { value: "另一段中文" } });
+    expect(change).toHaveBeenCalledWith("另一段中文");
     await accessible(container);
   });
 
@@ -407,4 +479,23 @@ describe.each(["en", "zh-CN"] as const)("shared patterns in %s", (locale) => {
     await vi.waitFor(() => expect(remove).toHaveFocus());
     expect(confirmAction).not.toHaveBeenCalled();
   });
+});
+
+// The server's minimum-length validation should name the specific password field.
+it("names the minimum length for a new password in Chinese", async () => {
+  const submit = vi.fn(() =>
+    Promise.reject(
+      new ApiError(422, "validation_failed", "Invalid", {
+        errors: [{ field: "body.new_password", type: "too_short" }],
+      }),
+    ),
+  );
+  await show("zh-CN", <AuthScreen mode="password" submit={submit} />);
+  const button = screen.getByRole("button", { name: "修改密码" });
+  await userEvent.click(button);
+  const field = screen.getByLabelText("新密码");
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "新密码至少需要 10 个字符",
+  );
+  expect(field).toHaveAccessibleDescription("新密码至少需要 10 个字符");
 });

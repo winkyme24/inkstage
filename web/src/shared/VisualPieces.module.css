@@ -174,3 +174,14 @@
 .details[data-expanded="true"] {
   display: block;
 }
+
+.detailsCover {
+  display: block;
+  inline-size: min(
+    var(--size-details-cover-limit),
+    calc(var(--size-cover) * 340 / 218)
+  );
+  block-size: auto;
+  border-radius: var(--radius-option);
+  margin-block-end: var(--space-3);
+}

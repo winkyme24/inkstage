@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import styles from "./ScreenPatterns.module.css";
 
@@ -10,16 +11,32 @@ type Paging = {
 
 export function Pagination({ page, onPrevious, onNext }: Paging) {
   const { t } = useTranslation();
+  const number = useRef<HTMLSpanElement>(null);
+  const lastControl = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (lastControl.current && !lastControl.current.isConnected) {
+      if (document.activeElement === document.body) number.current?.focus();
+      lastControl.current = null;
+    }
+  }, [onNext, onPrevious]);
+
+  function turn(event: MouseEvent<HTMLButtonElement>, callback: () => void) {
+    if (document.activeElement === event.currentTarget)
+      lastControl.current = event.currentTarget;
+    callback();
+  }
   return (
     <nav className={styles.paging} aria-label={t("patterns:pagination")}>
       {onPrevious && (
-        <button type="button" onClick={onPrevious}>
+        <button type="button" onClick={(event) => turn(event, onPrevious)}>
           {t("patterns:previous")}
         </button>
       )}
-      <span aria-current="page">{t("patterns:page", { page })}</span>
+      <span aria-current="page" ref={number} tabIndex={-1}>
+        {t("patterns:page", { page })}
+      </span>
       {onNext && (
-        <button type="button" onClick={onNext}>
+        <button type="button" onClick={(event) => turn(event, onNext)}>
           {t("patterns:next")}
         </button>
       )}
@@ -48,7 +65,7 @@ export function SelectionList({
   label: string;
   rows: readonly ListRow[];
   selectedId?: string;
-  onSelect: (id: string) => void;
+  onSelect?: (id: string) => void;
   paging?: Paging;
   state?: "loading" | "refreshing" | "ready";
   empty?: ReactNode;
@@ -81,14 +98,18 @@ export function SelectionList({
                   </span>
                 )}
                 <div className={styles.listContent}>
-                  <button
-                    type="button"
-                    className={styles.listTitle}
-                    aria-current={row.id === selectedId || undefined}
-                    onClick={() => onSelect(row.id)}
-                  >
-                    {row.title}
-                  </button>
+                  {onSelect ? (
+                    <button
+                      type="button"
+                      className={styles.listTitle}
+                      aria-current={row.id === selectedId || undefined}
+                      onClick={() => onSelect(row.id)}
+                    >
+                      {row.title}
+                    </button>
+                  ) : (
+                    <p className={styles.listTitle}>{row.title}</p>
+                  )}
                   {row.description && (
                     <div className={styles.listMeta}>{row.description}</div>
                   )}
@@ -116,6 +137,7 @@ type Column<Row> = {
   label: string;
   cell: (row: Row) => ReactNode;
   kind?: "number" | "actions" | "rowHeader";
+  widthPercent?: number;
 };
 
 export function DataTable<Row>({
@@ -146,6 +168,20 @@ export function DataTable<Row>({
         aria-busy={state === "refreshing" || undefined}
       >
         <caption>{caption}</caption>
+        {columns.some((column) => column.widthPercent !== undefined) && (
+          <colgroup>
+            {columns.map((column) => (
+              <col
+                key={column.id}
+                width={
+                  column.widthPercent === undefined
+                    ? undefined
+                    : `${column.widthPercent}%`
+                }
+              />
+            ))}
+          </colgroup>
+        )}
         <thead>
           <tr>
             {columns.map((column) => (
@@ -194,5 +230,28 @@ export function DataTable<Row>({
         </tbody>
       </table>
     </div>
+  );
+}
+
+export function ReadOnlyList(
+  props: Omit<Parameters<typeof SelectionList>[0], "selectedId" | "onSelect">,
+) {
+  return <SelectionList {...props} />;
+}
+
+export function LabelValueList({
+  items,
+}: {
+  items: readonly { id: string; label: string; value: ReactNode }[];
+}) {
+  return (
+    <dl className={styles.labelValueList}>
+      {items.map((item) => (
+        <div key={item.id}>
+          <dt>{item.label}</dt>
+          <dd>{item.value}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }

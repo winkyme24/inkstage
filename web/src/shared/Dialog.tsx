@@ -1,5 +1,5 @@
 import * as RadixDialog from "@radix-ui/react-dialog";
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ReactElement, ReactNode, RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import styles from "./ScreenPatterns.module.css";
@@ -50,7 +50,12 @@ export function Dialog({
             aria-busy={busy || undefined}
             onPointerDownOutside={(event) => event.preventDefault()}
             onEscapeKeyDown={(event) => {
-              if (busy) event.preventDefault();
+              if (
+                busy ||
+                (event.target instanceof Element &&
+                  event.target.closest("[role=menu]"))
+              )
+                event.preventDefault();
             }}
             onOpenAutoFocus={(event) => {
               opener.current =
@@ -102,20 +107,46 @@ export function ConfirmDialog({
 }: Omit<DialogProps, "actions"> & {
   confirmLabel: string;
   destructive?: boolean;
-  onConfirm: () => void;
+  onConfirm: () => void | false | Promise<void | false>;
 }) {
   const { t } = useTranslation();
   const cancel = useRef<HTMLButtonElement>(null);
+  const locked = useRef<symbol | undefined>(undefined);
+  const [confirming, setConfirming] = useState(false);
+  const busy = dialog.busy || confirming;
+
+  function unlock() {
+    locked.current = undefined;
+    setConfirming(false);
+  }
+
+  useEffect(() => {
+    if (!dialog.open) unlock();
+  }, [dialog.open]);
+
+  async function confirm() {
+    if (locked.current || dialog.busy) return;
+    const attempt = Symbol();
+    locked.current = attempt;
+    setConfirming(true);
+    try {
+      if ((await onConfirm()) === false && locked.current === attempt) unlock();
+    } catch (error) {
+      if (locked.current === attempt) unlock();
+      throw error;
+    }
+  }
   return (
     <Dialog
       {...dialog}
+      busy={busy}
       initialFocus={cancel}
       actions={
         <>
           <button
             type="button"
             ref={cancel}
-            disabled={dialog.busy}
+            disabled={busy}
             onClick={() => dialog.onOpenChange(false)}
           >
             {t("patterns:cancel")}
@@ -123,8 +154,8 @@ export function ConfirmDialog({
           <button
             type="button"
             className={destructive ? styles.danger : styles.primary}
-            disabled={dialog.busy}
-            onClick={onConfirm}
+            aria-disabled={busy || undefined}
+            onClick={() => void confirm()}
           >
             {confirmLabel}
           </button>

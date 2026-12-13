@@ -185,7 +185,7 @@ Import: a bundle is imported from the project list and always becomes a **new** 
 
 ### 4.8 Deleting, and the trash
 
-Today nothing deleted can be brought back through the API. Deleting an outline node removes its whole subtree, which is the delete most likely to hurt, so **restoring a node or subtree ships with deleting one** (G8a, with F7): after a delete the interface offers "put it back", and a "recently deleted" list for the outline keeps it reachable. For cards, ideas, rules and projects the delete dialog says that the interface cannot bring them back yet and, for a project, offers "export first"; their trash view comes last (G8b).
+Deleting an outline node removes its whole subtree. The outline UI ships with a way to restore a node or subtree (G8a, with F7): after deletion the interface offers "put it back" and keeps the subtree in "recently deleted". Cards, ideas, rules and projects have paged trash lists and restore endpoints (G8b). Their trash views land in F16. A project deletion dialog also offers "export first".
 
 ### 4.9 The place kept for the scene workbench
 
@@ -240,7 +240,7 @@ The stack in `AGENTS.md` stays. Within it the shell fixes these libraries, so sc
 | Server state, caching, polling | TanStack Query |
 | Typed HTTP | `openapi-typescript` (build time) and `openapi-fetch` |
 | Translations | i18next, react-i18next |
-| Accessible primitives (dialog, menu, popover, tabs) | one unstyled primitives library, chosen in the first shell PR |
+| Accessible primitives | Radix for dialogs. Shared action menus use the native popover top layer and provide keyboard navigation. |
 | Tests | Vitest, Testing Library, MSW, `vitest-axe`; Playwright for the smoke test |
 
 No global state library: server state lives in the query cache, the rest in the URL and in component state. No CSS framework is fixed here; styles are plain CSS over design tokens, so the chosen visual direction is a token set and a component skin, not a rewrite. Adding any other runtime dependency needs a line in the task file.

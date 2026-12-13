@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import type { ReactNode } from "react";
+import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
 import { WarningMark } from "./WarningMark";
 import styles from "./ScreenPatterns.module.css";
@@ -94,13 +95,13 @@ export function SubNavigation({
   return (
     <nav className={styles.subNav} aria-label={label}>
       {items.map((item) => (
-        <a
+        <Link
           key={item.href}
-          href={item.href}
+          to={item.href}
           aria-current={item.current ? "page" : undefined}
         >
           {item.label}
-        </a>
+        </Link>
       ))}
     </nav>
   );
@@ -109,18 +110,20 @@ export function SubNavigation({
 type SaveStatus =
   | { state: "saving" }
   | { state: "saved" }
-  | { state: "unsaved"; reason?: string; onRetry?: () => void };
+  | { state: "unsaved" }
+  | { state: "failed"; reason: string; onRetry?: () => void }
+  | { state: "idle" };
 
 export function EditorFrame({
   title,
-  status,
+  status = { state: "idle" },
   onSave,
   actions,
   children,
   columns = 1,
 }: {
   title: string;
-  status: SaveStatus;
+  status?: SaveStatus;
   columns?: 1 | 2;
   onSave?: () => void;
   actions?: ReactNode;
@@ -131,8 +134,12 @@ export function EditorFrame({
   return (
     <section
       className={styles.editor}
-      onCompositionStart={() => {
-        composing.current = true;
+      onCompositionStart={(event) => {
+        if (
+          event.target instanceof Node &&
+          event.currentTarget.contains(event.target)
+        )
+          composing.current = true;
       }}
       onCompositionEnd={() => {
         composing.current = false;
@@ -140,6 +147,10 @@ export function EditorFrame({
       onKeyDown={(event) => {
         if (
           !onSave ||
+          !(
+            event.target instanceof Node &&
+            event.currentTarget.contains(event.target)
+          ) ||
           composing.current ||
           event.nativeEvent.isComposing ||
           event.keyCode === 229 ||
@@ -148,39 +159,48 @@ export function EditorFrame({
         )
           return;
         event.preventDefault();
-        if (!event.repeat && status.state !== "saving") onSave();
+        if (
+          !event.repeat &&
+          status.state !== "saving" &&
+          status.state !== "idle"
+        )
+          onSave();
       }}
     >
       <div className={styles.editorHeading}>
         <h2>{title}</h2>
         <div className={styles.headerActions}>
-          <span
-            className={styles.saveStatus}
-            data-state={status.state}
-            role="status"
-          >
-            {status.state === "saving" ? (
-              t("patterns:saving")
-            ) : status.state === "saved" ? (
-              <>
-                <span aria-hidden="true">✓ </span>
-                {t("patterns:saved")}
-              </>
-            ) : (
-              <>
-                <WarningMark />
-                {t("patterns:unsaved")}
-                {status.reason && <span>{": " + status.reason}</span>}
-              </>
-            )}
-          </span>
-          {status.state === "unsaved" && status.onRetry && (
+          {status.state !== "idle" && (
+            <span
+              className={styles.saveStatus}
+              data-state={status.state}
+              role="status"
+            >
+              {status.state === "saving" ? (
+                t("patterns:saving")
+              ) : status.state === "saved" ? (
+                <>
+                  <span aria-hidden="true">✓ </span>
+                  {t("patterns:saved")}
+                </>
+              ) : (
+                <>
+                  {status.state === "failed" && <WarningMark />}
+                  {t("patterns:unsaved")}
+                  {status.state === "failed" && (
+                    <span>{": " + status.reason}</span>
+                  )}
+                </>
+              )}
+            </span>
+          )}
+          {status.state === "failed" && status.onRetry && (
             <button type="button" onClick={status.onRetry}>
               {t("common:retry")}
             </button>
           )}
           {actions}
-          {onSave && (
+          {onSave && status.state !== "idle" && (
             <button
               type="button"
               className={styles.primary}

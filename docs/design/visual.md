@@ -85,7 +85,7 @@ The owner approved this direction on 2026-12-13. Dimensions below are CSS pixels
 
 - 主区左右各留 3vw。内部网格为剩余宽度的 1fr 与 28%，间隔 3vw。正文上留 4.6vh，下留 2vh。右栏左边细线，左内边距 2vw，上留 4vh。右栏从上到下为封面、书名和开关、题记、涉及。
 - 视口宽 **≥1300** 时展示右栏。**<1300** 时右栏折起，正文占满主区，推演提示同行出现“展开涉及”。点击后在正文下方展开整栏，顶部细线、上内边距 18，按钮改为“收起涉及”，同步 aria-expanded 与 aria-controls。展开不盖稿件，焦点留在开关，需要时以最短距离向下滚动，并保留开关及其焦点轮廓可见。回到宽窗恢复右栏。
-- 封面默认为墨台内置的原创灯塔 SVG，画布 340×218，按比例显示，宽度随栏，高度上限 21vh，宽屏档 24vh，折叠后展开时宽度上限 238。静态内置且对辅助技术隐藏。所有项目和首次使用共用这一张，不调用模型，不按项目生成。
+- 封面默认为墨台内置的原创灯塔 SVG，画布 340×218，完整显示，保持 340:218，不裁切。高度上限 21vh，宽屏档 24vh，折叠后展开时宽度上限 238（原比例约高 153）。静态内置且对辅助技术隐藏。所有项目和首次使用共用这一张，不调用模型，不按项目生成。
 - “隐藏封面”只移除脉络里的图及图后 19px 间距，不留空框。书名行移到原封面顶部，右侧开关改为“显示封面”。题记与卡片一起上移，正文宽度、卡片顺序、设置页插画不变。同页切换视图时保留选择。
 - 书名行下距 10，题记到涉及 4vh。每张卡整行可聚焦，内边距上下 16，底线 1，间距 13。左边 39×43 字印、圆角 45%、楷体 22，中间粗 16 名称和下隔 3 的类别与说明，右边箭头。长名称换行，卡片多时随页面下滚，不能用封面覆盖卡片。
 
@@ -98,7 +98,7 @@ The owner approved this direction on 2026-12-13. Dimensions below are CSS pixels
 
 ### Account forms
 
-Sign-in and password change reuse the setup paper, 30% illustration column and form controls. The account header contains the brand, with the existing account actions when available. Place the form title and existing account instructions above the illustration. At widths of 1050 and below, stack the illustration above the form and keep the art centered. Keep both forms reachable by natural scrolling.
+Sign-in and password change reuse the setup paper, 30% illustration column and form controls. The account header contains the brand, with the existing account actions when available. Place the form title and existing account instructions above the illustration. A too-short new password shows “新密码至少需要 10 个字符” beside its field in Chinese. At widths of 1050 and below, stack the illustration above the form and keep the art centered. Keep both forms reachable by natural scrolling.
 
 ## 三、组件与状态
 

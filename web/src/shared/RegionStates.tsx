@@ -46,15 +46,17 @@ export function ErrorState({
   message,
   retry,
   children,
+  heading: Heading = "h1",
 }: {
   message: string;
   retry?: () => void;
+  heading?: "h1" | "h2" | "h3";
   children?: ReactNode;
 }) {
   const { t } = useTranslation();
   return (
     <section className={styles.panel}>
-      <h1>{t("common:problem")}</h1>
+      <Heading>{t("common:problem")}</Heading>
       <p role="alert">
         <WarningMark />
         {message}

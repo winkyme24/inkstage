@@ -1,5 +1,5 @@
-import { useId, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import { useId, useRef } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import styles from "./ScreenPatterns.module.css";
 
@@ -33,12 +33,14 @@ export function Field({
   hint,
   error,
   manuscript,
+  className,
   control,
 }: {
   label: string;
   hint?: string;
   error?: string;
   manuscript?: boolean;
+  className?: string;
   control: (props: FieldControlProps) => ReactNode;
 }) {
   const id = useId();
@@ -46,7 +48,10 @@ export function Field({
     Boolean,
   );
   return (
-    <div className={styles.field} data-manuscript={manuscript || undefined}>
+    <div
+      className={className ? `${styles.field} ${className}` : styles.field}
+      data-manuscript={manuscript || undefined}
+    >
       <label htmlFor={id}>{label}</label>
       <div className={styles.fieldControl}>
         {control({
@@ -81,6 +86,7 @@ export function SearchField({
   return (
     <Field
       label={label}
+      className={styles.searchField}
       control={(props) => (
         <div className={styles.inlineControls}>
           <input
@@ -111,26 +117,32 @@ export function SearchField({
 export function TagInput({
   label,
   tags,
+  draft,
+  onDraftChange,
   onChange,
   disabled,
   error,
 }: {
   label: string;
   tags: readonly string[];
+  draft: string;
+  onDraftChange: (draft: string) => void;
   onChange: (tags: string[]) => void;
   disabled?: boolean;
   error?: string;
 }) {
   const { t } = useTranslation();
-  const [draft, setDraft] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const composing = useRef(false);
   const candidate = draft.trim();
-  const canAdd = Boolean(candidate && !tags.includes(candidate));
+  const canAdd = Boolean(
+    candidate &&
+    !tags.some((tag) => tag.toLowerCase() === candidate.toLowerCase()),
+  );
   function add() {
     if (!canAdd || disabled || composing.current) return;
     onChange([...tags, candidate]);
-    setDraft("");
+    onDraftChange("");
     input.current?.focus();
   }
   return (
@@ -165,7 +177,7 @@ export function TagInput({
               ref={input}
               disabled={disabled}
               value={draft}
-              onChange={(event) => setDraft(event.target.value)}
+              onChange={(event) => onDraftChange(event.target.value)}
               onCompositionStart={() => {
                 composing.current = true;
               }}
@@ -214,5 +226,50 @@ export function CollapsibleSection({
       </summary>
       <div className={styles.disclosureBody}>{children}</div>
     </details>
+  );
+}
+
+export function GrowingTextarea({
+  value,
+  onChange,
+  limit,
+  "aria-describedby": description,
+  ...props
+}: Omit<
+  ComponentProps<"textarea">,
+  "value" | "defaultValue" | "rows" | "onChange" | "maxLength"
+> & {
+  value: string;
+  onChange: (value: string) => void;
+  limit?: number;
+}) {
+  const { t } = useTranslation();
+  const counter = useId();
+  const count = Array.from(value).length;
+  return (
+    <>
+      <div className={styles.growingField}>
+        <textarea
+          {...props}
+          value={value}
+          rows={2}
+          aria-describedby={
+            [description, limit === undefined ? undefined : counter]
+              .filter(Boolean)
+              .join(" ") || undefined
+          }
+          onChange={(event) => onChange(event.target.value)}
+        />
+        <div aria-hidden="true" className={styles.growingMirror}>
+          {value}
+          {"\u00a0"}
+        </div>
+      </div>
+      {limit !== undefined && (
+        <p id={counter} data-over-limit={count > limit || undefined}>
+          {t("patterns:characterCount", { length: count, limit })}
+        </p>
+      )}
+    </>
   );
 }

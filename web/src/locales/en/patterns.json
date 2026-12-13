@@ -12,5 +12,6 @@
   "saving": "Saving",
   "saved": "Saved",
   "unsaved": "Not saved",
-  "save": "Save"
+  "save": "Save",
+  "characterCount": "{{length}} / {{limit}} characters"
 }

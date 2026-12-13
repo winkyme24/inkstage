@@ -126,12 +126,14 @@
 }
 
 .listContent {
-  flex: auto;
+  flex: 1 1 var(--space-0);
   min-inline-size: var(--space-0);
 }
 
 .listTitle,
 .listTitle:hover {
+  margin: var(--space-0);
+  font-weight: var(--weight-strong);
   min-block-size: auto;
   padding: var(--space-0);
   border: none;
@@ -152,6 +154,10 @@
 .disclosureSummary {
   color: var(--color-text-muted);
   font-size: var(--text-result);
+}
+
+.listRow[data-selected="true"] :is(.listMeta, .listEnd) {
+  color: var(--pattern-selected-small);
 }
 
 .listEnd {
@@ -208,7 +214,7 @@
   color: var(--color-success-text);
 }
 
-.saveStatus[data-state="unsaved"] {
+.saveStatus[data-state="failed"] {
   color: var(--color-error-text);
 }
 
@@ -383,6 +389,7 @@
 
 .table {
   inline-size: 100%;
+  min-inline-size: var(--pattern-table-min);
   border-collapse: collapse;
   font-size: var(--pattern-table-text);
 }
@@ -423,9 +430,13 @@
 }
 
 .menu {
-  position: var(--pattern-menu-position);
+  position: fixed;
+  inset: var(--space-0);
+  margin: auto;
+  max-block-size: var(--pattern-menu-height);
+  overflow: auto;
+  color: var(--color-text);
   z-index: var(--pattern-menu-layer);
-  inset-inline-start: var(--space-0);
   inline-size: var(--pattern-menu-size);
   max-inline-size: var(--pattern-menu-max);
   padding: var(--pattern-menu-block) var(--pattern-list-inline);
@@ -434,9 +445,25 @@
   background: var(--color-setup-surface);
 }
 
-.menuWrapper[data-align="end"] .menu {
-  inset-inline-start: auto;
-  inset-inline-end: var(--space-0);
+@supports (position-area: block-end) {
+  .menuWrapper[data-open="true"] > button {
+    anchor-name: --pattern-menu-trigger;
+  }
+
+  .menu {
+    position-anchor: --pattern-menu-trigger;
+    position-area: var(--pattern-menu-start-area);
+    position-try-fallbacks:
+      flip-block,
+      flip-inline,
+      flip-block flip-inline;
+    inset: var(--pattern-menu-inset);
+    margin: var(--pattern-menu-margin);
+  }
+
+  .menuWrapper[data-align="end"] .menu {
+    position-area: var(--pattern-menu-end-area);
+  }
 }
 
 .menu button {
@@ -593,4 +620,85 @@
   border-inline-start-color: var(--color-error-marker);
   background: var(--color-error-surface);
   color: var(--color-error-text);
+}
+
+.searchField {
+  margin-block-end: var(--pattern-search-gap);
+}
+
+.growingField {
+  display: grid;
+  min-inline-size: var(--space-0);
+  font-size: var(--pattern-input-text);
+  line-height: var(--leading-edited-proposal);
+}
+
+.growingField textarea,
+.growingMirror {
+  grid-area: 1 / 1;
+  min-block-size: calc(2lh + 2 * var(--space-2) + 2 * var(--border-width));
+  overflow-wrap: anywhere;
+  padding: var(--space-2) var(--pattern-input-inline);
+}
+
+.fieldControl .growingField textarea {
+  block-size: 100%;
+  overflow: hidden;
+  resize: none;
+}
+
+.growingMirror {
+  visibility: hidden;
+  white-space: pre-wrap;
+  border: var(--border-width) solid var(--fill-transparent);
+}
+
+.fieldControl .growingField textarea[aria-invalid="true"] + .growingMirror {
+  border-width: var(--border-control-invalid);
+}
+
+.field[data-manuscript="true"] .growingField,
+.field[data-manuscript="true"] .growingMirror {
+  font-family: var(--font-story);
+  font-size: var(--pattern-manuscript-text);
+  line-height: var(--leading-quotation);
+  max-inline-size: var(--measure-story);
+}
+
+@supports (field-sizing: content) {
+  .fieldControl .growingField textarea {
+    field-sizing: content;
+    block-size: auto;
+  }
+
+  .growingMirror {
+    display: none;
+  }
+}
+
+.fieldControl [data-over-limit="true"] {
+  color: var(--color-error-text);
+}
+
+.labelValueList,
+.labelValueList dd {
+  margin: var(--space-0);
+}
+
+.labelValueList {
+  display: grid;
+  gap: var(--space-icon);
+  line-height: var(--pattern-value-leading);
+}
+
+.labelValueList > div {
+  display: grid;
+  grid-template-columns: var(--pattern-label-columns);
+  gap: var(--space-1) var(--space-form-field);
+}
+
+.labelValueList dt {
+  color: var(--color-reason-label);
+  font-size: var(--text-result);
+  font-weight: var(--weight-strong);
 }
