@@ -48,6 +48,16 @@ export function CopyProject({
       window.removeEventListener("inkstage:before-asset-reload", protectName);
   }, [open, name]);
 
+  useEffect(() => {
+    if (!copying) return;
+    function protectCopy(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = "";
+    }
+    window.addEventListener("beforeunload", protectCopy);
+    return () => window.removeEventListener("beforeunload", protectCopy);
+  }, [copying]);
+
   function changeOpen(next: boolean) {
     setOpen(next);
     if (next) {
@@ -81,7 +91,7 @@ export function CopyProject({
       if (isSessionError(failure)) return false as const;
       if (failure instanceof CopyOutcomeUnknown) {
         setUnknown(true);
-        setError(failure.message || t("errors:writeOutcomeUnknown"));
+        setError(t("transfer:copyUnknown"));
         void cache.invalidateQueries({ queryKey: keys.projects });
       } else if (failure instanceof CopyExceedsImportLimit) {
         setError(t("transfer:copyTooLarge"));
@@ -89,9 +99,9 @@ export function CopyProject({
         const fields = fieldErrors(failure, i18n, ["query.name", "name"]);
         const invalidName = fields["query.name"] ?? fields.name;
         if (invalidName) setNameError(invalidName);
-        else setError(failure.message);
+        else setError(t("transfer:copyFailed", { reason: failure.message }));
       } else {
-        setError(t("errors:unexpected"));
+        setError(t("transfer:copyFailed", { reason: t("errors:unexpected") }));
       }
       return false as const;
     } finally {
@@ -108,8 +118,10 @@ export function CopyProject({
         open={open}
         onOpenChange={changeOpen}
         confirmLabel={t("transfer:copyConfirm")}
+        confirmDisabled={unknown}
         onConfirm={confirm}
       >
+        <p>{t("transfer:copyExclusions")}</p>
         <Field
           label={t("transfer:copyName")}
           error={nameError}

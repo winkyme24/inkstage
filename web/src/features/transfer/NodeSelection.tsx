@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../api/errors";
@@ -16,12 +16,15 @@ type Node = components["schemas"]["TreeNode"];
 
 function flatten(
   nodes: readonly Node[],
-  depth = 0,
-): { id: string; title: string; depth: number }[] {
-  return nodes.flatMap(({ id, title, children }) => [
-    { id, title, depth },
-    ...flatten(children, depth + 1),
-  ]);
+  ancestors: readonly string[] = [],
+): { id: string; title: string; depth: number; description: string }[] {
+  return nodes.flatMap(({ id, title, children }) => {
+    const path = [...ancestors, title];
+    return [
+      { id, title, depth: ancestors.length, description: path.join(" › ") },
+      ...flatten(children, path),
+    ];
+  });
 }
 
 export function NodeSelection({
@@ -60,12 +63,9 @@ export function NodeSelection({
     [outline.data],
   );
   const selected = rows.find(({ id }) => id === selectedId);
-  useEffect(() => {
-    if (outline.isSuccess && selectedId && !selected) onSelect(undefined);
-  }, [outline.isSuccess, selectedId, selected, onSelect]);
-  const query = search.trim().toLowerCase();
-  const matches = rows.filter(({ title }) =>
-    title.toLowerCase().includes(query),
+  const terms = search.trim().toLowerCase().split(/\s+/u);
+  const matches = rows.filter(({ description }) =>
+    terms.every((term) => description.toLowerCase().includes(term)),
   );
 
   return (
@@ -78,21 +78,6 @@ export function NodeSelection({
           onChange={setSearch}
         />
       </div>
-      {selected && (
-        <div className={styles.selection}>
-          <p role="status">
-            {t("transfer:selectedNode", { title: selected.title })}
-          </p>
-          <QuietAction
-            onClick={() => {
-              searchField.current?.querySelector("input")?.focus();
-              onSelect(undefined);
-            }}
-          >
-            {t("transfer:clearNode")}
-          </QuietAction>
-        </div>
-      )}
       {outline.isError && !isSessionError(outline.error) ? (
         <ErrorState
           heading="h3"
@@ -104,25 +89,45 @@ export function NodeSelection({
           retry={() => void outline.refetch()}
         />
       ) : (
-        <SelectionList
-          label={t("transfer:nodes")}
-          rows={matches}
-          layout="outline"
-          selectedId={selectedId}
-          onSelect={onSelect}
-          state={
-            outline.isPending
-              ? "loading"
-              : outline.isFetching
-                ? "refreshing"
-                : "ready"
-          }
-          empty={
-            <p>
-              {rows.length ? t("transfer:noMatches") : t("transfer:noNodes")}
-            </p>
-          }
-        />
+        <div className={styles.nodeList}>
+          <SelectionList
+            label={t("transfer:nodes")}
+            rows={matches}
+            layout="outline"
+            keyboardNavigation
+            selectedId={selectedId}
+            onSelect={onSelect}
+            state={
+              outline.isPending
+                ? "loading"
+                : outline.isFetching
+                  ? "refreshing"
+                  : "ready"
+            }
+            empty={
+              <p>
+                {rows.length ? t("transfer:noMatches") : t("transfer:noNodes")}
+              </p>
+            }
+          />
+        </div>
+      )}
+      {selectedId && outline.isSuccess && (
+        <div className={styles.selection}>
+          <p role={selected ? "status" : "alert"}>
+            {selected
+              ? t("transfer:selectedNode", { title: selected.description })
+              : t("transfer:nodeUnavailable")}
+          </p>
+          <QuietAction
+            onClick={() => {
+              searchField.current?.querySelector("input")?.focus();
+              onSelect(undefined);
+            }}
+          >
+            {t("transfer:clearNode")}
+          </QuietAction>
+        </div>
       )}
     </>
   );

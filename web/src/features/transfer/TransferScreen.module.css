@@ -83,6 +83,12 @@
   min-inline-size: var(--space-0);
 }
 
+.nodeList {
+  max-block-size: calc(var(--pattern-disclosure-row-height) * 3.4);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
 .importInstructions,
 .copy {
   border-block-start: var(--border-width) solid var(--color-border);
@@ -104,8 +110,7 @@
   font-family: var(--font-heading-latin);
 }
 
-.secondaryLink,
-.actions .secondary {
+.secondaryLink {
   display: inline-flex;
   align-items: center;
   min-block-size: var(--size-control);
@@ -118,13 +123,11 @@
   text-decoration: none;
 }
 
-.secondaryLink:hover,
-.actions .secondary:hover {
+.secondaryLink:hover {
   background: var(--pattern-list-hover);
 }
 
-.actions > :is(button, a),
-.actions .secondary,
+.actions > button,
 .secondaryLink {
   padding-block: var(--space-0);
 }

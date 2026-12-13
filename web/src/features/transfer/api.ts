@@ -48,17 +48,17 @@ function requestExport(
   });
 }
 
-export async function checkBundle(
+export async function inspectExport(
   api: Api,
   projectId: string,
   options: ExportOptions,
   signal: AbortSignal,
 ) {
   const { response } = await requestExport(api, projectId, options, signal);
-  const exceeds = response.headers.has(exceedsHeader);
+  const header = response.headers.get(exceedsHeader);
   // The download is a separate browser request. Stop this response at the headers.
   void response.body?.cancel().catch(() => undefined);
-  return exceeds;
+  return header === null ? [] : header.split(",").map((field) => field.trim());
 }
 
 export class CopyExceedsImportLimit extends Error {}

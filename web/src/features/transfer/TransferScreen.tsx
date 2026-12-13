@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { ApiError } from "../../api/errors";
-import { PrimaryAction, PrimaryLink } from "../../shared/Actions";
+import { PrimaryAction } from "../../shared/Actions";
 import type { CardPickerSelection } from "../../shared/CardPicker";
 import { Field } from "../../shared/Fields";
 import { Notice } from "../../shared/Notice";
@@ -10,7 +10,7 @@ import { ErrorState } from "../../shared/RegionStates";
 import { ProjectPage } from "../../shared/ScreenLayout";
 import { useApi } from "../../shell/api-context";
 import { useProject } from "../../shell/project-context";
-import { checkBundle, exportAddress, isSessionError } from "./api";
+import { inspectExport, exportAddress, isSessionError } from "./api";
 import type { Destination, ExportOptions } from "./api";
 import { CardSelection } from "./CardSelection";
 import { CopyProject } from "./CopyProject";
@@ -18,11 +18,30 @@ import { NodeSelection } from "./NodeSelection";
 import styles from "./TransferScreen.module.css";
 
 type Check =
-  | { state: "idle" | "working" }
-  | { state: "ready"; exceeds: boolean }
+  | { state: "idle" | "working" | "sent" }
+  | { state: "oversized"; limits: string[] }
   | { state: "error"; message: string };
 
-function BundleDownload({
+function limitLabel(field: string, t: ReturnType<typeof useTranslation>["t"]) {
+  switch (field) {
+    case "bytes":
+      return t("transfer:limitBytes");
+    case "rules":
+      return t("transfer:limitRules");
+    case "entities":
+      return t("transfer:limitCards");
+    case "entity_revisions":
+      return t("transfer:limitHistory");
+    case "outline_nodes":
+      return t("transfer:limitNodes");
+    case "ideas":
+      return t("transfer:limitIdeas");
+    default:
+      return t("transfer:limitOther");
+  }
+}
+
+function Download({
   projectId,
   options,
 }: {
@@ -32,29 +51,41 @@ function BundleDownload({
   const { t } = useTranslation();
   const api = useApi();
   const request = useRef<AbortController | null>(null);
+  const download = useRef<HTMLAnchorElement>(null);
   const [check, setCheck] = useState<Check>({ state: "idle" });
   useEffect(() => () => request.current?.abort(), []);
 
-  async function inspect() {
+  async function inspect(allowOversized = false) {
     if (request.current) return;
     const controller = new AbortController();
     request.current = controller;
     setCheck({ state: "working" });
     try {
-      const exceeds = await checkBundle(
+      const limits = await inspectExport(
         api,
         projectId,
         options,
         controller.signal,
       );
-      if (!controller.signal.aborted) setCheck({ state: "ready", exceeds });
+      if (controller.signal.aborted) return;
+      if (limits.length && !allowOversized) {
+        setCheck({ state: "oversized", limits });
+        return;
+      }
+      download.current?.click();
+      setCheck({ state: "sent" });
     } catch (error) {
       if (controller.signal.aborted || isSessionError(error)) return;
-      setCheck({
-        state: "error",
-        message:
-          error instanceof ApiError ? error.message : t("errors:unexpected"),
-      });
+      const unavailable = error instanceof ApiError && error.status === 404;
+      const message =
+        unavailable && options.scope === "node"
+          ? t("transfer:nodeUnavailable")
+          : unavailable && options.scope === "entities"
+            ? t("transfer:cardsUnavailable")
+            : error instanceof ApiError
+              ? error.message
+              : t("errors:unexpected");
+      setCheck({ state: "error", message });
     } finally {
       request.current = null;
     }
@@ -62,6 +93,12 @@ function BundleDownload({
 
   return (
     <div className={styles.download}>
+      <a
+        ref={download}
+        href={exportAddress(projectId, options)}
+        download
+        hidden
+      />
       {check.state === "working" && (
         <span role="status">{t("transfer:checking")}</span>
       )}
@@ -72,29 +109,32 @@ function BundleDownload({
           retry={() => void inspect()}
         />
       )}
-      {check.state === "ready" &&
-        (check.exceeds ? (
-          <Notice tone="warning">{t("transfer:tooLarge")}</Notice>
-        ) : (
-          <Notice>{t("transfer:ready")}</Notice>
-        ))}
+      {check.state === "oversized" && (
+        <Notice tone="warning">
+          {t("transfer:tooLarge")}
+          <ul>
+            {[
+              ...new Set(check.limits.map((field) => limitLabel(field, t))),
+            ].map((limit) => (
+              <li key={limit}>{limit}</li>
+            ))}
+          </ul>
+        </Notice>
+      )}
+      {check.state === "sent" && (
+        <p role="status">{t("transfer:downloadRequested")}</p>
+      )}
       <div className={styles.actions}>
         <PrimaryAction
-          className={check.state === "ready" ? styles.secondary : undefined}
           aria-disabled={check.state === "working" || undefined}
-          onClick={() => void inspect()}
+          onClick={() => void inspect(check.state === "oversized")}
         >
-          {t("transfer:checkFile")}
+          {check.state === "oversized"
+            ? t("transfer:downloadAnyway")
+            : options.format === "bundle"
+              ? t("transfer:downloadBundle")
+              : t("transfer:downloadMarkdown")}
         </PrimaryAction>
-        {check.state === "ready" && (
-          <PrimaryLink
-            to={exportAddress(projectId, options)}
-            reloadDocument
-            download
-          >
-            {t("transfer:downloadBundle")}
-          </PrimaryLink>
-        )}
       </div>
     </div>
   );
@@ -153,8 +193,8 @@ function TransferContent({
                   if (next === "bundle" || next === "markdown") setFormat(next);
                 }}
               >
-                <option value="bundle">{t("transfer:bundle")}</option>
-                <option value="markdown">{t("transfer:markdown")}</option>
+                <option value="bundle">{t("transfer:bundleFormat")}</option>
+                <option value="markdown">{t("transfer:markdownFormat")}</option>
               </select>
             )}
           />
@@ -225,22 +265,12 @@ function TransferContent({
               </button>
             </div>
           </div>
-        ) : format === "bundle" ? (
-          <BundleDownload
+        ) : (
+          <Download
             key={exportAddress(projectId, options)}
             projectId={projectId}
             options={options}
           />
-        ) : (
-          <div className={styles.actions}>
-            <PrimaryLink
-              to={exportAddress(projectId, options)}
-              reloadDocument
-              download
-            >
-              {t("transfer:downloadMarkdown")}
-            </PrimaryLink>
-          </div>
         )}
       </section>
       <section className={styles.section} aria-labelledby="transfer-import">
@@ -248,6 +278,7 @@ function TransferContent({
         <div className={styles.importInstructions}>
           <h3>{t("transfer:bundle")}</h3>
           <p>{t("transfer:projectImportHelp")}</p>
+          {format === "markdown" && <p>{t("transfer:markdownExclusions")}</p>}
           <Link className={styles.secondaryLink} to="/projects">
             {t("transfer:projectImport")}
           </Link>

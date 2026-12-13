@@ -136,7 +136,7 @@ for (const { locale, width, height, messages, byKeyboard } of layouts) {
     const scope = page.getByRole("combobox", { name: messages.scope });
     await expect(format).toHaveCSS("height", "40px");
     await expect(scope).toHaveCSS("height", "40px");
-    const markdownDownload = page.getByRole("link", {
+    const markdownDownload = page.getByRole("button", {
       name: messages.downloadMarkdown,
     });
     async function expectInitialView(control: Locator) {
@@ -154,7 +154,7 @@ for (const { locale, width, height, messages, byKeyboard } of layouts) {
     await expect(format).toHaveValue("markdown");
     await expectInitialView(markdownDownload);
     const mdEvent = page.waitForEvent("download");
-    await activate(page.getByRole("link", { name: messages.downloadMarkdown }));
+    await activate(markdownDownload);
     expect((await mdEvent).suggestedFilename()).toBe("inkstage-project.md");
     if (byKeyboard) await scope.press("ArrowDown");
     else await scope.selectOption("node");
@@ -166,7 +166,7 @@ for (const { locale, width, height, messages, byKeyboard } of layouts) {
     await expectInitialView(markdownDownload);
     await snapshot(page, `${prefix}-node-selected`);
     const nodeEvent = page.waitForEvent("download");
-    await activate(page.getByRole("link", { name: messages.downloadMarkdown }));
+    await activate(markdownDownload);
     const subtree = await nodeEvent;
     expect(subtree.suggestedFilename()).toBe("inkstage-node.md");
     expect(await readFile(await subtree.path(), "utf8")).toContain(beat);
@@ -183,7 +183,7 @@ for (const { locale, width, height, messages, byKeyboard } of layouts) {
     await expectInitialView(markdownDownload);
     await snapshot(page, `${prefix}-cards-selected`);
     const cardDownload = page.waitForEvent("download");
-    await activate(page.getByRole("link", { name: messages.downloadMarkdown }));
+    await activate(markdownDownload);
     const cards = await cardDownload;
     expect(cards.suggestedFilename()).toBe("inkstage-entities.md");
     const cardContent = await readFile(await cards.path(), "utf8");
@@ -199,13 +199,12 @@ for (const { locale, width, height, messages, byKeyboard } of layouts) {
       await format.selectOption("bundle");
       await history.check();
     }
-    await activate(page.getByRole("button", { name: messages.checkFile }));
-    await expect(page.getByText(messages.ready)).toBeVisible();
-    await expectInitialView(
-      page.getByRole("link", { name: messages.downloadBundle }),
-    );
+    const bundleDownload = page.getByRole("button", {
+      name: messages.downloadBundle,
+    });
+    await expectInitialView(bundleDownload);
     const jsonEvent = page.waitForEvent("download");
-    await activate(page.getByRole("link", { name: messages.downloadBundle }));
+    await activate(bundleDownload);
     expect((await jsonEvent).suggestedFilename()).toBe("inkstage-project.json");
     await snapshot(page, `${prefix}-bundle-ready`);
 
@@ -267,10 +266,110 @@ test("warns that a real exported file exceeds the import limit", async ({
   });
   expect(extra.status()).toBe(201);
   await page.goto(`/p/${id}/transfer`);
-  await page.getByRole("button", { name: en.checkFile }).click();
+  await page.getByRole("button", { name: en.downloadBundle }).click();
   await expect(page.getByText(en.tooLarge)).toBeVisible();
   await expect(
-    page.getByRole("link", { name: en.downloadBundle }),
+    page.getByRole("button", { name: en.downloadAnyway }),
   ).toBeVisible();
+  await expect(page.getByText(en.limitRules)).toBeVisible();
   await snapshot(page, "en-1366x768-import-size-warning");
+});
+
+test("chooses a named path from hundreds of nodes without leaving the first view", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await signIn(page, "zh-CN");
+  const created = await page.request.post("/api/projects", {
+    data: {
+      name: "水路旧图",
+      writing_language: "zh-CN",
+    } satisfies components["schemas"]["ProjectCreate"],
+  });
+  expect(created.status()).toBe(201);
+  const project =
+    (await created.json()) as components["schemas"]["ProjectOutput"];
+  for (let volume = 1; volume <= 6; volume++) {
+    const response = await page.request.post(
+      `/api/projects/${project.id}/outline/nodes/bulk`,
+      {
+        data: {
+          nodes: [
+            {
+              title: `第 ${volume} 卷`,
+              children: Array.from({ length: 100 }, (_, index) => ({
+                title: index === 99 ? "雨夜渡口" : `第 ${index + 1} 章`,
+              })),
+            },
+          ],
+        } satisfies components["schemas"]["OutlineBulk"],
+      },
+    );
+    expect(response.status()).toBe(201);
+  }
+  await page.goto(`/p/${project.id}/transfer`);
+  await page
+    .getByRole("combobox", { name: zh.format })
+    .selectOption("markdown");
+  await page.getByRole("combobox", { name: zh.scope }).selectOption("node");
+  const list = page.getByRole("region", { name: zh.nodes });
+  const rows = list.getByRole("button");
+  await expect(rows).toHaveCount(606);
+  const search = page.getByRole("searchbox", { name: zh.nodeSearch });
+  await search.press("Tab");
+  await expect(rows.first()).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(rows.last()).toBeFocused();
+  await expect(rows.last()).toHaveAccessibleDescription("第 6 卷 › 雨夜渡口");
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByText(zh.selectedNode.replace("{{title}}", "第 6 卷 › 雨夜渡口")),
+  ).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("button", { name: zh.clearNode })).toBeFocused();
+  const download = page.getByRole("button", { name: zh.downloadMarkdown });
+  await expect(download).toBeInViewport({ ratio: 1 });
+  await search.fill("雨夜渡口");
+  await expect(rows).toHaveCount(6);
+  await expect(rows.first()).toHaveAccessibleDescription("第 1 卷 › 雨夜渡口");
+  await expect(rows.last()).toHaveAccessibleDescription("第 6 卷 › 雨夜渡口");
+  await snapshot(page, "zh-CN-1366x768-many-node-search");
+});
+
+test("reports a card that disappeared and redirects an ended session before download", async ({
+  page,
+}) => {
+  await signIn(page, "en");
+  const created = await page.request.post("/api/projects", {
+    data: {
+      name: "Harbor experiments",
+      writing_language: "en",
+    } satisfies components["schemas"]["ProjectCreate"],
+  });
+  const { id } =
+    (await created.json()) as components["schemas"]["ProjectOutput"];
+  const path = `/api/projects/${id}/entities`;
+  const response = await page.request.post(path, {
+    data: { kind: "item", name: "Paper lantern" },
+  });
+  expect(response.status()).toBe(201);
+  const card = (await response.json()) as components["schemas"]["EntityOutput"];
+  await page.goto(`/p/${id}/transfer`);
+  await page
+    .getByRole("combobox", { name: en.format })
+    .selectOption("markdown");
+  await page.getByRole("combobox", { name: en.scope }).selectOption("entities");
+  await page.getByRole("button", { name: card.name }).click();
+  expect((await page.request.delete(`${path}/${card.id}`)).ok()).toBe(true);
+  await page.getByRole("button", { name: en.downloadMarkdown }).click();
+  await expect(page.getByText(en.cardsUnavailable)).toBeVisible();
+  await page.getByRole("combobox", { name: en.scope }).selectOption("project");
+  await page.getByRole("combobox", { name: en.format }).selectOption("bundle");
+  await page.request.post("/api/auth/logout");
+  await page.getByRole("button", { name: en.downloadBundle }).click();
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await expect(
+    page.getByText("Your sign-in has ended. Sign in again to continue."),
+  ).toBeVisible();
 });
