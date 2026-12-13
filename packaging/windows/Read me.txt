@@ -11,11 +11,17 @@ Inkstage on Windows
    folder in “config”. Keep the data folder on this computer.
 
 3. Double-click “Back up” and choose where to save a copy, such as a USB
-   drive. You can do this while working. The copy contains your database.
+   drive. You can do this while working. Automatic backups are made only
+   when you start Inkstage. Each copy contains the whole database.
    The key file stays on this computer, so on a new computer enter your
    model keys again. Double-click “Reset password” to set a new admin password.
 
-4. To upgrade, close Inkstage, extract the new ZIP to a new folder, and
+4. To restore, close Inkstage, double-click “Restore Inkstage”, and choose a
+   copy. To undo a restore, choose the dated pre-restore state in that same
+   list. Keep the database and its side files together. Kept copies and
+   safety folders stay until you remove them by hand.
+
+5. To upgrade, close Inkstage, extract the new ZIP to a new folder, and
    start it there. Your work and settings stay in the same Inkstage folder.
    Keep a backup before upgrading.
 

@@ -1,6 +1,7 @@
 """Restore a verified SQLite copy while keeping the displaced database files."""
 
 import os
+import re
 import shutil
 import sqlite3
 import stat
@@ -9,10 +10,18 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
-from app.launch_backup import _verify, copies, migration_scripts
+from app.launch_backup import (
+    VerifiedCopy,
+    _verify,
+    copies,
+    migration_scripts,
+    snapshot_database,
+)
 from app.launch_config import LaunchConfig
 from app.launch_files import open_guard, sync_directory, try_lock
 from app.launch_messages import LaunchError, message, say
+
+_SAFETY_FOLDER = re.compile(r"restore-safety-(\d{8}T\d{6}Z)-[0-9a-f]{32}")
 
 
 def _journal(database: Path) -> Path:
@@ -82,11 +91,78 @@ def finish_restore(database: Path) -> None:
     say("restore_ok", path=destination / archive.name)
 
 
-def _choose(folder: Path) -> Path | None:
-    candidates = []
+def _source_set(source: Path) -> dict[Path, tuple[int, int, int, int]]:
+    files = {}
+    for path in _database_files(source):
+        if _regular(path):
+            info = path.stat()
+            files[path] = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
+    if source not in files:
+        raise FileNotFoundError
+    return files
+
+
+def _restore_snapshot(source: Path, incoming: Path) -> None:
+    files = _source_set(source)
+    if len(files) == 1:
+        snapshot_database(source, incoming)
+        return
+    # Recover hot rollback journals in a scratch set. A WAL index can be rebuilt.
+    with tempfile.TemporaryDirectory(dir=incoming.parent) as temporary:
+        scratch = Path(temporary)
+        for path in files:
+            if path != source.with_name(source.name + "-shm"):
+                shutil.copyfile(path, scratch / path.name)
+        if _source_set(source) != files:
+            raise OSError("The source database files changed during restore")
+        snapshot_database(scratch / source.name, incoming, recover=True)
+
+
+def _describe_copy(source: Path) -> VerifiedCopy:
+    if len(_source_set(source)) == 1:
+        return _verify(source)
+    with tempfile.TemporaryDirectory() as temporary:
+        incoming = Path(temporary) / "incoming.db"
+        _restore_snapshot(source, incoming)
+        return _verify(incoming)
+
+
+def _safety_copies(database: Path) -> list[tuple[datetime, Path]]:
+    entries = []
+    for folder in database.parent.glob("restore-safety-*"):
+        match = _SAFETY_FOLDER.fullmatch(folder.name)
+        if not match or folder.is_symlink() or folder.is_junction():
+            continue
+        archive = folder / folder.name
+        if archive.is_symlink() or archive.is_junction():
+            continue
+        try:
+            date = datetime.strptime(match[1], "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC)
+        except ValueError:
+            continue
+        entries.append(
+            (date, (archive if archive.is_dir() else folder) / database.name)
+        )
+    return sorted(entries, reverse=True)
+
+
+def has_safety_copy(database: Path | None) -> bool:
+    if database is None:
+        return False
+    for _, source in _safety_copies(database):
+        try:
+            if _describe_copy(source).revisions:
+                return True
+        except (OSError, sqlite3.Error, LaunchError):
+            continue
+    return False
+
+
+def _choose(folder: Path, database: Path) -> Path | None:
+    candidates: list[Path] = []
     for entry in copies(folder):
         try:
-            projects = _verify(entry.path).projects
+            projects = _describe_copy(entry.path).projects
             size = entry.path.stat().st_size
         except (OSError, sqlite3.Error, LaunchError):
             continue
@@ -98,6 +174,17 @@ def _choose(folder: Path) -> Path | None:
             size=size,
             projects=projects,
             name=entry.path.name,
+        )
+    for date, source in _safety_copies(database):
+        try:
+            _describe_copy(source)
+        except (OSError, sqlite3.Error, LaunchError):
+            continue
+        candidates.append(source)
+        say(
+            "restore_safety_item",
+            number=len(candidates),
+            date=date.astimezone().isoformat(timespec="seconds"),
         )
     if not candidates:
         raise LaunchError("no_recovery_copy", path=folder)
@@ -125,7 +212,7 @@ def restore(config: LaunchConfig, source: Path | None, folder: Path | None) -> N
             finish_restore(database)
             return
         if source is None:
-            source = _choose(folder or config.settings.data_dir / "backups")
+            source = _choose(folder or config.settings.data_dir / "backups", database)
         if source is None:
             say("restore_cancelled")
             return
@@ -146,20 +233,20 @@ def _stage_restore(config: LaunchConfig, database: Path, source: Path | None) ->
             not _regular(source) or (_regular(database) and source.samefile(database))
         ):
             raise LaunchError("restore_invalid", path=source)
-        if source is not None and any(
-            _regular(path) for path in _database_files(source)[1:]
-        ):
-            raise LaunchError("restore_invalid", path=source)
         for path in _database_files(database):
             _regular(path)
         staging = Path(
             tempfile.mkdtemp(prefix=".inkstage-restore-", dir=database.parent)
         )
         incoming = staging / "incoming"
-        with incoming.open("xb") as staged:
-            if source is not None:
-                with source.open("rb") as original:
-                    shutil.copyfileobj(original, staged)
+        if source is None:
+            incoming.touch(exist_ok=False)
+        else:
+            try:
+                _restore_snapshot(source, incoming)
+            except (OSError, sqlite3.Error) as exc:
+                raise LaunchError("restore_invalid", path=source) from exc
+        with incoming.open("rb+") as staged:
             staged.flush()
             os.fsync(staged.fileno())
         if source is not None:

@@ -6,11 +6,10 @@ MESSAGES = {
     "en": {
         "help": (
             "Start Inkstage or manage its local data.\n"
-            "  python -m app.launch [start] [--no-browser] [--empty]\n"
-            "  python -m app.launch backup --to FOLDER [--include-key]\n"
-            "  python -m app.launch restore [--from COPY | --folder FOLDER]\n"
-            "  python -m app.launch reset-password\n"
-            "  python -m app.launch cli COMMAND [ARGS]"
+            "  Start Inkstage [--no-browser] [--empty]\n"
+            "  Back up --to FOLDER [--include-key]\n"
+            "  Restore Inkstage [--from COPY | --folder FOLDER]\n"
+            "  Reset password"
         ),
         "arguments": "Invalid command arguments. Use --help for usage.",
         "config": "Check the settings in {path} and any INKSTAGE environment settings.",
@@ -67,10 +66,14 @@ MESSAGES = {
         "empty_database": "The database at {path} is empty.",
         "backup_date": "Backup date {date}.",
         "recovery_copy": "In Restore Inkstage, select the verified copy at {path}.",
+        "safety_available": "Restore Inkstage also lists the states before earlier restores.",
         "no_recovery_copy": "No verified copy in {path}. Check other backup folders.",
         "choose_empty": (
-            "Run python -m app.launch start --empty only to deliberately start afresh."
+            "Open Restore Inkstage to recover a copy, or choose an empty start "
+            "from the Start Inkstage window."
         ),
+        "empty_prompt": "Type EMPTY and press Enter to start with an empty database. ",
+        "empty_word": "empty",
         "empty_refused": "Start normally to keep the existing database.",
         "empty_confirmed": "Starting with an empty database as requested.",
         "recover_damaged": "Use Restore Inkstage when you have a verified copy.",
@@ -99,6 +102,7 @@ MESSAGES = {
         "restore_postgres": "Use PostgreSQL's recovery tools for this database.",
         "restore_running": "Close Inkstage before restoring a copy or starting empty.",
         "restore_item": "{number}. {date}, {size} bytes, {projects} projects, {name}",
+        "restore_safety_item": "{number}. The state before the restore of {date}",
         "restore_choose": "Enter a copy number or press Enter to cancel. ",
         "restore_cancelled": "Restore cancelled. You can start Inkstage normally.",
         "restore_choice_invalid": "Run Restore again and enter a number from the list.",
@@ -122,11 +126,10 @@ MESSAGES = {
     "zh": {
         "help": (
             "启动墨台或管理本地数据。\n"
-            "  python -m app.launch [start] [--no-browser] [--empty]\n"
-            "  python -m app.launch backup --to 目录 [--include-key]\n"
-            "  python -m app.launch restore [--from 副本 | --folder 目录]\n"
-            "  python -m app.launch reset-password\n"
-            "  python -m app.launch cli 命令 [参数]"
+            "  启动墨台 [--no-browser] [--empty]\n"
+            "  备份 --to 目录 [--include-key]\n"
+            "  恢复墨台 [--from 副本 | --folder 目录]\n"
+            "  重置密码"
         ),
         "arguments": "命令参数无效。请使用 --help 查看用法。",
         "config": "请检查 {path} 和以 INKSTAGE 开头的环境设置，再启动墨台。",
@@ -174,8 +177,11 @@ MESSAGES = {
         "empty_database": "数据库 {path} 是空的。",
         "backup_date": "找到备份，日期为 {date}。",
         "recovery_copy": "请使用「恢复墨台」选择最近校验通过的副本 {path}。",
+        "safety_available": "「恢复墨台」也会列出历次恢复前保存的数据。",
         "no_recovery_copy": "在 {path} 找不到校验通过的副本，请检查其他备份位置。",
-        "choose_empty": "若确定从空白开始，请运行 python -m app.launch start --empty。",
+        "choose_empty": "请打开「恢复墨台」还原副本，或在启动窗口中选择从空白开始。",
+        "empty_prompt": "如要从空白开始，请输入「空白」并按回车。 ",
+        "empty_word": "空白",
         "empty_refused": "请正常启动墨台，以继续使用现有数据库。",
         "empty_confirmed": "将按你的选择从空白开始，请在浏览器中完成设置。",
         "recover_damaged": "如有校验通过的副本，请打开「恢复墨台」。",
@@ -197,6 +203,7 @@ MESSAGES = {
         "restore_postgres": "此数据库使用 PostgreSQL，请用其恢复工具还原数据。",
         "restore_running": "请关闭墨台，再恢复副本或选择从空白开始。",
         "restore_item": "{number}. {date}，{size} 字节，{projects} 个项目，{name}",
+        "restore_safety_item": "{number}. 恢复前的数据，恢复时间为 {date}",
         "restore_choose": "输入副本编号，或直接按回车取消。 ",
         "restore_cancelled": "已取消恢复，可照常启动墨台。",
         "restore_choice_invalid": "请重新打开「恢复墨台」并输入列表中的编号。",

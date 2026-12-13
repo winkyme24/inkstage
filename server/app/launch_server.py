@@ -31,7 +31,7 @@ from app.launch_backup import prepare_database, prune
 from app.launch_config import LaunchConfig, save_port
 from app.launch_files import open_guard, open_private, try_lock, write_private
 from app.launch_messages import LaunchError, message, say
-from app.launch_restore import deliberate_empty_start, finish_restore
+from app.launch_restore import deliberate_empty_start, finish_restore, has_safety_copy
 from app.services.accounts import accounts_exist
 
 _CHALLENGE = "X-Inkstage-Launcher-Challenge"
@@ -369,6 +369,17 @@ async def _run_server(
             os.environ.pop("INKSTAGE_SETUP_TOKEN", None)
 
 
+def _confirm_empty() -> bool:
+    if sys.stdin is None or not sys.stdin.isatty():
+        return False
+    try:
+        return input(message("empty_prompt")).strip().casefold() == message(
+            "empty_word"
+        )
+    except EOFError:
+        return False
+
+
 def start(config: LaunchConfig, no_browser: bool, *, empty: bool = False) -> int:
     path = config.directory / "launch.lock"
     guard_path = config.directory / "launch.guard"
@@ -418,7 +429,8 @@ def start(config: LaunchConfig, no_browser: bool, *, empty: bool = False) -> int
                 config.database,
                 initialize=config.load_keys,
                 archive_empty=lambda: deliberate_empty_start(config),
-                key_file=config.directory / "master.key",
+                confirm_empty=_confirm_empty,
+                has_safety_copy=lambda: has_safety_copy(config.database),
                 start_empty=empty,
             )
             token = (

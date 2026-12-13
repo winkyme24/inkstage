@@ -170,7 +170,7 @@ class Installation:
             return json.load(response)
 
     def entry(
-        self, program: Path, name: str, args: str = ""
+        self, program: Path, name: str, args: str = "", *, pipe_input: bool = False
     ) -> subprocess.Popen[bytes]:
         assert (program / name).is_file()
         startup = subprocess.STARTUPINFO()
@@ -182,8 +182,9 @@ class Installation:
         with log.open("wb") as stream:
             process = subprocess.Popen(
                 f'"{CMD}" /d /s /c ""{program / name}" {args}"',
-                cwd=self.scratch,
+                cwd=program,
                 env={**self.env, "BROWSER": browser},
+                stdin=subprocess.PIPE if pipe_input else None,
                 stdout=stream,
                 stderr=subprocess.STDOUT,
                 startupinfo=startup,
@@ -268,6 +269,23 @@ class Installation:
         except URLError:
             return
         raise AssertionError("The server still answers after closing its window.")
+
+    def verify_error_pause(self, program: Path, name: str) -> None:
+        process = self.entry(program, name, "--invalid", pipe_input=True)
+        log = self.scratch / f"entry-{len(self.processes) - 1}.log"
+        deadline = time.monotonic() + TIMEOUT
+        while not log.stat().st_size and process.poll() is None:
+            if time.monotonic() >= deadline:
+                raise AssertionError(f"{name} did not report its invalid argument.")
+            time.sleep(0.05)
+        try:
+            process.wait(timeout=0.3)
+        except subprocess.TimeoutExpired:
+            pass
+        else:
+            raise AssertionError(f"{name} closed after an error.")
+        process.communicate(b"\r\n", timeout=10)
+        assert process.returncode == 1
 
     def cleanup(self) -> None:
         for process in self.processes:
@@ -370,6 +388,13 @@ def files(program: Path) -> set[Path]:
 
 
 def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) -> None:
+    assert (current / "server/web/index.html").is_file()
+    assert {
+        "policy.yaml",
+        "models.example.yaml",
+        "pricing.example.yaml",
+        "presets.yaml",
+    } <= {file.name for file in (current / "server/config").iterdir()}
     old_revision, head_revision = migration_fixture(older)
     fresh = Installation(scratch / "新用户 home")
     upgrade = Installation(scratch / "升级 home")
@@ -413,6 +438,11 @@ def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) ->
             (backup,) = backup_dir.glob("*.db")
             assert row(backup, "PRAGMA integrity_check") == ("ok",)
             assert row(backup, "SELECT id FROM users") == (uuid.UUID(owner).hex,)
+            fresh.json(
+                "/api/projects",
+                {"name": "Later", "writing_language": "en"},
+                cookie=fresh.login(),
+            )
             assert (
                 fresh.entry(current, "Reset password.cmd", "--help").wait(
                     timeout=TIMEOUT
@@ -420,6 +450,24 @@ def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) ->
                 == 0
             )
             fresh.stop(restarted, next_instance["pid"])
+            assert (
+                fresh.entry(current, "Restore Inkstage.cmd", f'--from "{backup}"').wait(
+                    timeout=TIMEOUT
+                )
+                == 0
+            )
+            assert row(fresh.database, "SELECT count(*) FROM projects") == (1,)
+            (safety,) = fresh.database.parent.glob(
+                "restore-safety-*/restore-safety-*/inkstage.db"
+            )
+            assert row(safety, "SELECT count(*) FROM projects") == (2,)
+            for name in (
+                "Start Inkstage.cmd",
+                "Back up.cmd",
+                "Restore Inkstage.cmd",
+                "Reset password.cmd",
+            ):
+                fresh.verify_error_pause(current, name)
 
             old_process, old_instance, _ = upgrade.start(older)
             assert upgrade.json("/api/meta")["version"] == "0.0.0"

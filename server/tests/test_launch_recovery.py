@@ -65,8 +65,10 @@ def public(monkeypatch: pytest.MonkeyPatch) -> str:
 
 
 @contextmanager
-def _running(home: Path, public: str, *args: str) -> Iterator[None]:
+def _running(home: Path, public: str, *args: str, answer: str = "") -> Iterator[None]:
     script = _START.replace('main(["start"])', f"main({['start', *args]!r})")
+    if answer:
+        script = "import sys\nsys.stdin.isatty = lambda: True\n" + script
     command, environment = _command(script)
     with (home / "startup.log").open("w+", encoding="utf-8") as log:
         process = subprocess.Popen(
@@ -79,6 +81,10 @@ def _running(home: Path, public: str, *args: str) -> Iterator[None]:
             encoding="utf-8",
         )
         try:
+            if answer:
+                assert process.stdin is not None
+                process.stdin.write(answer)
+                process.stdin.flush()
             deadline = time.monotonic() + 70
             with httpx.Client(base_url=public, trust_env=False, timeout=0.5) as client:
                 while time.monotonic() < deadline and process.poll() is None:
@@ -127,12 +133,13 @@ def test_real_start_protects_backups_and_requires_empty_choice(
     assert stopped.returncode == 1
     assert ("is empty" if empty_file else "is missing") in stopped.stdout
     assert "Backup date" in stopped.stdout and good.name in stopped.stdout
-    assert "start --empty" in stopped.stdout
+    assert "Start Inkstage window" in stopped.stdout and "python" not in stopped.stdout
     assert database.exists() == empty_file
     if empty_file:
         assert not database.stat().st_size
 
-    with _running(home, public, "--empty", "--no-browser"):
+    args = ("--no-browser",) if empty_file else ("--empty", "--no-browser")
+    with _running(home, public, *args, answer="EMPTY\n" if empty_file else ""):
         (pinned,) = folder.glob("inkstage-kept-*.db")
         assert pinned.read_bytes() == contents
     # A non-pinned, fuller copy must survive many new small snapshots too.
@@ -142,6 +149,44 @@ def test_real_start_protects_backups_and_requires_empty_choice(
         launch_backup.write_backup(database, folder)
     with _running(home, public, "--no-browser"):
         assert pinned.read_bytes() == fuller.read_bytes() == contents
+
+
+@pytest.mark.parametrize("interruption", ["file-key", "environment-key", "schema"])
+def test_real_start_retries_an_interrupted_first_start(
+    home: Path, public: str, monkeypatch: pytest.MonkeyPatch, interruption: str
+) -> None:
+    config = configure()
+    key = config.directory / "master.key"
+    database = config.database
+    assert database is not None
+    if interruption == "environment-key":
+        monkeypatch.setenv("INKSTAGE_MASTER_KEYS", key.read_text("ascii").strip())
+        key.unlink()
+    elif interruption == "schema":
+        with closing(sqlite3.connect(database)) as connection, connection:
+            connection.execute("CREATE TABLE alembic_version (version_num TEXT)")
+            connection.execute("CREATE TABLE users (id TEXT)")
+            connection.execute("CREATE TABLE projects (id TEXT)")
+
+    with _running(home, public, "--no-browser"):
+        with httpx.Client(base_url=public, trust_env=False) as client:
+            assert client.get("/api/meta").json()["setup_required"] is True
+        if interruption == "schema":
+            assert list(home.glob("restore-safety-*/restore-safety-*/inkstage.db"))
+
+
+def test_real_start_keeps_unversioned_data_with_a_row(home: Path, public: str) -> None:
+    config = configure()
+    database = config.database
+    assert database is not None
+    with closing(sqlite3.connect(database)) as connection, connection:
+        connection.execute("CREATE TABLE alembic_version (version_num TEXT)")
+        connection.execute("CREATE TABLE users (id TEXT)")
+        connection.execute("INSERT INTO users VALUES ('sample')")
+    before = database.read_bytes()
+    result = _run("start", "--no-browser")
+    assert result.returncode == 1 and "does not recognize" in result.stdout
+    assert database.read_bytes() == before
 
 
 def test_real_restore_archives_wal_and_resumes_after_interruption(
@@ -195,8 +240,46 @@ Path.rename = rename
     assert safety.with_name("inkstage.db-shm").is_file()
     with closing(sqlite3.connect(database)) as connection:
         assert connection.execute("SELECT count(*) FROM invented").fetchone() == (1,)
-    with closing(sqlite3.connect(safety)) as connection:
+    safety_wal = safety.with_name("inkstage.db-wal")
+    original_wal = safety_wal.read_bytes()
+    restored_safety = _run("restore", answer="2\n")
+    assert restored_safety.returncode == 0
+    assert "2. The state before the restore" in restored_safety.stdout
+    assert safety_wal.read_bytes() == original_wal
+    with closing(sqlite3.connect(database)) as connection:
         assert connection.execute("SELECT count(*) FROM invented").fetchone() == (2,)
+    for backup in folder.glob("*.db"):
+        backup.unlink()
+    database.rename(home / "displaced.db")
+    refused = _run("start", "--no-browser")
+    assert refused.returncode == 1
+    assert "Restore Inkstage also lists" in refused.stdout
+    assert not database.exists()
+
+
+def test_real_restore_recovers_a_rollback_journal_in_scratch(home: Path) -> None:
+    config = configure()
+    database = _database(config)
+    _invent_work(database)
+    source = launch_backup.write_backup(database, home / "copies", automatic=False)
+    crash_writer = """
+import os, sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.execute("PRAGMA journal_mode=DELETE")
+db.execute("PRAGMA cache_size=1")
+db.execute("UPDATE invented SET value=randomblob(4100000)")
+os._exit(25)
+"""
+    assert _run(str(source), script=crash_writer).returncode == 25
+    journal = source.with_name(source.name + "-journal")
+    before = (source.read_bytes(), journal.read_bytes())
+    restored = _run("restore", "--from", str(source))
+    assert restored.returncode == 0, restored.stdout
+    assert (source.read_bytes(), journal.read_bytes()) == before
+    with closing(sqlite3.connect(database)) as connection:
+        assert connection.execute("SELECT length(value) FROM invented").fetchone() == (
+            4_000_000,
+        )
 
 
 def test_real_start_distinguishes_locked_newer_and_damaged(

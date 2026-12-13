@@ -9,7 +9,7 @@
 ## Scope
 
 1. Build a Windows x64 ZIP with embedded Python, locked runtime dependencies, the server, and the built web app. Ship licences and verify the versions and hashes of downloaded inputs.
-2. Provide double-click entries for start, backup and password reset through the shared launcher. Include short Chinese and English instructions for starting, stopping, data location, backup, upgrade and the unsigned-download warning.
+2. Provide double-click entries for start, backup, restore and password reset through the shared launcher. Include short Chinese and English instructions for starting, stopping, data location, backup, restore, upgrade and the unsigned-download warning.
 3. Build and test the ZIP in Windows CI on relevant changes and manual dispatch. Upload an artifact without publishing a release.
 
 ## Tests required

@@ -183,6 +183,16 @@ def copy_tracked_server(package: Path) -> None:
             shutil.copyfile(ROOT / name, destination)
     for name in ("alembic.ini", "pyproject.toml"):
         shutil.copyfile(ROOT / "server" / name, package / "server" / name)
+    for name in (
+        "policy.yaml",
+        "models.example.yaml",
+        "pricing.example.yaml",
+        "presets.yaml",
+    ):
+        if not (package / "server/config" / name).is_file():
+            raise SystemExit(
+                f"The package is missing the default configuration {name}."
+            )
 
 
 def build(output: Path, cache: Path) -> Path:
@@ -202,6 +212,7 @@ def build(output: Path, cache: Path) -> Path:
         for name in (
             "Start Inkstage.cmd",
             "Back up.cmd",
+            "Restore Inkstage.cmd",
             "Reset password.cmd",
             "Read me.txt",
             "Read me.zh-CN.txt",
