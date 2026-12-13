@@ -65,6 +65,7 @@ class NodeSummary(BaseModel):
     created_at: datetime
     updated_at: datetime
     entities: list[ResolvedEntity | MissingEntity] = Field(default_factory=list)
+    scene_ids: list[UUID] = Field(default_factory=list)
 
 
 class NodeDetail(NodeSummary):
@@ -105,6 +106,7 @@ def references(
 async def detail(store: OutlineStore, node: OutlineNode) -> NodeDetail:
     output = NodeDetail.model_validate(node)
     output.entities = references(node, await store.resolve_entities([node]))
+    output.scene_ids = (await store.resolve_scene_links([node])).get(node.id, [])
     return output
 
 
@@ -119,13 +121,19 @@ def tree_values(
 
 
 def tree_node(
-    branch: OutlineBranch, entities: dict[str, Entity], *, bodies: bool
+    branch: OutlineBranch,
+    entities: dict[str, Entity],
+    *,
+    bodies: bool,
+    scene_links: dict[UUID, list[UUID]] | None = None,
 ) -> TreeNode:
     return TreeNode.model_validate(
         {
             **tree_values(branch.node, entities, bodies=bodies),
+            "scene_ids": (scene_links or {}).get(branch.node.id, []),
             "children": [
-                tree_node(child, entities, bodies=bodies) for child in branch.children
+                tree_node(child, entities, bodies=bodies, scene_links=scene_links)
+                for child in branch.children
             ],
         }
     )
@@ -192,9 +200,16 @@ async def list_nodes(
     nodes = await store.list_nodes(origin_item_id=origin_item_id)
     tree, unplaced = outline_tree(nodes, allow_orphans=origin_item_id is not None)
     entities = await store.resolve_entities(nodes)
+    scene_links = await store.resolve_scene_links(nodes)
     return OutlineTree(
-        tree=[tree_node(branch, entities, bodies=bodies) for branch in tree],
-        unplaced=[tree_node(branch, entities, bodies=bodies) for branch in unplaced],
+        tree=[
+            tree_node(branch, entities, bodies=bodies, scene_links=scene_links)
+            for branch in tree
+        ],
+        unplaced=[
+            tree_node(branch, entities, bodies=bodies, scene_links=scene_links)
+            for branch in unplaced
+        ],
     )
 
 
@@ -246,4 +261,9 @@ async def move_node(
 async def restore_node(node_id: UUID, store: WriteStore) -> TreeNode:
     """Restore a deletion by its root and return the subtree in its new location."""
     branch = await store.restore(node_id)
-    return tree_node(branch, await store.resolve_entities(branch.walk()), bodies=True)
+    return tree_node(
+        branch,
+        await store.resolve_entities(branch.walk()),
+        bodies=True,
+        scene_links=await store.resolve_scene_links(branch.walk()),
+    )

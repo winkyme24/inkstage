@@ -22,6 +22,8 @@
   --pattern-list-inline: 10px;
   --pattern-list-gap: 18px;
   --pattern-list-title: 21px;
+  --pattern-project-list-width: 960px;
+  --pattern-project-list-wide-width: 1080px;
   --pattern-list-title-basis: 9rem;
   --pattern-project-title-basis: 210px;
   --pattern-project-title-max: 48%;
@@ -84,6 +86,9 @@
   --pattern-inline-input-min: min(8rem, 100%);
   --pattern-manuscript-text: 21px;
   --pattern-manuscript-stroke: 0.3px;
+  --pattern-manuscript-paragraph: 19px;
+  --pattern-manuscript-paragraph-leading: 1.9;
+  --pattern-manuscript-paragraph-stroke: 0.25px;
   --pattern-table-min: 28rem;
   --pattern-table-text: 15px;
   --pattern-compact-table-title: 19px;
@@ -129,6 +134,7 @@
   --pattern-notice-marker: #917e89;
   --pattern-notice-text: #594751;
   --pattern-notice-leading: 1.8;
+  --pattern-import-receipt-marker: #477552;
   --pattern-notice-compact-block: 11px;
   --pattern-notice-compact-inline: 12px;
   --pattern-notice-compact-gap: 6px;

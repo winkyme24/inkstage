@@ -31,6 +31,19 @@ def test_api_does_not_use_unscoped_access() -> None:
     assert not offenders, f"unscoped access under app/api/: {offenders}"
 
 
+def test_app_does_not_use_legacy_bulk_session_methods() -> None:
+    offenders = [
+        (path, method.decode("ascii"))
+        for method in (
+            b"bulk_insert_mappings",
+            b"bulk_update_mappings",
+            b"bulk_save_objects",
+        )
+        for path in files_containing(APP_DIR, method)
+    ]
+    assert not offenders, f"Legacy bulk session methods bypass ownership: {offenders}"
+
+
 def test_api_and_services_do_not_use_raw_connections() -> None:
     offenders = [
         (path, marker.decode("ascii"))

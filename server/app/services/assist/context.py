@@ -17,6 +17,7 @@ from app.services.outline import OutlineBranch, OutlineStore, outline_tree
 from app.services.outline_data import MAX_BULK_NODES, MAX_DEPTH
 from app.services.project_settings import ProjectSettings
 from app.services.projects import ProjectChildRepository
+from app.services.scenes import scene_repository
 
 SPAN_FIELDS = {"parent_id", "after_id", "before_id"}
 MAX_ARRANGE_HERE = 200
@@ -24,6 +25,7 @@ MAX_ARRANGE_FIXED = 20
 
 
 class Anchor(Fields):
+    scene_id: UUID | None = None
     node_id: UUID | None = None
     parent_id: UUID | None = None
     after_id: UUID | None = None
@@ -31,6 +33,10 @@ class Anchor(Fields):
 
     @model_validator(mode="after")
     def valid_shape(self) -> Self:
+        if "scene_id" in self.model_fields_set and (
+            self.scene_id is None or self.model_fields_set != {"scene_id"}
+        ):
+            raise invalid_field("body.anchor.scene_id", "assist_anchor_shape")
         if "node_id" in self.model_fields_set and (
             self.node_id is None or self.model_fields_set & SPAN_FIELDS
         ):
@@ -39,9 +45,17 @@ class Anchor(Fields):
 
     @property
     def kind(self) -> AnchorKind:
+        if self.scene_id is not None:
+            return "scene"
         if self.node_id is not None:
             return "node"
         return "span" if self.model_fields_set else "outline"
+
+
+async def validate_scene_anchor(
+    session: AsyncSession, project: Project, scene_id: UUID
+) -> None:
+    await scene_repository(session, project).get(scene_id)
 
 
 def entities(session: AsyncSession, project: Project) -> ProjectChildRepository[Entity]:

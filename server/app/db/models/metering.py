@@ -5,6 +5,7 @@ from sqlalchemy import (
     BigInteger,
     CheckConstraint,
     ForeignKeyConstraint,
+    Index,
     String,
     Text,
     UniqueConstraint,
@@ -21,6 +22,9 @@ class Action(OwnedMixin, Base):
     __tablename__ = "actions"
     __table_args__ = (
         UniqueConstraint("id", "owner_id", name="uq_actions_id_owner_id"),
+        Index(
+            "uq_actions_id_owner_project", "id", "owner_id", "project_id", unique=True
+        ),
         ForeignKeyConstraint(
             ["project_id", "owner_id"], ["projects.id", "projects.owner_id"]
         ),
@@ -39,6 +43,13 @@ class ModelCall(AppendOnlyMixin, OwnedMixin, Base):
     __tablename__ = "model_calls"
     __table_args__ = (
         UniqueConstraint("id", "owner_id", name="uq_model_calls_id_owner_id"),
+        Index(
+            "uq_model_calls_id_owner_project",
+            "id",
+            "owner_id",
+            "project_id",
+            unique=True,
+        ),
         ForeignKeyConstraint(
             ["action_id", "owner_id"], ["actions.id", "actions.owner_id"]
         ),

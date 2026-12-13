@@ -14,7 +14,8 @@
     "AnchorKind": {
       "outline": "Whole outline",
       "node": "Outline node",
-      "span": "Outline span"
+      "span": "Outline span",
+      "scene": "Scene"
     },
     "AnchorOutcome": {
       "gone": "Anchor gone",
@@ -63,7 +64,12 @@
     "ExportScope": {
       "entities": "Cards",
       "node": "Outline node",
-      "project": "Project"
+      "project": "Project",
+      "scenes": "Scenes"
+    },
+    "Flavour": {
+      "expected": "Expected",
+      "surprise": "Surprise"
     },
     "FigureKind": {
       "character": "Character",
@@ -210,6 +216,45 @@
       "running": "Running",
       "succeeded": "Succeeded"
     },
+    "Origin": {
+      "author": "Written by me",
+      "edited": "Edited",
+      "generated": "Generated",
+      "mixed": "Mixed"
+    },
+    "SavedAs": {
+      "base": "Saved as the base of a call",
+      "before_replace": "Saved before replacement",
+      "chosen": "Chosen",
+      "conflict": "Saved from a conflict",
+      "generated": "Generated",
+      "kept": "Kept"
+    },
+    "ContextCutKind": {
+      "cast": "Cast",
+      "earlier_text": "Earlier text",
+      "next_text": "Next text",
+      "outline": "Outline",
+      "picked_text": "Picked text",
+      "reveal_lines": "Reveal lines",
+      "style_notes": "Style notes",
+      "style_samples": "Style samples",
+      "surroundings": "Surroundings"
+    },
+    "SceneTool": {
+      "scene_approaches": "Plan approaches",
+      "scene_continue": "Continue scene",
+      "scene_revise": "Revise scene",
+      "scene_write": "Write scene"
+    },
+    "SceneStatus": {
+      "draft": "Draft",
+      "idea": "Idea"
+    },
+    "Size": {
+      "standard": "Standard",
+      "wide": "Wide"
+    },
     "State": {
       "fixed": "Fixed",
       "open": "Open",
@@ -225,6 +270,12 @@
       "max_tokens": "Output limit reached",
       "stop": "Stop sequence reached",
       "refusal": "Refused"
+    },
+    "Stop": {
+      "cancelled": "Cancelled",
+      "failed": "Failed",
+      "interrupted": "Interrupted",
+      "max_tokens": "Output limit reached"
     },
     "TargetForm": {
       "animation": "Animation",
