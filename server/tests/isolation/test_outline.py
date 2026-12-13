@@ -649,17 +649,17 @@ async def test_outline_edits_reject_missing_and_stale_revisions(
     assert first.status_code == 200
     edited = first.json()
 
-    async def edit(method: str, revision: int | None) -> Response:
+    async def edit(target: str, method: str, revision: int | None) -> Response:
         fields = {} if revision is None else {"revision": revision}
         if method == "DELETE":
-            return await client.delete(path, params=fields)
+            return await client.delete(target, params=fields)
         if method == "POST":
-            return await client.post(f"{path}/move", json={"unplace": True, **fields})
-        return await client.patch(path, json={"title": "Second edit", **fields})
+            return await client.post(f"{target}/move", json={"unplace": True, **fields})
+        return await client.patch(target, json={"title": "Second edit", **fields})
 
     for method in ("PATCH", "POST", "DELETE"):
-        invalid(await edit(method, None), "missing")
-        conflict = await edit(method, base_revision)
+        invalid(await edit(path, method, None), "missing")
+        conflict = await edit(path, method, base_revision)
         assert conflict.status_code == 409
         error = conflict.json()["error"]
         assert error["code"] == "revision_conflict"
@@ -669,8 +669,12 @@ async def test_outline_edits_reject_missing_and_stale_revisions(
     foreign = await account_factory()
     client.cookies.clear()
     await login(client, foreign.email)
-    for method in ("PATCH", "POST", "DELETE"):
-        for revision in (base_revision, edited["revision"]):
-            denied = await edit(method, revision)
-            assert denied.status_code == 404
-            assert denied.json()["error"]["code"] == "not_found"
+    caller_project = await create_project(client)
+    mixed_path = f"/api/projects/{caller_project}/outline/nodes/{node['id']}"
+    for target in (path, mixed_path):
+        for method in ("PATCH", "POST", "DELETE"):
+            for revision in (base_revision, edited["revision"], edited["revision"] + 1):
+                denied = await edit(target, method, revision)
+                assert denied.status_code == 404, denied.text
+                error = denied.json()["error"]
+                assert error["code"] == "not_found" and error["params"] == {}
