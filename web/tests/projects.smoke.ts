@@ -16,6 +16,7 @@ test("uses the project and account screens against the SQLite-backed server", as
   page,
   baseURL,
 }) => {
+  test.setTimeout(120_000);
   const email = process.env.INKSTAGE_SMOKE_EMAIL;
   const password = process.env.INKSTAGE_SMOKE_PASSWORD;
   if (!email || !password) throw new Error("Smoke account was not configured.");
@@ -31,15 +32,42 @@ test("uses the project and account screens against the SQLite-backed server", as
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(
-    page.getByRole("heading", { name: "No projects yet" }),
+    page.getByRole("heading", { name: "Project list" }),
   ).toBeVisible();
+  expect(
+    (
+      await page.request.patch("/api/me", { data: { display_name: "林晓棠" } })
+    ).ok(),
+  ).toBe(true);
+  expect(
+    (await page.request.patch("/api/me", { data: { locale: "zh-CN" } })).ok(),
+  ).toBe(true);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "新建项目" })).toBeVisible();
+  await picture(page, "zh-1366-empty");
+  await page.getByRole("button", { name: "新建项目" }).click();
+  await expect(page.getByRole("combobox", { name: "写作语言" })).toHaveValue(
+    "zh-CN",
+  );
+  await picture(page, "zh-1366-create");
+  expect(
+    (await page.request.patch("/api/me", { data: { locale: "en" } })).ok(),
+  ).toBe(true);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "New project" })).toBeVisible();
   await picture(page, "en-1366-empty");
   await page.getByRole("button", { name: "New project" }).click();
   const create = page.getByRole("dialog", { name: "New project" });
+  await expect(
+    create.getByRole("combobox", { name: "Writing language" }),
+  ).toHaveValue("en");
   await create.getByLabel("Project name").fill("Paper Observatory");
   await picture(page, "en-1366-create");
   await create.getByRole("button", { name: "New project" }).press("Enter");
   await expect(page).toHaveURL(/\/p\/[\w-]+$/u);
+  await expect(
+    page.getByRole("button", { name: /first node/iu }),
+  ).toBeVisible();
   await page
     .getByRole("link", { name: "Projects", exact: true })
     .first()
@@ -55,6 +83,7 @@ test("uses the project and account screens against the SQLite-backed server", as
     .press("Enter");
   const rename = page.getByRole("dialog", { name: "Rename project" });
   await rename.getByLabel("Project name").fill("Distant Lantern");
+  await picture(page, "en-1920-rename");
   await rename.getByRole("button", { name: "Save" }).press("Enter");
   await expect(
     page.getByRole("button", { name: "Distant Lantern", exact: true }),
@@ -67,7 +96,13 @@ test("uses the project and account screens against the SQLite-backed server", as
     .getByRole("button", { name: "Export project file first" })
     .click();
   expect((await download).suggestedFilename()).toBe("inkstage-project.json");
+  await expect(
+    deletion.getByRole("button", { name: "Export project file first" }),
+  ).toBeFocused();
   await deletion.getByRole("button", { name: "Delete project" }).press("Enter");
+  await expect(
+    page.getByRole("button", { name: "Recently deleted projects" }),
+  ).toBeFocused();
   await page
     .getByRole("button", { name: "Recently deleted projects" })
     .press("Enter");
@@ -87,8 +122,11 @@ test("uses the project and account screens against the SQLite-backed server", as
   ).toBeVisible();
 
   await page.getByRole("link", { name: "Account", exact: true }).click();
+  await expect(page.getByText(/林晓棠/u)).toBeVisible();
   await picture(page, "en-1920-account");
-  await page.getByRole("combobox", { name: "Language" }).selectOption("zh-CN");
+  await page
+    .getByRole("combobox", { name: "Interface language" })
+    .selectOption("zh-CN");
   await expect(page.getByRole("heading", { name: "Account" })).toBeVisible();
   await page.getByRole("button", { name: "Save" }).press("Enter");
   await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
@@ -123,8 +161,8 @@ test("uses the project and account screens against the SQLite-backed server", as
     ),
   });
   await picture(page, "zh-1366-import");
-  await importing.getByRole("button", { name: "导入项目包" }).press("Enter");
-  const result = page.getByRole("dialog", { name: "项目已导入" });
+  await importing.getByRole("button", { name: "导入为新项目" }).press("Enter");
+  const result = page.getByRole("dialog", { name: "已导入《雨声记录》" });
   await expect(result.getByText(/窗边的雨.*22222222/u)).toBeVisible();
   await picture(page, "zh-1366-import-result");
   await result.getByRole("button", { name: "返回项目列表" }).press("Enter");
@@ -142,11 +180,14 @@ test("uses the project and account screens against the SQLite-backed server", as
   await page.reload();
   const projects = page.getByRole("region", { name: "现有项目" });
   await expect(projects.getByRole("listitem")).toHaveCount(10);
-  await expect(projects.getByRole("button", { name: "上一页" })).toHaveCount(0);
+  await expect(projects.getByRole("listitem").first()).toContainText(
+    "练习册 9",
+  );
+  await expect(page.getByRole("button", { name: "上一页" })).toHaveCount(0);
   await picture(page, "zh-1366-projects-first-page");
-  await projects.getByRole("button", { name: "下一页" }).press("Enter");
+  await page.getByRole("button", { name: "下一页" }).press("Enter");
   await expect(projects.getByRole("listitem")).toHaveCount(1);
-  await expect(projects.getByRole("button", { name: "下一页" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "下一页" })).toHaveCount(0);
   await picture(page, "zh-1366-projects-last-page");
 
   await page.getByRole("link", { name: "账号", exact: true }).press("Enter");
@@ -170,7 +211,7 @@ test("uses the project and account screens against the SQLite-backed server", as
   await changePassword(changedPassword, password);
   await page.getByRole("link", { name: "账号", exact: true }).click();
   await page
-    .getByRole("combobox", { name: "语言", exact: true })
+    .getByRole("combobox", { name: "界面语言", exact: true })
     .selectOption("en");
   await page.getByRole("button", { name: "保存", exact: true }).press("Enter");
   await expect(page.locator("html")).toHaveAttribute("lang", "en");

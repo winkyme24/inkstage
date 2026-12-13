@@ -1,11 +1,13 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { fieldErrors } from "../../api/errors";
 import type { components } from "../../api/schema";
+import { PrimaryAction } from "../../shared/Actions";
 import { Field, FormSection } from "../../shared/Fields";
 import { Notice } from "../../shared/Notice";
+import { SavedReceipt, useSavedReceipt } from "../../shared/SavedReceipt";
 import { AccountPage } from "../../shared/ScreenLayout";
 import { useApi } from "../../shell/api-context";
 import { useSignedInUser } from "../../shell/user-context";
@@ -24,19 +26,21 @@ export function AccountScreen() {
   const [choice, setChoice] = useState<Locale>(
     i18n.language === "zh-CN" ? "zh-CN" : "en",
   );
-  const [saved, setSaved] = useState(false);
+  const receipt = useSavedReceipt();
+  const selector = useRef<HTMLSelectElement>(null);
   const dirty = choice !== i18n.language;
   const form = useScreenForm(dirty);
   const fields = form.error ? fieldErrors(form.error, i18n, ["locale"]) : {};
 
   async function save() {
     if (!dirty) return;
-    setSaved(false);
+    receipt.clear();
     const { data } = await api.PATCH("/api/me", { body: { locale: choice } });
     if (data) {
       await i18n.changeLanguage(data.locale);
       setChoice(data.locale);
-      setSaved(true);
+      receipt.saved();
+      selector.current?.focus();
       void cache.invalidateQueries({ queryKey: projectListKeys.account });
     }
   }
@@ -45,55 +49,61 @@ export function AccountScreen() {
     <AccountPage title={t("projects:account.title")}>
       <div className={styles.account}>
         <p>
-          {t("projects:account.displayName", { name: account.display_name })}
+          {account.display_name?.trim()
+            ? t("projects:account.displayName", {
+                name: account.display_name.trim(),
+              })
+            : t("projects:account.noDisplayName")}
         </p>
-        <form onSubmit={form.submit(save)} {...form.composition}>
+        <form
+          ref={form.element}
+          onSubmit={form.submit(save)}
+          {...form.composition}
+        >
           <FormSection title={t("projects:account.language")}>
-            <Field
-              label={t("projects:account.locale")}
-              error={fields.locale}
-              control={(props) => (
-                <select
-                  {...props}
-                  value={choice}
-                  disabled={form.busy}
-                  onChange={(event) => {
-                    const next = locales.find(
-                      (locale) => locale === event.currentTarget.value,
-                    );
-                    if (next) setChoice(next);
-                    setSaved(false);
-                  }}
-                >
-                  {locales.map((locale) => (
-                    <option key={locale} value={locale}>
-                      {t(`common:codes.Locale.${locale}`)}
-                    </option>
-                  ))}
-                </select>
-              )}
-            />
+            <div className={styles.languageActions}>
+              <Field
+                label={t("projects:account.language")}
+                variant="compact"
+                error={fields.locale}
+                control={(props) => (
+                  <select
+                    {...props}
+                    ref={selector}
+                    value={choice}
+                    aria-disabled={form.busy || undefined}
+                    onChange={(event) => {
+                      if (form.busy) return;
+                      const next = locales.find(
+                        (locale) => locale === event.currentTarget.value,
+                      );
+                      if (next) setChoice(next);
+                      receipt.clear();
+                    }}
+                  >
+                    {locales.map((locale) => (
+                      <option key={locale} value={locale}>
+                        {locale === "en"
+                          ? t("projects:languages.en")
+                          : t("projects:languages.zh-CN")}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              />
+              <PrimaryAction type="submit" aria-disabled={form.busy || !dirty}>
+                {form.busy ? t("patterns:saving") : t("patterns:save")}
+              </PrimaryAction>
+            </div>
             {form.error && !fields.locale && (
               <Notice tone="warning">{form.error.message}</Notice>
             )}
-            {saved && !dirty && (
-              <Notice tone="success">{t("patterns:saved")}</Notice>
-            )}
-            <div className={styles.formActions}>
-              <button
-                className={styles.primary}
-                type="submit"
-                disabled={form.busy || !dirty}
-              >
-                {form.busy ? t("patterns:saving") : t("patterns:save")}
-              </button>
-            </div>
+            <SavedReceipt revision={receipt.revision} />
           </FormSection>
         </form>
-        <section>
-          <h2>{t("projects:account.security")}</h2>
+        <FormSection title={t("projects:account.security")}>
           <Link to="/password">{t("auth:changePassword")}</Link>
-        </section>
+        </FormSection>
       </div>
     </AccountPage>
   );

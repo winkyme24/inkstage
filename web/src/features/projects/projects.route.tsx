@@ -9,7 +9,7 @@ registerNavigation({
   id: "projects",
   area: "account",
   route: "/projects",
-  labelKey: "projects:title",
+  labelKey: "projects:navigation",
   order: 10,
 });
 registerNavigation({

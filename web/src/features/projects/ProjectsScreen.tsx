@@ -3,21 +3,23 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
+import { ApiError } from "../../api/errors";
 import type { components } from "../../api/schema";
-import { SelectionList } from "../../shared/Collection";
+import { PrimaryAction, QuietAction } from "../../shared/Actions";
+import { Pagination, SelectionList } from "../../shared/Collection";
 import { ConfirmDialog } from "../../shared/Dialog";
 import { Notice } from "../../shared/Notice";
 import { EmptyState, ErrorState } from "../../shared/RegionStates";
 import { AccountPage } from "../../shared/ScreenLayout";
 import { useApi } from "../../shell/api-context";
 import { forgetProject, projectPath } from "../../shell/last-project";
-import { useNotify } from "../../shell/notifications";
 import { useSignedInUser } from "../../shell/user-context";
 import { visibleError } from "./form";
+import { writingLanguageName } from "./languages";
 import { projectListKeys } from "./keys";
 import { ProjectImportDialog, ProjectNameDialog } from "./ProjectForms";
 import styles from "./Projects.module.css";
@@ -36,16 +38,28 @@ function ProjectList({
   empty,
   onOpen,
   frame,
+  focusWhenEmpty,
 }: {
   deleted?: boolean;
   actions: (project: ListedProject) => ReactNode;
   empty: ReactNode;
   onOpen?: (id: string) => void;
-  frame?: (content: ReactNode, showActions: boolean) => ReactNode;
+  focusWhenEmpty?: () => HTMLElement | null;
+  frame?: (
+    content: ReactNode,
+    view: {
+      withHeading: boolean;
+      pending: boolean;
+      paging?: ReactNode;
+      compact: boolean;
+    },
+  ) => ReactNode;
 }) {
   const { t, i18n } = useTranslation();
   const api = useApi();
   const [page, setPage] = useState(1);
+  const region = useRef<HTMLDivElement>(null);
+  const retrying = useRef(false);
   const list = useQuery({
     queryKey: projectListKeys.page(deleted, page),
     queryFn: async ({ signal }) =>
@@ -54,6 +68,7 @@ function ProjectList({
           params: {
             query: {
               deleted,
+              newest_first: !deleted,
               offset: (page - 1) * pageSize,
               limit: pageSize + 1,
             },
@@ -63,6 +78,12 @@ function ProjectList({
       ).data ?? [],
     placeholderData: keepPreviousData,
   });
+  useLayoutEffect(() => {
+    if (!retrying.current || list.isFetching) return;
+    retrying.current = false;
+    if (document.activeElement === document.body)
+      (region.current ?? focusWhenEmpty?.())?.focus();
+  }, [list.isFetching, focusWhenEmpty]);
   useEffect(() => {
     if (page > 1 && list.data?.length === 0 && !list.isPlaceholderData) {
       setPage(page - 1);
@@ -70,14 +91,7 @@ function ProjectList({
   }, [list.data, list.isPlaceholderData, page]);
 
   const date = new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium" });
-  const languages = new Intl.DisplayNames(i18n.language, { type: "language" });
   const rows = (list.data ?? []).slice(0, pageSize).map((project) => {
-    let writingLanguage = project.writing_language;
-    try {
-      writingLanguage = languages.of(writingLanguage) ?? writingLanguage;
-    } catch (error) {
-      if (!(error instanceof RangeError)) throw error;
-    }
     const when =
       deleted && "deleted_at" in project
         ? project.deleted_at
@@ -87,33 +101,53 @@ function ProjectList({
       title: project.name,
       language: project.writing_language,
       stamp: Array.from(project.name.trim())[0]?.toLocaleUpperCase(),
-      meta: (
-        <>
-          <span>{writingLanguage}</span>
-          <time dateTime={when}>
-            {deleted
-              ? t("projects:deletedAt", { date: date.format(new Date(when)) })
-              : t("projects:updatedAt", { date: date.format(new Date(when)) })}
-          </time>
-        </>
+      description: writingLanguageName(
+        t,
+        i18n.language,
+        project.writing_language,
+      ),
+      time: (
+        <time dateTime={when}>
+          {deleted
+            ? t("projects:deletedAt", { date: date.format(new Date(when)) })
+            : t("projects:updatedAt", { date: date.format(new Date(when)) })}
+        </time>
       ),
       actions: actions(project),
     };
   });
   const hasNext = (list.data?.length ?? 0) > pageSize;
+  const compact = page > 1 || hasNext || rows.length === pageSize;
   function turn(change: number) {
     if (!list.isPlaceholderData) setPage((current) => current + change);
   }
 
   const failure = list.error && visibleError(list.error);
+  const paging =
+    page > 1 || hasNext
+      ? {
+          page,
+          onPrevious: page > 1 ? () => turn(-1) : undefined,
+          onNext: hasNext ? () => turn(1) : undefined,
+        }
+      : undefined;
   const content = (
-    <>
+    <div
+      ref={region}
+      tabIndex={-1}
+      role="region"
+      aria-label={deleted ? t("projects:trash") : t("projects:title")}
+    >
       {failure && (
         <div className={styles.loadRegion}>
           <ErrorState
             heading="h2"
             message={failure.message}
-            retry={() => void list.refetch()}
+            retry={() => {
+              retrying.current = true;
+              region.current?.focus();
+              void list.refetch();
+            }}
           />
         </div>
       )}
@@ -122,11 +156,8 @@ function ProjectList({
           label={deleted ? t("projects:trash") : t("projects:activeList")}
           rows={rows}
           onSelect={onOpen}
-          density={
-            page > 1 || hasNext || rows.length === pageSize
-              ? "compact"
-              : undefined
-          }
+          density={compact ? "compact" : "regular"}
+          layout="project"
           state={
             list.isPending
               ? "loading"
@@ -135,20 +166,20 @@ function ProjectList({
                 : "ready"
           }
           empty={failure ? undefined : empty}
-          paging={
-            page > 1 || hasNext
-              ? {
-                  page,
-                  onPrevious: page > 1 ? () => turn(-1) : undefined,
-                  onNext: hasNext ? () => turn(1) : undefined,
-                }
-              : undefined
-          }
+          paging={frame ? undefined : paging}
         />
       )}
-    </>
+    </div>
   );
-  return frame ? frame(content, rows.length > 0 || Boolean(failure)) : content;
+  const withHeading = list.isPending || rows.length > 0 || Boolean(failure);
+  return frame
+    ? frame(withHeading ? content : null, {
+        withHeading,
+        pending: list.isPending,
+        compact,
+        paging: paging && <Pagination {...paging} />,
+      })
+    : content;
 }
 
 export function ProjectsScreen() {
@@ -156,17 +187,32 @@ export function ProjectsScreen() {
   const api = useApi();
   const cache = useQueryClient();
   const user = useSignedInUser();
-  const notify = useNotify();
   const navigate = useNavigate();
+  const location = useLocation();
+  const scope = useRef("");
+  useLayoutEffect(() => {
+    scope.current = location.key;
+    return () => {
+      scope.current = "";
+    };
+  }, [location.key]);
   const [action, setAction] = useState<Action>();
   const [showDeleted, setShowDeleted] = useState(false);
+  const [receipt, setReceipt] = useState<string>();
   const deletedId = useId();
+  const focusTarget = useRef<HTMLButtonElement>(null);
+  const replaceFocus = useRef(false);
+  function restoreFocus() {
+    if (!replaceFocus.current) return null;
+    replaceFocus.current = false;
+    return focusTarget.current;
+  }
 
   function close() {
     setAction(undefined);
   }
   function changed() {
-    void cache.invalidateQueries({ queryKey: projectListKeys.all });
+    return cache.invalidateQueries({ queryKey: projectListKeys.all });
   }
   function open(id: string) {
     void navigate(projectPath(id));
@@ -174,10 +220,12 @@ export function ProjectsScreen() {
 
   async function save(input: ProjectInput) {
     if (!action) return;
+    const start = scope.current;
     try {
       if (action.kind === "create") {
         const { data } = await api.POST("/api/projects", { body: input });
-        changed();
+        void changed();
+        if (scope.current !== start) return;
         close();
         if (data) open(data.id);
       } else if (action.kind === "rename") {
@@ -185,22 +233,35 @@ export function ProjectsScreen() {
           params: { path: { identifier: action.project.id } },
           body: { name: input.name },
         });
-        changed();
+        void changed();
         void cache.invalidateQueries({
           queryKey: projectListKeys.project(action.project.id),
         });
         close();
-        notify.saved();
+        setReceipt(t("patterns:saved"));
       }
     } catch (error) {
       const failure = visibleError(error);
-      if (failure?.code === "network" || failure?.code === "unexpected") {
-        changed();
+      if (
+        failure &&
+        ["network", "unexpected", "not_found"].includes(failure.code)
+      ) {
+        if (failure.code === "not_found" && action.kind === "rename") {
+          replaceFocus.current = true;
+          forgetProject(user.id, action.project.id);
+        }
+        await changed();
         if (action.kind === "rename")
           void cache.invalidateQueries({
             queryKey: projectListKeys.project(action.project.id),
           });
       }
+      if (failure?.code === "not_found" && action.kind === "rename")
+        throw new ApiError(
+          failure.status,
+          failure.code,
+          t("projects:alreadyDeleted"),
+        );
       throw error;
     }
   }
@@ -213,97 +274,126 @@ export function ProjectsScreen() {
       await api.DELETE("/api/projects/{identifier}", { params });
       forgetProject(user.id, project.id);
     }
-    changed();
+    replaceFocus.current = true;
+    await changed();
     void cache.invalidateQueries({
       queryKey: projectListKeys.project(project.id),
     });
     close();
-    notify.saved();
+    setReceipt(restore ? t("projects:restored") : t("projects:removed"));
+  }
+
+  function startAction(next: Action) {
+    setReceipt(undefined);
+    setAction(next);
   }
 
   const starts = (
     <div className={styles.rowActions}>
-      <button
-        className={styles.primary}
-        type="button"
-        onClick={() => setAction({ kind: "create" })}
-      >
-        {t("projects:create")}
-      </button>
-      <button type="button" onClick={() => setAction({ kind: "import" })}>
+      <QuietAction onClick={() => startAction({ kind: "import" })}>
         {t("projects:import")}
-      </button>
+      </QuietAction>
+      <PrimaryAction onClick={() => startAction({ kind: "create" })}>
+        <span aria-hidden="true">＋ </span>
+        {t("projects:create")}
+      </PrimaryAction>
     </div>
   );
+  const saved = receipt && (
+    <p className={styles.receipt} role="status">
+      <span aria-hidden="true">✓ </span>
+      {receipt}
+    </p>
+  );
+  function deletedProjects(paging?: ReactNode) {
+    return (
+      <section>
+        <div className={styles.listFooter}>
+          <QuietAction
+            ref={focusTarget}
+            aria-controls={deletedId}
+            aria-expanded={showDeleted}
+            onClick={() => setShowDeleted((open) => !open)}
+          >
+            {t("projects:trash")}
+          </QuietAction>
+          {paging}
+        </div>
+        <div id={deletedId}>
+          {showDeleted && (
+            <ProjectList
+              deleted
+              empty={<p>{t("projects:trashEmpty")}</p>}
+              actions={(project) => (
+                <QuietAction
+                  aria-label={t("projects:restoreNamed", {
+                    name: project.name,
+                  })}
+                  onClick={() => startAction({ kind: "restore", project })}
+                >
+                  {t("projects:restore")}
+                </QuietAction>
+              )}
+            />
+          )}
+        </div>
+      </section>
+    );
+  }
 
   return (
     <div className={styles.list}>
       <ProjectList
         onOpen={open}
-        frame={(list, showActions) => (
-          <AccountPage
-            title={t("projects:title")}
-            actions={showActions ? starts : undefined}
-          >
-            {list}
-            <section className={styles.deleted}>
-              <button
-                type="button"
-                aria-controls={deletedId}
-                aria-expanded={showDeleted}
-                onClick={() => setShowDeleted((open) => !open)}
-              >
-                {t("projects:trash")}
-              </button>
-              <div id={deletedId}>
-                {showDeleted && (
-                  <ProjectList
-                    deleted
-                    empty={<p>{t("projects:trashEmpty")}</p>}
-                    actions={(project) => (
-                      <button
-                        type="button"
-                        aria-label={t("projects:restoreNamed", {
-                          name: project.name,
-                        })}
-                        onClick={() => setAction({ kind: "restore", project })}
-                      >
-                        {t("projects:restore")}
-                      </button>
-                    )}
-                  />
-                )}
-              </div>
-            </section>
-          </AccountPage>
+        focusWhenEmpty={() => focusTarget.current}
+        empty={null}
+        frame={(list, { withHeading, pending, paging, compact }) => (
+          <div className={compact ? styles.compact : undefined}>
+            <AccountPage
+              title={withHeading ? t("projects:title") : undefined}
+              actions={withHeading && !pending ? starts : undefined}
+            >
+              {withHeading ? (
+                <>
+                  {list}
+                  {saved}
+                  {deletedProjects(paging)}
+                </>
+              ) : (
+                <EmptyState
+                  illustrated
+                  standalone
+                  title={t("projects:title")}
+                  description={t("projects:empty.description")}
+                  actions={starts}
+                  afterActions={
+                    <>
+                      {saved}
+                      {deletedProjects()}
+                    </>
+                  }
+                />
+              )}
+            </AccountPage>
+          </div>
         )}
         actions={(project) => (
           <div className={styles.rowActions}>
-            <button
-              type="button"
+            <QuietAction
               aria-label={t("projects:renameNamed", { name: project.name })}
-              onClick={() => setAction({ kind: "rename", project })}
+              onClick={() => startAction({ kind: "rename", project })}
             >
               {t("projects:renameAction")}
-            </button>
-            <button
-              type="button"
+            </QuietAction>
+            <QuietAction
+              destructive
               aria-label={t("projects:deleteNamed", { name: project.name })}
-              onClick={() => setAction({ kind: "delete", project })}
+              onClick={() => startAction({ kind: "delete", project })}
             >
               {t("projects:deleteAction")}
-            </button>
+            </QuietAction>
           </div>
         )}
-        empty={
-          <EmptyState
-            heading="h2"
-            illustrated
-            title={t("projects:empty.title")}
-            description={t("projects:empty.description")}
-            actions={starts}
-          />
-        }
       />
       {action?.kind === "create" && (
         <ProjectNameDialog close={close} save={save} />
@@ -314,17 +404,32 @@ export function ProjectsScreen() {
           project={action.project}
           close={close}
           save={save}
+          restoreFocus={restoreFocus}
         />
       )}
       {action?.kind === "import" && (
-        <ProjectImportDialog close={close} changed={changed} />
+        <ProjectImportDialog
+          close={close}
+          changed={() => void changed()}
+          restoreFocus={restoreFocus}
+          onImported={() => {
+            replaceFocus.current = true;
+          }}
+        />
       )}
       {(action?.kind === "delete" || action?.kind === "restore") && (
         <ProjectDeletionDialog
           project={action.project}
           restoring={action.kind === "restore"}
           close={close}
-          changed={changed}
+          changed={() => void changed()}
+          restoreFocus={restoreFocus}
+          onMissing={async () => {
+            replaceFocus.current = true;
+            if (action.kind === "delete")
+              forgetProject(user.id, action.project.id);
+            await changed();
+          }}
           confirm={() =>
             changeDeletion(action.project, action.kind === "restore")
           }
@@ -340,12 +445,16 @@ function ProjectDeletionDialog({
   close,
   changed,
   confirm,
+  restoreFocus,
+  onMissing,
 }: {
   project: Project;
   restoring: boolean;
   close: () => void;
   changed: () => void;
   confirm: () => Promise<void>;
+  restoreFocus: () => HTMLElement | null;
+  onMissing: () => Promise<void>;
 }) {
   const { t } = useTranslation();
   const api = useApi();
@@ -391,6 +500,7 @@ function ProjectDeletionDialog({
         if (!open) close();
       }}
       busy={exporting}
+      restoreFocus={restoreFocus}
       title={
         restoring
           ? t("projects:restoreNamed", { name: project.name })
@@ -411,20 +521,28 @@ function ProjectDeletionDialog({
           const failure = visibleError(error);
           if (failure?.code === "network" || failure?.code === "unexpected")
             changed();
-          setError(failure?.message);
+          if (failure?.code === "not_found") {
+            await onMissing();
+            setError(
+              restoring
+                ? t("projects:alreadyRestored")
+                : t("projects:alreadyDeleted"),
+            );
+          } else setError(failure?.message);
           return false;
         }
       }}
+      beforeConfirm={
+        !restoring && (
+          <QuietAction
+            aria-disabled={exporting || undefined}
+            onClick={() => void exportBundle()}
+          >
+            {exporting ? t("projects:exporting") : t("projects:exportFirst")}
+          </QuietAction>
+        )
+      }
     >
-      {!restoring && (
-        <button
-          type="button"
-          disabled={exporting}
-          onClick={() => void exportBundle()}
-        >
-          {exporting ? t("projects:exporting") : t("projects:exportFirst")}
-        </button>
-      )}
       {error && <Notice tone="warning">{error}</Notice>}
     </ConfirmDialog>
   );

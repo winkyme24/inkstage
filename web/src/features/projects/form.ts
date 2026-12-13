@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { ApiError } from "../../api/errors";
 
@@ -15,10 +15,19 @@ export function visibleError(error: unknown): ApiError | undefined {
 }
 
 export function useScreenForm(dirty: boolean) {
+  const element = useRef<HTMLFormElement>(null);
   const composing = useRef(false);
   const running = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError>();
+  useLayoutEffect(() => {
+    if (!error) return;
+    const form = element.current;
+    (
+      form?.querySelector<HTMLElement>('[aria-invalid="true"]') ??
+      form?.querySelector<HTMLElement>("input, select, button")
+    )?.focus();
+  }, [error]);
 
   useEffect(() => {
     if (!dirty && !busy) return;
@@ -47,6 +56,7 @@ export function useScreenForm(dirty: boolean) {
   }
 
   return {
+    element,
     busy,
     error,
     submit,

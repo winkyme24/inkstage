@@ -121,8 +121,9 @@ export function SelectionList({
                       {row.title}
                     </button>
                   ) : (
-                    <p className={styles.listTitle}
-                      lang={row.language}>{row.title}</p>
+                    <p className={styles.listTitle} lang={row.language}>
+                      {row.title}
+                    </p>
                   )}
                   {row.description && (
                     <div className={styles.listMeta}>{row.description}</div>

@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import type { DefaultBodyType, PathParams } from "msw";
 import { File as NodeFile } from "node:buffer";
+import { useNavigate } from "react-router";
 import { expect, it, vi } from "vitest";
 import type { components } from "../src/api/schema";
 import { lastOpenedProject, rememberProject } from "../src/shell/last-project";
@@ -57,14 +58,16 @@ it("keeps the loading frame and illustrates the empty list", async () => {
     return HttpResponse.json<ListedProject[]>([]);
   });
   expect(
-    await screen.findByRole("heading", { name: "Projects" }),
+    await screen.findByRole("heading", { name: "Project list" }),
   ).toBeVisible();
   expect(screen.getByRole("status", { name: /^Loading/u })).toBeVisible();
   respond();
   expect(
-    await screen.findByRole("heading", { name: "No projects yet" }),
+    await screen.findByRole("heading", { name: "Project list" }),
   ).toBeVisible();
-  expect(screen.getByRole("button", { name: "New project" })).toBeVisible();
+  expect(
+    await screen.findByRole("button", { name: "New project" }),
+  ).toBeVisible();
   expect(
     screen.getByRole("button", { name: "Import project file" }),
   ).toBeVisible();
@@ -85,6 +88,7 @@ it("retries a failed load and shows exactly ten projects before the last page", 
       return error(500, "internal_error", "List could not load");
     }
     const search = new URL(request.url).searchParams;
+    expect(search.get("newest_first")).toBe("true");
     const offset = Number(search.get("offset"));
     const limit = Number(search.get("limit"));
     requests.push(offset);
@@ -98,6 +102,9 @@ it("retries a failed load and shows exactly ten projects before the last page", 
   );
   await user.click(screen.getByRole("button", { name: "Try again" }));
   await screen.findByRole("button", { name: "Draft 10" });
+  await waitFor(() =>
+    expect(screen.getByRole("region", { name: "Project list" })).toHaveFocus(),
+  );
   expect(screen.queryByRole("button", { name: "Draft 11" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Previous page" })).toBeNull();
   await accessible(container);
@@ -146,6 +153,7 @@ it("preserves typed input on create failure and sends it to the outline after su
     "Name rejected",
   );
   expect(field).toHaveValue("Quiet harbor");
+  expect(field).toHaveFocus();
   expect(create).toHaveBeenCalledTimes(1);
   await user.click(within(dialog).getByRole("button", { name: "New project" }));
   expect(
@@ -153,8 +161,47 @@ it("preserves typed input on create failure and sends it to the outline after su
   ).toBeVisible();
   expect(create).toHaveBeenLastCalledWith({
     name: "Quiet harbor",
-    writing_language: "zh-CN",
+    writing_language: "en",
   });
+});
+
+it("keeps the author on the account page if a pending create finishes after they leave", async () => {
+  let finish: () => void = () => {};
+  const pending = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const started = vi.fn();
+  server.use(
+    http.post(endpoint, async () => {
+      started();
+      await pending;
+      return HttpResponse.json(project, { status: 201 });
+    }),
+    http.get(endpoint, () => HttpResponse.json([])),
+  );
+  mockSignedIn();
+  let leave: () => void = () => {};
+  function Probe() {
+    const navigate = useNavigate();
+    leave = () => void navigate("/me/account");
+    return null;
+  }
+  await renderWithProviders({ probe: <Probe /> });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "New project" }));
+  await user.type(
+    await screen.findByRole("textbox", { name: "Project name" }),
+    "Quiet harbor{Enter}",
+  );
+  await waitFor(() => expect(started).toHaveBeenCalledOnce());
+  leave();
+  await screen.findByRole("heading", { name: "Account" });
+  const response = new Promise<void>((resolve) => {
+    server.events.once("response:mocked", () => resolve());
+  });
+  finish();
+  await response;
+  expect(screen.getByRole("heading", { name: "Account" })).toBeVisible();
 });
 
 it("renames only the name, deletes, forgets the remembered project and restores it", async () => {
@@ -210,7 +257,12 @@ it("renames only the name, deletes, forgets the remembered project and restores 
   await user.click(
     within(removal).getByRole("button", { name: "Delete project" }),
   );
-  await screen.findByRole("heading", { name: "No projects yet" });
+  expect(await screen.findByText("Project deleted")).toBeVisible();
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "Recently deleted projects" }),
+    ).toHaveFocus(),
+  );
   expect(lastOpenedProject(account.id)).toBeNull();
   await user.click(
     screen.getByRole("button", { name: "Recently deleted projects" }),
@@ -224,12 +276,82 @@ it("renames only the name, deletes, forgets the remembered project and restores 
   expect(
     await screen.findByRole("button", { name: "Quiet harbor" }),
   ).toBeVisible();
+  expect(screen.getByText("Project restored")).toBeVisible();
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "Recently deleted projects" }),
+    ).toHaveFocus(),
+  );
 });
+
+it("offers named writing languages first in Chinese and asks before discarding a name", async () => {
+  mockSignedIn({ ...account, locale: "zh-CN" });
+  server.use(http.get(endpoint, () => HttpResponse.json([])));
+  await renderWithProviders({ browserLanguage: "zh-CN" });
+  const user = userEvent.setup();
+  const opener = await screen.findByRole("button", { name: "新建项目" });
+  await user.click(opener);
+  const dialog = await screen.findByRole("dialog", { name: "新建项目" });
+  const select = within(dialog).getByRole("combobox", { name: "写作语言" });
+  expect(within(select).getAllByRole("option")[0]).toHaveTextContent(
+    "简体中文",
+  );
+  await user.selectOptions(select, "other");
+  expect(
+    within(dialog).getByRole("textbox", { name: "语言代码" }),
+  ).toBeVisible();
+  await user.type(
+    within(dialog).getByRole("textbox", { name: "项目名" }),
+    "潮声",
+  );
+  await user.keyboard("{Escape}");
+  const discard = await screen.findByRole("dialog", { name: "舍弃修改？" });
+  await user.click(within(discard).getByRole("button", { name: "舍弃修改" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() => expect(opener).toHaveFocus());
+});
+
+it.each(["Rename", "Delete"])(
+  "refreshes a project deleted elsewhere after %s fails",
+  async (action) => {
+    let active = true;
+    const missing = () => {
+      active = false;
+      return error(404, "not_found", "Resource not found");
+    };
+    server.use(
+      http.patch(url(`/api/projects/${project.id}`), missing),
+      http.delete(url(`/api/projects/${project.id}`), missing),
+    );
+    await projectPage(() => HttpResponse.json(active ? [project] : []));
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole("button", { name: `${action} ${project.name}` }),
+    );
+    const dialog = screen.getByRole("dialog");
+    const button = within(dialog).getByRole("button", {
+      name: action === "Rename" ? "Save" : "Delete project",
+    });
+    await user.click(button);
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "This project has already been deleted.",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Close" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: project.name })).toBeNull(),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Recently deleted projects" }),
+      ).toHaveFocus(),
+    );
+  },
+);
 
 it.each([
   [413, "import.too_large", "File is too large"],
-  [422, "import.unsupported_version", "Unsupported version"],
-  [422, "validation_failed", "Invalid project content"],
+  [422, "import.unsupported_version", "Update Inkstage and try again."],
+  [422, "validation_failed", "Choose the .json file exported from Inkstage."],
 ])(
   "shows the %s %s import error inside the dialog",
   async (status, code, message) => {
@@ -251,7 +373,7 @@ it.each([
       within(dialog).getByLabelText<HTMLInputElement>("Project file");
     await user.upload(input, file);
     await user.click(
-      within(dialog).getByRole("button", { name: "Import project file" }),
+      within(dialog).getByRole("button", { name: "Import as new project" }),
     );
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(message);
     expect(input.files?.item(0)).toBe(file);
@@ -267,8 +389,13 @@ it("shows import counts and dropped references and refreshes the project list", 
     dropped_references: [
       {
         record: "00000000-0000-4000-8000-000000000090",
-        field: "entity_ids",
+        field: "entity_ids.0",
         target: "22222222-0000-4000-8000-000000000010",
+      },
+      {
+        record: "00000000-0000-4000-8000-000000000091",
+        field: "data.parent_place_id",
+        target: "33333333-0000-4000-8000-000000000010",
       },
     ],
   };
@@ -292,18 +419,44 @@ it("shows import counts and dropped references and refreshes the project list", 
   const dialog = screen.getByRole("dialog");
   await user.upload(
     within(dialog).getByLabelText("Project file"),
-    projectFile(),
+    projectFile(
+      JSON.stringify({
+        outline_nodes: [
+          {
+            id: "00000000-0000-4000-8000-000000000090",
+            title: "Rain at the window",
+          },
+        ],
+        entities: [
+          {
+            id: "00000000-0000-4000-8000-000000000091",
+            name: "Old storehouse",
+          },
+        ],
+      }),
+    ),
   );
   await user.type(
     within(dialog).getByRole("textbox", { name: "Project name (optional)" }),
     "Fresh notebook",
   );
   await user.click(
-    within(dialog).getByRole("button", { name: "Import project file" }),
+    within(dialog).getByRole("button", { name: "Import as new project" }),
   );
-  const done = await screen.findByRole("dialog", { name: "Project imported" });
+  const done = await screen.findByRole("dialog", {
+    name: "Imported “Fresh notebook”",
+  });
   expect(within(done).getByText("Outline nodes · 2")).toBeVisible();
-  expect(within(done).getByText(/entity_ids → 22222222/u)).toBeVisible();
+  expect(
+    within(done).getByText(
+      "Card 1 linked to “Rain at the window” is missing (22222222).",
+    ),
+  ).toBeVisible();
+  expect(
+    within(done).getByText(
+      "The parent location of “Old storehouse” is missing (33333333).",
+    ),
+  ).toBeVisible();
   expect(
     within(done).getByRole("link", { name: "Open new project" }),
   ).toHaveAttribute("href", `/p/${project.id}`);
@@ -337,7 +490,9 @@ it("applies account language only on a successful save and reuses the password r
     path: "/me/account",
   });
   const user = userEvent.setup();
-  const select = await screen.findByRole("combobox", { name: "Language" });
+  const select = await screen.findByRole("combobox", {
+    name: "Interface language",
+  });
   await user.selectOptions(select, "zh-CN");
   expect(language.language).toBe("en");
   await user.click(screen.getByRole("button", { name: "Save" }));
@@ -346,10 +501,12 @@ it("applies account language only on a successful save and reuses the password r
   );
   expect(language.language).toBe("en");
   expect(select).toHaveValue("zh-CN");
+  expect(select).toHaveFocus();
   accept = true;
   await user.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(language.language).toBe("zh-CN"));
   expect(await screen.findByRole("heading", { name: "账号" })).toBeVisible();
+  expect(select).toHaveFocus();
   expect(patch).toHaveBeenLastCalledWith({ locale: "zh-CN" });
   await accessible(container);
   await user.click(screen.getByRole("link", { name: "修改密码" }));
