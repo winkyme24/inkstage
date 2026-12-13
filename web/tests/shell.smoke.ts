@@ -110,7 +110,14 @@ test("keeps not-found and project status panels inset and compact", async ({
     await route.continue();
   });
   try {
-    await page.goto(`/p/${project}`);
+    await Promise.all([
+      page.waitForRequest(
+        (request) =>
+          new URL(request.url()).pathname === `/api/projects/${project}`,
+      ),
+      page.goto(`/p/${project}`),
+    ]);
+    await expect(header).toBeVisible();
     await expectInset(main.getByRole("status"));
   } finally {
     release();
