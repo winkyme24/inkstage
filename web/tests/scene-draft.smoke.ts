@@ -119,6 +119,9 @@ test("keeps composing through failed refreshes and reopens on the latest save", 
   const first = "钟响了。";
   await prose.fill(first);
   await prose.press("Control+s");
+  await expect(
+    page.getByRole("status").filter({ hasText: /\bSaved\b/u }),
+  ).toBeVisible();
   await prose.dispatchEvent("compositionstart");
   await page.evaluate(() =>
     window.dispatchEvent(new Event("visibilitychange")),
@@ -227,7 +230,8 @@ test("drops stale draft answers and measures typing on a 30,000-character sheet"
   );
   const timings = await prose.evaluate(async (element) => {
     const area = element as HTMLTextAreaElement;
-    const samples = [];
+    const processing: number[] = [];
+    const frames: number[] = [];
     const setValue = Object.getOwnPropertyDescriptor(
       HTMLTextAreaElement.prototype,
       "value",
@@ -240,18 +244,19 @@ test("drops stale draft answers and measures typing on a 30,000-character sheet"
         new InputEvent("input", { bubbles: true, inputType: "insertText" }),
       );
       area.getBoundingClientRect();
+      processing.push(performance.now() - start);
       await new Promise<void>((resolve) =>
         requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
       );
-      samples.push(performance.now() - start);
+      frames.push(performance.now() - start);
     }
-    return samples;
+    return { processing, frames };
   });
   expect(previous).toBeGreaterThan(768);
+  const timing = (samples: number[]) =>
+    `mean ${(samples.reduce((sum, sample) => sum + sample, 0) / samples.length).toFixed(1)} ms, max ${Math.max(...samples).toFixed(1)} ms`;
   console.log(
-    `30,000 characters, Chromium input to second frame: mean ${(
-      timings.reduce((sum, sample) => sum + sample, 0) / timings.length
-    ).toFixed(1)} ms, max ${Math.max(...timings).toFixed(1)} ms`,
+    `30,000 characters, Chromium input and layout: ${timing(timings.processing)}. Input to second frame: ${timing(timings.frames)}.`,
   );
 });
 
