@@ -52,7 +52,7 @@ from app.services.scene_context_data import SCENE_RUN_TOOLS
 from app.services.scene_generation import prepare_scene_generation
 from app.services.scenes import SceneStore
 from app.services.screenplay_outcomes import (
-    ScreenplaySceneOutcome,
+    ScreenplaySceneResult,
     screenplay_scene_outcomes,
 )
 from app.services.screenplay_runs import (
@@ -268,7 +268,7 @@ class SceneWriteProgress(BaseModel):
 class RunDetail(RunWithCost):
     items: list[ItemOutput]
     writing: SceneWriteProgress | None = None
-    scene_outcomes: list[ScreenplaySceneOutcome] = Field(
+    scene_outcomes: list[ScreenplaySceneResult] = Field(
         default_factory=list, exclude_if=lambda value: not value
     )
 
@@ -365,6 +365,10 @@ async def enqueue(
                 error_message(request, "scenes.extra_remarks_delimiter"),
                 error_message(request, "scenes.base_erased"),
                 error_message(request, "scenes.adaptation_cut"),
+                expected_context=data.scene_submission.context_digest
+                if data.scene_submission is not None
+                else None,
+                tier=data.options.screenplay_tier or "strong",
             )
     assist.runner.spawn(
         run.id,
@@ -380,7 +384,9 @@ async def preview_adaptation(
     data: ScreenplaySelection, store: ReadStore, request: Request
 ) -> ScreenplayPreview:
     prompts = await run_in_threadpool(screenplay_prompts)
-    return await screenplay_preview(store, data.scene_ids, prompts, service(request).ai)
+    return await screenplay_preview(
+        store, data.scene_ids, prompts, service(request).ai, data.tier
+    )
 
 
 @router.get("")

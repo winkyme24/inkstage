@@ -5,12 +5,28 @@ export const sceneKeys = {
   detail: (project: string, id: string) =>
     keys.projectData(project, "scenes", "detail", id),
   deleted: (project: string) => keys.projectData(project, "scenes", "deleted"),
-  draft: (project: string, id: string) =>
-    keys.projectData(project, "scenes", "draft", id),
-  versions: (project: string, id: string) =>
-    keys.projectData(project, "scenes", "versions", id),
-  version: (project: string, id: string, version: string) =>
-    keys.projectData(project, "scenes", "versions", id, version),
+  draft: (project: string, id: string, format?: "prose" | "screenplay") =>
+    keys.projectData(
+      project,
+      "scenes",
+      "draft",
+      id,
+      ...(format === "screenplay" ? [format] : []),
+    ),
+  versions: (project: string, id: string, format?: "prose" | "screenplay") =>
+    keys.projectData(
+      project,
+      "scenes",
+      "versions",
+      id,
+      ...(format === "screenplay" ? [format] : []),
+    ),
+  version: (
+    project: string,
+    id: string,
+    version: string,
+    format?: "prose" | "screenplay",
+  ) => [...sceneKeys.versions(project, id, format), version],
   runs: (project: string, id: string) =>
     keys.projectData(project, "scenes", "runs", id),
   run: (project: string, id: string, run: string) =>

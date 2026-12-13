@@ -12,7 +12,7 @@ from sqlalchemy.sql.selectable import Subquery
 from app.ai.catalogue import Provider, line_cost
 from app.ai.metering import calls, usage
 from app.ai.router import AiRouter, Pair
-from app.ai.types import Unit
+from app.ai.types import Tier, Unit
 from app.core.errors import AppError
 from app.core.ownership import read_from_visible
 from app.db.models import AssistRun, ModelCall, UsageEvent
@@ -120,6 +120,7 @@ async def output_quotes(
     lengths: list[int],
     *,
     format: VersionFormat = "prose",
+    tier_override: Tier | None = None,
 ) -> list[OutputQuote]:
     if not lengths:
         return []
@@ -127,7 +128,7 @@ async def output_quotes(
     pairs = [
         pair
         async for pair in ai.usable_pairs(
-            store.session, store.project.owner_id, tier, role
+            store.session, store.project.owner_id, tier_override or tier, role
         )
     ]
     measured: dict[tuple[str, str], EstimateRates | None] = {}

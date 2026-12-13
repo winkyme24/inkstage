@@ -4,6 +4,7 @@ import type { components } from "../../api/schema";
 import type { Draft } from "../../shared/draft-store";
 import type { SceneSummary } from "./scene-data";
 
+export type WritingFormat = "prose" | "screenplay";
 export type ProseDraft = components["schemas"]["DraftResponse"];
 export type ProseFields = { text: string; parent_ids: string[] };
 export type SceneVersion = components["schemas"]["VersionSummary"];
@@ -12,6 +13,7 @@ type VersionSource = components["schemas"]["DraftVersionSource"];
 type Choice = components["schemas"]["VersionChoice"] | KeepVersion;
 
 export const proseResource = "scene-prose";
+export const screenplayResource = "scene-screenplay";
 export const proseLimit = 30_000;
 export const proseFields = (record: ProseDraft): ProseFields => ({
   text: record.text,
@@ -28,10 +30,11 @@ export async function loadProse(
   id: string,
   signal?: AbortSignal,
   deleted?: boolean,
+  format?: WritingFormat,
 ): Promise<ProseDraft> {
   return (
     await api.GET("/api/projects/{project_id}/scenes/{scene_id}/draft", {
-      params: { path: sceneParams(project, id), query: { deleted } },
+      params: { path: sceneParams(project, id), query: { deleted, format } },
       signal,
     })
   ).data!;
@@ -46,10 +49,11 @@ export function draftText(snapshot: Draft): ProseFields {
 }
 
 export async function writeProse(api: Api, draft: Draft): Promise<ProseDraft> {
-  const { projectId, resourceId } = draft.scope;
+  const { projectId, resourceId, resource } = draft.scope;
+  const format = resource === screenplayResource ? "screenplay" : undefined;
   return (
     await api.PUT("/api/projects/{project_id}/scenes/{scene_id}/draft", {
-      params: { path: sceneParams(projectId, resourceId) },
+      params: { path: sceneParams(projectId, resourceId), query: { format } },
       body: { ...draftText(draft), revision: draft.revision },
     })
   ).data!;
@@ -60,10 +64,11 @@ export async function listVersions(
   project: string,
   id: string,
   signal?: AbortSignal,
+  format?: WritingFormat,
 ) {
   return (
     await api.GET("/api/projects/{project_id}/scenes/{scene_id}/versions", {
-      params: { path: sceneParams(project, id) },
+      params: { path: sceneParams(project, id), query: { format } },
       signal,
     })
   ).data!;
@@ -75,12 +80,16 @@ export async function loadVersion(
   id: string,
   version_id: string,
   signal?: AbortSignal,
+  format?: WritingFormat,
 ) {
   return (
     await api.GET(
       "/api/projects/{project_id}/scenes/{scene_id}/versions/{version_id}",
       {
-        params: { path: { ...sceneParams(project, id), version_id } },
+        params: {
+          path: { ...sceneParams(project, id), version_id },
+          query: { format },
+        },
         signal,
       },
     )
@@ -92,10 +101,11 @@ export async function saveVersion(
   project: string,
   id: string,
   body: KeepVersion | (KeepVersion & ProseFields),
+  format?: WritingFormat,
 ) {
   return (
     await api.POST("/api/projects/{project_id}/scenes/{scene_id}/versions", {
-      params: { path: sceneParams(project, id) },
+      params: { path: sceneParams(project, id), query: { format } },
       body,
     })
   ).data;
@@ -108,12 +118,13 @@ export async function replaceProse(
   body:
     | VersionSource
     | (ProseFields & { revision: number; resolve_conflict: true }),
+  format?: WritingFormat,
 ): Promise<ProseDraft> {
   return (
     await api.POST(
       "/api/projects/{project_id}/scenes/{scene_id}/draft/replace",
       {
-        params: { path: sceneParams(project, id) },
+        params: { path: sceneParams(project, id), query: { format } },
         body,
       },
     )
@@ -140,12 +151,29 @@ export async function setChoice(
   ).data!;
 }
 
+export async function setScreenplayChoice(
+  api: Api,
+  project: string,
+  scene: string,
+  body?: Choice,
+) {
+  const path = { ...sceneParams(project, scene), form: "screenplay" as const };
+  const endpoint =
+    "/api/projects/{project_id}/scenes/{scene_id}/adaptations/{form}/chosen";
+  return (
+    body
+      ? await api.PUT(endpoint, { params: { path }, body })
+      : await api.DELETE(endpoint, { params: { path } })
+  ).data!;
+}
+
 export async function saveVersionNote(
   api: Api,
   project: string,
   id: string,
   version: SceneVersion,
   note: string | null,
+  format?: WritingFormat,
 ) {
   return (
     await api.PATCH(
@@ -153,6 +181,7 @@ export async function saveVersionNote(
       {
         params: {
           path: { ...sceneParams(project, id), version_id: version.id },
+          query: { format },
         },
         body: { note, expected_note: version.note },
       },
@@ -165,11 +194,15 @@ export async function eraseVersion(
   project: string,
   id: string,
   version_id: string,
+  format?: WritingFormat,
 ) {
   await api.DELETE(
     "/api/projects/{project_id}/scenes/{scene_id}/versions/{version_id}",
     {
-      params: { path: { ...sceneParams(project, id), version_id } },
+      params: {
+        path: { ...sceneParams(project, id), version_id },
+        query: { format },
+      },
     },
   );
 }

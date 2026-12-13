@@ -410,6 +410,13 @@
       "over_budget": "超出预算",
       "skipped": "已跳过"
     },
+    "ScreenplayLineKind": {
+      "scene": "场景行",
+      "action": "动作",
+      "speech": "台词",
+      "transition": "转场或指示",
+      "cast": "人物"
+    },
     "ScreenplayKind": {
       "film": "电影",
       "series": "连续剧",

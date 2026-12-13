@@ -115,6 +115,7 @@ async def read_context(
     )
     assembly = None
     prose_changed: tuple[UUID, ...] = ()
+    unselected_adaptations: tuple[UUID, ...] = ()
     if "scenes" in info.inputs and layout is not None:
         selected = await assemble_scenes(
             SceneStore(session, project),
@@ -130,6 +131,7 @@ async def read_context(
             selected.placed_ids,
         )
         prose_changed = selected.prose_changed
+        unselected_adaptations = selected.unselected_adaptations
     public_layout = layout if "layout" in info.inputs else None
     messages = request.app.state.messages
     language = (
@@ -156,6 +158,7 @@ async def read_context(
             else {}
         ),
         prose_changed=prose_changed,
+        unselected_adaptations=unselected_adaptations,
     )
     await session.commit()
     return context

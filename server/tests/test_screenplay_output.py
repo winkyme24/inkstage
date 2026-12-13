@@ -92,6 +92,12 @@ def test_screenplay_word_and_text_keep_the_same_script(
     range_text = renderer.render(ctx, "txt", ExportOptions(first=2, last=2))
     assert last in range_text.content.decode("gb18030")
     assert "第三集" not in range_text.content.decode("gb18030")
+    stable_range = ExportOptions(first_scene=second.id, last_scene=second.id)
+    assert renderer.render(ctx, "txt", stable_range) == range_text
+    scoped = renderer.report(ctx, stable_range)
+    assert scoped == range_text.report
+    assert not scoped.unfinished and not scoped.doubtful_lines and not scoped.unplaced
+    assert scoped.prose_changed == [second.id]
 
     document = renderer.render(ctx, "docx", ExportOptions())
     with ZipFile(BytesIO(document.content)) as archive:

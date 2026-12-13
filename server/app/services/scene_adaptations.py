@@ -45,6 +45,24 @@ class SceneAdaptations:
             session, SceneAdaptation, project, SceneAdaptation.form == "screenplay"
         )
 
+    async def newest_generated(self, scene_id: UUID) -> SceneVersion | None:
+        rows = await ProjectChildRepository(
+            self.session,
+            SceneVersion,
+            self.project,
+            (SceneVersion.scene_id == scene_id)
+            & (SceneVersion.format == "screenplay")
+            & SceneVersion.run_id.is_not(None)
+            & SceneVersion.erased_at.is_(None),
+        ).list(
+            limit=1,
+            order_by=(SceneVersion.version_number.desc(),),
+            options=(
+                load_only(SceneVersion.id, SceneVersion.version_number, raiseload=True),
+            ),
+        )
+        return rows[0] if rows else None
+
     async def get(self, scene_id: UUID) -> SceneAdaptation | None:
         await self._scene(scene_id)
         rows = await self.rows.list(
@@ -62,7 +80,9 @@ class SceneAdaptations:
             self.project.id, for_update=True
         )
 
-    async def _save(self, scene_id: UUID, **values: UUID | None) -> SceneAdaptation:
+    async def _save(
+        self, scene_id: UUID, **values: UUID | bool | None
+    ) -> SceneAdaptation:
         row = await self.get(scene_id)
         if row is None:
             return await self.rows.create(
@@ -93,7 +113,10 @@ class SceneAdaptations:
                 SceneStore(self.session, self.project), "screenplay"
             )._record_choice(version)
         result = await self._save(
-            scene_id, chosen_version_id=version_id, checked_version_id=checked
+            scene_id,
+            chosen_version_id=version_id,
+            checked_version_id=checked,
+            checked_explicitly=False,
         )
         await ProjectChildRepository(self.session, Scene, self.project, true()).update(
             scene.id, updated_at=utc_now()
@@ -113,4 +136,8 @@ class SceneAdaptations:
                 & (SceneVersion.format == "prose")
                 & (true() if allow_erased else SceneVersion.erased_at.is_(None)),
             ).get(version_id)
-        return await self._save(scene_id, checked_version_id=version_id)
+        return await self._save(
+            scene_id,
+            checked_version_id=version_id,
+            checked_explicitly=version_id is not None,
+        )

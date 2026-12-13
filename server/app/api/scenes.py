@@ -45,7 +45,7 @@ from app.services.scene_data import (
 )
 from app.services.scene_versions import SceneVersions
 from app.services.scenes import SceneStore
-from app.services.screenplay_reader import read_screenplay
+from app.services.screenplay_reader import ScreenplayLineKind, read_screenplay
 
 router = APIRouter(prefix="/api/projects/{project_id}/scenes")
 
@@ -104,9 +104,19 @@ class VersionSummary(BaseModel):
     unsettled_calls: int | None = None
 
 
+class ScreenplayLinePresentation(StrictFields):
+    kind: ScreenplayLineKind
+    doubtful: bool = False
+    aside: str | None = None
+    voice_over: bool = False
+
+
 class VersionDetail(VersionSummary):
     content: VersionText
     manifest: SceneManifest | None
+    screenplay_lines: list[ScreenplayLinePresentation] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class DraftResponse(DraftText):
@@ -491,7 +501,21 @@ async def get_version(
     row = await SceneVersions(store, format).get_version(
         scene_id, version_id, deleted=deleted
     )
-    return version_detail(row, await version_costs(store, [row]))
+    detail = version_detail(row, await version_costs(store, [row]))
+    if format == "screenplay":
+        people = await screenplay_speakers(store.session, store.project)
+        reading = read_screenplay(detail.content.text, people)
+        doubtful = set(reading.doubtful_lines)
+        detail.screenplay_lines = [
+            ScreenplayLinePresentation(
+                kind=line.kind,
+                doubtful=number in doubtful,
+                aside=line.aside,
+                voice_over=line.voice_over,
+            )
+            for number, line in enumerate(reading.lines, 1)
+        ]
+    return detail
 
 
 @router.patch("/{scene_id}/versions/{version_id}")
@@ -554,9 +578,11 @@ ScreenplayPath = Annotated[ScreenplayForm, Path()]
 
 class ScreenplayState(StrictFields):
     chosen_version_id: UUID | None = None
+    new_version_id: UUID | None = None
     prose_version_id: UUID | None = None
     source_version_id: UUID | None = None
     checked_version_id: UUID | None = None
+    checked_explicitly: bool = False
     status: AdaptationStatus = "not_adapted"
     unfinished: bool = False
     draft_differs: bool = False
@@ -572,8 +598,12 @@ async def adaptation_state(store: SceneStore, scene_id: UUID) -> ScreenplayState
     scene = await store.live.get(scene_id)
     adaptations = SceneAdaptations(store.session, store.project)
     choice = await adaptations.get(scene_id)
+    newest = await adaptations.newest_generated(scene_id)
     if choice is None or choice.chosen_version_id is None:
-        return ScreenplayState(prose_version_id=scene.chosen_version_id)
+        return ScreenplayState(
+            prose_version_id=scene.chosen_version_id,
+            new_version_id=newest.id if newest else None,
+        )
     versions = SceneVersions(store, "screenplay")
     version = await versions.get_version(scene_id, choice.chosen_version_id)
     differs, unfinished = await versions.choice_state(scene_id)
@@ -585,9 +615,19 @@ async def adaptation_state(store: SceneStore, scene_id: UUID) -> ScreenplayState
     )
     return ScreenplayState(
         chosen_version_id=version.id,
+        new_version_id=(
+            newest.id
+            if newest and (newest.version_number or 0) > (version.version_number or 0)
+            else None
+        ),
         prose_version_id=scene.chosen_version_id,
         source_version_id=version.source_version_id,
         checked_version_id=choice.checked_version_id,
+        checked_explicitly=choice.checked_explicitly
+        or (
+            version.source_version_id is not None
+            and choice.checked_version_id is not None
+        ),
         status="prose_changed" if changed else "adapted",
         unfinished=unfinished,
         draft_differs=differs,

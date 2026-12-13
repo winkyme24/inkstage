@@ -414,6 +414,13 @@
       "over_budget": "Over budget",
       "skipped": "Skipped"
     },
+    "ScreenplayLineKind": {
+      "scene": "Scene heading",
+      "action": "Action",
+      "speech": "Dialogue",
+      "transition": "Direction",
+      "cast": "Cast"
+    },
     "ScreenplayKind": {
       "film": "Film",
       "series": "Series",

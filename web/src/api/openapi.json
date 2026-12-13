@@ -6306,6 +6306,14 @@
             },
             "title": "Unplaced",
             "type": "array"
+          },
+          "unselected_adaptations": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Unselected Adaptations",
+            "type": "array"
           }
         },
         "title": "OutputReport",
@@ -7539,7 +7547,7 @@
           },
           "scene_outcomes": {
             "items": {
-              "$ref": "#/components/schemas/ScreenplaySceneOutcome"
+              "$ref": "#/components/schemas/ScreenplaySceneResult"
             },
             "title": "Scene Outcomes",
             "type": "array"
@@ -7830,6 +7838,16 @@
             "default": true,
             "title": "Auto Context",
             "type": "boolean"
+          },
+          "screenplay_tier": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Tier"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "second_review": {
             "default": false,
@@ -9118,6 +9136,50 @@
         "title": "ScreenplayLayoutSettings",
         "type": "object"
       },
+      "ScreenplayLineKind": {
+        "enum": [
+          "scene",
+          "action",
+          "speech",
+          "transition",
+          "cast"
+        ],
+        "type": "string"
+      },
+      "ScreenplayLinePresentation": {
+        "additionalProperties": false,
+        "properties": {
+          "aside": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aside"
+          },
+          "doubtful": {
+            "default": false,
+            "title": "Doubtful",
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ScreenplayLineKind"
+          },
+          "voice_over": {
+            "default": false,
+            "title": "Voice Over",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "ScreenplayLinePresentation",
+        "type": "object"
+      },
       "ScreenplayNoRoom": {
         "additionalProperties": false,
         "properties": {
@@ -9189,6 +9251,10 @@
             "title": "Calls",
             "type": "integer"
           },
+          "context_digest": {
+            "title": "Context Digest",
+            "type": "string"
+          },
           "estimate": {
             "anyOf": [
               {
@@ -9230,6 +9296,7 @@
           }
         },
         "required": [
+          "context_digest",
           "scenes",
           "skipped_scene_ids",
           "no_room",
@@ -9241,36 +9308,6 @@
           "budget_every_run"
         ],
         "title": "ScreenplayPreview",
-        "type": "object"
-      },
-      "ScreenplaySceneOutcome": {
-        "properties": {
-          "outcome": {
-            "$ref": "#/components/schemas/ScreenplayOutcome"
-          },
-          "scene_id": {
-            "format": "uuid",
-            "title": "Scene Id",
-            "type": "string"
-          },
-          "version_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Version Id"
-          }
-        },
-        "required": [
-          "scene_id",
-          "outcome"
-        ],
-        "title": "ScreenplaySceneOutcome",
         "type": "object"
       },
       "ScreenplayScenePreview": {
@@ -9345,6 +9382,63 @@
         "title": "ScreenplayScenePreview",
         "type": "object"
       },
+      "ScreenplaySceneResult": {
+        "properties": {
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "known_cost_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Known Cost Usd"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/ScreenplayOutcome"
+          },
+          "scene_id": {
+            "format": "uuid",
+            "title": "Scene Id",
+            "type": "string"
+          },
+          "unknown_cost_calls": {
+            "default": 0,
+            "title": "Unknown Cost Calls",
+            "type": "integer"
+          },
+          "version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version Id"
+          }
+        },
+        "required": [
+          "scene_id",
+          "outcome"
+        ],
+        "title": "ScreenplaySceneResult",
+        "type": "object"
+      },
       "ScreenplaySelection": {
         "additionalProperties": false,
         "properties": {
@@ -9357,6 +9451,10 @@
             "minItems": 1,
             "title": "Scene Ids",
             "type": "array"
+          },
+          "tier": {
+            "$ref": "#/components/schemas/Tier",
+            "default": "strong"
           }
         },
         "required": [
@@ -9368,6 +9466,11 @@
       "ScreenplayState": {
         "additionalProperties": false,
         "properties": {
+          "checked_explicitly": {
+            "default": false,
+            "title": "Checked Explicitly",
+            "type": "boolean"
+          },
           "checked_version_id": {
             "anyOf": [
               {
@@ -9403,6 +9506,18 @@
             "default": false,
             "title": "Draft Differs",
             "type": "boolean"
+          },
+          "new_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Version Id"
           },
           "prose_version_id": {
             "anyOf": [
@@ -10746,6 +10861,20 @@
             "format": "uuid",
             "title": "Scene Id",
             "type": "string"
+          },
+          "screenplay_lines": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ScreenplayLinePresentation"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Screenplay Lines"
           },
           "source_version_id": {
             "anyOf": [

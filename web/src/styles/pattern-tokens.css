@@ -190,6 +190,19 @@
   --scene-approach-title: 17px;
   --scene-approach-radius: 6px;
   --scene-table-pad: 6px;
+  --script-gutter: 2vw;
+  --script-heading-font: 16px;
+  --script-detail-font: 14px;
+  --script-source-font: 20px;
+  --script-source-leading: 2.02;
+  --script-reading-font: 19px;
+  --script-reading-leading: 1.74;
+  --script-group-gap: 5px;
+  --script-preview-height: 40vh;
+  --script-preview-row: 44px;
+  --script-result-row: 40px;
+  --script-progress-height: 52px;
+  --script-changed-height: 70px;
   --pattern-cover-after: 19px;
   --pattern-cover-toggle-block: 2px;
   --pattern-cover-toggle-inline: 3px;
@@ -217,6 +230,10 @@
 
 @media (--breakpoint-wide-inline) {
   :root {
+    --script-source-font: 24px;
+    --script-reading-font: 22px;
+    --script-reading-leading: 1.85;
+    --script-group-gap: 8px;
     --scene-sidebar: 345px;
     --scene-involved: 335px;
     --scene-title: var(--scene-title-size-large);

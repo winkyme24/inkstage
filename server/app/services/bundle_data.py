@@ -128,6 +128,7 @@ class BundleAdaptation(StrictFields):
     form: Literal["screenplay"] = "screenplay"
     chosen_version_id: UUID | None = None
     checked_version_id: UUID | None = None
+    checked_explicitly: bool = False
 
 
 class BundleLayout(Record):

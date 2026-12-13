@@ -1,3 +1,4 @@
+import { copyText } from "../../shared/browser";
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -190,7 +191,7 @@ function CaptureForm({
                 type="button"
                 onClick={async () => {
                   try {
-                    await navigator.clipboard.writeText(text);
+                    await copyText(text);
                     setCopyFailed(false);
                   } catch {
                     setCopyFailed(true);

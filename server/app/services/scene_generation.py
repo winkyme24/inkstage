@@ -239,6 +239,7 @@ class SceneGeneration:
     continuation_limit_remark: str = field(default="", repr=False)
     output_cap_tokens: int | None = None
     adaptation_cut_remark: str = field(default="", repr=False)
+    adaptation_tier: Tier | None = None
 
     def request(self, index: int) -> TextRequest:
         system, *blocks = self.prepared.blocks_for_call(index)
@@ -501,6 +502,7 @@ class SceneGeneration:
         tier, role = scene_profile(
             self.tool, "screenplay" if self.prepared.calls[0].screenplay else "prose"
         )
+        tier = self.adaptation_tier or tier
         context = CallContext(self.owner, self.action_id, self.project, role)
         written = 0
         skipped = 0
