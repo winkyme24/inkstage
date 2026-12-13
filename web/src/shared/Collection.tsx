@@ -1,5 +1,5 @@
-import { useLayoutEffect, useRef } from "react";
-import type { MouseEvent, ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
+import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { CardStamp } from "./VisualPieces";
 import styles from "./ScreenPatterns.module.css";
@@ -48,6 +48,7 @@ export function Pagination({ page, onPrevious, onNext }: Paging) {
 type ListRow = {
   id: string;
   title: string;
+  depth?: number;
   stamp?: string;
   description?: ReactNode;
   meta?: ReactNode;
@@ -65,6 +66,7 @@ export function SelectionList({
   empty,
   layout = "standard",
   density = "regular",
+  keyboardNavigation = false,
 }: {
   label: string;
   rows: readonly ListRow[];
@@ -73,10 +75,35 @@ export function SelectionList({
   paging?: Paging;
   state?: "loading" | "refreshing" | "ready";
   empty?: ReactNode;
-  layout?: "standard" | "project";
+  layout?: "standard" | "project" | "outline";
   density?: "regular" | "compact";
+  keyboardNavigation?: boolean;
 }) {
   const { t } = useTranslation();
+  const descriptionId = useId();
+  const [focused, setFocused] = useState<string>();
+  const entry = rows.some(({ id }) => id === focused)
+    ? focused
+    : (rows.find(({ id }) => id === selectedId) ?? rows[0])?.id;
+  function handleKeys(event: KeyboardEvent<HTMLUListElement>) {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+    const choices = Array.from(
+      event.currentTarget.querySelectorAll<HTMLButtonElement>(
+        "button[data-list-choice]",
+      ),
+    );
+    const index = choices.findIndex((choice) => choice === event.target);
+    if (index === -1) return;
+    event.preventDefault();
+    const next =
+      event.key === "Home"
+        ? 0
+        : event.key === "End"
+          ? choices.length - 1
+          : index + (event.key === "ArrowUp" ? -1 : 1);
+    choices[next]?.focus();
+  }
   return (
     <section aria-label={label} aria-busy={state === "refreshing" || undefined}>
       {state === "loading" ? (
@@ -96,8 +123,9 @@ export function SelectionList({
             role="list"
             data-layout={layout}
             data-density={density}
+            onKeyDown={keyboardNavigation ? handleKeys : undefined}
           >
-            {rows.map((row) => (
+            {rows.map((row, index) => (
               <li
                 className={styles.listRow}
                 key={row.id}
@@ -114,15 +142,55 @@ export function SelectionList({
                       type="button"
                       className={styles.listTitle}
                       aria-current={row.id === selectedId || undefined}
+                      aria-describedby={
+                        keyboardNavigation && row.description
+                          ? descriptionId + "-" + index
+                          : undefined
+                      }
+                      data-list-choice={keyboardNavigation || undefined}
+                      tabIndex={
+                        keyboardNavigation
+                          ? row.id === entry
+                            ? 0
+                            : -1
+                          : undefined
+                      }
+                      onFocus={
+                        keyboardNavigation
+                          ? () => setFocused(row.id)
+                          : undefined
+                      }
                       onClick={() => onSelect(row.id)}
                     >
-                      {row.title}
+                      {layout === "outline" && row.depth ? (
+                        <>
+                          {Array.from({ length: row.depth }, (_, level) => (
+                            <span
+                              key={level}
+                              className={styles.listIndent}
+                              aria-hidden="true"
+                            />
+                          ))}
+                          <span>{row.title}</span>
+                        </>
+                      ) : (
+                        row.title
+                      )}
                     </button>
                   ) : (
                     <p className={styles.listTitle}>{row.title}</p>
                   )}
                   {row.description && (
-                    <div className={styles.listMeta}>{row.description}</div>
+                    <div
+                      className={styles.listMeta}
+                      id={
+                        keyboardNavigation
+                          ? descriptionId + "-" + index
+                          : undefined
+                      }
+                    >
+                      {row.description}
+                    </div>
                   )}
                 </div>
                 {(row.time || row.meta || row.actions) && (
