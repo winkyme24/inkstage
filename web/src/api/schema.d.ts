@@ -2086,6 +2086,31 @@ export interface components {
             /** Replacing Adoption Id */
             replacing_adoption_id?: string | null;
         };
+        /** LayoutChange */
+        LayoutChange: {
+            /** Chapter */
+            chapter?: string | null;
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "chapter_transferred" | "volume_transferred" | "volume_empty" | "volume_changed" | "chapter_restored" | "volume_restored" | "scene_joined" | "chapter_changed" | "break_added";
+            form: components["schemas"]["OutputForm"];
+            /** Other Scene Id */
+            other_scene_id?: string | null;
+            /**
+             * Scene Id
+             * Format: uuid
+             */
+            scene_id: string;
+            /** Volume */
+            volume?: string | null;
+        };
+        /** LayoutChanges */
+        LayoutChanges: {
+            /** Layout Changes */
+            layout_changes?: components["schemas"]["LayoutChange"][];
+        };
         /** Leftover */
         Leftover: {
             /**
@@ -2345,6 +2370,8 @@ export interface components {
             /** Unplaced */
             unplaced: components["schemas"]["TreeNode"][];
         };
+        /** @enum {string} */
+        OutputForm: "novel" | "screenplay";
         /** PasswordInput */
         PasswordInput: {
             /** Current Password */
@@ -2904,6 +2931,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Layout Changes */
+            layout_changes?: components["schemas"]["LayoutChange"][];
             missing_cards: components["schemas"]["MissingSceneCards"];
             /** Narrative Pos */
             narrative_pos: number | null;
@@ -5666,11 +5695,13 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Successful Response */
-            204: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["LayoutChanges"];
+                };
             };
             /** @description Validation Error */
             422: {

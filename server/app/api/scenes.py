@@ -12,6 +12,7 @@ from app.db.models import Scene, SceneDraft, SceneVersion
 from app.db.session import SessionDependency, begin_read_snapshot
 from app.db.types import nusd_to_usd_str
 from app.services.entity_data import RevisionNumber, StrictFields, invalid_field
+from app.services.output_data import LayoutChange
 from app.services.projects import project_repository, project_writer
 from app.services.scene_assembly import AssemblyReport, assemble_scenes
 from app.services.scene_data import (
@@ -54,7 +55,11 @@ class SceneSummary(BaseModel):
     chosen_unfinished: bool = False
 
 
-class SceneDetail(SceneSummary):
+class LayoutChanges(StrictFields):
+    layout_changes: list[LayoutChange] = Field(default_factory=list)
+
+
+class SceneDetail(SceneSummary, LayoutChanges):
     place_id: UUID | None
     brief: SceneBrief
     cast: list[CastEntry]
@@ -293,13 +298,14 @@ async def move_scene(scene_id: UUID, data: SceneMove, store: WriteStore) -> Scen
     )
 
 
-@router.delete("/{scene_id}", status_code=204)
+@router.delete("/{scene_id}")
 async def delete_scene(
     scene_id: UUID,
     revision: Annotated[int, Query(ge=1, le=2**31 - 1)],
     store: WriteStore,
-) -> None:
+) -> LayoutChanges:
     await store.delete(scene_id, revision)
+    return LayoutChanges()
 
 
 @router.post("/{scene_id}/restore")

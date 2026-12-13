@@ -3311,6 +3311,89 @@
         "title": "KeptEffect",
         "type": "object"
       },
+      "LayoutChange": {
+        "additionalProperties": false,
+        "properties": {
+          "chapter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chapter"
+          },
+          "code": {
+            "enum": [
+              "chapter_transferred",
+              "volume_transferred",
+              "volume_empty",
+              "volume_changed",
+              "chapter_restored",
+              "volume_restored",
+              "scene_joined",
+              "chapter_changed",
+              "break_added"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "form": {
+            "$ref": "#/components/schemas/OutputForm"
+          },
+          "other_scene_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Other Scene Id"
+          },
+          "scene_id": {
+            "format": "uuid",
+            "title": "Scene Id",
+            "type": "string"
+          },
+          "volume": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume"
+          }
+        },
+        "required": [
+          "form",
+          "code",
+          "scene_id"
+        ],
+        "title": "LayoutChange",
+        "type": "object"
+      },
+      "LayoutChanges": {
+        "additionalProperties": false,
+        "properties": {
+          "layout_changes": {
+            "items": {
+              "$ref": "#/components/schemas/LayoutChange"
+            },
+            "title": "Layout Changes",
+            "type": "array"
+          }
+        },
+        "title": "LayoutChanges",
+        "type": "object"
+      },
       "Leftover": {
         "additionalProperties": false,
         "properties": {
@@ -4233,6 +4316,13 @@
         ],
         "title": "OutlineTree",
         "type": "object"
+      },
+      "OutputForm": {
+        "enum": [
+          "novel",
+          "screenplay"
+        ],
+        "type": "string"
       },
       "PasswordInput": {
         "properties": {
@@ -5802,6 +5892,7 @@
         "type": "object"
       },
       "SceneDetail": {
+        "additionalProperties": false,
         "properties": {
           "brief": {
             "$ref": "#/components/schemas/SceneBrief-Output"
@@ -5867,6 +5958,13 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "layout_changes": {
+            "items": {
+              "$ref": "#/components/schemas/LayoutChange"
+            },
+            "title": "Layout Changes",
+            "type": "array"
           },
           "missing_cards": {
             "$ref": "#/components/schemas/MissingSceneCards"
@@ -11363,7 +11461,14 @@
           }
         ],
         "responses": {
-          "204": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LayoutChanges"
+                }
+              }
+            },
             "description": "Successful Response"
           },
           "422": {
