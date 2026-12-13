@@ -51,7 +51,7 @@ Run lint, type check and tests before opening a PR.
 | Tests | pytest + pytest-asyncio (backend), Vitest (frontend) |
 | Lint / format | ruff (lint + format), mypy (strict on `app/`), ESLint + Prettier |
 | Packaging | `uv` for Python dependencies, `pnpm` for the frontend |
-| Deploy | Docker + docker compose |
+| Deploy | One launcher (`python -m app.launch`) for every packaging: a Windows package (embedded Python, no install) and Docker + docker compose |
 
 ## Repository layout
 
@@ -67,7 +67,7 @@ server/                FastAPI backend (run all backend commands here)
     services/          business logic
     locales/           en.json, zh-CN.json (backend messages)
     cli.py
-  config/              policy.yaml, models.yaml, pricing.yaml (read at startup)
+  config/              policy.yaml, models.yaml, pricing.yaml, presets.yaml (read at startup)
   tests/
 web/                   React frontend
   src/locales/         en/*.json, zh-CN/*.json
@@ -151,7 +151,7 @@ data/                  runtime data (database, uploads). Git-ignored. Never comm
 - Every error response has one shape: `{"error": {"code": "permission_denied", "message": "…", "params": {…}}}`. `code` is stable and is what clients match on; `message` is translated.
 - Language: the logged-in user's `locale`, else `Accept-Language`, else the default. Any `zh*` tag maps to `zh-CN` until other Chinese locales exist.
 - No user-facing string is hard-coded. Frontend strings live in `web/src/locales/<lang>/*.json`, backend messages in `server/app/locales/`. Every key exists in **both** `en` and `zh-CN`.
-- Logs and CLI output are English and exempt from translation.
+- Logs and CLI output are English and exempt from translation. One exception: what the launcher shows a local user (start, backup and password-reset messages) is written in English and Simplified Chinese, kept in the launcher's own message file, and follows the operating system's language. It never contains user content.
 - The interface language is independent of a project's writing language.
 
 ### 9. Deletion
@@ -162,7 +162,7 @@ data/                  runtime data (database, uploads). Git-ignored. Never comm
 - For now modules are ordinary packages inside this repository. Do not build runtime loading of third-party code.
 
 ### 11. Configuration has one source of truth
-- `policy.yaml`, `models.yaml` and `pricing.yaml` are read at startup and are read-only at runtime. Do not add database overrides or admin endpoints for them without a task that says so.
+- `policy.yaml`, `models.yaml`, `pricing.yaml` and `presets.yaml` are read at startup and are read-only at runtime. Do not add database overrides or admin endpoints for them without a task that says so. `presets.yaml` holds suggestions only (provider, base URL, suggested model ids): it never holds a price and never changes routing.
 
 ## Testing rules
 
