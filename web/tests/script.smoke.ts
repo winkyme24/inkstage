@@ -159,6 +159,7 @@ test("adapts a screenplay once, protects prose, checks changes and exports", asy
     await dialog.getByRole("button", { name: "已到预算的场也改编" }).click();
     const arriving = page.getByRole("region", { name: "正在改编 · 尚未选定" });
     await expect(arriving).toBeVisible();
+    await expect(page.getByText(/墨台无法确认操作结果/u)).toHaveCount(0);
     await arriving.scrollIntoViewIfNeeded();
     await capture(page, "12-ten-running-1366");
     const result = page.getByRole("region", { name: "改编结果" });

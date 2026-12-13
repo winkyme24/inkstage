@@ -512,12 +512,14 @@ function SelectedScene({
       setChecking(false);
     }
   }
+  const writingHere =
+    live?.writing?.scene_id === scene.id ? live.writing : undefined;
   const runningHere =
-    live?.writing?.scene_id === scene.id ||
+    writingHere ||
     live?.scene_outcomes?.some(
       ({ scene_id, outcome }) => scene_id === scene.id && outcome === "running",
     );
-  const arriving = runningHere ? (live?.writing?.text ?? "") : undefined;
+  const arriving = runningHere ? (writingHere?.text ?? "") : undefined;
   const currentLabel =
     arriving !== undefined
       ? t("script:writingUnchosen")

@@ -372,8 +372,8 @@ export function ScriptRuns({
           setPlan(undefined);
           return;
         }
-        setFailure(error.message);
         if (error.status > 0 && error.status < 500) {
+          setFailure(error.message);
           remember();
           if (error.code === "scenes.budget_confirmation_stale") {
             setQuestion(undefined);
@@ -442,7 +442,10 @@ export function ScriptRuns({
   );
   const liveScene = summary?.writing?.scene_id ?? plannedCall?.scene_id;
   const remaining = outcomes
-    .filter(({ outcome }) => outcome === "pending")
+    .filter(
+      ({ scene_id, outcome }) =>
+        outcome === "pending" && scene_id !== liveScene,
+    )
     .map(({ scene_id }) => scene_id);
   const remainingEstimate =
     remaining.length && remainingCost(remaining, results);
