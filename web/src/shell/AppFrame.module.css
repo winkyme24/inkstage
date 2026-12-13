@@ -41,7 +41,7 @@
 .account,
 .nav {
   flex-wrap: wrap;
-  column-gap: var(--project-nav-gap, var(--space-nav));
+  column-gap: var(--space-nav);
 }
 
 .header {
@@ -107,8 +107,9 @@
     flex-wrap: nowrap;
   }
 
-  .header:lang(en)[data-project-actions="true"] {
-    --project-nav-gap: var(--space-3);
+  .header:lang(en)[data-project-actions="true"],
+  .header:lang(en)[data-project-actions="true"] :is(.nav, .account) {
+    column-gap: var(--space-3);
   }
 
   .header[data-project-actions="true"] .brand {
@@ -127,8 +128,9 @@
 }
 
 @media (--breakpoint-wide-inline) {
-  .header:lang(en)[data-project-actions="true"] {
-    --project-nav-gap: var(--space-nav);
+  .header:lang(en)[data-project-actions="true"],
+  .header:lang(en)[data-project-actions="true"] :is(.nav, .account) {
+    column-gap: var(--space-nav);
   }
 }
 
