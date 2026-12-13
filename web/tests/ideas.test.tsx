@@ -67,6 +67,35 @@ function list(data: Idea[] = [idea]) {
   );
 }
 
+it("requires explicit permission to retry uncertain idea creation after reopening", async () => {
+  list([]);
+  const post = vi
+    .fn()
+    .mockImplementationOnce(() => HttpResponse.error())
+    .mockImplementation(() => HttpResponse.json(idea, { status: 201 }));
+  server.use(http.post(ideasUrl, post));
+  const first = await renderWithProviders({ path });
+  fireEvent.change(await screen.findByRole("textbox", { name: "New idea" }), {
+    target: { value: idea.text },
+  });
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(
+    await screen.findByRole("button", { name: "Create anyway" }),
+  ).toBeEnabled();
+  first.unmount();
+
+  await renderWithProviders({ path });
+  const input = await screen.findByRole("textbox", { name: "New idea" });
+  expect(input).toHaveValue(idea.text);
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(post).toHaveBeenCalledOnce();
+  expect(
+    screen.getByRole("link", { name: "Check the idea pool" }),
+  ).toHaveAttribute("href", path);
+  await userEvent.click(screen.getByRole("button", { name: "Create anyway" }));
+  await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+});
+
 it("clears a capture that finishes saving after the author returns and keeps the source of the copy", async () => {
   list([]);
   const save = vi.fn();
@@ -201,7 +230,7 @@ it("keeps a failed quick capture in the header dialog and ignores Enter during c
   fireEvent.compositionEnd(input);
   await userEvent.type(input, "{Enter}", { skipClick: true });
   expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-    "The idea could not be saved.",
+    "The previous save may have gone through.",
   );
   expect(input).toHaveValue(draft);
   expect(save).toHaveBeenCalledOnce();

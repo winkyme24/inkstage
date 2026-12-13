@@ -5,10 +5,15 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { I18nextProvider } from "react-i18next";
 import { expect, it, vi } from "vitest";
+import type { Api } from "../src/api/client";
 import { ApiError } from "../src/api/errors";
 import { initializeI18n } from "../src/locales/i18n";
 import { ConflictDialog } from "../src/shared/ConflictDialog";
-import { DraftStore, getDraftStore } from "../src/shared/draft-store";
+import {
+  DraftStore,
+  getDraftStore,
+  registerDraftWriter,
+} from "../src/shared/draft-store";
 import {
   mockSignedIn,
   renderWithProviders,
@@ -65,6 +70,43 @@ it("rebases only this tab's draft based on the confirmed structural write", asyn
     ...own,
     revision: 5,
   });
+});
+
+it("waits for the editor's post-move save before reporting drafts at sign-out", async () => {
+  const movingScope = { ...scope, resource: "moving-outline" };
+  const store = new DraftStore("first", localStorage);
+  const writer = vi.fn(async () => 6);
+  registerDraftWriter(movingScope.resource, writer);
+  let finishMove!: (node: { revision: number }) => void;
+  const move = new Promise<{ revision: number }>((resolve) => {
+    finishMove = resolve;
+  });
+  let finishSave!: (revision: number) => void;
+  const saving = new Promise<number>((resolve) => {
+    finishSave = resolve;
+  });
+  const moving = store.changeRevision(movingScope, 4, () => move);
+  store.write(movingScope, 4, "Sample", { body: "Text typed during the move" });
+  const editorSave = store.pendingRevisionChange(movingScope)!.then(() => {
+    const draft = store.list(movingScope.accountId, movingScope)[0]!;
+    expect(draft.revision).toBe(5);
+    return store.save(draft, () => saving);
+  });
+  const signOut = store.flush(scope.accountId, {} as Api);
+  finishMove({ revision: 5 });
+  await moving;
+  const early = await Promise.race([
+    signOut,
+    new Promise<"waiting">((resolve) =>
+      setTimeout(() => resolve("waiting"), 0),
+    ),
+  ]);
+  expect(early).toBe("waiting");
+  finishSave(6);
+  await editorSave;
+  expect(await signOut).toEqual([]);
+  expect(store.isUnsafe()).toBe(false);
+  expect(writer).not.toHaveBeenCalled();
 });
 
 it("keeps blocked drafts in memory and retains edits made during a save", async () => {

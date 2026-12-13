@@ -58,6 +58,7 @@ type ListRow = {
   language?: string;
   depth?: number;
   stamp?: string;
+  number?: string;
   description?: ReactNode;
   meta?: ReactNode;
   time?: ReactNode;
@@ -83,7 +84,7 @@ export function SelectionList({
   paging?: Paging;
   state?: "loading" | "refreshing" | "ready";
   empty?: ReactNode;
-  layout?: "standard" | "project" | "outline";
+  layout?: "standard" | "project" | "outline" | "scene";
   density?: "regular" | "compact";
   keyboardNavigation?: boolean;
 }) {
@@ -139,6 +140,9 @@ export function SelectionList({
                 key={row.id}
                 data-selected={row.id === selectedId || undefined}
               >
+                {layout === "scene" && (
+                  <span className={styles.listNumber}>{row.number}</span>
+                )}
                 {row.stamp && (
                   <CardStamp compact={density === "compact"}>
                     {row.stamp}

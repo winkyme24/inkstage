@@ -5088,7 +5088,9 @@ export interface operations {
     };
     delete_entity_api_projects__project_id__entities__entity_id__delete: {
         parameters: {
-            query?: never;
+            query?: {
+                revision?: number | null;
+            };
             header?: never;
             path: {
                 entity_id: string;
@@ -5154,7 +5156,9 @@ export interface operations {
     };
     restore_entity_api_projects__project_id__entities__entity_id__restore_post: {
         parameters: {
-            query?: never;
+            query?: {
+                revision?: number | null;
+            };
             header?: never;
             path: {
                 entity_id: string;
