@@ -1,0 +1,435 @@
+﻿import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { QuietAction } from "../../shared/Actions";
+import { Field } from "../../shared/Fields";
+import { changeEntries, entryChoices } from "./api";
+import type {
+  Entry,
+  EntryChoice,
+  Preview,
+  Selection,
+  SourcePlace,
+} from "./api";
+import styles from "./ManuscriptImport.module.css";
+
+const pageSize = 25;
+
+export function useImportLabels() {
+  const { t, i18n } = useTranslation();
+  const number = new Intl.NumberFormat(i18n.language).format;
+  function heading(entry: Entry) {
+    const title = entry.heading || entry.volume_heading;
+    if (title) return title;
+    if (entry.kind === "front") return t("manuscript-import:front");
+    if (entry.kind === "volume_head") return t("manuscript-import:volumeHead");
+    return t("manuscript-import:chapterNumber", { number: number(entry.id) });
+  }
+  function place({ line, paragraph, end, part }: SourcePlace) {
+    if (line != null) {
+      return end != null && end !== line
+        ? t("manuscript-import:lineRange", {
+            start: number(line),
+            end: number(end),
+          })
+        : t("manuscript-import:line", { number: number(line) });
+    }
+    if (paragraph != null) {
+      return end != null && end !== paragraph
+        ? t("manuscript-import:paragraphRange", {
+            part,
+            start: number(paragraph),
+            end: number(end),
+          })
+        : t("manuscript-import:paragraph", { part, number: number(paragraph) });
+    }
+    return part;
+  }
+  return { number, heading, place };
+}
+
+export function PagePicker({
+  page,
+  count,
+  setPage,
+}: {
+  page: number;
+  count: number;
+  setPage(page: number): void;
+}) {
+  const { t } = useTranslation();
+  if (count <= 1) return null;
+  return (
+    <nav className={styles.actions} aria-label={t("manuscript-import:pages")}>
+      <QuietAction disabled={page <= 0} onClick={() => setPage(page - 1)}>
+        {t("manuscript-import:previousPage")}
+      </QuietAction>
+      <label>
+        {t("manuscript-import:page")}{" "}
+        <select
+          value={page}
+          onChange={(event) => setPage(Number(event.target.value))}
+        >
+          {Array.from({ length: count }, (_, i) => (
+            <option key={i} value={i}>
+              {i + 1}
+            </option>
+          ))}
+        </select>
+      </label>
+      <QuietAction
+        disabled={page >= count - 1}
+        onClick={() => setPage(page + 1)}
+      >
+        {t("manuscript-import:nextPage")}
+      </QuietAction>
+    </nav>
+  );
+}
+
+export function Chapters({
+  preview,
+  selection,
+  change,
+  refreshingSplit,
+}: {
+  preview: Preview;
+  selection: Selection;
+  change(selection: Selection): void;
+  refreshingSplit: boolean;
+}) {
+  const { t } = useTranslation();
+  const { number, heading, place } = useImportLabels();
+  const [page, setPage] = useState(0);
+  const [choosingMarker, setChoosingMarker] = useState(
+    Boolean(selection.rules.marker),
+  );
+  const [marker, setMarker] = useState(selection.rules.marker ?? "");
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const [expanded, setExpanded] = useState<number>();
+  const count = Math.ceil(preview.entries.length / pageSize);
+  const currentPage = Math.min(page, Math.max(0, count - 1));
+  const choices = new Map(
+    entryChoices(selection).map((choice) => [choice.id, choice]),
+  );
+  const max = Math.max(
+    1,
+    ...preview.entries.map(({ figures }) => figures.source),
+  );
+  const contents = new Set(
+    preview.report.findings
+      .filter(({ kind }) => kind === "contents")
+      .map(({ entry_id }) => entry_id),
+  );
+  const entryRules = selection.rules;
+  function changeRules(rules: Selection["rules"]) {
+    change({ ...selection, rules });
+    setPage(0);
+    setExpanded(undefined);
+  }
+  function edit(id: number, changes: Partial<EntryChoice>) {
+    choices.set(id, {
+      id,
+      merge: false,
+      placement: "scene",
+      ...choices.get(id),
+      ...changes,
+    });
+    // A merge must always have an earlier entry that becomes a scene.
+    let preceding = false;
+    for (const entry of preview.entries) {
+      const choice = choices.get(entry.id);
+      if (!choice?.placement || choice.placement === "scene") {
+        if (choice?.merge && !preceding)
+          choices.set(entry.id, { ...choice, merge: false });
+        preceding = true;
+      }
+    }
+    change(
+      changeEntries(
+        selection,
+        [...choices.values()].sort((a, b) => a.id - b.id),
+      ),
+    );
+  }
+  const firstPlaced = preview.entries.find((entry) => {
+    const placement = choices.get(entry.id)?.placement;
+    return placement == null || placement === "scene";
+  })?.id;
+  return (
+    <>
+      <div className={styles.titleRow}>
+        <p>
+          {t("manuscript-import:chapterCount", {
+            count: preview.entries.length,
+          })}{" "}
+          {preview.report.sections_inside_chapters > 0 &&
+            t("manuscript-import:sectionCount", {
+              count: preview.report.sections_inside_chapters,
+            })}
+        </p>
+        <QuietAction
+          aria-expanded={rulesOpen}
+          onClick={() => setRulesOpen(!rulesOpen)}
+        >
+          {t("manuscript-import:splitRules")}
+        </QuietAction>
+      </div>
+      {rulesOpen && (
+        <div className={styles.rules}>
+          <Field
+            label={t("manuscript-import:splitRules")}
+            control={(props) => (
+              <select
+                {...props}
+                value={
+                  choosingMarker
+                    ? "marker"
+                    : entryRules.one_chapter
+                      ? "whole"
+                      : entryRules.sections_as_chapters
+                        ? "sections"
+                        : "headings"
+                }
+                onChange={(event) => {
+                  const mode = event.target.value;
+                  if (mode === "marker") {
+                    setChoosingMarker(true);
+                  } else {
+                    setChoosingMarker(false);
+                    changeRules({
+                      marker: null,
+                      one_chapter: mode === "whole",
+                      sections_as_chapters: mode === "sections",
+                    });
+                  }
+                }}
+              >
+                <option value="headings">
+                  {t("manuscript-import:originalHeadings")}
+                </option>
+                <option value="sections">
+                  {t("manuscript-import:splitSections")}
+                </option>
+                <option value="whole">
+                  {t("manuscript-import:wholeFile")}
+                </option>
+                <option value="marker">
+                  {t("manuscript-import:markerMode")}
+                </option>
+              </select>
+            )}
+          />
+          {choosingMarker && (
+            <>
+              <label htmlFor="import-marker">
+                {t("manuscript-import:marker")}
+              </label>
+              <div className={styles.actions}>
+                <input
+                  id="import-marker"
+                  value={marker}
+                  maxLength={200}
+                  onChange={(event) => setMarker(event.target.value)}
+                />
+                <QuietAction
+                  disabled={!marker.trim()}
+                  onClick={() =>
+                    changeRules({
+                      marker,
+                      one_chapter: false,
+                      sections_as_chapters: false,
+                    })
+                  }
+                >
+                  {t("manuscript-import:applyMarker")}
+                </QuietAction>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+      {!refreshingSplit && (
+        <>
+          {preview.entries.length === 0 && (
+            <p>{t("manuscript-import:noChapters")}</p>
+          )}
+          <ol className={styles.chapters} start={currentPage * pageSize + 1}>
+            {preview.entries
+              .slice(currentPage * pageSize, (currentPage + 1) * pageSize)
+              .map((entry) => {
+                const choice = choices.get(entry.id);
+                const omitted = choice?.placement === "omit";
+                const title = choice?.heading ?? heading(entry);
+                const mergeAllowed =
+                  firstPlaced != null && entry.id > firstPlaced;
+                return (
+                  <li key={entry.id}>
+                    <div className={styles.chapter}>
+                      <input
+                        type="checkbox"
+                        checked={!omitted}
+                        aria-label={t("manuscript-import:includeChapter", {
+                          title,
+                        })}
+                        onChange={(event) =>
+                          edit(entry.id, {
+                            placement: event.target.checked ? "scene" : "omit",
+                            merge: false,
+                          })
+                        }
+                      />
+                      <div>
+                        <strong className={styles.chapterTitle}>{title}</strong>
+                        <p className={styles.firstLine}>{entry.first_line}</p>
+                      </div>
+                      <div>
+                        <div>
+                          {t("manuscript-import:characters", {
+                            count: entry.figures.source,
+                          })}
+                        </div>
+                        <meter
+                          className={styles.meter}
+                          aria-hidden="true"
+                          max={max}
+                          value={entry.figures.source}
+                        />
+                        {omitted && (
+                          <p className={styles.caution}>
+                            {t("manuscript-import:omitted")}
+                          </p>
+                        )}
+                        {contents.has(entry.id) && (
+                          <p className={styles.caution}>
+                            {t("manuscript-import:looksLikeContents")}
+                          </p>
+                        )}
+                        {entry.kind === "volume_head" && (
+                          <p className={styles.caution}>
+                            {t("manuscript-import:volumeHead")}
+                          </p>
+                        )}
+                        {entry.figures.source > 30_000 && (
+                          <p className={styles.caution}>
+                            {t("manuscript-import:longChapter")}
+                          </p>
+                        )}
+                        {choice?.merge && (
+                          <p>{t("manuscript-import:merging")}</p>
+                        )}
+                      </div>
+                      <div className={styles.chapterActions}>
+                        <QuietAction
+                          aria-expanded={expanded === entry.id}
+                          onClick={() =>
+                            setExpanded(
+                              expanded === entry.id ? undefined : entry.id,
+                            )
+                          }
+                        >
+                          {entry.kind === "chapter"
+                            ? t("manuscript-import:editHeading")
+                            : t("manuscript-import:reviewPlacement")}
+                        </QuietAction>
+                        {mergeAllowed && entry.kind === "chapter" && (
+                          <QuietAction
+                            aria-pressed={Boolean(choice?.merge)}
+                            disabled={omitted}
+                            onClick={() =>
+                              edit(entry.id, {
+                                merge: !choice?.merge,
+                                placement: "scene",
+                              })
+                            }
+                          >
+                            {choice?.merge
+                              ? t("manuscript-import:unmerge")
+                              : t("manuscript-import:merge")}
+                          </QuietAction>
+                        )}
+                      </div>
+                    </div>
+                    {expanded === entry.id && (
+                      <div className={styles.entryEditor}>
+                        <p>{place(entry.place)}</p>
+                        {entry.kind === "chapter" ? (
+                          <Field
+                            label={t("manuscript-import:heading")}
+                            control={(props) => (
+                              <input
+                                {...props}
+                                value={choice?.heading ?? entry.heading ?? ""}
+                                onChange={(event) =>
+                                  edit(entry.id, {
+                                    heading: event.target.value,
+                                  })
+                                }
+                              />
+                            )}
+                          />
+                        ) : (
+                          <Field
+                            label={t("manuscript-import:whereEntry")}
+                            control={(props) => (
+                              <select
+                                {...props}
+                                value={choice?.placement ?? "scene"}
+                                onChange={(event) =>
+                                  edit(entry.id, {
+                                    placement: event.target
+                                      .value as EntryChoice["placement"],
+                                    merge: false,
+                                  })
+                                }
+                              >
+                                <option value="scene">
+                                  {t("manuscript-import:ownScene")}
+                                </option>
+                                {entry.kind === "front" ? (
+                                  <option value="front_matter">
+                                    {t("manuscript-import:frontMatter")}
+                                  </option>
+                                ) : (
+                                  <option value="prepend">
+                                    {t("manuscript-import:prepend")}
+                                  </option>
+                                )}
+                                <option value="omit">
+                                  {t("manuscript-import:omitted")}
+                                </option>
+                              </select>
+                            )}
+                          />
+                        )}
+                        {entry.volume_heading !== null && (
+                          <Field
+                            label={t("manuscript-import:volumeHeading")}
+                            control={(props) => (
+                              <input
+                                {...props}
+                                value={
+                                  choice?.volume_heading ??
+                                  entry.volume_heading ??
+                                  ""
+                                }
+                                onChange={(event) =>
+                                  edit(entry.id, {
+                                    volume_heading: event.target.value,
+                                  })
+                                }
+                              />
+                            )}
+                          />
+                        )}
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+          </ol>
+          <PagePicker page={currentPage} count={count} setPage={setPage} />
+        </>
+      )}
+    </>
+  );
+}

@@ -1,8 +1,10 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+﻿import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
 import { ApiError } from "../../api/errors";
+import { ManuscriptImport } from "../manuscript-import/public";
+import { ActionMenu } from "../../shared/ActionMenu";
 import { PrimaryAction, QuietAction, QuietLink } from "../../shared/Actions";
 import { DataTable, SelectionList } from "../../shared/Collection";
 import { Notice } from "../../shared/Notice";
@@ -40,6 +42,7 @@ export function Scenes() {
   const cache = useQueryClient();
   const { scene: routeScene } = useParams();
   const [mode, setMode] = useState<"plan" | "order">("plan");
+  const [importing, setImporting] = useState(false);
   const [dialog, setDialog] = useState<"create" | SceneSummary>();
   const [store, setStore] = useState<DraftStore>();
   const [movement, setMovement] = useState<string>();
@@ -47,6 +50,7 @@ export function Scenes() {
   const [orderSaved, setOrderSaved] = useState(false);
   const [readingOrderOpen, setReadingOrderOpen] = useState(false);
   const readingOrder = useRef<HTMLElement>(null);
+  const restoreImportFocus = useRef(false);
   useEffect(() => {
     void getDraftStore().then(setStore);
   }, []);
@@ -170,6 +174,41 @@ export function Scenes() {
       description: status(scene),
     }));
   }
+  useLayoutEffect(() => {
+    if (!importing && restoreImportFocus.current) {
+      restoreImportFocus.current = false;
+      document
+        .querySelector<HTMLElement>(
+          "[data-manuscript-trigger], [data-manuscript-trigger-wrap] button",
+        )
+        ?.focus();
+    }
+  }, [importing]);
+
+  if (importing) {
+    return (
+      <ManuscriptImport
+        key={project.id}
+        project={project.id}
+        writingLanguage={project.writing_language}
+        scenes={scenes}
+        scenesLoading={list.isFetching}
+        refreshScenes={() => {
+          void cache.invalidateQueries({
+            queryKey: sceneKeys.list(project.id),
+          });
+        }}
+        onClose={() => {
+          restoreImportFocus.current = true;
+          setImporting(false);
+        }}
+        openScene={(id) => {
+          setImporting(false);
+          show(id);
+        }}
+      />
+    );
+  }
   return (
     <ProjectPage
       layout="scenes"
@@ -193,6 +232,21 @@ export function Scenes() {
             <div className={styles.titleLine}>
               <h2 id="scene-reading-order">{t("scenes:readingOrder")}</h2>
               <div className={styles.actions}>
+                {scenes.length > 0 && (
+                  <div data-manuscript-trigger-wrap="">
+                    <ActionMenu
+                      label={t("manuscript-import:sceneMenu")}
+                      align="end"
+                      actions={[
+                        {
+                          id: "manuscript-import",
+                          label: t("manuscript-import:title"),
+                          onSelect: () => setImporting(true),
+                        },
+                      ]}
+                    />
+                  </div>
+                )}
                 {scenes.length > 0 && (
                   <QuietAction
                     onClick={() => {
@@ -265,12 +319,20 @@ export function Scenes() {
             description={t("scenes:firstHelp")}
             illustrated
             actions={
-              <PrimaryAction
-                disabled={!store}
-                onClick={() => setDialog("create")}
-              >
-                {t("scenes:newScene")}
-              </PrimaryAction>
+              <>
+                <PrimaryAction
+                  disabled={!store}
+                  onClick={() => setDialog("create")}
+                >
+                  {t("scenes:newScene")}
+                </PrimaryAction>
+                <QuietAction
+                  data-manuscript-trigger=""
+                  onClick={() => setImporting(true)}
+                >
+                  {t("manuscript-import:title")}
+                </QuietAction>
+              </>
             }
           />
         ) : mode === "order" ? (

@@ -1,0 +1,306 @@
+﻿// @vitest-environment jsdom
+import "@testing-library/jest-dom/vitest";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
+import { File as NodeFile } from "node:buffer";
+import { beforeAll, expect, it, vi } from "vitest";
+import type { components } from "../src/api/schema";
+import "../src/features/scenes/scenes.route";
+import {
+  accessible,
+  error,
+  mockProject,
+  project,
+  renderWithProviders,
+  server,
+  url,
+  useTestServer,
+} from "./support";
+
+type Schema = components["schemas"];
+const path = `/p/${project.id}/scenes`;
+const scenesEndpoint = url(`/api/projects/${project.id}/scenes`);
+const endpoint = url(`/api/projects/${project.id}/manuscript-import`);
+const figures = {
+  kept: 22,
+  reported: 3,
+  source: 25,
+  added: 0,
+  difference: 0,
+} satisfies Schema["Figures"];
+const first = {
+  id: 1,
+  kind: "chapter",
+  heading: "Harbour bell",
+  volume_heading: null,
+  first_line: "The bridge was quiet.",
+  place: { part: "text", line: 2 },
+  figures,
+} satisfies Schema["EntryPreview"];
+const scene = {
+  id: "imported-scene",
+  title: "Harbour bell",
+  narrative_pos: 1,
+  revision: 1,
+  status: "draft",
+  chosen_version_id: "imported-version",
+  chosen_unfinished: false,
+  draft_differs: false,
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+  deleted_at: null,
+  budget_usd: null,
+} satisfies Schema["SceneSummary"];
+const baseChoices: Schema["ImportChoices"] = {
+  entries: [],
+  marker: null,
+  one_chapter: false,
+  sections_as_chapters: false,
+  after_scene_id: null,
+};
+
+function preview({
+  entries = [first],
+  difference = 0,
+  encoding = "utf-8",
+  token = "preview-token",
+  choices = baseChoices,
+}: {
+  entries?: Schema["EntryPreview"][];
+  difference?: number;
+  encoding?: Schema["ManuscriptEncoding"];
+  token?: string;
+  choices?: Schema["ImportChoices"];
+} = {}): Schema["ManuscriptPreview"] {
+  return {
+    kind: "text",
+    encoding,
+    sample: ["The bridge was quiet.", "A bell rang."],
+    file_hash: "file-hash",
+    token,
+    entries,
+    choices,
+    report: {
+      figures: { ...figures, source: figures.source + difference, difference },
+      entries,
+      entries_with_difference: [],
+      difference_outside_entries: difference,
+      sections_inside_chapters: 0,
+      findings: [
+        {
+          kind: "footnote",
+          place: { part: "text", line: 3 },
+          text: "Wind marks",
+          characters: 3,
+          occurrences: 1,
+          entry_id: 1,
+        },
+      ],
+    },
+  };
+}
+
+function setup(rows: Schema["SceneSummary"][] = []) {
+  mockProject();
+  server.use(
+    http.get(scenesEndpoint, () => HttpResponse.json(rows)),
+    http.get(`${scenesEndpoint}/:id`, () => error(404, "not_found")),
+    http.get(url(`/api/projects/${project.id}/outline/nodes`), () =>
+      HttpResponse.json({ tree: [], unplaced: [] }),
+    ),
+  );
+}
+
+const upload = () =>
+  fireEvent.change(screen.getByLabelText(/Word \(\.docx\)/u), {
+    target: {
+      files: [
+        new File(["Chapter 1\nThe bridge was quiet."], "bell.txt", {
+          type: "text/plain",
+        }),
+      ],
+    },
+  });
+async function click(name: string) {
+  const button = await screen.findByRole("button", { name, exact: true });
+  await waitFor(() => expect(button).toBeEnabled());
+  await userEvent.click(button);
+}
+
+async function throughSample() {
+  upload();
+  await click("Read the decoded text");
+  expect(await screen.findByText("The bridge was quiet.")).toBeVisible();
+  await click("Check chapter breaks");
+}
+
+useTestServer();
+beforeAll(() => vi.stubGlobal("File", NodeFile));
+
+it("shows every step, accepts the displayed difference and removes unchanged scenes", async () => {
+  const rows: Schema["SceneSummary"][] = [];
+  setup(rows);
+  const seen: Array<{
+    token: FormDataEntryValue | null;
+    difference: FormDataEntryValue | null;
+  }> = [];
+  const result = preview({ difference: 2 });
+  server.use(
+    http.post(`${endpoint}/preview`, () => HttpResponse.json(result)),
+    http.post(endpoint, async ({ request }) => {
+      const form = await request.formData();
+      seen.push({
+        token: form.get("token"),
+        difference: form.get("accepted_difference"),
+      });
+      rows.push(scene);
+      return HttpResponse.json(
+        {
+          import_id: "import-1",
+          scene_ids: [scene.id],
+          report: result.report,
+          layout_changes: [],
+        } satisfies Schema["ImportedManuscript"],
+        { status: 201 },
+      );
+    }),
+    http.delete(`${endpoint}/import-1`, () =>
+      HttpResponse.json({
+        removed_scene_ids: [],
+        kept_scene_ids: [scene.id],
+        layout_changes: [],
+      } satisfies Schema["RemovedManuscript"]),
+    ),
+  );
+  const { container } = await renderWithProviders({ path });
+  await click("Import finished chapters");
+  await accessible(container);
+  upload();
+  await click("Read the decoded text");
+  expect(await screen.findByText("The bridge was quiet.")).toBeVisible();
+  await accessible(container);
+  await click("Check chapter breaks");
+  await accessible(container);
+  await click("Read the import report");
+  expect(screen.getByText(/differ by 2/u)).toBeVisible();
+  expect(screen.getByText(/cannot be assigned/u)).toBeVisible();
+  await accessible(container);
+  await click("Choose position");
+  expect(seen).toHaveLength(0);
+  expect(screen.getByRole("button", { name: "Confirm import" })).toBeDisabled();
+  await accessible(container);
+  await userEvent.click(
+    screen.getByRole("checkbox", { name: /difference of 2/u }),
+  );
+  await click("Confirm import");
+  expect(
+    await screen.findByRole("heading", { name: "1 scene imported" }),
+  ).toBeVisible();
+  expect(
+    await screen.findByRole("button", { name: scene.title }),
+  ).toBeVisible();
+  expect(seen).toEqual([{ token: result.token, difference: "2" }]);
+  await accessible(container);
+  await click("Remove this import");
+  await accessible(container);
+  await click("Remove unchanged scenes");
+  expect(await screen.findByText(scene.title)).toBeVisible();
+});
+
+it("repreviews rejected tokens with retained edits and blocks a second uncertain write", async () => {
+  setup([scene]);
+  let previews = 0;
+  let confirms = 0;
+  const sent: Schema["ImportChoices"][] = [];
+  server.use(
+    http.post(`${endpoint}/preview`, async ({ request }) => {
+      const form = await request.formData();
+      const choices = JSON.parse(
+        String(form.get("choices")),
+      ) as Schema["ImportChoices"];
+      sent.push(choices);
+      return HttpResponse.json(
+        preview({ choices, token: `preview-${++previews}` }),
+      );
+    }),
+    http.post(endpoint, () =>
+      ++confirms === 1
+        ? error(
+            409,
+            "import.preview_changed",
+            "The file or choices have changed.",
+          )
+        : HttpResponse.error(),
+    ),
+  );
+  await renderWithProviders({ path });
+  await click("Scene list actions");
+  await userEvent.click(
+    await screen.findByRole("menuitem", { name: "Import finished chapters" }),
+  );
+  await throughSample();
+  await click("Edit heading");
+  fireEvent.change(screen.getByRole("textbox", { name: "Chapter heading" }), {
+    target: { value: "Bell in fog" },
+  });
+  expect(screen.getByText(/preview is out of date/u)).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "Read the import report" }),
+  ).toBeDisabled();
+  await click("Read the import report");
+  await click("Choose position");
+  await click("Confirm import");
+  expect(
+    await screen.findByText("The file or choices have changed."),
+  ).toBeVisible();
+  await click("Choose position");
+  await click("Confirm import");
+  expect(await screen.findByText(/server’s answer was lost/u)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Confirm import" })).toBeDisabled();
+  await click("Refresh scene list");
+  expect(confirms).toBe(2);
+  expect(sent.at(-1)?.entries).toEqual([
+    { id: 1, heading: "Bell in fog", merge: false, placement: "scene" },
+  ]);
+});
+
+it("keeps five hundred chapter entries paginated and retries a failed preview", async () => {
+  setup();
+  const entries = Array.from({ length: 500 }, (_, index) => ({
+    ...first,
+    id: index + 1,
+    heading: `Harbour bell ${index + 1}`,
+  }));
+  const checks = vi
+    .fn()
+    .mockReturnValueOnce(
+      error(422, "import.encoding_invalid", "This encoding could not be read."),
+    )
+    .mockImplementation(() => HttpResponse.json(preview({ entries })));
+  server.use(http.post(`${endpoint}/preview`, checks));
+  await renderWithProviders({ path });
+  await click("Import finished chapters");
+  upload();
+  await click("Read the decoded text");
+  expect(
+    await screen.findByText("This encoding could not be read."),
+  ).toBeVisible();
+  await accessible();
+  fireEvent.change(screen.getByRole("combobox", { name: "Encoding" }), {
+    target: { value: "big5" },
+  });
+  expect(await screen.findByText("The bridge was quiet.")).toBeVisible();
+  await click("Check chapter breaks");
+  expect(screen.getAllByRole("checkbox")).toHaveLength(25);
+  fireEvent.change(
+    within(screen.getByRole("navigation", { name: "List pages" })).getByRole(
+      "combobox",
+    ),
+    { target: { value: "19" } },
+  );
+  expect(
+    screen.getByRole("checkbox", { name: "Include Harbour bell 500" }),
+  ).toBeVisible();
+  expect(screen.getAllByRole("checkbox")).toHaveLength(25);
+});

@@ -1,0 +1,550 @@
+﻿import { useLayoutEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { PrimaryAction, QuietAction } from "../../shared/Actions";
+import { ConfirmDialog } from "../../shared/Dialog";
+import { Field } from "../../shared/Fields";
+import { Notice } from "../../shared/Notice";
+import { ErrorState, LoadingState } from "../../shared/RegionStates";
+import { ProjectPage } from "../../shared/ScreenLayout";
+import { Chapters, PagePicker } from "./Chapters";
+import { ImportReport } from "./ImportReport";
+import { encodings, hasDifference } from "./api";
+import type { Encoding, Preview, Selection } from "./api";
+import { useManuscriptImport } from "./useManuscriptImport";
+import styles from "./ManuscriptImport.module.css";
+
+type SceneRow = { id: string; title: string; narrative_pos: number | null };
+type Props = {
+  project: string;
+  writingLanguage: string;
+  scenes: readonly SceneRow[];
+  scenesLoading: boolean;
+  refreshScenes(): void;
+  onClose(): void;
+  openScene(id: string): void;
+};
+
+const sizeLimit = 20 * 1024 * 1024;
+
+export function ManuscriptImport({
+  project,
+  writingLanguage,
+  scenes,
+  scenesLoading,
+  refreshScenes,
+  onClose,
+  openScene,
+}: Props) {
+  const { t, i18n } = useTranslation();
+  const flow = useManuscriptImport(project, refreshScenes);
+  const {
+    selection,
+    choose,
+    preview,
+    previewSelection,
+    current,
+    receipt,
+    removal,
+    busy,
+    uncertain,
+    writeError,
+  } = flow;
+  const [previous, setPrevious] = useState<Selection>();
+  const [step, setStep] = useState(0);
+  const [fileError, setFileError] = useState<string>();
+  const [accepted, setAccepted] = useState<Preview>();
+  const [closing, setClosing] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [page, setPage] = useState(0);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const number = new Intl.NumberFormat(i18n.language).format;
+  const placed = scenes.filter(({ narrative_pos }) => narrative_pos !== null);
+  const titles = new Map(scenes.map((scene) => [scene.id, scene.title]));
+  const after = placed.find(({ id }) => id === selection?.after);
+  const mismatch = Boolean(current && hasDifference(current.report));
+  const importStep = receipt ? 5 : step;
+  const closedDraft = Boolean(selection && !receipt);
+  const steps = [
+    t("manuscript-import:stepFile"),
+    t("manuscript-import:stepSample"),
+    t("manuscript-import:stepChapters"),
+    t("manuscript-import:stepReport"),
+    t("manuscript-import:stepPosition"),
+    t("manuscript-import:stepDone"),
+  ];
+  const headings = [
+    t("manuscript-import:chooseFile"),
+    t("manuscript-import:sampleTitle"),
+    t("manuscript-import:chaptersTitle"),
+    t("manuscript-import:reportTitle"),
+    t("manuscript-import:positionTitle"),
+    t("manuscript-import:created", { count: receipt?.scene_ids.length ?? 0 }),
+  ];
+  useLayoutEffect(() => {
+    heading.current?.focus();
+    heading.current?.scrollIntoView?.({ block: "nearest" });
+  }, [importStep]);
+
+  function requestClose() {
+    if (busy) return;
+    if (closedDraft) setClosing(true);
+    else onClose();
+  }
+
+  function selectFile(file: File) {
+    setFileError(undefined);
+    if (!/\.(docx|txt|md)$/iu.test(file.name)) {
+      setFileError(
+        /\.(doc|wps)$/iu.test(file.name)
+          ? t("manuscript-import:legacyFile")
+          : t("manuscript-import:formats"),
+      );
+      return;
+    }
+    if (file.size > sizeLimit) {
+      setFileError(
+        t("manuscript-import:tooLarge", {
+          size: new Intl.NumberFormat(i18n.language, {
+            maximumFractionDigits: 2,
+          }).format(file.size / 1024 / 1024),
+        }),
+      );
+      return;
+    }
+    setPrevious(selection);
+    choose(
+      {
+        file,
+        rules: {
+          marker: null,
+          one_chapter: false,
+          sections_as_chapters: false,
+        },
+        entriesBySplit: {},
+        after: "",
+      },
+      true,
+    );
+    setAccepted(undefined);
+  }
+
+  function retryPreview() {
+    setAccepted(undefined);
+    flow.retryPreview();
+  }
+
+  const changeStructure = Boolean(
+    selection &&
+    previewSelection &&
+    (selection.file !== previewSelection.file ||
+      selection.encoding !== previewSelection.encoding ||
+      selection.rules !== previewSelection.rules),
+  );
+  const removalNames =
+    removal?.kept_scene_ids.map((id) => titles.get(id) ?? id) ?? [];
+  const receiptIds = receipt?.scene_ids ?? [];
+  const progressText = [
+    t("manuscript-import:seeSample"),
+    t("manuscript-import:seeChapters"),
+    t("manuscript-import:seeReport"),
+    t("manuscript-import:choosePosition"),
+    t("manuscript-import:confirm"),
+  ];
+
+  return (
+    <ProjectPage layout="scenes">
+      <article className={styles.wizard} lang={i18n.resolvedLanguage}>
+        <header className={styles.header}>
+          <p className={styles.featureTitle}>{t("manuscript-import:title")}</p>
+          <nav aria-label={t("manuscript-import:steps")}>
+            <ol className={styles.steps}>
+              {steps.map((label, index) => (
+                <li
+                  key={label}
+                  aria-current={index === importStep ? "step" : undefined}
+                >
+                  <span aria-hidden="true">
+                    {index < importStep ? "✓" : index + 1}
+                  </span>{" "}
+                  {label}
+                </li>
+              ))}
+            </ol>
+          </nav>
+          <QuietAction disabled={busy} onClick={requestClose}>
+            {t("manuscript-import:backToScenes")}
+          </QuietAction>
+        </header>
+        <section className={importStep === 0 ? styles.pick : styles.stepBody}>
+          {importStep !== 3 && (
+            <div className={styles.titleRow}>
+              <h1 ref={heading} tabIndex={-1}>
+                {headings[importStep]}
+              </h1>
+              {receipt && !removal && !uncertain && (
+                <QuietAction destructive onClick={() => setRemoving(true)}>
+                  {t("manuscript-import:removeImport")}
+                </QuietAction>
+              )}
+            </div>
+          )}
+          {importStep === 0 && (
+            <>
+              <div className={styles.intro}>
+                <p>{t("manuscript-import:chooseHelp")}</p>
+                <p>{t("manuscript-import:confirmOnly")}</p>
+              </div>
+              <Field
+                label={t("manuscript-import:formats")}
+                className={styles.fileField}
+                hint={t("manuscript-import:limits")}
+                error={fileError}
+                control={(props) => (
+                  <input
+                    {...props}
+                    type="file"
+                    accept=".docx,.txt,.md"
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      if (file) selectFile(file);
+                      event.target.value = "";
+                    }}
+                  />
+                )}
+              />
+              {selection && (
+                <p>
+                  {t("manuscript-import:selectedFile", {
+                    name: selection.file.name,
+                  })}
+                </p>
+              )}
+              {previous && (
+                <QuietAction
+                  onClick={() => {
+                    choose(previous, true);
+                    setPrevious(selection);
+                    setFileError(undefined);
+                  }}
+                >
+                  {t("manuscript-import:restoreFile", {
+                    name: previous.file.name,
+                  })}
+                </QuietAction>
+              )}
+              <Notice>{t("manuscript-import:temporaryUpload")}</Notice>
+            </>
+          )}
+          {importStep > 0 && importStep < 5 && flow.checkError && (
+            <ErrorState
+              heading="h2"
+              message={flow.checkError.message}
+              retry={retryPreview}
+            />
+          )}
+          {importStep > 0 && importStep < 5 && !preview && flow.checking && (
+            <LoadingState />
+          )}
+          {importStep > 0 && importStep < 5 && preview && !current && (
+            <Notice>{t("manuscript-import:stalePreview")}</Notice>
+          )}
+          {importStep === 1 &&
+            selection &&
+            (preview ||
+              flow.checkError?.code === "import.encoding_invalid") && (
+              <div className={styles.sampleGrid}>
+                <section
+                  aria-label={t("manuscript-import:sampleTitle")}
+                  lang={writingLanguage}
+                >
+                  {preview && (
+                    <>
+                      <h2>{t("manuscript-import:sampleStart")}</h2>
+                      <pre className={styles.sample}>{preview.sample[0]}</pre>
+                      <h2>{t("manuscript-import:sampleMiddle")}</h2>
+                      <pre className={styles.sample}>{preview.sample[1]}</pre>
+                    </>
+                  )}
+                </section>
+                <div className={styles.encoding}>
+                  {preview?.kind === "word" ? (
+                    <p>{t("manuscript-import:wordEncoding")}</p>
+                  ) : (
+                    <Field
+                      label={t("manuscript-import:encoding")}
+                      hint={t("manuscript-import:encodingHelp")}
+                      control={(props) => (
+                        <select
+                          {...props}
+                          value={selection.encoding ?? ""}
+                          onChange={(event) =>
+                            choose({
+                              ...selection,
+                              encoding: (event.target.value || undefined) as
+                                Encoding | undefined,
+                            })
+                          }
+                        >
+                          <option value="">
+                            {preview?.encoding
+                              ? t("manuscript-import:detected", {
+                                  encoding: t(
+                                    `common:codes.ManuscriptEncoding.${preview.encoding}`,
+                                  ),
+                                })
+                              : t("manuscript-import:autoEncoding")}
+                          </option>
+                          {encodings.map((encoding) => (
+                            <option key={encoding} value={encoding}>
+                              {t(`common:codes.ManuscriptEncoding.${encoding}`)}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    />
+                  )}
+                </div>
+              </div>
+            )}
+          {importStep === 2 && preview && selection && (
+            <Chapters
+              preview={preview}
+              selection={selection}
+              change={choose}
+              refreshingSplit={changeStructure}
+            />
+          )}
+          {importStep === 3 && writeError && (
+            <Notice tone="warning">{writeError.message}</Notice>
+          )}
+          {importStep === 3 && preview && (
+            <ImportReport
+              report={preview.report}
+              headingRef={heading}
+              stale={!current}
+            />
+          )}
+          {importStep === 4 && selection && (
+            <>
+              <Field
+                label={t("manuscript-import:insertAt")}
+                control={(props) => (
+                  <select
+                    {...props}
+                    value={selection.after}
+                    disabled={busy || Boolean(uncertain)}
+                    onChange={(event) =>
+                      choose({ ...selection, after: event.target.value })
+                    }
+                  >
+                    <option value="">
+                      {t("manuscript-import:endOfOrder")}
+                    </option>
+                    {selection.after && !after && (
+                      <option value={selection.after} disabled>
+                        {t("manuscript-import:anchorMissing")}
+                      </option>
+                    )}
+                    {placed.map((scene) => (
+                      <option key={scene.id} value={scene.id}>
+                        {t("manuscript-import:afterScene", {
+                          title: scene.title,
+                        })}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              />
+              <p>{t("manuscript-import:positionHelp")}</p>
+              {mismatch && current && (
+                <Notice tone="warning">
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={accepted === current}
+                      disabled={busy || Boolean(uncertain)}
+                      onChange={(event) =>
+                        setAccepted(event.target.checked ? current : undefined)
+                      }
+                    />{" "}
+                    {t("manuscript-import:acceptDifference", {
+                      number: number(current.report.figures.difference),
+                    })}
+                  </label>
+                </Notice>
+              )}
+              {writeError && (
+                <Notice tone="warning">{writeError.message}</Notice>
+              )}
+              {uncertain === "confirm" && (
+                <Notice
+                  tone="warning"
+                  action={
+                    <QuietAction onClick={refreshScenes}>
+                      {t("manuscript-import:refreshScenes")}
+                    </QuietAction>
+                  }
+                >
+                  {t("manuscript-import:confirmUnknown")}
+                </Notice>
+              )}
+            </>
+          )}
+          {receipt && (
+            <>
+              <Notice tone="success">
+                {after
+                  ? t("manuscript-import:insertedAfter", { title: after.title })
+                  : t("manuscript-import:insertedAtEnd")}{" "}
+                {t("manuscript-import:createdChosen")}
+              </Notice>
+              {uncertain === "remove" && (
+                <Notice
+                  tone="warning"
+                  action={
+                    <QuietAction onClick={refreshScenes}>
+                      {t("manuscript-import:refreshScenes")}
+                    </QuietAction>
+                  }
+                >
+                  {t("manuscript-import:removeUnknown")}
+                </Notice>
+              )}
+              {removal ? (
+                <Notice tone="success">
+                  <p>
+                    {t("manuscript-import:removed", {
+                      count: removal.removed_scene_ids.length,
+                    })}
+                  </p>
+                  <p>{t("manuscript-import:restorable")}</p>
+                  {removalNames.length > 0 && (
+                    <>
+                      <p>{t("manuscript-import:keptScenes")}</p>
+                      <ul>
+                        {removalNames.map((name, index) => (
+                          <li key={removal.kept_scene_ids[index]}>{name}</li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                </Notice>
+              ) : (
+                <>
+                  {scenesLoading && <LoadingState />}
+                  <table
+                    className={styles.result}
+                    aria-label={t("manuscript-import:sceneResults")}
+                  >
+                    <thead>
+                      <tr>
+                        <th scope="col">{t("manuscript-import:sceneTitle")}</th>
+                        <th scope="col">{t("manuscript-import:chosenText")}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {receiptIds
+                        .slice(page * 25, (page + 1) * 25)
+                        .map((id) => (
+                          <tr key={id}>
+                            <th scope="row" lang={writingLanguage}>
+                              {titles.has(id) ? (
+                                <QuietAction onClick={() => openScene(id)}>
+                                  {titles.get(id)}
+                                </QuietAction>
+                              ) : (
+                                t("manuscript-import:awaitingScene")
+                              )}
+                            </th>
+                            <td>{t("common:codes.Origin.imported")}</td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                  <PagePicker
+                    page={page}
+                    count={Math.ceil(receiptIds.length / 25)}
+                    setPage={setPage}
+                  />
+                </>
+              )}
+              <details className={styles.findingGroup}>
+                <summary>{t("manuscript-import:report")}</summary>
+                <ImportReport report={receipt.report} compact />
+              </details>
+            </>
+          )}
+          <footer className={styles.footer}>
+            {importStep < 5 && (
+              <QuietAction
+                disabled={busy || Boolean(uncertain)}
+                onClick={() =>
+                  step === 0 ? requestClose() : setStep(step - 1)
+                }
+              >
+                {step === 0
+                  ? t("patterns:cancel")
+                  : t("manuscript-import:back")}
+              </QuietAction>
+            )}
+            {importStep === 5 ? (
+              <PrimaryAction onClick={onClose}>
+                {t("manuscript-import:backToScenes")}
+              </PrimaryAction>
+            ) : (
+              <PrimaryAction
+                disabled={
+                  busy ||
+                  Boolean(uncertain) ||
+                  (step === 0
+                    ? !selection || Boolean(fileError)
+                    : !current ||
+                      (step === 4 &&
+                        ((mismatch && accepted !== current) ||
+                          Boolean(selection?.after && !after))))
+                }
+                onClick={() => {
+                  if (step === 0) retryPreview();
+                  if (step === 4) void flow.confirm(() => setStep(3));
+                  else setStep(step + 1);
+                }}
+              >
+                {busy ? t("manuscript-import:confirming") : progressText[step]}
+              </PrimaryAction>
+            )}
+          </footer>
+        </section>
+      </article>
+      <ConfirmDialog
+        open={closing}
+        onOpenChange={setClosing}
+        title={t("manuscript-import:leaveTitle")}
+        description={
+          uncertain
+            ? t("manuscript-import:leaveUnknown")
+            : t("manuscript-import:leaveHelp")
+        }
+        confirmLabel={t("manuscript-import:leave")}
+        onConfirm={onClose}
+      />
+      <ConfirmDialog
+        open={removing}
+        onOpenChange={setRemoving}
+        title={t("manuscript-import:removeImport")}
+        description={t("manuscript-import:removeHelp")}
+        confirmLabel={t("manuscript-import:remove")}
+        destructive
+        confirmDisabled={Boolean(uncertain)}
+        onConfirm={async () => {
+          if (await flow.remove()) setRemoving(false);
+          else return false;
+        }}
+      >
+        {writeError && <Notice tone="warning">{writeError.message}</Notice>}
+        {uncertain === "remove" && (
+          <Notice tone="warning">{t("manuscript-import:removeUnknown")}</Notice>
+        )}
+      </ConfirmDialog>
+    </ProjectPage>
+  );
+}
