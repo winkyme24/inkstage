@@ -234,7 +234,6 @@ async def test_failover_by_error_class(
     fake: AiRouter,
     client: AsyncClient,
     account_factory: AccountFactory,
-    monkeypatch: pytest.MonkeyPatch,
     failure: type,
     tries: int,
 ) -> None:
@@ -246,13 +245,6 @@ async def test_failover_by_error_class(
         "anthropic": FakeAdapter(error=failure),
         "openai": FakeAdapter("recovered", OBSERVED),
     }
-    recorded_at = utc_now()
-    monkeypatch.setattr("app.ai.metering.utc_now", lambda: recorded_at)
-    # A shared timestamp and reverse IDs would put the second attempt first.
-    call_ids = iter((UUID(int=2), UUID(int=1)))
-    monkeypatch.setattr(
-        ModelCall.__table__.c.id.default, "arg", lambda _: next(call_ids)
-    )
     reply = await client.post(
         "/api/playground/generate",
         json={
@@ -269,9 +261,6 @@ async def test_failover_by_error_class(
     detail = (await client.get(f"/api/me/usage/actions/{page[0]['id']}")).json()
     attempts = detail["calls"]
     assert [attempt["attempt"] for attempt in attempts] == list(range(1, tries + 1))
-    assert {datetime.fromisoformat(attempt["created_at"]) for attempt in attempts} == {
-        recorded_at
-    }
     assert attempts[0]["error_class"] == failure.__name__
     assert attempts[0]["status"] == "error"
     if tries == 2:
@@ -280,6 +269,45 @@ async def test_failover_by_error_class(
         assert (await CredentialRepository(session, user.id).get(first)).status == (
             "invalid" if failure is AuthFailed else "active"
         )
+
+
+async def test_usage_detail_orders_tied_attempts(
+    fake: AiRouter, client: AsyncClient, account_factory: AccountFactory
+) -> None:
+    user = await account_factory()
+    await login(client, user.email)
+    credential_id = await add_credential(client)
+    recorded_at = datetime(2026, 1, 1, tzinfo=UTC)
+    async with fake.meter.write.begin() as session:
+        action = await actions(session, user.id).create(
+            type="playground",
+            status="succeeded",
+            created_at=recorded_at,
+            finished_at=recorded_at,
+        )
+        for number, status, error in ((1, "error", "RateLimited"), (2, "ok", None)):
+            await calls(session, user.id).create(
+                # Sorting the tied timestamp by UUID would reverse the attempts.
+                id=UUID(int=3 - number),
+                action_id=action.id,
+                attempt=number,
+                provider="anthropic",
+                model="sample",
+                credential_id=credential_id,
+                streamed=False,
+                status=status,
+                error_class=error,
+                latency_ms=0,
+                usage_reported=False,
+                usage_complete=False,
+                created_at=recorded_at,
+            )
+    detail = await client.get(f"/api/me/usage/actions/{action.id}")
+    assert detail.status_code == 200, detail.text
+    assert [(row["attempt"], row["status"]) for row in detail.json()["calls"]] == [
+        (1, "error"),
+        (2, "ok"),
+    ]
 
 
 @pytest.mark.parametrize("after_delta", [False, True])
