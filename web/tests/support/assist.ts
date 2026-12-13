@@ -71,6 +71,8 @@ export function item(
     state: "open",
     unanchored: false,
     verification: null,
+    finding_gap_created: false,
+    finding_rule_created: false,
     updated_at: instant,
     ...overrides,
   };

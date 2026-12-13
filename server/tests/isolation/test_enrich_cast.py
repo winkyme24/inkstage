@@ -149,7 +149,7 @@ async def test_two_node_run_and_atomic_adoption(client, configured, caplog, whol
         assert [row["id"] for row in outline["tree"]] == [first, *node_ids, last]
 
 
-async def test_card_composition_and_duplicate_filter(client, configured):
+async def test_card_composition_and_reuse_instead_of_duplicate(client, configured):
     _, project_id, _, _ = configured
     entities = f"/api/projects/{project_id}/entities"
 
@@ -175,7 +175,7 @@ async def test_card_composition_and_duplicate_filter(client, configured):
     )
     faction = figure("Second", kind="faction", enters_at=str(uuid4()))
     faction["content"].update(own_logic="r" * 2000, line="l" * 2000)
-    _, run = await run_tool(
+    path, run = await run_tool(
         client,
         configured,
         [
@@ -193,15 +193,26 @@ async def test_card_composition_and_duplicate_filter(client, configured):
         "option",
         "option",
         "option",
+        "option",
+        "option",
     ]
-    first, second, third = [item["content"] for item in run["items"][1:]]
-    assert [item["name"] for item in (first, second, third)] == [
+    first, second, known, same_alias, third = [
+        item["content"] for item in run["items"][1:]
+    ]
+    assert [item["name"] for item in (first, second, known, same_alias, third)] == [
         "First",
         "Second",
+        "cLoCkKeEpEr",
+        "mAkEr",
         "Third",
     ]
     assert first["enters_at"] == node and second["enters_at"] is None
-    assert first["ties"] == character["content"]["ties"]
+    assert first["ties"] == [
+        {**tie, "written": written}
+        for tie, written in zip(
+            character["content"]["ties"], (True, True, False, False), strict=True
+        )
+    ]
 
     character_card = EntityContent.model_validate(first["cards"][0])
     assert character_card.kind == "character" and character_card.summary == first["who"]
@@ -227,6 +238,26 @@ async def test_card_composition_and_duplicate_filter(client, configured):
         == f"{second['who']}\n{second['wants']}\n{second['own_logic']}"[:2000]
     )
     assert data["practice"] == f"{second['methods']}\n{second['line']}"[:2000]
+    item_id = run["items"][4]["id"]
+    endpoint = f"{path}/items/{item_id}/adopt"
+    duplicate = await client.post(
+        endpoint, json={"nodes": same_alias["nodes"], "cards": same_alias["cards"]}
+    )
+    assert duplicate.status_code == 409
+    assert duplicate.json()["error"]["code"] == "assist.figure_card_exists"
+    assert duplicate.json()["error"]["params"]["card_ids"] == [alias]
+    reused = await client.post(
+        endpoint, json={"nodes": same_alias["nodes"], "existing_card_id": alias}
+    )
+    assert reused.status_code == 201
+    assert reused.json()["entity_ids"] == []
+    assert all(node["entities"][0]["id"] == alias for node in reused.json()["nodes"])
+    adoption_id = reused.json()["adoption"]["id"]
+    undo = await client.post(
+        f"/api/projects/{project_id}/assist/adoptions/{adoption_id}/undo"
+    )
+    assert undo.status_code == 200
+    assert (await client.get(f"{entities}/{alias}")).status_code == 200
 
 
 async def test_roster_is_scoped_capped_and_only_sent_to_enrich_cast(

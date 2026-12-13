@@ -1162,6 +1162,8 @@ export interface components {
             accept_changes: boolean;
             /** Cards */
             cards?: components["schemas"]["EntityContent"][];
+            /** Existing Card Id */
+            existing_card_id?: string | null;
             /**
              * Fix Anchor
              * @default false
@@ -1590,17 +1592,6 @@ export interface components {
         };
         /** DeletedEntityOutput */
         DeletedEntityOutput: {
-            /** Aliases */
-            aliases: string[];
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /** Data */
-            data: {
-                [key: string]: unknown;
-            };
             /**
              * Deleted At
              * Format: date-time
@@ -1619,20 +1610,8 @@ export interface components {
              * Format: uuid
              */
             project_id: string;
-            provenance: components["schemas"]["Provenance"] | null;
             /** Revision */
             revision: number;
-            /** Secret */
-            secret: boolean;
-            /** Sources */
-            sources: components["schemas"]["CitationOutput"][];
-            /** Summary */
-            summary: string | null;
-            /**
-             * Updated At
-             * Format: date-time
-             */
-            updated_at: string;
         };
         /** DeletedIdeaOutput */
         DeletedIdeaOutput: {
@@ -2022,8 +2001,14 @@ export interface components {
             scale: components["schemas"]["FigureScale"];
             /** Sets Up */
             sets_up: components["schemas"]["FigureText"][];
+            /**
+             * Tie Targets
+             * @description Stored match IDs. Run responses report the write status.
+             * @default null
+             */
+            tie_targets: (string | null)[] | null;
             /** Ties */
-            ties: components["schemas"]["FigureTie"][];
+            ties: components["schemas"]["FigureTieContent"][];
             title: components["schemas"]["Title"];
             wants: components["schemas"]["FigureText"];
             who: components["schemas"]["FigureText"];
@@ -2033,10 +2018,15 @@ export interface components {
         /** @enum {string} */
         FigureScale: "one_arc" | "recurring";
         FigureText: string;
-        /** FigureTie */
-        FigureTie: {
+        /** FigureTieContent */
+        FigureTieContent: {
             how: components["schemas"]["FigureText"];
             name: components["schemas"]["Title"];
+            /**
+             * Written
+             * @default false
+             */
+            written: boolean;
         };
         /** @enum {string} */
         FileFormat: "txt" | "markdown" | "docx" | "epub";
@@ -2053,6 +2043,39 @@ export interface components {
             /** @default null */
             suggestion: components["schemas"]["ShortNote"] | null;
         };
+        FindingFollowup: components["schemas"]["FindingGap"] | components["schemas"]["FindingRule"];
+        /** FindingGap */
+        FindingGap: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "gap";
+            placement: components["schemas"]["FindingGapPlacement"];
+            text: components["schemas"]["TrimmedText"];
+        };
+        /** @constant */
+        FindingGapKind: "gap";
+        /** FindingGapPlacement */
+        FindingGapPlacement: {
+            /** After Id */
+            after_id?: string | null;
+            /** Before Id */
+            before_id?: string | null;
+            /** Parent Id */
+            parent_id?: string | null;
+        };
+        /** FindingRule */
+        FindingRule: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "rule";
+            text: components["schemas"]["TrimmedText"];
+        };
+        /** @constant */
+        FindingRuleKind: "rule";
         /** @enum {string} */
         FindingSeverity: "hard" | "soft" | "minor";
         /** @enum {string} */
@@ -2238,6 +2261,16 @@ export interface components {
                 [key: string]: unknown;
             };
             /**
+             * Finding Gap Created
+             * @default false
+             */
+            finding_gap_created: boolean;
+            /**
+             * Finding Rule Created
+             * @default false
+             */
+            finding_rule_created: boolean;
+            /**
              * Id
              * Format: uuid
              */
@@ -2245,6 +2278,7 @@ export interface components {
             kind: components["schemas"]["ItemKind"];
             /** Note */
             note: string | null;
+            ordering_counts?: components["schemas"]["OrderingCounts"] | null;
             /** Position */
             position: number;
             /**
@@ -2267,6 +2301,7 @@ export interface components {
         };
         /** ItemPatch */
         ItemPatch: {
+            followup?: components["schemas"]["FindingFollowup"] | null;
             /** Note */
             note?: string | null;
             state?: components["schemas"]["ItemState"] | null;
@@ -2658,6 +2693,13 @@ export interface components {
             /** Moves */
             moves: components["schemas"]["Move"][];
             title: components["schemas"]["Title"];
+        };
+        /** OrderingCounts */
+        OrderingCounts: {
+            /** Gaps */
+            gaps: number;
+            /** Pieces */
+            pieces: number;
         };
         /** @enum {string} */
         Origin: "generated" | "author" | "edited" | "mixed" | "imported";
@@ -3743,6 +3785,7 @@ export interface components {
              */
             updated_at: string;
         };
+        TrimmedText: string;
         /** @enum {string} */
         UndoEffectKind: "node" | "card" | "piece" | "anchor" | "gap";
         /** @enum {string} */

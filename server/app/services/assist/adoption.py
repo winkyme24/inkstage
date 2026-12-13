@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from typing import Annotated, Literal, Self, cast
+from unicodedata import normalize
 from uuid import UUID
 
 from pydantic import Field, model_validator
@@ -74,6 +75,7 @@ class AdoptionNode(NodeContent):
 class Adoption(Fields):
     nodes: list[AdoptionNode] = Field(min_length=1)
     cards: list[EntityContent] = Field(default_factory=list, max_length=30)
+    existing_card_id: UUID | None = None
     accept_changes: bool = False
     fix_anchor: bool = False
 
@@ -328,16 +330,47 @@ async def adopt_nodes(
             )
 
     unplaced = run.tool == "enrich_cast" and anchor.kind == "outline"
-    if run.tool == "enrich_cast" and len(data.cards) != 1:
+    if run.tool == "enrich_cast" and len(data.cards) + bool(data.existing_card_id) != 1:
         raise invalid_field("body.cards", "assist_figure_card_required")
+    if data.existing_card_id and run.tool != "enrich_cast":
+        raise invalid_field("body.existing_card_id", "value_error")
     if data.cards and not item.content.get("cards"):
         raise invalid_field("body.cards", "assist_cards_not_proposed")
     card_store = EntityStore.from_project(session, project, locked=True)
+    existing = None
+    if data.existing_card_id:
+        existing = await card_store.get(data.existing_card_id)
+        if existing.kind != item.content.get("kind"):
+            raise invalid_field("body.existing_card_id", "reference_kind")
+    if run.tool == "enrich_cast" and data.cards:
+        proposal = data.cards[0]
+        names = {
+            normalize("NFKC", value).strip().casefold()
+            for value in (proposal.name, *proposal.aliases)
+        }
+        offset = 0
+        while True:
+            page = await card_store.list_entities(proposal.kind, None, offset, 100)
+            matches = [
+                str(card.id)
+                for card in page
+                if names.intersection(
+                    normalize("NFKC", value).strip().casefold()
+                    for value in (card.name, *card.aliases)
+                )
+            ]
+            if matches:
+                raise AppError("assist.figure_card_exists", 409, {"card_ids": matches})
+            if len(page) < 100:
+                break
+            offset += len(page)
     cards = [await card_store.create(card) for card in data.cards]
     effects.cards_created = [
         Created(id=card.id, revision=card.revision) for card in cards
     ]
     card_ids = {f"new:{index}": card.id for index, card in enumerate(cards)}
+    if existing:
+        card_ids["new:0"] = existing.id
     prepared = [
         node.resolved(card_ids, f"body.nodes.{index}")
         for index, node in enumerate(data.nodes)
