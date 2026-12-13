@@ -118,6 +118,7 @@
   "needsUnplaced": "Add an unplaced piece to arrange first.",
   "needsPlaced": "Choose a node already placed in the outline.",
   "needsSpan": "Choose a stretch of the outline.",
+  "chooseBridgeStretch": "Choose a stretch in the outline by opening the first node’s menu and choosing Start a stretch here, then choosing End the stretch here on a later node at the same level.",
   "needsSpanOrOutline": "Choose a stretch or the whole outline.",
   "needsNode": "Choose one node.",
   "needsOutline": "Choose the whole outline.",

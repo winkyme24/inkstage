@@ -211,19 +211,15 @@ export function AdoptOption(props: Options) {
           }
         >
           {different
-            ? t(
-                local
-                  ? "assist:adoptedOtherText"
-                  : "assist:adoptedOtherOriginal",
-              )
+            ? local
+              ? t("assist:adoptedOtherText")
+              : t("assist:adoptedOtherOriginal")
             : receipt?.elsewhere
-              ? t(
-                  local
-                    ? "assist:adoptedElsewhere"
-                    : actual
-                      ? "assist:adoptedElsewhereWritten"
-                      : "assist:adoptedElsewhereOriginal",
-                )
+              ? local
+                ? t("assist:adoptedElsewhere")
+                : actual
+                  ? t("assist:adoptedElsewhereWritten")
+                  : t("assist:adoptedElsewhereOriginal")
               : local
                 ? t("assist:adoptedDraftKept")
                 : t("assist:optionAdopted")}

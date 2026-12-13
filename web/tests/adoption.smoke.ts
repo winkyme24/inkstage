@@ -235,11 +235,16 @@ for (const locale of ["zh-CN", "en"] as const) {
     await capture(page, locale, "undo-result");
 
     if (locale === "zh-CN") {
-      const add = async (title: string, state: Schema["State"] = "rough") => {
+      const add = async (
+        title: string,
+        state: Schema["State"] = "rough",
+        parent_id?: string,
+      ) => {
         const response = await page.request.post(api + "/outline/nodes", {
           data: {
             title,
             state,
+            parent_id,
             pinned: false,
             unplaced: false,
           } satisfies Schema["OutlineCreate"],
@@ -433,7 +438,15 @@ for (const locale of ["zh-CN", "en"] as const) {
       await capture(page, locale, "missing-place-idea");
       await page.keyboard.press("Escape");
 
-      const questionNode = await add("潮水会淹到哪里", "open");
+      const chapter = await add("潮水涨起来");
+      const questionNode = await add("潮水会淹到哪里", "open", chapter.id);
+      const scene = await page.request.post(api + "/scenes", {
+        data: {
+          title: "看着水位升高",
+          outline_node_ids: [questionNode.id],
+        } satisfies Schema["SceneCreate"],
+      });
+      expect(scene.status()).toBe(201);
       const question = await page.request.post(api + "/assist/runs", {
         data: {
           tool: "free_question",
@@ -448,12 +461,50 @@ for (const locale of ["zh-CN", "en"] as const) {
       await page.goto(
         `${route}?node=${questionNode.id}&run=${((await question.json()) as Schema["RunOutput"]).id}`,
       );
+      const beforeGap = labels.insertBefore.replace(
+        "{{title}}",
+        questionNode.title,
+      );
+      await expect(page.getByText(beforeGap, { exact: false })).toBeVisible();
       await page.getByRole("checkbox", { name: labels.fixAnchor }).check();
       await choose(labels.adopt);
       await expect(
         page.getByRole("dialog").getByText(labels.confirmFixAnchor),
       ).toBeVisible();
       await capture(page, locale, "confirm-settled-anchor");
+      await page.keyboard.press("Escape");
+      await page.getByRole("checkbox", { name: labels.fixAnchor }).uncheck();
+      await choose(labels.adopt);
+      const placementDialog = page.getByRole("dialog");
+      await expect(
+        placementDialog.getByText(beforeGap, { exact: false }),
+      ).toBeVisible();
+      await capture(page, locale, "linked-gap-placement");
+      const confirmation = placementDialog.getByRole("button", {
+        name: labels.adopt,
+        exact: true,
+      });
+      await expect(confirmation).not.toHaveAttribute("aria-disabled", "true");
+      const [response] = await Promise.all([
+        page.waitForResponse(
+          (response) =>
+            response.request().method() === "POST" &&
+            response.url().endsWith("/adopt"),
+        ),
+        activate(confirmation),
+      ]);
+      expect(response.status()).toBe(201);
+      const adoption = (await response.json()) as Schema["AdoptionOutput"];
+      const gapResponse = await page.request.get(
+        `${api}/outline/nodes/${questionNode.id}`,
+      );
+      expect(gapResponse.status()).toBe(200);
+      const keptGap = (await gapResponse.json()) as Schema["NodeDetail"];
+      if (keptGap.position == null)
+        throw new Error("The linked gap was moved.");
+      expect(keptGap.parent_id).toBe(chapter.id);
+      expect(adoption.nodes[0]?.parent_id).toBe(chapter.id);
+      expect(adoption.nodes[0]?.position).toBeLessThan(keptGap.position);
     }
   });
 }

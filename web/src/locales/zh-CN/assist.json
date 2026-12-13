@@ -108,6 +108,7 @@
   "needsUnplaced": "先添加要排入大纲的待排片段。",
   "needsPlaced": "请选择已经排入大纲的节点。",
   "needsSpan": "请选择一段脉络。",
+  "chooseBridgeStretch": "在脉络中，从第一个节点的菜单选择「从这里开始选段」，再在同级靠后的节点菜单选择「在这里结束选段」。",
   "needsSpanOrOutline": "请选择一段脉络，或回到整条脉络。",
   "needsNode": "请选择一个节点。",
   "needsOutline": "请选择全稿。",

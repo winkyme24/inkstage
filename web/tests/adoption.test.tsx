@@ -130,6 +130,11 @@ it("reads the actual siblings and the server rule for a single replaceable gap",
     parent: gap,
     after: undefined,
   });
+  index.set(gap.id, { ...linked, parent_id: left.id });
+  expect(adoptionLanding(question, index, false)).toEqual({
+    parent: left,
+    before: { ...linked, parent_id: left.id },
+  });
   index.set(gap.id, { ...gap, position: null });
   expect(adoptionLanding(question, index, false)).toBeUndefined();
 });

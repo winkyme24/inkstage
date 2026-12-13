@@ -45,8 +45,19 @@ export function adoptionLanding(
     if (!beatTools.includes(run.tool) && run.tool !== "free_question") return;
     const node = index.get(selection.nodeId);
     if (!node || node.position === null) return;
-    if (replaceable(node) && !fixAnchor && !beatTools.includes(run.tool)) {
-      return { gap: node };
+    if (
+      run.tool === "free_question" &&
+      !fixAnchor &&
+      node.state === "open" &&
+      node.children.length === 0
+    ) {
+      if (node.scene_ids?.length) {
+        return {
+          parent: node.parent_id ? index.get(node.parent_id) : undefined,
+          before: node,
+        };
+      }
+      if (replaceable(node)) return { gap: node };
     }
     return { parent: node, after: node.children.at(-1) };
   }

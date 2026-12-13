@@ -101,7 +101,9 @@ export function useToolReason() {
   ) => {
     switch (toolUnavailable(tool, selection, outline, nodeDetail)) {
       case "stretch":
-        return t("assist:invalidStretch");
+        return tool.tool === "bridge"
+          ? t("assist:invalidStretch") + " " + t("assist:chooseBridgeStretch")
+          : t("assist:invalidStretch");
       case "missing":
         return t("assist:anchorMissing");
       case "checking":
@@ -115,6 +117,7 @@ export function useToolReason() {
       case "placed":
         return t("assist:needsPlaced");
       case "anchor":
+        if (tool.tool === "bridge") return t("assist:chooseBridgeStretch");
         if (tool.anchors.includes("span") && tool.anchors.includes("outline"))
           return t("assist:needsSpanOrOutline");
         if (tool.anchors.includes("span")) return t("assist:needsSpan");
@@ -514,7 +517,9 @@ export function HelpWorkspace({
   const tools = useToolCatalogue(
     !run && view !== "history" && view !== "adoptions",
   );
-  const entries = tools.data ?? [];
+  const entries = (tools.data ?? []).filter(({ anchors }) =>
+    anchors.some((anchor) => anchor !== "scene"),
+  );
   const tool = entries.find((entry) => entry.tool === params.get("tool"));
   const reasonFor = useToolReason();
   const scopeTitle =

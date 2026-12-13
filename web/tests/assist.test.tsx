@@ -76,6 +76,23 @@ it("shows blocked tools with reasons and starts an explicitly requested tool", a
     return HttpResponse.json(queued, { status: 202 });
   });
   server.use(
+    http.get(toolsPath, () =>
+      HttpResponse.json<Schema["ToolOutput"][]>([
+        ...tools,
+        {
+          tool: "scene_approaches",
+          ready: true,
+          tier: "strong",
+          anchors: ["scene"],
+        },
+        {
+          tool: "scene_write",
+          ready: true,
+          tier: "strong",
+          anchors: ["scene"],
+        },
+      ]),
+    ),
     http.post(runsPath, start),
     http.get(runsPath + "/" + queued.id, () => HttpResponse.json(queued)),
   );
@@ -88,9 +105,15 @@ it("shows blocked tools with reasons and starts an explicitly requested tool", a
   expect(
     within(menu).getByRole("button", {
       name: "Bridge",
-      description: /choose a stretch/i,
+      description: /start a stretch here.*end the stretch here/i,
     }),
   ).toHaveAttribute("aria-disabled", "true");
+  expect(
+    within(menu).queryByRole("button", { name: "Write scene" }),
+  ).toBeNull();
+  expect(
+    within(menu).queryByRole("button", { name: "Plan approaches" }),
+  ).toBeNull();
   expect(
     within(menu).getByRole("button", {
       name: "Ground emotion",

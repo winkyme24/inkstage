@@ -350,7 +350,7 @@ function NodeFields({
             <span className={styles.detailsArrow} aria-hidden="true">
               ▸
             </span>
-            {t("assist:draftNodeDetails")}
+            <span>{t("assist:draftNodeDetails")}</span>
           </span>
         </summary>
         <Field
