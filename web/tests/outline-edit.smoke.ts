@@ -86,10 +86,12 @@ for (const locale of ["en", "zh-CN"] as const) {
     const create = async (
       data: Pick<
         components["schemas"]["OutlineCreate"],
-        "title" | "body" | "purpose" | "parent_id" | "state"
-      >,
+        "title" | "body" | "purpose" | "parent_id"
+      > & { state?: components["schemas"]["State"] },
     ) => {
-      const response = await page.request.post(endpoint, { data });
+      const response = await page.request.post(endpoint, {
+        data: { state: "rough", ...data },
+      });
       await expect(response).toBeOK();
       return (await response.json()) as components["schemas"]["NodeDetail"];
     };
