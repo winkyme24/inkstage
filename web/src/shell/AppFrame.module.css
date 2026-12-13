@@ -6,8 +6,23 @@
 
 .frame > main {
   flex: auto;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  min-inline-size: var(--space-0);
+}
+
+.frame > main:has(> [data-page-frame]:only-child) {
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-0);
+}
+
+.frame > main > [data-page-frame]:only-child {
+  flex: auto;
+}
+
+.frame > .header {
+  position: sticky;
+  inset-block-start: var(--space-0);
+  z-index: var(--layer-header);
 }
 
 .header,
@@ -75,6 +90,15 @@
   font-size: var(--text-project-title);
 }
 
+.projectName {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--lines-header-project);
+  line-clamp: var(--lines-header-project);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
 .rightGroup {
   margin-inline-start: auto;
   gap: var(--space-1) var(--space-header-actions);
@@ -83,6 +107,12 @@
 
 .account {
   font-size: var(--text-account-nav);
+}
+
+.receiptSlot {
+  flex: none;
+  inline-size: var(--size-header-receipt);
+  text-align: end;
 }
 
 .quickAction,

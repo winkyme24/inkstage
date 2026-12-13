@@ -805,6 +805,13 @@
   background: var(--pattern-list-hover);
 }
 
+.quietAction:disabled {
+  color: var(--color-tree-status);
+  background: var(--pattern-disabled-surface);
+  cursor: default;
+  text-decoration: none;
+}
+
 .primaryAction {
   display: inline-flex;
   align-items: center;

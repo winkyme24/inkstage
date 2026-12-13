@@ -1,3 +1,8 @@
+.statusFrame {
+  max-inline-size: var(--size-form);
+  margin-inline: auto;
+}
+
 .panel {
   padding: var(--space-4);
   border: var(--border-width) solid var(--color-border);

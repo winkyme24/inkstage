@@ -15,7 +15,12 @@ import {
 import { createApi } from "../api/client";
 import { ApiError } from "../api/errors";
 import type { components } from "../api/schema";
-import { EmptyState, ErrorState, LoadingState } from "../shared/RegionStates";
+import {
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  StatusFrame,
+} from "../shared/RegionStates";
 import { WarningMark } from "../shared/WarningMark";
 import { AccountHeader, AppFrame } from "./AppFrame";
 import { AuthScreen } from "./AuthScreen";
@@ -106,11 +111,13 @@ function RegisteredScreen({ pattern }: { pattern: string }) {
         <Route
           path="*"
           element={
-            <EmptyState
-              title={t("shell:notFound")}
-              description={t("shell:notFoundHelp")}
-              actions={<Link to={projectsPath}>{t("shell:projects")}</Link>}
-            />
+            <StatusFrame>
+              <EmptyState
+                title={t("shell:notFound")}
+                description={t("shell:notFoundHelp")}
+                actions={<Link to={projectsPath}>{t("shell:projects")}</Link>}
+              />
+            </StatusFrame>
           }
         />
       </Routes>
@@ -484,7 +491,7 @@ function Shell({
             )
           }
         >
-          <Main pattern={pattern} flush>
+          <Main pattern={pattern} flush={pathname === "/password"}>
             {region}
           </Main>
         </AppFrame>
