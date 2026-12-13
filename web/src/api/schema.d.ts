@@ -2474,6 +2474,8 @@ export interface components {
         /** MetaResponse */
         MetaResponse: {
             default_locale: components["schemas"]["Locale"];
+            /** Official Prices As Of */
+            official_prices_as_of?: string | null;
             /** Public Url */
             public_url: string | null;
             /** Setup Required */

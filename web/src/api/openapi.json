@@ -4285,6 +4285,18 @@
           "default_locale": {
             "$ref": "#/components/schemas/Locale"
           },
+          "official_prices_as_of": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Official Prices As Of"
+          },
           "public_url": {
             "anyOf": [
               {

@@ -79,7 +79,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         keyring = master_keyring(configured.master_keys)
         application.state.keyring = keyring
         catalogue = load_catalogue(configured.models_file)
-        prices = load_pricing(configured.pricing_file)
+        pricing = load_pricing(configured.pricing_file)
+        application.state.official_prices_as_of = pricing.official_prices_as_of
         application.state.model_presets = load_presets(
             configured.presets_file,
             application.state.messages,
@@ -113,7 +114,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 engine, write, configured.action_stale_minutes
             )
             application.state.ai = AiRouter(
-                Metering(read, write, prices),
+                Metering(read, write, pricing.prices),
                 catalogue,
                 keyring,
                 {

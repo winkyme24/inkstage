@@ -20,6 +20,7 @@ import { AccountPage } from "../../shared/ScreenLayout";
 import { DataTable, Pagination } from "../../shared/Collection";
 import { ConfirmDialog, Dialog } from "../../shared/Dialog";
 import { Notice } from "../../shared/Notice";
+import { PricingBasis } from "../../shared/PricingBasis";
 import { EmptyState, ErrorState } from "../../shared/RegionStates";
 import { WarningMark } from "../../shared/WarningMark";
 import { CredentialForm } from "./CredentialForm";
@@ -198,6 +199,7 @@ function KeysScreen() {
       }
     >
       <Notice tone="info">{t("keys:storage")}</Notice>
+      <PricingBasis />
       {revoked && <Notice tone="success">{t("keys:revoked")}</Notice>}
       {list.error && (
         <ErrorState

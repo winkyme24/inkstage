@@ -10,6 +10,7 @@ import "../src/features/keys/keys.route";
 import {
   accessible,
   error,
+  meta,
   mockSignedIn,
   renderWithProviders,
   server,
@@ -60,6 +61,21 @@ async function page() {
 
 useTestServer();
 
+it("shows the date of the loaded official rates on the Model keys page", async () => {
+  recordList([]);
+  server.use(
+    http.get(url("/api/meta"), () =>
+      HttpResponse.json({ ...meta, official_prices_as_of: "2026-12-13" }),
+    ),
+  );
+  await page();
+  expect(
+    await screen.findByText(
+      "Estimates use official prices as of 2026-12-13. Very long prompts, Fast mode selected in your provider’s project, and regional endpoints can cost more. The provider’s bill is final.",
+    ),
+  ).toBeVisible();
+});
+
 it("keeps the list framed while loading and shows an accessible empty state", async () => {
   let finish = () => {};
   const gate = new Promise<void>((resolve) => {
@@ -78,6 +94,7 @@ it("keeps the list framed while loading and shows an accessible empty state", as
   expect(screen.getByRole("status", { name: "Loading…" })).toBeVisible();
   finish();
   expect(await screen.findByText("No model keys yet")).toBeVisible();
+  expect(screen.queryByText(/official prices/u)).not.toBeInTheDocument();
   await accessible();
 });
 

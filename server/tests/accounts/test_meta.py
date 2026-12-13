@@ -45,6 +45,7 @@ async def test_public_metadata(
         "public_url": None,
         "supported_locales": ["zh-CN", "en"],
         "default_locale": "zh-CN",
+        "official_prices_as_of": "2026-12-13",
     }
 
 
