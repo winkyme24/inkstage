@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
 import { ApiError } from "../../api/errors";
-import { PrimaryAction, QuietAction } from "../../shared/Actions";
+import { PrimaryAction, QuietAction, QuietLink } from "../../shared/Actions";
 import { DataTable, SelectionList } from "../../shared/Collection";
 import { Notice } from "../../shared/Notice";
 import {
@@ -192,6 +192,11 @@ export function Scenes() {
               )}
             </>
           )}
+          <div className={styles.sidebarLinks}>
+            <QuietLink to={`/p/${project.id}/settings/writing`}>
+              {t("scenes:writingSettings")}
+            </QuietLink>
+          </div>
         </section>
       }
     >

@@ -226,3 +226,88 @@ it("retains the plan and explains a failed save beside the editor", async () => 
   );
   expect(notes).toHaveValue("Keep these notes.");
 });
+
+it("reviews the latest revision without losing a locally edited field", async () => {
+  let serverScene = sample;
+  fixture();
+  server.use(
+    http.get(`${endpoint}/${sample.id}`, () => HttpResponse.json(serverScene)),
+    http.patch(`${endpoint}/${sample.id}`, async ({ request }) => {
+      const patch = (await request.json()) as Patch;
+      if (patch.revision !== serverScene.revision)
+        return error(409, "revision_conflict", "The scene changed elsewhere.");
+      expect(patch.brief?.reveals).toBe("The clock stopped.");
+      serverScene = {
+        ...serverScene,
+        revision: 3,
+        brief: { ...serverScene.brief, ...patch.brief },
+      };
+      return HttpResponse.json(serverScene);
+    }),
+  );
+  const user = userEvent.setup();
+  await renderWithProviders({ path: `${route}/${sample.id}` });
+  const notes = await screen.findByRole("textbox", {
+    name: "Notes for this scene",
+  });
+  fireEvent.change(notes, { target: { value: "My local notes." } });
+  serverScene = {
+    ...sample,
+    revision: 2,
+    brief: { ...sample.brief, reveals: "The clock stopped." },
+  };
+  await user.click(screen.getByRole("button", { name: "Save", exact: true }));
+  expect(await screen.findByText("The scene changed elsewhere.")).toBeVisible();
+  await user.click(
+    screen.getByRole("button", { name: "See the latest saved version" }),
+  );
+  const dialog = await screen.findByRole("dialog", {
+    name: "Latest saved plan",
+  });
+  expect(within(dialog).getByText("The clock stopped.")).toBeVisible();
+  await user.click(
+    within(dialog).getByRole("button", { name: "Keep my edits" }),
+  );
+  expect(notes).toHaveValue("My local notes.");
+  await user.click(screen.getByRole("button", { name: "Save", exact: true }));
+  await waitFor(() => expect(serverScene.brief.notes).toBe("My local notes."));
+});
+
+it("writes named style samples using the settings revision", async () => {
+  mockProject();
+  const endpoint = url(`/api/projects/${project.id}/writing`);
+  const settings: components["schemas"]["Writing"] = {
+    revision: 4,
+    scene_length: 2500,
+    scene_budget_usd: "2",
+    context_size: "standard",
+    style_samples: [],
+    style_notes: "",
+    revealed_before: "",
+  };
+  const save = vi.fn(async ({ request }: { request: Request }) => {
+    const input = (await request.json()) as typeof settings;
+    expect(input.revision).toBe(4);
+    expect(input.style_samples).toEqual([
+      { label: "Silence", text: "The bell did not ring." },
+    ]);
+    return HttpResponse.json({ ...input, revision: 5 });
+  });
+  server.use(
+    http.get(endpoint, () => HttpResponse.json(settings)),
+    http.put(endpoint, save),
+  );
+  const user = userEvent.setup();
+  await renderWithProviders({ path: `/p/${project.id}/settings/writing` });
+  await user.click(
+    await screen.findByRole("button", { name: "+ Add style sample" }),
+  );
+  fireEvent.change(screen.getByRole("textbox", { name: "Sample name" }), {
+    target: { value: "Silence" },
+  });
+  fireEvent.change(screen.getByRole("textbox", { name: "Sample text" }), {
+    target: { value: "The bell did not ring." },
+  });
+  await user.click(screen.getByRole("button", { name: "Save settings" }));
+  await waitFor(() => expect(save).toHaveBeenCalledOnce());
+});
