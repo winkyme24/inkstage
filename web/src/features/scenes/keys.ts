@@ -11,6 +11,12 @@ export const sceneKeys = {
     keys.projectData(project, "scenes", "versions", id),
   version: (project: string, id: string, version: string) =>
     keys.projectData(project, "scenes", "versions", id, version),
+  runs: (project: string, id: string) =>
+    keys.projectData(project, "scenes", "runs", id),
+  run: (project: string, id: string, run: string) =>
+    keys.projectData(project, "scenes", "runs", id, "detail", run),
+  preview: (project: string, id: string, revision: number) =>
+    keys.projectData(project, "scenes", "preview", id, revision),
   assembly: (project: string, ids: readonly string[]) =>
     keys.projectData(project, "scenes", "assembly", ...ids),
   outline: (project: string) => keys.projectData(project, "scenes", "outline"),
