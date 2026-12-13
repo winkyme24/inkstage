@@ -5,6 +5,7 @@ import os
 import socket
 import sys
 from importlib import import_module
+from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import uvicorn
@@ -14,7 +15,7 @@ from alembic.config import Config
 from app.cli import execute, parser
 from app.core.config import SERVER_DIR, Settings
 from app.core.crypto import generate_master_key
-from tests.adoption_smoke_fixture import AdoptionSmokeAdapter
+from tests.adoption_smoke_fixture import WorkbenchSmokeAdapter
 
 
 class SmokeServer(uvicorn.Server):
@@ -23,7 +24,7 @@ class SmokeServer(uvicorn.Server):
         if self.started:
             if "--setup" not in sys.argv:
                 import_module("app.main").app.state.ai.adapters = {
-                    "anthropic": AdoptionSmokeAdapter(),
+                    "anthropic": WorkbenchSmokeAdapter(),
                 }
             label = (
                 "Inkstage setup smoke" if "--setup" in sys.argv else "Inkstage smoke"
@@ -70,6 +71,13 @@ def main() -> None:
             INKSTAGE_ARGON2_MEMORY_COST="8",
             INKSTAGE_ARGON2_PARALLELISM="1",
         )
+        pricing = Path(data_dir) / "smoke-pricing.yaml"
+        pricing.write_text(
+            "anthropic:\n  sample:\n    token_in: '2'\n    token_out: '4'\n"
+            "    token_cache_write: '3'\n    token_cache_read: '0.5'\n",
+            encoding="utf-8",
+        )
+        os.environ["INKSTAGE_PRICING_FILE"] = str(pricing)
         if setup:
             os.environ["INKSTAGE_SETUP_TOKEN"] = token
             # Chromium mocks the compatible service at a loopback address.

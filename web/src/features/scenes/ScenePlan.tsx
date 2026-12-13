@@ -26,7 +26,7 @@ import {
 import type { Card, loadOutline, PlanFields, Scene } from "./scene-data";
 import { ReviewFieldsDialog } from "./ReviewFieldsDialog";
 import type { ReviewField } from "./ReviewFieldsDialog";
-import { WritingAvailability } from "./WritingAvailability";
+import { SceneRuns } from "./SceneRuns";
 import { useRevisionForm } from "./useRevisionForm";
 import styles from "./Scenes.module.css";
 
@@ -78,6 +78,7 @@ export function ScenePlan({
   onSaved,
   onRename,
   onWrite,
+  onCompare,
   onDelete,
 }: {
   scene: Scene;
@@ -86,6 +87,7 @@ export function ScenePlan({
   onSaved: (saved: Scene) => void;
   onRename: () => void;
   onWrite: () => void;
+  onCompare: () => void;
   onDelete: () => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -460,6 +462,11 @@ export function ScenePlan({
               {t("scenes:reviewRequired")}
             </Notice>
           )}
+          <SceneRuns
+            scene={scene}
+            planDirty={Boolean(form.draft || needsReview)}
+            onCompare={onCompare}
+          />
           <details
             className={styles.details}
             ref={details}
@@ -624,7 +631,6 @@ export function ScenePlan({
               )}
             </details>
           </details>
-          <WritingAvailability />
           <div className={styles.planActions}>
             <PrimaryAction
               type="submit"

@@ -1,0 +1,104 @@
+import type { Api } from "../../api/client";
+import type { components } from "../../api/schema";
+import { sceneParams } from "./draft-data";
+
+type Schema = components["schemas"];
+
+export type SceneRunRequest = Schema["ContextRequest"] & {
+  tool: "scene_approaches" | "scene_write";
+};
+export type SceneRun = Schema["RunDetail"];
+export type SendPreview = Schema["ContextPreview"];
+export type SendSize = Schema["ContextSizePreview"];
+export type SendScope = Schema["Size"];
+
+const runs = "/api/projects/{project_id}/assist/runs";
+const detail = "/api/projects/{project_id}/assist/runs/{run_id}";
+
+export async function previewSceneRun(
+  api: Api,
+  projectId: string,
+  sceneId: string,
+  body: SceneRunRequest,
+  signal?: AbortSignal,
+) {
+  return (
+    await api.POST(
+      "/api/projects/{project_id}/scenes/{scene_id}/context-preview",
+      {
+        params: { path: sceneParams(projectId, sceneId) },
+        body,
+        signal,
+      },
+    )
+  ).data!;
+}
+
+export async function readSceneRuns(
+  api: Api,
+  projectId: string,
+  sceneId: string,
+  query: {
+    tool?: SceneRunRequest["tool"];
+    session_id?: string;
+    limit?: number;
+  },
+  signal?: AbortSignal,
+) {
+  return (
+    await api.GET(runs, {
+      params: {
+        path: { project_id: projectId },
+        query: { ...query, scene_id: sceneId },
+      },
+      signal,
+    })
+  ).data!;
+}
+
+export async function readSceneRun(
+  api: Api,
+  projectId: string,
+  runId: string,
+  signal?: AbortSignal,
+) {
+  return (
+    await api.GET(detail, {
+      params: { path: { project_id: projectId, run_id: runId } },
+      signal,
+    })
+  ).data!;
+}
+
+export async function startSceneRun(
+  api: Api,
+  projectId: string,
+  sceneId: string,
+  request: SceneRunRequest,
+  sessionId: string,
+  previousRunId: string | null,
+  confirmation?: string,
+) {
+  const { tool, ...input } = request;
+  return (
+    await api.POST(runs, {
+      params: { path: { project_id: projectId } },
+      body: {
+        anchor: { scene_id: sceneId },
+        tool,
+        input,
+        session_id: sessionId,
+        scene_submission: { previous_run_id: previousRunId },
+        budget_confirmation: confirmation,
+      },
+    })
+  ).data!;
+}
+
+export async function stopSceneRun(api: Api, projectId: string, runId: string) {
+  return (
+    await api.POST("/api/projects/{project_id}/assist/runs/{run_id}/cancel", {
+      params: { path: { project_id: projectId, run_id: runId } },
+    })
+  ).data!;
+}

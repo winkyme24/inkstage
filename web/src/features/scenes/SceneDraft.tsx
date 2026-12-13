@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../api/errors";
 import { PrimaryAction, QuietAction } from "../../shared/Actions";
@@ -33,6 +34,8 @@ import { sceneKeys } from "./keys";
 import { scopeFor } from "./scene-data";
 import type { Scene } from "./scene-data";
 import { ChosenMark, ErasureWarning, VersionHistory } from "./VersionHistory";
+import { SceneCompare } from "./SceneCompare";
+import { SceneRuns } from "./SceneRuns";
 import styles from "./SceneDraft.module.css";
 
 type Action =
@@ -53,6 +56,8 @@ type Props = {
   onPlan: () => void;
   onSceneSaved: (scene: Scene) => void;
   sceneRefreshNotice?: ReactNode;
+  comparing?: boolean;
+  onWrite?: () => void;
 };
 
 export function SceneDraft(props: Props) {
@@ -111,6 +116,8 @@ function DraftEditor({
   onSceneSaved,
   backgroundNotice,
   sceneRefreshNotice,
+  comparing,
+  onWrite,
 }: Props & { record: ProseDraft; backgroundNotice: ReactNode }) {
   const { t } = useTranslation();
   const api = useApi();
@@ -129,6 +136,14 @@ function DraftEditor({
   const [failure, setFailure] = useState<string>();
   const [submitted, setSubmitted] = useState<string>();
   const [cleanedPaste, setCleanedPaste] = useState(false);
+  const [mixing, setMixing] = useState(false);
+  const [useCursor, setUseCursor] = useState(true);
+  const [mixFailure, setMixFailure] = useState<string>();
+  const textarea = useRef<HTMLTextAreaElement>(null);
+  const comparePanel = useRef<HTMLElement>(null);
+  const cursor = useRef<number | undefined>(undefined);
+  const mixParent = useRef<string | undefined>(undefined);
+  const taking = useRef(false);
   const resolution = useRef<"mine" | "other" | undefined>(undefined);
   const versions = useQuery({
     queryKey: sceneKeys.versions(project.id, scene.id),
@@ -216,6 +231,62 @@ function DraftEditor({
     setAction(next);
   }
 
+  async function takeParagraph(version: SceneVersion, paragraph: string) {
+    if (taking.current) return false;
+    taking.current = true;
+    setMixFailure(undefined);
+    try {
+      const confirmed = await editor.flushDraft();
+      if (confirmed.status !== "confirmed") {
+        setMixFailure(t("scenes:saveBeforeActing"));
+        if (confirmed.reason === "conflict") void editor.save();
+        return false;
+      }
+      const { text } = confirmed.record;
+      const position = useCursor
+        ? Math.min(cursor.current ?? text.length, text.length)
+        : text.length;
+      const before = text.slice(0, position);
+      const after = text.slice(position);
+      const prefix =
+        before && !before.endsWith("\n\n")
+          ? before.endsWith("\n")
+            ? "\n"
+            : "\n\n"
+          : "";
+      const suffix =
+        after && !after.startsWith("\n\n")
+          ? after.startsWith("\n")
+            ? "\n"
+            : "\n\n"
+          : "";
+      const insertion = prefix + paragraph + suffix;
+      if (Array.from(text).length + Array.from(insertion).length > proseLimit) {
+        setMixFailure(t("scenes:proseTooLong"));
+        return false;
+      }
+      flushSync(() => setMixing(true));
+      if (!mixing) comparePanel.current?.scrollTo({ top: 0 });
+      if (!textarea.current || textarea.current.value !== text) {
+        setMixFailure(t("scenes:saveBeforeActing"));
+        return false;
+      }
+      textarea.current.focus({ preventScroll: true });
+      textarea.current.setSelectionRange(position, position);
+      mixParent.current = version.id;
+      // Native insertion keeps the change in the same undo stack as typing.
+      if (!document.execCommand("insertText", false, insertion)) {
+        setMixFailure(t("scenes:runInsertFailed"));
+        return false;
+      }
+      cursor.current = position + insertion.length;
+      return true;
+    } finally {
+      mixParent.current = undefined;
+      taking.current = false;
+    }
+  }
+
   async function confirm() {
     if (!action) return false;
     setFailure(undefined);
@@ -265,6 +336,7 @@ function DraftEditor({
           });
           remember(next);
           setHistory(false);
+          if (comparing) onWrite?.();
           break;
         }
         case "erase":
@@ -338,6 +410,8 @@ function DraftEditor({
       className={styles.workspace}
       aria-labelledby={titleId}
       data-prose-focus=""
+      data-comparing={comparing || undefined}
+      data-mixing={mixing || undefined}
     >
       <div className={styles.sceneHeader}>
         <QuietAction onClick={onPlan}>{t("scenes:backToPlan")}</QuietAction>
@@ -352,11 +426,16 @@ function DraftEditor({
           </ChosenMark>
         )}
         {scene.chosen_unfinished && <span>{t("scenes:unfinished")}</span>}
+        {comparing && (
+          <QuietAction onClick={onWrite}>{t("scenes:editDraft")}</QuietAction>
+        )}
         <QuietAction
           aria-pressed={history}
           onClick={() => setHistory((open) => !open)}
         >
-          {history ? t("scenes:editDraft") : t("scenes:history")}
+          {history
+            ? t(comparing ? "scenes:runCompare" : "scenes:editDraft")
+            : t("scenes:history")}
         </QuietAction>
       </div>
       {submitted && <Notice tone="success">{submitted}</Notice>}
@@ -373,6 +452,71 @@ function DraftEditor({
       )}
       {other === "deleted" && (
         <Notice tone="warning">{t("scenes:deletedWhileWriting")}</Notice>
+      )}
+      {(comparing || mixing) && !history && (
+        <section
+          ref={comparePanel}
+          className={mixing ? styles.mixPanel : styles.comparePanel}
+          aria-label={t("scenes:runCompare")}
+        >
+          {comparing && (
+            <div hidden={mixing}>
+              <SceneRuns
+                scene={scene}
+                compare
+                hasVersions={Boolean(versions.data?.length)}
+              />
+            </div>
+          )}
+          {versions.error && (
+            <ErrorState
+              heading="h3"
+              message={versions.error.message}
+              retry={() => void versions.refetch()}
+            />
+          )}
+          {!versions.data && versions.isPending && <LoadingState />}
+          {mixing && (
+            <div className={styles.historyActions}>
+              <label>
+                {t("scenes:runInsertAt")}{" "}
+                <select
+                  value={useCursor ? "cursor" : "end"}
+                  onChange={(event) =>
+                    setUseCursor(event.currentTarget.value === "cursor")
+                  }
+                >
+                  <option value="cursor">{t("scenes:runCursor")}</option>
+                  <option value="end">{t("scenes:runEnd")}</option>
+                </select>
+              </label>
+              <QuietAction
+                onClick={() => {
+                  setMixing(false);
+                  if (!comparing)
+                    requestAnimationFrame(() => textarea.current?.focus());
+                }}
+              >
+                {t("scenes:runCloseMix")}
+              </QuietAction>
+            </div>
+          )}
+          {mixFailure && <Notice tone="warning">{mixFailure}</Notice>}
+          {versions.data && (
+            <SceneCompare
+              scene={scene}
+              versions={versions.data}
+              mixing={mixing}
+              choose={(version) => open({ kind: "choose", version })}
+              replace={(version) => open({ kind: "replace", version })}
+              clear={() => open({ kind: "clear" })}
+              take={takeParagraph}
+            />
+          )}
+        </section>
+      )}
+      {!comparing && !mixing && mixFailure && (
+        <Notice tone="warning">{mixFailure}</Notice>
       )}
       {history ? (
         <VersionHistory
@@ -401,6 +545,15 @@ function DraftEditor({
           secondarySave
           actions={
             <>
+              <QuietAction
+                aria-pressed={mixing}
+                onClick={() => {
+                  setMixFailure(undefined);
+                  setMixing((open) => !open);
+                }}
+              >
+                {t("scenes:runMix")}
+              </QuietAction>
               <QuietAction
                 disabled={tooLong || !length}
                 onClick={() => open({ kind: "save" })}
@@ -464,6 +617,7 @@ function DraftEditor({
               )}
               <div className={styles.proseGrowth}>
                 <textarea
+                  ref={textarea}
                   id={countId + "-draft"}
                   className={styles.manuscript}
                   lang={project.writing_language}
@@ -471,6 +625,9 @@ function DraftEditor({
                   aria-describedby={countId}
                   aria-invalid={tooLong || undefined}
                   value={editor.values.text}
+                  onSelect={(event) => {
+                    cursor.current = event.currentTarget.selectionEnd;
+                  }}
                   onChange={(event) => {
                     const input = event.currentTarget.value;
                     // Match the controls rejected by UserText. Preserve pasted line breaks.
@@ -492,7 +649,14 @@ function DraftEditor({
                     }
                     editor.stage({
                       text,
-                      parent_ids: editor.values.parent_ids,
+                      parent_ids: mixParent.current
+                        ? [
+                            ...new Set([
+                              ...editor.values.parent_ids,
+                              mixParent.current,
+                            ]),
+                          ]
+                        : editor.values.parent_ids,
                     });
                   }}
                 />

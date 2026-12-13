@@ -18,7 +18,6 @@ import { scenePath, scopeFor } from "./scene-data";
 import { useRevisionForm } from "./useRevisionForm";
 import { ReviewFieldsDialog } from "./ReviewFieldsDialog";
 import type { ReviewField } from "./ReviewFieldsDialog";
-import { WritingAvailability } from "./WritingAvailability";
 import {
   loadWriting,
   writeSettings,
@@ -231,7 +230,6 @@ function SettingsForm({
             </PrimaryAction>
           </div>
         </div>
-        <WritingAvailability />
         {form.error && <Notice tone="warning">{form.error.message}</Notice>}
         {!form.stored && (
           <Notice tone="warning">{t("scenes:storageFailure")}</Notice>

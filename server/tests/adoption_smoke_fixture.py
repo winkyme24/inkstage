@@ -1,7 +1,9 @@
+import asyncio
 import json
+from collections.abc import AsyncGenerator
 
 from app.ai.providers.fake import FakeAdapter
-from app.ai.types import ProviderCredential, TextRequest, TextResult, Usage
+from app.ai.types import ProviderCredential, TextDelta, TextRequest, TextResult, Usage
 
 MARKERS = [
     {"title": title, "starts_with": start, "level": 1, "state": "rough"}
@@ -73,3 +75,72 @@ class AdoptionSmokeAdapter(FakeAdapter):
             json.dumps(payload, ensure_ascii=False), Usage(token_in=1, token_out=1)
         )
         return await fake.generate_text(request, credential)
+
+
+class WorkbenchSmokeAdapter(AdoptionSmokeAdapter):
+    supports_json_schema = True
+
+    async def generate_text(
+        self, request: TextRequest, credential: ProviderCredential
+    ) -> TextResult:
+        if (
+            request.json_schema
+            and request.json_schema.get("title") == "ApproachesOutput"
+        ):
+            return TextResult(
+                text=json.dumps(
+                    {
+                        "items": [
+                            {
+                                "kind": "option",
+                                "content": {
+                                    "title": title,
+                                    "flavour": "surprise" if index == 2 else "expected",
+                                    "opens_on": "雨滴敲在窗板上。",
+                                    "carried_by": "值夜人。",
+                                    "ends_on": "天快亮时，院门开了。",
+                                    "leaves_out": "昨日的口信。",
+                                    "risk": "读者可能以为院子里没人。",
+                                },
+                            }
+                            for index, title in enumerate(
+                                ("窗板的响声", "一盏没熄的灯", "先让院门开")
+                            )
+                        ]
+                    },
+                    ensure_ascii=False,
+                ),
+                usage=Usage(token_in=100, token_out=60),
+                stop_reason="end",
+            )
+        return await super().generate_text(
+            request.model_copy(update={"json_schema": None}), credential
+        )
+
+    async def stream_text(
+        self, request: TextRequest, credential: ProviderCredential
+    ) -> AsyncGenerator[TextDelta | TextResult, None]:
+        unfinished = "一盏没熄的灯" in request.model_dump_json()
+        opening = (
+            "屋角的灯还亮着，雨把窗纸打湿了一半。"
+            if unfinished
+            else "细雨落在院里，值夜人把灯往里挪了挪。"
+        )
+        yield TextDelta(text=opening)
+        await asyncio.sleep(3)
+        paragraphs = [
+            "木门的插销不太顺。他用袖子裹住手，一边听门外的动静，一边把它轻轻往上抬。门外有人踩过一张湿纸，脚步声在井边停了下来。",
+            "她把竹篮搁在门槛上，见屋里没有凳子，便靠着墙等。灯芯短了，光只够照见半幅窗纸。盆里的雨逐渐满了，两人都没有去倒。",
+            "井边的石板浮了一层薄水。她垫着脚避开水洼，走到屋檐下才把信递过去。纸角压着一枚旧纽扣，接信的人认得它，却只问门是不是关紧了。",
+        ]
+        tail = (
+            "\n\n"
+            + "\n\n".join(paragraphs * 16)
+            + "\n===REMARKS===\n纽扣的来历由写手补出。"
+        )
+        yield TextDelta(text=tail)
+        yield TextResult(
+            text=opening + tail,
+            stop_reason="max_tokens" if unfinished else "end",
+            usage=None if unfinished else Usage(token_in=100, token_out=60),
+        )

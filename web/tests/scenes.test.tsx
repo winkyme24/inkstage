@@ -58,6 +58,9 @@ function fixture(scenes: Scene[] = [sample]) {
       HttpResponse.json(scenes.find(({ id }) => id === params.id) ?? sample),
     ),
     http.get(outline, () => HttpResponse.json({ tree: [], unplaced: [] })),
+    http.get(url(`/api/projects/${project.id}/assist/runs`), () =>
+      HttpResponse.json([]),
+    ),
   );
 }
 useTestServer();

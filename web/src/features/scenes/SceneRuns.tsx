@@ -1,0 +1,599 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { ApiError } from "../../api/errors";
+import { PrimaryAction, QuietAction } from "../../shared/Actions";
+import { Dialog } from "../../shared/Dialog";
+import { Field } from "../../shared/Fields";
+import { Notice } from "../../shared/Notice";
+import { ErrorState, LoadingState } from "../../shared/RegionStates";
+import { isActiveRun, useRunPoller } from "../../shared/useRunPoller";
+import { useApi } from "../../shell/api-context";
+import { useProject } from "../../shell/project-context";
+import { useSignedInUser } from "../../shell/user-context";
+import { sceneKeys } from "./keys";
+import {
+  readSceneRun,
+  readSceneRuns,
+  startSceneRun,
+  stopSceneRun,
+} from "./run-data";
+import type { SceneRun, SceneRunRequest } from "./run-data";
+import type { Scene } from "./scene-data";
+import { SceneRunCost, SceneRunPreview } from "./SceneRunPreview";
+import styles from "./SceneRuns.module.css";
+
+type Receipt = { session: string; previous: string | null };
+type Review = { request: SceneRunRequest; receipt: Receipt };
+
+function loadReceipt(key: string): Receipt | undefined {
+  try {
+    const value: unknown = JSON.parse(sessionStorage.getItem(key) ?? "null");
+    if (
+      value &&
+      typeof value === "object" &&
+      "session" in value &&
+      typeof value.session === "string" &&
+      "previous" in value &&
+      (value.previous === null || typeof value.previous === "string")
+    )
+      return { session: value.session, previous: value.previous };
+  } catch {
+    // The scene's server-side run history still works without browser storage.
+  }
+}
+
+export function SceneRuns({
+  scene,
+  compare,
+  hasVersions = false,
+  planDirty = false,
+  onCompare,
+}: {
+  scene: Scene;
+  compare?: boolean;
+  hasVersions?: boolean;
+  planDirty?: boolean;
+  onCompare?: () => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const api = useApi();
+  const project = useProject();
+  const account = useSignedInUser();
+  const cache = useQueryClient();
+  const storageKey = `inkstage:scene-run:${account.id}:${project.id}:${scene.id}`;
+  const [receipt, setReceipt] = useState(() => loadReceipt(storageKey));
+  const [selected, setSelected] = useState<string>();
+  const [intent, setIntent] = useState<"approaches" | "direction">();
+  const [instruction, setInstruction] = useState("");
+  const [review, setReview] = useState<Review>();
+  const [target, setTarget] = useState("");
+  const [budgetQuestion, setBudgetQuestion] = useState<{
+    token: string;
+    message: string;
+  }>();
+  const [failure, setFailure] = useState<string>();
+  const [submitting, setSubmitting] = useState(false);
+  const [stopping, setStopping] = useState(false);
+  const submittingNow = useRef(false);
+  const stoppingNow = useRef(false);
+
+  const historyKey = sceneKeys.runs(project.id, scene.id);
+  const history = useQuery({
+    queryKey: historyKey,
+    queryFn: ({ signal }) =>
+      readSceneRuns(api, project.id, scene.id, {}, signal),
+  });
+  const approaches = useQuery({
+    queryKey: [...historyKey, "approaches"],
+    enabled: Boolean(compare),
+    queryFn: ({ signal }) =>
+      readSceneRuns(
+        api,
+        project.id,
+        scene.id,
+        { tool: "scene_approaches", limit: 1 },
+        signal,
+      ),
+  });
+  const lookup = useQuery({
+    queryKey: [...historyKey, "receipt", receipt?.session],
+    enabled: Boolean(receipt) && !submitting && !review,
+    queryFn: ({ signal }) =>
+      readSceneRuns(
+        api,
+        project.id,
+        scene.id,
+        { session_id: receipt?.session, limit: 1 },
+        signal,
+      ),
+    staleTime: 0,
+  });
+  const found = lookup.data?.[0];
+  const newest = history.data?.[0];
+  const running = history.data?.find(isActiveRun);
+  const currentId = selected ?? found?.id ?? running?.id ?? newest?.id;
+  const progress = useRunPoller<SceneRun>({
+    queryKey: sceneKeys.run(project.id, scene.id, currentId ?? ""),
+    queryFn: ({ signal }) => readSceneRun(api, project.id, currentId!, signal),
+    enabled: Boolean(currentId),
+  });
+  const latestApproach = approaches.data?.[0];
+  const approachId = latestApproach?.id;
+  const approach = useQuery({
+    queryKey: sceneKeys.run(project.id, scene.id, approachId ?? ""),
+    enabled: Boolean(compare && approachId && approachId !== currentId),
+    queryFn: ({ signal }) => readSceneRun(api, project.id, approachId!, signal),
+  });
+  const approachRun = approachId === currentId ? progress.data : approach.data;
+  const active = progress.data
+    ? isActiveRun(progress.data)
+    : isActiveRun(running);
+  const current = progress.data;
+  const runStatus = current?.status;
+  const position = current?.writing?.position;
+  useEffect(() => {
+    if (runStatus === undefined) return;
+    void cache.invalidateQueries({
+      queryKey: sceneKeys.versions(project.id, scene.id),
+    });
+    if (runStatus !== "running" && runStatus !== "queued")
+      void cache.invalidateQueries({
+        queryKey: sceneKeys.runs(project.id, scene.id),
+        type: "active",
+        exact: true,
+      });
+  }, [cache, currentId, runStatus, position, project.id, scene.id]);
+
+  function remember(next?: Receipt) {
+    setReceipt(next);
+    try {
+      if (next) sessionStorage.setItem(storageKey, JSON.stringify(next));
+      else sessionStorage.removeItem(storageKey);
+    } catch {
+      // The project lock and previous run id still guard against a duplicate.
+    }
+  }
+
+  const busy = Boolean(active || (running && running.id !== current?.id));
+  const checking = Boolean(receipt && !found && !lookup.isSuccess);
+  function openReview(request: SceneRunRequest) {
+    if (!history.isSuccess || planDirty || busy || checking) return;
+    setFailure(undefined);
+    setBudgetQuestion(undefined);
+    setIntent(undefined);
+    setReview({
+      request,
+      receipt:
+        receipt && !found
+          ? receipt
+          : {
+              session: newReceiptId(),
+              previous: newest?.id ?? null,
+            },
+    });
+  }
+
+  async function submit(request: SceneRunRequest, confirmation?: string) {
+    if (!review || submittingNow.current) return;
+    submittingNow.current = true;
+    setSubmitting(true);
+    setFailure(undefined);
+    remember(review.receipt);
+    try {
+      const run = await startSceneRun(
+        api,
+        project.id,
+        scene.id,
+        request,
+        review.receipt.session,
+        review.receipt.previous,
+        confirmation,
+      );
+      remember();
+      setSelected(run.id);
+      setReview(undefined);
+      setBudgetQuestion(undefined);
+      void cache.invalidateQueries({ queryKey: historyKey });
+      onCompare?.();
+    } catch (error) {
+      const message =
+        error instanceof ApiError
+          ? error.message
+          : t("scenes:runOutcomeUnknown");
+      if (
+        error instanceof ApiError &&
+        error.code === "scenes.budget_reached" &&
+        typeof error.params.confirmation === "string"
+      ) {
+        remember();
+        setBudgetQuestion({ token: error.params.confirmation, message });
+      } else {
+        const known =
+          error instanceof ApiError && error.status > 0 && error.status < 500;
+        if (known) remember();
+        const foundId =
+          error instanceof ApiError ? error.params.run_id : undefined;
+        if (typeof foundId === "string") setSelected(foundId);
+        setReview(undefined);
+        setBudgetQuestion(undefined);
+        setFailure(message);
+        void cache.invalidateQueries({ queryKey: historyKey });
+      }
+    } finally {
+      submittingNow.current = false;
+      setSubmitting(false);
+    }
+  }
+
+  async function stop() {
+    if (!current || stoppingNow.current) return;
+    stoppingNow.current = true;
+    setStopping(true);
+    setFailure(undefined);
+    try {
+      await stopSceneRun(api, project.id, current.id);
+    } catch (error) {
+      setFailure(
+        error instanceof ApiError ? error.message : t("drafts:actionFailed"),
+      );
+    } finally {
+      void progress.refetch();
+      stoppingNow.current = false;
+      setStopping(false);
+    }
+  }
+
+  const blocked = !history.isSuccess || busy || planDirty || checking;
+  const panel = (
+    <section className={styles.runs} aria-label={t("scenes:runSection")}>
+      <div className={styles.actions}>
+        <PrimaryAction
+          disabled={blocked}
+          onClick={() => {
+            setInstruction("");
+            setIntent("approaches");
+          }}
+        >
+          {t("scenes:runAskApproaches")}
+        </PrimaryAction>
+        <QuietAction
+          disabled={blocked}
+          onClick={() => {
+            setInstruction("");
+            setTarget(scene.brief.target_length?.toString() ?? "");
+            setIntent("direction");
+          }}
+        >
+          {t("scenes:runAskDirection")}
+        </QuietAction>
+        {onCompare && (
+          <QuietAction onClick={onCompare}>
+            {t("scenes:runCompare")}
+          </QuietAction>
+        )}
+      </div>
+      <p>{t("scenes:runPreviewBeforeSending")}</p>
+      {planDirty && <p>{t("scenes:runSavePlanFirst")}</p>}
+      {failure && <Notice tone="warning">{failure}</Notice>}
+      {receipt && !found && !review && (
+        <Notice
+          tone="warning"
+          action={
+            <QuietAction
+              disabled={lookup.isFetching}
+              onClick={() => void lookup.refetch()}
+            >
+              {t("scenes:runCheckAgain")}
+            </QuietAction>
+          }
+        >
+          {lookup.error?.message ??
+            t(
+              lookup.isSuccess
+                ? "scenes:runReceiptMissing"
+                : "scenes:runOutcomeUnknown",
+            )}
+        </Notice>
+      )}
+      {history.error && (
+        <ErrorState
+          heading="h3"
+          message={history.error.message}
+          retry={() => void history.refetch()}
+        />
+      )}
+      {compare && history.data && history.data.length > 1 && (
+        <Field
+          label={t("scenes:runHistory")}
+          control={(props) => (
+            <select
+              {...props}
+              value={currentId ?? ""}
+              onChange={(event) => setSelected(event.currentTarget.value)}
+            >
+              {history.data.map((entry) => (
+                <option key={entry.id} value={entry.id}>
+                  {t(
+                    entry.tool === "scene_approaches"
+                      ? "scenes:runAskApproaches"
+                      : "scenes:runWriting",
+                  )}
+                  {" · "}
+                  {new Intl.DateTimeFormat(i18n.language, {
+                    dateStyle: "medium",
+                    timeStyle: "short",
+                  }).format(new Date(entry.created_at))}
+                </option>
+              ))}
+            </select>
+          )}
+        />
+      )}
+      {currentId && !current && progress.isPending && <LoadingState />}
+      {progress.error && (
+        <ErrorState
+          heading="h3"
+          message={progress.error.message}
+          retry={() => void progress.refetch()}
+        />
+      )}
+      {current && (
+        <section className={styles.runResult}>
+          <div className={styles.actions}>
+            <h2>
+              {t(
+                current.tool === "scene_approaches"
+                  ? "scenes:runAskApproaches"
+                  : "scenes:runWriting",
+              )}
+            </h2>
+            <span role="status">
+              {t(`common:codes.RunStatus.${current.status}`)}
+            </span>
+            {active && (
+              <QuietAction disabled={stopping} onClick={() => void stop()}>
+                {t("scenes:runStop")}
+              </QuietAction>
+            )}
+          </div>
+          <p>
+            <SceneRunCost {...current} />
+          </p>
+          {current.partial && (
+            <Notice tone="warning">{t("scenes:runPartial")}</Notice>
+          )}
+          {current.error_message && (
+            <Notice tone="warning">{current.error_message}</Notice>
+          )}
+          {active && (
+            <>
+              <p>
+                {current.writing
+                  ? t("scenes:runProgress", current.writing)
+                  : t("scenes:runThinking")}
+              </p>
+              {current.writing?.text && (
+                <article
+                  className={styles.liveText}
+                  lang={project.writing_language}
+                >
+                  {current.writing.text}
+                </article>
+              )}
+            </>
+          )}
+          {current.tool === "scene_write" &&
+            current.items.map(
+              (item) =>
+                typeof item.content.text === "string" && (
+                  <div className={styles.remarks} key={item.id}>
+                    <strong>{t("scenes:runRemarks")}</strong>
+                    <p lang={project.writing_language}>{item.content.text}</p>
+                  </div>
+                ),
+            )}
+        </section>
+      )}
+      {compare && approachRun && (
+        <ApproachChoices
+          key={approachRun.id}
+          run={approachRun}
+          blocked={blocked}
+          generate={(ids) =>
+            openReview({ tool: "scene_write", approach_item_ids: ids })
+          }
+        />
+      )}
+      {intent && (
+        <Dialog
+          open
+          title={t(
+            intent === "direction"
+              ? "scenes:runAskDirection"
+              : "scenes:runAskApproaches",
+          )}
+          onOpenChange={(open) => {
+            if (!open) setIntent(undefined);
+          }}
+          actions={
+            <>
+              <QuietAction onClick={() => setIntent(undefined)}>
+                {t("common:cancel")}
+              </QuietAction>
+              <PrimaryAction
+                disabled={
+                  blocked ||
+                  (intent === "direction" &&
+                    (!instruction.trim() ||
+                      Boolean(
+                        target &&
+                        (!/^\d+$/u.test(target) ||
+                          Number(target) < 1 ||
+                          Number(target) > 8000),
+                      )))
+                }
+                onClick={() =>
+                  openReview(
+                    intent === "direction"
+                      ? {
+                          tool: "scene_write",
+                          direction: instruction.trim(),
+                          target_length: target ? Number(target) : null,
+                        }
+                      : {
+                          tool: "scene_approaches",
+                          author_note: instruction.trim() || null,
+                        },
+                  )
+                }
+              >
+                {t("scenes:runPreview")}
+              </PrimaryAction>
+            </>
+          }
+        >
+          <Field
+            label={t(
+              intent === "direction"
+                ? "scenes:runDirectionLabel"
+                : "scenes:runApproachNote",
+            )}
+            control={(props) => (
+              <textarea
+                {...props}
+                rows={4}
+                maxLength={1000}
+                value={instruction}
+                onChange={(event) => setInstruction(event.currentTarget.value)}
+              />
+            )}
+          />
+          {intent === "direction" && (
+            <Field
+              label={t("scenes:runTargetLength")}
+              control={(props) => (
+                <input
+                  {...props}
+                  type="number"
+                  min={1}
+                  max={8000}
+                  value={target}
+                  onChange={(event) => setTarget(event.currentTarget.value)}
+                />
+              )}
+            />
+          )}
+        </Dialog>
+      )}
+      {review && (
+        <SceneRunPreview
+          sceneId={scene.id}
+          revision={scene.revision}
+          request={review.request}
+          submitting={submitting}
+          budgetQuestion={budgetQuestion}
+          close={() => {
+            setReview(undefined);
+            setBudgetQuestion(undefined);
+          }}
+          submit={(request, confirmation) => void submit(request, confirmation)}
+        />
+      )}
+    </section>
+  );
+  return compare ? (
+    <details open={!hasVersions || active} className={styles.runDetails}>
+      <summary>{t("scenes:runDetails")}</summary>
+      {panel}
+    </details>
+  ) : (
+    panel
+  );
+}
+
+function newReceiptId() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6]! & 15) | 64;
+  bytes[8] = (bytes[8]! & 63) | 128;
+  const hex = Array.from(bytes, (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    hex.slice(12, 16),
+    hex.slice(16, 20),
+    hex.slice(20),
+  ].join("-");
+}
+
+function ApproachChoices({
+  run,
+  blocked,
+  generate,
+}: {
+  run: SceneRun;
+  blocked: boolean;
+  generate: (ids: string[]) => void;
+}) {
+  const { t } = useTranslation();
+  const options = run.items.filter((item) => item.kind === "option");
+  const [unchecked, setUnchecked] = useState<string[]>([]);
+  const selected = options.filter((item) => !unchecked.includes(item.id));
+  if (!options.length) return null;
+  return (
+    <fieldset>
+      <legend>{t("scenes:runApproaches")}</legend>
+      <p>
+        <SceneRunCost {...run} />
+      </p>
+      <div className={styles.approaches}>
+        {options.map(({ id, content }) => (
+          <label key={id} className={styles.approach}>
+            <input
+              type="checkbox"
+              checked={!unchecked.includes(id)}
+              onChange={(event) =>
+                setUnchecked(
+                  event.currentTarget.checked
+                    ? unchecked.filter((entry) => entry !== id)
+                    : [...unchecked, id],
+                )
+              }
+            />
+            <strong>
+              {typeof content.title === "string" && content.title}
+            </strong>
+            {content.flavour === "surprise" && <p>{t("scenes:runSurprise")}</p>}
+            <dl>
+              {(
+                [
+                  ["opens_on", t("scenes:runOpens")],
+                  ["carried_by", t("scenes:runCarriedBy")],
+                  ["ends_on", t("scenes:runEnds")],
+                  ["leaves_out", t("scenes:runLeavesOut")],
+                  ["risk", t("scenes:runRisk")],
+                ] as const
+              ).map(([key, label]) => (
+                <div key={key}>
+                  <dt>{label}</dt>
+                  <dd>
+                    {typeof content[key] === "string" ? content[key] : ""}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </label>
+        ))}
+      </div>
+      <PrimaryAction
+        disabled={blocked || !selected.length}
+        onClick={() => generate(selected.map((item) => item.id))}
+      >
+        {t("scenes:runWriteSelected", { count: selected.length })}
+      </PrimaryAction>
+    </fieldset>
+  );
+}
