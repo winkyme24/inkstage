@@ -25,6 +25,9 @@ class Project(OwnedMixin, Base):
     settings: Mapped[dict[str, object]] = mapped_column(
         JSON(none_as_null=True), server_default=text("'{}'"), nullable=False
     )
+    writing: Mapped[dict[str, object]] = mapped_column(
+        JSON(none_as_null=True), server_default=text("'{}'"), nullable=False
+    )
     name: Mapped[str] = mapped_column(String(200))
     writing_language: Mapped[str] = mapped_column(String(255))
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)

@@ -5,7 +5,17 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import ForeignKey, Select, Uuid, event, insert, inspect, select, update
+from sqlalchemy import (
+    ForeignKey,
+    Select,
+    Uuid,
+    delete,
+    event,
+    insert,
+    inspect,
+    select,
+    update,
+)
 from sqlalchemy.engine import Result
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import (
@@ -297,7 +307,9 @@ class OwnedRepository[Model: OwnedMixin]:
     async def get(self, identifier: UUID, *, for_update: bool = False) -> Model:
         statement = self._select_visible(self.model.id == identifier)
         if for_update:
-            statement = statement.with_for_update()
+            statement = statement.with_for_update().execution_options(
+                populate_existing=True
+            )
         row = await self.session.scalar(statement.execution_options(owner_scope=True))
         if row is None:
             raise AppError("not_found", 404)
@@ -367,3 +379,10 @@ class OwnedRepository[Model: OwnedMixin]:
 
     async def soft_delete(self, identifier: UUID, **tombstone: object) -> None:
         await self.update(identifier, **tombstone)
+
+    async def delete_rows(self, where: ColumnElement[bool]) -> None:
+        await self.session.execute(
+            delete(self.model)
+            .where(*self.filters, where)
+            .execution_options(owner_scope=True)
+        )

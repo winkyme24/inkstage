@@ -30,6 +30,7 @@ from app.services.outline_order import (
     reserved_orders,
 )
 from app.services.projects import ProjectChildRepository
+from app.services.scenes import live_card_links, live_node_links
 
 type UndoEffectKind = Literal["node", "card", "piece", "anchor", "gap"]
 type EffectStatus = Literal["untouched", "changed", "gone"]
@@ -218,6 +219,7 @@ def classify_nodes(
     children: dict[UUID, set[UUID]],
     replaced: dict[UUID, UUID],
     known: dict[UUID, OutlineNode],
+    linked: set[UUID],
 ) -> list[EffectPreview]:
     # Effects record a preorder walk. Check children before their parents.
     classified = []
@@ -228,6 +230,8 @@ def classify_nodes(
             classified.append(replaced_preview(created.id, "node", replaced, known))
             continue
         reason = revision_reason(node, created.revision, created.location)
+        if reason is None and node.id in linked:
+            reason = "referenced"
         if reason is None and children[node.id] - removed:
             reason = "has_children"
         classified.append(EffectPreview.classify(node.id, "node", reason))
@@ -307,6 +311,7 @@ async def classify_cards(
     surviving_refs = {
         UUID(value) for node in surviving_nodes for value in node.entity_ids
     } & candidates
+    surviving_refs.update((await live_card_links(session, project)) & candidates)
     for card_id in cards.keys() - candidates:
         surviving_refs.update(references_by_card[card_id])
 
@@ -586,7 +591,10 @@ async def plan_undo(
     for node_id in live.keys() | replaced.keys():
         if (parent_id := nodes[node_id].parent_id) is not None:
             children[parent_id].add(node_id)
-    nodes_preview = classify_nodes(effects, live, children, replaced, nodes)
+    linked = await live_node_links(
+        session, project, {node.id for node in effects.nodes_created}
+    )
+    nodes_preview = classify_nodes(effects, live, children, replaced, nodes, linked)
     removed = untouched_ids(nodes_preview)
     removed_set = set(removed)
     pieces_preview = classify_pieces(
