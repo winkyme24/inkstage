@@ -45,6 +45,69 @@ import {
 
 afterEach(cleanup);
 
+it("optionally gives a selection list one Tab stop and exposes row descriptions", async () => {
+  const select = vi.fn();
+  await show(
+    "en",
+    <>
+      <button type="button">Before the list</button>
+      <SelectionList
+        label="Outline choices"
+        keyboardNavigation
+        rows={[
+          {
+            id: "first",
+            title: "Chapter",
+            description: "First book › Chapter",
+          },
+          {
+            id: "second",
+            title: "Chapter",
+            description: "Second book › Chapter",
+          },
+        ]}
+        onSelect={select}
+      />
+      <button type="button">After the list</button>
+    </>,
+  );
+  const user = userEvent.setup();
+  const first = screen.getByRole("button", {
+    name: "Chapter",
+    description: "First book › Chapter",
+  });
+  const second = screen.getByRole("button", {
+    name: "Chapter",
+    description: "Second book › Chapter",
+  });
+  await user.click(screen.getByRole("button", { name: "Before the list" }));
+  await user.tab();
+  expect(first).toHaveFocus();
+  await user.keyboard("{ArrowDown}");
+  expect(second).toHaveFocus();
+  await user.keyboard("{Enter}");
+  expect(select).toHaveBeenCalledExactlyOnceWith("second");
+  await user.tab();
+  expect(screen.getByRole("button", { name: "After the list" })).toHaveFocus();
+});
+
+it("can disable confirmation while leaving cancellation available", async () => {
+  const confirm = vi.fn();
+  await show(
+    "en",
+    <ConfirmDialog
+      open
+      title="Copy"
+      confirmLabel="Create copy"
+      confirmDisabled
+      onOpenChange={() => {}}
+      onConfirm={confirm}
+    />,
+  );
+  expect(screen.getByRole("button", { name: "Create copy" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
+});
+
 it("opts into a centered project page and outline row indentation", async () => {
   const onSelect = vi.fn();
   await show(
