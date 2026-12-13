@@ -303,6 +303,10 @@
   align-items: start;
 }
 
+.paragraph:focus {
+  outline: var(--border-width) solid var(--color-focus);
+}
+
 .paragraph .takeButton {
   inline-size: var(--scene-reading-button);
   block-size: var(--scene-reading-button);
@@ -401,6 +405,12 @@
 
 .paragraphStatus[data-unchanged="false"] {
   font-weight: var(--weight-strong);
+}
+
+.revisionSummary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
 }
 
 .continuationSeam {

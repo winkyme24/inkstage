@@ -259,6 +259,19 @@ class WorkbenchSmokeAdapter(AdoptionSmokeAdapter):
                 continue
             call = json.loads(raw_call)
             instruction = call.get("INSTRUCTION")
+            if instruction == "校样删改":
+                text = (
+                    "清晨。\n\n船挂了新旗。\n\n甲板。\n\n铃响了。"
+                    "\n\n舱门。\n\n潮水退了。\n\n收绳。"
+                )
+                yield TextDelta(text=text)
+                await asyncio.sleep(6)
+                yield TextResult(
+                    text=text,
+                    usage=Usage(token_in=100, token_out=60),
+                    stop_reason="end",
+                )
+                return
             if instruction in {"校样改写", "校样截断"}:
                 base = call["BASE TEXT"]
                 first, _, last = base.partition("\n\n")

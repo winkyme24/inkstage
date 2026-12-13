@@ -37,8 +37,6 @@ import { ChosenMark, ErasureWarning, VersionHistory } from "./VersionHistory";
 import { SceneCompare } from "./SceneCompare";
 import { CompareInvolved } from "./CompareInvolved";
 import { SceneRuns } from "./SceneRuns";
-import type { SentRun } from "./SceneRuns";
-import { isSceneEdit } from "./run-data";
 import type { SceneEdit, SceneEditTool, SceneRun } from "./run-data";
 import type { SceneSummary } from "./scene-data";
 import styles from "./SceneDraft.module.css";
@@ -175,10 +173,6 @@ function DraftEditor({
   const [mixFailure, setMixFailure] = useState<string>();
   const [live, setLive] = useState<SceneRun>();
   const [edit, setEdit] = useState<SceneEdit>();
-  const [acceptedEdit, setAcceptedEdit] = useState<{
-    runId: string;
-    base: SceneEdit;
-  }>();
   const [editOpening, setEditOpening] = useState(false);
   const [editFailure, setEditFailure] = useState<string>();
   const openingEdit = useRef(false);
@@ -290,23 +284,25 @@ function DraftEditor({
         if (confirmed.reason === "conflict") void editor.save();
         return;
       }
-      if (!confirmed.record.text.trim()) return;
+      const latest = newestProse(
+        confirmed.record,
+        await loadProse(api, project.id, scene.id),
+      );
+      remember(latest);
+      if (!latest.text.trim()) return;
       setEdit({
         tool,
         title: t("scenes:workingDraft"),
-        text: confirmed.record.text,
-        reference: { draft_revision: confirmed.record.revision },
+        text: latest.text,
+        reference: { draft_revision: latest.revision },
       });
+    } catch (error) {
+      setEditFailure(
+        error instanceof ApiError ? error.message : t("drafts:actionFailed"),
+      );
     } finally {
       openingEdit.current = false;
       setEditOpening(false);
-    }
-  }
-
-  function acceptEdit(run: SentRun) {
-    if (edit && isSceneEdit(run.tool)) {
-      setAcceptedEdit({ runId: run.id, base: edit });
-      if (!comparing) onCompare?.();
     }
   }
 
@@ -572,7 +568,6 @@ function DraftEditor({
                   compare
                   edit={edit}
                   onEditClose={() => setEdit(undefined)}
-                  onEditAccepted={acceptEdit}
                   onWriting={setLive}
                   hasVersions={Boolean(versions.data?.length)}
                 />
@@ -615,12 +610,11 @@ function DraftEditor({
             {mixFailure && <Notice tone="warning">{mixFailure}</Notice>}
             {versions.data && (
               <SceneCompare
-                key={acceptedEdit?.runId}
+                key={versions.data.find(({ run_id }) => run_id)?.id}
                 scene={scene}
                 versions={versions.data}
                 mixing={mixing}
                 live={mixing ? undefined : live}
-                acceptedEdit={acceptedEdit}
                 startEdit={mixing || live ? undefined : setEdit}
                 destination={
                   useCursor && cursor.current !== undefined
@@ -643,13 +637,17 @@ function DraftEditor({
       {!comparing && editFailure && (
         <Notice tone="warning">{editFailure}</Notice>
       )}
-      {!comparing && edit && (
+      {!comparing && (
         <SceneRuns
           scene={scene}
           edit={edit}
           editOnly
           onEditClose={() => setEdit(undefined)}
-          onEditAccepted={acceptEdit}
+          onEditAccepted={onCompare}
+          onEditRefresh={
+            edit ? () => void startDraftEdit(edit.tool) : undefined
+          }
+          editRefreshing={editOpening}
         />
       )}
       {history ? (

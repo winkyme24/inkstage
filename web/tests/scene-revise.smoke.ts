@@ -100,7 +100,7 @@ test("revises and continues against exact bases while preserving the draft", asy
   await draft.fill(original);
   await revise.click();
   await expect(
-    dialog.getByRole("region", { name: "原文 · 工作稿" }),
+    dialog.getByRole("region", { name: "底稿 · 工作稿" }),
   ).toContainText(kept);
   await expect(preview).toBeDisabled();
   await instructions.fill("校样改写");
@@ -112,7 +112,7 @@ test("revises and continues against exact bases while preserving the draft", asy
     "14px",
   );
   await expect(
-    dialog.getByRole("region", { name: "原文 · 工作稿" }),
+    dialog.getByRole("region", { name: "底稿 · 工作稿" }),
   ).toContainText(kept);
   await expect(
     dialog.getByText("说明 校样改写", { exact: true }),
@@ -133,9 +133,9 @@ test("revises and continues against exact bases while preserving the draft", asy
     has: page.getByRole("heading", { name: "改写稿 · 第 2 版", exact: true }),
   });
   await expect(revised.getByText("＝ 未改", { exact: true })).toHaveCount(2);
-  await expect(revised.getByText("✎ 已改写", { exact: true })).toHaveCount(1);
+  await expect(revised.getByText("＋ 新增", { exact: true })).toHaveCount(1);
   await expect(revised.getByText("与第 1 版整段相同即为未改")).toBeVisible();
-  await expect(revised.getByText("✎ 已改写", { exact: true })).toHaveCSS(
+  await expect(revised.getByText("＋ 新增", { exact: true })).toHaveCSS(
     "font-size",
     "13px",
   );
@@ -163,7 +163,7 @@ test("revises and continues against exact bases while preserving the draft", asy
   await page.setViewportSize({ width: 1920, height: 1080 });
   await revised.getByRole("button", { name: "接着写", exact: true }).click();
   await expect(
-    dialog.getByRole("region", { name: "原文 · 第 2 版" }),
+    dialog.getByRole("region", { name: "底稿 · 第 2 版" }),
   ).toContainText(newParagraph);
   await dialog
     .getByRole("textbox", { name: "说明（可不填）" })
@@ -218,8 +218,9 @@ test("revises and continues against exact bases while preserving the draft", asy
   ).toHaveCount(0);
   await cut.getByRole("button", { name: "重新改写原文" }).click();
   await expect(
-    dialog.getByRole("region", { name: "原文 · 第 3 版" }),
+    dialog.getByRole("region", { name: "底稿 · 第 3 版" }),
   ).toContainText(continuation);
+  await expect(instructions).toHaveValue("校样截断");
   await cancel.click();
 
   await page.goto(path + "?view=write");
@@ -266,4 +267,88 @@ test("revises and continues against exact bases while preserving the draft", asy
   expect((await afterRefusal.json()) as Schema["RunListEntry"][]).toHaveLength(
     runs.length,
   );
+
+  const sailing =
+    "清晨。\n\n船没有旗。\n\n甲板。\n\n今晚不开船。\n\n铃响了。\n\n铃响了。\n\n舱门。\n\n收绳。";
+  await draft.fill(sailing);
+  await revise.click();
+  await instructions.fill("校样删改");
+  await preview.click();
+  await send.click();
+  await expect(dialog).toHaveAccessibleName("确认这一场的预算");
+  let accepted!: () => void;
+  const acceptedAtServer = new Promise<void>((resolve) => {
+    accepted = resolve;
+  });
+  let release!: () => void;
+  const lostResponse = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/assist/runs", async (route) => {
+    if (
+      route.request().method() !== "POST" ||
+      !route.request().postDataJSON()?.budget_confirmation
+    ) {
+      await route.continue();
+      return;
+    }
+    const response = await route.fetch();
+    await expect(response).toBeOK();
+    accepted();
+    await lostResponse;
+    await route.abort().catch(() => {});
+  });
+  await dialog.getByRole("button", { name: "确认并开始" }).click();
+  await acceptedAtServer;
+  await page.goto(path + "?view=write");
+  release();
+  await page.unroute("**/assist/runs");
+  const differentDraft = "海边另一扇门还开着。";
+  await draft.fill(differentDraft);
+  await page.getByRole("button", { name: "接着写", exact: true }).click();
+  await expect(dialog.getByText(/找到先前的写作任务/u)).toBeVisible();
+  await expect(
+    dialog.getByRole("region", { name: "底稿 · 工作稿" }),
+  ).toContainText(differentDraft);
+  await expect(page).toHaveURL(/\?view=write$/u);
+  await cancel.click();
+  await page.getByRole("button", { name: "比稿", exact: true }).click();
+  const storedBase = page.getByRole("region", { name: /^底稿 · 第 \d+ 版$/u });
+  await expect(storedBase).toContainText("今晚不开船。");
+  await expect(storedBase).not.toContainText(differentDraft);
+  const removed = page.getByRole("button", { name: "去掉 2 段", exact: true });
+  await expect(removed).toBeVisible();
+  await expect(storedBase.getByText("新稿没有这一段")).toHaveCount(2);
+  await removed.click();
+  await expect(storedBase.locator(":focus")).toContainText("今晚不开船。");
+  await removed.click();
+  await expect(storedBase.locator(":focus")).toContainText("铃响了。");
+  await page.getByRole("button", { name: "改写 1 段", exact: true }).click();
+  await expect(
+    page
+      .getByRole("region", { name: /^改写稿 · 第 \d+ 版$/u })
+      .locator(":focus"),
+  ).toContainText("船挂了新旗。");
+  await page.getByRole("button", { name: "新增 1 段", exact: true }).click();
+  await expect(
+    page
+      .getByRole("region", { name: /^改写稿 · 第 \d+ 版$/u })
+      .locator(":focus"),
+  ).toContainText("潮水退了。");
+  await capture(page, "10-revise-removed-1920");
+
+  const direction = page.getByRole("button", {
+    name: "按我的说明写一版",
+    exact: true,
+  });
+  if (!(await direction.isVisible()))
+    await page.getByText("写作记录与写法", { exact: true }).click();
+  await direction.click();
+  await dialog
+    .getByRole("textbox", { name: "想请写手怎么写？" })
+    .fill("写写天快亮时的小院。");
+  await preview.click();
+  await confirmBudget();
+  const latest = page.getByRole("region", { name: /^第 7 版$/u });
+  await expect(latest.getByText(/细雨落在院里/u)).toBeVisible();
 });

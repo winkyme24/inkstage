@@ -8,6 +8,7 @@ import { Notice } from "../../shared/Notice";
 import { ErrorState, LoadingState } from "../../shared/RegionStates";
 import { useApi } from "../../shell/api-context";
 import { useProject } from "../../shell/project-context";
+import { proseLimit } from "./draft-data";
 import { sceneKeys } from "./keys";
 import { previewSceneRun } from "./run-data";
 import type {
@@ -122,6 +123,7 @@ export function SceneRunPreview({
   revision,
   request,
   base,
+  refreshBase,
   submitting,
   budgetQuestion,
   close,
@@ -131,6 +133,7 @@ export function SceneRunPreview({
   revision: number;
   request: SceneRunRequest;
   base?: SceneEditBase;
+  refreshBase?: () => void;
   submitting: boolean;
   budgetQuestion?: BudgetQuestion;
   close: () => void;
@@ -395,20 +398,32 @@ export function SceneRunPreview({
           {t("scenes:editNotSent")}
         </Notice>
       ) : query.error ? (
-        <ErrorState
-          heading="h3"
-          message={query.error.message}
-          retry={() => void query.refetch()}
-        >
-          {!previewWide &&
-            query.error instanceof ApiError &&
-            query.error.code === "scenes.context_too_large" &&
-            query.error.params.selected_size === "standard" && (
-              <QuietAction onClick={() => setPreviewWide(true)}>
-                {t("scenes:runTryWide")}
-              </QuietAction>
-            )}
-        </ErrorState>
+        base &&
+        query.error instanceof ApiError &&
+        query.error.status === 404 ? (
+          <Notice tone="warning">{t("scenes:editBaseMissing")}</Notice>
+        ) : (
+          <ErrorState
+            heading="h3"
+            message={query.error.message}
+            retry={
+              refreshBase &&
+              query.error instanceof ApiError &&
+              query.error.code === "revision_conflict"
+                ? refreshBase
+                : () => void query.refetch()
+            }
+          >
+            {!previewWide &&
+              query.error instanceof ApiError &&
+              query.error.code === "scenes.context_too_large" &&
+              query.error.params.selected_size === "standard" && (
+                <QuietAction onClick={() => setPreviewWide(true)}>
+                  {t("scenes:runTryWide")}
+                </QuietAction>
+              )}
+          </ErrorState>
+        )
       ) : !preview || !selected ? (
         <LoadingState />
       ) : (
@@ -433,6 +448,13 @@ export function SceneRunPreview({
             <Notice tone="warning">{t("scenes:runNoPrice")}</Notice>
           )}
           <Estimate size={selected} />
+          {base && request.tool === "scene_continue" && (
+            <p>
+              {t("scenes:continueRemaining", {
+                count: proseLimit - Array.from(base.text).length,
+              })}
+            </p>
+          )}
           {request.instruction && (
             <p className={styles.previewInstruction}>
               {t("scenes:editInstruction")}{" "}

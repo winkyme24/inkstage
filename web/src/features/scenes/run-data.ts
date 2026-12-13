@@ -12,10 +12,27 @@ export type SceneEditBase = {
   text: string;
   reference: { base_version_id: string } | { draft_revision: number };
 };
-export type SceneEdit = SceneEditBase & { tool: SceneEditTool };
+export type SceneEdit = SceneEditBase & {
+  tool: SceneEditTool;
+  previousInstruction?: string;
+};
 
 export function isSceneEdit(tool: string): tool is SceneEditTool {
   return tool === "scene_revise" || tool === "scene_continue";
+}
+
+export function runBaseVersion(run: SceneRun) {
+  const context = run.manifest.scene_context;
+  if (
+    context &&
+    typeof context === "object" &&
+    "base_version_id" in context &&
+    typeof context.base_version_id === "string"
+  )
+    return context.base_version_id;
+  // Runs started before the manifest recorded the base still name a saved version.
+  if (typeof run.input.base_version_id === "string")
+    return run.input.base_version_id;
 }
 
 export type SendPreview = Schema["ContextPreview"];
