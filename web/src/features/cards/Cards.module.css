@@ -296,16 +296,15 @@
   padding: var(--space-2) var(--space-1);
 }
 
-@media (min-width: 1051px) {
-  .layout:lang(en) .field {
-    grid-template-columns: var(--pattern-field-columns);
-  }
+.layout:lang(en) .field {
+  grid-template-columns: var(--pattern-field-columns);
 }
 
 @media (--breakpoint-stacked) {
   .sides,
   .names,
   .layout .field,
+  .layout:lang(en) .field,
   .layout .sourceFields .field {
     grid-template-columns: minmax(0, 1fr);
   }
