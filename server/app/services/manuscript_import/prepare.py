@@ -12,8 +12,10 @@ from app.services.manuscript_import.data import (
     ImportReport,
     ManuscriptEntryKind,
     ManuscriptPreview,
+    PlannedFrontMatter,
     PlannedScene,
     Prepared,
+    characters,
 )
 from app.services.manuscript_import.reader import read_manuscript
 from app.services.manuscript_import.upload import parse_upload
@@ -91,11 +93,25 @@ def prepare(
                 parts=parts[chapter.entry_id],
                 position=position,
                 place=chapter.place,
+                characters=characters(chapter.text),
             )
         )
+    front_ids = {
+        entry.id
+        for entry in upload.choices.entries
+        if entry.placement == "front_matter"
+    }
     preview = ManuscriptPreview(
         import_id=uuid5(NAMESPACE_OID, token),
         scenes=scenes,
+        front_matter=[
+            PlannedFrontMatter(entry_id=entry.id, characters=characters(text))
+            for entry, text in zip(
+                (entry for entry in entries if entry.id in front_ids),
+                front,
+                strict=True,
+            )
+        ],
         kind=decoded.kind,
         encoding=decoded.encoding,
         sample=sample,

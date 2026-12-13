@@ -26,6 +26,7 @@ from app.db.models import (
     Entity,
     EntityRevision,
     Idea,
+    ManuscriptReceipt,
     ModelCallPending,
     OutlineNode,
     OutputLayout,
@@ -286,6 +287,7 @@ def test_route_completeness_detects_unregistered_route(app: FastAPI) -> None:
 # They have no creative-content owner and are deliberately excluded from isolation.
 INFRASTRUCTURE_TABLES = frozenset({"users", "sessions", "audit_log"})
 SCENE_STORE_REGISTRY = {
+    ManuscriptReceipt,
     Scene,
     SceneCast,
     SceneNode,

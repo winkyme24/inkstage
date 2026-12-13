@@ -38,6 +38,9 @@ export function GroupingNotice({
     const volume = change.volume
       ? t("book:notice.namedVolume", { name: change.volume })
       : undefined;
+    const originalHeading = [change.volume, change.chapter]
+      .filter(Boolean)
+      .join(" · ");
     const words = {
       subject,
       other,
@@ -63,6 +66,13 @@ export function GroupingNotice({
             : t("book:notice.restoredOutside", words);
         case "start_retained":
           return t("book:notice.startRetained", words);
+        case "import_start_available":
+          return originalHeading
+            ? t("book:notice.importHeadingAvailable", {
+                subject,
+                heading: originalHeading,
+              })
+            : t("book:notice.importGroupingAvailable", words);
         case "volume_closed":
           return t("book:notice.volumeClosed", words);
         case "volume_moved":
@@ -89,7 +99,12 @@ export function GroupingNotice({
           new URLSearchParams(
             restore
               ? { scene: change.scene_id, giveStart: change.other_scene_id! }
-              : { scene: change.other_scene_id ?? change.scene_id },
+              : {
+                  scene:
+                    change.code === "import_start_available"
+                      ? change.scene_id
+                      : (change.other_scene_id ?? change.scene_id),
+                },
           );
     return (
       <Notice
@@ -102,7 +117,9 @@ export function GroupingNotice({
               ? t("book:notice.reviewScene")
               : restore
                 ? t("book:notice.giveStart")
-                : t("book:notice.reviewBook")}
+                : change.code === "import_start_available"
+                  ? t("book:notice.reviewOriginalMark")
+                  : t("book:notice.reviewBook")}
           </QuietLink>
         }
       >
@@ -114,6 +131,7 @@ export function GroupingNotice({
           "volume_empty",
           "volume_closed",
           "volume_moved",
+          "import_start_available",
         ].includes(change.code)
           ? " " + t("book:notice.inVolume", { volume })
           : ""}

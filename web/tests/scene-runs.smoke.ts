@@ -214,6 +214,9 @@ for (const locale of ["en", "zh-CN"] as const) {
       });
       await expect(confirm).toBeVisible();
       if (locale === "zh-CN") {
+        const budgetRule = dialog.getByText(/本次费用可能超过新额度/u);
+        await expect(budgetRule).toHaveCSS("font-size", "14px");
+        await expect(budgetRule).toBeInViewport({ ratio: 1 });
         for (const value of ["0.00044 美元", "0.0001 美元", "0.00054 美元"])
           await expect(
             dialog.locator("dd").getByText(value, { exact: true }),
@@ -646,8 +649,7 @@ for (const locale of ["en", "zh-CN"] as const) {
         const budgetRule = reviewDialog.getByText(
           "额度只在开始前检查，本次费用可能超过新额度，写作不会中途停止。",
         );
-        await expect(budgetRule).toHaveCSS("font-size", "14px");
-        await expect(budgetRule).toBeInViewport({ ratio: 1 });
+        await expect(budgetRule).toHaveCount(0);
         await expect(
           reviewDialog.getByText("每次开始前都询问，这次仍可能收费。"),
         ).toBeVisible();
