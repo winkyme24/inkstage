@@ -1,4 +1,3 @@
-/// <reference types="vitest/jsdom" />
 import { cleanup, render } from "@testing-library/react";
 import type { RenderOptions } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
@@ -10,6 +9,8 @@ import type { components } from "../../src/api/schema";
 import { initializeI18n } from "../../src/locales/i18n";
 import { App } from "../../src/shell/App";
 import type { User } from "../../src/shell/session-types";
+
+declare const jsdom: { window: Pick<Window, "localStorage"> };
 
 export const account = {
   id: "00000000-0000-4000-8000-000000000001",
