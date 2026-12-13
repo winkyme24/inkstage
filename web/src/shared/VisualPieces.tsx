@@ -136,6 +136,7 @@ export function CoverSwitch({
 
 export function OptionCard({
   title,
+  ordinal,
   summary,
   count,
   surprising,
@@ -143,6 +144,7 @@ export function OptionCard({
   onSelect,
 }: {
   title: string;
+  ordinal?: string;
   summary: string;
   count: number;
   surprising: boolean;
@@ -162,6 +164,7 @@ export function OptionCard({
     >
       <span className={styles.optionHead}>
         <strong className={styles.optionTitle} id={id + "-title"}>
+          {ordinal && <span aria-hidden="true">{ordinal}　</span>}
           {title}
         </strong>
         <span

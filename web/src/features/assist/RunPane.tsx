@@ -12,7 +12,7 @@ import type { OutlineSelection } from "../outline/selection";
 import { runKeys } from "./keys";
 import { type Run, type RunEntry, runPath, useRun } from "./queries";
 import { RunResults } from "./RunResults";
-import { selectionFromRun } from "./selectionContext";
+import { anchorTitles, selectionFromRun } from "./selectionContext";
 import styles from "./Help.module.css";
 
 export function RunCost({ run }: { run: Run | RunEntry }) {
@@ -21,10 +21,12 @@ export function RunCost({ run }: { run: Run | RunEntry }) {
   return (
     <>
       {run.unknown_cost_calls > 0
-        ? t("assist:unknownCost", {
-            amount: run.known_cost_usd,
-            count: run.unknown_cost_calls,
-          })
+        ? /^0(?:\.0+)?$/u.test(run.known_cost_usd)
+          ? t("assist:allUnknownCost", { count: run.unknown_cost_calls })
+          : t("assist:unknownCost", {
+              amount: run.known_cost_usd,
+              count: run.unknown_cost_calls,
+            })
         : t("assist:knownCost", { amount: run.known_cost_usd })}
     </>
   );
@@ -69,10 +71,8 @@ export function RunPane({
   const cache = useQueryClient();
   const progress = useRun(projectId, runId);
   const run = progress.data;
-  const [erasing, setErasing] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState("");
-  const [eraseError, setEraseError] = useState("");
   const pending = useRef(false);
   const active = isActiveRun(run);
   const path = runPath(projectId, runId);
@@ -112,66 +112,61 @@ export function RunPane({
     }
   }
 
-  async function erase() {
-    setEraseError("");
-    try {
-      const response = await api.DELETE(
-        "/api/projects/{project_id}/assist/runs/{run_id}",
-        { params: { path } },
-      );
-      if (response.response.status !== 204)
-        throw new ApiError(
-          response.response.status,
-          "unexpected",
-          t("errors:writeOutcomeUnknown"),
-        );
-      back();
-      cache.removeQueries({
-        queryKey: runKeys.detail(projectId, runId),
-        exact: true,
-      });
-      return;
-    } catch (failure) {
-      if (!(failure instanceof DOMException && failure.name === "AbortError")) {
-        setEraseError(
-          failure instanceof ApiError
-            ? failure.message
-            : t("errors:writeOutcomeUnknown"),
-        );
-      }
-      return false as const;
-    } finally {
-      void refresh();
-    }
-  }
-
   const selection = run ? selectionFromRun(run.anchor) : undefined;
   const anchorText =
-    selection?.kind === "node"
-      ? (index.get(selection.nodeId)?.title ?? t("assist:anchorMissing"))
-      : selection?.kind === "span"
-        ? [selection.afterId, selection.beforeId]
-            .flatMap((id) =>
-              id ? [index.get(id)?.title ?? t("assist:anchorMissing")] : [],
-            )
-            .join(" · ")
-        : t("assist:wholeOutline");
+    selection && selection.kind !== "outline"
+      ? anchorTitles(selection, index)
+          .map((title) => title ?? t("assist:anchorMissing"))
+          .join(" → ") || t("assist:anchorMissing")
+      : t("assist:wholeOutline");
+  const authorText = [
+    run?.input.question,
+    run?.input.need,
+    run?.input.purpose,
+    run?.input.note,
+  ].filter(
+    (value): value is string => typeof value === "string" && !!value.trim(),
+  );
+  const findingRun = run?.tool === "stress_test";
   return (
-    <section className={styles.surface} aria-labelledby="assist-heading">
+    <section
+      className={styles.surface}
+      data-run="true"
+      aria-labelledby="assist-heading"
+    >
       <header className={styles.header}>
-        <h1 id="assist-heading" tabIndex={-1}>
-          {run ? t(`common:codes.ToolCode.${run.tool}`) : t("assist:help")}
-        </h1>
         <div className={styles.links}>
+          <h1 id="assist-heading" tabIndex={-1}>
+            {run ? t(`common:codes.ToolCode.${run.tool}`) : t("assist:help")}
+          </h1>
+          {run && !findingRun && (
+            <span className={styles.metadata} lang={language}>
+              {anchorText}
+            </span>
+          )}
+        </div>
+        <div className={styles.links}>
+          {run && (
+            <div className={styles.metadata} role="status">
+              <span>
+                <RunStatus run={run} />
+              </span>
+              <span>
+                <RunCost run={run} />
+              </span>
+            </div>
+          )}
           <button type="button" className={styles.quiet} onClick={adoptions}>
             {t("assist:adoptionHistory")}
           </button>
           <button type="button" className={styles.quiet} onClick={back}>
             {t("assist:history")}
           </button>
-          <button type="button" className={styles.quiet} onClick={outline}>
-            {t("assist:backOutline")}
-          </button>
+          {!active && (
+            <button type="button" className={styles.quiet} onClick={outline}>
+              {t("assist:backOutline")}
+            </button>
+          )}
         </div>
       </header>
       {progress.isPending && <LoadingState />}
@@ -187,28 +182,43 @@ export function RunPane({
       )}
       {run && (
         <>
-          <div className={styles.header}>
-            <div className={styles.metadata} role="status">
-              <span>
-                <RunStatus run={run} />
-              </span>
-              {anchorText && <span lang={language}>{anchorText}</span>}
-              {run.step && active && (
-                <span>
-                  {run.step === "generate"
-                    ? t("assist:generating")
-                    : t("assist:working")}
-                </span>
-              )}
-            </div>
-            <span className={styles.metadata}>
-              <RunCost run={run} />
-            </span>
-          </div>
-          {typeof run.input.question === "string" && (
-            <p className={styles.question} lang={language}>
-              {run.input.question}
-            </p>
+          {authorText.length > 0 && (
+            <blockquote className={styles.question} lang={language}>
+              {authorText.map((line, index) => (
+                <p key={index}>
+                  <q>{line}</q>
+                </p>
+              ))}
+            </blockquote>
+          )}
+          {active && (
+            <>
+              <Notice>
+                <span aria-hidden="true">◷ </span>
+                {run.step === "generate"
+                  ? t("assist:generating")
+                  : t("assist:working")}
+                {" · "}
+                {t("assist:keepEditing")}
+              </Notice>
+              <div className={styles.links}>
+                <button
+                  type="button"
+                  className={styles.quiet}
+                  onClick={outline}
+                >
+                  {t("assist:backOutline")}
+                </button>
+                <button
+                  type="button"
+                  className={styles.quiet}
+                  disabled={cancelling}
+                  onClick={() => void cancel()}
+                >
+                  {t("assist:cancelRun")}
+                </button>
+              </div>
+            </>
           )}
           {run.status === "failed" && (
             <Notice tone="warning">
@@ -231,10 +241,11 @@ export function RunPane({
               language={language}
               selectNode={selectNode}
               openAdoption={openAdoption}
+              anchorText={anchorText}
             />
           )}
-          <div className={styles.actions}>
-            {!active && selection && (
+          {!active && selection && (
+            <div className={styles.actions}>
               <button
                 type="button"
                 className={styles.quiet}
@@ -242,42 +253,74 @@ export function RunPane({
               >
                 {t("assist:startAgain")}
               </button>
-            )}
-            {active && (
-              <button
-                type="button"
-                disabled={cancelling}
-                onClick={() => void cancel()}
-              >
-                {t("assist:cancelRun")}
-              </button>
-            )}
-            <button
-              type="button"
-              className={styles.quiet}
-              disabled={cancelling}
-              onClick={() => setErasing(true)}
-            >
-              {t("assist:erase")}
-            </button>
-          </div>
+            </div>
+          )}
         </>
       )}
-      {erasing && (
-        <ConfirmDialog
-          open
-          destructive
-          title={t("assist:erase")}
-          description={t("assist:eraseHelp")}
-          confirmLabel={t("assist:erase")}
-          onConfirm={erase}
-          onOpenChange={(open) => {
-            if (!open) setErasing(false);
-          }}
-        >
-          {eraseError && <Notice tone="warning">{eraseError}</Notice>}
-        </ConfirmDialog>
-      )}
     </section>
+  );
+}
+
+export function EraseRunDialog({
+  projectId,
+  runId,
+  close,
+}: {
+  projectId: string;
+  runId: string;
+  close: () => void;
+}) {
+  const { t } = useTranslation();
+  const api = useApi();
+  const cache = useQueryClient();
+  const [error, setError] = useState("");
+
+  async function erase() {
+    setError("");
+    try {
+      const response = await api.DELETE(
+        "/api/projects/{project_id}/assist/runs/{run_id}",
+        {
+          params: { path: runPath(projectId, runId) },
+        },
+      );
+      if (response.response.status !== 204)
+        throw new ApiError(
+          response.response.status,
+          "unexpected",
+          t("errors:writeOutcomeUnknown"),
+        );
+      cache.removeQueries({
+        queryKey: runKeys.detail(projectId, runId),
+        exact: true,
+      });
+      close();
+    } catch (failure) {
+      if (!(failure instanceof DOMException && failure.name === "AbortError"))
+        setError(
+          failure instanceof ApiError
+            ? failure.message
+            : t("errors:writeOutcomeUnknown"),
+        );
+      return false as const;
+    } finally {
+      void cache.invalidateQueries({ queryKey: runKeys.all(projectId) });
+    }
+  }
+
+  return (
+    <ConfirmDialog
+      open
+      destructive
+      title={t("assist:erase")}
+      confirmLabel={t("assist:erase")}
+      onConfirm={erase}
+      onOpenChange={(open) => {
+        if (!open) close();
+      }}
+    >
+      <Notice tone="warning">{t("assist:eraseHelp")}</Notice>
+      {error && <Notice tone="warning">{error}</Notice>}
+    </ConfirmDialog>
   );
 }

@@ -2,6 +2,7 @@ import { useMemo, useRef } from "react";
 import type { KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { PinMark, StateMark } from "../../shared/VisualPieces";
+import type { RangePosition } from "../assist/selectionContext";
 import type { TreeNode } from "./outline-data";
 import styles from "./OutlineTree.module.css";
 
@@ -31,6 +32,7 @@ export function OutlineTree({
   language,
   unplaced,
   failed = [],
+  helpRange,
 }: {
   nodes: TreeNode[];
   label: string;
@@ -41,9 +43,12 @@ export function OutlineTree({
   language: string;
   unplaced?: boolean;
   failed?: readonly string[];
+  helpRange?: ReadonlyMap<string, RangePosition>;
 }) {
   const { t } = useTranslation();
   const rows = useMemo(() => visibleRows(nodes, closed), [nodes, closed]);
+  const rangeLevel =
+    helpRange && rows.find(({ node }) => helpRange.has(node.id))?.level;
   const items = useRef(new Map<string, HTMLElement>());
   const focused = useRef<string>(undefined);
   const failedIds = useMemo(() => new Set(failed), [failed]);
@@ -135,6 +140,10 @@ export function OutlineTree({
             aria-posinset={row.position}
             aria-expanded={branch ? !closed.has(node.id) : undefined}
             data-state={node.state}
+            data-help-range={helpRange?.get(node.id)}
+            data-help-range-level={
+              helpRange?.has(node.id) ? rangeLevel : undefined
+            }
             onFocus={(event) => {
               const previous = items.current.get(
                 focused.current ?? tabStop ?? "",
@@ -154,6 +163,9 @@ export function OutlineTree({
             }}
             onKeyDown={(event) => handleKey(event, row, index)}
           >
+            {helpRange?.has(node.id) && (
+              <span className={styles.rangeConnector} aria-hidden="true" />
+            )}
             {branch && (
               <span className={styles.branch} aria-hidden="true" data-branch>
                 {closed.has(node.id) ? "›" : "⌄"}

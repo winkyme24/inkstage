@@ -324,8 +324,14 @@ export function StartTool({
         ) : (
           textField("note", t("assist:instructions"), 2000)
         )}
-        <details onToggle={(event) => setCardsOpen(event.currentTarget.open)}>
-          <summary>{t("assist:cards")}</summary>
+        <details
+          className={styles.cardDisclosure}
+          onToggle={(event) => setCardsOpen(event.currentTarget.open)}
+        >
+          <summary>
+            <span aria-hidden="true">{cardsOpen ? "−" : "＋"}</span>{" "}
+            {t("assist:cards")}
+          </summary>
           <label>
             <input
               type="checkbox"

@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { useTranslation } from "react-i18next";
 import { ApiError, fieldErrors } from "../../api/errors";
@@ -24,6 +24,9 @@ import { useApi } from "../../shell/api-context";
 import { useProject } from "../../shell/project-context";
 import { useSignedInUser } from "../../shell/user-context";
 import { HelpWorkspace } from "../assist/HelpWorkspace";
+import { runKeys } from "../assist/keys";
+import type { Run } from "../assist/queries";
+import { selectionFromRun, stretchRows } from "../assist/selectionContext";
 import { NodeEditor } from "./NodeEditor";
 import { OutlineTree } from "./OutlineTree";
 import type { EditTarget } from "./OutlineTree";
@@ -36,7 +39,7 @@ import {
   nodeScope,
 } from "./outline-data";
 import type { Editable, NodeDetail, TreeNode } from "./outline-data";
-import { writeOutlineSelection } from "./selection";
+import { readOutlineSelection, writeOutlineSelection } from "./selection";
 import styles from "./Outline.module.css";
 
 type Position = { collapsed: string[]; node?: string; scroll: number };
@@ -226,6 +229,17 @@ export function Outline() {
       ).data,
   });
   const first = tree.data?.tree[0]?.id ?? tree.data?.unplaced[0]?.id;
+  const run = useQuery<Run>({
+    queryKey: runKeys.detail(project.id, params.get("run") ?? ""),
+    enabled: false,
+  });
+  const range = useMemo(() => {
+    if (!tree.data || !helpOpen) return undefined;
+    const selection = run.data
+      ? selectionFromRun(run.data.anchor)
+      : readOutlineSelection(params);
+    return stretchRows(selection, tree.data);
+  }, [helpOpen, params, run.data, tree.data]);
   const selected = params.get("node") ?? view.current.node ?? first;
   const node = useQuery({
     queryKey: outlineKeys.node(project.id, selected ?? ""),
@@ -332,6 +346,7 @@ export function Outline() {
           select={select}
           language={project.writing_language}
           failed={draftIssues.map(({ scope }) => scope.resourceId)}
+          helpRange={range}
         />
       ) : null}
       {tree.data?.unplaced.length ? (
