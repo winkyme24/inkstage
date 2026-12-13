@@ -69,6 +69,7 @@ class ContextSizePreview(StrictFields):
     common_blocks: list[ContextBlockSize]
     per_call_characters: list[int]
     cut_details: list[ContextCut]
+    pov_shortened: bool
 
 
 class ContextPreview(StrictFields):

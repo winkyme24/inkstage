@@ -10,6 +10,10 @@
   padding-block-start: var(--space-0);
 }
 
+.paging[data-quiet] {
+  margin-block-start: 0;
+}
+
 .page[data-sidebar="true"] {
   display: grid;
   grid-template-columns: var(--pattern-project-columns);

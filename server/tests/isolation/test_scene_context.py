@@ -4,6 +4,7 @@ from dataclasses import replace
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import event
 
 from app.ai.metering import actions
 from app.db.base import utc_now
@@ -20,6 +21,7 @@ from app.services.scene_context import (
     Prompt,
     build_context,
     load_scene_prompts,
+    outline_neighbours,
     prepare_context,
     scene_block,
 )
@@ -34,6 +36,7 @@ from app.services.scene_context_limits import (
     earlier_block,
     map_block,
     surroundings_block,
+    wire,
 )
 from app.services.scene_data import (
     DraftText,
@@ -242,7 +245,7 @@ def test_protected_context_can_refuse_standard_or_both_sizes():
         assert len(standard.trace.rule_ids) == rule_count
 
 
-def test_protected_surroundings_can_exceed_one_blocks_cap():
+def test_protected_surroundings_can_borrow_from_the_total():
     own = node("Own node", "a" * 11000)
     source = replace(source_for_limits(), nearby=Neighbours((own,), (), (), (), (), ()))
     prompt = Prompt(1, "Standing instructions")
@@ -252,8 +255,76 @@ def test_protected_surroundings_can_exceed_one_blocks_cap():
     )
     wide = build_context(source, "wide", "scene_write", 2500, prompt, prompt, call)
     assert standard.preview.common_characters < LIMITS["standard"].total
-    assert not standard.preview.available and wide.preview.available
+    assert len(standard.common[6].content) > LIMITS["standard"].surroundings
+    assert standard.preview.available and wide.preview.available
     assert standard.common[6] == wide.common[6]
+
+
+def test_flat_map_keeps_preferred_titles_and_marks_unplaced_nodes():
+    first = node("Open " * 66, state="open")
+    second = node("Fixed " * 54, state="fixed")
+    third = node("Rough " * 54)
+    pinned = node("Pinned " * 46, pinned=True, state="open")
+    pinned.position = None
+    thin = map_block([(row, 0) for row in (first, second, third, pinned)], 880)
+    payload = json.loads(thin.content.split("\n", 1)[1])
+    assert len(thin.content) <= 880
+    assert payload["fields"] == ["depth", "title", "state", "pinned", "unplaced"]
+    assert [entry[1] for entry in payload["nodes"]] == [second.title, pinned.title]
+    assert payload["nodes"][-1][-1] is True
+    assert payload["omitted_by_state"] == {"open": 1, "fixed": 0, "rough": 1}
+    assert thin.outline_map.count == 2
+
+
+def test_cast_shrinks_pov_and_skips_only_cards_that_do_not_fit():
+    pov = RenderedCard(
+        uuid4(),
+        1,
+        {
+            "name": "Traveler",
+            "kind": "character",
+            "secret": True,
+            "summary": "長" * 10_000,
+        },
+        pov=True,
+    )
+    too_big = RenderedCard(uuid4(), 2, {"name": "Large lore", "summary": "z" * 9_000})
+    small = RenderedCard(uuid4(), 3, {"name": "The guide"})
+    packed = cast_block([pov, too_big, small], 8000)
+    rows = json.loads(packed.content.split("\n", 1)[1])
+    assert [row["name"] for row in rows] == ["Traveler", "The guide"]
+    assert len(wire(rows[0])) <= 4000 and rows[0]["secret"] is True
+    assert packed.pov_shortened
+    assert packed.cuts[0].ids == [pov.identifier, too_big.identifier]
+    assert packed.cuts[0].shortened == packed.cuts[0].omitted == 1
+
+
+def test_nodes_in_between_are_marked_and_pinned_survive_trimming():
+    own = node("First own")
+    child = node("Child", parent=own.id)
+    gap = node("Other thread", "g" * 1000, state="fixed")
+    pin = node("Pinned other thread", "p" * 1000, pinned=True)
+    last = node("Second own")
+    downstream = node("Later", "l" * 1000, state="fixed")
+    tree = [
+        (row, int(row is child)) for row in (own, child, gap, pin, last, downstream)
+    ]
+    nearby = outline_neighbours(tree, {own.id, last.id})
+    assert nearby.between == (gap, pin)
+    block = surroundings_block(nearby, 10000)
+    packed = json.loads(block.content.split("\n", 1)[1])
+    assert [row["group"] for row in packed] == [
+        "this_scene",
+        "this_scene",
+        "this_scene_child",
+        "between",
+        "between",
+        "downstream_fixed",
+    ]
+    cramped = surroundings_block(nearby, 450)
+    rows = json.loads(cramped.content.split("\n", 1)[1])
+    assert any(row["title"] == pin.title and row["pinned"] for row in rows)
+    assert gap.id in cramped.cuts[0].ids and downstream.id in cramped.cuts[0].ids
 
 
 def test_reveal_cap_keeps_project_own_and_newest_lines():
@@ -597,3 +668,111 @@ async def test_call_templates_and_draft_snapshot_are_ready_before_dispatch(
                 not re.search(r"<[a-z_]+>", block.content)
                 for block in context.blocks_for_call(0)
             )
+
+
+async def test_writer_card_references_keep_names_without_ids_or_unselected_card_content(
+    app, configured
+):
+    async with writer(app, configured) as (session, project):
+        cards = EntityStore.from_project(session, project, locked=True)
+        peer = await cards.create(
+            EntityContent(
+                kind="character",
+                name="A familiar guard",
+                summary="Hidden reference detail",
+            )
+        )
+        pov = await cards.create(
+            EntityContent(
+                kind="character",
+                name="Traveler",
+                data={
+                    "relations": [
+                        {"entity_id": str(peer.id), "label": "A trusted ally"}
+                    ]
+                },
+            )
+        )
+        parent = await cards.create(EntityContent(kind="place", name="Market quarter"))
+        place = await cards.create(
+            EntityContent(
+                kind="place",
+                name="The bridge",
+                data={"parent_place_id": str(parent.id)},
+            )
+        )
+        prop = await cards.create(
+            EntityContent(
+                kind="item",
+                name="A lantern",
+                data={"initial_holder_id": str(peer.id)},
+            )
+        )
+        store = SceneStore(session, project)
+        scene = await store.create(
+            ScenePlan(
+                title="Crossing",
+                place_id=place.id,
+                brief=SceneBrief(pov_id=pov.id, extra_card_ids=[prop.id]),
+            )
+        )
+        args = (
+            store,
+            scene.id,
+            ContextRequest(tool="scene_write", direction="Begin."),
+            load_scene_prompts(),
+        )
+        _, plans = await prepare_context(*args)
+        material = plans["standard"].common[4].content
+        assert "Hidden reference detail" not in material
+        assert all(
+            str(row.id) not in material for row in (peer, parent, pov, place, prop)
+        )
+        values = [row["data"] for row in json.loads(material.split("\n", 1)[1])]
+        assert values == [
+            {"relations": [{"name": peer.name, "label": "A trusted ally"}]},
+            {"parent_place": parent.name},
+            {"initial_holder": peer.name},
+        ]
+        await cards.delete(peer.id)
+        _, plans = await prepare_context(*args)
+        values = [
+            row["data"]
+            for row in json.loads(plans["standard"].common[4].content.split("\n", 1)[1])
+        ]
+        assert values[0]["relations"] == [{"name": None}]
+        assert values[2]["initial_holder"] is None
+
+
+async def test_chosen_excerpt_queries_stay_constant_across_many_scenes(app, configured):
+    async with writer(app, configured) as (session, project):
+        store = SceneStore(session, project)
+        versions = SceneVersions(store)
+        earlier = []
+        for index in range(35):
+            row = await store.create(ScenePlan(title=f"Crossing {index}"), place=True)
+            await versions.save_draft(
+                row.id, 0, DraftText(text="The cart rolled downhill.")
+            )
+            await versions.choose_draft(row.id, 1)
+            earlier.append(row)
+        last = await store.create(ScenePlan(title="Last crossing"), place=True)
+        statements = 0
+
+        def record(*args):
+            nonlocal statements
+            statements += 1
+
+        engine = app.state.session_factory.kw["bind"].sync_engine
+        event.listen(engine, "before_cursor_execute", record)
+        try:
+            request = ContextRequest(tool="scene_write", direction="Begin.")
+            prompts = load_scene_prompts()
+            await prepare_context(store, earlier[1].id, request, prompts)
+            few = statements
+            statements = 0
+            _, plans = await prepare_context(store, last.id, request, prompts)
+            assert statements == few
+            assert len(plans["standard"].trace.earlier_text) == len(earlier)
+        finally:
+            event.remove(engine, "before_cursor_execute", record)

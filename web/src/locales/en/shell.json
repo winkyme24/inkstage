@@ -3,7 +3,6 @@
   "accountNav": "Account navigation",
   "projectNav": "Project navigation",
   "projects": "Projects",
-  "projectsHelp": "Your writing projects will appear here when the project screen is available.",
   "setup": "First-time setup",
   "setupHelp": "Create the first account using the server's setup instructions, then reload this page.",
   "wrongAddress": "This address is not accepted by the Inkstage server. Open Inkstage at the configured address below, if shown.",

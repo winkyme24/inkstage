@@ -1,8 +1,8 @@
-version: 1
+version: 2
 
 Do not write the scene. Propose three different ways to play it.
 Two should be ways the author would expect; one must be a deliberate surprise that still
-realises every node marked in SURROUNDINGS and breaks nothing in the material. They must
+realises every this_scene node in SURROUNDINGS and breaks nothing in the material. They must
 differ in kind, not in wording: a different person whose experience carries the scene, a
 different moment to open on or to end on, a different thing held back, a different balance
 of talk, action and stillness. The hidden side of a card stays hidden except for what

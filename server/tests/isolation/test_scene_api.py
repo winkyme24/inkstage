@@ -1,12 +1,14 @@
 from uuid import UUID
 
+from app.core.user_text import STORED_TEXT
+from app.services.scene_data import ScenePlan, VersionText
 from app.services.scene_versions import SceneVersions
 from app.services.scenes import SceneStore
 from tests.accounts.test_auth import login
 from tests.isolation.test_adoption import make_node
 from tests.isolation.test_assist import configured as configured
 from tests.isolation.test_isolation import SCENE_ROUTES, SCENES_PATH, create_project
-from tests.isolation.test_scenes import generated, writer
+from tests.isolation.test_scenes import generated, start_run, writer
 
 
 def path(project_id):
@@ -109,7 +111,10 @@ async def test_scene_drafts_conflicts_choices_and_erase(client, configured, capl
     assert chosen["revision"] == 2 and not chosen["draft_differs"]
     assert (
         await send(
-            client, "PATCH", f"{archive}/{choice_id}", json={"note": "Example note"}
+            client,
+            "PATCH",
+            f"{archive}/{choice_id}",
+            json={"note": "Example note", "expected_note": None},
         )
     )["note"] == "Example note"
     await send(
@@ -262,7 +267,7 @@ async def test_scene_routes_are_all_isolated(client, configured, account_factory
         if template.endswith("/versions"):
             return {"json": {"draft_revision": 1}}
         if template.endswith("/{version_id}"):
-            return {"json": {"note": "Denied"}}
+            return {"json": {"note": "Denied", "expected_note": None}}
         return {"json": {"revision": 1}}
 
     async def deny_in(target, same_owner):
@@ -317,10 +322,12 @@ async def test_partial_brief_edit_preserves_other_fields_and_hidden_cards(
         json={
             "title": "Example",
             "place_id": place["id"],
+            "cast": [{"character_id": character["id"], "note": "Keep the cast note"}],
             "brief": {
                 "notes": "Keep this note",
                 "pov_id": character["id"],
                 "reveals": "A sample line",
+                "extra_card_ids": [character["id"]],
             },
         },
     )
@@ -337,6 +344,12 @@ async def test_partial_brief_edit_preserves_other_fields_and_hidden_cards(
         },
     )
     assert edited["place_id"] is edited["brief"]["pov_id"] is None
+    assert edited["missing_cards"] == {
+        "place_id": place["id"],
+        "pov_id": character["id"],
+        "cast": [character["id"]],
+        "extra_card_ids": [character["id"]],
+    }
     assert edited["brief"]["notes"] == "Keep this note"
     assert edited["brief"]["reveals"] == "A sample line"
     for card in (place, character):
@@ -345,3 +358,124 @@ async def test_partial_brief_edit_preserves_other_fields_and_hidden_cards(
     assert restored["place_id"] == place["id"]
     assert restored["brief"]["pov_id"] == character["id"]
     assert restored["brief"]["target_length"] == 1800
+    assert restored["cast"] == [
+        {"character_id": character["id"], "note": "Keep the cast note"}
+    ]
+    assert restored["missing_cards"] == {
+        "place_id": None,
+        "pov_id": None,
+        "cast": [],
+        "extra_card_ids": [],
+    }
+
+
+async def test_conflict_retries_empty_draft_deleted_preview_and_note_guard(
+    client, configured
+):
+    project = configured[1]
+    scene = await make_scene(client, project)
+    url = f"{path(project)}/{scene['id']}"
+    data = {"revision": 0, "text": "Text from the other window"}
+    saved = await send(client, "PUT", f"{url}/draft", json=data)
+    assert await send(client, "PUT", f"{url}/draft", json=data) == saved
+    assert await send(
+        client, "POST", f"{url}/versions", json={"draft_revision": 1, "text": ""}
+    ) == {"archived_version_id": None}
+    assert await send(client, "GET", f"{url}/versions") == []
+    chosen = await send(client, "PUT", f"{url}/chosen", json={"draft_revision": 1})
+    version_url = f"{url}/versions/{chosen['chosen_version_id']}"
+    patch = {"note": "Note from the first window", "expected_note": None}
+    noted = await send(client, "PATCH", version_url, json=patch)
+    assert await send(client, "PATCH", version_url, json=patch) == noted
+    error = await send(
+        client,
+        "PATCH",
+        version_url,
+        status=409,
+        json={"note": "Note from the second window", "expected_note": None},
+    )
+    assert error["error"]["code"] == "scenes.note_conflict"
+    assert patch["note"] not in str(error)
+    assert (await send(client, "GET", version_url))["note"] == patch["note"]
+    await send(client, "PUT", f"{url}/draft", json={"revision": 1, "text": ""})
+    assert not (await send(client, "GET", url))["draft_differs"]
+    save = await send(
+        client, "PUT", f"{url}/draft", json={"revision": 2, "text": "More prose"}
+    )
+    await send(client, "DELETE", url, status=204, params={"revision": 1})
+    await send(client, "GET", f"{url}/draft", status=404)
+    assert await send(client, "GET", f"{url}/draft", params={"deleted": True}) == save
+
+
+async def test_legacy_control_characters_in_versions_and_drafts_stay_readable(
+    app, client, configured
+):
+    text = "Over the hill\facross the bridge"
+    async with writer(app, configured) as (session, project):
+        store = SceneStore(session, project)
+        scene = await store.create(ScenePlan(title="Crossing"))
+        run, manifest = await start_run(session, project, scene)
+        version = await SceneVersions(store).add_generated(
+            scene.id,
+            run.id,
+            VersionText.model_validate({"text": text}, context=STORED_TEXT),
+            manifest,
+            parent_ids=[],
+        )
+    url = f"{path(configured[1])}/{scene.id}"
+    assert (await send(client, "GET", f"{url}/versions/{version.id}"))["content"][
+        "text"
+    ] == text
+    assert (
+        await send(
+            client,
+            "POST",
+            f"{url}/draft/replace",
+            json={"revision": 0, "version_id": str(version.id)},
+        )
+    )["text"] == text
+    assert (await send(client, "GET", f"{url}/draft"))["text"] == text
+
+
+async def test_scene_and_cast_notes_accept_text_within_storage_limits(
+    client, configured
+):
+    project = configured[1]
+    character = await send(
+        client,
+        "POST",
+        f"/api/projects/{project}/entities",
+        status=201,
+        json={"kind": "character", "name": "Sample"},
+    )
+    scene = await make_scene(client, project)
+    url = f"{path(project)}/{scene['id']}"
+    await send(
+        client,
+        "PATCH",
+        url,
+        status=422,
+        json={"revision": 1, "brief": {"notes": "a" * 30_001}},
+    )
+    await send(
+        client,
+        "PATCH",
+        url,
+        status=422,
+        json={
+            "revision": 1,
+            "cast": [{"character_id": character["id"], "note": "a" * 2_001}],
+        },
+    )
+    saved = await send(
+        client,
+        "PATCH",
+        url,
+        json={
+            "revision": 1,
+            "brief": {"notes": "a" * 4_001},
+            "cast": [{"character_id": character["id"], "note": "b" * 2_000}],
+        },
+    )
+    assert len(saved["brief"]["notes"]) == 4_001
+    assert len(saved["cast"][0]["note"]) == 2_000

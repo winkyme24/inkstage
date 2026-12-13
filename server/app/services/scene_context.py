@@ -5,18 +5,31 @@ from typing import cast
 from uuid import UUID
 
 from sqlalchemy import true
+from sqlalchemy.orm import load_only
 
 from app.ai.usage_totals import CostTotals, action_cost_totals
 from app.core.errors import AppError
 from app.core.user_text import STORED_TEXT
-from app.db.models import AssistItem, AssistRun, Entity, OutlineNode, ProjectRule, Scene
+from app.db.models import (
+    AssistItem,
+    AssistRun,
+    Entity,
+    OutlineNode,
+    ProjectRule,
+    Scene,
+    SceneVersion,
+)
 from app.db.types import nusd_to_usd_str
 from app.services.assist.context import walk
 from app.services.assist.runs import project_runs
 from app.services.assist.tools import read_prompt
+from app.services.entities import references
 from app.services.entity_data import (
     CharacterData,
+    EntityData,
     EntityKind,
+    ItemData,
+    PlaceData,
     character_brief,
     invalid_field,
     parse_data,
@@ -157,8 +170,20 @@ def outline_neighbours(
     # Unplaced outline nodes have no earlier or later neighbour.
     placed = [node for node, _ in tree if node.position is not None]
     owned = [index for index, node in enumerate(placed) if node.id in descendants]
+    linked = [index for index, node in enumerate(placed) if node.id in own_ids]
     upstream = placed[: owned[0]][::-1] if owned else []
     downstream = placed[owned[-1] + 1 :] if owned else []
+    between = (
+        tuple(
+            node
+            for node in placed[linked[0] + 1 : linked[-1]]
+            if node.id not in descendants
+        )
+        if linked
+        else ()
+    )
+    for node in between:
+        ancestors.pop(node.id, None)
     return Neighbours(
         own,
         tuple(children),
@@ -166,37 +191,130 @@ def outline_neighbours(
         tuple(node for node in downstream if node.pinned),
         tuple(node for node in downstream if node.state == "fixed" and not node.pinned),
         tuple(ancestors.values()),
+        between,
     )
 
 
-async def chosen_excerpt(versions: SceneVersions, scene: Scene) -> Excerpt | None:
-    if scene.chosen_version_id is None:
-        return None
-    row = await versions.get_version(scene.id, scene.chosen_version_id)
-    text = row.content.get("text")
-    assert isinstance(text, str)
-    return Excerpt(scene.id, row.id, scene.title, text)
-
-
-def writer_card(entity: Entity) -> dict[str, object]:
-    data = (
-        character_brief(entity, "writer")
-        if entity.kind == "character"
-        else parse_data(cast(EntityKind, entity.kind), entity.data, from_storage=True)
-    )
+def writer_card(
+    entity: Entity,
+    data: EntityData,
+    names: dict[UUID, str],
+) -> dict[str, object]:
     fields = data.model_dump(
-        mode="json", exclude={"relations", "parent_place_id", "initial_holder_id"}
+        mode="json",
+        exclude_none=True,
+        exclude_defaults=True,
+        exclude={"relations", "parent_place_id", "initial_holder_id", "schema_version"},
     )
-    if isinstance(data, CharacterData):
-        fields["relations"] = [relation.label for relation in data.relations]
+    if isinstance(data, CharacterData) and data.relations:
+        fields["relations"] = [
+            {"name": name, "label": relation.label}
+            if (name := names.get(relation.entity_id)) is not None
+            else {"name": None}
+            for relation in data.relations
+        ]
+    if isinstance(data, PlaceData) and data.parent_place_id is not None:
+        fields["parent_place"] = names.get(data.parent_place_id)
+    if isinstance(data, ItemData) and data.initial_holder_id is not None:
+        fields["initial_holder"] = names.get(data.initial_holder_id)
     return {
         "kind": entity.kind,
         "name": entity.name,
-        "aliases": entity.aliases,
-        "summary": entity.summary,
+        **({"aliases": entity.aliases} if entity.aliases else {}),
+        **({"summary": entity.summary} if entity.summary else {}),
         "data": fields,
-        "secret": entity.secret,
+        **({"secret": True} if entity.secret else {}),
     }
+
+
+async def scene_excerpts(
+    store: SceneStore,
+    placed: list[Scene],
+    before: list[Scene],
+    next_scene: Scene | None,
+    picked_ids: list[UUID],
+) -> tuple[list[Excerpt], list[UUID], list[Excerpt], Excerpt | None]:
+    preceding = {row.id: row for row in before}
+    picked: list[Scene] = []
+    for identifier in picked_ids:
+        await store.live.get(identifier)
+        if (row := preceding.get(identifier)) is None or row.chosen_version_id is None:
+            raise invalid_field(
+                "body.earlier_scene_ids", "scene_earlier_choice_required"
+            )
+        picked.append(row)
+    near = [
+        row
+        for row in reversed(before)
+        if row.id not in picked_ids and row.chosen_version_id is not None
+    ]
+    candidates = near + picked + ([next_scene] if next_scene is not None else [])
+    chosen_ids = {row.chosen_version_id for row in candidates if row.chosen_version_id}
+    if not chosen_ids:
+        return [], [], [], None
+    versions = ProjectChildRepository(
+        store.session, SceneVersion, store.project, SceneVersion.erased_at.is_(None)
+    )
+    lengths = {
+        row.id: row.char_count
+        for row in await versions.list(
+            limit=None,
+            extra=(SceneVersion.id.in_(chosen_ids),) if len(chosen_ids) <= 900 else (),
+            options=(
+                load_only(SceneVersion.id, SceneVersion.char_count, raiseload=True),
+            ),
+        )
+        if row.id in chosen_ids
+    }
+    kept: list[Scene] = []
+    older_omitted = []
+    used = len("EARLIER TEXT\n[]")
+    for row in near:
+        assert row.chosen_version_id is not None
+        characters = lengths.get(row.chosen_version_id, 0)
+        if not characters:
+            continue
+        if used >= LIMITS["wide"].earlier:
+            older_omitted.append(row.id)
+            continue
+        overhead = len(wire({"title": row.title, "text": "", "picked": False}))
+        used += overhead + characters + bool(kept)
+        kept.append(row)
+    selected = {
+        row.chosen_version_id
+        for row in kept + picked + ([next_scene] if next_scene else [])
+        if row.chosen_version_id is not None
+    }
+    if not selected:
+        return [], older_omitted, [], None
+    excerpts: dict[UUID, Excerpt] = {}
+    scene_for = {row.id: row for row in placed}
+    for version in await versions.list(
+        limit=None,
+        extra=(SceneVersion.id.in_(selected),),
+        options=(
+            load_only(
+                SceneVersion.id,
+                SceneVersion.scene_id,
+                SceneVersion.content,
+                raiseload=True,
+            ),
+        ),
+    ):
+        if (
+            row := scene_for.get(version.scene_id)
+        ) is not None and row.chosen_version_id == version.id:
+            text = version.content["text"]
+            assert isinstance(text, str)
+            excerpts[row.id] = Excerpt(row.id, version.id, row.title, text)
+    if any(row.id not in excerpts for row in picked):
+        raise invalid_field("body.earlier_scene_ids", "scene_earlier_choice_required")
+    return (
+        [excerpts[row.id] for row in kept if row.id in excerpts],
+        older_omitted,
+        [excerpts[row.id] for row in picked],
+        excerpts.get(next_scene.id) if next_scene is not None else None,
+    )
 
 
 async def scene_source(
@@ -239,15 +357,37 @@ async def scene_source(
             ]
         )
     )
+    entities = ProjectChildRepository(
+        store.session, Entity, store.project, Entity.deleted_at.is_(None)
+    )
     available = {
         entity.id: entity
-        for entity in await ProjectChildRepository(
-            store.session, Entity, store.project, Entity.deleted_at.is_(None)
-        ).list(
+        for entity in await entities.list(
             limit=None, extra=(Entity.id.in_(wide_ids),) if len(wide_ids) <= 900 else ()
         )
         if entity.id in wide_ids
     }
+    data = {
+        identifier: (
+            character_brief(entity, "writer")
+            if entity.kind == "character"
+            else parse_data(
+                cast(EntityKind, entity.kind), entity.data, from_storage=True
+            )
+        )
+        for identifier, entity in available.items()
+    }
+    referenced = {ref.id for content in data.values() for ref in references(content)}
+    names = {entity.id: entity.name for entity in available.values()}
+    missing = referenced.difference(names)
+    if missing:
+        for entity in await entities.list(
+            limit=None,
+            extra=(Entity.id.in_(missing),) if len(missing) <= 900 else (),
+            options=(load_only(Entity.id, Entity.name, raiseload=True),),
+        ):
+            if entity.id in missing:
+                names[entity.id] = entity.name
     cast_notes = {
         member.character_id: member.note for member in plan.cast if member.note
     }
@@ -256,13 +396,14 @@ async def scene_source(
             identifier,
             available[identifier].revision,
             {
-                **writer_card(available[identifier]),
+                **writer_card(available[identifier], data[identifier], names),
                 **(
                     {"scene_note": cast_notes[identifier]}
                     if identifier in cast_notes
                     else {}
                 ),
             },
+            pov=identifier == plan.brief.pov_id,
         )
         for identifier in wide_ids
         if identifier in available
@@ -281,37 +422,9 @@ async def scene_source(
         if position is not None and position + 1 < len(placed)
         else None
     )
-    preceding = {row.id: row for row in before}
-    versions = SceneVersions(store)
-    picks = []
-    for identifier in request.earlier_scene_ids:
-        # Resolve ownership before distinguishing an unavailable preceding choice.
-        await store.live.get(identifier)
-        selected = preceding.get(identifier)
-        excerpt = (
-            await chosen_excerpt(versions, selected) if selected is not None else None
-        )
-        if excerpt is None:
-            raise invalid_field(
-                "body.earlier_scene_ids", "scene_earlier_choice_required"
-            )
-        picks.append(excerpt)
-    earlier: list[Excerpt] = []
-    older_omitted = []
-    near_characters = len("EARLIER TEXT\n[]")
-    picked_ids = set(request.earlier_scene_ids)
-    for row in reversed(before):
-        if row.id in picked_ids or row.chosen_version_id is None:
-            continue
-        if near_characters >= LIMITS["wide"].earlier:
-            older_omitted.append(row.id)
-            continue
-        excerpt = await chosen_excerpt(versions, row)
-        if excerpt and excerpt.text:
-            near_characters += len(excerpt.entry(excerpt.text, picked=False)) + bool(
-                earlier
-            )
-            earlier.append(excerpt)
+    earlier, older_omitted, picks, next_excerpt = await scene_excerpts(
+        store, placed, before, next_scene, request.earlier_scene_ids
+    )
     reveals = []
     for row in before:
         line = SceneBrief.model_validate(row.brief, context=STORED_TEXT).reveals
@@ -333,7 +446,7 @@ async def scene_source(
         earlier,
         older_omitted,
         picks,
-        await chosen_excerpt(versions, next_scene) if next_scene else None,
+        next_excerpt,
         reveals,
     )
 
@@ -618,11 +731,7 @@ def build_context(
         )
         for number in range(9)
     )
-    available = (
-        len(source.brief.notes) <= SCENE_NOTES_LIMIT
-        and excess <= 0
-        and all(len(item.content) <= caps[number] for number, item in packed.items())
-    )
+    available = len(source.brief.notes) <= SCENE_NOTES_LIMIT and excess <= 0
     cuts = [
         *style_cuts,
         *(cut for number in sorted(packed) for cut in packed[number].cuts),
@@ -657,6 +766,7 @@ def build_context(
         ],
         per_call_characters=[len(item.block.content) for item in calls],
         cut_details=cuts,
+        pov_shortened=packed[4].pov_shortened,
     )
     return PreparedScene(common, calls, preview, trace)
 
