@@ -82,7 +82,7 @@ export function SelectionList({
     <section
       aria-label={label}
       aria-busy={state === "refreshing" || undefined}
-      data-density={density}
+      data-density={density === "compact" ? density : undefined}
       className={density === "compact" ? styles.compactList : undefined}
     >
       {state === "loading" ? (
