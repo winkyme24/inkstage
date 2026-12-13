@@ -10,6 +10,7 @@ from app.db.base import Base
 from app.db.models import OutlineNode
 from app.services.entities import EntityStore
 from app.services.entity_data import MODELS, EntityContent
+from app.services.manuscript_import.store import Receipt
 from app.services.outline import OutlineStore
 from app.services.outline_data import (
     OutlineCreate,
@@ -94,9 +95,10 @@ def test_undo_classification_accounts_for_live_references() -> None:
         "scene_versions.manifest",
         "scene_versions.parent_ids",
         "scene_drafts.parent_ids",
-        # Layout marks and act records reference only scenes.
+        # Layout marks, act records and import receipts reference only scenes.
         "output_layouts.marks",
         "output_layouts.act_records",
+        "manuscript_receipts.data",
         "output_layouts.settings",
         # Configuration, text, labels and account audit have no live references.
         "audit_log.details",
@@ -149,6 +151,17 @@ def test_card_reference_fields_are_all_accounted_for() -> None:
         "marks.scene_id",
         "marks.before.scene_id",
         "marks.after.scene_id",
+        "import_restore.left.original.scene_id",
+        "import_restore.left.remaining.scene_id",
+        "import_restore.right.original.scene_id",
+        "import_restore.right.remaining.scene_id",
+        "import_restore.chapter_start",
+    }
+    assert uuid_paths(Receipt.model_json_schema()) == {
+        "changes.scene_id",
+        "changes.other_scene_id",
+        "changes.previous_scene_id",
+        "changes.affected_scene_ids",
     }
     assert {
         kind: uuid_paths(model.model_json_schema()) for kind, model in MODELS.items()

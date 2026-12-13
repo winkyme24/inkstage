@@ -8,6 +8,7 @@ from app.db.models.metering import Action, ModelCall, UsageEvent
 from app.db.models.outline import OutlineNode
 from app.db.models.projects import Project, ProjectRule
 from app.db.models.scenes import (
+    ManuscriptReceipt,
     OutputLayout,
     Scene,
     SceneAdaptation,
@@ -28,6 +29,7 @@ __all__ = [
     "EntityRevision",
     "Idea",
     "LoginSession",
+    "ManuscriptReceipt",
     "ModelCall",
     "OutlineNode",
     "OutputLayout",
