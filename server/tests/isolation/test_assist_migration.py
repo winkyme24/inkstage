@@ -1,18 +1,22 @@
 import asyncio
 from datetime import UTC, datetime
-from uuid import UUID
+from uuid import UUID, uuid4
 
+import pytest
 from alembic import command
 from alembic.config import Config
 from httpx import AsyncClient
-from sqlalchemy import JSON, Column, MetaData, Table, Uuid, select, update
+from sqlalchemy import JSON, Column, MetaData, Table, Uuid, inspect, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.core.config import SERVER_DIR
-from app.db.models import Idea, OutlineNode
+from app.db.models import AssistAdoption, AssistItem, Idea, OutlineNode
 from app.services.outline import POSITION_GAP
 from tests.accounts.conftest import AccountFactory
 from tests.accounts.test_auth import login
+from tests.isolation.test_adoption import make_node, proposal
+from tests.isolation.test_assist import configured as configured
 from tests.isolation.test_assist import project
 
 
@@ -87,6 +91,74 @@ async def test_0010_preserves_existing_nodes_and_idea_verification(
                     select(old_ideas.c.check).where(old_ideas.c.id == idea_id)
                 )
             ) == saved
+    finally:
+        await engine.dispose()
+        await asyncio.to_thread(command.upgrade, config, "head")
+
+
+async def test_0012_active_index_and_downgrade_preserves_items(
+    client: AsyncClient, configured, engine: AsyncEngine
+) -> None:
+    owner_id, project_id, _, _ = configured
+    node_id = await make_node(client, project_id, "Anchor")
+    _, items = await proposal(client, configured, {"node_id": node_id})
+    item_id = UUID(items[1]["id"])
+    config = Config(str(SERVER_DIR / "alembic.ini"))
+    table = AssistAdoption.__table__
+    now = datetime.now(UTC)
+    values = {
+        "owner_id": owner_id,
+        "project_id": project_id,
+        "item_id": item_id,
+        "tool": "free_question",
+        "effects": {"schema_version": 1},
+        "created_at": now,
+        "updated_at": now,
+    }
+    await engine.dispose()
+    try:
+        await asyncio.to_thread(command.downgrade, config, "0011")
+        async with engine.connect() as conn:
+            assert not await conn.run_sync(
+                lambda sync: inspect(sync).has_table("assist_adoptions")
+            )
+            assert (
+                await conn.scalar(
+                    select(AssistItem.__table__.c.id).where(
+                        AssistItem.__table__.c.id == item_id
+                    )
+                )
+                == item_id
+            )
+        await engine.dispose()
+        await asyncio.to_thread(command.upgrade, config, "0012")
+        async with engine.begin() as conn:
+            assert await conn.scalar(select(table.c.id)) is None
+            await conn.execute(table.insert().values(id=uuid4(), **values))
+            with pytest.raises(IntegrityError):
+                async with conn.begin_nested():
+                    await conn.execute(table.insert().values(id=uuid4(), **values))
+            await conn.execute(
+                table.insert().values(id=uuid4(), undone_at=now, **values)
+            )
+            await conn.execute(
+                table.insert().values(id=uuid4(), undone_at=now, **values)
+            )
+            assert len((await conn.scalars(select(table.c.id))).all()) == 3
+        await engine.dispose()
+        await asyncio.to_thread(command.downgrade, config, "0011")
+        async with engine.connect() as conn:
+            assert not await conn.run_sync(
+                lambda sync: inspect(sync).has_table("assist_adoptions")
+            )
+            assert (
+                await conn.scalar(
+                    select(AssistItem.__table__.c.id).where(
+                        AssistItem.__table__.c.id == item_id
+                    )
+                )
+                == item_id
+            )
     finally:
         await engine.dispose()
         await asyncio.to_thread(command.upgrade, config, "head")

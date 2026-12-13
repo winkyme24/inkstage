@@ -1,5 +1,5 @@
 from app.db.models.accounts import LoginSession, User
-from app.db.models.assist import AssistItem, AssistRun
+from app.db.models.assist import AssistAdoption, AssistItem, AssistRun
 from app.db.models.audit import AuditLog
 from app.db.models.credentials import Credential
 from app.db.models.entities import Entity, EntityRevision
@@ -10,6 +10,7 @@ from app.db.models.projects import Project, ProjectRule
 
 __all__ = [
     "Action",
+    "AssistAdoption",
     "AssistItem",
     "AssistRun",
     "AuditLog",

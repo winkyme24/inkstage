@@ -10,9 +10,10 @@ from sqlalchemy.sql.elements import ColumnElement
 from app.ai.metering import load_usage, summary_total
 from app.api.outline import TreeNode, tree_node
 from app.core.auth import CurrentUser
-from app.db.models import AssistItem, AssistRun, ModelCall
+from app.db.models import AssistAdoption, AssistItem, AssistRun, ModelCall
 from app.db.session import SessionDependency
 from app.services.assist.adoption import Adoption, adopt_item
+from app.services.assist.adoption_records import project_adoptions
 from app.services.assist.arrange import ArrangeAdoption
 from app.services.assist.runs import (
     ACTIVE,
@@ -47,25 +48,47 @@ class ItemOutput(BaseModel):
     unanchored: bool
     verification: dict[str, object] | None
     updated_at: datetime
+    adoption_id: UUID | None = None
 
 
 async def item_outputs(
     session: AsyncSession, run: AssistRun, items: list[AssistItem]
 ) -> list[ItemOutput]:
     anchors = await finding_anchors(session, run, items)
+    active = (
+        await project_adoptions(session, run.owner_id, run.project_id).list(
+            limit=None,
+            extra=(
+                AssistAdoption.item_id.in_([item.id for item in items]),
+                AssistAdoption.undone_at.is_(None),
+            ),
+        )
+        if items
+        else []
+    )
+    adoption_ids = {row.item_id: row.id for row in active}
     outputs = []
     for item in items:
         output = ItemOutput.model_validate(item)
+        output.adoption_id = adoption_ids.get(item.id)
         if item.id in anchors:
             output.content["node_ids"] = anchors[item.id]
         outputs.append(output)
     return outputs
 
 
+class AdoptionSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    created_at: datetime
+
+
 class AdoptionOutput(BaseModel):
     item: ItemOutput
     nodes: list[TreeNode]
     entity_ids: list[UUID]
+    adoption: AdoptionSummary
 
 
 class RunOutput(BaseModel):
@@ -205,8 +228,8 @@ async def patch_item(
     session: SessionDependency,
 ) -> ItemOutput:
     await session.commit()
-    async with service(request).ai.meter.write.begin() as writer:
-        await project_repository(writer, user.id).get(project_id)
+    factory = service(request).ai.meter.write
+    async with project_writer(factory, user.id, project_id) as (writer, _):
         run = await project_runs(writer, user.id, project_id).get(
             run_id, for_update=True
         )
@@ -231,10 +254,13 @@ async def adopt(
         entities = await OutlineStore(writer, project).resolve_entities(
             node for branch in result.nodes for node in branch.walk()
         )
+        item = ItemOutput.model_validate(result.item)
+        item.adoption_id = result.adoption.id
         return AdoptionOutput(
-            item=ItemOutput.model_validate(result.item),
+            item=item,
             nodes=[tree_node(branch, entities, bodies=True) for branch in result.nodes],
             entity_ids=result.entity_ids,
+            adoption=AdoptionSummary.model_validate(result.adoption),
         )
 
 
