@@ -382,8 +382,8 @@ for (const [locale, labels] of Object.entries(texts)) {
         .getByRole("button", { name: "Discard draft", exact: true })
         .click();
       await page
-        .getByRole("dialog")
-        .getByRole("button", { name: "Discard draft" })
+        .getByRole("dialog", { name: "Discard this draft?" })
+        .getByRole("button", { name: "Discard", exact: true })
         .click();
       await aliases.fill("沈二爷、沈三");
       const note = "Verified both aliases in the harbour register.";
