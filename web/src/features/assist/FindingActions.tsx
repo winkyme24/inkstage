@@ -10,10 +10,12 @@ import { ConfirmDialog } from "../../shared/Dialog";
 import { Field, GrowingTextarea } from "../../shared/Fields";
 import { Notice } from "../../shared/Notice";
 import { useApi } from "../../shell/api-context";
+import { useSignedInUser } from "../../shell/user-context";
 import { outlineKeys } from "../outline/keys";
 import { writeOutlineSelection } from "../outline/selection";
 import type { OutlineSelection } from "../outline/selection";
 import type { NodeIndex } from "./adoption-data";
+import { useHelpDraft } from "./useHelpDraft";
 import styles from "./Help.module.css";
 
 type Finding = Partial<components["schemas"]["FindingContent"]>;
@@ -78,22 +80,36 @@ export function FindingActions({
   const { t } = useTranslation();
   const api = useApi();
   const cache = useQueryClient();
+  const account = useSignedInUser();
   const [, setParams] = useSearchParams();
   const [dialog, setDialog] = useState<"gap" | "rule">();
-  const [text, setText] = useState("");
   const [error, setError] = useState<ApiError>();
   const [saved, setSaved] = useState<"gap" | "rule">();
   const place = findingPlace(finding, index);
   const problem = finding.problem ?? "";
   const limit = dialog === "gap" ? 200 : 500;
+  const initialText = Array.from(
+    dialog === "gap" ? problem : finding.suggestion || problem,
+  )
+    .slice(0, limit)
+    .join("");
+  const scope = {
+    accountId: account.id,
+    projectId,
+    resource: "assist-finding",
+  };
+  const gapDraft = useHelpDraft<{ text: string }>(
+    { ...scope, resourceId: findingId + ":gap" },
+    problem,
+  );
+  const ruleDraft = useHelpDraft<{ text: string }>(
+    { ...scope, resourceId: findingId + ":rule" },
+    problem,
+  );
+  const draft = dialog === "gap" ? gapDraft : ruleDraft;
+  const text = draft.fields.text ?? initialText;
 
   function open(target: "gap" | "rule") {
-    const initial = target === "gap" ? problem : finding.suggestion || problem;
-    setText(
-      Array.from(initial)
-        .slice(0, target === "gap" ? 200 : 500)
-        .join(""),
-    );
     setError(undefined);
     setDialog(target);
   }
@@ -116,36 +132,39 @@ export function FindingActions({
   }
 
   async function save() {
+    if (!dialog || (dialog === "gap" && !place)) return false as const;
     setError(undefined);
     try {
-      if (dialog === "gap" && place) {
-        await api.POST("/api/projects/{project_id}/outline/nodes", {
-          params: { path: { project_id: projectId } },
-          body: {
-            ...place.placement,
-            title: text.trim(),
-            body: problem || null,
-            state: "open",
-            pinned: false,
-            unplaced: false,
-          },
-        });
-        await cache.invalidateQueries({ queryKey: outlineKeys.all(projectId) });
-      } else if (dialog === "rule") {
-        const check =
-          finding.check && ruleChecks.has(finding.check)
-            ? (finding.check as components["schemas"]["ReviewCheck"])
-            : null;
-        await api.POST("/api/projects/{project_id}/rules", {
-          params: { path: { project_id: projectId } },
-          body: { text: text.trim(), applies_to: check },
-        });
-        await cache.invalidateQueries({
-          queryKey: keys.projectData(projectId, "rules"),
-        });
-      } else {
-        return false as const;
-      }
+      await draft.save(async () => {
+        if (dialog === "gap" && place) {
+          await api.POST("/api/projects/{project_id}/outline/nodes", {
+            params: { path: { project_id: projectId } },
+            body: {
+              ...place.placement,
+              title: text.trim(),
+              body: problem || null,
+              state: "open",
+              pinned: false,
+              unplaced: false,
+            },
+          });
+          await cache.invalidateQueries({
+            queryKey: outlineKeys.all(projectId),
+          });
+        } else if (dialog === "rule") {
+          const check =
+            finding.check && ruleChecks.has(finding.check)
+              ? (finding.check as components["schemas"]["ReviewCheck"])
+              : null;
+          await api.POST("/api/projects/{project_id}/rules", {
+            params: { path: { project_id: projectId } },
+            body: { text: text.trim(), applies_to: check },
+          });
+          await cache.invalidateQueries({
+            queryKey: keys.projectData(projectId, "rules"),
+          });
+        }
+      });
       setSaved(dialog);
       setDialog(undefined);
     } catch (failure) {
@@ -191,6 +210,7 @@ export function FindingActions({
           }
           confirmLabel={t("patterns:save")}
           confirmDisabled={
+            !draft.ready ||
             !text.trim() ||
             Array.from(text).length > limit ||
             (dialog === "gap" && !place) ||
@@ -219,13 +239,17 @@ export function FindingActions({
                 {...props}
                 lang={language}
                 value={text}
-                onChange={setText}
+                disabled={!draft.ready}
+                onChange={(text) => draft.change({ text })}
                 limit={limit}
                 rows={2}
               />
             )}
           />
           {error && <Notice tone="warning">{error.message}</Notice>}
+          {!draft.stored && (
+            <Notice tone="warning">{t("assist:storageFailed")}</Notice>
+          )}
         </ConfirmDialog>
       )}
     </>
