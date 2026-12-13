@@ -9,7 +9,7 @@ from pydantic import TypeAdapter, ValidationError
 
 from app.core.errors import AppError
 from app.services.entity_data import entity_validation_error
-from app.services.manuscript_import.data import (
+from app.services.manuscript_import.reader_data import (
     MAX_UPLOAD,
     ImportChoices,
     ManuscriptEncoding,

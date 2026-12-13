@@ -1,8 +1,14 @@
 import asyncio
 import logging
 import sqlite3
-from collections.abc import AsyncIterator
-from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager
+from collections.abc import AsyncIterator, Iterator
+from contextlib import (
+    AbstractAsyncContextManager,
+    AsyncExitStack,
+    asynccontextmanager,
+    contextmanager,
+)
+from contextvars import ContextVar
 from typing import Annotated, Any, Protocol, cast
 
 from fastapi import Depends, Request
@@ -22,8 +28,10 @@ from app.core.errors import AppError
 
 SQLITE_BUSY_MS = 5_000
 SQLITE_REQUEST_SECONDS = 20
-SQLITE_METER_SECONDS = 180
 _WAIT_HEARTBEAT = 0.1
+_writer_task: ContextVar[asyncio.Task[Any] | None] = ContextVar(
+    "writer_task", default=None
+)
 
 
 class WriteSessions(Protocol):
@@ -45,6 +53,7 @@ def sqlite_pragmas(connection: DBAPIConnection, record: ConnectionPoolEntry) -> 
         cursor.execute("PRAGMA journal_mode")
         if cursor.fetchone() != ("wal",):
             cursor.execute("PRAGMA journal_mode=WAL")
+        cursor.execute("PRAGMA synchronous=FULL")
     finally:
         cursor.close()
 
@@ -97,17 +106,42 @@ def make_session_factory(
         engine = engine.execution_options(
             sqlite_immediate=immediate, sqlite_read_only=read_only
         )
+    if engine.dialect.name == "postgresql" and read_only:
+        engine = engine.execution_options(postgresql_readonly=True)
     return async_sessionmaker(engine, expire_on_commit=False)
+
+
+@contextmanager
+def _write_scope() -> Iterator[None]:
+    task = asyncio.current_task()
+    if task is not None and _writer_task.get() is task:
+        raise RuntimeError("A write session is already open in this task")
+    token = _writer_task.set(task)
+    try:
+        yield
+    finally:
+        _writer_task.reset(token)
+
+
+class PostgreSQLWriteSessions:
+    def __init__(self, factory: async_sessionmaker[AsyncSession]) -> None:
+        self._factory = factory
+
+    @property
+    def kw(self) -> dict[str, Any]:
+        return self._factory.kw
+
+    @asynccontextmanager
+    async def begin(self) -> AsyncIterator[AsyncSession]:
+        with _write_scope():
+            async with self._factory.begin() as session:
+                yield session
 
 
 class _SQLiteWaitBudget:
     def __init__(self, seconds: float | None) -> None:
         self.loop = asyncio.get_running_loop()
         self.deadline = self.loop.time() + seconds if seconds is not None else None
-
-    @property
-    def exhausted(self) -> bool:
-        return self.deadline is not None and self.loop.time() >= self.deadline
 
     @asynccontextmanager
     async def limit(self, seconds: float | None = None) -> AsyncIterator[float | None]:
@@ -164,6 +198,12 @@ class SQLiteWriteSessions:
 
     @asynccontextmanager
     async def _begin(self, budget: _SQLiteWaitBudget) -> AsyncIterator[AsyncSession]:
+        with _write_scope():
+            async with self._acquire(budget) as session:
+                yield session
+
+    @asynccontextmanager
+    async def _acquire(self, budget: _SQLiteWaitBudget) -> AsyncIterator[AsyncSession]:
         # Queue before checking out a connection so waiting writers leave room
         # for WAL readers. SQLite still arbitrates with writers in other processes.
         try:
@@ -187,13 +227,12 @@ class SQLiteWriteSessions:
 
 
 class SQLiteCompletionSessions:
-    def __init__(self, writer: SQLiteWriteSessions, limit: float | None) -> None:
+    def __init__(self, writer: SQLiteWriteSessions) -> None:
         self.writer = writer
-        self.limit = limit
 
     @asynccontextmanager
     async def begin(self) -> AsyncIterator[AsyncSession]:
-        budget = _SQLiteWaitBudget(self.limit)
+        budget = _SQLiteWaitBudget(None)
         # Retry only acquiring a transaction. Never repeat a body or a commit.
         async with AsyncExitStack() as stack:
             while True:
@@ -202,7 +241,7 @@ class SQLiteCompletionSessions:
                         self.writer._begin(budget)
                     )
                 except AppError as exc:
-                    if exc.code != "database_busy" or budget.exhausted:
+                    if exc.code != "database_busy":
                         raise
                     await asyncio.sleep(0.05)
                 else:
@@ -210,20 +249,24 @@ class SQLiteCompletionSessions:
             yield session
 
 
-def completion_sessions(
-    writer: WriteSessions, *, metering: bool = False
-) -> WriteSessions:
+def completion_sessions(writer: WriteSessions) -> WriteSessions:
     if isinstance(writer, SQLiteWriteSessions):
-        return SQLiteCompletionSessions(
-            writer, SQLITE_METER_SECONDS if metering else None
-        )
+        return SQLiteCompletionSessions(writer)
     return writer
 
 
 def make_write_session_factory(engine: AsyncEngine) -> WriteSessions:
     if engine.dialect.name == "sqlite":
         return SQLiteWriteSessions(make_session_factory(engine, immediate=True))
-    return make_session_factory(engine)
+    return PostgreSQLWriteSessions(make_session_factory(engine))
+
+
+async def require_durable_commit(session: AsyncSession) -> None:
+    if session.get_bind().dialect.name == "postgresql":
+        # Acknowledging the dispatch must wait for this database's local WAL.
+        await (await session.connection()).exec_driver_sql(
+            "SET LOCAL synchronous_commit = local"
+        )
 
 
 async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
@@ -252,9 +295,15 @@ async def begin_read_snapshot(session: AsyncSession) -> None:
 
 @asynccontextmanager
 async def write_session(request: Request) -> AsyncIterator[AsyncSession]:
+    if getattr(request.state, "write_session_open", False):
+        raise RuntimeError("A write session is already open in this request")
     factory: WriteSessions = request.app.state.write_session_factory
-    async with factory.begin() as session:
-        yield session
+    request.state.write_session_open = True
+    try:
+        async with factory.begin() as session:
+            yield session
+    finally:
+        request.state.write_session_open = False
 
 
 async def get_write_session(

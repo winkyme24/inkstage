@@ -954,6 +954,7 @@ async def context_preview(
         output_cap_tokens=cap,
         known_cost_usd=nusd_to_usd_str(spend.totals.known_nusd),
         unknown_cost_calls=spend.totals.unknown_cost_calls,
+        unsettled_calls=spend.totals.unsettled_calls,
         active_runs=spend.active_runs,
         budget_unreliable=pricing_status != "priced"
         or bool(spend.totals.unknown_cost_calls),

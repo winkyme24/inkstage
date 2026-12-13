@@ -287,7 +287,10 @@ async def test_budget_confirmation_is_fresh_explicit_and_single_use(
 
 
 async def test_budget_counts_an_inflight_call_and_erased_runs(app, client, configured):
-    _, project, _, _ = configured
+    _, project, _, ai = configured
+    ai.meter.prices["anthropic"]["sample"].update(
+        token_cache_write="0.001", token_cache_read="0.001"
+    )
     scene = await make_scene(client, project)
     scene_id = scene["id"]
     await set_budget(client, project, "0.000000024")
@@ -322,12 +325,13 @@ async def test_budget_counts_an_inflight_call_and_erased_runs(app, client, confi
         params = rejected["error"]["params"]
         asserted = {
             "known_cost_usd": "0.000000024",
-            "unknown_cost_calls": 1,
+            "unknown_cost_calls": 0,
+            "unsettled_calls": 1,
             "active_runs": 1,
-            "budget_unreliable": True,
+            "budget_unreliable": False,
         }
         assert {key: params[key] for key in asserted} == asserted
-        assert "Calls with unknown cost total 1." in rejected["error"]["message"]
+        assert "Calls with unknown cost" not in rejected["error"]["message"]
         shown = await preview(client, project, scene_id)
         assert {key: shown[key] for key in asserted} == asserted
     finally:

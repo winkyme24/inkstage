@@ -11,7 +11,7 @@ from zipfile import BadZipFile, ZipFile, ZipInfo
 from zlib import crc32, decompressobj
 from zlib import error as ZlibError
 
-from app.core.errors import AppError
+from app.core.app_error import AppError
 
 PARTS = (
     "word/document.xml",

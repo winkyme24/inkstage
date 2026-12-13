@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field, ValidationError, model_validator
-from sqlalchemy import select
+from sqlalchemy import select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
@@ -423,7 +423,7 @@ async def interrupt_stale_runs(session: AsyncSession) -> None:
     # Startup can enumerate account IDs without bypassing owned-table scoping.
     owners = await session.scalars(select(User.id))
     for owner in owners:
-        repo = runs(session, owner)
+        repo = OwnedRepository(session, AssistRun, owner, true())
         for run in await repo.list(
             limit=None,
             extra=(
@@ -433,17 +433,18 @@ async def interrupt_stale_runs(session: AsyncSession) -> None:
                 .is_not(None),
             ),
         ):
-            manifest = await settle_scene_attempt(session, run)
+            manifest = await settle_legacy_scene_attempt(session, run)
             if run.status in ACTIVE:
                 await complete(repo, run, "interrupted", manifest=manifest)
             else:
                 await repo.update(run.id, manifest=manifest)
 
 
-async def settle_scene_attempt(
+async def settle_legacy_scene_attempt(
     session: AsyncSession, run: AssistRun
 ) -> dict[str, object]:
     manifest = dict(run.manifest)
+    # Upgrade compatibility for scene attempts committed by earlier releases.
     value = manifest.pop("pending_attempt", None)
     if value is not None and (tool := SCENE_RUN_TOOLS.get(run.tool)) is not None:
         await record_unfinished_attempt(
@@ -605,6 +606,7 @@ class AssistService:
 
     async def record_scene_dispatch(
         self,
+        session: AsyncSession,
         owner: UUID,
         project_id: UUID,
         run_id: UUID,
@@ -613,35 +615,26 @@ class AssistService:
         scene_id: UUID | None = None,
         check_scene: Callable[[AsyncSession, Project], Awaitable[None]] | None = None,
     ) -> None:
-        async with self.ai.meter.write.begin() as session:
-            if check_scene is not None:
-                project = await project_repository(session, owner).get(
-                    project_id, for_update=True
-                )
-                await check_scene(session, project)
-            repo = project_runs(session, owner, project_id)
-            run = await repo.get(run_id, for_update=True)
-            if run.status not in ACTIVE or self.runner.is_stopping(run_id):
-                raise CancelledError
-            anchor = dict(run.anchor)
-            if scene_id is not None:
-                erased = anchor.get("erased_scene_ids", [])
-                if isinstance(erased, list) and str(scene_id) in erased:
-                    raise AppError("scenes.adaptation_scene_erased", 409)
-                attempts = anchor.get("attempt_scenes")
-                anchor["attempt_scenes"] = {
-                    **(attempts if isinstance(attempts, dict) else {}),
-                    str(pending.number): str(scene_id),
-                }
-            await repo.update(
-                run_id,
-                anchor=anchor,
-                manifest={
-                    **run.manifest,
-                    "pending_attempt": pending.model_dump(mode="json"),
-                },
-                updated_at=utc_now(),
+        if check_scene is not None:
+            project = await project_repository(session, owner).get(
+                project_id, for_update=True
             )
+            await check_scene(session, project)
+        repo = project_runs(session, owner, project_id)
+        run = await repo.get(run_id, for_update=True)
+        if run.status not in ACTIVE or self.runner.is_stopping(run_id):
+            raise CancelledError
+        if scene_id is not None:
+            anchor = dict(run.anchor)
+            erased = anchor.get("erased_scene_ids", [])
+            if isinstance(erased, list) and str(scene_id) in erased:
+                raise AppError("scenes.adaptation_scene_erased", 409)
+            attempts = anchor.get("attempt_scenes")
+            anchor["attempt_scenes"] = {
+                **(attempts if isinstance(attempts, dict) else {}),
+                str(pending.number): str(scene_id),
+            }
+            await repo.update(run_id, anchor=anchor, updated_at=utc_now())
 
     async def start_scene(
         self,
@@ -773,9 +766,7 @@ class AssistService:
             interrupted = preserve_interrupted and run.status == "interrupted"
             if run.status not in ACTIVE and not interrupted:
                 return
-            manifest = with_measurement(
-                await settle_scene_attempt(session, run), measurement
-            )
+            manifest = with_measurement(run.manifest, measurement)
             attempts = await calls(session, owner).list(
                 limit=None,
                 extra=(ModelCall.action_id == run.action_id,),

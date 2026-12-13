@@ -6,7 +6,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.core.auth import CurrentUser
 from app.core.errors import AppError
-from app.db.session import SessionDependency, write_session
+from app.db.session import SessionDependency, begin_read_snapshot, write_session
 from app.services.bundle_data import (
     BUNDLE_LIST_LIMITS,
     MAX_BUNDLE_BYTES,
@@ -43,6 +43,7 @@ async def download(
     history: bool = False,
     omit_unchosen_generated: bool = False,
 ) -> Response:
+    await begin_read_snapshot(session)
     messages = request.app.state.messages
     export = None
     if scope == "scenes":
@@ -68,9 +69,7 @@ async def download(
         )
     assembly = None
     if format == "markdown" and scope in {"project", "scenes"}:
-        project = await project_repository(session, user.id).get(
-            project_id, for_update=True
-        )
+        project = await project_repository(session, user.id).get(project_id)
         assembly = await assemble_scenes(
             SceneStore(session, project),
             selected=set(scene_id) if scene_id is not None else None,

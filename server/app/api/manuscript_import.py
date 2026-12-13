@@ -1,10 +1,21 @@
-from asyncio import Semaphore, get_running_loop, timeout, timeout_at
+from asyncio import (
+    FIRST_COMPLETED,
+    Semaphore,
+    create_task,
+    gather,
+    get_running_loop,
+    timeout,
+    timeout_at,
+    wait,
+)
 from uuid import NAMESPACE_OID, UUID, uuid5
 
 from fastapi import APIRouter, Request
+from starlette.requests import ClientDisconnect
 
 from app.core.auth import CurrentUser
 from app.core.errors import AppError
+from app.core.i18n import translate
 from app.db.session import SessionDependency
 from app.services.manuscript_import.book_preview import fill_book_headings
 from app.services.manuscript_import.data import (
@@ -14,6 +25,7 @@ from app.services.manuscript_import.data import (
     Prepared,
     RemovedManuscript,
 )
+from app.services.manuscript_import.reader_data import ManuscriptEntryKind
 from app.services.manuscript_import.store import (
     confirm_manuscript,
     list_manuscripts,
@@ -21,7 +33,7 @@ from app.services.manuscript_import.store import (
     remove_manuscript,
 )
 from app.services.manuscript_import.upload import MAX_REQUEST
-from app.services.manuscript_import.worker import ReaderInput, run_reader
+from app.services.manuscript_import.worker import run_reader
 from app.services.projects import project_repository, project_writer
 from app.services.scenes import SceneStore
 
@@ -80,6 +92,11 @@ async def _body(request: Request) -> bytearray:
     return data
 
 
+async def _wait_for_disconnect(request: Request) -> None:
+    while (await request.receive())["type"] != "http.disconnect":
+        pass
+
+
 async def _prepare(
     request: Request,
     project_id: UUID,
@@ -91,22 +108,47 @@ async def _prepare(
     slots: Semaphore = request.app.state.manuscript_slots
     clock = get_running_loop()
     deadline = clock.time() + READER_TIMEOUT
+
+    def fallback_title(kind: ManuscriptEntryKind, number: int) -> str:
+        return translate(
+            request.app.state.messages,
+            f"import.title_{kind}",
+            user.locale,
+            {"number": number},
+        )
+
+    async def read(data: bytearray) -> Prepared:
+        async with slots:
+            return await run_reader(
+                request.app.state.reader_processes,
+                data,
+                request.headers.get("content-type", ""),
+                request.app.state.manuscript_key,
+                user.id,
+                project_id,
+                fallback_title=fallback_title,
+                confirming=confirming,
+            )
+
     try:
         async with timeout_at(deadline), uploads:
             data = await _body(request)
-            reader_input = ReaderInput(
-                content_type=request.headers.get("content-type", ""),
-                key=request.app.state.manuscript_key.hex(),
-                owner=user.id,
-                project=project_id,
-                locale=user.locale,
-                confirming=confirming,
-            )
-            async with slots:
-                prepared = await run_reader(reader_input, data)
+            reader = create_task(read(data))
+            disconnect = create_task(_wait_for_disconnect(request))
+            try:
+                done, _ = await wait((reader, disconnect), return_when=FIRST_COMPLETED)
+                if disconnect in done:
+                    disconnect.result()
+                    raise ClientDisconnect
                 if clock.time() >= deadline:
                     raise TimeoutError
-                return prepared
+                return reader.result()
+            finally:
+                disconnect.cancel()
+                reader.cancel()
+                await gather(disconnect, reader, return_exceptions=True)
+    except ClientDisconnect:
+        raise AppError("import.upload_cancelled", 499) from None
     except TimeoutError:
         raise AppError(
             "import.reader_timeout", 408, {"seconds": READER_TIMEOUT}

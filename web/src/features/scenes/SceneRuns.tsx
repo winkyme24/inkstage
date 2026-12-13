@@ -959,6 +959,7 @@ function budgetDetails(
     confirmation,
     known_cost_usd,
     unknown_cost_calls,
+    unsettled_calls,
     budget_usd,
     new_budget_usd,
   } = params;
@@ -973,6 +974,7 @@ function budgetDetails(
       token: confirmation,
       known: known_cost_usd,
       unknown: unknown_cost_calls,
+      unsettled: typeof unsettled_calls === "number" ? unsettled_calls : 0,
       limit: budget_usd,
       next: new_budget_usd,
     };

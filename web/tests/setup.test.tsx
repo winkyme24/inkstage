@@ -40,6 +40,7 @@ const savedCredential = {
   created_at: "2026-01-01T00:00:00Z",
   unreadable: false,
   cap_unreliable: false,
+  unsettled_calls: 0,
   priced: {},
 } satisfies components["schemas"]["CredentialOutput"];
 
