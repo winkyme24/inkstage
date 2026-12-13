@@ -31,6 +31,12 @@ SCENE_RUN_TOOLS: dict[str, tuple[Tier, str]] = {
 }
 
 
+def scene_profile(
+    tool: SceneRunTool, format: VersionFormat = "prose"
+) -> tuple[Tier, str]:
+    return SCENE_RUN_TOOLS["screenplay_adapt" if format == "screenplay" else tool]
+
+
 class ContextRequest(StrictFields):
     tool: SceneTool
     format: VersionFormat = "prose"

@@ -910,15 +910,14 @@ async def context_preview(
     # The approaches estimate uses observed output lengths. Other prompts
     # prepare the expected output length along with the call block.
     target = context.calls[0].output_characters or 0
-    screenplay = request.format == "screenplay"
     if request.tool == "scene_revise":
         cap, rates, pricing_status = await revise_quote(
-            ai, store, target, screenplay=screenplay
+            ai, store, target, format=request.format
         )
     else:
         cap = OUTPUT_CAPS[request.tool]
         pricing, pricing_status = await scene_pricing(
-            ai, store, request.tool, screenplay=screenplay
+            ai, store, request.tool, format=request.format
         )
         rates = await rates_for_scene(store, pricing) if pricing is not None else None
     sizes = [

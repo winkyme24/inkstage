@@ -10,6 +10,7 @@ from app.core.errors import AppError
 from app.core.ownership import VisibleRows, read_from_visible
 from app.db.models import Scene, SceneAdaptation, SceneDraft, SceneVersion
 from app.services.projects import ProjectChildRepository
+from app.services.scene_adaptations import prose_has_changed
 from app.services.scene_data import VersionFormat
 from app.services.scenes import SceneStore
 
@@ -34,6 +35,7 @@ class Assembly:
     scenes: list[AssemblyScene]
     report: AssemblyReport
     titles: dict[UUID, str]
+    prose_changed: tuple[UUID, ...] = ()
 
 
 async def assemble_scenes(
@@ -44,6 +46,7 @@ async def assemble_scenes(
     deleted: bool = False,
     format: VersionFormat = "prose",
     excluded: frozenset[UUID] = frozenset(),
+    include_prose_choice: bool = False,
 ) -> Assembly:
     versions = ProjectChildRepository(
         store.session,
@@ -66,10 +69,17 @@ async def assemble_scenes(
     ) -> Select[Any]:
         source: FromClause = scenes
         chosen = scenes.c.chosen_version_id
+        adaptation_fields = []
         if adaptations:
             (adaptation,) = adaptations
             source = scenes.outerjoin(adaptation, adaptation.c.scene_id == scenes.c.id)
             chosen = adaptation.c.chosen_version_id
+            if include_prose_choice:
+                adaptation_fields = [
+                    scenes.c.chosen_version_id.label("prose_version_id"),
+                    version.c.source_version_id,
+                    adaptation.c.checked_version_id,
+                ]
         text = version.c.content["text"].as_string()
         if excluded:
             text = case((scenes.c.id.not_in(excluded), text))
@@ -84,6 +94,7 @@ async def assemble_scenes(
                     (draft.c.text_hash != version.c.text_hash) & (draft.c.text != "")
                 ).label("draft_differs"),
                 *([text.label("text")] if include_text else []),
+                *adaptation_fields,
             )
             .select_from(source)
             .outerjoin(version, version.c.id == chosen)
@@ -114,6 +125,7 @@ async def assemble_scenes(
         raise AppError("not_found", 404)
     assembled: list[AssemblyScene] = []
     report = AssemblyReport()
+    changed = []
     for row in rows:
         if row.id in excluded:
             continue
@@ -122,10 +134,21 @@ async def assemble_scenes(
             report.not_chosen.append(row.id)
         elif not placed:
             report.unplaced.append(row.id)
+        if (
+            row.version_id is not None
+            and include_prose_choice
+            and format == "screenplay"
+            and prose_has_changed(
+                row.prose_version_id, row.source_version_id, row.checked_version_id
+            )
+        ):
+            changed.append(row.id)
         if row.draft_differs:
             report.draft_differs.append(row.id)
         if row.stop is not None:
             report.unfinished.append(row.id)
         if placed or row.version_id is not None:
             assembled.append(AssemblyScene(row.id, row.title, placed, row.get("text")))
-    return Assembly(assembled, report, {row.id: row.title for row in rows})
+    return Assembly(
+        assembled, report, {row.id: row.title for row in rows}, tuple(changed)
+    )

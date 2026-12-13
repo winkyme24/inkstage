@@ -1834,6 +1834,28 @@
         "pattern": "^[0-9a-f]{64}$",
         "type": "string"
       },
+      "DoubtfulScreenplayLines": {
+        "properties": {
+          "lines": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "scene_id": {
+            "format": "uuid",
+            "title": "Scene Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scene_id",
+          "lines"
+        ],
+        "title": "DoubtfulScreenplayLines",
+        "type": "object"
+      },
       "DraftResponse": {
         "additionalProperties": false,
         "properties": {
@@ -3287,7 +3309,8 @@
       "HeadingKind": {
         "enum": [
           "chapter",
-          "volume"
+          "volume",
+          "episode"
         ],
         "type": "string"
       },
@@ -5357,7 +5380,9 @@
       "OutputInput": {
         "enum": [
           "scenes",
-          "layout"
+          "layout",
+          "speakers",
+          "prose_choice"
         ],
         "type": "string"
       },
@@ -5374,6 +5399,13 @@
             "default": 0,
             "title": "Characters",
             "type": "integer"
+          },
+          "doubtful_lines": {
+            "items": {
+              "$ref": "#/components/schemas/DoubtfulScreenplayLines"
+            },
+            "title": "Doubtful Lines",
+            "type": "array"
           },
           "draft_differs": {
             "items": {
@@ -5414,12 +5446,28 @@
             "title": "Left Out",
             "type": "array"
           },
+          "not_adapted": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Not Adapted",
+            "type": "array"
+          },
           "not_chosen": {
             "items": {
               "format": "uuid",
               "type": "string"
             },
             "title": "Not Chosen",
+            "type": "array"
+          },
+          "prose_changed": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Prose Changed",
             "type": "array"
           },
           "punctuation": {
@@ -6504,6 +6552,13 @@
             "format": "uuid",
             "title": "Project Id",
             "type": "string"
+          },
+          "scene_outcomes": {
+            "items": {
+              "$ref": "#/components/schemas/ScreenplaySceneOutcome"
+            },
+            "title": "Scene Outcomes",
+            "type": "array"
           },
           "session_id": {
             "anyOf": [
@@ -8057,6 +8112,26 @@
         "title": "ScreenplayNoRoom",
         "type": "object"
       },
+      "ScreenplayOutcome": {
+        "enum": [
+          "pending",
+          "running",
+          "saved",
+          "unfinished",
+          "refused",
+          "empty",
+          "unavailable",
+          "failed",
+          "cancelled",
+          "interrupted",
+          "not_started",
+          "left_out",
+          "no_room",
+          "over_budget",
+          "skipped"
+        ],
+        "type": "string"
+      },
       "ScreenplayPreview": {
         "additionalProperties": false,
         "properties": {
@@ -8124,6 +8199,36 @@
           "budget_every_run"
         ],
         "title": "ScreenplayPreview",
+        "type": "object"
+      },
+      "ScreenplaySceneOutcome": {
+        "properties": {
+          "outcome": {
+            "$ref": "#/components/schemas/ScreenplayOutcome"
+          },
+          "scene_id": {
+            "format": "uuid",
+            "title": "Scene Id",
+            "type": "string"
+          },
+          "version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version Id"
+          }
+        },
+        "required": [
+          "scene_id",
+          "outcome"
+        ],
+        "title": "ScreenplaySceneOutcome",
         "type": "object"
       },
       "ScreenplayScenePreview": {

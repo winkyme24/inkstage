@@ -37,10 +37,10 @@ def read_screenplay(text: str, people: Iterable[str] = ()) -> ScreenplayReading:
     doubtful = []
     for number, physical_line in enumerate(LINES.finditer(text), start=1):
         raw = physical_line[0]
-        line = raw.strip()
+        line = raw.rstrip("\r\n").lstrip()
         if re.match(r"^场景\s*[:：]", line):
             lines.append(ScreenplayLine("scene", raw))
-        elif line.startswith("【") and line.endswith("】"):
+        elif line.startswith("【") and line.rstrip().endswith("】"):
             lines.append(ScreenplayLine("transition", raw))
         elif line.startswith("△") or not (colon := COLON.search(line)):
             lines.append(ScreenplayLine("action", raw))
@@ -63,9 +63,9 @@ def read_screenplay(text: str, people: Iterable[str] = ()) -> ScreenplayReading:
             if name not in known and not short_name:
                 lines.append(ScreenplayLine("action", raw))
                 continue
-            if aside is None and (match := ASIDE.match(words)):
+            if aside is None and (match := ASIDE.match(words.lstrip(" \t"))):
                 aside = next(group for group in match.groups() if group is not None)
-                words = words[match.end() :]
+                words = words.lstrip(" \t")[match.end() :]
             known.add(name)
             lines.append(ScreenplayLine("speech", raw, name, aside, words))
     return ScreenplayReading(tuple(lines), tuple(doubtful))

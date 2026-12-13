@@ -48,6 +48,10 @@ from app.services.scene_context import load_scene_prompts
 from app.services.scene_context_data import SCENE_RUN_TOOLS
 from app.services.scene_generation import prepare_scene_generation
 from app.services.scenes import SceneStore
+from app.services.screenplay_outcomes import (
+    ScreenplaySceneOutcome,
+    screenplay_scene_outcomes,
+)
 from app.services.screenplay_runs import (
     ScreenplayPreview,
     ScreenplaySelection,
@@ -228,7 +232,7 @@ class RunOutput(BaseModel):
         values["anchor"] = {
             key: value
             for key, value in run.anchor.items()
-            if key not in {"attempt_scenes", "erased_scene_ids"}
+            if key not in {"attempt_scenes", "erased_scene_ids", "screenplay_outcomes"}
         }
         values["manifest"] = {
             key: value
@@ -259,6 +263,7 @@ class SceneWriteProgress(BaseModel):
 class RunDetail(RunWithCost):
     items: list[ItemOutput]
     writing: SceneWriteProgress | None = None
+    scene_outcomes: list[ScreenplaySceneOutcome] = Field(default_factory=list)
 
 
 class RunListEntry(RunWithCost):
@@ -449,6 +454,7 @@ async def show(
             **RunOutput.from_run(run, request).model_dump(),
             **costs.get(run.action_id, CostTotals()).fields(),
             "items": await item_outputs(session, run, items),
+            "scene_outcomes": await screenplay_scene_outcomes(session, run),
             "writing": (
                 SceneWriteProgress(
                     position=progress[0],

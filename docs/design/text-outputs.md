@@ -371,7 +371,7 @@ The stored text of T6 is read into four kinds of element (scene line, action, sp
 
 | Format | Layout |
 | --- | --- |
-| Word (`.docx`), Chinese layout | Episode heading (第三集) where marked. Per scene: a bold line with its number, place, time and inside/outside; a line 人物：… listing the speakers of the scene; action paragraphs with △; speech as `name：（aside）words` |
+| Word (`.docx`), Chinese layout | Episode heading (第三集) where marked. Each scene has a bold numbered scene line, followed by 人物：… listing the speakers. Action uses △ and speech uses `name（direction）：words`. |
 | Plain text | the same in text |
 
 Scene numbers run through the script, or restart in each episode, by a setting. The report before an export lists scenes not adapted, scenes whose prose changed, unfinished texts, and the lines of T6 that the reader was unsure about. The Word file is checked as in section 4.

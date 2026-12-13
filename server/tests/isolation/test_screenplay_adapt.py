@@ -128,31 +128,45 @@ async def versions(client, url):
     return await send(client, "GET", f"{url}/versions", params={"format": "screenplay"})
 
 
-async def test_handwritten_screenplay_tracks_prose_after_the_author_checks_it(
+async def test_handwritten_screenplay_tracks_prose_from_when_it_was_chosen(
     client, configured
 ):
-    _, url, source = await with_prose(client, configured[1], "A light burned.")
+    project = configured[1]
+    scene_id, url, source = await with_prose(client, project, "A light burned.")
+    await send(
+        client,
+        "POST",
+        f"/api/projects/{project}/entities",
+        status=201,
+        json={"kind": "character", "name": "苇青", "aliases": ["阿苇"]},
+    )
     await send(
         client,
         "PUT",
         f"{url}/draft",
         params={"format": "screenplay"},
-        json={"revision": 0, "text": "△ A light burned."},
+        json={
+            "revision": 0,
+            "text": "场景：站台　夜　外\n阿苇 (低声): 灯还亮。\n墙上写着：等候。",
+        },
     )
     route = f"{url}/adaptations/screenplay"
     choice = await send(client, "PUT", f"{route}/chosen", json={"draft_revision": 1})
     assert choice["source_version_id"] is None and choice["status"] == "adapted"
-    await send(
-        client,
-        "POST",
-        f"{route}/checked",
-        json={
-            "screenplay_version_id": choice["chosen_version_id"],
-            "prose_version_id": source,
-        },
-    )
+    assert choice["checked_version_id"] == source
+    assert choice["doubtful_lines"] == [3]
     await choose_prose(client, url, "The light went out.")
     assert (await send(client, "GET", route))["status"] == "prose_changed"
+    output = f"/api/projects/{project}/outputs/screenplay"
+    report = await send(client, "GET", f"{output}/report")
+    assert report["prose_changed"] == [scene_id]
+    assert report["doubtful_lines"] == [{"scene_id": scene_id, "lines": [3]}]
+    assert "等候" not in str(report)
+    exported = await client.get(f"{output}/export", params={"format": "txt"})
+    assert exported.status_code == 200
+    assert "阿苇（低声）：灯还亮。" in exported.text
+    assert "墙上写着：等候。" in exported.text
+    assert "The light went out." not in exported.text
 
 
 async def test_adaptation_quotes_output_room_and_requires_explicit_permission_to_skip(
@@ -282,6 +296,60 @@ async def test_batch_skips_deleted_scenes_and_erased_prose_before_dispatch(
         f"{deleted_url}/versions",
         params={"deleted": True, "format": "screenplay"},
     )
+    assert [entry["outcome"] for entry in result["scene_outcomes"]] == [
+        "saved",
+        "unavailable",
+        "unavailable",
+        "saved",
+    ]
+
+
+async def test_batch_skips_a_scene_when_its_previous_screenplay_is_erased(
+    app, client, configured
+):
+    project = configured[1]
+    first, _, _ = await with_prose(client, project, "A bell rang.")
+    second, second_url, _ = await with_prose(client, project, "A gate opened.")
+    third, third_url, _ = await with_prose(client, project, "Rain stopped.")
+    await send(
+        client,
+        "PUT",
+        f"{second_url}/draft",
+        params={"format": "screenplay"},
+        json={"revision": 0, "text": "△ Earlier invented text."},
+    )
+    choice = f"{second_url}/adaptations/screenplay/chosen"
+    chosen = await send(client, "PUT", choice, json={"draft_revision": 1})
+    held = asyncio.Event()
+    fake = setup(
+        app,
+        configured,
+        [Shot("△ The bell rang.", pause=held), Shot("△ The gate opened.")],
+    )
+    run = await adapt(client, project, [first, second, third])
+    try:
+        await see_progress(client, run, 1)
+        await send(client, "DELETE", choice)
+        await send(
+            client,
+            "DELETE",
+            f"{second_url}/versions/{chosen['chosen_version_id']}",
+            status=204,
+            params={"format": "screenplay"},
+        )
+    finally:
+        held.set()
+    result = await terminal(client, run)
+    assert result["status"] == "succeeded" and result["partial"]
+    assert len(fake.requests) == 2
+    assert not await versions(client, third_url)
+    assert [entry["outcome"] for entry in result["scene_outcomes"]] == [
+        "saved",
+        "saved",
+        "unavailable",
+    ]
+    [version] = await versions(client, second_url)
+    assert result["scene_outcomes"][1]["version_id"] == version["id"]
 
 
 async def test_screenplay_revision_uses_the_screenwriter_model_output_limit(
@@ -605,6 +673,12 @@ async def test_batch_keeps_paid_partial_and_refusal_and_never_replays(
     assert not await versions(client, scenes[1][1])
     assert (await versions(client, scenes[2][1]))[0]["stop"] == "failed"
     assert not await versions(client, scenes[3][1])
+    assert [entry["outcome"] for entry in result["scene_outcomes"]] == [
+        "unfinished",
+        "empty",
+        "failed",
+        "not_started",
+    ]
     assert result["items"][0]["content"] == {
         "position": 2,
         "scene_id": scenes[1][0],
