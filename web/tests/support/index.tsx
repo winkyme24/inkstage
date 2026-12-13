@@ -73,6 +73,9 @@ export function error(
 }
 
 export const server = setupServer(
+  http.get(url("/api/projects/:projectId/assist/runs"), () =>
+    HttpResponse.json<components["schemas"]["RunListEntry"][]>([]),
+  ),
   http.get(url("/api/meta"), () => HttpResponse.json(meta)),
   http.get(url("/api/auth/me"), () =>
     error(401, "auth.authentication_required"),

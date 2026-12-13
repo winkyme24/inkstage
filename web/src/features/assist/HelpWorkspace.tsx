@@ -1,0 +1,562 @@
+import { useQueries, useQuery } from "@tanstack/react-query";
+import { useId, useMemo } from "react";
+import { useTranslation } from "react-i18next";
+import { Link, useSearchParams } from "react-router";
+import {
+  EmptyState,
+  ErrorState,
+  LoadingState,
+} from "../../shared/RegionStates";
+import { Pagination } from "../../shared/Collection";
+import { useApi } from "../../shell/api-context";
+import { outlineKeys } from "../outline/keys";
+import { loadNode } from "../outline/outline-data";
+import type { OutlineData } from "../outline/outline-data";
+import {
+  readOutlineSelection,
+  writeOutlineSelection,
+} from "../outline/selection";
+import type { OutlineSelection } from "../outline/selection";
+import { runKeys } from "./keys";
+import { type RunEntry, type Tool, useToolCatalogue } from "./queries";
+import { outlineIndex, selectionContext } from "./selectionContext";
+import { StartTool } from "./StartTool";
+import { RunPane, RunCost, RunStatus } from "./RunPane";
+import styles from "./Help.module.css";
+
+const toolOrder: Tool["tool"][] = [
+  "bridge",
+  "enrich_cast",
+  "stress_test",
+  "free_question",
+  "justify",
+  "flesh_out",
+  "ground_emotion",
+  "arrange",
+];
+
+export function toolUnavailable(
+  tool: Tool,
+  selection: OutlineSelection,
+  outline: OutlineData,
+) {
+  if (!tool.anchors.includes(selection.kind)) return "anchor";
+  if (tool.tool === "arrange" && !outline.unplaced.length) return "unplaced";
+  if (
+    selection.kind === "node" &&
+    tool.tool !== "free_question" &&
+    outline.unplaced.some(({ id }) => selection.nodeId === id)
+  )
+    return "placed";
+  if (!tool.ready) return "key";
+}
+
+export function useToolReason() {
+  const { t } = useTranslation();
+  return (tool: Tool, selection: OutlineSelection, outline: OutlineData) => {
+    switch (toolUnavailable(tool, selection, outline)) {
+      case "key":
+        return t("assist:keyNeeded");
+      case "unplaced":
+        return t("assist:needsUnplaced");
+      case "placed":
+        return t("assist:needsPlaced");
+      case "anchor":
+        if (tool.anchors.includes("span") && tool.anchors.includes("outline"))
+          return t("assist:needsSpanOrOutline");
+        if (tool.anchors.includes("span")) return t("assist:needsSpan");
+        if (tool.anchors.includes("node")) return t("assist:needsNode");
+        return t("assist:needsOutline");
+    }
+  };
+}
+
+function ToolMenu({
+  tools,
+  selection,
+  outline,
+  open,
+  close,
+}: {
+  tools: Tool[];
+  selection: OutlineSelection;
+  outline: OutlineData;
+  open: (tool: Tool) => void;
+  close: () => void;
+}) {
+  const { t } = useTranslation();
+  const reasonFor = useToolReason();
+  const descriptionId = useId();
+  const summaries: Partial<Record<Tool["tool"], string>> = {
+    bridge: t("assist:bridgeHelp"),
+    enrich_cast: t("assist:enrichHelp"),
+    stress_test: t("assist:stressHelp"),
+    free_question: t("assist:questionHelp"),
+    justify: t("assist:justifyHelp"),
+    flesh_out: t("assist:fleshHelp"),
+    ground_emotion: t("assist:emotionHelp"),
+    arrange: t("assist:arrangeHelp"),
+  };
+  const rows = tools
+    .slice()
+    .sort(
+      (left, right) =>
+        Number(Boolean(reasonFor(left, selection, outline))) -
+          Number(Boolean(reasonFor(right, selection, outline))) ||
+        toolOrder.indexOf(left.tool) - toolOrder.indexOf(right.tool),
+    );
+  return (
+    <div
+      className={styles.toolList}
+      role="group"
+      aria-label={t("assist:tools")}
+    >
+      {rows.map((tool) => {
+        const reason = reasonFor(tool, selection, outline);
+        return (
+          <button
+            key={tool.tool}
+            type="button"
+            aria-disabled={Boolean(reason)}
+            aria-describedby={descriptionId + tool.tool}
+            aria-labelledby={descriptionId + tool.tool + "-name"}
+            onClick={() => {
+              if (!reason) open(tool);
+            }}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing || event.keyCode === 229) {
+                if (event.key === "Enter") event.preventDefault();
+                return;
+              }
+              if (event.key === "Escape") {
+                event.preventDefault();
+                close();
+                return;
+              }
+              const buttons = [
+                ...(event.currentTarget.parentElement?.querySelectorAll(
+                  "button",
+                ) ?? []),
+              ];
+              const index = buttons.indexOf(event.currentTarget);
+              const target = {
+                ArrowDown: (index + 1) % buttons.length,
+                ArrowUp: (index - 1 + buttons.length) % buttons.length,
+                Home: 0,
+                End: buttons.length - 1,
+              }[event.key];
+              if (target === undefined) return;
+              event.preventDefault();
+              buttons[target]?.focus();
+            }}
+          >
+            <span id={descriptionId + tool.tool + "-name"}>
+              {t(`common:codes.ToolCode.${tool.tool}`)}
+            </span>
+            <small id={descriptionId + tool.tool}>
+              {reason ?? summaries[tool.tool]}
+            </small>
+            {!reason && <span aria-hidden="true">›</span>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function AnchorPreview({
+  selection,
+  outline,
+  projectId,
+  language,
+  starting,
+}: WorkspaceProps & { selection: OutlineSelection; starting: boolean }) {
+  const { t } = useTranslation();
+  const api = useApi();
+  const nodes = useMemo(() => {
+    const context = selectionContext(selection, outline);
+    return starting
+      ? [
+          ...context.filter(({ state }) => state === "open"),
+          ...context.filter(({ state }) => state !== "open"),
+        ]
+      : context;
+  }, [selection, outline, starting]);
+  const details = useQueries({
+    queries: nodes.map((node) => ({
+      queryKey: outlineKeys.node(projectId, node.id),
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        loadNode(api, projectId, node.id, signal),
+    })),
+  });
+  if (selection.kind === "outline") return null;
+  return (
+    <section className={styles.context} aria-label={t("assist:anchor")}>
+      {nodes.length === 0 && <p>{t("assist:anchorMissing")}</p>}
+      {nodes.map((node, index) => {
+        const detail = details[index];
+        return (
+          <article key={node.id}>
+            <h2 className={styles.section}>
+              {starting &&
+                selection.kind === "span" &&
+                node.state !== "open" &&
+                (node.id === selection.afterId
+                  ? t("assist:previousNode")
+                  : t("assist:nextNode"))}{" "}
+              <span lang={language}>{node.title}</span>
+            </h2>
+            {detail?.isPending && <LoadingState />}
+            {detail?.error && (
+              <ErrorState
+                message={detail.error.message}
+                retry={() => void detail.refetch()}
+              />
+            )}
+            {detail?.data?.body && (
+              <p className={styles.manuscript} lang={language}>
+                {detail.data.body}
+              </p>
+            )}
+          </article>
+        );
+      })}
+    </section>
+  );
+}
+
+const pageSize = 20;
+
+function RunHistory({
+  projectId,
+  open,
+  language,
+}: {
+  projectId: string;
+  open: (id: string) => void;
+  language: string;
+}) {
+  const { t, i18n } = useTranslation();
+  const api = useApi();
+  const [params, setParams] = useSearchParams();
+  const value = Number(params.get("page"));
+  const page =
+    Number.isSafeInteger(value) && value > 0 && value <= 10_000 ? value : 1;
+  const offset = (page - 1) * pageSize;
+  const history = useQuery({
+    queryKey: runKeys.history(projectId, offset),
+    queryFn: async ({ signal }) =>
+      (
+        await api.GET("/api/projects/{project_id}/assist/runs", {
+          params: {
+            path: { project_id: projectId },
+            query: { offset, limit: pageSize + 1 },
+          },
+          signal,
+        })
+      ).data ?? [],
+  });
+  function changePage(next: number) {
+    setParams(
+      (current) => {
+        const result = new URLSearchParams(current);
+        result.set("page", String(next));
+        return result;
+      },
+      { preventScrollReset: true },
+    );
+  }
+  if (history.isPending) return <LoadingState />;
+  if (history.error)
+    return (
+      <ErrorState
+        message={history.error.message}
+        retry={() => void history.refetch()}
+      />
+    );
+  const entries: RunEntry[] = history.data.slice(0, pageSize);
+  const date = new Intl.DateTimeFormat(i18n.language, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+  return (
+    <>
+      {entries.length === 0 ? (
+        <EmptyState
+          title={t("assist:noHistory")}
+          description={t("assist:noHistoryHelp")}
+        />
+      ) : (
+        <div className={styles.tableScroll}>
+          <table className={styles.history}>
+            <thead>
+              <tr>
+                <th scope="col">{t("assist:tools")}</th>
+                <th scope="col">{t("assist:anchor")}</th>
+                <th scope="col">{t("assist:status")}</th>
+                <th scope="col">{t("assist:time")}</th>
+                <th scope="col">{t("assist:cost")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {entries.map((run) => (
+                <tr key={run.id}>
+                  <td>
+                    <button
+                      type="button"
+                      className={styles.quiet}
+                      onClick={() => open(run.id)}
+                    >
+                      {t(`common:codes.ToolCode.${run.tool}`)}
+                    </button>
+                  </td>
+                  <td>
+                    {run.anchor_title ? (
+                      <span lang={language}>{run.anchor_title}</span>
+                    ) : "node_id" in run.anchor ? (
+                      t("assist:anchorMissing")
+                    ) : "parent_id" in run.anchor ? (
+                      t("assist:needsSpan")
+                    ) : (
+                      t("assist:wholeOutline")
+                    )}
+                  </td>
+                  <td>
+                    <RunStatus run={run} />
+                  </td>
+                  <td>
+                    <time dateTime={run.created_at}>
+                      {date.format(new Date(run.created_at))}
+                    </time>
+                  </td>
+                  <td>
+                    <RunCost run={run} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <Pagination
+        page={page}
+        onPrevious={page > 1 ? () => changePage(page - 1) : undefined}
+        onNext={
+          history.data.length > pageSize
+            ? () => changePage(page + 1)
+            : undefined
+        }
+      />
+    </>
+  );
+}
+
+type WorkspaceProps = {
+  outline: OutlineData;
+  projectId: string;
+  language: string;
+};
+
+export function HelpWorkspace({
+  outline,
+  projectId,
+  language,
+}: WorkspaceProps) {
+  const { t } = useTranslation();
+  const [params, setParams] = useSearchParams();
+  const selection = useMemo(() => readOutlineSelection(params), [params]);
+  const index = useMemo(() => outlineIndex(outline), [outline]);
+  const run = params.get("run");
+  const view = params.get("help");
+  const tools = useToolCatalogue(!run && view !== "history");
+  const entries =
+    tools.data?.filter(({ tool }) => tool !== "import_outline") ?? [];
+  const tool = entries.find((entry) => entry.tool === params.get("tool"));
+  const reasonFor = useToolReason();
+  const scopeTitle =
+    selection.kind === "node"
+      ? index.get(selection.nodeId)?.title
+      : selection.kind === "span"
+        ? [selection.afterId, selection.beforeId]
+            .map((id) => (id ? index.get(id)?.title : undefined))
+            .filter(Boolean)
+            .join(" → ")
+        : t("assist:wholeOutline");
+
+  function navigate(panel?: string, value?: string, anchor?: OutlineSelection) {
+    setParams(
+      (current) => {
+        const next = anchor
+          ? writeOutlineSelection(current, anchor)
+          : new URLSearchParams(current);
+        for (const key of ["help", "run", "tool", "page"]) next.delete(key);
+        if (panel === "run" && value) next.set("run", value);
+        else if (panel) {
+          next.set("help", panel);
+          if (panel === "start" && value) next.set("tool", value);
+        }
+        return next;
+      },
+      { preventScrollReset: true },
+    );
+  }
+  if (run)
+    return (
+      <RunPane
+        key={run}
+        projectId={projectId}
+        runId={run}
+        index={index}
+        language={language}
+        back={() => navigate("history")}
+        outline={() => navigate()}
+        start={(tool, anchor) => navigate("start", tool, anchor)}
+        selectNode={(nodeId) =>
+          setParams(
+            (current) =>
+              writeOutlineSelection(current, { kind: "node", nodeId }),
+            { preventScrollReset: true },
+          )
+        }
+      />
+    );
+  const history = view === "history";
+  const title = history
+    ? t("assist:history")
+    : tool
+      ? t(`common:codes.ToolCode.${tool.tool}`)
+      : t("assist:help");
+  return (
+    <section className={styles.surface} aria-labelledby="assist-heading">
+      <header className={styles.header}>
+        <h1 id="assist-heading" tabIndex={-1}>
+          {title}
+        </h1>
+        <nav className={styles.links} aria-label={t("assist:help")}>
+          {!history &&
+            !tool &&
+            selection.kind === "span" &&
+            params.get("node") && (
+              <button
+                type="button"
+                className={styles.quiet}
+                onClick={() =>
+                  navigate("tools", undefined, {
+                    kind: "node",
+                    nodeId: params.get("node")!,
+                  })
+                }
+              >
+                {t("assist:oneNode")}
+              </button>
+            )}
+          {!history && !tool && selection.kind !== "outline" && (
+            <button
+              type="button"
+              className={styles.quiet}
+              onClick={() => navigate("tools", undefined, { kind: "outline" })}
+            >
+              {t("assist:wholeOutline")}
+            </button>
+          )}
+          {!history && !tool && scopeTitle && (
+            <span className={styles.metadata} lang={language}>
+              {scopeTitle}
+            </span>
+          )}
+          {!history && !tool && (
+            <button
+              type="button"
+              className={styles.quiet}
+              onClick={() => navigate("history")}
+            >
+              {t("assist:history")}
+            </button>
+          )}
+          {(history || tool) && (
+            <button
+              type="button"
+              className={styles.quiet}
+              onClick={() => navigate("tools")}
+            >
+              {tool ? t("assist:backHelp") : t("assist:tools")}
+            </button>
+          )}
+          {!tool && (
+            <button
+              type="button"
+              className={styles.quiet}
+              onClick={() => navigate()}
+            >
+              {t("assist:backOutline")}
+            </button>
+          )}
+        </nav>
+      </header>
+      {history ? (
+        <RunHistory
+          projectId={projectId}
+          open={(id) => navigate("run", id)}
+          language={language}
+        />
+      ) : tools.isPending ? (
+        <LoadingState />
+      ) : tools.error ? (
+        <ErrorState
+          message={tools.error.message}
+          retry={() => void tools.refetch()}
+        />
+      ) : (
+        <div
+          className={selection.kind === "outline" ? undefined : styles.columns}
+        >
+          <div>
+            {tool ? (
+              <>
+                <h2 className={styles.section}>{t("assist:scope")}</h2>
+                <p className={styles.manuscript} lang={language}>
+                  {scopeTitle ?? t("assist:anchorMissing")}
+                </p>
+                <StartTool
+                  key={tool.tool + JSON.stringify(selection)}
+                  reason={reasonFor(tool, selection, outline)}
+                  tool={tool}
+                  selection={selection}
+                  projectId={projectId}
+                  onCancel={() => navigate("tools")}
+                  onStart={(id) => navigate("run", id)}
+                  onHistory={() => navigate("history")}
+                />
+              </>
+            ) : entries.length ? (
+              <ToolMenu
+                tools={entries}
+                selection={selection}
+                outline={outline}
+                open={({ tool }) => navigate("start", tool)}
+                close={() => navigate()}
+              />
+            ) : (
+              <EmptyState
+                title={t("assist:noTools")}
+                description={t("assist:noToolsHelp")}
+              />
+            )}
+            {!tool && entries.some(({ ready }) => !ready) && (
+              <p>
+                <Link to="/me/keys">{t("assist:keys")}</Link>
+              </p>
+            )}
+          </div>
+          <AnchorPreview
+            selection={selection}
+            outline={outline}
+            projectId={projectId}
+            language={language}
+            starting={Boolean(tool)}
+          />
+        </div>
+      )}
+    </section>
+  );
+}

@@ -1,0 +1,268 @@
+@import "../../styles/breakpoints.css";
+
+.surface {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.header,
+.links,
+.actions,
+.metadata {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.header {
+  justify-content: space-between;
+  margin-block-end: var(--space-1);
+}
+
+.header h1,
+.actions p,
+.metadata p {
+  margin: var(--space-0);
+}
+
+.metadata {
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+}
+
+.surface .quiet,
+.quiet {
+  color: var(--color-action);
+  text-decoration: underline;
+  text-underline-offset: var(--space-1);
+  min-block-size: var(--space-0);
+  padding: var(--space-1) var(--space-1);
+  font-weight: var(--weight-normal);
+  background: transparent;
+  border: 0;
+}
+
+.surface .primary {
+  background: var(--color-action);
+  color: var(--color-on-action);
+  border-color: var(--color-action);
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: var(--pattern-editor-columns);
+  gap: var(--space-column);
+  align-items: start;
+}
+
+.compare {
+  display: grid;
+  grid-template-columns: var(--layout-details-columns);
+  gap: var(--space-column);
+  align-items: start;
+}
+
+.compare[data-results="true"] {
+  grid-template-columns: minmax(0, 41fr) minmax(0, 59fr);
+}
+
+.columns > *,
+.compare > * {
+  min-inline-size: 0;
+}
+
+.context {
+  border-inline-start: var(--border-width) solid var(--color-border);
+  padding-inline-start: var(--space-details-inline);
+}
+
+.context article + article,
+.findings li + li {
+  border-block-start: var(--border-width) solid var(--color-border);
+  padding-block-start: var(--space-3);
+}
+
+.section {
+  border-inline-start: var(--border-field-marker) solid
+    var(--color-field-marker);
+  padding-inline-start: var(--space-2);
+  margin-block-end: var(--space-3);
+  font-family: var(--font-body);
+  font-size: var(--text-control);
+}
+
+.manuscript {
+  font-family: var(--font-story);
+  color: var(--color-manuscript);
+  font-size: var(--text-quotation);
+  line-height: var(--leading-story);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.question {
+  font-family: var(--font-quotation);
+  color: var(--color-reason-label);
+  font-size: var(--text-quotation);
+  white-space: pre-wrap;
+  margin: var(--space-0);
+}
+
+.toolList {
+  border: var(--border-width) solid var(--color-control-border);
+  border-radius: var(--radius-option);
+  padding: var(--space-2);
+  background: var(--color-surface);
+}
+
+.toolList > button {
+  display: grid;
+  grid-template-columns:
+    minmax(var(--size-form-label), max-content) minmax(0, 1fr)
+    auto;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  inline-size: 100%;
+  text-align: start;
+  padding: var(--space-2) var(--space-tree-heading-inline);
+}
+
+.toolList > button:not([aria-disabled="true"]):hover,
+.toolList > button:not([aria-disabled="true"]):focus-visible {
+  background: var(--color-tree-selected);
+}
+
+.toolList > button[aria-disabled="true"] {
+  background: var(--color-tree-hover);
+  color: var(--color-text-muted);
+  cursor: default;
+}
+
+.toolList small {
+  font-weight: var(--weight-normal);
+  text-align: center;
+}
+
+.toolList > button[aria-disabled="true"] small {
+  text-align: end;
+}
+
+.form {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.actions {
+  border-block-start: var(--border-width) solid var(--color-border);
+  padding-block-start: var(--space-3);
+  justify-content: flex-end;
+}
+
+.options {
+  display: grid;
+  gap: var(--space-option);
+  grid-template-columns: var(--layout-option-columns);
+}
+
+.proposals {
+  margin: var(--space-0);
+  padding-inline-start: var(--space-5);
+}
+
+.proposals li {
+  padding: var(--space-2) var(--space-3);
+  margin-block-end: var(--space-2);
+  border: var(--border-width) solid var(--color-option-border);
+  border-radius: var(--radius-control);
+  background: var(--color-proposal-surface);
+}
+
+.proposals p {
+  margin: var(--space-0);
+}
+
+.reasons {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+  column-gap: var(--space-form-field);
+  row-gap: var(--space-3);
+  margin-block-start: var(--space-0);
+}
+
+.reasons dt {
+  color: var(--color-reason-label);
+  font-weight: var(--weight-strong);
+}
+
+.reasons dd {
+  margin: var(--space-0);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.findings {
+  padding: var(--space-0);
+  list-style: none;
+}
+
+.findings > li {
+  padding-block-end: var(--space-3);
+}
+
+.severity {
+  color: var(--color-error-text);
+  font-weight: var(--weight-strong);
+}
+
+.noteForm {
+  text-align: start;
+  max-inline-size: var(--size-workspace-main);
+}
+
+.warning {
+  color: var(--color-error-text);
+}
+
+.fieldset {
+  border: 0;
+  margin: var(--space-0);
+  padding: var(--space-0);
+  min-inline-size: 0;
+  display: grid;
+  gap: var(--space-3);
+}
+
+.tableScroll {
+  overflow-x: auto;
+}
+
+.history {
+  inline-size: 100%;
+  border-collapse: collapse;
+  text-align: start;
+}
+
+.history :is(th, td) {
+  padding: var(--space-2);
+  text-align: start;
+  border-block-end: var(--border-width) solid var(--color-border);
+}
+
+@media (--breakpoint-stacked) {
+  .columns,
+  .compare[data-results],
+  .compare,
+  .options {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .context {
+    border-inline-start: 0;
+    padding-inline-start: var(--space-0);
+  }
+}

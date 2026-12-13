@@ -18,12 +18,14 @@ import type { DraftStore } from "../../shared/draft-store";
 import { useApi } from "../../shell/api-context";
 import { useProject } from "../../shell/project-context";
 import { useSignedInUser } from "../../shell/user-context";
+import { HelpWorkspace } from "../assist/HelpWorkspace";
 import { NodeEditor } from "./NodeEditor";
 import { OutlineTree } from "./OutlineTree";
 import type { EditTarget } from "./OutlineTree";
 import { outlineKeys } from "./keys";
 import { addNode, cleanText, loadNode, nodeScope } from "./outline-data";
 import type { Editable, NodeDetail } from "./outline-data";
+import { writeOutlineSelection } from "./selection";
 import styles from "./Outline.module.css";
 
 type Position = { collapsed: string[]; node?: string; scroll: number };
@@ -175,6 +177,11 @@ export function Outline() {
   const account = useSignedInUser();
   const api = useApi();
   const [params, setParams] = useSearchParams();
+  const helpOpen = params.has("help") || params.has("run");
+  const helpView =
+    params.get("run") ?? params.get("tool") ?? params.get("help");
+  const previousHelpView = useRef(helpView);
+  const helpButton = useRef<HTMLButtonElement>(null);
   const key = positionKey(account.id, project.id);
   const view = useRef(readPosition(key));
   const [closed, setClosed] = useState(() => new Set(view.current.collapsed));
@@ -209,15 +216,22 @@ export function Outline() {
     void getDraftStore().then(setStore);
   }, []);
   useEffect(() => {
+    if (previousHelpView.current === helpView) return;
+    previousHelpView.current = helpView;
+    if (helpOpen)
+      document.getElementById("assist-heading")?.focus({ preventScroll: true });
+    else helpButton.current?.focus({ preventScroll: true });
+  }, [helpOpen, helpView]);
+  useEffect(() => {
     if (!tree.data || !selected) return;
     view.current.node = selected;
     savePosition(key, view.current);
-    if (!params.has("node")) {
+    if (!helpOpen && !params.has("node")) {
       const next = new URLSearchParams(params);
       next.set("node", selected);
       setParams(next, { replace: true, preventScrollReset: true });
     }
-  }, [key, params, selected, setParams, tree.data]);
+  }, [helpOpen, key, params, selected, setParams, tree.data]);
   useEffect(() => {
     if (tree.data && !didRestoreScroll.current && sidebar.current) {
       sidebar.current.scrollTop = view.current.scroll;
@@ -231,8 +245,11 @@ export function Outline() {
     setEditIntent(edit ? { id, target: edit } : undefined);
     setParams(
       (previous) => {
-        const next = new URLSearchParams(previous);
-        next.set("node", id);
+        const next = writeOutlineSelection(previous, {
+          kind: "node",
+          nodeId: id,
+        });
+        if (edit) for (const name of ["help", "tool", "run"]) next.delete(name);
         return next;
       },
       { preventScrollReset: true },
@@ -384,32 +401,62 @@ export function Outline() {
     <ProjectPage
       title={t("outline:navigation")}
       sidebar={side}
+      workspace={helpOpen}
+      actions={
+        !helpOpen && first ? (
+          <button
+            type="button"
+            ref={helpButton}
+            onClick={() =>
+              setParams(
+                (previous) => {
+                  const next = new URLSearchParams(previous);
+                  next.set("help", "tools");
+                  return next;
+                },
+                { preventScrollReset: true },
+              )
+            }
+          >
+            {t("assist:help")}
+          </button>
+        ) : undefined
+      }
       state={
         tree.isPending ? "loading" : tree.isFetching ? "refreshing" : "ready"
       }
     >
-      <FoldingDetails
-        showCover={cover}
-        details={
-          <>
-            <div className={styles.coverHeading}>
-              <strong lang={project.writing_language}>{project.name}</strong>
-              <button
-                type="button"
-                onClick={() => setCover((previous) => !previous)}
-              >
-                {cover ? t("outline:hideCover") : t("outline:showCover")}
-              </button>
-            </div>
-            <InvolvedCards
-              node={node.data}
-              language={project.writing_language}
-            />
-          </>
-        }
-      >
-        {nodeRegion()}
-      </FoldingDetails>
+      {helpOpen && tree.data ? (
+        <HelpWorkspace
+          key={project.id}
+          outline={tree.data}
+          projectId={project.id}
+          language={project.writing_language}
+        />
+      ) : (
+        <FoldingDetails
+          showCover={cover}
+          details={
+            <>
+              <div className={styles.coverHeading}>
+                <strong lang={project.writing_language}>{project.name}</strong>
+                <button
+                  type="button"
+                  onClick={() => setCover((previous) => !previous)}
+                >
+                  {cover ? t("outline:hideCover") : t("outline:showCover")}
+                </button>
+              </div>
+              <InvolvedCards
+                node={node.data}
+                language={project.writing_language}
+              />
+            </>
+          }
+        >
+          {nodeRegion()}
+        </FoldingDetails>
+      )}
       {adding && (
         <FirstNode
           project={project.id}

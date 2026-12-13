@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { NavLink, generatePath, useMatch } from "react-router";
 import { useTranslation } from "react-i18next";
 import { navigationEntries } from "./navigation";
+import { shellHeaderStatuses } from "./routes";
 import type { NavigationEntry } from "./navigation";
 import { useFeatures } from "./useFeatures";
 import styles from "./AppFrame.module.css";
@@ -30,11 +31,13 @@ export function AppFrame({
   children,
   projectLabel,
   projectMissing,
+  showStatus = true,
   signOut,
 }: {
   children: ReactNode;
   projectLabel?: ReactNode;
   projectMissing?: boolean;
+  showStatus?: boolean;
   signOut: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
@@ -75,6 +78,13 @@ export function AppFrame({
           </nav>
         )}
         <div className={styles.account}>
+          {showStatus &&
+            shellHeaderStatuses().map(([id, Status]) => (
+              <Status
+                key={id}
+                projectId={projectMissing ? undefined : project}
+              />
+            ))}
           <nav aria-label={t("shell:accountNav")} className={styles.nav}>
             {links("account")}
           </nav>
