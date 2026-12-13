@@ -1548,6 +1548,49 @@
         "title": "Message",
         "type": "object"
       },
+      "MetaResponse": {
+        "properties": {
+          "default_locale": {
+            "title": "Default Locale",
+            "type": "string"
+          },
+          "public_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Public Url"
+          },
+          "setup_required": {
+            "title": "Setup Required",
+            "type": "boolean"
+          },
+          "supported_locales": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Supported Locales",
+            "type": "array"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "setup_required",
+          "public_url",
+          "supported_locales",
+          "default_locale"
+        ],
+        "title": "MetaResponse",
+        "type": "object"
+      },
       "MissingEntity": {
         "properties": {
           "id": {
@@ -3690,6 +3733,24 @@
           }
         },
         "summary": "Summary"
+      }
+    },
+    "/api/meta": {
+      "get": {
+        "operationId": "meta_api_meta_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetaResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Meta"
       }
     },
     "/api/playground/generate": {
