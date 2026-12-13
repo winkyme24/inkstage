@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from uuid import UUID
 
+from sqlalchemy import true
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.errors import AppError
@@ -88,6 +89,9 @@ class OutlineStore:
         )
         self._entities = ProjectChildRepository(
             session, Entity, project, Entity.deleted_at.is_(None)
+        )
+        self._including_deleted = ProjectChildRepository(
+            session, OutlineNode, project, true()
         )
         self._locked = locked
 
@@ -356,6 +360,47 @@ class OutlineStore:
         now = utc_now()
         for node in subtree.walk():
             await self._nodes.soft_delete(node.id, deleted_at=now, updated_at=now)
+
+    async def undo_remove_nodes(self, ids: list[UUID]) -> None:
+        """Remove exactly the classified rows without cascading to any other node."""
+        self._require_lock()
+        now = utc_now()
+        for node_id in ids:
+            await self._nodes.soft_delete(node_id, deleted_at=now, updated_at=now)
+
+    async def undo_unplace(self, node_id: UUID, order: int | None) -> None:
+        node = await self._for_edit(node_id, None)
+        await self._nodes.update(
+            node_id,
+            parent_id=None,
+            position=None,
+            unplaced_order=order,
+            updated_at=utc_now(),
+            revision=node.revision + 1,
+        )
+
+    async def restore_gap(
+        self, gap_id: UUID, placement: Placement | None, *, elsewhere: bool
+    ) -> None:
+        self._require_lock()
+        gap = await self._including_deleted.get(gap_id)
+        if gap.deleted_at is None:
+            raise RuntimeError("Only an outline tombstone can be restored")
+        if placement is None:
+            position = None
+            order = await self._next_unplaced_order()
+        else:
+            position = await self._position(placement)
+            order = None
+        await self._including_deleted.update(
+            gap_id,
+            deleted_at=None,
+            parent_id=placement.parent_id if placement is not None else None,
+            position=position,
+            unplaced_order=order,
+            updated_at=utc_now(),
+            revision=gap.revision + int(elsewhere),
+        )
 
     async def create_bulk(self, data: OutlineBulk) -> list[OutlineBranch]:
         return await self.create_tree(data.nodes, data)

@@ -9,7 +9,10 @@ const me = origin + "/api/auth/me";
 const server = setupServer();
 
 beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
-afterEach(() => server.resetHandlers());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  server.resetHandlers();
+});
 afterAll(() => server.close());
 
 async function client() {
@@ -77,4 +80,112 @@ it("normalizes network failures and ignores aborted requests", async () => {
     api.GET("/api/auth/me", { signal: AbortSignal.abort() }),
   ).rejects.toMatchObject({ name: "AbortError" });
   expect(handled).toHaveBeenCalledOnce();
+});
+
+it.each([
+  [`{"id":`, "application/json"],
+  ["{oops}", "application/json"],
+  ["", "application/json"],
+  [" ", "application/json"],
+  ["{}", "text/plain"],
+])(
+  "routes unreadable HTTP 200 JSON through the handler once",
+  async (body, contentType) => {
+    server.use(
+      http.get(
+        me,
+        () =>
+          new HttpResponse(body, {
+            headers: { "content-type": contentType },
+          }),
+      ),
+    );
+    const { api, handled } = await client();
+    await expect(api.GET("/api/auth/me")).rejects.toMatchObject({
+      code: "unexpected",
+      status: 200,
+    });
+    expect(handled).toHaveBeenCalledOnce();
+  },
+);
+
+it("rejects an empty JSON response when its content length is zero", async () => {
+  server.use(
+    http.get(
+      me,
+      () =>
+        new HttpResponse(null, {
+          headers: {
+            "content-type": "application/json",
+            "content-length": "0",
+          },
+        }),
+    ),
+  );
+  const { api, handled } = await client();
+  await expect(api.GET("/api/auth/me")).rejects.toMatchObject({
+    code: "unexpected",
+    status: 200,
+  });
+  expect(handled).toHaveBeenCalledOnce();
+});
+
+it("rejects a JSON-looking success body without a media type", async () => {
+  server.use(
+    http.get(me, () => new HttpResponse(new TextEncoder().encode("{}"))),
+  );
+  const { api, handled } = await client();
+  await expect(api.GET("/api/auth/me")).rejects.toMatchObject({
+    code: "unexpected",
+    status: 200,
+  });
+  expect(handled).toHaveBeenCalledOnce();
+});
+
+it("normalizes a disconnected write response without suggesting an automatic retry", async () => {
+  const stream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode(`{"id":`));
+      controller.error(new TypeError("connection lost"));
+    },
+  });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      async () =>
+        new Response(stream, {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+    ),
+  );
+  const { api, handled } = await client();
+  await expect(
+    api.POST("/api/auth/login", {
+      body: { email: "writer@example.test", password: "invented" },
+    }),
+  ).rejects.toMatchObject({
+    code: "network",
+    status: 200,
+    message: expect.stringContaining("couldn't confirm the result"),
+  });
+  expect(handled).toHaveBeenCalledOnce();
+});
+
+it("preserves no-content and explicitly non-JSON responses", async () => {
+  server.use(
+    http.get(me, () => HttpResponse.text("plain")),
+    http.post(
+      origin + "/api/auth/logout",
+      () => new HttpResponse(null, { status: 204 }),
+    ),
+  );
+  const { api, handled } = await client();
+  await expect(
+    api.GET("/api/auth/me", { parseAs: "text" }),
+  ).resolves.toMatchObject({ data: "plain" });
+  await expect(api.POST("/api/auth/logout")).resolves.toMatchObject({
+    data: undefined,
+  });
+  expect(handled).not.toHaveBeenCalled();
 });

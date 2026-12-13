@@ -1,11 +1,11 @@
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel
-from sqlalchemy import or_
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import load_only
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.auth import CurrentUser
@@ -20,11 +20,24 @@ from app.db.models import (
 from app.db.session import SessionDependency
 from app.services.assist.adoption_records import (
     AdoptionEffects,
-    GapReplaced,
     project_adoptions,
 )
+from app.services.assist.adoption_undo import (
+    GapParent,
+    History,
+    UndoPreview,
+    UndoReport,
+    UndoRequest,
+    gap_parent,
+    plan_undo,
+    undo_adoption,
+)
 from app.services.assist.runs import project_runs
-from app.services.projects import ProjectChildRepository, project_repository
+from app.services.projects import (
+    ProjectChildRepository,
+    project_repository,
+    project_writer,
+)
 
 router = APIRouter(prefix="/api/projects/{project_id}/assist/adoptions")
 
@@ -63,16 +76,28 @@ class AdoptionEntry(BaseModel):
         )
 
 
+class GapDetail(BaseModel):
+    node_id: UUID
+    parent_id: UUID | None
+    parent_status: GapParent
+    previous_sibling_id: UUID | None
+    previous_sibling_status: Literal["untouched", "changed", "gone"] | None
+    next_sibling_id: UUID | None
+    next_sibling_status: Literal["untouched", "changed", "gone"] | None
+
+
 class EffectIds(BaseModel):
     nodes_created: list[UUID]
     cards_created: list[UUID]
     pieces_placed: list[UUID]
     anchor_id: UUID | None
-    gap_replaced: GapReplaced | None
+    gap_replaced: GapDetail | None
 
 
 class AdoptionDetail(AdoptionEntry):
     effects: EffectIds
+    preview: UndoPreview | None
+    report: UndoReport | None
 
 
 async def visible_run_ids(
@@ -82,9 +107,14 @@ async def visible_run_ids(
         return {}
     items = await ProjectChildRepository(
         session, AssistItem, project, AssistItem.id.in_({row.item_id for row in rows})
-    ).list(limit=None)
+    ).list(
+        limit=None,
+        options=(load_only(AssistItem.id, AssistItem.run_id, raiseload=True),),
+    )
     runs = await project_runs(session, project.owner_id, project.id).list(
-        limit=None, extra=(AssistRun.id.in_({item.run_id for item in items}),)
+        limit=None,
+        extra=(AssistRun.id.in_({item.run_id for item in items}),),
+        options=(load_only(AssistRun.id, raiseload=True),),
     )
     visible = {run.id for run in runs}
     return {item.id: item.run_id for item in items if item.run_id in visible}
@@ -104,39 +134,72 @@ async def effect_ids(
     )
     referenced = {
         identifier
-        for identifier in (*created, *placed, anchor_id, *gap_place)
+        for identifier in (
+            *created,
+            *placed,
+            anchor_id,
+            *gap_place,
+            gap.node_id if gap else None,
+        )
         if identifier is not None
     }
-    live = OutlineNode.deleted_at.is_(None) & OutlineNode.id.in_(referenced)
-    # The gap is a tombstone from the moment the record is created.
-    scope = or_(live, OutlineNode.id == gap.node_id) if gap is not None else live
-    nodes = await ProjectChildRepository(session, OutlineNode, project, scope).list(
-        limit=None
+    # Resolve the gap's ancestors too so its current depth can be reported.
+    scope = OutlineNode.id.in_(referenced) | OutlineNode.deleted_at.is_(None)
+    rows = await ProjectChildRepository(session, OutlineNode, project, scope).list(
+        limit=None,
+        options=(
+            load_only(
+                OutlineNode.id,
+                OutlineNode.deleted_at,
+                OutlineNode.parent_id,
+                OutlineNode.position,
+                raiseload=True,
+            ),
+        ),
     )
-    visible = {node.id for node in nodes if node.deleted_at is None}
+    nodes = {node.id: node for node in rows}
+    live = {node.id: node for node in rows if node.deleted_at is None}
     cards = [card.id for card in effects.cards_created]
     found = await ProjectChildRepository(
-        session, Entity, project, Entity.deleted_at.is_(None) & Entity.id.in_(cards)
-    ).list(limit=None)
+        session, Entity, project, Entity.id.in_(cards)
+    ).list(limit=None, options=(load_only(Entity.id, raiseload=True),))
     visible_cards = {card.id for card in found}
+
+    def sibling_status(
+        sibling_id: UUID | None, parent_id: UUID | None
+    ) -> Literal["untouched", "changed", "gone"] | None:
+        if sibling_id not in nodes:
+            return None
+        sibling = live.get(sibling_id)
+        if sibling is None:
+            return "gone"
+        if sibling.parent_id != parent_id or sibling.position is None:
+            return "changed"
+        return "untouched"
+
     return EffectIds(
-        nodes_created=[identifier for identifier in created if identifier in visible],
+        nodes_created=[identifier for identifier in created if identifier in nodes],
         cards_created=[
             identifier for identifier in cards if identifier in visible_cards
         ],
-        pieces_placed=[identifier for identifier in placed if identifier in visible],
-        anchor_id=anchor_id if anchor_id in visible else None,
-        gap_replaced=GapReplaced(
+        pieces_placed=[identifier for identifier in placed if identifier in nodes],
+        anchor_id=anchor_id if anchor_id in nodes else None,
+        gap_replaced=GapDetail(
             node_id=gap.node_id,
-            parent_id=gap.parent_id if gap.parent_id in visible else None,
+            parent_id=gap.parent_id if gap.parent_id in nodes else None,
+            parent_status=gap_parent(gap.parent_id, live),
             previous_sibling_id=gap.previous_sibling_id
-            if gap.previous_sibling_id in visible
+            if gap.previous_sibling_id in nodes
             else None,
+            previous_sibling_status=sibling_status(
+                gap.previous_sibling_id, gap.parent_id
+            ),
             next_sibling_id=gap.next_sibling_id
-            if gap.next_sibling_id in visible
+            if gap.next_sibling_id in nodes
             else None,
+            next_sibling_status=sibling_status(gap.next_sibling_id, gap.parent_id),
         )
-        if gap is not None and any(node.id == gap.node_id for node in nodes)
+        if gap is not None and gap.node_id in nodes
         else None,
     )
 
@@ -175,13 +238,44 @@ async def list_adoptions(
 
 @router.get("/{adoption_id}")
 async def show_adoption(
-    project_id: UUID, adoption_id: UUID, user: CurrentUser, session: SessionDependency
+    project_id: UUID,
+    adoption_id: UUID,
+    request: Request,
+    user: CurrentUser,
+    session: SessionDependency,
 ) -> AdoptionDetail:
-    project = await project_repository(session, user.id).get(project_id)
-    row = await project_adoptions(session, user.id, project_id).get(adoption_id)
-    effects = AdoptionEffects.model_validate(row.effects)
-    run_ids = await visible_run_ids(session, project, [row])
-    entry = AdoptionEntry.from_record(row, effects, run_ids.get(row.item_id))
-    return AdoptionDetail(
-        **entry.model_dump(), effects=await effect_ids(session, project, effects)
-    )
+    await session.commit()
+    factory: async_sessionmaker[AsyncSession] = request.app.state.write_session_factory
+    async with project_writer(factory, user.id, project_id) as (reader, project):
+        row = await project_adoptions(reader, user.id, project_id).get(adoption_id)
+        effects = AdoptionEffects.model_validate(row.effects)
+        run_ids = await visible_run_ids(reader, project, [row])
+        entry = AdoptionEntry.from_record(row, effects, run_ids.get(row.item_id))
+        preview = (
+            (await plan_undo(reader, project, History(row, effects))).preview
+            if row.undone_at is None
+            else None
+        )
+        return AdoptionDetail(
+            **entry.model_dump(),
+            effects=await effect_ids(reader, project, effects),
+            preview=preview,
+            report=UndoReport.model_validate(row.undo_report)
+            if row.undo_report is not None
+            else None,
+        )
+
+
+@router.post("/{adoption_id}/undo")
+async def undo(
+    project_id: UUID,
+    adoption_id: UUID,
+    request: Request,
+    user: CurrentUser,
+    session: SessionDependency,
+    data: UndoRequest | None = None,
+) -> UndoReport:
+    await session.commit()
+    factory: async_sessionmaker[AsyncSession] = request.app.state.write_session_factory
+    async with project_writer(factory, user.id, project_id) as (writer, project):
+        return await undo_adoption(writer, project, adoption_id, data or UndoRequest())

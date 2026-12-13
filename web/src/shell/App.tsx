@@ -2,28 +2,40 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { i18n } from "i18next";
 import { useEffect, useRef, useState } from "react";
 import { I18nextProvider, useTranslation } from "react-i18next";
-import { Link, Navigate, useLocation, useNavigate } from "react-router";
+import {
+  Link,
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+} from "react-router";
 import { createApi } from "../api/client";
 import { ApiError } from "../api/errors";
 import type { components } from "../api/schema";
 import { EmptyState, ErrorState, LoadingState } from "../shared/RegionStates";
+import { WarningMark } from "../shared/WarningMark";
 import { AccountHeader, AppFrame } from "./AppFrame";
 import { AuthScreen } from "./AuthScreen";
-import { ProjectsLanding, projectsNavigation } from "./ProjectsLanding";
+import "./ProjectsLanding";
 import { RenderBoundary } from "./RenderBoundary";
 import { ApiContext } from "./api-context";
+import { shellRoutes } from "./routes";
 import type { User } from "./session-types";
 import styles from "./App.module.css";
 
-const projectsPath = projectsNavigation.route;
+const projectsPath = "/projects";
 const publicPaths = new Set(["/login", "/password", "/setup", "/"]);
 
-function destination(path: unknown): string {
-  if (typeof path !== "string" || !/^\/(?![\\/])/u.test(path))
-    return projectsPath;
-  if (publicPaths.has(path.split(/[?#]/u)[0] ?? "")) return projectsPath;
-  return path;
+function routePath(pathname: string) {
+  return pathname.replace(/\/+$/u, "") || "/";
 }
+
+function focusMain() {
+  document.getElementById("main")?.focus();
+}
+
+type ReturnAddress = { path: string; userId?: string };
 
 function SignOut({ perform }: { perform: () => Promise<void> }) {
   const { t } = useTranslation();
@@ -31,11 +43,14 @@ function SignOut({ perform }: { perform: () => Promise<void> }) {
   const [error, setError] = useState<ApiError>();
 
   async function signOut() {
+    if (pending) return;
     setPending(true);
     setError(undefined);
     try {
       await perform();
     } catch (failure) {
+      if (failure instanceof DOMException && failure.name === "AbortError")
+        return;
       if (!(failure instanceof ApiError)) throw failure;
       setError(failure);
     } finally {
@@ -45,10 +60,19 @@ function SignOut({ perform }: { perform: () => Promise<void> }) {
 
   return (
     <div>
-      <button type="button" disabled={pending} onClick={() => void signOut()}>
+      <button
+        type="button"
+        aria-disabled={pending}
+        onClick={() => void signOut()}
+      >
         {t("auth:signOut")}
       </button>
-      {error && <p role="alert">{error.message}</p>}
+      {error && (
+        <p role="alert">
+          <WarningMark />
+          {error.message}
+        </p>
+      )}
     </div>
   );
 }
@@ -112,45 +136,72 @@ function Shell({
   const location = useLocation();
   const navigate = useNavigate();
   const [user, setUser] = useState<User | null>(null);
+  const identity = useRef<User | null>(null);
+  const session = useRef<AbortController | null>(null);
+  session.current ??= new AbortController();
+  const address = useRef<ReturnAddress | undefined>(undefined);
+  const currentLocation = useRef(location);
+  currentLocation.current = location;
   const [originMismatch, setOriginMismatch] = useState(false);
   const [toast, setToast] = useState<string>();
   const [attempt, setAttempt] = useState(0);
   const [startupError, setStartupError] = useState<ApiError>();
   const [ready, setReady] = useState(false);
 
-  function clearSession() {
+  function rememberAddress(userId?: string) {
+    const { pathname, search, hash } = currentLocation.current;
+    if (publicPaths.has(routePath(pathname)) || !/^\/(?![\\/])/u.test(pathname))
+      return;
+    address.current = { path: pathname + search + hash, userId };
+  }
+
+  function changeSession(nextUser: User | null) {
+    session.current?.abort();
+    session.current = new AbortController();
     cache.clear();
-    setUser(null);
+    identity.current = nextUser;
+    setUser(nextUser);
     setToast(undefined);
-    void language.changeLanguage(initialLocale);
   }
 
   const [api] = useState(() =>
-    createApi(language, (error) => {
-      if (
-        error.status === 401 &&
-        error.code === "auth.authentication_required"
-      ) {
-        clearSession();
-      } else if (
-        error.status === 403 &&
-        error.code === "auth.password_change_required"
-      ) {
-        setUser(
-          (current) => current && { ...current, must_change_password: true },
-        );
-      } else if (
-        error.status === 403 &&
-        error.code === "auth.origin_not_allowed"
-      ) {
-        setOriginMismatch(true);
-      } else if (
-        error.code === "unexpected" ||
-        error.code === "internal_error"
-      ) {
-        setToast(error.message);
-      }
-    }),
+    createApi(
+      language,
+      (error) => {
+        if (
+          error.status === 401 &&
+          error.code === "auth.authentication_required"
+        ) {
+          const formerUser = identity.current;
+          if (formerUser || !address.current) rememberAddress(formerUser?.id);
+          changeSession(null);
+          void language.changeLanguage(initialLocale);
+        } else if (
+          error.status === 403 &&
+          error.code === "auth.password_change_required"
+        ) {
+          const current = identity.current;
+          if (current) {
+            rememberAddress(current.id);
+            const restricted = { ...current, must_change_password: true };
+            identity.current = restricted;
+            setUser(restricted);
+          }
+        } else if (
+          error.status === 403 &&
+          error.code === "auth.origin_not_allowed"
+        ) {
+          setOriginMismatch(true);
+        } else if (
+          error.code === "unexpected" ||
+          error.code === "internal_error"
+        ) {
+          setToast(error.message);
+        }
+      },
+      undefined,
+      () => session.current!.signal,
+    ),
   );
 
   const [meta, setMeta] = useState<components["schemas"]["MetaResponse"]>();
@@ -173,7 +224,11 @@ function Shell({
         });
         if (signal.aborted || !data) return;
         await language.changeLanguage(data.locale);
-        if (!signal.aborted) setUser(data);
+        if (!signal.aborted) {
+          if (data.must_change_password) rememberAddress(data.id);
+          identity.current = data;
+          setUser(data);
+        }
       } catch (failure) {
         if (signal.aborted) return;
         if (!(failure instanceof ApiError)) throw failure;
@@ -188,13 +243,28 @@ function Shell({
     return () => controller.abort();
   }, [api, attempt, language]);
 
+  useEffect(() => {
+    if (
+      user &&
+      !user.must_change_password &&
+      !publicPaths.has(routePath(location.pathname))
+    ) {
+      address.current = undefined;
+    }
+  }, [user, location.pathname]);
+
   async function signIn(email: string, password: string) {
     const { data } = await api.POST("/api/auth/login", {
       body: { email, password },
     });
     if (data) {
+      const remembered = address.current;
+      address.current =
+        remembered && (!remembered.userId || remembered.userId === data.id)
+          ? { ...remembered, userId: data.id }
+          : undefined;
       await language.changeLanguage(data.locale);
-      setUser(data);
+      changeSession(data);
     }
   }
 
@@ -205,24 +275,29 @@ function Shell({
     await api.POST("/api/auth/password", {
       body: { current_password, new_password },
     });
-    setUser(
-      (current) => current && { ...current, must_change_password: false },
-    );
-    void navigate(destination(location.state?.from), { replace: true });
+    const current = identity.current;
+    if (!current) return;
+    const destination =
+      address.current?.userId === current.id
+        ? address.current.path
+        : projectsPath;
+    address.current = undefined;
+    const unrestricted = { ...current, must_change_password: false };
+    identity.current = unrestricted;
+    setUser(unrestricted);
+    void navigate(destination, { replace: true });
   }
 
   async function signOut() {
     await api.POST("/api/auth/logout");
-    clearSession();
+    address.current = undefined;
+    changeSession(null);
+    void language.changeLanguage(initialLocale);
     void navigate("/login", { replace: true });
   }
 
   function screen() {
-    const { pathname, search, hash, state } = location;
-    const requested = destination(
-      publicPaths.has(pathname) ? state?.from : pathname + search + hash,
-    );
-    const returnState = { from: requested };
+    const pathname = routePath(location.pathname);
 
     if (originMismatch)
       return (
@@ -242,6 +317,7 @@ function Shell({
           <ErrorState
             message={startupError.message}
             retry={() => {
+              focusMain();
               setReady(false);
               setStartupError(undefined);
               setAttempt((count) => count + 1);
@@ -264,7 +340,7 @@ function Shell({
           </Main>
         </>
       ) : (
-        <Navigate replace to="/password" state={returnState} />
+        <Navigate replace to="/password" />
       );
     }
 
@@ -278,7 +354,7 @@ function Shell({
             />
           </Main>
         ) : (
-          <Navigate replace to="/setup" state={returnState} />
+          <Navigate replace to="/setup" />
         );
       }
 
@@ -290,26 +366,24 @@ function Shell({
           </Main>
         </>
       ) : (
-        <Navigate replace to="/login" state={returnState} />
+        <Navigate replace to="/login" />
       );
     }
 
     if (pathname !== "/password" && publicPaths.has(pathname)) {
-      return <Navigate replace to={requested} />;
+      const destination =
+        address.current?.userId === user.id
+          ? address.current.path
+          : projectsPath;
+      return <Navigate replace to={destination} />;
     }
     return (
       <AppFrame signOut={<SignOut perform={signOut} />}>
         <Main account={pathname === "/password"}>
           {pathname === "/password" ? (
             <AuthScreen mode="password" submit={changePassword} />
-          ) : pathname === projectsPath ? (
-            <ProjectsLanding />
           ) : (
-            <EmptyState
-              title={t("shell:notFound")}
-              description={t("shell:notFoundHelp")}
-              actions={<Link to={projectsPath}>{t("shell:projects")}</Link>}
-            />
+            <RegisteredScreen />
           )}
         </Main>
       </AppFrame>
@@ -322,7 +396,13 @@ function Shell({
       {toast && !originMismatch && (
         <aside className={styles.toast} aria-label={t("common:problem")}>
           <p role="status">{toast}</p>
-          <button type="button" onClick={() => setToast(undefined)}>
+          <button
+            type="button"
+            onClick={() => {
+              focusMain();
+              setToast(undefined);
+            }}
+          >
             {t("common:dismiss")}
           </button>
         </aside>
@@ -336,7 +416,10 @@ export function App({ language }: { language: i18n }) {
   const [cache] = useState(
     () =>
       new QueryClient({
-        defaultOptions: { queries: { retry: false } },
+        defaultOptions: {
+          queries: { networkMode: "always", retry: false },
+          mutations: { networkMode: "always", retry: false },
+        },
       }),
   );
   return (

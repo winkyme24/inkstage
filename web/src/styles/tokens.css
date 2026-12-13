@@ -1,3 +1,5 @@
+@import "./breakpoints.css";
+
 /* Keep roles defined for future outline, continuation, and setup screens in
    this file even before their components consume the tokens. */
 :root {
@@ -268,20 +270,15 @@
   --border-details-side: var(--border-width);
 }
 
-/* Media queries own the responsive token values. Custom properties cannot
-   be substituted into media query conditions. */
-@media (min-width: 1600px) {
-  /* Keep roles defined for future outline, continuation, and setup screens in
-   this file even before their components consume the tokens. */
+/* Responsive values use the shared custom media definitions. */
+@media (--breakpoint-wide-inline) {
   :root {
     --text-option: 20px;
     --text-option-tag: 16px;
   }
 }
 
-@media (min-width: 1600px) and (min-height: 920px) {
-  /* Keep roles defined for future outline, continuation, and setup screens in
-   this file even before their components consume the tokens. */
+@media (--breakpoint-wide-inline) and (--breakpoint-wide-block) {
   :root {
     --text-body: 17px;
     --text-small: 16px;
@@ -303,9 +300,7 @@
   }
 }
 
-@media (width < 1300px) {
-  /* Keep roles defined for future outline, continuation, and setup screens in
-   this file even before their components consume the tokens. */
+@media not (--breakpoint-details) {
   :root {
     --size-header-row: 48px;
     --layout-details-columns: minmax(var(--space-0), 1fr);
@@ -319,9 +314,7 @@
   }
 }
 
-@media (max-width: 1050px) {
-  /* Keep roles defined for future outline, continuation, and setup screens in
-   this file even before their components consume the tokens. */
+@media (--breakpoint-stacked) {
   :root {
     --layout-auth-columns: minmax(var(--space-0), 1fr);
     --layout-option-columns: var(--layout-auth-columns);
@@ -332,9 +325,7 @@
   }
 }
 
-@media (max-width: 520px) {
-  /* Keep roles defined for future outline, continuation, and setup screens in
-   this file even before their components consume the tokens. */
+@media (--breakpoint-form-labels) {
   :root {
     --layout-form-columns: var(--layout-auth-columns);
     --layout-form-message-column: 1;

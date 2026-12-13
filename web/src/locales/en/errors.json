@@ -1,10 +1,13 @@
 {
   "network": "Couldn't reach Inkstage. Check the connection and try again.",
+  "writeOutcomeUnknown": "Inkstage couldn't confirm the result. Check whether the change was saved before trying again.",
   "unexpected": "Inkstage received an unexpected response.",
   "render": "This page couldn't open. Reload Inkstage to try again.",
   "validation": {
     "missing": "Fill in this field.",
     "string_type": "Enter text.",
+    "too_short": "Enter more characters.",
+    "too_long": "Enter fewer characters.",
     "string_too_short": "Enter more characters.",
     "string_too_long": "Enter fewer characters.",
     "string_pattern_mismatch": "Check the format of this value.",

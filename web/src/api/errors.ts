@@ -42,6 +42,8 @@ export async function responseError(response: Response, language: i18n) {
 export const validationKeys = [
   "errors:validation.missing",
   "errors:validation.string_type",
+  "errors:validation.too_short",
+  "errors:validation.too_long",
   "errors:validation.string_too_short",
   "errors:validation.string_too_long",
   "errors:validation.string_pattern_mismatch",
