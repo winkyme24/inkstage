@@ -4,7 +4,7 @@ from importlib import import_module
 import pytest
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
-from sqlalchemy import Column, Connection, Table, UniqueConstraint, text
+from sqlalchemy import Column, Connection, Table, UniqueConstraint, inspect, text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from app.core.append_only import AppendOnlyMixin
@@ -85,3 +85,33 @@ async def test_sqlite_replace_guard_check_detects_missing_key(
             await assert_all_replace_guards_cover_unique_keys(connection)
         await connection.run_sync(apply_migration, upgrade=True)
         await assert_all_replace_guards_cover_unique_keys(connection)
+
+
+async def test_metering_indexes_are_reversible(engine: AsyncEngine) -> None:
+    migration = import_module("app.db.migrations.versions.0019_usage_indexes")
+
+    def check_migration(connection: Connection) -> None:
+        def indexes(table: str) -> dict[str, tuple[tuple[str | None, ...], bool]]:
+            return {
+                item["name"]: (tuple(item["column_names"]), bool(item["unique"]))
+                for item in inspect(connection).get_indexes(table)
+            }
+
+        tables = {
+            "model_calls": ("ix_model_calls_owner_id_action_id", "action_id"),
+            "usage_events": ("ix_usage_events_owner_id_call_id", "call_id"),
+        }
+        before = {table: indexes(table) for table in tables}
+        with Operations.context(MigrationContext.configure(connection)):
+            migration.downgrade()
+            for table, (name, column) in tables.items():
+                assert before[table].pop(name) == (("owner_id", column), False)
+                assert indexes(table) == before[table]
+            migration.upgrade()
+            for table, (name, column) in tables.items():
+                assert indexes(table) == before[table] | {
+                    name: (("owner_id", column), False)
+                }
+
+    async with engine.begin() as connection:
+        await connection.run_sync(check_migration)
