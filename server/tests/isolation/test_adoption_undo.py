@@ -51,7 +51,14 @@ async def undo(client, url, *, keep=False):
 
 def outcomes(payload):
     return {
-        key: payload[key] for key in ("anchor", "gap", "gap_destination", "complete")
+        key: payload[key]
+        for key in (
+            "anchor",
+            "gap",
+            "gap_destination",
+            "unplaced_elsewhere_node_ids",
+            "complete",
+        )
     }
 
 
@@ -436,7 +443,9 @@ async def test_replaced_gap_restores_same_row(client, configured, placement):
 
 
 @pytest.mark.parametrize("both_gone", [False, True])
-async def test_gap_falls_back_to_next_sibling_then_end(client, configured, both_gone):
+async def test_gap_falls_back_to_next_sibling_then_old_position(
+    client, configured, both_gone
+):
     _, project_id, _, _ = configured
     outline = outline_url(project_id)
     left = await make_node(client, project_id, "Left")
@@ -455,14 +464,14 @@ async def test_gap_falls_back_to_next_sibling_then_end(client, configured, both_
     report = await undo(client, target)
     nodes = (await client.get(outline)).json()["tree"]
     assert [node["id"] for node in nodes] == (
-        [new, original] if both_gone else [original, right, new]
+        [original, new] if both_gone else [original, right, new]
     )
     assert report["gap"] == ("restored_elsewhere" if both_gone else "restored")
     assert report["gap_destination"] == {
         "unplaced": False,
         "parent_id": None,
-        "after_id": new if both_gone else None,
-        "before_id": None if both_gone else right,
+        "after_id": None,
+        "before_id": new if both_gone else right,
     }
     restored = next(node for node in nodes if node["id"] == original)
     assert restored["revision"] == (2 if both_gone else 1)
@@ -635,7 +644,7 @@ async def test_undo_is_atomic_on_failure_and_concurrent_retries(
     )
     [after_success] = await records(configured)
     assert after_success.updated_at == after_success.undone_at
-    assert after_success.undo_report == success.json()
+    assert after_success.undo_report == {"schema_version": 2, **success.json()}
     assert "Invented private beat" not in caplog.text
     for payload in (detail, failed.json(), success.json(), conflict.json()):
         assert "Invented private beat" not in repr(payload)

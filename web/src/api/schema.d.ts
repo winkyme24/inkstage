@@ -2515,6 +2515,8 @@ export interface components {
             gap: components["schemas"]["GapOutcome"] | null;
             gap_destination?: components["schemas"]["GapDestination"] | null;
             gap_parent: components["schemas"]["GapParent"] | null;
+            /** Unplaced Elsewhere Node Ids */
+            unplaced_elsewhere_node_ids?: string[];
         };
         /** UndoReport */
         UndoReport: {
@@ -2529,6 +2531,8 @@ export interface components {
             removed_entity_ids: string[];
             /** Removed Node Ids */
             removed_node_ids: string[];
+            /** Unplaced Elsewhere Node Ids */
+            unplaced_elsewhere_node_ids?: string[];
             /** Unplaced Node Ids */
             unplaced_node_ids: string[];
         };
