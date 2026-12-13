@@ -322,7 +322,9 @@ def test_chapter_detection_combines_word_styles_and_literal_headings():
 
 def test_run_formatting_inherited_from_word_paragraph_style_is_accounted_for():
     styles = (
-        f'<w:styles xmlns:w="{W}"><w:style w:styleId="Sample">'
+        f'<w:styles xmlns:w="{W}"><w:docDefaults><w:rPrDefault><w:rPr>'
+        '<w:color w:val="000000"/></w:rPr></w:rPrDefault></w:docDefaults>'
+        '<w:style w:styleId="Sample">'
         "<w:rPr><w:vanish/></w:rPr></w:style></w:styles>"
     )
     payload = document(

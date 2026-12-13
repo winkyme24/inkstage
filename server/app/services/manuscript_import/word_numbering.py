@@ -221,6 +221,4 @@ class WordStyles:
             for style in styles
             if (style_properties := style.find(W + "rPr")) is not None
         ]
-        if self.default_run is not None:
-            formatting.append(self.default_run)
         return outline, contents, number if number != "0" else None, index, formatting

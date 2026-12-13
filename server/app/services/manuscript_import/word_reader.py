@@ -186,9 +186,22 @@ class WordReader:
         ]
 
         def enabled(name: str) -> bool:
-            for parent in formatting:
+            # Document-wide defaults are the baseline for emphasis. A default
+            # hidden run, however, must still stay out of the body.
+            parents = (
+                [*formatting, self.styles.default_run]
+                if name in {"vanish", "webHidden"}
+                else formatting
+            )
+            for parent in parents:
                 if parent is not None and (item := parent.find(W + name)) is not None:
-                    return attribute(item, "val") not in {"false", "0", "off", "none"}
+                    return attribute(item, "val") not in {
+                        "false",
+                        "0",
+                        "off",
+                        "none",
+                        "auto",
+                    }
             return False
 
         if enabled("vanish") or enabled("webHidden"):
