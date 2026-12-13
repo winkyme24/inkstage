@@ -93,7 +93,7 @@
   "chooseNew": "Choose",
   "useAsDraft": "Use as working draft",
   "readChosen": "Read chosen screenplay",
-  "workingDraftHeading": "Screenplay draft · My writing",
+  "workingDraftHeading": "Screenplay draft · {{origin}}",
   "compareHeading": "Screenplay versions",
   "restoreChosen": "Restore chosen screenplay",
   "exportsVersion": "The screenplay draft differs from the chosen screenplay. Export uses {{version}}.",

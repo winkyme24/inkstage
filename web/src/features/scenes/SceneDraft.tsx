@@ -892,7 +892,7 @@ function DraftEditor({
                   htmlFor={countId + "-draft"}
                 >
                   {format === "screenplay"
-                    ? t("script:workingDraftHeading")
+                    ? t("script:workingDraftHeading", { origin: draftOrigin })
                     : t("scenes:workingDraft")}
                 </label>
                 <span id={countId}>

@@ -92,7 +92,7 @@
   "chooseNew": "选定",
   "useAsDraft": "用作工作稿",
   "readChosen": "查看选定剧本",
-  "workingDraftHeading": "剧本工作稿 · 我写的",
+  "workingDraftHeading": "剧本工作稿 · {{origin}}",
   "compareHeading": "剧本版本",
   "restoreChosen": "恢复为选定剧本",
   "exportsVersion": "剧本工作稿与选定剧本不同，导出用{{version}}。",

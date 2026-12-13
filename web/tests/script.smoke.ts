@@ -125,6 +125,12 @@ test("adapts a screenplay once, protects prose, checks changes and exports", asy
       .boundingBox();
     expect(order && source && order.x + order.width <= source.x).toBe(true);
     await capture(page, "01-unadapted-1366");
+    const views = page.getByRole("navigation", { name: "剧本视图" });
+    await views.getByRole("button", { name: "改稿", exact: true }).click();
+    await expect(
+      page.getByRole("textbox", { name: "剧本工作稿 · 我写的" }),
+    ).toBeVisible();
+    await views.getByRole("button", { name: "原文与剧本" }).click();
     await page.getByRole("button", { name: "改编接下来十场" }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByText("这一场还没有选定正文。")).toBeVisible();
@@ -202,7 +208,7 @@ test("adapts a screenplay once, protects prose, checks changes and exports", asy
       .getByRole("button", { name: "用作工作稿", exact: true })
       .click();
     await expect(
-      page.getByRole("textbox", { name: "剧本工作稿 · 我写的" }),
+      page.getByRole("textbox", { name: "剧本工作稿 · 改过的" }),
     ).toHaveValue(/旗绳轻碰木杆/u);
     await page
       .getByRole("navigation", { name: "剧本视图" })
@@ -221,7 +227,7 @@ test("adapts a screenplay once, protects prose, checks changes and exports", asy
       .getByRole("button", { name: "改稿", exact: true })
       .click();
     await page
-      .getByRole("textbox", { name: "剧本工作稿 · 我写的" })
+      .getByRole("textbox", { name: "剧本工作稿 · 改过的" })
       .fill("△ 远处的旗被风吹动。");
     await expect
       .poll(
