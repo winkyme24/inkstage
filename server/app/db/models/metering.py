@@ -43,6 +43,7 @@ class ModelCall(AppendOnlyMixin, OwnedMixin, Base):
     __tablename__ = "model_calls"
     __table_args__ = (
         UniqueConstraint("id", "owner_id", name="uq_model_calls_id_owner_id"),
+        Index("ix_model_calls_owner_id_action_id", "owner_id", "action_id"),
         Index(
             "uq_model_calls_id_owner_project",
             "id",
@@ -83,6 +84,7 @@ class UsageEvent(AppendOnlyMixin, OwnedMixin, Base):
     __tablename__ = "usage_events"
     __table_args__ = (
         UniqueConstraint("id", "owner_id", name="uq_usage_events_id_owner_id"),
+        Index("ix_usage_events_owner_id_call_id", "owner_id", "call_id"),
         ForeignKeyConstraint(
             ["call_id", "owner_id"], ["model_calls.id", "model_calls.owner_id"]
         ),

@@ -642,6 +642,7 @@ class AssistService:
                 tool.tier,
                 request,
                 can_start=lambda: not self.runner.is_stopping(run_id),
+                recording=lambda: self.runner.saving(run_id),
             )
             if result.result.stop_reason == "max_tokens":
                 raise AppError("assist.output_truncated", 422)
@@ -655,27 +656,32 @@ class AssistService:
                 parsed, partial = parse_items(
                     tool, result.result.text, run.input, node_map=manifest["nodes"]
                 )
-            await self.finish(
-                owner,
-                project_id,
-                run_id,
-                "succeeded",
-                items=parsed,
-                partial=partial,
-                measurement=measured_call(request, result),
-            )
+            with self.runner.saving(run_id):
+                await self.finish(
+                    owner,
+                    project_id,
+                    run_id,
+                    "succeeded",
+                    items=parsed,
+                    partial=partial,
+                    measurement=measured_call(request, result),
+                )
         except CancelledError:
             await self.finish(
                 owner, project_id, run_id, self.runner.stop_status(run_id)
             )
             raise
         except AppError as exc:
-            await self.finish(owner, project_id, run_id, "failed", error_code=exc.code)
+            with self.runner.saving(run_id):
+                await self.finish(
+                    owner, project_id, run_id, "failed", error_code=exc.code
+                )
         except Exception as exc:
             logger.error("Assist run %s failed with %s", run_id, type(exc).__name__)
-            await self.finish(
-                owner, project_id, run_id, "failed", error_code="internal_error"
-            )
+            with self.runner.saving(run_id):
+                await self.finish(
+                    owner, project_id, run_id, "failed", error_code="internal_error"
+                )
 
     async def finish(
         self,
@@ -692,7 +698,7 @@ class AssistService:
         failed_screenplay_scene: UUID | None = None,
     ) -> None:
         async with project_writer(
-            self.ai.meter.write, owner, project_id, include_deleted=True
+            self.ai.meter.completion, owner, project_id, include_deleted=True
         ) as (session, _):
             repo = project_runs(session, owner, project_id)
             try:

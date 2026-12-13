@@ -297,6 +297,7 @@ async def test_concurrent_setup_creates_one_admin_audit_and_session(
 
         monkeypatch.setattr(app.state.passwords, "hash", hash_after_both_checks)
 
+    client.cookies.set(COOKIE_NAME, "a" * 43)
     results = await asyncio.gather(
         client.post("/api/setup", json=BODY),
         client.post("/api/setup", json=BODY | {"email": "second@example.test"}),

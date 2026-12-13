@@ -18,7 +18,7 @@ from app.core.errors import AppError
 from app.core.permissions import Role, load_policy
 from app.core.security import Passwords
 from app.db.models.accounts import Status
-from app.db.session import make_engine, make_session_factory
+from app.db.session import make_engine, make_write_session_factory
 from app.services.accounts import (
     create_account,
     find_user,
@@ -83,7 +83,7 @@ async def execute(
     engine = make_engine(settings.database_url)
     output: list[dict[str, object]] = []
     try:
-        async with make_session_factory(engine).begin() as session:
+        async with make_write_session_factory(engine).begin() as session:
             if args.command == "rotate-master-keys":
                 keyring = master_keyring(settings.master_keys)
                 output = [{"rotated": await rotate_master_keys(session, keyring)}]

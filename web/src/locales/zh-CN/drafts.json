@@ -11,6 +11,7 @@
   "copyKeepCurrent": "复制我的草稿后保留当前版本",
   "copy": "复制我的草稿",
   "autosavePaused": "已暂停自动保存。请选择「保存」立即保存。",
+  "busyRetry": "墨台正忙，稍后会自动再存。",
   "copyFailed": "未能复制，草稿仍在。",
   "actionFailed": "操作未完成，草稿仍在。",
   "signOutTitle": "还有草稿未保存",

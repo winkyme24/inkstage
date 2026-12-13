@@ -105,7 +105,11 @@ async def _reset(config: LaunchConfig) -> None:
     from app.core.permissions import Role
     from app.core.security import Passwords
     from app.db.models.accounts import User
-    from app.db.session import make_engine, make_session_factory
+    from app.db.session import (
+        make_engine,
+        make_session_factory,
+        make_write_session_factory,
+    )
     from app.services.accounts import reset_password
 
     settings = config.settings
@@ -126,7 +130,7 @@ async def _reset(config: LaunchConfig) -> None:
         admin_id, email = admin
         say("signin_email", email=email)
         password = await asyncio.to_thread(_prompt_password)
-        async with make_session_factory(engine, immediate=True).begin() as session:
+        async with make_write_session_factory(engine).begin() as session:
             target = await session.scalar(select(User).where(User.id == admin_id))
             if target is None:
                 raise LaunchError("no_admin")

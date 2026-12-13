@@ -109,6 +109,7 @@
   "revision_conflict": "This item has changed. Reload it before trying again.",
   "entity.revision_limit": "This entity has reached its revision limit.",
   "database_unavailable": "The database is unavailable.",
+  "database_busy": "The database is busy. Try again in a moment.",
   "validation_failed": "The request is invalid.",
   "internal_error": "An internal error occurred.",
   "not_found": "The requested resource was not found.",

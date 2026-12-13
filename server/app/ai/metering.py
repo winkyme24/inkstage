@@ -1,10 +1,10 @@
-from asyncio import CancelledError
-from collections.abc import AsyncIterator
+from asyncio import CancelledError, Event, Task, create_task, gather, shield
+from collections.abc import AsyncIterator, Coroutine
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from time import monotonic
-from typing import Literal, cast
+from typing import Any, Literal, cast
 from uuid import UUID
 
 from anyio import CancelScope
@@ -19,6 +19,7 @@ from app.core.errors import AppError
 from app.core.ownership import OwnedRepository, unscoped
 from app.db.base import utc_now
 from app.db.models import Action, Credential, ModelCall, Project, UsageEvent
+from app.db.session import WriteSessions, completion_sessions
 from app.db.types import nusd_to_usd_str
 
 
@@ -89,19 +90,20 @@ class PendingAttempt(BaseModel):
 
 async def record_unfinished_attempt(
     session: AsyncSession, ctx: CallContext, pending: PendingAttempt
-) -> None:
+) -> UUID:
     repository = calls(session, ctx.user)
-    if await repository.list(
+    existing = await repository.list(
         limit=1,
         extra=(
             ModelCall.action_id == ctx.action_id,
             ModelCall.attempt == pending.number,
         ),
-    ):
-        return
+    )
+    if existing:
+        return existing[0].id
     # The request may have reached the provider. The process lost the outcome.
     elapsed_ms = int((utc_now() - pending.started_at).total_seconds() * 1000)
-    await repository.create(
+    row = await repository.create(
         action_id=ctx.action_id,
         project_id=ctx.project_id,
         attempt=pending.number,
@@ -117,6 +119,7 @@ async def record_unfinished_attempt(
         usage_reported=False,
         usage_complete=False,
     )
+    return row.id
 
 
 async def finish_action(
@@ -136,12 +139,36 @@ class Metering:
     def __init__(
         self,
         read: async_sessionmaker[AsyncSession],
-        write: async_sessionmaker[AsyncSession],
+        write: WriteSessions,
         prices: PriceMap,
     ) -> None:
         self.read = read
         self.write = write
+        self.completion = completion_sessions(write)
+        self.metering = completion_sessions(write, metering=True)
         self.prices = prices
+        self._commits: set[Task[Any]] = set()
+        self._open_actions: set[Event] = set()
+
+    def track[T](self, commit: Coroutine[Any, Any, T]) -> Task[T]:
+        task = create_task(commit)
+        self._commits.add(task)
+        task.add_done_callback(self._commits.discard)
+        return task
+
+    async def drain(self) -> None:
+        while self._commits or self._open_actions:
+            await shield(
+                gather(
+                    *self._commits,
+                    *(done.wait() for done in self._open_actions),
+                    return_exceptions=True,
+                )
+            )
+
+    async def close_action(self, user: UUID, action_id: UUID, status: str) -> None:
+        async with self.completion.begin() as session:
+            await finish_action(session, user, action_id, status, finished_at=utc_now())
 
     @asynccontextmanager
     async def open_action(
@@ -162,6 +189,8 @@ class Metering:
                 project_id=project_id, type=type, status="running"
             )
         status = "failed"
+        done = Event()
+        self._open_actions.add(done)
         try:
             yield row
             status = "succeeded"
@@ -170,19 +199,42 @@ class Metering:
             raise
         finally:
             with CancelScope(shield=True):
-                async with self.write.begin() as session:
-                    await finish_action(
-                        session, user, row.id, status, finished_at=utc_now()
-                    )
+                task = self.track(self.close_action(user, row.id, status))
+                try:
+                    await shield(task)
+                except CancelledError:
+                    await shield(task)
+                    raise
+                finally:
+                    done.set()
+                    self._open_actions.discard(done)
 
     async def record(self, attempt: Attempt) -> tuple[UUID, int | None]:
+        finished = utc_now()
+        latency_ms = min(int((monotonic() - attempt.started) * 1000), 2**31 - 1)
+        try:
+            return await self._record(attempt, finished, latency_ms)
+        except AppError as exc:
+            if exc.code != "database_busy" or self.metering is self.write:
+                raise
+            # A provider may have charged for this attempt. Keep the response in
+            # the caller and account for unknown usage once storage is available.
+            pending = attempt.pending().model_copy(
+                update={"started_at": finished - timedelta(milliseconds=latency_ms)}
+            )
+            async with self.completion.begin() as session:
+                return await record_unfinished_attempt(
+                    session, attempt.ctx, pending
+                ), None
+
+    async def _record(
+        self, attempt: Attempt, finished: datetime, latency_ms: int
+    ) -> tuple[UUID, int | None]:
         ctx = attempt.ctx
         credential = attempt.credential
         observation = credential.usage
         complete = observation is not None and observation.billable_counts_complete
-        finished = utc_now()
-        latency_ms = min(int((monotonic() - attempt.started) * 1000), 2**31 - 1)
-        async with self.write.begin() as session:
+        async with self.metering.begin() as session:
             row = await calls(session, ctx.user).create(
                 action_id=ctx.action_id,
                 project_id=ctx.project_id,
@@ -240,7 +292,7 @@ class Metering:
 
 async def interrupt_stale_actions(
     engine: AsyncEngine,
-    writer: async_sessionmaker[AsyncSession],
+    writer: WriteSessions,
     minutes: int,
 ) -> None:
     async with engine.connect() as connection:

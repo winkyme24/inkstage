@@ -45,13 +45,24 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy app
-      - name: Enable PostgreSQL lock wait logging
+      - name: Enable PostgreSQL slow statement and lock wait logging
         if: matrix.database == 'postgresql'
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: |
+          # The service holds only test data. Keep bind values out of statement logs.
           docker exec "$POSTGRES_CONTAINER" psql -U inkstage -d inkstage_test -v ON_ERROR_STOP=1 \
-            -c 'ALTER SYSTEM SET log_lock_waits = on' -c 'SELECT pg_reload_conf()'
+            -c 'ALTER SYSTEM SET log_lock_waits = on' \
+            -c "ALTER SYSTEM SET log_min_duration_statement = '500ms'" \
+            -c 'ALTER SYSTEM SET log_parameter_max_length = 0' \
+            -c "ALTER SYSTEM SET session_preload_libraries = 'auto_explain'" \
+            -c "LOAD 'auto_explain'" \
+            -c "ALTER SYSTEM SET auto_explain.log_min_duration = '500ms'" \
+            -c 'ALTER SYSTEM SET auto_explain.log_parameter_max_length = 0' \
+            -c 'ALTER SYSTEM SET auto_explain.log_analyze = on' \
+            -c 'ALTER SYSTEM SET auto_explain.log_timing = on' \
+            -c 'ALTER SYSTEM SET auto_explain.log_buffers = on' \
+            -c 'SELECT pg_reload_conf()'
       - run: uv run pytest
       - run: uv run alembic upgrade head
       - run: uv run alembic check
@@ -70,6 +81,11 @@ jobs:
           done
           curl --fail --silent http://127.0.0.1:8765/api/health
           curl --fail --silent http://127.0.0.1:8765/docs > /dev/null
+      - name: Show PostgreSQL server log on failure
+        if: ${{ failure() && matrix.database == 'postgresql' }}
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: docker logs "$POSTGRES_CONTAINER" 2>&1
 
   novel-publication:
     runs-on: ubuntu-latest

@@ -22,7 +22,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from app.core.ownership import unscoped
 from app.db.base import NAMING_CONVENTION, RecordMixin
-from app.db.session import SessionDependency, make_session_factory
+from app.db.session import WriteSession, make_session_factory
 from app.db.types import Nusd, UTCDateTime
 
 
@@ -120,7 +120,7 @@ async def test_session_commit_and_rollback(
     from app.core.errors import AppError
 
     @app.post("/test-transaction/{fail}")
-    async def transact(fail: bool, session: SessionDependency) -> dict[str, str]:
+    async def transact(fail: bool, session: WriteSession) -> dict[str, str]:
         session.add(Sample(payload={"sample": "transaction"}, cost_nusd=1))
         await session.flush()
         if fail:
@@ -139,7 +139,7 @@ async def test_commit_failure_returns_error(
     app: FastAPI, client: AsyncClient, engine: AsyncEngine, sample_table: None
 ) -> None:
     @app.post("/test-commit-failure")
-    async def transact(session: SessionDependency) -> dict[str, str]:
+    async def transact(session: WriteSession) -> dict[str, str]:
         # The missing non-null payload fails at the final commit/flush.
         session.add(Sample(cost_nusd=1))
         return {"status": "ok"}
