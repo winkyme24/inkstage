@@ -92,7 +92,7 @@ async def rates_for_scene(
         ),
     )
     measurements: dict[UUID, tuple[str, CallMeasurement]] = {}
-    for run_tool, manifest, call_id in rows.tuples():
+    for run_tool, manifest, call_id in rows:
         for value in manifest.get("measurements", []):
             try:
                 sample = CallMeasurement.model_validate(value)

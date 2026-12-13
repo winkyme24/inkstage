@@ -3,12 +3,14 @@ from datetime import timedelta
 from decimal import Decimal
 from fractions import Fraction
 
+from app.ai.errors import OutcomeUnknown
 from app.db.base import utc_now
 from app.services import scene_budget
 from app.services.scene_context_data import ContextSizePreview
 from app.services.scene_estimate import EstimateRates, RateSample, estimate_cost
 from tests.isolation.test_assist import PREFIX, enqueue, terminal
 from tests.isolation.test_assist import configured as configured
+from tests.isolation.test_assist import project as create_project
 from tests.isolation.test_scene_api import make_scene, path, send
 from tests.isolation.test_scene_generation import Shot, get_options, see_progress, setup
 
@@ -68,6 +70,10 @@ async def test_preview_uses_measured_project_rates_without_dispatch(
     for size in observed["sizes"]:
         assert size["estimate"]["source"] == "scene_calls"
         assert size["estimate"]["measured_calls"] == 1
+    other_project = await create_project(client)
+    other_scene = await make_scene(client, other_project)
+    isolated = await preview(client, other_project, other_scene["id"])
+    assert all(size["estimate"] is None for size in isolated["sizes"])
     del ai.meter.prices["anthropic"]["sample"]["token_out"]
     no_price = await preview(client, project, scene_id)
     assert all(size["estimate"] is None for size in no_price["sizes"])
@@ -163,6 +169,7 @@ async def test_budget_counts_an_inflight_call_and_erased_runs(app, client, confi
             Shot("A bell rang."),
             Shot("The gate opened.", pause=released),
             Shot("A cart passed through."),
+            Shot("The bell", failure=OutcomeUnknown()),
         ],
     )
     options = await get_options(client, project, scene_id)
@@ -210,3 +217,10 @@ async def test_budget_counts_an_inflight_call_and_erased_runs(app, client, confi
     )
     assert (await preview(client, project, scene_id))["budget_usd"] == "0.00000006"
     assert (await terminal(client, f"{url}/{admitted['id']}"))["status"] == "succeeded"
+    interrupted = await send(client, "POST", url, status=202, json=run_body(scene_id))
+    last = await terminal(client, f"{url}/{interrupted['id']}")
+    assert last["cost_usd"] is None
+    shown = await preview(client, project, scene_id)
+    assert shown["known_cost_usd"] == "0.000000048"
+    assert shown["unknown_cost_calls"] == 1
+    assert shown["budget_unreliable"] is True
