@@ -95,6 +95,10 @@ function fixture(count: number) {
         not_chosen: chapters.map(({ id }) => id),
         characters: 0,
         layout_revision: state.revision,
+        missing_text:
+          state.settings.form === "novel"
+            ? state.settings.missing_text
+            : "placeholder",
       } satisfies Schema["OutputReport"]),
     ),
   );
@@ -107,8 +111,9 @@ it("shows the empty book and only the formats in the registry", async () => {
   fixture(0);
   const { container } = await renderWithProviders({ path: route });
   expect(await screen.findByText("This book has no scenes yet.")).toBeVisible();
-  expect(await screen.findByRole("button", { name: "EPUB" })).toBeVisible();
-  expect(screen.queryByRole("button", { name: "Word" })).toBeNull();
+  expect(await screen.findByRole("button", { name: /^EPUB/u })).toBeVisible();
+  expect(screen.queryByRole("button", { name: /^Word/u })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Save layout" })).toBeNull();
   await accessible(container);
 });
 

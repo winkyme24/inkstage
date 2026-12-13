@@ -1,8 +1,10 @@
 import { expect } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { components } from "../src/api/schema";
 import labels from "../src/locales/zh-CN/book.json" with { type: "json" };
+import drafts from "../src/locales/zh-CN/drafts.json" with { type: "json" };
 import scenes from "../src/locales/zh-CN/scenes.json" with { type: "json" };
 import { test } from "./support/smoke";
 
@@ -86,7 +88,7 @@ test("reviews and exports a book, and keeps layout edits when a scene moves", as
     page.getByRole("heading", { name: labels.navigation }),
   ).toBeVisible();
   await expect(
-    page.getByText(labels.report.missing.replace("{{count}}", "1").trim()),
+    page.getByText(labels.report.missingPlaceholder.replace("{{count}}", "1")),
   ).toBeVisible();
   await page.getByText(labels.settings.title, { exact: true }).click();
   const bookTitle = page.getByRole("textbox", {
@@ -119,13 +121,41 @@ test("reviews and exports a book, and keeps layout edits when a scene moves", as
     .scrollIntoViewIfNeeded();
   await capture("contents");
 
-  await page
-    .getByRole("button", { name: labels.export.txt, exact: true })
-    .click();
+  await page.getByRole("button", { name: /^范围 · 全书/u }).click();
+  await modal
+    .getByRole("combobox", { name: labels.export.first })
+    .selectOption("2");
+  await modal
+    .getByRole("combobox", { name: labels.export.last })
+    .selectOption("2");
+  await modal.getByRole("button", { name: labels.editor.apply }).click();
+  await page.getByRole("button", { name: /^Markdown .*第 2 章/u }).click();
   await expect(
-    modal.getByRole("heading", { name: labels.report.title }),
+    modal.getByRole("heading", { name: /^Markdown · 第 2 章/u }),
+  ).toBeVisible();
+  await expect(
+    modal.getByRole("button", { name: labels.export.download }),
+  ).toBeEnabled();
+  await expect(modal.getByText(/木筏靠岸/u)).toHaveCount(0);
+  await modal.getByRole("button", { name: "关闭", exact: true }).click();
+  await page.getByRole("button", { name: /^范围 · 第 2 章/u }).click();
+  await modal
+    .getByRole("combobox", { name: labels.export.first })
+    .selectOption("");
+  await modal.getByRole("button", { name: labels.editor.apply }).click();
+  await page.getByRole("button", { name: /^纯文本 .*全书/u }).click();
+  await expect(modal.getByText(/【此处缺：木筏靠岸】/u)).toBeVisible();
+  await expect(
+    modal.getByRole("button", { name: "查看木筏靠岸", exact: true }),
   ).toBeVisible();
   await capture("export-report");
+  await modal
+    .getByRole("button", { name: "查看木筏靠岸", exact: true })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "木筏靠岸", exact: true }),
+  ).toHaveAttribute("aria-current", "true");
+  await page.getByRole("button", { name: /^纯文本 .*全书/u }).click();
   const download = page.waitForEvent("download");
   await modal.getByRole("button", { name: labels.export.download }).click();
   expect((await download).suggestedFilename()).toBe("灯塔小记.txt");
@@ -153,6 +183,13 @@ test("reviews and exports a book, and keeps layout edits when a scene moves", as
     .getByRole("button", { name: scenes.restore, exact: true })
     .click();
   await expect(elsewhere.getByText(/原来的排版标记已恢复/u)).toBeVisible();
+  const restored = elsewhere
+    .getByRole("region", { name: scenes.readingOrder })
+    .getByRole("button", { name: "灯塔换灯", exact: true });
+  await expect(restored).toHaveAttribute("aria-current", "true");
+  await expect(
+    elsewhere.getByRole("heading", { name: "灯塔换灯", exact: true }),
+  ).toBeVisible();
   await capture("marks-restored", elsewhere);
   await page.reload();
   await page.getByText(labels.settings.title, { exact: true }).click();
@@ -181,5 +218,197 @@ test("reviews and exports a book, and keeps layout edits when a scene moves", as
     page.getByRole("heading", { name: labels.editor.conflict }),
   ).toBeVisible();
   await expect(page.getByText("本窗口作者", { exact: true })).toBeVisible();
+  await expect(
+    modal.getByText(labels.editor.blank, { exact: true }),
+  ).toBeVisible();
   await capture("layout-conflict");
+  const folder = process.env.INKSTAGE_BOOK_SCREENSHOTS;
+  if (folder) {
+    await modal
+      .getByRole("button", { name: drafts.keepCurrent, exact: true })
+      .click();
+    await expect(modal).toBeHidden();
+    const large = await page.context().newPage();
+    await captureLargeBook(large, project, api, folder);
+    await large.close();
+  }
 });
+
+async function captureLargeBook(
+  page: Page,
+  project: string,
+  api: string,
+  folder: string,
+) {
+  const output = `${api}/outputs/novel`;
+  const response = await page.request.get(`${output}/layout`);
+  await expect(response).toBeOK();
+  const layout = (await response.json()) as Schema["LayoutResponse"];
+  const titles = [
+    "岸边的雾散了",
+    "索桥那头亮起第一盏灯",
+    "等守夜人收齐每一封寄往界河上游的回信",
+    "最后一班驳船靠岸",
+  ];
+  const volumeHeadings = [
+    "第一卷 海边的旧驿站",
+    "第二卷 潮汛将至",
+    "第三卷 逆流而上",
+    "第四卷 入夜渡河",
+  ];
+  const gaps = new Set([3, 124, 126, 129, 250, 400]);
+  const sceneId = (number: number) => `visual-chapter-${number}`;
+  const summary = (
+    id: string,
+    title: string,
+    narrative_pos: number,
+  ): Schema["SceneSummary"] => ({
+    id,
+    title,
+    narrative_pos,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+    revision: 1,
+    status: "idea",
+    chosen_version_id: null,
+    chosen_unfinished: false,
+    draft_differs: false,
+    deleted_at: null,
+  });
+  const chapters = Array.from({ length: 500 }, (_, index) => {
+    const number = index + 1;
+    const volume = Math.floor(index / 125);
+    const id = sceneId(number);
+    const sceneTitle = titles[index % titles.length]!;
+    return {
+      scene_id: id,
+      scenes: number === 126 ? [id, "visual-join"] : [id],
+      heading: `第${number}章 ${sceneTitle}`,
+      volume_id: sceneId(volume * 125 + 1),
+      volume_heading: volumeHeadings[volume]!,
+      sceneTitle,
+      characters: gaps.has(number) ? 0 : 827 + index,
+    };
+  });
+  const data = chapters.map(({ scene_id, sceneTitle, characters }, index) => ({
+    ...summary(scene_id, sceneTitle, (index + 1) * 1024),
+    chosen_version_id: characters ? `chosen-${scene_id}` : null,
+    chosen_unfinished: index === 126,
+  }));
+  data.splice(
+    126,
+    0,
+    summary("visual-join", "鼓楼后的渡口", 126 * 1024 + 200),
+    summary("visual-excluded", "传错名字的信札", 126 * 1024 + 400),
+  );
+  layout.marks = [
+    { scene_id: "visual-join", left_out: false, start: "join" },
+    { scene_id: "visual-excluded", left_out: true },
+  ];
+  await page.route(
+    (url) => url.pathname === `${api}/scenes`,
+    async (route) => route.fulfill({ json: data }),
+  );
+  await page.route(`**${output}/layout`, async (route) =>
+    route.fulfill({ json: layout }),
+  );
+  await page.route(
+    (url) => url.pathname === `${output}/report`,
+    async (route) => {
+      const query = new URL(route.request().url()).searchParams;
+      const from = Number(query.get("from") ?? 1);
+      const to = Number(query.get("to") ?? chapters.length);
+      const selected = chapters.slice(from - 1, to);
+      const report: Schema["OutputReport"] = {
+        missing_text: "placeholder",
+        characters: selected.reduce(
+          (sum, chapter) => sum + chapter.characters,
+          0,
+        ),
+        contents: selected.map(
+          ({ scene_id, heading, scenes, volume_id, volume_heading }) => ({
+            scene_id,
+            heading,
+            scenes,
+            volume_id,
+            volume_heading,
+          }),
+        ),
+        chapters: selected.map(({ scene_id, characters }) => ({
+          scene_id,
+          characters,
+        })),
+        not_chosen: [...gaps]
+          .filter((number) => number >= from && number <= to)
+          .map(sceneId)
+          .concat(from <= 126 && to >= 126 ? ["visual-join"] : []),
+        left_out: from <= 126 && to >= 126 ? ["visual-excluded"] : [],
+        unfinished: from <= 127 && to >= 127 ? [sceneId(127)] : [],
+      };
+      await route.fulfill({ json: report });
+    },
+  );
+
+  const viewport = [
+    [1366, 768],
+    [1920, 1080],
+  ] as const;
+  for (const [width, height] of viewport) {
+    await page.setViewportSize({ width, height });
+    await page.goto(`${project}/book`);
+    const jump = page.getByRole("combobox", {
+      name: labels.contents.jumpChapter,
+    });
+    await expect(jump.locator("option")).toHaveCount(501);
+    await expect(
+      page
+        .getByRole("combobox", { name: labels.contents.jumpVolume })
+        .locator("option"),
+    ).toHaveCount(5);
+    await jump.selectOption(sceneId(126));
+    await expect(
+      page
+        .locator(`#book-scene-${sceneId(126)} [data-book-row] button`)
+        .first(),
+    ).toHaveAttribute("aria-current", "true");
+    await expect(
+      page.getByRole("heading", { name: volumeHeadings[1], exact: true }),
+    ).toBeInViewport();
+    expect(
+      await page
+        .locator(`#book-scene-${sceneId(126)}`)
+        .evaluate((row) => row.parentElement?.parentElement?.scrollTop),
+    ).toBeGreaterThan(0);
+    expect(
+      await page
+        .locator("#book-reading-tools")
+        .evaluate((pane) => pane.scrollTop),
+    ).toBe(0);
+    await page.screenshot({
+      path: join(folder, `zh-CN-${width}-500-chapters.png`),
+    });
+
+    const modal = page.getByRole("dialog");
+    await page.getByRole("button", { name: /^范围 · 全书/u }).click();
+    await modal
+      .getByRole("combobox", { name: labels.export.first })
+      .selectOption("124");
+    await modal
+      .getByRole("combobox", { name: labels.export.last })
+      .selectOption("128");
+    await modal.getByRole("button", { name: labels.editor.apply }).click();
+    await page
+      .getByRole("button", { name: /^纯文本 .*第 124–128 章/u })
+      .click();
+    await expect(modal.getByText(/【此处缺：鼓楼后的渡口】/u)).toBeVisible();
+    await expect(modal.getByText(/传错名字的信札/u)).toBeVisible();
+    await page.screenshot({
+      path: join(folder, `zh-CN-${width}-500-range.png`),
+    });
+  }
+  await page.goto(`${project}/book`);
+  await page.setViewportSize({ width: 1180, height: 768 });
+  await expect(
+    page.getByRole("link", { name: /^核对与导出/u }),
+  ).toBeInViewport();
+}

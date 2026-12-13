@@ -13,6 +13,7 @@ export type BookReport = Required<Schema["OutputReport"]>;
 export type BookScene = Schema["SceneSummary"];
 export type OutputFormat = Schema["FileFormat"];
 export type Chapter = Schema["ContentsChapter"];
+export type ExportRange = { from?: number; to?: number };
 export const layoutResource = "book-layout";
 export type EditedSetting = Exclude<
   keyof Settings,
@@ -133,13 +134,14 @@ export async function loadBookReport(
   api: Api,
   projectId: string,
   signal?: AbortSignal,
+  options?: ExportRange & { format?: OutputFormat },
 ) {
   const { data } = await api.GET(
     "/api/projects/{project_id}/outputs/{form}/report",
     {
       params: {
         path: layoutPath(projectId),
-        query: { include_contents: true },
+        query: { include_contents: true, ...options },
       },
       signal,
     },
@@ -161,6 +163,7 @@ export async function loadBookReport(
     contents: [],
     layout_revision: null,
     ...data,
+    missing_text: data.missing_text ?? "placeholder",
   } satisfies BookReport;
 }
 
@@ -174,7 +177,7 @@ export async function downloadBook(
   api: Api,
   projectId: string,
   format: OutputFormat,
-  range: { from?: number; to?: number; split?: boolean },
+  range: ExportRange & { split?: boolean },
 ) {
   const { data, response } = await api.GET(
     "/api/projects/{project_id}/outputs/{form}/export",

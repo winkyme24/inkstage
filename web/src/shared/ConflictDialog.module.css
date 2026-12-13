@@ -26,6 +26,12 @@
   font-weight: var(--weight-strong);
 }
 
+.settingsDescription,
+.compare[data-variant="settings"] dt {
+  color: var(--color-tree-status);
+  font-size: var(--text-small);
+}
+
 .prose {
   max-block-size: var(--size-prose-conflict);
   overflow: auto;

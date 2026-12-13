@@ -74,6 +74,7 @@
   --color-state-rough: var(--color-tree-status);
   --color-state-open: var(--color-node-gap);
   --color-manuscript-hover: #f6f0e7;
+  --color-book-report: #faf6ef;
   --color-save-status: var(--color-text-muted);
   --color-option-surface: var(--color-surface);
   --color-option-hover: #f3eee7;
@@ -101,6 +102,9 @@
   --text-body: 15px;
   --text-brand: 25px;
   --text-heading: 21px;
+  --text-book-volume: 23px;
+  --text-book-chapter: 19px;
+  --text-book-scene: 18px;
   --text-node-heading: clamp(34px, 2.5vw, 48px);
   --text-story: clamp(21px, 1.45vw, 25px);
   --text-quotation: 18px;
@@ -173,6 +177,7 @@
   --size-tree-toggle: 14px;
   --size-tree-status: 10px;
   --size-tree-row: clamp(40px, 5.45vh, 58px);
+  --size-book-row: 45px;
   --size-tree-panel: clamp(308px, 23vw, 402px);
   --size-details-panel: 28%;
   --size-setup-panel: min(1050px, 86vw);
@@ -299,6 +304,11 @@
 
 /* Responsive values use the shared custom media definitions. */
 @media (--breakpoint-wide-inline) {
+  :root {
+    --text-book-volume: 27px;
+    --text-book-chapter: 23px;
+    --text-book-scene: 21px;
+  }
   :root {
     --text-option: 20px;
     --text-option-tag: 16px;

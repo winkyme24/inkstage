@@ -65,7 +65,8 @@
   grid-template-columns: var(--scene-sidebar) minmax(0, 1fr);
 }
 
-.page[data-kind="project"][data-layout="scenes"] .pageContent {
+.page[data-kind="project"]:is([data-layout="scenes"], [data-layout="book"])
+  .pageContent {
   padding: var(--space-0);
 }
 

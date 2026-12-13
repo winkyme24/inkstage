@@ -9,22 +9,46 @@ export function BookReport({
   deleted,
   projectId,
   reveal,
+  writingLanguage,
+  expanded = false,
 }: {
   report: Report;
   scenes: ReadonlyMap<string, BookScene>;
   deleted: ReadonlyMap<string, string>;
   projectId: string;
   reveal: (id: string) => void;
+  writingLanguage: string;
+  expanded?: boolean;
 }) {
   const { t } = useTranslation();
+  const chapterFor = new Map(
+    report.contents.flatMap((chapter) =>
+      chapter.scenes.map((id) => [id, chapter] as const),
+    ),
+  );
+  const missing = report.not_chosen.filter((id) => chapterFor.has(id));
+  const missingOutside = report.not_chosen.filter((id) => !chapterFor.has(id));
+  const placeholder = report.missing_text === "placeholder";
+  const placeholderLanguage = writingLanguage.toLowerCase().startsWith("zh")
+    ? "zh-CN"
+    : "en";
   const groups = [
     [
-      t("book:report.missing", { count: report.not_chosen.length }),
-      report.not_chosen,
+      placeholder
+        ? t("book:report.missingPlaceholder", { count: missing.length })
+        : t("book:report.missingOmit", { count: missing.length }),
+      missing,
+      "missing",
+    ],
+    [
+      t("book:report.unplacedMissing", { count: missingOutside.length }),
+      missingOutside,
+      "unplacedMissing",
     ],
     [
       t("book:report.unfinished", { count: report.unfinished.length }),
       report.unfinished,
+      "unfinished",
     ],
     [
       t("book:report.different", { count: report.draft_differs.length }),
@@ -37,6 +61,7 @@ export function BookReport({
     [
       t("book:report.excluded", { count: report.left_out.length }),
       report.left_out,
+      "excluded",
     ],
     [
       t("book:report.stranded", { count: report.stranded_marks.length }),
@@ -71,40 +96,86 @@ export function BookReport({
   const chapterHeadings = new Map(
     (report.contents ?? []).map(({ scene_id, heading }) => [scene_id, heading]),
   );
+
+  function entries(ids: readonly (string | null)[], kind?: string) {
+    return (
+      <ul className={expanded ? styles.reportItems : undefined}>
+        {[...new Set(ids)].map((id) => {
+          const scene = id ? scenes.get(id) : undefined;
+          const chapter = id ? chapterFor.get(id) : undefined;
+          return (
+            <li key={id ?? "front"}>
+              {scene && id ? (
+                expanded ? (
+                  <>
+                    <span>
+                      {[chapter?.volume_heading, chapter?.heading, scene.title]
+                        .filter(Boolean)
+                        .join(" · ")}
+                      {kind === "missing" && (
+                        <>
+                          {" · "}
+                          <strong>
+                            {placeholder
+                              ? t("book:report.placeholderText", {
+                                  title: scene.title,
+                                  lng: placeholderLanguage,
+                                })
+                              : t("book:report.omittedText")}
+                          </strong>
+                        </>
+                      )}
+                    </span>
+                    <QuietAction
+                      aria-label={t("book:report.viewScene", {
+                        title: scene.title,
+                      })}
+                      onClick={() => reveal(id)}
+                    >
+                      {t("book:report.view")}
+                    </QuietAction>
+                  </>
+                ) : (
+                  <QuietAction onClick={() => reveal(id)}>
+                    {scene.title}
+                  </QuietAction>
+                )
+              ) : id ? (
+                <QuietLink to={`/p/${projectId}/scenes?view=deleted`}>
+                  {deleted.get(id) ?? t("book:report.deleted")}
+                </QuietLink>
+              ) : (
+                t("book:report.frontMatter")
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    );
+  }
+
   return (
     <section aria-label={t("book:report.title")} className={styles.report}>
-      <h2 className={styles.sectionTitle}>{t("book:report.title")}</h2>
-      <p>{t("book:report.characters", { count: report.characters })}</p>
+      {!expanded && (
+        <h2 className={styles.sectionTitle}>{t("book:report.title")}</h2>
+      )}
       {!groups.some(([, entries]) => entries.length) && (
         <p>{t("book:report.clear")}</p>
       )}
       {groups.map(
-        ([label, entries]) =>
-          entries.length > 0 && (
-            <details key={label}>
+        ([label, ids, kind]) =>
+          ids.length > 0 &&
+          (expanded && kind ? (
+            <section className={styles.reportGroup} data-kind={kind} key={kind}>
+              <h3>{label}</h3>
+              {entries(ids, kind)}
+            </section>
+          ) : (
+            <details data-kind={kind} key={kind ?? label}>
               <summary>{label}</summary>
-              <ul>
-                {[...new Set(entries)].map((id) => {
-                  const scene = id ? scenes.get(id) : undefined;
-                  return (
-                    <li key={id ?? "front"}>
-                      {scene && id ? (
-                        <QuietAction onClick={() => reveal(id)}>
-                          {scene.title}
-                        </QuietAction>
-                      ) : id ? (
-                        <QuietLink to={`/p/${projectId}/scenes?view=deleted`}>
-                          {deleted.get(id) ?? t("book:report.deleted")}
-                        </QuietLink>
-                      ) : (
-                        t("book:report.frontMatter")
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
+              {entries(ids, kind)}
             </details>
-          ),
+          )),
       )}
       {report.chapters.length > 0 && (
         <details>

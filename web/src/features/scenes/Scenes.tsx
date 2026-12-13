@@ -110,27 +110,38 @@ export function Scenes() {
     void navigate(scenePath(project.id, id));
   }
 
-  function update(scene: Scene) {
+  function update(scene: Scene, refreshList = true) {
     const key = sceneKeys.detail(project.id, scene.id);
     // A detail read started before the save can still contain the previous revision.
     void cache.cancelQueries({ queryKey: key, exact: true });
     cache.setQueryData(key, scene);
-    void cache.invalidateQueries({ queryKey: sceneKeys.list(project.id) });
+    if (refreshList)
+      void cache.invalidateQueries({ queryKey: sceneKeys.list(project.id) });
   }
 
   function refreshStructure() {
     void cache.invalidateQueries({ queryKey: bookKeys.all(project.id) });
-    void cache.invalidateQueries({ queryKey: sceneKeys.list(project.id) });
     void cache.invalidateQueries({ queryKey: sceneKeys.deleted(project.id) });
     void cache.invalidateQueries({ queryKey: outlineKeys.all(project.id) });
+    return cache.invalidateQueries({ queryKey: sceneKeys.list(project.id) });
   }
 
-  function restored(scene: Scene) {
+  async function restored(scene: Scene) {
+    const key = sceneKeys.list(project.id);
+    void cache.cancelQueries({ queryKey: key, exact: true });
+    cache.setQueryData<SceneSummary[]>(key, (current = []) =>
+      [...current.filter(({ id }) => id !== scene.id), scene].sort(
+        (left, right) =>
+          (left.narrative_pos ?? Infinity) -
+            (right.narrative_pos ?? Infinity) ||
+          left.id.localeCompare(right.id),
+      ),
+    );
     setJustDeleted(undefined);
-    setGrouping(scene.layout_changes ?? []);
-    update(scene);
-    refreshStructure();
+    update(scene, false);
     show(scene.id);
+    await refreshStructure();
+    setGrouping(scene.layout_changes ?? []);
   }
 
   async function undoDelete() {
@@ -138,7 +149,7 @@ export function Scenes() {
     setUndoBusy(true);
     setUndoError(undefined);
     try {
-      restored(await restoreScene(api, project.id, justDeleted));
+      await restored(await restoreScene(api, project.id, justDeleted));
     } catch (error) {
       setUndoError(
         error instanceof ApiError ? error.message : t("drafts:actionFailed"),
@@ -164,14 +175,14 @@ export function Scenes() {
       setJustDeleted({ ...deleting, revision: deleting.revision + 1 });
       setUndoError(undefined);
       setDeleting(undefined);
-      refreshStructure();
+      void refreshStructure();
       if (next) show(next.id);
       else void navigate(scenePath(project.id));
     } catch (error) {
       setDeleteError(
         error instanceof ApiError ? error.message : t("drafts:actionFailed"),
       );
-      refreshStructure();
+      void refreshStructure();
       return false;
     }
   }

@@ -1,9 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
 import { ApiError } from "../../api/errors";
-import { PrimaryAction, QuietAction } from "../../shared/Actions";
+import { QuietAction } from "../../shared/Actions";
 import { ConflictDialog } from "../../shared/ConflictDialog";
 import { ConfirmDialog } from "../../shared/Dialog";
 import { DraftRecovery } from "../../shared/DraftRecovery";
@@ -39,6 +39,7 @@ import type {
   BookReport as Report,
   BookScene,
   Chapter,
+  ExportRange,
   Layout,
   Mark,
   OutputFormat,
@@ -66,19 +67,23 @@ export function Book() {
     queryKey: bookKeys.scenes(project.id),
     queryFn: ({ signal }) => loadBookScenes(api, project.id, false, signal),
   });
+  const formats = useQuery({
+    queryKey: bookKeys.formats,
+    queryFn: async ({ signal }) =>
+      (await api.GET("/api/outputs", { signal })).data ?? [],
+  });
+  const novel = formats.data?.find(({ id }) => id === "novel");
+  const defaultFormat = novel?.formats[0];
   const report = useQuery({
-    queryKey: bookKeys.report(project.id),
-    queryFn: ({ signal }) => loadBookReport(api, project.id, signal),
+    queryKey: bookKeys.exportReport(project.id, {}, defaultFormat),
+    enabled: !formats.isPending,
+    queryFn: ({ signal }) =>
+      loadBookReport(api, project.id, signal, { format: defaultFormat }),
   });
   const deleted = useQuery({
     queryKey: bookKeys.scenes(project.id, true),
     enabled: Boolean(report.data?.stranded_marks.length),
     queryFn: ({ signal }) => loadBookScenes(api, project.id, true, signal),
-  });
-  const formats = useQuery({
-    queryKey: bookKeys.formats,
-    queryFn: async ({ signal }) =>
-      (await api.GET("/api/outputs", { signal })).data ?? [],
   });
   const problem = [layout, reading, report].find(
     (query) => query.isError && !query.data,
@@ -86,9 +91,8 @@ export function Book() {
   const data = layout.data;
   const scenes = reading.data;
   const checked = report.data;
-  const novel = formats.data?.find(({ id }) => id === "novel");
   return (
-    <ProjectPage>
+    <ProjectPage layout="book">
       {problem ? (
         <ErrorState
           message={
@@ -148,7 +152,16 @@ function BookEditor({
   const project = useProject();
   const cache = useQueryClient();
   const [params, setParams] = useSearchParams();
-  const [selected, select] = useState(params.get("scene") ?? undefined);
+  const subject = params.get("scene");
+  const [selected, select] = useState(subject ?? undefined);
+  const subjectAvailable = scenes.some(({ id }) => id === subject);
+  useEffect(() => {
+    if (!subject || !subjectAvailable) return;
+    select(subject);
+    document
+      .getElementById(`book-scene-${subject}`)
+      ?.scrollIntoView?.({ block: "nearest" });
+  }, [subject, subjectAvailable]);
   const [selection, choose] = useState<Selection>();
   const [markDraft, setMarkDraft] = useState<Mark>();
   const [format, setFormat] = useState<OutputFormat>();
@@ -159,6 +172,7 @@ function BookEditor({
   const [exportFailure, setExportFailure] = useState("");
   const [checking, setChecking] = useState(false);
   const [review, setReview] = useState<Report>();
+  const reviewDestination = useRef<string>(undefined);
   const [returnedStart, setReturnedStart] = useState(false);
   const index = new Map(scenes.map((scene) => [scene.id, scene]));
   const deletedNames = new Map(deleted.map(({ id, title }) => [id, title]));
@@ -205,6 +219,39 @@ function BookEditor({
       Number(first) <= Number(last) &&
       Number(last) <= chapters.length);
   const rangeValid = isValidRange(range);
+  const exportRange: ExportRange =
+    first && last ? { from: Number(first), to: Number(last) } : {};
+  const rangeName =
+    first && last
+      ? first === last
+        ? t("book:export.singleChapter", { chapter: first })
+        : t("book:export.selectedRange", { first, last })
+      : t("book:export.whole");
+  const rightFormat = formats[0];
+  const scopedReport = useQuery({
+    queryKey: bookKeys.exportReport(projectId, exportRange, rightFormat),
+    enabled: rangeValid && Boolean(first && last && rightFormat),
+    queryFn: ({ signal }) =>
+      loadBookReport(api, projectId, signal, {
+        ...exportRange,
+        format: rightFormat,
+      }),
+  });
+  const sideReport = rangeValid
+    ? (scopedReport.data ?? (!first && !last ? report : undefined))
+    : undefined;
+  const needsReview = sideReport
+    ? new Set([
+        ...sideReport.not_chosen,
+        ...sideReport.unfinished,
+        ...sideReport.draft_differs,
+        ...sideReport.unplaced,
+      ]).size
+    : undefined;
+  const characters = (count?: number) =>
+    count === undefined
+      ? t("book:export.checking")
+      : t("book:report.characters", { count });
   const pendingDraft = Boolean(editor.draft);
   const formatName = (entry: OutputFormat) => {
     switch (entry) {
@@ -295,11 +342,20 @@ function BookEditor({
     setExportFailure("");
     setFormat(entry);
     setReview(undefined);
+    reviewDestination.current = undefined;
     setChecking(true);
     try {
-      const refreshed = await refreshReport();
-      if (!refreshed.data) throw new Error("Missing report");
-      setReview(refreshed.data);
+      setReview(
+        await cache.fetchQuery({
+          queryKey: bookKeys.exportReport(projectId, exportRange, entry),
+          staleTime: 0,
+          queryFn: ({ signal }) =>
+            loadBookReport(api, projectId, signal, {
+              ...exportRange,
+              format: entry,
+            }),
+        }),
+      );
     } catch (error) {
       setExportFailure(
         error instanceof ApiError ? error.message : t("errors:unexpected"),
@@ -313,7 +369,7 @@ function BookEditor({
     if (!format || pendingDraft || !review || !rangeValid) return false;
     try {
       await downloadBook(api, projectId, format, {
-        ...(first && last ? { from: Number(first), to: Number(last) } : {}),
+        ...exportRange,
         ...(format === "txt" ? { split } : {}),
       });
       setFormat(undefined);
@@ -371,13 +427,18 @@ function BookEditor({
     }
     if (typeof value === "boolean")
       return value ? t("book:editor.on") : t("book:editor.off");
-    return knownValue(value);
+    return knownValue(value) || t("book:editor.blank");
   };
   const conflictFields =
     conflict && conflict !== "deleted" ? trackLayout(conflict) : {};
 
   return (
     <div className={styles.book}>
+      <a className={styles.reviewJump} href="#book-reading-tools">
+        {needsReview === undefined
+          ? t("book:export.review")
+          : t("book:export.reviewCount", { count: needsReview })}
+      </a>
       <div className={styles.contentsColumn}>
         <BookContents
           projectId={projectId}
@@ -396,14 +457,34 @@ function BookEditor({
           chapterSettings={(scene) => open({ scene, kind: "settings" })}
         />
       </div>
-      <aside className={styles.readingTools}>
-        <BookReport
-          report={report}
-          scenes={index}
-          deleted={deletedNames}
-          projectId={projectId}
-          reveal={reveal}
-        />
+      <aside
+        className={styles.readingTools}
+        id="book-reading-tools"
+        tabIndex={-1}
+      >
+        {sideReport && (
+          <BookReport
+            report={
+              editor.draft?.fields[settingKey("missing_text")] === undefined
+                ? sideReport
+                : { ...sideReport, missing_text: settings.missing_text }
+            }
+            scenes={index}
+            deleted={deletedNames}
+            projectId={projectId}
+            reveal={reveal}
+            writingLanguage={project.writing_language}
+          />
+        )}
+        {first && last && rangeValid && scopedReport.isPending && (
+          <LoadingState />
+        )}
+        {first && last && scopedReport.isError && (
+          <ErrorState
+            message={scopedReport.error.message}
+            retry={() => void scopedReport.refetch()}
+          />
+        )}
         {reportError && (
           <ErrorState
             message={reportError.message}
@@ -419,8 +500,12 @@ function BookEditor({
                 setRangeOpen(true);
               }}
             >
-              {t("book:export.range")}
+              {t("book:export.rangeButton", {
+                range: rangeName,
+                characters: characters(sideReport?.characters),
+              })}
             </QuietAction>
+            {!rangeValid && <p>{t("book:export.invalidRange")}</p>}
           </div>
           <BookSettings
             settings={settings}
@@ -432,13 +517,19 @@ function BookEditor({
           />
           <div className={styles.formats}>
             {formats.map((entry) => (
-              <PrimaryAction
+              <button
+                className={styles.format}
+                type="button"
                 key={entry}
-                disabled={pendingDraft}
+                disabled={pendingDraft || !rangeValid || !sideReport}
                 onClick={() => void openExport(entry)}
               >
-                {formatName(entry)}
-              </PrimaryAction>
+                <strong>{formatName(entry)}</strong>
+                <span>{entry === "markdown" ? ".md" : `.${entry}`}</span>
+                <span className={styles.formatScope}>
+                  {rangeName} · {characters(sideReport?.characters)}
+                </span>
+              </button>
             ))}
           </div>
           {formatError && (
@@ -447,17 +538,16 @@ function BookEditor({
           {pendingDraft && <p>{t("book:export.saveFirst")}</p>}
         </section>
         <div className={styles.draftActions}>
-          <PrimaryAction
-            disabled={
-              !pendingDraft ||
-              !valid ||
-              editor.status.state === "saving" ||
-              Boolean(conflict)
-            }
-            onClick={() => void editor.save()}
-          >
-            {t("book:editor.save")}
-          </PrimaryAction>
+          {pendingDraft && (
+            <QuietAction
+              disabled={
+                !valid || editor.status.state === "saving" || Boolean(conflict)
+              }
+              onClick={() => void editor.save()}
+            >
+              {t("book:editor.save")}
+            </QuietAction>
+          )}
           {pendingDraft && (
             <QuietAction onClick={editor.cancel.request}>
               {t("drafts:discardChanges")}
@@ -608,7 +698,21 @@ function BookEditor({
         <ConfirmDialog
           open
           wide
-          title={formatName(format)}
+          title={t("book:export.heading", {
+            format: formatName(format),
+            range: rangeName,
+            characters: characters(
+              review?.characters ?? sideReport?.characters,
+            ),
+          })}
+          scrollBody
+          restoreFocus={() =>
+            reviewDestination.current
+              ? document
+                  .getElementById(`book-scene-${reviewDestination.current}`)
+                  ?.querySelector<HTMLButtonElement>("[data-book-row] button")
+              : undefined
+          }
           busy={checking}
           confirmDisabled={!review || pendingDraft || !rangeValid}
           confirmLabel={t("book:export.download")}
@@ -624,16 +728,14 @@ function BookEditor({
               deleted={deletedNames}
               projectId={projectId}
               reveal={(id) => {
+                reviewDestination.current = id;
                 setFormat(undefined);
                 reveal(id);
               }}
+              writingLanguage={project.writing_language}
+              expanded
             />
           )}
-          <p>
-            {first && last
-              ? t("book:export.selectedRange", { first, last })
-              : t("book:export.whole")}
-          </p>
           {format === "txt" && (
             <label>
               <input
@@ -676,6 +778,7 @@ function BookEditor({
       )}
       {conflict && conflict !== "deleted" && editor.conflict.open && (
         <ConflictDialog
+          variant="settings"
           title={t("book:editor.conflict")}
           fields={Object.entries(editor.draft?.fields ?? {}).map(
             ([key, value]) => ({
