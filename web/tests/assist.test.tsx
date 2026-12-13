@@ -560,7 +560,14 @@ const viewCases = [
       not_a_mask: "Her duties began years before the ferry arrived.",
       line: "She must decide who holds the bell.",
       enters_at: "At midnight",
-      ties: [{ name: "The watchman", how: "They share the same key." }],
+      ties: [
+        {
+          name: "The watchman",
+          how: "They share the same key.",
+          written: false,
+        },
+      ],
+      tie_targets: null,
       cards: [],
     } satisfies Schema["FigureContent"],
   },
