@@ -1,0 +1,62 @@
+.header,
+.account,
+.nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-nav);
+}
+
+.header {
+  min-block-size: var(--size-header);
+  padding: var(--space-header-block) var(--space-header);
+  border-block-end: var(--border-width) solid var(--color-header-divider);
+  background: var(--color-header);
+}
+
+.header :focus-visible {
+  outline-color: var(--color-focus-on-header);
+  outline-offset: var(--offset-focus-on-header);
+}
+
+.brand {
+  color: var(--color-brand);
+  font-family: var(--font-brand);
+  font-size: var(--text-brand);
+  font-weight: var(--weight-strong);
+}
+
+.project {
+  padding-inline-start: var(--space-nav);
+  border-inline-start: var(--border-width) solid var(--color-header-divider);
+  color: var(--color-project-title);
+  font-size: var(--text-project-title);
+}
+
+.account {
+  margin-inline-start: auto;
+  font-size: var(--text-account-nav);
+}
+
+.skip:not(:focus) {
+  position: absolute;
+  inline-size: var(--size-hidden);
+  block-size: var(--size-hidden);
+  clip-path: inset(var(--clip-hidden));
+  overflow: hidden;
+}
+
+.nav a {
+  color: var(--color-nav);
+}
+
+.nav a:hover {
+  background: var(--color-nav-hover-surface);
+  color: var(--color-nav-hover);
+}
+
+.nav a[aria-current="page"] {
+  border-block-end: var(--border-indicator) solid var(--color-nav-indicator);
+  color: var(--color-nav-current);
+  font-weight: var(--weight-strong);
+}

@@ -1,4 +1,8 @@
 {
+  "loading": "Loading…",
+  "problem": "Something went wrong",
+  "retry": "Try again",
+  "dismiss": "Dismiss",
   "title": "Inkstage",
   "codes": {
     "CredentialPatch": {

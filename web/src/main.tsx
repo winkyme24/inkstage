@@ -1,17 +1,13 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { useTranslation } from "react-i18next";
+import { BrowserRouter } from "react-router";
 import { initializeI18n } from "./locales/i18n";
+import { App } from "./shell/App";
 import "./styles/tokens.css";
+import "./styles/base.css";
 
-function Placeholder() {
-  const { t } = useTranslation();
-  return (
-    <main>
-      <h1>{t("common:title")}</h1>
-    </main>
-  );
-}
+// Feature modules register their routes and navigation when the app starts.
+import.meta.glob("./features/**/*.route.tsx", { eager: true });
 
 const i18n = await initializeI18n(navigator.language);
 
@@ -23,8 +19,10 @@ function updateDocumentLanguage(language: string) {
 i18n.on("languageChanged", updateDocumentLanguage);
 updateDocumentLanguage(i18n.language);
 
-createRoot(document.getElementById("root")!).render(
+createRoot(document.getElementById("root")!, { onCaughtError() {} }).render(
   <StrictMode>
-    <Placeholder />
+    <BrowserRouter>
+      <App language={i18n} />
+    </BrowserRouter>
   </StrictMode>,
 );

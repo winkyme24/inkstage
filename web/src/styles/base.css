@@ -1,0 +1,66 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: var(--space-0);
+  background: var(--color-background);
+  color: var(--color-text);
+  font-family: var(--font-body);
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
+  overflow-wrap: anywhere;
+}
+
+h1 {
+  font-family: var(--font-heading);
+  font-size: var(--text-heading);
+  font-weight: var(--weight-strong);
+  line-height: var(--leading-heading);
+}
+
+button,
+input {
+  min-block-size: var(--size-control);
+  max-inline-size: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: var(--border-width) solid var(--color-control-border);
+  border-radius: var(--radius-control);
+  background: var(--color-control-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: var(--text-control);
+}
+
+button {
+  cursor: pointer;
+}
+
+button:hover {
+  text-decoration: underline;
+}
+
+button:disabled,
+button[aria-disabled="true"] {
+  cursor: wait;
+}
+
+input[aria-invalid="true"] {
+  border-width: var(--border-control-invalid);
+  border-color: var(--color-control-invalid-border);
+}
+
+input:hover:not([aria-invalid="true"]) {
+  border-color: var(--color-control-hover-border);
+}
+
+a {
+  color: var(--color-text);
+}
+
+:focus-visible {
+  outline: var(--width-focus) solid var(--color-focus);
+  outline-offset: var(--offset-focus);
+}
