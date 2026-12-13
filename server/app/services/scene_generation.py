@@ -4,7 +4,7 @@ from asyncio import CancelledError
 from contextlib import aclosing
 from dataclasses import dataclass, field
 from typing import Annotated, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from pydantic import Field, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -133,6 +133,7 @@ class DraftingCall:
     text: str = field(default="", repr=False)
     complete: bool = False
     stop: Stop | None = None
+    version_id: UUID = field(default_factory=uuid4)
 
     def recorded(self, call_id: UUID) -> None:
         self.call_id = call_id
@@ -298,6 +299,7 @@ class SceneGeneration:
                 title=block.title,
                 flavour=block.flavour,
                 stop=stop,
+                identifier=pending.version_id,
             )
         return True
 
