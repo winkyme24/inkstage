@@ -92,7 +92,7 @@
   --pattern-ruled-pen-stroke: 1.5;
   --pattern-ruled-font: clamp(21px, 1.45vw, 25px);
   --pattern-ruled-leading: 2.05;
-  --pattern-ruled-step: 2.05em;
+  --pattern-ruled-step: calc(var(--pattern-ruled-leading) * 1em);
   --pattern-ruled-attachment: local;
   --pattern-ruled-stroke: 0.32px;
   --pattern-ruled-background: repeating-linear-gradient(
