@@ -35,7 +35,6 @@ function PageFrame({
   actions,
   subNavigation,
   state = "ready",
-  layout,
 }: PageProps & {
   kind: "project" | "account";
   sidebar?: ReactNode;
