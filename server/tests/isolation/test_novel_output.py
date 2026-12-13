@@ -134,7 +134,7 @@ async def test_export_runs_through_registry_without_blocking_health(
         versions = SceneVersions(store)
         for index in range(25):
             scene = await store.import_scene(
-                ScenePlan(title=f"Sample {index}"), index, None, None
+                ScenePlan(title=f"Sample {index}"), index + 1, None, None
             )
             version = await versions.import_version(
                 scene, uuid4(), VersionText(text=paragraph), "author", "chosen", []
