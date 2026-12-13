@@ -700,8 +700,11 @@ def select_context(
             ],
         }
         if notes_length > SCENE_NOTES_LIMIT:
-            params.update(limit=SCENE_NOTES_LIMIT, characters=notes_length)
-            raise AppError("scenes.notes_too_long", 409, params)
+            raise AppError(
+                "scenes.notes_too_long",
+                409,
+                {**params, "limit": SCENE_NOTES_LIMIT, "characters": notes_length},
+            )
         raise AppError(
             "scenes.context_too_large",
             409,
