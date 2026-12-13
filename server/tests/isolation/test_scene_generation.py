@@ -1,6 +1,7 @@
 import asyncio
 import json
 import re
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -474,23 +475,28 @@ async def test_both_refusal_paths_keep_arrived_text_and_continue(
     assert len(fake.requests) == 3
 
 
+@pytest.mark.parametrize("commit_sent", [False, True])
 async def test_completed_short_text_survives_store_retry(
-    app, client, configured, monkeypatch
+    app, client, configured, monkeypatch, commit_sent
 ):
     project = configured[1]
     text = "The cart stopped."
     fake = setup(app, configured, [Shot(text)])
-    original = scene_generation.SceneVersions.add_generated
+    original = scene_generation.project_writer
     writes = 0
 
+    @asynccontextmanager
     async def fail_once(*args, **kwargs):
         nonlocal writes
         writes += 1
-        if writes == 1:
-            raise RuntimeError("Invented temporary write failure")
-        return await original(*args, **kwargs)
+        async with original(*args, **kwargs) as resources:
+            yield resources
+            if writes == 1 and not commit_sent:
+                raise RuntimeError("Invented temporary write failure")
+        if writes == 1 and commit_sent:
+            raise RuntimeError("Invented lost commit response")
 
-    monkeypatch.setattr(scene_generation.SceneVersions, "add_generated", fail_once)
+    monkeypatch.setattr(scene_generation, "project_writer", fail_once)
     scene_id = (await make_scene(client, project))["id"]
     url = await enqueue_scene(client, project, scene_id, {"direction": "Begin."})
     assert (await terminal(client, url))["status"] == "succeeded"

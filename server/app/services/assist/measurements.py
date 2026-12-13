@@ -34,4 +34,7 @@ def with_measurement(
         return manifest
     existing = manifest.get("measurements")
     values = existing if isinstance(existing, list) else []
-    return {**manifest, "measurements": [*values, sample.model_dump(mode="json")]}
+    encoded = sample.model_dump(mode="json")
+    if encoded in values:
+        return manifest
+    return {**manifest, "measurements": [*values, encoded]}
