@@ -425,7 +425,7 @@ it("repreviews rejected tokens and recovers an uncertain confirmation with the s
   fireEvent.change(screen.getByRole("textbox", { name: "Chapter heading" }), {
     target: { value: "Bell in fog" },
   });
-  expect(screen.getByText(/preview is out of date/u)).toBeVisible();
+  expect(screen.getByText("Recalculating…")).toBeVisible();
   expect(
     screen.getByRole("button", { name: "Read the import report" }),
   ).toBeDisabled();
@@ -894,6 +894,10 @@ it("carries each chapter choice across individual and bulk heading decisions", a
     entry(50, "chapter", "Chapter Three"),
   ];
   let received: Schema["ImportChoices"] = baseChoices;
+  let finishRecalculation!: () => void;
+  const recalculation = new Promise<void>((resolve) => {
+    finishRecalculation = resolve;
+  });
   server.use(
     http.post(`${endpoint}/preview`, async ({ request }) => {
       received = JSON.parse(
@@ -968,6 +972,8 @@ it("carries each chapter choice across individual and bulk heading decisions", a
             }) satisfies Schema["Finding"],
         ),
       );
+      if (received.headings?.length && !received.entries?.length)
+        await recalculation;
       return HttpResponse.json(result);
     }),
   );
@@ -1011,6 +1017,15 @@ it("carries each chapter choice across individual and bulk heading decisions", a
   const line = screen.getByRole("combobox", { name: "How to read Line 20" });
   await userEvent.selectOptions(line, "heading");
   await click("Apply heading decisions");
+  try {
+    await waitFor(() => expect(received.headings).toHaveLength(1));
+    expect(screen.getByText("Recalculating…")).toBeVisible();
+    expect(screen.getByText(/5 entries · .* · 1 left out/u)).toBeVisible();
+    expect(row("Chapter One, revised").getByRole("checkbox")).toBeChecked();
+    expect(row("Chapter Two").getByRole("checkbox")).not.toBeChecked();
+  } finally {
+    finishRecalculation();
+  }
   const edits = [
     { id: 1, placement: "front_matter" },
     { id: 2, placement: "prepend" },
@@ -1029,6 +1044,7 @@ it("carries each chapter choice across individual and bulk heading decisions", a
     expect(
       screen.getByText("6 entries · 1 to review · 1 left out"),
     ).toBeVisible();
+    expect(screen.queryByText("Recalculating…")).not.toBeInTheDocument();
   });
   await click("Read the import report");
   await waitFor(() => expect(received.entries).toMatchObject(edits));

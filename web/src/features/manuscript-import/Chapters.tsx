@@ -134,7 +134,8 @@ export function Chapters({
   headingDraft,
   stageHeadings,
   applyHeadings,
-  previewSelection,
+  rowSelection,
+  recalculating,
   unmatchedChoices,
   refreshingSplit,
   page,
@@ -146,7 +147,8 @@ export function Chapters({
   headingDraft: Selection["headingDraft"];
   stageHeadings(selection: Selection): void;
   applyHeadings(): void;
-  previewSelection: Selection;
+  rowSelection: Selection;
+  recalculating: boolean;
   unmatchedChoices: readonly { entry: Entry; choice: EntryChoice }[];
   refreshingSplit: boolean;
   page: number;
@@ -174,19 +176,8 @@ export function Chapters({
   const [expanded, setExpanded] = useState<number>();
   const count = Math.ceil(preview.entries.length / pageSize);
   const currentPage = Math.min(page, Math.max(0, count - 1));
-  const retainingRows =
-    refreshingSplit &&
-    previewSelection.file === selection.file &&
-    previewSelection.encoding === selection.encoding &&
-    previewSelection.rules.marker === selection.rules.marker &&
-    previewSelection.rules.one_chapter === selection.rules.one_chapter &&
-    previewSelection.rules.sections_as_chapters ===
-      selection.rules.sections_as_chapters;
   const choices = new Map(
-    entryChoices(retainingRows ? previewSelection : selection).map((choice) => [
-      choice.id,
-      choice,
-    ]),
+    entryChoices(rowSelection).map((choice) => [choice.id, choice]),
   );
   const max = Math.max(
     1,
@@ -410,6 +401,9 @@ export function Chapters({
               omitted: number(omittedCount),
             })}
           </p>
+          <span className={styles.recalculating} role="status">
+            {recalculating ? t("manuscript-import:recalculatingChapters") : ""}
+          </span>
           <QuietAction
             aria-expanded={rulesOpen}
             onClick={() => setRulesOpen(!rulesOpen)}
@@ -592,7 +586,7 @@ export function Chapters({
           )}
         </div>
       )}
-      {(!refreshingSplit || retainingRows) && (
+      {rowSelection.file === selection.file && (
         <>
           {preview.entries.length === 0 && (
             <p>{t("manuscript-import:noChapters")}</p>

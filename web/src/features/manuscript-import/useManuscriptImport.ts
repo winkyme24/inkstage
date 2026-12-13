@@ -705,6 +705,7 @@ export function useManuscriptImport(
     );
   }
 
+  const reclassifying = reclassification.current;
   return {
     selection,
     fileChanged,
@@ -718,6 +719,14 @@ export function useManuscriptImport(
     unmatchedChoices,
     preview: checked?.preview,
     previewSelection: checked?.selection,
+    previousChapterSelection:
+      reclassifying && reclassifying.next === selection
+        ? reclassifying.from.selection
+        : checked &&
+          selection && {
+            ...checked.selection,
+            entriesBySplit: selection.entriesBySplit,
+          },
     current: current?.preview,
     checking,
     checkError,
