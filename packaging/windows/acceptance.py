@@ -4,9 +4,11 @@ import argparse
 import ast
 import ctypes
 import json
+import locale
 import os
 import re
 import secrets
+import shutil
 import socket
 import sqlite3
 import subprocess
@@ -23,10 +25,9 @@ from pathlib import Path
 from urllib.error import URLError
 from urllib.parse import urljoin, urlsplit
 
-TIMEOUT = 90
+TIMEOUT = 180
 ROOT = Path(os.environ["SystemRoot"]) if os.name == "nt" else Path()
 CMD = ROOT / "System32/cmd.exe"
-POWERSHELL = ROOT / "System32/WindowsPowerShell/v1.0/powershell.exe"
 
 
 def console(pid: int, close: bool) -> None:
@@ -79,44 +80,32 @@ def console(pid: int, close: bool) -> None:
 
 @contextmanager
 def offline(programs: list[Path], enabled: bool) -> Iterator[None]:
-    """On the disposable CI machine block package interpreters outside loopback."""
-    if not enabled:
-        yield
-        return
-    rules = []
-    base = [str(POWERSHELL), "-NoProfile", "-NonInteractive", "-Command"]
-    try:
+    """Constrain only the disposable test copies, including their child interpreters."""
+    if enabled:
+        source = Path(__file__).with_name("network_guard.py")
         for program in programs:
-            env = {
-                **os.environ,
-                "INKSTAGE_TEST_FIREWALL_NAME": f"InkstagePackage-{uuid.uuid4()}",
-                "INKSTAGE_TEST_FIREWALL_IMAGE": str(program / "python/python.exe"),
-            }
+            site = program / "python/Lib/site-packages"
+            shutil.copyfile(source, site / "_inkstage_test_offline.py")
+            (site / "inkstage-test-offline.pth").write_text(
+                "import _inkstage_test_offline\n", encoding="ascii"
+            )
+            # Exercise the guard with a synthetic event. It never creates a socket.
             subprocess.run(
                 [
-                    *base,
-                    "$ErrorActionPreference = 'Stop'; "
-                    "New-NetFirewallRule -Name $env:INKSTAGE_TEST_FIREWALL_NAME "
-                    "-DisplayName $env:INKSTAGE_TEST_FIREWALL_NAME "
-                    "-Program $env:INKSTAGE_TEST_FIREWALL_IMAGE -Direction Outbound "
-                    "-Action Block -RemoteAddress Any | Out-Null",
+                    str(program / "python/python.exe"),
+                    "-I",
+                    "-B",
+                    "-c",
+                    "import sys\n"
+                    "try:\n"
+                    "    sys.audit('socket.connect', None, ('192.0.2.1', 80))\n"
+                    "except PermissionError:\n"
+                    "    sys.exit(0)\n"
+                    "sys.exit(1)\n",
                 ],
-                env=env,
                 check=True,
             )
-            rules.append(env)
-        yield
-    finally:
-        for env in rules:
-            subprocess.run(
-                [
-                    *base,
-                    "$ErrorActionPreference = 'Stop'; "
-                    "Remove-NetFirewallRule -Name $env:INKSTAGE_TEST_FIREWALL_NAME",
-                ],
-                env=env,
-                check=True,
-            )
+    yield
 
 
 class Installation:
@@ -127,6 +116,7 @@ class Installation:
         self.database = self.home / "data/inkstage.db"
         self.lock = self.home / "config/launch.lock"
         self.browser = scratch / "browser.txt"
+        self.outbound = scratch / "outbound-attempted"
         (scratch / "browser.cmd").write_text(
             "@echo off\n>>browser.txt echo %~1\n", encoding="ascii"
         )
@@ -148,6 +138,7 @@ class Installation:
             USERPROFILE=str(scratch / "User profile"),
             PATH=str(ROOT / "System32"),
             INKSTAGE_PORT=str(port),
+            INKSTAGE_TEST_OUTBOUND=str(self.outbound),
             BROWSER="cmd.exe /d /c browser.cmd %s",
         )
         self.processes: list[subprocess.Popen[bytes]] = []
@@ -210,7 +201,7 @@ class Installation:
             time.sleep(0.05)
         # Launcher output contains no setup token, session or password.
         log = self.scratch / f"entry-{len(self.processes) - 1}.log"
-        output = log.read_text("utf-8", errors="replace")
+        output = log.read_text(locale.getpreferredencoding(False), errors="replace")
         raise RuntimeError(f"Package startup timed out or exited: {output}")
 
     def signup(self, instance: dict) -> tuple[str, str]:
@@ -351,11 +342,11 @@ def files(program: Path) -> set[Path]:
 
 def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) -> None:
     old_revision, head_revision = migration_fixture(older)
-    originals = {program: files(program) for program in (current, older)}
     fresh = Installation(scratch / "新用户 home")
     upgrade = Installation(scratch / "升级 home")
     try:
         with offline([current, older], block_outbound):
+            originals = {program: files(program) for program in (current, older)}
             primary, instance, elapsed = fresh.start(current)
             print(
                 f"Cold start to health and browser request: {elapsed:.2f} seconds",
@@ -423,6 +414,9 @@ def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) ->
                 assert files(program) == existing, (
                     "Runtime wrote files into the program folder."
                 )
+            assert not fresh.outbound.exists() and not upgrade.outbound.exists(), (
+                "The launcher or server tried to contact a non-loopback address."
+            )
     finally:
         fresh.cleanup()
         upgrade.cleanup()

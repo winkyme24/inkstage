@@ -17,5 +17,6 @@ Python and bundled frontend dependency licences under `Licenses`.
 
 For a first release with no prior ZIP, the upgrade test uses a second unpacked
 folder at the previous schema revision and checks the automatic pre-upgrade
-backup. Test homes and browser records live in temporary folders. CI blocks
-non-loopback traffic from the packaged interpreters during acceptance.
+backup. Test homes and browser records live in temporary folders. CI installs a
+test-only audit hook in the unpacked test copies to reject non-loopback Python
+socket operations and fail on attempted outbound traffic. The ZIP stays intact.
