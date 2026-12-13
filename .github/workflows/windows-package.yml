@@ -48,6 +48,7 @@ jobs:
           $hash = (Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $($zip.Name)" | Set-Content -Encoding ascii -LiteralPath "$($zip.FullName).sha256"
           "Package ZIP: $($zip.Length) bytes" >> $env:GITHUB_STEP_SUMMARY
+          "下载后先核对校验值。确认来源可信后，在解压前右键单击 ZIP，选择‘属性’，勾选‘解除锁定’，再点‘确定’。将 ZIP 解压到新的空文件夹。" >> $env:GITHUB_STEP_SUMMARY
       - name: Test unpacked package offline
         run: |
           pnpm --dir web exec playwright install --only-shell chromium

@@ -58,10 +58,61 @@ def choices(*, question: bool = False) -> dict[str, object]:
     return {"items": items}
 
 
+def ordering(request: TextRequest) -> dict[str, object]:
+    context = json.loads(
+        next(
+            message.content.split("\n", 1)[1]
+            for message in request.messages
+            if message.content.startswith("SURROUNDINGS\n")
+        )
+    )
+    first, second, spare = context["here"]
+    fixed = context["placed"][0]["id"]
+    return {
+        "items": [
+            {
+                "kind": "option",
+                "content": {
+                    "title": "先收河边的信",
+                    "moves": [
+                        {
+                            "node_id": first["id"],
+                            "parent_id": None,
+                            "after_id": fixed,
+                            "reason": "等渡船靠岸，再拆开信。",
+                        },
+                        {
+                            "node_id": second["id"],
+                            "parent_id": None,
+                            "after_id": first["id"],
+                            "reason": "认出船票后才出门。",
+                        },
+                        {
+                            "gap": "crossing",
+                            "parent_id": None,
+                            "after_id": second["id"],
+                            "title": "是谁拿走了旧船票",
+                            "purpose": "给后面的发现留出位置。",
+                        },
+                    ],
+                    "leftover": [{"node_id": spare["id"], "reason": "时间尚未定下。"}],
+                    "ideas": [],
+                    "holds_because": "潮水退了才有地方停船。",
+                    "costs": "要等到下一节才说明票是谁的。",
+                },
+            }
+        ]
+    }
+
+
 class AdoptionSmokeAdapter(FakeAdapter):
     async def generate_text(
         self, request: TextRequest, credential: ProviderCredential
     ) -> TextResult:
+        if any(
+            "Arrangement smoke fixture" in message.content for message in request.messages
+        ):
+            return await fixture_result(request, credential, ordering(request))
         if any("Cast smoke fixture" in block.content for block in request.messages):
             options = choices()["items"]
             assert isinstance(options, list)

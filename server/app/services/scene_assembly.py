@@ -3,13 +3,14 @@ from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel, Field
-from sqlalchemy import Select, select
-from sqlalchemy.sql.selectable import Subquery
+from sqlalchemy import Select, case, select
+from sqlalchemy.sql.selectable import FromClause, Subquery
 
 from app.core.errors import AppError
-from app.core.ownership import read_from_visible
-from app.db.models import Scene, SceneDraft, SceneVersion
+from app.core.ownership import VisibleRows, read_from_visible
+from app.db.models import Scene, SceneAdaptation, SceneDraft, SceneVersion
 from app.services.projects import ProjectChildRepository
+from app.services.scene_data import VersionFormat
 from app.services.scenes import SceneStore
 
 
@@ -41,12 +42,17 @@ async def assemble_scenes(
     selected: set[UUID] | None = None,
     include_text: bool = False,
     deleted: bool = False,
+    format: VersionFormat = "prose",
+    excluded: frozenset[UUID] = frozenset(),
 ) -> Assembly:
     versions = ProjectChildRepository(
-        store.session, SceneVersion, store.project, SceneVersion.erased_at.is_(None)
+        store.session,
+        SceneVersion,
+        store.project,
+        SceneVersion.erased_at.is_(None) & (SceneVersion.format == format),
     )
     drafts = ProjectChildRepository(
-        store.session, SceneDraft, store.project, SceneDraft.format == "prose"
+        store.session, SceneDraft, store.project, SceneDraft.format == format
     )
     repo = store.trash if deleted else store.live
     scene_source = (
@@ -55,7 +61,18 @@ async def assemble_scenes(
         else repo.visible_rows(Scene.id.in_(selected))
     )
 
-    def query(scenes: Subquery, version: Subquery, draft: Subquery) -> Select[Any]:
+    def query(
+        scenes: Subquery, version: Subquery, draft: Subquery, *adaptations: Subquery
+    ) -> Select[Any]:
+        source: FromClause = scenes
+        chosen = scenes.c.chosen_version_id
+        if adaptations:
+            (adaptation,) = adaptations
+            source = scenes.outerjoin(adaptation, adaptation.c.scene_id == scenes.c.id)
+            chosen = adaptation.c.chosen_version_id
+        text = version.c.content["text"].as_string()
+        if excluded:
+            text = case((scenes.c.id.not_in(excluded), text))
         return (
             select(
                 scenes.c.id,
@@ -66,23 +83,31 @@ async def assemble_scenes(
                 (
                     (draft.c.text_hash != version.c.text_hash) & (draft.c.text != "")
                 ).label("draft_differs"),
-                *(
-                    [version.c.content["text"].as_string().label("text")]
-                    if include_text
-                    else []
-                ),
+                *([text.label("text")] if include_text else []),
             )
-            .outerjoin(version, version.c.id == scenes.c.chosen_version_id)
+            .select_from(source)
+            .outerjoin(version, version.c.id == chosen)
             .outerjoin(draft, draft.c.scene_id == scenes.c.id)
             .order_by(scenes.c.narrative_pos.asc().nulls_last(), scenes.c.id.asc())
         )
 
+    adaptation_sources: tuple[VisibleRows, ...] = ()
+    if format == "screenplay":
+        adaptation_sources = (
+            ProjectChildRepository(
+                store.session,
+                SceneAdaptation,
+                store.project,
+                SceneAdaptation.form == format,
+            ).visible_rows(),
+        )
     results = await read_from_visible(
         store.session,
         query,
         scene_source,
         versions.visible_rows(),
         drafts.visible_rows(),
+        *adaptation_sources,
     )
     rows = results.mappings().all()
     if selected is not None and selected != {row.id for row in rows}:
@@ -90,6 +115,8 @@ async def assemble_scenes(
     assembled: list[AssemblyScene] = []
     report = AssemblyReport()
     for row in rows:
+        if row.id in excluded:
+            continue
         placed = row.narrative_pos is not None
         if row.version_id is None:
             report.not_chosen.append(row.id)

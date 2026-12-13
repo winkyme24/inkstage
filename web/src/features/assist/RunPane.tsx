@@ -255,6 +255,7 @@ export function RunPane({
                 selectNode={selectNode}
                 openAdoption={openAdoption}
                 anchorText={anchorText}
+                startAgain={selection ? () => start(run, selection) : undefined}
               />
             </RenderBoundary>
           )}
