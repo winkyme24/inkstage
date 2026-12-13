@@ -206,8 +206,8 @@ async def test_stand_in_follows_replaced_created_nodes_without_looping(gaps, del
     await gaps.replace("N2", "P")
     if deleted:
         await gaps.remove("P")
-        await gaps.undo("G1", after="R", elsewhere=True)
-        await gaps.expect("R", "G1")
+        await gaps.undo("G1", before="R", elsewhere=True)
+        await gaps.expect("G1", "R")
     else:
         await gaps.undo("G1", before="P")
         await gaps.expect("G1", "P", "R")
@@ -238,9 +238,8 @@ async def test_moved_or_deleted_stand_in_does_not_mark_the_original_place(gaps, 
         await gaps.move("N2", parent=gaps.parent, after="R")
     else:
         await gaps.remove("N2")
-    last = "N2" if change == "other_position" else "R"
-    await gaps.undo("G1", after=last, elsewhere=True)
-    await gaps.expect(*(["R", "N2"] if change == "other_position" else ["R"]), "G1")
+    await gaps.undo("G1", before="R", elsewhere=True)
+    await gaps.expect("G1", *(["R", "N2"] if change == "other_position" else ["R"]))
 
 
 async def test_direct_neighbour_precedes_the_stand_in(gaps):
