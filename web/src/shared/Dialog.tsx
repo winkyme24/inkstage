@@ -1,5 +1,5 @@
 import * as RadixDialog from "@radix-ui/react-dialog";
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement, ReactNode, RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import styles from "./ScreenPatterns.module.css";
@@ -112,6 +112,7 @@ export function ConfirmDialog({
   const { t } = useTranslation();
   const cancel = useRef<HTMLButtonElement>(null);
   const locked = useRef<symbol | undefined>(undefined);
+  const wasBusy = useRef(dialog.busy);
   const [confirming, setConfirming] = useState(false);
   const busy = dialog.busy || confirming;
 
@@ -120,9 +121,10 @@ export function ConfirmDialog({
     setConfirming(false);
   }
 
-  useEffect(() => {
-    if (!dialog.open) unlock();
-  }, [dialog.open]);
+  useLayoutEffect(() => {
+    if (!dialog.open || (wasBusy.current && !dialog.busy)) unlock();
+    wasBusy.current = dialog.busy;
+  }, [dialog.open, dialog.busy]);
 
   async function confirm() {
     if (locked.current || dialog.busy) return;
