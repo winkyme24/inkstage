@@ -64,6 +64,113 @@ function mockOutline(tree = outline) {
 
 useTestServer();
 
+it.each([300, 700, 2500])(
+  "saves text typed during a %ims move at the confirmed revision",
+  async (milliseconds) => {
+    let current = { ...second, position: 2 };
+    let requestStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      requestStarted = resolve;
+    });
+    let allowResponse!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      allowResponse = resolve;
+    });
+    const revisions: number[] = [];
+    mockProject();
+    server.use(
+      http.get(endpoint, () =>
+        HttpResponse.json<Tree>({
+          tree: (current.position === 2
+            ? [first, current]
+            : [current, first]
+          ).map((node) => ({ ...node, children: [] })),
+          unplaced: [],
+        }),
+      ),
+      http.get(`${endpoint}/${second.id}`, () => HttpResponse.json(current)),
+      http.post(`${endpoint}/${second.id}/move`, async () => {
+        requestStarted();
+        await ready;
+        await new Promise((resolve) => setTimeout(resolve, milliseconds));
+        current = { ...current, position: 0, revision: 2 };
+        return HttpResponse.json(current);
+      }),
+      http.patch(`${endpoint}/${second.id}`, async ({ request }) => {
+        const patch = (await request.json()) as Patch;
+        revisions.push(patch.revision);
+        if (patch.revision !== current.revision)
+          return error(409, "revision_conflict", "The node changed");
+        current = { ...current, body: patch.body ?? "", revision: 3 };
+        return HttpResponse.json(current);
+      }),
+    );
+    await renderWithProviders({ path: `${root}?node=${second.id}` });
+    const body = await screen.findByRole("textbox", { name: "Body" });
+    const row = screen.getByRole("treeitem", { name: /Sample second node/u });
+    row.focus();
+    fireEvent.keyDown(row, { key: "ArrowUp", altKey: true });
+    await started;
+    body.focus();
+    fireEvent.change(body, { target: { value: "Edit while moving" } });
+    allowResponse();
+
+    await screen.findByText(
+      "Node moved. Press Alt and the opposite arrow to undo.",
+      {},
+      { timeout: 7000 },
+    );
+    expect(body).toHaveFocus();
+    await waitFor(() => expect(revisions).toEqual([2]), { timeout: 7000 });
+    expect(current.body).toBe("Edit while moving");
+    expect(body).toHaveValue("Edit while moving");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  },
+  20000,
+);
+
+it("moves once per quick shortcut using the refreshed sibling order", async () => {
+  const third = {
+    ...first,
+    id: "sample-third",
+    title: "Sample third node",
+    position: 3,
+  };
+  const neighbor = { ...second, position: 2 };
+  let current = third;
+  const moves: (string | null | undefined)[] = [];
+  mockProject();
+  server.use(
+    http.get(endpoint, () =>
+      HttpResponse.json<Tree>({
+        tree: [first, neighbor, current]
+          .toSorted((left, right) => left.position! - right.position!)
+          .map((node) => ({ ...node, children: [] })),
+        unplaced: [],
+      }),
+    ),
+    http.get(`${endpoint}/${third.id}`, () => HttpResponse.json(current)),
+    http.post(`${endpoint}/${third.id}/move`, async ({ request }) => {
+      const move =
+        (await request.json()) as components["schemas"]["OutlineMoveRequest"];
+      moves.push(move.before_id);
+      current = {
+        ...current,
+        position: current.position - 1.5,
+        revision: current.revision + 1,
+      };
+      return HttpResponse.json(current);
+    }),
+  );
+  await renderWithProviders({ path: `${root}?node=${third.id}` });
+  await screen.findByRole("textbox", { name: "Body" });
+  const row = screen.getByRole("treeitem", { name: /Sample third node/u });
+  row.focus();
+  fireEvent.keyDown(row, { key: "ArrowUp", altKey: true });
+  fireEvent.keyDown(row, { key: "ArrowUp", altKey: true });
+  await waitFor(() => expect(moves).toEqual([second.id, first.id]));
+});
+
 it("keeps the tree steady during composition and labels an active filter", async () => {
   mockOutline();
   await renderWithProviders({ path: root });

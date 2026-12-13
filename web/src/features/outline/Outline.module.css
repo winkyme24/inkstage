@@ -45,6 +45,17 @@
   padding-block-start: var(--space-2);
 }
 
+.stretchHint {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  margin: var(--space-2) var(--space-0);
+  padding: var(--space-1) var(--space-tree-heading-inline);
+  background: var(--color-tree-surface);
+  color: var(--color-text-muted);
+  font-size: var(--text-result);
+}
+
 .quiet,
 .quiet:hover,
 .nodeActions > div > button,

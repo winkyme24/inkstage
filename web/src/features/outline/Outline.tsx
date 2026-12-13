@@ -169,6 +169,8 @@ export function Outline() {
   const [focusAfterWrite, requestFocus] = useState(0);
   const savedRevisions = useRef(new Map<string, number>());
   const keyboardBusy = useRef(false);
+  const keyboardQueue = useRef<{ id: string; direction: MoveDirection }[]>([]);
+  const mounted = useRef(false);
   const keyboardUndo = useRef<{
     id: string;
     direction: MoveDirection;
@@ -235,6 +237,13 @@ export function Outline() {
 
   useEffect(() => {
     void getDraftStore().then(setStore);
+  }, []);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      keyboardQueue.current = [];
+    };
   }, []);
   useEffect(() => {
     if (!store) return;
@@ -323,15 +332,15 @@ export function Outline() {
     setClosed(next);
   }
 
-  function show(id?: string) {
-    nextFocus.current = id ?? null;
+  function show(id?: string, focus = true) {
+    if (focus) nextFocus.current = id ?? null;
     setTrash(false);
     if (id) {
       const live = cache.getQueryData<typeof tree.data>(
         outlineKeys.tree(project.id),
       );
       const fresh = indexOutline(live);
-      const visible = new Set(closed);
+      const visible = new Set(view.current.collapsed);
       let parent = fresh.get(id)?.node.parent_id;
       while (parent) {
         visible.delete(parent);
@@ -339,7 +348,7 @@ export function Outline() {
       }
       view.current.collapsed = [...visible];
       setClosed(visible);
-      select(id);
+      if (focus || view.current.node !== id) select(id);
     } else {
       delete view.current.node;
       savePosition(key, view.current);
@@ -403,6 +412,8 @@ export function Outline() {
       }
     }
     const scope = nodeScope(account.id, project.id, node.id);
+    const change = store.pendingRevisionChange(scope);
+    if (change) await change;
     await store.waitForSave(scope);
     const draft = ownDraft(scope);
     let revision = Math.max(
@@ -504,42 +515,77 @@ export function Outline() {
       }
       begin({ kind: "create", placement: near(entry, kind) });
     } else {
-      void moveByKeyboard(entry, kind);
+      keyboardQueue.current.push({ id, direction: kind });
+      void drainKeyboardQueue();
     }
   }
 
-  async function moveByKeyboard(entry: Entry, direction: MoveDirection) {
+  async function drainKeyboardQueue() {
     if (keyboardBusy.current) return;
+    keyboardBusy.current = true;
+    try {
+      while (mounted.current && keyboardQueue.current.length > 0) {
+        const next = keyboardQueue.current.shift()!;
+        const fresh = indexOutline(
+          cache.getQueryData<typeof tree.data>(outlineKeys.tree(project.id)),
+        );
+        const entry = fresh.get(next.id);
+        if (entry && !(await moveByKeyboard(entry, next.direction, fresh))) {
+          keyboardQueue.current = [];
+          break;
+        }
+      }
+    } finally {
+      keyboardBusy.current = false;
+    }
+  }
+
+  async function moveByKeyboard(
+    entry: Entry,
+    direction: MoveDirection,
+    fresh: Map<string, Entry>,
+  ) {
     const { node } = entry;
     const previous = keyboardUndo.current;
     const undo =
       previous?.id === node.id && previous.direction === direction
         ? previous
         : undefined;
-    const move = undo ? undefined : keyboardMove(entry, direction, index);
-    const destination = move && index.get(move.target);
+    const move = undo ? undefined : keyboardMove(entry, direction, fresh);
+    const destination = move && fresh.get(move.target);
     const placement =
       undo?.placement ??
       (destination && move ? near(destination, move.relation) : undefined);
     if (!placement) {
       setMessage(t("outline:moveUnavailable"));
-      return;
+      return true;
     }
-    keyboardBusy.current = true;
+    if (!store) {
+      setMessage(t("outline:saveBeforeStructure"));
+      return false;
+    }
     setMessage(undefined);
     try {
       const revision = await prepare({
         ...node,
         revision: undo?.revision ?? node.revision,
       });
-      const moved = await moveNode(
-        api,
-        project.id,
-        node.id,
+      const moved = await store.changeRevision(
+        nodeScope(account.id, project.id, node.id),
         revision,
-        placement,
+        async () => {
+          const result = await moveNode(
+            api,
+            project.id,
+            node.id,
+            revision,
+            placement,
+          );
+          savedRevisions.current.set(node.id, result.revision);
+          cache.setQueryData(outlineKeys.node(project.id, node.id), result);
+          return result;
+        },
       );
-      cache.setQueryData(outlineKeys.node(project.id, node.id), moved);
       keyboardUndo.current = undo
         ? undefined
         : {
@@ -552,15 +598,21 @@ export function Outline() {
       void cache.invalidateQueries({
         queryKey: outlineKeys.node(project.id, node.id),
       });
+      if (!mounted.current) return false;
       setMessage(undo ? t("outline:moveUndone") : t("outline:keyboardMoved"));
-      show(node.id);
-      requestFocus((count) => count + 1);
+      const focus = document.activeElement;
+      const returnToRow =
+        focus === document.body || focus?.id === rowId(node.id);
+      if (returnToRow || view.current.node === node.id)
+        show(node.id, returnToRow);
+      if (returnToRow) requestFocus((count) => count + 1);
+      return true;
     } catch (error) {
-      if (error instanceof DOMException && error.name === "AbortError") return;
+      if (error instanceof DOMException && error.name === "AbortError")
+        return false;
       setMessage(structureFailure(error, t).message);
       await refresh();
-    } finally {
-      keyboardBusy.current = false;
+      return false;
     }
   }
 
@@ -768,6 +820,11 @@ export function Outline() {
       {filtered && !placed.length && !unplaced.length && (
         <p>{t("outline:noMatches")}</p>
       )}
+      {start && !trash && (
+        <p className={styles.stretchHint} role="status">
+          {t("outline:stretchRule")}
+        </p>
+      )}
       {placed.length ? (
         <OutlineTree
           nodes={placed}
@@ -860,7 +917,6 @@ export function Outline() {
           )}
         </div>
       )}
-      {start && !trash && <p role="status">{t("outline:stretchRule")}</p>}
     </div>
   );
 

@@ -47,7 +47,10 @@ type DraftEvent =
       previousVersion?: string;
     }
   | { kind: "remote"; draft: Draft; revision: number }
-  | { kind: "written" | "failed" | "discarded" | "storage"; draft: Draft };
+  | {
+      kind: "written" | "failed" | "discarded" | "storage" | "rebased";
+      draft: Draft;
+    };
 
 type DraftReceipt = Pick<Draft, "scope" | "tabId" | "revision">;
 
@@ -110,6 +113,7 @@ export class DraftStore {
   >();
   private readonly listeners = new Set<(event: DraftEvent) => void>();
   private flushing = 0;
+  private readonly revisionChanges = new Map<string, Promise<void>>();
   private readonly pending = new Map<
     string,
     { version: string; work: Promise<void> }
@@ -282,6 +286,8 @@ export class DraftStore {
     if (draft.tabId !== this.tabId)
       throw new Error("Open this draft as a copy before saving it");
     const owner = editorKey(draft);
+    if (this.revisionChanges.has(owner))
+      throw new Error("A structural write is in progress for this draft");
     const active = this.pending.get(owner);
     if (active?.version === draft.version) return active.work;
     if (active)
@@ -333,6 +339,47 @@ export class DraftStore {
     await this.pending.get(editorKey({ scope, tabId: this.tabId }))?.work;
   }
 
+  pendingRevisionChange(scope: DraftScope) {
+    return this.revisionChanges.get(editorKey({ scope, tabId: this.tabId }));
+  }
+
+  /** Preserve edits made while a revision-checked structural write is in flight. */
+  async changeRevision<T extends { revision: number }>(
+    scope: DraftScope,
+    revision: number,
+    change: () => Promise<T>,
+  ): Promise<T> {
+    const owner = editorKey({ scope, tabId: this.tabId });
+    if (this.pending.has(owner) || this.revisionChanges.has(owner))
+      throw new Error("A write is in progress for this draft");
+    const work = Promise.resolve()
+      .then(change)
+      .then((confirmed) => {
+        const key = draftKey({ scope, tabId: this.tabId });
+        const draft = this.read(key);
+        if (
+          confirmed.revision > revision &&
+          draft?.revision === revision &&
+          !draft.failed &&
+          !draft.retryRequired
+        ) {
+          const rebased = { ...draft, revision: confirmed.revision };
+          this.persist(key, rebased);
+          this.emit({ kind: "rebased", draft: rebased });
+        }
+        return confirmed;
+      })
+      .finally(() => this.revisionChanges.delete(owner));
+    this.revisionChanges.set(
+      owner,
+      work.then(
+        () => {},
+        () => {},
+      ),
+    );
+    return work;
+  }
+
   async flush(accountId: string, api: Api): Promise<Draft[]> {
     this.flushing += 1;
     try {
@@ -347,9 +394,12 @@ export class DraftStore {
           visited.add(owner);
           const pending = this.pending.get(owner);
           if (pending) return pending.work;
+          const change = this.pendingRevisionChange(draft.scope);
+          if (change) await change;
+          const latest = change ? this.read(draftKey(draft)) : draft;
           const writer = writers.get(draft.scope.resource);
-          if (writer && !draft.retryRequired && !draft.failed) {
-            await this.save(draft, () => writer(api, draft));
+          if (writer && latest && !latest.retryRequired && !latest.failed) {
+            await this.save(latest, () => writer(api, latest));
           }
         }),
       );
@@ -364,7 +414,11 @@ export class DraftStore {
   }
 
   isUnsafe() {
-    return this.volatile.size > 0 || this.pending.size > 0;
+    return (
+      this.volatile.size > 0 ||
+      this.pending.size > 0 ||
+      this.revisionChanges.size > 0
+    );
   }
 
   private read(key: string): Draft | undefined {

@@ -113,7 +113,7 @@ export function NodeEditor({
   const values = { ...editable(base), ...draft?.fields };
   const nodeKey = outlineKeys.node(scope.projectId, scope.resourceId);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!current.current && !pending.current) setBase(node);
   }, [node]);
   useEffect(
@@ -121,6 +121,17 @@ export function NodeEditor({
       store.subscribe((event) => {
         if (event.draft.tabId !== store.tabId) return;
         const own = current.current;
+        if (event.kind === "rebased" && own?.version === event.draft.version) {
+          const next = event.draft as Draft<Editable>;
+          const confirmed = cache.getQueryData<NodeDetail>(
+            outlineKeys.node(scope.projectId, scope.resourceId),
+          );
+          if (confirmed?.revision === next.revision) setBase(confirmed);
+          current.current = next;
+          setDraft(next);
+          setStored(store.isStored(next));
+          return;
+        }
         if (event.kind === "remote" && own?.version === event.draft.version) {
           remoteRevision.current = Math.max(
             remoteRevision.current,
@@ -267,6 +278,18 @@ export function NodeEditor({
   }
 
   async function save(manual: boolean, revision?: number) {
+    const change = store.pendingRevisionChange(scope);
+    if (change && current.current) {
+      await change;
+      if (closed.current) {
+        const latest = store
+          .list(scope.accountId, scope)
+          .find((draft) => draft.tabId === store.tabId) as
+          Draft<Editable> | undefined;
+        if (latest?.version !== current.current?.version) return;
+        current.current = latest;
+      }
+    }
     const snapshot = current.current;
     if (
       !snapshot ||
