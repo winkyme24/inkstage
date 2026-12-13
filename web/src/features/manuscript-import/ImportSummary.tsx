@@ -71,9 +71,11 @@ export function ImportHistory({
 export function PlanTable({
   plan,
   language,
+  recovering,
 }: {
   plan: readonly PlannedScene[];
   language: string;
+  recovering: boolean;
 }) {
   const { t } = useTranslation();
   const { number, place } = useImportLabels();
@@ -83,11 +85,19 @@ export function PlanTable({
   const current = Math.max(0, Math.min(page, count - 1));
   return (
     <>
-      <p>{t("manuscript-import:plannedScenes", { count: plan.length })}</p>
+      <p>
+        {recovering
+          ? t("manuscript-import:earlierPlan")
+          : t("manuscript-import:plannedScenes", { count: plan.length })}
+      </p>
       {plan.length > 0 && (
         <table
           className={styles.result}
-          aria-label={t("manuscript-import:exactPlan")}
+          aria-label={
+            recovering
+              ? t("manuscript-import:earlierPlanTitle")
+              : t("manuscript-import:exactPlan")
+          }
         >
           <thead>
             <tr>

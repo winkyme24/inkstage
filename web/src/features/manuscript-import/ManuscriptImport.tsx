@@ -416,7 +416,11 @@ export function ManuscriptImport({
               />
               <p>{t("manuscript-import:positionHelp")}</p>
               {preview && (
-                <PlanTable plan={preview.scenes} language={writingLanguage} />
+                <PlanTable
+                  plan={preview.scenes}
+                  language={writingLanguage}
+                  recovering={canRecover}
+                />
               )}
               {differentPending && (
                 <Notice tone="warning">
@@ -443,7 +447,7 @@ export function ManuscriptImport({
                   </label>
                 </Notice>
               )}
-              {writeError && (
+              {writeError && uncertain !== "confirm" && (
                 <Notice tone="warning">{writeError.message}</Notice>
               )}
               {uncertain === "confirm" && (
@@ -455,7 +459,8 @@ export function ManuscriptImport({
                     </QuietAction>
                   }
                 >
-                  {t("manuscript-import:confirmUnknown")}
+                  {writeError && <p>{writeError.message}</p>}
+                  <p>{t("manuscript-import:confirmUnknown")}</p>
                 </Notice>
               )}
             </>

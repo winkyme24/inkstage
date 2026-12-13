@@ -280,7 +280,7 @@ it("retries import history and offers removal of an earlier import", async () =>
     name: "Earlier imports",
   });
   expect(within(history).getByText(/2 chapters imported/u)).toBeVisible();
-  expect(within(history).getByText("1 of 3 scenes remain")).toBeVisible();
+  expect(within(history).getByText("Scenes remaining (1 of 3)")).toBeVisible();
   await accessible();
   await click("Remove this import");
   await click("Remove unchanged scenes");
@@ -346,6 +346,10 @@ it("repreviews rejected tokens and recovers an uncertain confirmation with the s
   await click("Choose position");
   await click("Confirm import");
   expect(await screen.findByText(/server’s answer was lost/u)).toBeVisible();
+  expect(
+    screen.getByText("The earlier confirmation used this scene plan."),
+  ).toBeVisible();
+  expect(screen.queryByText("This import will create 1 scene.")).toBeNull();
   expect(screen.queryByRole("button", { name: "Confirm import" })).toBeNull();
   await click("Refresh scene list");
   expect(confirms).toBe(2);
