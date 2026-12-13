@@ -136,11 +136,13 @@ export function OutlineTree({
             }}
             onKeyDown={(event) => handleKey(event, row, index)}
           >
-            {branch && (
-              <span className={styles.branch} aria-hidden="true" data-branch>
-                {closed.has(node.id) ? "›" : "⌄"}
-              </span>
-            )}
+            <span
+              className={styles.branch}
+              aria-hidden="true"
+              data-branch={branch || undefined}
+            >
+              {branch && (closed.has(node.id) ? "›" : "⌄")}
+            </span>
             <span className={styles.title} lang={language}>
               {node.title}
             </span>

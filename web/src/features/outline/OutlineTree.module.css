@@ -50,5 +50,7 @@
 }
 
 .branch {
-  padding-inline: var(--space-2);
+  flex: none;
+  inline-size: var(--size-tree-toggle);
+  text-align: center;
 }
