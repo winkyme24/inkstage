@@ -62,7 +62,7 @@
   "export.setting": "设定",
   "export.knowledge": "认知",
   "export.providence": "巧合",
-  "revision_conflict": "该条目已更改。请重新加载后再编辑。",
+  "revision_conflict": "此条目已更改。请重新加载后再试。",
   "entity.revision_limit": "该条目已达到版本数量上限。",
   "database_unavailable": "数据库暂时不可用。",
   "validation_failed": "请求无效。",

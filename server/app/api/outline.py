@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -11,7 +11,7 @@ from app.core.auth import CurrentUser
 from app.db.models.entities import Entity
 from app.db.models.outline import OutlineNode
 from app.db.session import SessionDependency
-from app.services.entity_data import EntityKind
+from app.services.entity_data import EntityKind, RevisionNumber
 from app.services.outline import (
     OutlineBranch,
     OutlineStore,
@@ -27,6 +27,14 @@ from app.services.outline_data import (
 )
 
 router = APIRouter(prefix="/api/projects/{project_id}/outline/nodes")
+
+
+class OutlinePatchRequest(OutlinePatch):
+    revision: RevisionNumber
+
+
+class OutlineMoveRequest(OutlineMove):
+    revision: RevisionNumber
 
 
 class ResolvedEntity(BaseModel):
@@ -162,16 +170,24 @@ async def get_node(node_id: UUID, store: ReadStore) -> NodeDetail:
 
 @router.patch("/{node_id}")
 async def update_node(
-    node_id: UUID, data: OutlinePatch, store: WriteStore
+    node_id: UUID, data: OutlinePatchRequest, store: WriteStore
 ) -> NodeDetail:
-    return await detail(store, await store.update(node_id, data))
+    return await detail(
+        store, await store.update(node_id, data, revision=data.revision)
+    )
 
 
 @router.delete("/{node_id}", status_code=204)
-async def delete_node(node_id: UUID, store: WriteStore) -> None:
-    await store.delete(node_id)
+async def delete_node(
+    node_id: UUID,
+    revision: Annotated[int, Query(ge=1, le=2**31 - 1)],
+    store: WriteStore,
+) -> None:
+    await store.delete(node_id, revision=revision)
 
 
 @router.post("/{node_id}/move")
-async def move_node(node_id: UUID, data: OutlineMove, store: WriteStore) -> NodeDetail:
-    return await detail(store, await store.move(node_id, data))
+async def move_node(
+    node_id: UUID, data: OutlineMoveRequest, store: WriteStore
+) -> NodeDetail:
+    return await detail(store, await store.move(node_id, data, revision=data.revision))

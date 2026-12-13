@@ -7,7 +7,12 @@ from starlette.concurrency import run_in_threadpool
 from app.core.auth import CurrentUser
 from app.core.errors import AppError
 from app.db.session import SessionDependency
-from app.services.bundle_data import MAX_BUNDLE_BYTES, ExportScope, ImportResult
+from app.services.bundle_data import (
+    BUNDLE_LIST_LIMITS,
+    MAX_BUNDLE_BYTES,
+    ExportScope,
+    ImportResult,
+)
 from app.services.bundle_export import export_project
 from app.services.bundle_import import import_project, parse_bundle
 from app.services.bundle_markdown import markdown
@@ -55,7 +60,7 @@ async def download(
         )
         media_type, extension = "application/json", "json"
     filename = f"inkstage-{scope}.{extension}"
-    return Response(
+    response = Response(
         content,
         media_type=media_type,
         headers={
@@ -63,6 +68,16 @@ async def download(
             "Cache-Control": "private, no-store",
         },
     )
+    if format == "bundle":
+        exceeds = ["bytes"] if len(response.body) > MAX_BUNDLE_BYTES else []
+        exceeds.extend(
+            field
+            for field, limit in BUNDLE_LIST_LIMITS.items()
+            if len(getattr(export.bundle, field) or []) > limit
+        )
+        if exceeds:
+            response.headers["Inkstage-Import-Exceeds"] = ",".join(exceeds)
+    return response
 
 
 @router.post(
