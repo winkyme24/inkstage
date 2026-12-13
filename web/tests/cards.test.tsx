@@ -1,13 +1,22 @@
 // @vitest-environment jsdom
 
 import "@testing-library/jest-dom/vitest";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { expect, it, vi } from "vitest";
+import { createApi } from "../src/api/client";
 import type { components } from "../src/api/schema";
 import { incompleteRows } from "../src/features/cards/card-data";
 import "../src/features/cards/cards.route";
+import { getDraftStore } from "../src/shared/draft-store";
 import {
+  account,
   accessible,
   error,
   mockProject,
@@ -190,6 +199,56 @@ it("keeps failed text when switching cards", async () => {
   expect(await screen.findByLabelText("Summary")).toHaveValue(
     "Sample unsaved work.",
   );
+});
+
+it("rebases newer text when an open editor's draft is saved in the background", async () => {
+  mockProject();
+  let current = pilot;
+  let release = () => {};
+  const response = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const write = vi.fn(async ({ request }: { request: Request }) => {
+    const body = await request.json();
+    await response;
+    current = {
+      ...current,
+      summary: body.summary,
+      revision: body.revision + 1,
+    };
+    return HttpResponse.json(current);
+  });
+  server.use(
+    lists(),
+    http.get(url(collection + "/:id"), () => HttpResponse.json(current)),
+    http.patch(url(collection + "/:id"), write),
+  );
+  const { language } = await renderWithProviders({
+    path: `${route}/${pilot.id}`,
+  });
+  const summary = await screen.findByLabelText("Summary");
+  fireEvent.compositionStart(summary);
+  fireEvent.change(summary, { target: { value: "Saved in the background." } });
+  const store = await getDraftStore();
+  const api = createApi(language, () => {});
+  const flush = store.flush(account.id, api);
+  await waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+  fireEvent.change(summary, { target: { value: "Keeps this newer text." } });
+  await act(async () => {
+    release();
+    await flush;
+  });
+  expect(await screen.findByText("Revision 5")).toBeVisible();
+  expect(summary).toHaveValue("Keeps this newer text.");
+  expect(store.list(account.id)[0]).toMatchObject({
+    revision: 5,
+    fields: { summary: "Keeps this newer text." },
+  });
+
+  fireEvent.compositionEnd(summary);
+  fireEvent.click(screen.getByRole("button", { name: "Save", exact: true }));
+  expect(await screen.findByText("Revision 6")).toBeVisible();
+  expect(store.list(account.id)).toEqual([]);
 });
 
 it("compares the latest card with the draft after a revision conflict", async () => {

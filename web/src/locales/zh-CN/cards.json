@@ -58,6 +58,7 @@
   "controlsRemoved": "已移除不支持的控制字符。",
   "history": "历史版本",
   "discardDraft": "舍弃草稿",
+  "discardFailed": "无法移除草稿，你写的内容仍然保留。",
   "finishRows": "请为写了关系名的条目选择卡片，并为填写了内容的补充字段写上不重复的名称。",
   "draftNotStored": "草稿未能存到这台电脑。离开卡片前请保存或复制。",
   "openDraft": "打开草稿",

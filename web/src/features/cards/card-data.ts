@@ -208,7 +208,7 @@ export function blankCard(project_id: string): Card {
   };
 }
 
-export async function saveCard(
+async function saveCard(
   api: Api,
   draft: Draft,
   base?: Card,
@@ -259,4 +259,23 @@ export async function saveCard(
 
 export function failureMessage(failure: unknown, fallback: string) {
   return failure instanceof ApiError ? failure.message : fallback;
+}
+
+// The store confirms the revision. The editor also needs the server's
+// normalized fields and the new ID when the saved draft creates a card.
+const savedCards = new WeakMap<Draft, Card>();
+
+export function savedCard(draft: Draft) {
+  return savedCards.get(draft);
+}
+
+export async function writeCardDraft(
+  api: Api,
+  draft: Draft,
+  base?: Card,
+  revision?: number,
+) {
+  const card = await saveCard(api, draft, base, revision);
+  savedCards.set(draft, card);
+  return card.revision;
 }

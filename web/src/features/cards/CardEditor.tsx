@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { ApiError, fieldErrors } from "../../api/errors";
 import { useApi } from "../../shell/api-context";
 import { ConflictDialog } from "../../shared/ConflictDialog";
+import { isConfirmedDraftRefusal } from "../../shared/draft-store";
 import { Field } from "../../shared/Fields";
 import { Notice } from "../../shared/Notice";
 import type {
@@ -24,8 +25,9 @@ import {
   loadCard,
   newCard,
   rows,
-  saveCard,
+  savedCard,
   string,
+  writeCardDraft,
 } from "./card-data";
 import type { Card } from "./card-data";
 import { cardKeys } from "./keys";
@@ -60,7 +62,7 @@ export function CardEditor({
   const cache = useQueryClient();
   const [base, setBase] = useState(card);
   const [candidates, setCandidates] = useState(() =>
-    store.list(scope.accountId, scope).sort((a, b) => b.revision - a.revision),
+    store.list(scope.accountId, scope),
   );
   const [draft, setDraft] = useState(() =>
     candidates.find((entry) => entry.tabId === store.tabId),
@@ -70,7 +72,10 @@ export function CardEditor({
   const [saving, setSaving] = useState(false);
   const pending = useRef(false);
   const composing = useRef(false);
-  const [blocked, setBlocked] = useState(Boolean(draft?.retryRequired));
+  const remoteRevision = useRef(0);
+  const [blocked, setBlocked] = useState(
+    Boolean(draft?.retryRequired || draft?.failed),
+  );
   const [error, setError] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [controlsRemoved, setControlsRemoved] = useState(false);
@@ -91,6 +96,95 @@ export function CardEditor({
     if (!current.current && !pending.current) setBase(card);
   }, [card]);
 
+  useEffect(
+    () =>
+      store.subscribe((event) => {
+        if (event.draft.tabId !== store.tabId) return;
+        const own = current.current;
+        const key = cardKeys.detail(scope.projectId, scope.resourceId);
+        if (event.kind === "remote" && own?.version === event.draft.version) {
+          if (scope.resourceId !== newCard) {
+            remoteRevision.current = Math.max(
+              remoteRevision.current,
+              event.revision,
+            );
+            void cache.invalidateQueries({ queryKey: key, exact: true });
+          }
+          return;
+        }
+        if (event.kind === "failed" && own?.version === event.draft.version) {
+          current.current = event.draft;
+          setDraft(event.draft);
+          setStored(store.isStored(event.draft));
+          setBlocked(true);
+          return;
+        }
+        if (
+          event.kind !== "saved" ||
+          !own ||
+          (own.version !== event.draft.version &&
+            own.version !== event.previousVersion)
+        )
+          return;
+        const cached = cache.getQueryData<Card>(key);
+        const confirmed =
+          savedCard(event.draft) ??
+          (cached?.revision === event.revision ? cached : undefined);
+        if (!confirmed) return;
+        let remaining = event.current;
+        if (remaining && scope.resourceId === newCard) {
+          const original = remaining;
+          const target = { ...scope, resourceId: confirmed.id };
+          const moved = store.write(
+            target,
+            confirmed.revision,
+            original.title,
+            original.fields,
+          );
+          remaining = moved.draft;
+          // A save remains in flight until after its listeners return.
+          if (moved.stored) window.setTimeout(() => store.discard(original), 0);
+        }
+        current.current = remaining;
+        setDraft(remaining);
+        setStored(!remaining || store.isStored(remaining));
+        setBase(confirmed);
+        setBlocked(Boolean(remaining?.retryRequired || remaining?.failed));
+        setSavedNotice(!remaining);
+        setCandidates(store.list(scope.accountId, scope));
+        setError("");
+        setErrors({});
+        setControlsRemoved(false);
+        setConflict(undefined);
+        cache.setQueryData(
+          cardKeys.detail(scope.projectId, confirmed.id),
+          confirmed,
+        );
+        void cache.invalidateQueries({
+          queryKey: cardKeys.all(scope.projectId),
+        });
+        if (scope.resourceId === newCard) onSaved(confirmed);
+      }, scope),
+    [cache, onSaved, scope, store],
+  );
+
+  useEffect(() => {
+    const snapshot = current.current;
+    const remotelySaved =
+      remoteRevision.current > 0 && card.revision >= remoteRevision.current;
+    if (
+      snapshot &&
+      (snapshot.retryRequired || remotelySaved) &&
+      card.revision > snapshot.revision &&
+      Object.entries(snapshot.fields).every(([field, value]) =>
+        equal(fieldValue(card, field), value),
+      )
+    ) {
+      store.acknowledge(snapshot, card.revision);
+    }
+    if (remotelySaved) remoteRevision.current = 0;
+  }, [card, store]);
+
   function publish(next?: Draft) {
     current.current = next;
     setDraft(next);
@@ -107,9 +201,14 @@ export function CardEditor({
     setSavedNotice(false);
     if (!Object.keys(fields).length) {
       // Reverting the last edit is an explicit return to the saved value.
-      if (current.current) store.discard(current.current);
+      if (current.current && !store.discard(current.current)) {
+        setError(t("cards:discardFailed"));
+        return;
+      }
       publish();
     } else {
+      if (current.current?.failed && !current.current.retryRequired)
+        setBlocked(false);
       publish(
         store.write(
           scope,
@@ -140,47 +239,17 @@ export function CardEditor({
     setControlsRemoved(false);
   }
 
-  function confirmed(next: Card, snapshot: Draft) {
-    const live = current.current;
-    if (!live || live.version === snapshot.version) {
-      accept(next);
-      setSavedNotice(true);
-      onSaved(next);
-    } else {
-      const changes = Object.fromEntries(
-        Object.entries(live.fields).filter(
-          ([field, value]) =>
-            !equal(value, snapshot.fields[field]) &&
-            !equal(value, fieldValue(next, field)),
-        ),
-      );
-      if (Object.keys(changes).length) {
-        const target = { ...scope, resourceId: next.id };
-        const result = store.write(target, next.revision, live.title, changes);
-        if (result.stored) store.discard(live);
-        setBase(next);
-        publish(result.draft);
-        setBlocked(false);
-        setError("");
-        if (creating) onSaved(next);
-      } else {
-        store.discard(live);
-        accept(next);
-        setSavedNotice(true);
-        onSaved(next);
-      }
-    }
-    cache.setQueryData(cardKeys.detail(scope.projectId, next.id), next);
-    void cache.invalidateQueries({ queryKey: cardKeys.all(scope.projectId) });
-  }
-
   async function save(manual: boolean, replacement?: Card) {
     const snapshot = current.current;
     if (
       !snapshot ||
       pending.current ||
       composing.current ||
-      (!manual && (blocked || creating || snapshot.retryRequired)) ||
+      (!manual &&
+        (blocked ||
+          creating ||
+          snapshot.retryRequired ||
+          store.isFlushing())) ||
       !Object.keys(snapshot.fields).some((field) => field !== "note")
     )
       return;
@@ -192,16 +261,14 @@ export function CardEditor({
     setSaving(true);
     setError("");
     try {
-      let next: Card | undefined;
-      await store.save(snapshot, async () => {
-        next = await saveCard(
+      await store.save(snapshot, () =>
+        writeCardDraft(
           api,
           snapshot,
           replacement ?? base,
           replacement?.revision,
-        );
-      });
-      if (next) confirmed(next, snapshot);
+        ),
+      );
     } catch (failure) {
       setBlocked(true);
       setStored(store.isStored(snapshot));
@@ -235,13 +302,13 @@ export function CardEditor({
               );
           }
         } else if (failure.status === 404 && !creating) setConflict("deleted");
-        else if (["network", "unexpected"].includes(failure.code)) {
-          if (!creating) await latest().catch(() => undefined);
-          else
-            void cache.invalidateQueries({
-              queryKey: cardKeys.all(scope.projectId),
-            });
-        }
+      }
+      if (!isConfirmedDraftRefusal(failure)) {
+        if (!creating) await latest().catch(() => undefined);
+        else
+          void cache.invalidateQueries({
+            queryKey: cardKeys.all(scope.projectId),
+          });
       }
       if (replacement) throw failure;
     } finally {
@@ -260,8 +327,13 @@ export function CardEditor({
 
   function openDraft(candidate: Draft) {
     publish(
-      store.write(scope, candidate.revision, candidate.title, candidate.fields)
-        .draft,
+      store.write(
+        scope,
+        candidate.revision,
+        candidate.title,
+        candidate.fields,
+        candidate.retryRequired,
+      ).draft,
     );
     setBlocked(true);
     setCandidates((previous) =>
@@ -270,8 +342,12 @@ export function CardEditor({
   }
 
   function discard(next = card) {
-    if (current.current) store.discard(current.current);
+    if (current.current && !store.discard(current.current)) {
+      setError(t("cards:discardFailed"));
+      return false;
+    }
     accept(next);
+    return true;
   }
 
   const comparison = Object.entries(draft?.fields ?? {}).map(
@@ -434,6 +510,9 @@ export function CardEditor({
         errors={errors}
       />
       {error && <Notice tone="warning">{error}</Notice>}
+      {!creating && blocked && draft && (
+        <p className={styles.sideNote}>{t("drafts:autosavePaused")}</p>
+      )}
       <footer className={styles.footer}>
         {!creating && (
           <input
@@ -491,7 +570,9 @@ export function CardEditor({
             lang={language}
             onClose={() => setConflict(undefined)}
             keepMine={() => save(true, conflict)}
-            keepCurrent={() => discard(conflict)}
+            keepCurrent={() => {
+              if (!discard(conflict)) throw new Error(t("cards:discardFailed"));
+            }}
           />
         )
       )}
