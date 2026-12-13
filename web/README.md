@@ -46,6 +46,9 @@ for reads within a project and `keys.projectScope(id)` to invalidate them as a
 group. Register the list and its
 selected-card view under one pattern if they share an editor.
 
+A feature can import another feature's `public.ts`, which names each export intended for reuse.
+Import another feature's `keys.ts` only to pass a query key to `invalidateQueries`.
+
 After deleting a project, call `forgetProject(user.id, project.id)` to clear
 that account's remembered project. Project headers refresh on invalidation
 within the current tab. Reload to see a rename made in another tab.

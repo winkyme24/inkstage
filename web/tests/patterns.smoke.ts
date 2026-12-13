@@ -110,6 +110,10 @@ test("project paper starts at the header and fills the viewport", async ({
   );
   const body = page.getByRole("textbox", { name: "Body" });
   await expect(body).toHaveCSS("font-family", /^Georgia,/u);
+  await expect(page.getByRole("combobox", { name: "Node state" })).toHaveCSS(
+    "height",
+    "24px",
+  );
   const related = page.getByRole("complementary", { name: "Related cards" });
   const [stamp, cardName] = await Promise.all([
     related.getByText("R", { exact: true }).boundingBox(),
@@ -180,6 +184,40 @@ test("project list separates language and time and the landing carries its headi
   await capture(page, "look-project-empty-1366x768");
   await page.setViewportSize({ width: 1920, height: 1080 });
   await capture(page, "look-project-empty-1920x1080");
+  expect(violations).toEqual([]);
+});
+
+test("keeps the receipt in view without moving header shortcuts", async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const violations = await openFixture(page, request, "?look-shell&lang=en");
+  const header = page.getByRole("banner");
+  const main = page.getByRole("main");
+  const shortcut = header.getByRole("button", { name: "Add idea" });
+  const label = header.getByText(/^A very long name/u);
+  await expect(label).toHaveAttribute("title", /^A very long name/u);
+  await expect(label).toHaveCSS("-webkit-line-clamp", "2");
+  await expect(header).toHaveCSS("height", "66px");
+  await expect(main).toHaveCSS("display", "block");
+  expect(
+    (await main.getByText("First short paragraph.").boundingBox())?.height,
+  ).toBeLessThan(60);
+  const disabled = main.getByRole("button", { name: "Delete draft" });
+  await expect(disabled).toBeDisabled();
+  await expect(disabled).toHaveCSS("text-decoration-line", "none");
+  await expect(disabled).toHaveCSS("background-color", "rgb(245, 240, 236)");
+
+  const before = await shortcut.boundingBox();
+  await main.getByRole("button", { name: "Show long content" }).click();
+  await main.getByRole("button", { name: "Save at the bottom" }).click();
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  const receipt = header.getByRole("status");
+  await expect(receipt).toHaveText("✓ Saved");
+  await expect(receipt).toBeInViewport();
+  expect((await shortcut.boundingBox())?.x).toBeCloseTo(before?.x ?? 0);
+  expect((await header.boundingBox())?.y).toBe(0);
   expect(violations).toEqual([]);
 });
 
