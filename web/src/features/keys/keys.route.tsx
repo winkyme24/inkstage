@@ -186,6 +186,7 @@ function KeysScreen() {
         ) : (
           <DataTable
             compact
+            hideCaption
             caption={t("keys:title")}
             rows={rows}
             rowId={(row) => row.id}

@@ -1,7 +1,7 @@
 {
   "title": "Model keys",
   "add": "Add a model key",
-  "storage": "Keys are encrypted and stored in this Inkstage installation’s database. Anyone with both the database and the master key can read them.",
+  "storage": "Inkstage stores encrypted keys in its database. Anyone with both the database and the master key can read them.",
   "empty": "No model keys yet",
   "emptyHelp": "Add a model key to choose which models Inkstage uses when you ask for help.",
   "missing": "This key is not available on this page.",
@@ -28,7 +28,8 @@
   "noModel": "No model set",
   "priceAfterSave": "Pricing status available after saving",
   "priced": "Price configured",
-  "unpriced": "No price configured. The limit cannot work for this model until input and output prices are set in the server pricing file.",
+  "unpriced": "No price configured",
+  "unpricedCap": "The limit cannot work for an unpriced model until its input and output prices are set in the server pricing file.",
   "unreliableCap": "Some calls this month had unknown costs. The cap may be reached later than shown.",
   "capInFlight": "Calls in progress may exceed the limit.",
   "enabled": "Enabled",

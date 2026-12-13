@@ -88,6 +88,14 @@ export function CredentialForm({
   const needsKey = !saved || replacing;
   const canTest =
     enabled && (needsKey || (saved.status !== "invalid" && !saved.unreadable));
+  const hasUnpricedModel =
+    saved &&
+    tiers.some((tier) => {
+      const model = models[tier].trim();
+      return (
+        model && model === saved.tier_models?.[tier] && !saved.priced[tier]
+      );
+    });
   const fields = saveError ? fieldErrors(saveError, i18n, editableFields) : {};
   const selectedPreset =
     presetIndex === "" ? undefined : presets[Number(presetIndex)];
@@ -494,6 +502,7 @@ export function CredentialForm({
                   </li>
                 ))}
               </ul>
+              {hasUnpricedModel && <p>{t("keys:unpricedCap")}</p>}
               {saved?.cap_unreliable && <p>{t("keys:unreliableCap")}</p>}
               {cap && <p>{t("keys:capInFlight")}</p>}
             </div>
