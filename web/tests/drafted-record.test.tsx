@@ -63,7 +63,11 @@ function editor(
   load: () => Promise<RecordValue>,
   write: (draft: Draft<Fields>, conflict?: RecordValue) => Promise<RecordValue>,
   record = snapshot,
-  options: { versioned?: boolean; automatic?: boolean } = {},
+  options: {
+    versioned?: boolean;
+    automatic?: boolean;
+    missingIsDeleted?: boolean;
+  } = {},
 ) {
   return renderHook(() =>
     useDraftedRecord({
@@ -316,6 +320,47 @@ it("does not repeat an unversioned write whose outcome is unknown", async () => 
   );
   view.unmount();
 });
+
+it.each([401, 404])(
+  "keeps refused manual creation retryable after HTTP %s",
+  async (status) => {
+    await initializeI18n("en");
+    const record = { body: "", revision: 0 };
+    const store = new DraftStore("current", backingStorage()().storage);
+    const saved = { body: "New text", revision: 1 };
+    const write = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new ApiError(status, "refused", "Creation refused"),
+      )
+      .mockResolvedValueOnce(saved);
+    const options = { versioned: false, missingIsDeleted: false };
+    const first = editor(store, async () => record, write, record, options);
+    act(() => first.result.current.update("body", saved.body));
+    await act(async () => {
+      expect(await first.result.current.flushDraft()).toEqual({
+        status: "unsaved",
+        reason: "failed",
+      });
+    });
+    expect(first.result.current.status).toMatchObject({
+      state: "failed",
+      reason: "Creation refused",
+    });
+    first.unmount();
+
+    const reopened = editor(store, async () => record, write, record, options);
+    expect(reopened.result.current.draft?.retryRequired).toBe(false);
+    expect(reopened.result.current.values.body).toBe(saved.body);
+    await act(async () => {
+      expect(await reopened.result.current.flushDraft()).toEqual({
+        status: "confirmed",
+        record: saved,
+      });
+    });
+    expect(write).toHaveBeenCalledTimes(2);
+  },
+);
 
 it("still offers a conflict when an unversioned adapter detects a changed record", async () => {
   await initializeI18n("en");

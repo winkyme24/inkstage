@@ -48,6 +48,7 @@ type Editor<Fields extends DraftFields, RecordType> = {
   immediate?: readonly (keyof Fields)[];
   automatic?: boolean;
   versioned?: boolean;
+  missingIsDeleted?: boolean;
   suspended?: boolean;
   deleted?: boolean;
   describeError?: (error: unknown, draft: Draft<Fields>) => string | undefined;
@@ -76,6 +77,7 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
   immediate,
   automatic = true,
   versioned = true,
+  missingIsDeleted = true,
   suspended,
   deleted = false,
   describeError,
@@ -100,7 +102,7 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
           state: "failed",
           reason: draft.retryRequired
             ? t("drafts:checkUnknown")
-            : t("drafts:autosavePaused"),
+            : t(automatic ? "drafts:autosavePaused" : "drafts:actionFailed"),
         }
       : draft
         ? { state: "unsaved" }
@@ -213,7 +215,7 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
             state: "failed",
             reason: failed.retryRequired
               ? t("drafts:checkUnknown")
-              : t("drafts:autosavePaused"),
+              : t(automatic ? "drafts:autosavePaused" : "drafts:actionFailed"),
           });
           autoBlocked.current = true;
           resumeOnEdit.current = !failed.retryRequired;
@@ -251,7 +253,7 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
           setTiming((value) => value + 1);
         published.current?.();
       }, scope),
-    [scope, store, t],
+    [automatic, scope, store, t],
   );
   useEffect(() => {
     const snapshot = current.current;
@@ -461,7 +463,9 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
       setStatus({
         state: "failed",
         reason:
-          snapshot.retryRequired || !isConfirmedDraftRefusal(failure)
+          !automatic ||
+          snapshot.retryRequired ||
+          !isConfirmedDraftRefusal(failure)
             ? reason
             : `${reason} ${t("drafts:autosavePaused")}`,
         onRetry: () => void save(),
@@ -470,6 +474,7 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
       setErrors(errorFields?.(failure, snapshot) ?? {});
       if (failure instanceof ApiError) {
         if (
+          missingIsDeleted &&
           (failure.code === "not_found" || failure.status === 404) &&
           !store.isFlushing()
         )
@@ -526,6 +531,7 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
       }
       if (resolution || customWrite) throw failure;
       const reasonCode =
+        missingIsDeleted &&
         failure instanceof ApiError &&
         (failure.code === "not_found" || failure.status === 404)
           ? "deleted"

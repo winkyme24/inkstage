@@ -13,7 +13,7 @@ import { http, HttpResponse } from "msw";
 import { expect, it, vi } from "vitest";
 import { createApi } from "../src/api/client";
 import type { components } from "../src/api/schema";
-import { incompleteRows } from "../src/features/cards/card-data";
+import { cardResource, incompleteRows } from "../src/features/cards/card-data";
 import "../src/features/cards/cards.route";
 import { getDraftStore } from "../src/shared/draft-store";
 import {
@@ -200,6 +200,7 @@ it("keeps failed text when switching cards", async () => {
   expect(
     await screen.findByText(/The draft cannot be saved yet\./u),
   ).toBeVisible();
+  expect(screen.queryByText(/Automatic saving/u)).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: lookout.name }));
   expect(
     await screen.findByRole("heading", { name: lookout.name }),
@@ -208,6 +209,105 @@ it("keeps failed text when switching cards", async () => {
   expect(await screen.findByLabelText("Summary")).toHaveValue(
     "Sample unsaved work.",
   );
+});
+
+it.each([401, 404, 422])(
+  "can save a new card again after HTTP %s",
+  async (status) => {
+    mockProject();
+    const created = { ...pilot, name: "New pilot", revision: 1 };
+    const post = vi
+      .fn()
+      .mockReturnValueOnce(
+        error(
+          status,
+          status === 401
+            ? "auth.authentication_required"
+            : status === 404
+              ? "not_found"
+              : "refused",
+          "Could not create the card.",
+        ),
+      )
+      .mockImplementation(() => HttpResponse.json(created, { status: 201 }));
+    server.use(
+      lists(),
+      http.get(url(collection + "/:id"), () => HttpResponse.json(created)),
+      http.post(url(collection), post),
+    );
+    const first = await renderWithProviders({ path: `${route}/new` });
+    fireEvent.change(await screen.findByLabelText("Name"), {
+      target: { value: created.name },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    if (status === 401) {
+      expect(
+        await screen.findByRole("heading", { name: "Sign in" }),
+      ).toBeVisible();
+    } else {
+      expect(
+        await screen.findByText("Could not create the card."),
+      ).toBeVisible();
+      expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+    }
+    first.unmount();
+
+    await renderWithProviders({ path: `${route}/new` });
+    expect(await screen.findByLabelText("Name")).toHaveValue(created.name);
+    expect(screen.queryByRole("button", { name: "Create anyway" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+    expect(
+      await screen.findByRole("heading", { name: created.name }),
+    ).toBeVisible();
+  },
+);
+
+it("keeps an uncertain card creation protected after reopening and retries only explicitly", async () => {
+  mockProject();
+  const created = {
+    ...pilot,
+    name: "New pilot",
+    summary: "Invented sample",
+    revision: 1,
+  };
+  const post = vi
+    .fn()
+    .mockImplementationOnce(() => HttpResponse.error())
+    .mockImplementation(() => HttpResponse.json(created, { status: 201 }));
+  server.use(
+    lists(),
+    http.get(url(collection + "/:id"), () => HttpResponse.json(created)),
+    http.post(url(collection), post),
+  );
+  const first = await renderWithProviders({ path: `${route}/new` });
+  fireEvent.change(await screen.findByLabelText("Name"), {
+    target: { value: created.name },
+  });
+  fireEvent.change(screen.getByLabelText("Summary"), {
+    target: { value: created.summary },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(await screen.findByText(/This card may already exist/u)).toBeVisible();
+  first.unmount();
+
+  await renderWithProviders({ path: `${route}/new` });
+  expect(await screen.findByLabelText("Summary")).toHaveValue(created.summary);
+  expect(
+    screen.getByRole("link", { name: "Check the card list" }),
+  ).toHaveAttribute("href", route);
+  expect(screen.getByRole("button", { name: "Copy all text" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  fireEvent.keyDown(screen.getByLabelText("Summary"), {
+    key: "s",
+    ctrlKey: true,
+  });
+  expect(post).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole("button", { name: "Create anyway" }));
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+  expect(
+    await screen.findByRole("heading", { name: created.name }),
+  ).toBeVisible();
 });
 
 it("rebases newer typing after an explicitly requested save", async () => {
@@ -265,7 +365,9 @@ it("compares the latest card with the draft after a revision conflict", async ()
   let current = pilot;
   server.use(
     lists(),
-    http.get(url(collection + "/:id"), () => HttpResponse.json(current)),
+    http.get(url(collection + "/:id"), ({ params }) =>
+      HttpResponse.json(params.id === lookout.id ? lookout : current),
+    ),
   );
   const write = vi.fn(async ({ request }: { request: Request }) => {
     const body = await request.json();
@@ -279,19 +381,71 @@ it("compares the latest card with the draft after a revision conflict", async ()
     return HttpResponse.json(current);
   });
   server.use(http.patch(url(collection + "/:id"), write));
+  const store = await getDraftStore();
+  store.write(
+    {
+      accountId: account.id,
+      projectId: project.id,
+      resource: cardResource,
+      resourceId: pilot.id,
+    },
+    pilot.revision,
+    pilot.name,
+    { "data.relations": [{ entity_id: lookout.id, label: "Old shipmate" }] },
+  );
   await renderWithProviders({ path: `${route}/${pilot.id}` });
   fireEvent.change(await screen.findByLabelText("Summary"), {
     target: { value: "My card draft." },
   });
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
-  const dialog = await screen.findByRole("dialog");
+  const dialog = await screen.findByRole("dialog", {
+    name: /Harbour pilot.*has changed/u,
+  });
   expect(within(dialog).getByText("My card draft.")).toBeVisible();
   expect(within(dialog).getByText("Another author's save.")).toBeVisible();
+  expect(
+    await within(dialog).findByText("Hill lookout · Old shipmate"),
+  ).toBeVisible();
+  expect(within(dialog).queryByText(new RegExp(lookout.id, "u"))).toBeNull();
   fireEvent.click(
     within(dialog).getByRole("button", { name: "Keep my draft" }),
   );
   expect(await screen.findByText("Revision 6")).toBeVisible();
   expect(write).toHaveBeenCalledTimes(2);
+});
+
+it("focuses Restore after deletion and explains how to reopen the draft on a missing card", async () => {
+  mockProject();
+  let deleted = false;
+  server.use(
+    lists(),
+    http.get(url(collection + "/:id"), () =>
+      deleted
+        ? error(404, "not_found", "Card not found.")
+        : HttpResponse.json(pilot),
+    ),
+    http.delete(url(collection + "/:id"), () => {
+      deleted = true;
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  const first = await renderWithProviders({ path: `${route}/${pilot.id}` });
+  fireEvent.change(await screen.findByLabelText("Summary"), {
+    target: { value: "Retain this draft." },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
+  const restore = await screen.findByRole("button", { name: "Restore" });
+  await waitFor(() => expect(restore).toHaveFocus());
+  first.unmount();
+
+  await renderWithProviders({ path: `${route}/${pilot.id}` });
+  expect(
+    await screen.findByText(
+      /Restore the card from Recently deleted to reopen it/u,
+    ),
+  ).toBeVisible();
 });
 
 it("shows a retryable load error inside the cards workspace", async () => {

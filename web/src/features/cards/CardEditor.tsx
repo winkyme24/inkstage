@@ -1,6 +1,6 @@
-import { QuietAction, PrimaryAction } from "../../shared/Actions";
-import { useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { QuietAction, PrimaryAction, QuietLink } from "../../shared/Actions";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, fieldErrors } from "../../api/errors";
 import { useApi } from "../../shell/api-context";
@@ -39,6 +39,10 @@ import styles from "./Cards.module.css";
 
 const revision = (card: Card) => card.revision;
 
+function isReferenceField(key: string) {
+  return key === "data.parent_place_id" || key === "data.initial_holder_id";
+}
+
 export function CardEditor({
   card,
   scope,
@@ -61,6 +65,8 @@ export function CardEditor({
   const api = useApi();
   const cache = useQueryClient();
   const [saving, setSaving] = useState(false);
+  const creatingRequest = useRef(false);
+  const retryApproved = useRef(false);
   const [discardFailed, setDiscardFailed] = useState(false);
   const [copyError, setCopyError] = useState("");
   const [controlsRemoved, setControlsRemoved] = useState(false);
@@ -76,6 +82,8 @@ export function CardEditor({
     title: (fields) => string(fields.name) || card.name || t("cards:newCard"),
     automatic: false,
     versioned: !creating,
+    missingIsDeleted: !creating,
+    reviewUnknown: async () => (retryApproved.current ? "retry" : undefined),
     async load() {
       if (creating) {
         void cache.invalidateQueries({ queryKey: cardKeys.all(projectId) });
@@ -140,12 +148,13 @@ export function CardEditor({
       field.startsWith("data.") ||
       ["provenance", "sources", "secret"].includes(field),
   );
-  const canSave =
+  const uncertainCreation = creating && Boolean(draft?.retryRequired);
+  const ready =
     changed.some((field) => field !== "note") &&
     !saving &&
     !unfinished &&
-    (!creating ||
-      (Boolean(string(get("name")).trim()) && !draft?.retryRequired));
+    (!creating || Boolean(string(get("name")).trim()));
+  const canSave = ready && !uncertainCreation;
 
   function update(field: string, value: DraftValue) {
     const next = typeof value === "string" ? clean(value) : value;
@@ -153,8 +162,11 @@ export function CardEditor({
     editor.update(field, next);
   }
 
-  async function save() {
-    if (!canSave) return;
+  async function save(retryCreation = false) {
+    if (!ready || (uncertainCreation && !retryCreation)) return;
+    if (creatingRequest.current) return;
+    creatingRequest.current = true;
+    retryApproved.current = creating && uncertainCreation && retryCreation;
     setSaving(true);
     try {
       if (!creating) {
@@ -165,25 +177,71 @@ export function CardEditor({
       if (result.status === "confirmed" && result.record.id !== newCard)
         onSaved(result.record);
     } finally {
+      creatingRequest.current = false;
+      retryApproved.current = false;
       setSaving(false);
     }
   }
 
-  const comparison = Object.entries(draft?.fields ?? {}).map(
-    ([key, value]) => ({
-      label: labels[key] ?? t("cards:details"),
-      mine: displayValue(value),
-      current:
-        conflict && conflict !== "deleted"
-          ? displayValue(fieldValue(conflict, key))
-          : "",
-    }),
+  const entries = Object.entries(draft?.fields ?? {});
+  const compared = conflict && conflict !== "deleted" ? conflict : undefined;
+  const comparisonIds = new Set<string>();
+  if (compared && editor.conflict.open) {
+    for (const [key, value] of entries) {
+      for (const candidate of [value, fieldValue(compared, key)]) {
+        if (key === "data.relations") {
+          for (const relation of rows(candidate)) {
+            const id = string(relation.entity_id);
+            if (id && !relation.missing) comparisonIds.add(id);
+          }
+        } else if (isReferenceField(key) && string(candidate)) {
+          comparisonIds.add(string(candidate));
+        }
+      }
+    }
+  }
+  const referenceIds = [...comparisonIds];
+  const references = useQueries({
+    queries: referenceIds.map((id) => ({
+      queryKey: cardKeys.detail(projectId, id),
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        loadCard(api, projectId, id, signal),
+    })),
+  });
+  const names = new Map(
+    referenceIds.map((id, index) => [
+      id,
+      references[index].data?.name ??
+        t(references[index].isError ? "cards:missing" : "common:loading"),
+    ]),
   );
+  const name = (id: unknown, missing?: unknown) =>
+    string(id)
+      ? missing
+        ? t("cards:missing")
+        : (names.get(string(id)) ?? "")
+      : "";
+  function comparisonValue(key: string, value: unknown) {
+    if (key === "data.relations")
+      return rows(value)
+        .map((rel) =>
+          [name(rel.entity_id, rel.missing), string(rel.label)]
+            .filter(Boolean)
+            .join(" · "),
+        )
+        .join("\n");
+    return isReferenceField(key) ? name(value) : displayValue(value);
+  }
 
   async function copyDraft() {
     try {
       await navigator.clipboard.writeText(
-        comparison.map(({ label, mine }) => `${label}\n${mine}`).join("\n\n"),
+        entries
+          .map(
+            ([key, value]) =>
+              `${labels[key] ?? t("cards:details")}\n${displayValue(value)}`,
+          )
+          .join("\n\n"),
       );
       setCopyError("");
     } catch {
@@ -307,12 +365,30 @@ export function CardEditor({
         />
       </fieldset>
       {unfinished && <Notice>{t("cards:finishRows")}</Notice>}
-      {status.state === "failed" && (
-        <Notice tone="warning">
-          {creating && draft?.retryRequired
-            ? t("cards:checkCreation")
-            : status.reason}
+      {uncertainCreation ? (
+        <Notice
+          tone="warning"
+          action={
+            <div className={styles.inline}>
+              <QuietLink
+                to={`/p/${projectId}/cards`}
+                target="_blank"
+                rel="noopener"
+              >
+                {t("cards:checkCardList")}
+              </QuietLink>
+              <QuietAction type="button" onClick={() => void copyDraft()}>
+                {t("cards:copyAllText")}
+              </QuietAction>
+            </div>
+          }
+        >
+          {t("cards:checkCreation")}
         </Notice>
+      ) : (
+        status.state === "failed" && (
+          <Notice tone="warning">{status.reason}</Notice>
+        )
       )}
       <footer className={styles.footer}>
         {!creating && (
@@ -345,6 +421,15 @@ export function CardEditor({
           >
             {t("cards:history")}
           </button>
+        )}
+        {uncertainCreation && (
+          <QuietAction
+            type="button"
+            disabled={!ready}
+            onClick={() => void save(true)}
+          >
+            {t("cards:createAnyway")}
+          </QuietAction>
         )}
         <PrimaryAction
           type="button"
@@ -382,7 +467,12 @@ export function CardEditor({
         conflict &&
         editor.conflict.open && (
           <ConflictDialog
-            fields={comparison}
+            title={t("cards:conflictTitle", { name: conflict.name })}
+            fields={entries.map(([key, value]) => ({
+              label: labels[key] ?? t("cards:details"),
+              mine: comparisonValue(key, value),
+              current: comparisonValue(key, fieldValue(conflict, key)),
+            }))}
             lang={language}
             onClose={editor.conflict.close}
             keepMine={async () => {

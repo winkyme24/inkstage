@@ -188,7 +188,8 @@ export function Cards() {
   const [navigationError, setNavigationError] = useState(false);
   const [hasNewDraft, setHasNewDraft] = useState(false);
   const workspace = useRef<HTMLDivElement>(null);
-  const createButton = useRef<HTMLButtonElement>(null);
+  const restoreButton = useRef<HTMLButtonElement>(null);
+  const deletedSuccessfully = useRef(false);
   const scroller = useRef<HTMLDivElement>(null);
   const restoreScroll = useRef(0);
   const base = `/p/${project.id}/cards`;
@@ -282,6 +283,7 @@ export function Cards() {
   }
 
   function open(next: Action) {
+    deletedSuccessfully.current = false;
     setActionError("");
     setActionStale(false);
     setAction(next);
@@ -297,9 +299,9 @@ export function Cards() {
         await api.DELETE("/api/projects/{project_id}/entities/{entity_id}", {
           params: { path, query: { revision: action.card.revision } },
         });
+        deletedSuccessfully.current = true;
         setDeletedReceipt(action.card);
         void navigate(base);
-        window.requestAnimationFrame(() => createButton.current?.focus());
       } else if (action.kind === "restore") {
         await api.POST(
           "/api/projects/{project_id}/entities/{entity_id}/restore",
@@ -364,6 +366,10 @@ export function Cards() {
   const selected = id === newCard ? blank : detail.data;
   const visibleCard = trash ? undefined : selected?.id;
   useEffect(() => {
+    if (!id && !action && deletedReceipt && deletedSuccessfully.current)
+      restoreButton.current?.focus();
+  }, [id, action, deletedReceipt]);
+  useEffect(() => {
     if (
       !visibleCard ||
       !workspace.current ||
@@ -421,7 +427,6 @@ export function Cards() {
             <button
               type="button"
               className={styles.create}
-              ref={createButton}
               onClick={() => choose(newCard)}
             >
               {hasNewDraft ? t("cards:newCardDraft") : t("cards:addCard")}
@@ -457,6 +462,7 @@ export function Cards() {
           <Notice
             action={
               <QuietAction
+                ref={restoreButton}
                 onClick={() => open({ kind: "restore", card: deletedReceipt })}
               >
                 {t("cards:restore")}
@@ -535,6 +541,11 @@ export function Cards() {
                 if (!store.data) void store.refetch();
               }}
             >
+              {detail.error instanceof ApiError &&
+                detail.error.status === 404 &&
+                Boolean(store.data?.list(user.id, scope).length) && (
+                  <Notice>{t("cards:restoreBringsDraft")}</Notice>
+                )}
               <QuietAction type="button" onClick={() => choose()}>
                 {t("cards:backToCards")}
               </QuietAction>
@@ -587,6 +598,9 @@ export function Cards() {
         <ConfirmDialog
           open
           busy={busy}
+          restoreFocus={() =>
+            deletedSuccessfully.current ? restoreButton.current : undefined
+          }
           onOpenChange={(value) => {
             if (!value) setAction(undefined);
           }}

@@ -62,7 +62,7 @@
   "discardFailed": "The draft could not be removed. Your text is still here.",
   "finishRows": "Complete or remove unfinished rows. Give each relation a target and a name, each source a title, and each extra field a unique name.",
   "draftNotStored": "The draft could not be kept on this device. Save or copy it before leaving the card.",
-  "deletedDraft": "This card was deleted. Your draft is still here and you can copy it.",
+  "deletedDraft": "This card was deleted. Your draft is still here. It will reopen when you restore the card from Recently deleted.",
   "noMatches": "No cards found.",
   "trash": "Recently deleted",
   "emptyTrash": "No deleted cards",
@@ -89,11 +89,16 @@
   "localDraft": "Draft on this device",
   "newCardDraft": "New card draft",
   "lockedKind": "Remove the kind-specific edits to change the kind.",
-  "checkCreation": "The creation could not be confirmed. Check the card list for this name before starting again. Your draft is still here.",
+  "checkCreation": "This card may already exist. Check the card list before creating it again. Your draft is still here.",
   "retainedDraft": "Your local draft will remain available after restoring this revision.",
   "sourceUrlError": "Enter a URL beginning with http:// or https://.",
   "parentCycle": "Choose a parent outside the descendants of this place.",
   "deletedReceipt": "Card moved to Recently deleted.",
   "reviewTrash": "Close this dialog and review Recently deleted before trying again.",
-  "restorePlaceCycle": "Restoring this place would create a loop in the place hierarchy."
+  "restorePlaceCycle": "Restoring this place would create a loop in the place hierarchy.",
+  "restoreBringsDraft": "Your draft is still on this device. Restore the card from Recently deleted to reopen it.",
+  "checkCardList": "Check the card list",
+  "createAnyway": "Create anyway",
+  "copyAllText": "Copy all text",
+  "conflictTitle": "?{{name}}? has changed"
 }
