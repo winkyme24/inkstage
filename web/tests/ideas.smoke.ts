@@ -149,6 +149,17 @@ for (const locale of ["en", "zh-CN"] as const) {
         await expect(
           page.getByRole("textbox", { name: text.draft }),
         ).toHaveValue(text.typed);
+        await expect(page.getByText(text.text, { exact: true })).toBeVisible();
+        for (const sample of text.samples) {
+          await expect(
+            page.getByText(sample.text, { exact: true }),
+          ).toBeVisible();
+          for (const tag of sample.tags) {
+            await expect(
+              page.getByRole("button", { name: tag, exact: true }),
+            ).toBeVisible();
+          }
+        }
         await captureState(page, name, "loaded");
         const row = page.getByRole("listitem").filter({ hasText: text.text });
         await row.getByRole("button", { name: text.convert }).press("Enter");
