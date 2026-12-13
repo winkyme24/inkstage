@@ -7,7 +7,12 @@ from pydantic import Field, ValidationError, field_validator
 from app.core.errors import AppError
 from app.core.user_text import UserText
 from app.db.models import OutlineNode
-from app.services.assist.adoption_records import AdoptionEffects, Created, PiecePlaced
+from app.services.assist.adoption_records import (
+    AdoptionEffects,
+    Location,
+    NodeCreated,
+    PiecePlaced,
+)
 from app.services.entity_data import invalid_field
 from app.services.outline import OutlineBranch, OutlineStore
 from app.services.outline_data import (
@@ -220,7 +225,7 @@ async def apply_ordering(
 
     ids = {key: live[key].id for key in placed}
     applied: list[OutlineBranch] = []
-    effects = AdoptionEffects()
+    effects = AdoptionEffects(schema_version=2)
     for move in data.moves:
         after = ids[move.after_id] if move.after_id is not None else None
         placement = await store.arrange_placement(move.parent_id, after)
@@ -246,6 +251,15 @@ async def apply_ordering(
             )
             gap = branches[0].node
             ids[move.gap] = gap.id
-            effects.nodes_created.append(Created(id=gap.id, revision=gap.revision))
+            effects.nodes_created.append(NodeCreated(id=gap.id, revision=gap.revision))
             applied.extend(branches)
+    locations = {
+        node.id: Location(parent_id=node.parent_id, position=node.position)
+        for branch in applied
+        for node in branch.walk()
+    }
+    for created in effects.nodes_created:
+        created.location = locations[created.id]
+    for placed_piece in effects.pieces_placed:
+        placed_piece.location = locations[placed_piece.node_id]
     return applied, effects

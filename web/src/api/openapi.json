@@ -86,6 +86,26 @@
             "title": "Pieces Placed",
             "type": "integer"
           },
+          "preview": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UndoPreview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UndoReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "run_id": {
             "anyOf": [
               {
@@ -126,7 +146,9 @@
           "pieces_placed",
           "anchor_fixed",
           "gap_replaced",
-          "effects"
+          "effects",
+          "preview",
+          "report"
         ],
         "title": "AdoptionDetail",
         "type": "object"
@@ -404,6 +426,15 @@
           "outline",
           "node",
           "span"
+        ],
+        "type": "string"
+      },
+      "AnchorOutcome": {
+        "enum": [
+          "restored",
+          "shared",
+          "kept",
+          "gone"
         ],
         "type": "string"
       },
@@ -962,7 +993,7 @@
           "gap_replaced": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/GapReplaced"
+                "$ref": "#/components/schemas/GapDetail"
               },
               {
                 "type": "null"
@@ -995,6 +1026,66 @@
         ],
         "title": "EffectIds",
         "type": "object"
+      },
+      "EffectPreview": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/UndoEffectKind"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UndoEffectReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "replacing_adoption_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replacing Adoption Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/EffectStatus"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "status"
+        ],
+        "title": "EffectPreview",
+        "type": "object"
+      },
+      "EffectStatus": {
+        "enum": [
+          "untouched",
+          "changed",
+          "gone"
+        ],
+        "type": "string"
       },
       "EntityContent": {
         "additionalProperties": false,
@@ -1709,6 +1800,138 @@
         "title": "FleshOutContent",
         "type": "object"
       },
+      "GapDestination": {
+        "additionalProperties": false,
+        "properties": {
+          "after_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After Id"
+          },
+          "before_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before Id"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "unplaced": {
+            "title": "Unplaced",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "unplaced",
+          "parent_id",
+          "after_id",
+          "before_id"
+        ],
+        "title": "GapDestination",
+        "type": "object"
+      },
+      "GapDetail": {
+        "properties": {
+          "next_sibling_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Sibling Id"
+          },
+          "next_sibling_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EffectStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "node_id": {
+            "format": "uuid",
+            "title": "Node Id",
+            "type": "string"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "parent_status": {
+            "$ref": "#/components/schemas/GapParent"
+          },
+          "previous_sibling_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Sibling Id"
+          },
+          "previous_sibling_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EffectStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "node_id",
+          "parent_id",
+          "parent_status",
+          "previous_sibling_id",
+          "previous_sibling_status",
+          "next_sibling_id",
+          "next_sibling_status"
+        ],
+        "title": "GapDetail",
+        "type": "object"
+      },
       "GapKey": {
         "maxLength": 100,
         "minLength": 1,
@@ -1762,6 +1985,25 @@
         "title": "GapMove",
         "type": "object"
       },
+      "GapOutcome": {
+        "enum": [
+          "restored",
+          "restored_elsewhere",
+          "kept",
+          "gone"
+        ],
+        "type": "string"
+      },
+      "GapParent": {
+        "enum": [
+          "root",
+          "present",
+          "gone",
+          "unplaced",
+          "depth_limit"
+        ],
+        "type": "string"
+      },
       "GapReading": {
         "additionalProperties": false,
         "properties": {
@@ -1773,60 +2015,6 @@
           "text"
         ],
         "title": "GapReading",
-        "type": "object"
-      },
-      "GapReplaced": {
-        "additionalProperties": false,
-        "properties": {
-          "next_sibling_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Sibling Id"
-          },
-          "node_id": {
-            "format": "uuid",
-            "title": "Node Id",
-            "type": "string"
-          },
-          "parent_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Parent Id"
-          },
-          "previous_sibling_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Previous Sibling Id"
-          }
-        },
-        "required": [
-          "node_id",
-          "parent_id",
-          "previous_sibling_id",
-          "next_sibling_id"
-        ],
-        "title": "GapReplaced",
         "type": "object"
       },
       "Genre": {
@@ -2380,6 +2568,41 @@
         "title": "JustifyContent",
         "type": "object"
       },
+      "KeptEffect": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/UndoEffectKind"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/UndoEffectReason"
+          },
+          "replacing_adoption_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replacing Adoption Id"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "reason"
+        ],
+        "title": "KeptEffect",
+        "type": "object"
+      },
       "Leftover": {
         "additionalProperties": false,
         "properties": {
@@ -2462,6 +2685,48 @@
           "assistant"
         ],
         "type": "string"
+      },
+      "MetaResponse": {
+        "properties": {
+          "default_locale": {
+            "$ref": "#/components/schemas/Locale"
+          },
+          "public_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Public Url"
+          },
+          "setup_required": {
+            "title": "Setup Required",
+            "type": "boolean"
+          },
+          "supported_locales": {
+            "items": {
+              "$ref": "#/components/schemas/Locale"
+            },
+            "title": "Supported Locales",
+            "type": "array"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "setup_required",
+          "public_url",
+          "supported_locales",
+          "default_locale"
+        ],
+        "title": "MetaResponse",
+        "type": "object"
       },
       "MissingEntity": {
         "properties": {
@@ -4515,6 +4780,184 @@
         "title": "TreeNode",
         "type": "object"
       },
+      "UndoEffectKind": {
+        "enum": [
+          "node",
+          "card",
+          "piece",
+          "anchor",
+          "gap"
+        ],
+        "type": "string"
+      },
+      "UndoEffectReason": {
+        "enum": [
+          "edited",
+          "moved",
+          "has_children",
+          "referenced",
+          "replaced"
+        ],
+        "type": "string"
+      },
+      "UndoPreview": {
+        "additionalProperties": false,
+        "properties": {
+          "anchor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnchorOutcome"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "complete": {
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "effects": {
+            "items": {
+              "$ref": "#/components/schemas/EffectPreview"
+            },
+            "title": "Effects",
+            "type": "array"
+          },
+          "gap": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GapOutcome"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "gap_destination": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GapDestination"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "gap_parent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GapParent"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "anchor",
+          "gap",
+          "complete",
+          "effects",
+          "gap_parent"
+        ],
+        "title": "UndoPreview",
+        "type": "object"
+      },
+      "UndoReport": {
+        "additionalProperties": false,
+        "properties": {
+          "anchor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnchorOutcome"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "complete": {
+            "title": "Complete",
+            "type": "boolean"
+          },
+          "gap": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GapOutcome"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "gap_destination": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GapDestination"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kept": {
+            "items": {
+              "$ref": "#/components/schemas/KeptEffect"
+            },
+            "title": "Kept",
+            "type": "array"
+          },
+          "removed_entity_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Removed Entity Ids",
+            "type": "array"
+          },
+          "removed_node_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Removed Node Ids",
+            "type": "array"
+          },
+          "unplaced_node_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Unplaced Node Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "anchor",
+          "gap",
+          "complete",
+          "removed_node_ids",
+          "removed_entity_ids",
+          "unplaced_node_ids",
+          "kept"
+        ],
+        "title": "UndoReport",
+        "type": "object"
+      },
+      "UndoRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "keep_edited": {
+            "default": false,
+            "title": "Keep Edited",
+            "type": "boolean"
+          }
+        },
+        "title": "UndoRequest",
+        "type": "object"
+      },
       "Unit": {
         "enum": [
           "token_in",
@@ -5542,6 +5985,24 @@
         "summary": "Summary"
       }
     },
+    "/api/meta": {
+      "get": {
+        "operationId": "meta_api_meta_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetaResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Meta"
+      }
+    },
     "/api/model-presets": {
       "get": {
         "operationId": "list_model_presets_api_model_presets_get",
@@ -6026,6 +6487,73 @@
           }
         },
         "summary": "Show Adoption"
+      }
+    },
+    "/api/projects/{project_id}/assist/adoptions/{adoption_id}/undo": {
+      "post": {
+        "operationId": "undo_api_projects__project_id__assist_adoptions__adoption_id__undo_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "adoption_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Adoption Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/UndoRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Data"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UndoReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Undo"
       }
     },
     "/api/projects/{project_id}/assist/runs": {

@@ -12,6 +12,12 @@
       "node": "Outline node",
       "span": "Outline span"
     },
+    "AnchorOutcome": {
+      "gone": "Anchor gone",
+      "kept": "Anchor kept",
+      "restored": "Anchor restored",
+      "shared": "Anchor shared by another adoption"
+    },
     "CallStatus": {
       "ok": "Succeeded",
       "error": "Failed",
@@ -33,6 +39,11 @@
       "active": "Active",
       "disabled": "Disabled",
       "invalid": "Did not pass"
+    },
+    "EffectStatus": {
+      "changed": "Changed",
+      "gone": "Gone",
+      "untouched": "Untouched"
     },
     "EntityKind": {
       "character": "Character",
@@ -71,6 +82,19 @@
       "hard": "Major",
       "soft": "Moderate",
       "minor": "Minor"
+    },
+    "GapOutcome": {
+      "gone": "Gap gone",
+      "kept": "Gap kept as is",
+      "restored": "Gap restored",
+      "restored_elsewhere": "Gap restored elsewhere"
+    },
+    "GapParent": {
+      "depth_limit": "At the depth limit",
+      "gone": "Parent gone",
+      "present": "Parent available",
+      "root": "Top level",
+      "unplaced": "Parent unplaced"
     },
     "Genre": {
       "alt_history": "Alternate history",
@@ -228,6 +252,20 @@
       "enrich_cast": "Enrich cast",
       "stress_test": "Stress test",
       "arrange": "Arrange"
+    },
+    "UndoEffectKind": {
+      "anchor": "Anchor",
+      "card": "Card",
+      "gap": "Gap",
+      "node": "Node",
+      "piece": "Piece"
+    },
+    "UndoEffectReason": {
+      "edited": "Edited",
+      "has_children": "Has children",
+      "moved": "Moved",
+      "referenced": "Still referenced",
+      "replaced": "Replaced by another adoption"
     },
     "Unit": {
       "token_in": "Input tokens",

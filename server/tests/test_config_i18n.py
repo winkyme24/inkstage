@@ -68,3 +68,44 @@ def test_locale_keys_and_fallback() -> None:
 def test_invalid_locales(overrides: dict[str, object]) -> None:
     with pytest.raises(ValueError):
         Settings(_env_file=None, **overrides)
+
+
+def test_defaults_without_public_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("PUBLIC_URL", "COOKIE_SECURE", "ALLOWED_ORIGINS"):
+        monkeypatch.delenv(f"INKSTAGE_{name}", raising=False)
+    configured = Settings(_env_file=None)
+    assert configured.public_origin is None
+    assert configured.cookie_secure is True
+    assert configured.allowed_origins == ()
+
+
+def test_explicit_public_url_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("INKSTAGE_PUBLIC_URL", "https://INKSTAGE.EXAMPLE:443/")
+    monkeypatch.setenv("INKSTAGE_ALLOWED_ORIGINS", '["http://localhost:5173"]')
+    monkeypatch.setenv("INKSTAGE_COOKIE_SECURE", "false")
+    monkeypatch.setenv("INKSTAGE_WEB_DIR", "../web/dist")
+    configured = Settings(_env_file=None)
+    assert configured.public_origin == "https://inkstage.example"
+    assert configured.allowed_origins == ("http://localhost:5173",)
+    assert configured.cookie_secure is False
+    assert configured.web_dir == (SERVER_DIR / "../web/dist").resolve()
+
+    monkeypatch.setenv("INKSTAGE_ALLOWED_ORIGINS", "[]")
+    assert Settings(_env_file=None).allowed_origins == ()
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "inkstage.example",
+        "ftp://inkstage.example",
+        "https://account@inkstage.example",
+        "https://inkstage.example/subpath",
+        "https://inkstage.example/?sample",
+        "https://inkstage.example/#sample",
+    ],
+)
+def test_invalid_public_url(monkeypatch: pytest.MonkeyPatch, url: str) -> None:
+    monkeypatch.setenv("INKSTAGE_PUBLIC_URL", url)
+    with pytest.raises(ValueError, match="public_url"):
+        Settings(_env_file=None)
