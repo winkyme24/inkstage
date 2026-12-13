@@ -490,7 +490,11 @@ async def test_ten_scenes_are_dispatched_in_selection_order(app, client, configu
     )
     assert preview["calls"] == 10 and not fake.requests
     run = await adapt(client, project, ids)
-    completed = await terminal(client, run)
+    # Observe completion without running a cost query for every poll of this batch.
+    task = app.state.runner._tasks.get(UUID(run.rsplit("/", 1)[1]))
+    if task is not None:
+        await asyncio.wait_for(asyncio.shield(task), timeout=30)
+    completed = await send(client, "GET", run)
     assert (
         completed["status"] == "succeeded" and completed["anchor"]["scene_ids"] == ids
     )
