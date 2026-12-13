@@ -89,7 +89,7 @@ class DraftResponse(DraftText):
 
 
 class ConflictReplacement(DraftResponse):
-    archived_version_id: UUID
+    archived_version_id: UUID | None
 
 
 class Placement(StrictFields):
@@ -326,7 +326,8 @@ async def replace_draft(
             scene_id, data.revision, data, keep_mine=True
         )
         return ConflictReplacement(
-            **draft_response(draft).model_dump(), archived_version_id=archived.id
+            **draft_response(draft).model_dump(),
+            archived_version_id=archived.id if archived is not None else None,
         )
     return draft_response(
         await versions.replace_draft(scene_id, data.revision, mixed=data)
@@ -352,6 +353,7 @@ async def keep_version(
         _, row = await versions.resolve_conflict(
             scene_id, data.draft_revision, data, keep_mine=False
         )
+        assert row is not None
     else:
         row = await versions.snapshot_draft(scene_id, data.draft_revision, "kept")
     return VersionSummary.model_validate(row)

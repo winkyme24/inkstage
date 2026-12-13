@@ -16,7 +16,7 @@
 >
 > **这一版不做的：**事实、知情、伏笔、吃书分析、"定稿进正史"，都要等抽取实验之后。场次、版本、和节点的关联从第一天起跟着项目包一起导出导入。
 
-Status: **proposed**; approved when this PR is merged. Author: architect. Nothing here is implemented; tasks are cut from section 14 once it is merged.
+Status: **proposed**; approved when this PR is merged. Author: architect. Nothing here is implemented; tasks are cut from section 14 once it is merged. Amended by `text-outputs.md` section 9: the origin `imported`, a working draft per format, `source_version_id` on a version, and what the smaller bundle keeps.
 
 All examples are invented (`AGENTS.md` rule 1).
 
@@ -61,7 +61,7 @@ The author can skip the first step in two ways: write one version from a directi
 ### D3. A version never changes; the author edits a working draft
 `story-layer.md` D5 stands: every take is a new `scene_versions` row and is never updated.
 
-The author does not edit a version. Each scene has one **working draft** (工作稿): the text in the editor, saved as the author types. It becomes a version at five moments, and only these:
+The author does not edit a version. Each scene has one **working draft** (工作稿): the text in the editor, saved as the author types. An empty draft does not produce a version. A draft with text becomes a version at five moments, and only these:
 
 1. the author keeps it ("save as a version");
 2. the author chooses it as the scene's text;

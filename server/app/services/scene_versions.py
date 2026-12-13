@@ -150,10 +150,14 @@ class SceneVersions:
     ) -> SceneDraft:
         scene, old = await self._checked_draft(scene_id, revision)
         if old is not None:
-            data = data.model_copy(
-                update={"parent_ids": [*map(UUID, old.parent_ids), *data.parent_ids]}
-            )
+            data = self._with_existing_parents(data, old)
         return await self._write_draft(scene, old, data, missing=self._missing(old))
+
+    @staticmethod
+    def _with_existing_parents(data: DraftText, old: SceneDraft) -> DraftText:
+        return data.model_copy(
+            update={"parent_ids": [*map(UUID, old.parent_ids), *data.parent_ids]}
+        )
 
     @staticmethod
     def _missing(draft: SceneDraft | None) -> MissingDraftParents:
@@ -212,6 +216,8 @@ class SceneVersions:
         *,
         missing: MissingDraftParents = MissingDraftParents(),
     ) -> SceneVersion:
+        if not data.text:
+            raise invalid_field("body.text", "scene_empty_draft")
         versions = await self._versions(scene.id).list(
             limit=None,
             extra=(
@@ -273,7 +279,7 @@ class SceneVersions:
         else:
             assert mixed is not None
             data = mixed
-        if old is not None:
+        if old is not None and old.text:
             await self._snapshot(
                 scene,
                 self._draft_text(old),
@@ -284,15 +290,18 @@ class SceneVersions:
 
     async def resolve_conflict(
         self, scene_id: UUID, revision: int, local: DraftText, *, keep_mine: bool
-    ) -> tuple[SceneDraft, SceneVersion]:
+    ) -> tuple[SceneDraft, SceneVersion | None]:
         scene, old = await self._checked_draft(scene_id, revision)
         if old is None:
             raise AppError("not_found", 404)
         missing = self._missing(old)
+        local = self._with_existing_parents(local, old)
         if keep_mine:
-            archived = await self._snapshot(
-                scene, self._draft_text(old), "conflict", missing=missing
-            )
+            archived = None
+            if old.text:
+                archived = await self._snapshot(
+                    scene, self._draft_text(old), "conflict", missing=missing
+                )
             return await self._write_draft(scene, old, local, missing=missing), archived
         return old, await self._snapshot(scene, local, "conflict", missing=missing)
 

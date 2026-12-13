@@ -706,9 +706,16 @@
         "additionalProperties": false,
         "properties": {
           "archived_version_id": {
-            "format": "uuid",
-            "title": "Archived Version Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived Version Id"
           },
           "parent_ids": {
             "items": {
