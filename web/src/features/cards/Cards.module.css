@@ -18,7 +18,8 @@
   font-size: var(--pattern-list-title);
   font-weight: var(--weight-strong);
   line-height: var(--leading-body);
-  margin: 0 var(--space-tree-heading-inline) var(--space-tree-heading-after);
+  margin: 0 var(--space-tree-heading-inline)
+    calc(var(--space-tree-heading-after) - var(--space-1));
 }
 
 .listArea[hidden] {
@@ -27,7 +28,7 @@
 
 .search {
   width: 100%;
-  margin-block-end: var(--pattern-search-gap);
+  margin-block-end: calc(var(--pattern-search-gap) - var(--border-emphasis));
 }
 
 .groups {
@@ -87,8 +88,8 @@
 
 .sideActions {
   border-block-start: var(--border-width) solid var(--color-border);
-  margin-block-start: var(--space-3);
-  padding-block-start: var(--space-3);
+  margin-block-start: var(--space-form-field);
+  padding-block-start: var(--space-form-field);
   display: grid;
   gap: var(--space-2);
 }
@@ -117,8 +118,12 @@
   font-family: var(--font-heading);
   font-size: var(--text-setup-heading);
   font-weight: var(--weight-strong);
-  line-height: var(--leading-body);
+  line-height: var(--leading-heading);
   overflow-wrap: anywhere;
+}
+
+.editor .heading {
+  margin-block-end: var(--space-2);
 }
 
 .meta,
@@ -165,7 +170,7 @@
 
 .sides > section + section {
   border-inline-start: var(--border-width) solid var(--color-border);
-  padding-inline-start: var(--space-details-inline);
+  padding-inline-start: calc(var(--space-details-inline) + var(--space-2));
 }
 
 .editor h2,
@@ -193,7 +198,11 @@
       var(--pattern-field-size) - 2 * var(--space-2) - var(--space-form-field)
     )
     minmax(0, 1fr);
-  margin-block: var(--space-2);
+  margin-block: var(--space-1);
+}
+
+.sides .field {
+  margin-block: var(--space-field-label);
 }
 
 .field input,
@@ -207,6 +216,7 @@
 .field textarea,
 .footer input {
   background: var(--color-proposal-surface);
+  padding-block: var(--space-form-result);
 }
 
 .footer {

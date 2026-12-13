@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 
+import "@testing-library/jest-dom/vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { expect, it, vi } from "vitest";
 import type { components } from "../src/api/schema";
+import "../src/features/cards/cards.route";
 import {
   accessible,
   error,
@@ -90,7 +92,7 @@ it("loads, groups, pages and searches cards with accessible controls", async () 
   expect(
     screen.queryByRole("button", { name: "Pilot 26" }),
   ).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Next" }));
+  fireEvent.click(screen.getByRole("button", { name: "Next page" }));
   expect(await screen.findByRole("button", { name: "Pilot 26" })).toBeVisible();
   fireEvent.change(screen.getByRole("searchbox", { name: "Search cards" }), {
     target: { value: "lookout" },

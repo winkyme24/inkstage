@@ -221,7 +221,6 @@ function SnapshotView({
   const character = snapshot.kind === "character";
   const publicFields = [
     { path: "name", label: character ? fields.name : t("cards:otherName") },
-    { path: "aliases", label: fields.aliases },
     { path: "summary", label: fields.summary },
     ...(snapshot.kind === "character" ? persona : byKind[snapshot.kind]),
   ];
@@ -229,7 +228,10 @@ function SnapshotView({
     return (
       <dl className={styles.readFields}>
         {fields.map(({ path, label }) => {
-          const value = displayValue(fieldValue(snapshot, path));
+          const value =
+            path === "name"
+              ? [snapshot.name, ...snapshot.aliases].join(" · ")
+              : displayValue(fieldValue(snapshot, path));
           return value ? (
             <div key={path}>
               <dt>{label}</dt>

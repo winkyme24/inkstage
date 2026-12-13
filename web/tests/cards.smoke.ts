@@ -17,6 +17,10 @@ const texts = {
     restore: "Restore",
     search: "Search cards",
     summary: "Summary",
+    create: "＋ New card",
+    kind: "Kind",
+    name: "Name",
+    save: "Save",
   },
   "zh-CN": {
     history: "历史版本",
@@ -28,6 +32,10 @@ const texts = {
     restore: "恢复",
     search: "搜索卡片",
     summary: "简介",
+    create: "＋ 新建卡片",
+    kind: "类别",
+    name: "名称",
+    save: "保存",
   },
 } as const;
 
@@ -101,7 +109,7 @@ for (const [locale, labels] of Object.entries(texts)) {
         true_self: {
           identity: "替河灯社保管渡口旧账",
           motive: "护住失火那年的名册",
-          hides: "每逢涨水，他都把空船系在一块无字的碑旁。",
+          hides: "涨水时，他把空船系在无字碑旁。",
         },
         relations: [{ entity_id: missing.id, label: "曾替社里保管旧账" }],
         extra_fields: { 旧物: "一只没有钟舌的铜铃" },
@@ -140,6 +148,7 @@ for (const [locale, labels] of Object.entries(texts)) {
       await expect(
         page.getByLabel(labels.summary, { exact: true }),
       ).toHaveValue("南堤夜渡的船工");
+      await page.getByRole("heading", { name, exact: true }).click();
       await screenshot(page, `${locale}-${width}-editor`);
       await page
         .getByRole("button", { name: labels.history, exact: true })
@@ -204,6 +213,15 @@ for (const [locale, labels] of Object.entries(texts)) {
     await expect(page.getByLabel(labels.summary, { exact: true })).toHaveValue(
       "为南堤守最后一班船",
     );
+    await page
+      .getByRole("button", { name: labels.create, exact: true })
+      .click();
+    await page.getByLabel(labels.kind, { exact: true }).selectOption("item");
+    await page.getByLabel(labels.name, { exact: true }).fill("盐纹灯匣");
+    await page.getByRole("button", { name: labels.save, exact: true }).click();
+    await expect(
+      page.getByRole("heading", { name: "盐纹灯匣", exact: true }),
+    ).toBeVisible();
     if (artifacts) {
       for (let i = 0; i < 197; i += 1)
         await add("character", `渡口访客 ${i + 1}`);
