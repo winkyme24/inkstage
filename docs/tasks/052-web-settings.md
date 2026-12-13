@@ -10,7 +10,7 @@
 
 - Register one route `/p/:project/settings/:rule?` for the project settings and selected rule. The project navigation entry is `settings`, order 40, linking to `/p/:project/settings` with label `project-settings:title`. The locale namespace is `project-settings`.
 - Use the shared project page, labelled fields, growing textarea, tags, dialog, confirmation, conflict comparison, pagination, notices and regional states. Follow the two-column settings and rules layout with quiet row actions.
-- Own keys in `src/features/project-settings/keys.ts`. Read settings through `keys.projectData(id, "project", "settings")`, rules through `keys.projectData(id, "rules", "list", offset)`, and deleted rules through `keys.projectData(id, "trash", "rules", offset)`. Refresh project identity and the project list after a name or language change.
+- Own keys in `src/features/project-settings/keys.ts`. Read settings through `keys.projectData(id, "project", "settings")`, rules through `keys.projectData(id, "rules", "list", offset)` and `keys.projectData(id, "rules", "detail", ruleId)`, and deleted rules through `keys.projectData(id, "trash", "rules", offset)`. Focused rule reads can scan pages until the rule is found because the API has no rule detail endpoint. Refresh project identity and the project list after a name or language change.
 
 ## Scope
 

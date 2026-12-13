@@ -1,0 +1,191 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { Pagination } from "../../shared/Collection";
+import { Dialog } from "../../shared/Dialog";
+import type { Draft, DraftStore } from "../../shared/draft-store";
+import { Notice } from "../../shared/Notice";
+import { EmptyState, ErrorState, LoadingState } from "../../shared/RegionStates";
+import { useApi } from "../../shell/api-context";
+import { useProject } from "../../shell/project-context";
+import { useSignedInUser } from "../../shell/user-context";
+import { RuleEditor } from "./RuleEditor";
+import { visibleError } from "./editor-draft";
+import { settingsKeys } from "./keys";
+import { findRule, loadRules, newRuleId, pageSize, ruleResource, settingsPath } from "./settings-data";
+import type { Change, Rule, RuleFields } from "./settings-data";
+import styles from "./Settings.module.css";
+
+const blank: RuleFields = { text: "", applies_to: null };
+
+function RuleRow({
+  rule,
+  deleted,
+  refresh,
+  saved,
+}: {
+  rule: Rule;
+  deleted: boolean;
+  refresh: () => void;
+  saved: () => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const api = useApi();
+  const { id, writing_language: language } = useProject();
+  const [open, setOpen] = useState(false);
+  const cancel = useRef<HTMLButtonElement>(null);
+  const params = { path: { project_id: id, rule_id: rule.id } };
+  const action = useMutation({
+    mutationFn: async () => {
+      if (deleted) await api.POST("/api/projects/{project_id}/rules/{rule_id}/restore", { params });
+      else await api.DELETE("/api/projects/{project_id}/rules/{rule_id}", { params });
+    },
+    onSuccess() {
+      setOpen(false);
+      saved();
+    },
+    onSettled: refresh,
+  });
+  const failure = visibleError(action.error);
+  const time = deleted && "deleted_at" in rule && typeof rule.deleted_at === "string"
+    ? new Intl.DateTimeFormat(i18n.resolvedLanguage ?? i18n.language, { dateStyle: "medium", timeStyle: "short" }).format(new Date(rule.deleted_at))
+    : undefined;
+  return (
+    <li className={styles.ruleRow}>
+      <p className={styles.ruleText} lang={language}>{rule.text}</p>
+      <div className={styles.ruleFooter}>
+        <span>{time
+          ? t("project-settings:deletedAt", { time })
+          : rule.applies_to
+            ? t(`common:codes.ReviewCheck.${rule.applies_to}`)
+            : t("project-settings:allChecks")}</span>
+        <div className={styles.actions}>
+          {deleted ? (
+            <button type="button" className={styles.quiet} onClick={() => action.mutate()} disabled={action.isPending}>
+              {t("project-settings:restore")}
+            </button>
+          ) : (
+            <>
+              <Link className={styles.quiet} to={settingsPath(id, rule.id)}>{t("project-settings:edit")}</Link>
+              <Dialog
+                title={t("project-settings:deleteTitle")}
+                open={open}
+                onOpenChange={(next) => {
+                  if (next) action.reset();
+                  setOpen(next);
+                }}
+                busy={action.isPending}
+                initialFocus={cancel}
+                trigger={<button type="button" className={`${styles.quiet} ${styles.deleteLink}`}>{t("project-settings:delete")}</button>}
+                actions={<>
+                  <button type="button" className={styles.quiet} ref={cancel} disabled={action.isPending} onClick={() => setOpen(false)}>{t("patterns:cancel")}</button>
+                  <button type="button" className={styles.danger} disabled={action.isPending} onClick={() => action.mutate()}>{t("project-settings:delete")}</button>
+                </>}
+              >
+                <Notice tone="warning">{t("project-settings:deleteHelp")}</Notice>
+                {failure && <Notice tone="warning">{failure.message}</Notice>}
+              </Dialog>
+            </>
+          )}
+        </div>
+      </div>
+      {deleted && failure && <Notice tone="warning">{failure.message}</Notice>}
+    </li>
+  );
+}
+
+function SelectedRule({
+  ruleId, store, close, saved, refresh,
+}: {
+  ruleId: string;
+  store: DraftStore;
+  close: () => void;
+  saved: () => void;
+  refresh: () => void;
+}) {
+  const { t } = useTranslation();
+  const api = useApi();
+  const { id } = useProject();
+  const { id: accountId } = useSignedInUser();
+  const query = useQuery({
+    queryKey: settingsKeys.detail(id, ruleId),
+    queryFn: () => findRule(api, id, ruleId),
+    enabled: ruleId !== newRuleId,
+  });
+  const drafts = store.list(accountId, { accountId, projectId: id, resource: ruleResource, resourceId: ruleId }) as Draft<Change<RuleFields>>[];
+  const fromDraft = drafts.find((draft) => draft.tabId === store.tabId)?.fields.before;
+  const initial = ruleId === newRuleId ? blank : query.data ?? fromDraft;
+  if (initial) {
+    return <RuleEditor ruleId={ruleId} initial={initial} missing={query.data === null} store={store} close={close} saved={saved} refresh={refresh} />;
+  }
+  const failure = visibleError(query.error);
+  return (
+    <Dialog title={t("project-settings:ruleTitle")} open onOpenChange={(open) => { if (!open) close(); }}>
+      {failure ? <ErrorState heading="h3" message={failure.message} retry={() => void query.refetch()} />
+        : query.data === null ? <Notice tone="warning">{t("project-settings:ruleGone")}</Notice>
+        : <LoadingState />}
+    </Dialog>
+  );
+}
+
+export function Rules({ store }: { store: DraftStore | undefined }) {
+  const { t } = useTranslation();
+  const api = useApi();
+  const cache = useQueryClient();
+  const { id } = useProject();
+  const navigate = useNavigate();
+  const { rule } = useParams();
+  const [filter] = useSearchParams();
+  const deleted = filter.get("view") === "deleted";
+  const [activeOffset, setActiveOffset] = useState(0);
+  const [deletedOffset, setDeletedOffset] = useState(0);
+  const offset = deleted ? deletedOffset : activeOffset;
+  const setOffset = deleted ? setDeletedOffset : setActiveOffset;
+  const [receipt, setReceipt] = useState(false);
+  const base = settingsPath(id);
+  const query = useQuery({
+    queryKey: deleted ? settingsKeys.trash(id, offset) : settingsKeys.list(id, offset),
+    queryFn: ({ signal }) => loadRules(api, id, offset, deleted, signal),
+  });
+  const failure = visibleError(query.error);
+  const rows = query.data?.slice(0, pageSize) ?? [];
+  function refresh() {
+    void cache.invalidateQueries({ queryKey: settingsKeys.rules(id) });
+    void cache.invalidateQueries({ queryKey: settingsKeys.deleted(id) });
+  }
+  return (
+    <section>
+      <div className={styles.rulesHeading}>
+        <h2 className={styles.sectionTitle}>{deleted ? t("project-settings:deletedRules") : t("project-settings:rules")}</h2>
+        <div className={styles.actions}>
+          {receipt && <span role="status" className={styles.receipt} data-saved>{t("project-settings:saved")}</span>}
+          <Link className={styles.quiet} onClick={() => setReceipt(false)} to={deleted ? base : `${base}?view=deleted`}>
+            {deleted ? t("project-settings:backToRules") : t("project-settings:deletedRules")}
+          </Link>
+          {!deleted && <Link className={styles.outlined} onClick={() => setReceipt(false)} to={settingsPath(id, newRuleId)}>{t("project-settings:addRule")}</Link>}
+        </div>
+      </div>
+      {failure ? <ErrorState heading="h3" message={failure.message} retry={() => void query.refetch()} />
+        : !query.data ? <LoadingState />
+        : rows.length ? (
+          <ul className={styles.rulesList} role="list">
+            {rows.map((entry) => <RuleRow key={entry.id} rule={entry} deleted={deleted} refresh={refresh} saved={() => setReceipt(true)} />)}
+          </ul>
+        ) : <EmptyState heading="h3" title={deleted ? t("project-settings:trashEmpty") : t("project-settings:rulesEmpty")} description={deleted ? t("project-settings:trashEmptyHelp") : t("project-settings:rulesEmptyHelp")} />}
+      {query.data && (offset > 0 || query.data.length > pageSize) && (
+        <Pagination page={offset / pageSize + 1} onPrevious={offset > 0 ? () => setOffset(offset - pageSize) : undefined}
+          onNext={query.data.length > pageSize ? () => setOffset(offset + pageSize) : undefined} />
+      )}
+      {rule && !deleted && store && (
+        <SelectedRule key={rule} ruleId={rule} store={store} refresh={refresh}
+          close={() => void navigate(base, { replace: true })}
+          saved={() => {
+            setReceipt(true);
+            void navigate(base, { replace: true });
+          }}
+        />
+      )}
+    </section>
+  );
+}
