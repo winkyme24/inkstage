@@ -597,7 +597,11 @@ function Shell({
           busy={signOutBusy}
           initialFocus={backToDrafts}
           title={t("drafts:signOutTitle")}
-          description={t("drafts:signOutHelp")}
+          description={
+            signOutUnsafe
+              ? t("drafts:signOutUnsafeHelp")
+              : t("drafts:signOutHelp")
+          }
           onOpenChange={(open) => {
             if (!open) setSignOutDrafts(undefined);
           }}
