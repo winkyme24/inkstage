@@ -77,6 +77,7 @@ it("applies compact account and table layouts only when requested", async () => 
       <AccountPage compact title="Compact">
         <DataTable
           compact
+          hideCaption
           caption="Compact table"
           rows={[]}
           columns={[]}
@@ -90,6 +91,13 @@ it("applies compact account and table layouts only when requested", async () => 
   expect(normal).not.toHaveAttribute("data-compact");
   expect(normal.closest("[data-kind]")).not.toHaveAttribute("data-compact");
   expect(compact).toHaveAttribute("data-compact", "true");
+  expect(compact.querySelector("caption")).toHaveAttribute(
+    "data-visually-hidden",
+    "true",
+  );
+  expect(normal.querySelector("caption")).not.toHaveAttribute(
+    "data-visually-hidden",
+  );
   expect(compact.closest("[data-kind]")).toHaveAttribute(
     "data-compact",
     "true",

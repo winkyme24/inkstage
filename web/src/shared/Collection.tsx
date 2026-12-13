@@ -148,6 +148,7 @@ export function DataTable<Row>({
   state = "ready",
   empty,
   compact,
+  hideCaption,
 }: {
   caption: string;
   columns: readonly Column<Row>[];
@@ -156,6 +157,7 @@ export function DataTable<Row>({
   state?: "loading" | "refreshing" | "ready";
   empty?: ReactNode;
   compact?: boolean;
+  hideCaption?: boolean;
 }) {
   const { t } = useTranslation();
   return (
@@ -170,7 +172,9 @@ export function DataTable<Row>({
         data-compact={compact || undefined}
         aria-busy={state === "refreshing" || undefined}
       >
-        <caption>{caption}</caption>
+        <caption data-visually-hidden={hideCaption || undefined}>
+          {caption}
+        </caption>
         {columns.some((column) => column.widthPercent !== undefined) && (
           <colgroup>
             {columns.map((column) => (
