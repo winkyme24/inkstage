@@ -101,6 +101,8 @@ async def test_all_public_dns_answers_are_allowed(dns: None) -> None:
     [
         ("10.1", False, None),
         ("10.1.", False, None),
+        ("127.0.0.1..", False, None),
+        ("localhost..", True, None),
         ("0x0a000001", False, None),
         ("012.0.0.1", False, None),
         ("127.1", False, None),

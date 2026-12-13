@@ -14,7 +14,7 @@ from app.ai.router import AiRouter
 from app.ai.types import CallContext, Capability, TextBlock, TextRequest
 from app.core.errors import AppError
 from app.core.ownership import OwnedRepository
-from app.core.user_text import UserText
+from app.core.user_text import UserJsonObject, UserText
 from app.db.base import utc_now
 from app.db.models import (
     AssistAdoption,
@@ -69,7 +69,7 @@ class RunOptions(Fields):
 class RunCreate(Fields):
     tool: Annotated[UserText, Field(min_length=1, max_length=32)]
     anchor: Anchor = Field(default_factory=Anchor)
-    input: dict[str, object] = Field(default_factory=dict)
+    input: UserJsonObject = Field(default_factory=dict)
     entity_ids: EntityIds = Field(default_factory=list)
     session_id: UUID | None = None
     options: RunOptions = Field(default_factory=RunOptions)

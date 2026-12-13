@@ -52,6 +52,52 @@ async def test_auth_rejects_unpaired_surrogates(
         assert response.json()["error"]["code"] == "validation_failed"
 
 
+@pytest.mark.parametrize("change", [False, True])
+async def test_auth_refuses_password_changed_during_verification(
+    app: FastAPI,
+    client: AsyncClient,
+    account_factory: AccountFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    change: bool,
+) -> None:
+    user = await account_factory()
+    if change:
+        await login(client, user.email)
+    passwords = app.state.passwords
+    verify = passwords.verify
+    replacement = await passwords.hash("Invented replacement password")
+
+    async def verify_then_replace(hashed: str, password: str) -> bool:
+        valid = await verify(hashed, password)
+        assert valid
+        async with app.state.write_session_factory.begin() as writer:
+            current = await writer.get(User, user.id)
+            assert current is not None
+            current.password_hash = replacement
+        return valid
+
+    monkeypatch.setattr(passwords, "verify", verify_then_replace)
+    if change:
+        response = await client.post(
+            "/api/auth/password",
+            json={
+                "current_password": SAMPLE_PASSWORD,
+                "new_password": "Invented changed password",
+            },
+        )
+        assert response.status_code == 403, response.text
+        assert response.json()["error"]["code"] == "auth.current_password_incorrect"
+    else:
+        response = await client.post(
+            "/api/auth/login", json={"email": user.email, "password": SAMPLE_PASSWORD}
+        )
+        assert response.status_code == 401, response.text
+        assert response.json()["error"]["code"] == "auth.invalid_credentials"
+    async with app.state.session_factory() as session:
+        current = await session.get(User, user.id)
+        assert current is not None and current.password_hash == replacement
+
+
 async def test_login_cookie_me_and_profile(
     client: AsyncClient, account_factory: AccountFactory, engine: AsyncEngine
 ) -> None:
