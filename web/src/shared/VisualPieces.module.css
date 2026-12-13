@@ -225,6 +225,10 @@
     var(--pattern-editor-text-bottom);
 }
 
+.columns[data-layout="outline"] {
+  flex: auto;
+}
+
 .detailsActions {
   display: flex;
   flex-wrap: wrap;

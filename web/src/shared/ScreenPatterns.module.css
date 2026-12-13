@@ -32,6 +32,8 @@
 }
 
 .page[data-layout="outline"] .pageContent {
+  display: flex;
+  flex-direction: column;
   padding-block: var(--space-0);
 }
 
@@ -294,20 +296,6 @@
 
 .saveStatus[data-state="failed"] {
   color: var(--color-error-text);
-}
-
-.savedReceipt {
-  color: var(--color-success-text);
-  font-size: var(--text-result);
-  font-weight: var(--weight-normal);
-}
-
-.savedReceipt:empty {
-  position: absolute;
-}
-
-.savedReceipt[data-on-header="true"] {
-  color: var(--color-brand);
 }
 
 .formSection {
@@ -940,7 +928,7 @@
   padding: var(--space-0);
   border: none;
   border-radius: var(--space-0);
-  background: var(--fill-transparent);
+  background-color: var(--fill-transparent);
   color: var(--color-manuscript);
   font-family: var(--font-story);
 }
@@ -957,7 +945,7 @@
 
 .fieldControl .growingField[data-variant="ruled"] textarea {
   background-image: var(--pattern-ruled-background);
-  background-attachment: local;
+  background-attachment: var(--pattern-ruled-attachment);
 }
 
 .fieldControl

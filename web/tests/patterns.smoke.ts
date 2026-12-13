@@ -109,6 +109,10 @@ test("project paper starts at the header and fills the viewport", async ({
     "The ferry landing",
   );
   const body = page.getByRole("textbox", { name: "Body" });
+  await expect(body).toHaveCSS(
+    "background-image",
+    /repeating-linear-gradient/u,
+  );
   const initialBody = await body.boundingBox();
   expect(initialBody?.height).toBeGreaterThanOrEqual(172);
   const counter = page.getByText(/4000/u);

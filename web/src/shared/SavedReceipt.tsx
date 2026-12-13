@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import styles from "./ScreenPatterns.module.css";
+import styles from "./SavedReceipt.module.css";
 
 export function SavedReceipt({
   revision,
