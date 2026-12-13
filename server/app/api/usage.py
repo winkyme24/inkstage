@@ -31,7 +31,7 @@ from app.db.types import nusd_to_usd_str
 router = APIRouter(prefix="/api/me/usage")
 type ActionStatus = Literal["running", "succeeded", "failed", "interrupted"]
 type CallStatus = Literal["ok", "error", "aborted"]
-type PendingCallStatus = Literal["pending"]
+type PendingCallStatus = Literal["pending", "unresolved"]
 
 
 class CostSummary(BaseModel):
@@ -190,7 +190,12 @@ async def action_detail(
         limit=None,
         extra=(ModelCallPending.action_id == row.id,),
     )
-    total += CostTotals(call_count=len(pending), unsettled_calls=len(pending))
+    running = row.status == "running"
+    total += CostTotals(
+        call_count=len(pending),
+        unsettled_calls=len(pending) if running else 0,
+        unknown_cost_calls=0 if running else len(pending),
+    )
     labels = await usage_credential_labels(
         session,
         user.id,
@@ -218,7 +223,7 @@ async def action_detail(
                 credential_id=attempt.credential_id,
                 credential_label=labels[attempt.credential_id],
                 attempt=attempt.attempt,
-                status="pending",
+                status="pending" if running else "unresolved",
                 created_at=attempt.created_at,
             ).model_dump(),
         )

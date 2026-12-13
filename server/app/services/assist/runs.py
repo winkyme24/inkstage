@@ -1,6 +1,6 @@
 import logging
 from asyncio import CancelledError
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from hashlib import sha256
 from typing import Annotated, Literal
@@ -17,9 +17,10 @@ from app.ai.metering import (
     calls,
     finish_action,
     record_unfinished_attempt,
+    settle_action_attempts,
 )
 from app.ai.router import AiRouter
-from app.ai.types import CallContext, Capability, TextBlock, TextRequest
+from app.ai.types import CallContext, Capability, TextBlock, TextRequest, Tier
 from app.core.errors import AppError
 from app.core.ownership import OwnedRepository
 from app.core.user_text import UserJsonObject, UserText
@@ -90,6 +91,9 @@ type ItemState = Literal["open", "picked", "dismissed", "ignored", "fixed", "ans
 class RunOptions(Fields):
     second_review: bool = False
     auto_context: bool = True
+    screenplay_tier: Tier | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class SceneSubmission(Fields):
@@ -216,14 +220,21 @@ async def check_scene_submission(
     submission = data.scene_submission
     if submission is None:
         return None
-    if data.tool not in SCENE_RUN_TOOLS or data.anchor.scene_id is None:
+    is_screenplay = data.tool == "screenplay_adapt"
+    if data.tool not in SCENE_RUN_TOOLS or (
+        data.anchor.scene_id is None and not (is_screenplay and data.anchor.scene_ids)
+    ):
         raise invalid_field("body.scene_submission", "value_error")
     if data.session_id is None:
         raise invalid_field("body.session_id", "value_error")
     # Use the same project lock as enqueue. SQLite serializes these write
     # transactions, and PostgreSQL holds this lock through prepare and commit.
     await project_repository(session, owner).get(project_id, for_update=True)
-    anchor = AssistRun.anchor["scene_id"].as_string() == str(data.anchor.scene_id)
+    anchor = (
+        AssistRun.tool == "screenplay_adapt"
+        if is_screenplay
+        else AssistRun.anchor["scene_id"].as_string() == str(data.anchor.scene_id)
+    )
     repeats = await project_runs(session, owner, project_id, include_erased=True).list(
         limit=1, extra=(anchor, AssistRun.session_id == data.session_id)
     )
@@ -257,6 +268,8 @@ async def create_run(
     requested_scenes = data.anchor.scene_ids or (
         [data.anchor.scene_id] if data.anchor.scene_id is not None else []
     )
+    if data.options.screenplay_tier is not None and not is_screenplay:
+        raise invalid_field("body.options.screenplay_tier", "value_error")
     if tool is None and not is_scene:
         raise invalid_field("body.tool", "assist_unknown_tool")
     if not is_scene and data.budget_confirmation is not None:
@@ -292,6 +305,7 @@ async def create_run(
         and data.anchor.before_id is None
     ):
         raise invalid_field("body.anchor", "assist_anchor_shape")
+    inputs: dict[str, object]
     try:
         if is_scene:
             if (
@@ -304,7 +318,11 @@ async def create_run(
             if is_screenplay:
                 if data.input:
                     raise invalid_field("body.input", "value_error")
-                inputs = {}
+                inputs = (
+                    {"tier": data.options.screenplay_tier}
+                    if data.options.screenplay_tier is not None
+                    else {}
+                )
             else:
                 inputs = ContextRequest.model_validate(
                     {**data.input, "tool": data.tool}
@@ -381,12 +399,19 @@ async def complete(
     repo: OwnedRepository[AssistRun],
     run: AssistRun,
     status: TerminalStatus,
+    *,
+    settle_pending: bool = True,
     **values: object,
 ) -> AssistRun:
     now = utc_now()
     action_status = "interrupted" if status == "cancelled" else status
     await finish_action(
-        repo.session, run.owner_id, run.action_id, action_status, finished_at=now
+        repo.session,
+        run.owner_id,
+        run.action_id,
+        action_status,
+        finished_at=now,
+        settle_pending=settle_pending,
     )
     return await repo.update(
         run.id, status=status, step=None, finished_at=now, updated_at=now, **values
@@ -402,23 +427,29 @@ async def record_scene_measurement(
         await repo.update(run.id, manifest=with_measurement(run.manifest, measurement))
 
 
-async def interrupt_stale_runs(session: AsyncSession) -> None:
-    # Startup can enumerate account IDs without bypassing owned-table scoping.
-    owners = await session.scalars(select(User.id))
+async def interrupt_stale_runs(
+    session: AsyncSession,
+    owners: Iterable[UUID] | None = None,
+    *,
+    settle_pending: bool = True,
+) -> None:
+    stale = AssistRun.status.in_(ACTIVE) | AssistRun.manifest["pending_attempt"][
+        "number"
+    ].as_integer().is_not(None)
+    if owners is None:
+        owners = await session.scalars(select(User.id))
     for owner in owners:
         repo = OwnedRepository(session, AssistRun, owner, true())
-        for run in await repo.list(
-            limit=None,
-            extra=(
-                AssistRun.status.in_(ACTIVE)
-                | AssistRun.manifest["pending_attempt"]["number"]
-                .as_integer()
-                .is_not(None),
-            ),
-        ):
+        for run in await repo.list(limit=None, extra=(stale,)):
             manifest = await settle_legacy_scene_attempt(session, run)
             if run.status in ACTIVE:
-                await complete(repo, run, "interrupted", manifest=manifest)
+                await complete(
+                    repo,
+                    run,
+                    "interrupted",
+                    settle_pending=settle_pending,
+                    manifest=manifest,
+                )
             else:
                 await repo.update(run.id, manifest=manifest)
 
@@ -455,7 +486,10 @@ async def interrupt_project_runs(
     for run_id in active_ids:
         run = await repo.get(run_id, for_update=True)
         if run.status in ACTIVE:
-            await complete(repo, run, "interrupted")
+            # The running task can still have provider usage in memory.
+            await complete(
+                repo, run, "interrupted", settle_pending=run.status == "queued"
+            )
             interrupted.append(run_id)
     return interrupted
 
@@ -739,13 +773,17 @@ class AssistService:
         async with project_writer(
             self.ai.meter.completion, owner, project_id, include_deleted=True
         ) as (session, _):
-            repo = project_runs(session, owner, project_id)
+            repo = project_runs(session, owner, project_id, include_erased=True)
             try:
                 run = await repo.get(run_id, for_update=True)
             except AppError as exc:
                 if preserve_interrupted and exc.code == "not_found":
                     return
                 raise
+            if run.status not in ACTIVE:
+                await settle_action_attempts(session, owner, run.action_id)
+            if run.erased_at is not None:
+                return
             interrupted = preserve_interrupted and run.status == "interrupted"
             if run.status not in ACTIVE and not interrupted:
                 return

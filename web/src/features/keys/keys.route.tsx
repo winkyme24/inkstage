@@ -415,6 +415,7 @@ function KeysScreen() {
         <div className={styles.notes}>
           <p>{t("keys:unpricedCap")}</p>
           <p>{t("keys:capInFlight")}</p>
+          <p>{t("keys:capSettledCosts")}</p>
         </div>
       )}
       <Dialog

@@ -49,6 +49,8 @@
   "exportsVersion": "The working draft differs from the chosen text. The export uses {{version}}.",
   "restoreChosen": "Restore the working draft to the chosen text",
   "choiceExport": "“{{title}}” · {{source}} · {{origin}} · {{length}}. Exports will use this text for the scene.",
+  "draftStartsFromChosen": "Starts from chosen version {{number, number}}",
+  "shorterDraft": "The chosen version has {{current, number}} characters. This draft has {{draft, number}} characters and will replace the full scene in the export.",
   "versionHeading": "Version and origin",
   "versionLength": "Characters",
   "whySaved": "Why it was saved",

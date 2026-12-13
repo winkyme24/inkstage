@@ -141,6 +141,17 @@
   font-weight: var(--weight-strong);
 }
 
+.workspace[data-format="screenplay"] .paperHeading label {
+  border: 0;
+  padding: 0;
+  color: var(--color-text);
+  font-size: var(--script-heading-font);
+}
+
+.workspace[data-format="screenplay"] .draftOrigin {
+  font-size: var(--script-detail-font);
+}
+
 .proseGrowth,
 .versionText {
   color: var(--color-manuscript);
@@ -154,6 +165,11 @@
   position: relative;
   display: grid;
   flex: 1;
+}
+
+.workspace[data-format="screenplay"] .proseGrowth {
+  font-size: var(--script-reading-font);
+  line-height: var(--script-reading-leading);
 }
 
 .proseMirror {

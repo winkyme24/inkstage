@@ -130,9 +130,9 @@ export function ActionDetails({ actionId }: { actionId: string }) {
           id: "status",
           label: t("usage:status"),
           cell: (call) =>
-            call.status === "pending" ? (
+            !("usage" in call) ? (
               <>
-                {t("common:codes.PendingCallStatus.pending")}
+                {t(`common:codes.PendingCallStatus.${call.status}`)}
                 <div>
                   {t("usage:attemptStarted", {
                     time: started.format(new Date(call.created_at)),
@@ -146,24 +146,25 @@ export function ActionDetails({ actionId }: { actionId: string }) {
         {
           id: "usage",
           label: t("usage:quantities"),
-          cell: (call) =>
-            call.status === "pending" ? null : <Quantities call={call} />,
+          cell: (call) => ("usage" in call ? <Quantities call={call} /> : null),
         },
         {
           id: "latency",
           label: t("usage:latency"),
           kind: "number",
           cell: (call) =>
-            call.status === "pending" ? null : latency.format(call.latency_ms),
+            "usage" in call ? latency.format(call.latency_ms) : null,
         },
         {
           id: "cost",
           label: t("usage:cost"),
           cell: (call) =>
-            call.status === "pending" ? (
+            "usage" in call ? (
+              <AttemptCost call={call} />
+            ) : call.status === "pending" ? (
               <UnsettledCalls count={1} />
             ) : (
-              <AttemptCost call={call} />
+              t("usage:unknownCost")
             ),
         },
       ]}

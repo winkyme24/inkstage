@@ -13,7 +13,7 @@ import {
 import { useApi } from "../../shell/api-context";
 import { useProject } from "../../shell/project-context";
 import { loadVersion } from "./draft-data";
-import type { SceneVersion } from "./draft-data";
+import type { SceneVersion, WritingFormat } from "./draft-data";
 import { isSceneEdit, readSceneRun, runBaseVersion } from "./run-data";
 import type { SceneEdit, SceneRun } from "./run-data";
 import { sceneKeys } from "./keys";
@@ -63,6 +63,7 @@ function useVersionText(scene: Scene, id?: string) {
 
 export function SceneCompare({
   scene,
+  format,
   versions,
   mixing,
   live,
@@ -70,6 +71,7 @@ export function SceneCompare({
   ...actions
 }: CompareActions & {
   scene: Scene;
+  format?: WritingFormat;
   versions: SceneVersion[];
   mixing: boolean;
   live?: SceneRun;
@@ -235,6 +237,7 @@ export function SceneCompare({
                 <ReadingPage
                   key={version.id}
                   scene={scene}
+                  format={format}
                   version={version}
                   changes={changes}
                   paragraphId={(index) => paragraphId(side, index)}
@@ -303,6 +306,7 @@ export function SceneCompare({
 
 function ReadingPage({
   scene,
+  format,
   version,
   parent,
   role,
@@ -318,6 +322,7 @@ function ReadingPage({
   destination,
 }: CompareActions & {
   scene: Scene;
+  format?: WritingFormat;
   version: SceneVersion;
   parent?: SceneVersion;
   role?: ReadingRole;
@@ -337,9 +342,9 @@ function ReadingPage({
   );
   const removedParagraphs = new Set(changes?.removed);
   const data = useQuery({
-    queryKey: sceneKeys.version(project.id, scene.id, version.id),
+    queryKey: sceneKeys.version(project.id, scene.id, version.id, format),
     queryFn: ({ signal }) =>
-      loadVersion(api, project.id, scene.id, version.id, signal),
+      loadVersion(api, project.id, scene.id, version.id, signal, format),
   });
   const parentId = version.parent_ids[0];
   const run = useQuery({

@@ -5,12 +5,12 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi import FastAPI
-from httpx import AsyncClient
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from app.ai.metering import actions, calls, pending_calls, usage
+from app.ai.metering import Attempt, actions, calls, pending_calls, usage
 from app.ai.providers.fake import FakeAdapter
 from app.ai.types import ProviderCredential, TextDelta, TextRequest, TextResult, Usage
 from app.core.ownership import OwnedMixin, unscoped
@@ -232,6 +232,80 @@ async def test_startup_settles_only_unfinished_attempts_and_never_replays(
     for total in (monthly, *monthly["credentials"], *monthly["models"]):
         assert total["known_cost_usd"] == "0.000013"
         assert (total["unknown_cost_calls"], total["unsettled_calls"]) == (1, 0)
+
+
+async def test_failed_settlement_becomes_unknown_without_restart(
+    app: FastAPI,
+    client: AsyncClient,
+    account_factory: AccountFactory,
+    fake_usage: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    owner = await account_factory()
+    await login(client, owner.email)
+    credential = await add_credential(client, cap="1")
+    ai = app.state.ai
+    attempts: list[Attempt] = []
+
+    async def lose_connection(attempt: Attempt) -> None:
+        assert attempt.credential.usage is not None
+        attempts.append(attempt)
+        raise DBAPIError(None, None, ConnectionError(), connection_invalidated=True)
+
+    body = {
+        "credential_id": str(credential),
+        "model": "sample",
+        "prompt": "Invented text",
+        "max_tokens": 32,
+    }
+    with monkeypatch.context() as failure:
+        failure.setattr(ai.meter, "record", lose_connection)
+        async with AsyncClient(
+            transport=ASGITransport(app=app, raise_app_exceptions=False),
+            base_url=str(client.base_url),
+            cookies=client.cookies,
+        ) as interrupted:
+            assert (
+                await interrupted.post("/api/playground/generate", json=body)
+            ).status_code == 500
+
+    [abandoned] = attempts
+    attempt_id = abandoned.id
+    [row] = (await client.get("/api/me/usage/actions")).json()
+    assert row["status"] == "failed"
+    detail = (await client.get(f"/api/me/usage/actions/{row['id']}")).json()
+    [call] = detail["calls"]
+    assert (call["id"], call["status"], call["usage"]) == (
+        str(attempt_id),
+        "aborted",
+        [],
+    )
+    monthly = (
+        await client.get(
+            "/api/me/usage/summary", params={"month": utc_now().strftime("%Y-%m")}
+        )
+    ).json()
+    for report in (row, detail, monthly, *monthly["credentials"], *monthly["models"]):
+        assert (
+            report["known_cost_usd"],
+            report["unknown_cost_calls"],
+            report["unsettled_calls"],
+        ) == ("0", 1, 0)
+    [key] = (await client.get("/api/me/credentials")).json()
+    assert (key["cap_unreliable"], key["unsettled_calls"]) == (True, 0)
+    async with ai.meter.read() as session:
+        assert await pending_calls(session, owner.id).list(limit=None) == []
+
+    assert await ai.meter.record(abandoned) == (attempt_id, None)
+    assert (await client.post("/api/playground/generate", json=body)).status_code == 200
+    async with ai.meter.read() as session:
+        recorded = await calls(session, owner.id).list(limit=None)
+        assert [
+            (attempt.id, attempt.status)
+            for attempt in recorded
+            if attempt.id == attempt_id
+        ] == [(attempt_id, "aborted")]
+        assert len(recorded) == 2
 
 
 async def test_usage_action_pages_start_with_the_newest_actions(

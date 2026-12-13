@@ -529,6 +529,18 @@ async def test_paid_approaches_survive_project_deletion(
         try:
             await arrived.wait()
             await send(client, "DELETE", f"/api/projects/{project}", status=204)
+            if not metered:
+                [action] = await send(client, "GET", "/api/me/usage/actions")
+                assert action["status"] == "interrupted"
+                assert (action["unknown_cost_calls"], action["unsettled_calls"]) == (
+                    1,
+                    0,
+                )
+                detail = await send(
+                    client, "GET", f"/api/me/usage/actions/{action['id']}"
+                )
+                assert detail["unknown_cost_calls"] == 1
+                assert detail["calls"][0]["status"] == "unresolved"
         finally:
             release.set()
         await task

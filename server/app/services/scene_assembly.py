@@ -3,7 +3,7 @@ from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel, Field
-from sqlalchemy import Select, case, select
+from sqlalchemy import Select, case, func, select
 from sqlalchemy.sql.selectable import FromClause, Subquery
 
 from app.core.errors import AppError
@@ -38,6 +38,7 @@ class Assembly:
     chosen_char_counts: dict[UUID, int | None]
     placed_ids: tuple[UUID, ...]
     prose_changed: tuple[UUID, ...] = ()
+    unselected_adaptations: tuple[UUID, ...] = ()
 
 
 async def assemble_scenes(
@@ -81,6 +82,16 @@ async def assemble_scenes(
                     scenes.c.chosen_version_id.label("prose_version_id"),
                     version.c.source_version_id,
                     adaptation.c.checked_version_id,
+                    (
+                        select(func.max(version.c.version_number))
+                        .where(
+                            version.c.scene_id == scenes.c.id,
+                            version.c.run_id.is_not(None),
+                        )
+                        .correlate(scenes)
+                        .scalar_subquery()
+                        > func.coalesce(version.c.version_number, 0)
+                    ).label("new_adaptation"),
                 ]
         text = version.c.content["text"].as_string()
         if excluded:
@@ -127,6 +138,7 @@ async def assemble_scenes(
     assembled: list[AssemblyScene] = []
     report = AssemblyReport()
     changed = []
+    unselected = []
     for row in rows:
         if row.id in excluded:
             continue
@@ -146,6 +158,8 @@ async def assemble_scenes(
             changed.append(row.id)
         if row.draft_differs:
             report.draft_differs.append(row.id)
+        if row.get("new_adaptation"):
+            unselected.append(row.id)
         if row.stop is not None:
             report.unfinished.append(row.id)
         if placed or row.version_id is not None:
@@ -157,4 +171,5 @@ async def assemble_scenes(
         chosen_char_counts={row.id: row.char_count for row in rows},
         placed_ids=tuple(row.id for row in rows if row.narrative_pos is not None),
         prose_changed=tuple(changed),
+        unselected_adaptations=tuple(unselected),
     )

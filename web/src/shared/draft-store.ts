@@ -1,3 +1,4 @@
+import { newId } from "./browser";
 import type { Api } from "../api/client";
 import { ApiError } from "../api/errors";
 
@@ -93,15 +94,6 @@ export function registerDraftWriter(resource: string, writer: DraftWriter) {
 
 const prefix = "inkstage:draft:v1:";
 const tabKey = "inkstage:draft-tab";
-
-function randomId() {
-  return (
-    crypto.randomUUID?.() ??
-    Array.from(crypto.getRandomValues(new Uint8Array(16)), (value) =>
-      value.toString(16).padStart(2, "0"),
-    ).join("")
-  );
-}
 
 function scopeKey(scope: DraftScope) {
   return [scope.accountId, scope.projectId, scope.resource, scope.resourceId]
@@ -212,7 +204,7 @@ export class DraftStore {
       revision,
       title,
       fields,
-      version: randomId(),
+      version: newId(),
       retryRequired: requireRetry || (previous?.retryRequired ?? false),
       ...(previous?.failed ? { failed: previous.failed } : {}),
       ...(this.withClosedOwner ? { lockedOwner: true as const } : {}),
@@ -570,7 +562,7 @@ async function claimTabId() {
   } catch {
     // A new identity keeps drafts isolated if session storage is blocked.
   }
-  const fresh = randomId();
+  const fresh = newId();
   function reserve(candidate: string) {
     return new Promise<boolean>((resolve) => {
       void navigator.locks

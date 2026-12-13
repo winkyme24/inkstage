@@ -294,6 +294,27 @@ class WorkbenchSmokeAdapter(AdoptionSmokeAdapter):
                 )
                 return
         payload = request.model_dump_json()
+        if "SCREEN STYLE" in payload:
+            if "The wind cannot be filmed." in payload:
+                text = "===REMARKS===\nThe voice needs a visible action."
+                yield TextDelta(text=text)
+                yield TextResult(
+                    text=text,
+                    usage=Usage(token_in=100, token_out=60),
+                    stop_reason="end",
+                )
+                return
+            opening = "场景：潮站　傍晚　外\n△ 旗绳轻碰木杆。"
+            yield TextDelta(text=opening)
+            await asyncio.sleep(2)
+            tail = "\n站员（画外音）：船还没来。\n墙上贴着：明早换班。\n【转场】"
+            yield TextDelta(text=tail)
+            yield TextResult(
+                text=opening + tail,
+                usage=Usage(token_in=100, token_out=60),
+                stop_reason="end",
+            )
+            return
         if "只留批注" in payload:
             text = "\n===REMARKS===\n这一版只留下写手批注。"
             yield TextDelta(text=text)

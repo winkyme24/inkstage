@@ -55,6 +55,7 @@ class OutputContext:
     layout_revision: int | None = None
     speakers: Mapping[str, str] = field(default_factory=dict)
     prose_changed: tuple[UUID, ...] = ()
+    unselected_adaptations: tuple[UUID, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -118,6 +119,7 @@ class OutputReport(AssemblyReport):
     characters: int = 0
     not_adapted: list[UUID] = Field(default_factory=list)
     prose_changed: list[UUID] = Field(default_factory=list)
+    unselected_adaptations: list[UUID] = Field(default_factory=list)
     doubtful_lines: list[DoubtfulScreenplayLines] = Field(default_factory=list)
     contents: list[ContentsChapter] = Field(default_factory=list)
     layout_revision: int | None = None

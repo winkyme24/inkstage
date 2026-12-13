@@ -785,7 +785,7 @@ export function CredentialForm({
                 />
                 <Field
                   label={t("keys:cap")}
-                  hint={t("keys:optionalCap")}
+                  hint={`${t("keys:optionalCap")} ${t("keys:capInFlight")} ${t("keys:capSettledCosts")}`}
                   error={fields.monthly_cap_usd}
                   control={(props) => (
                     <div>
@@ -827,7 +827,6 @@ export function CredentialForm({
                       <UnsettledCalls count={saved.unsettled_calls} />
                     </p>
                   )}
-                  {cap && <p>{t("keys:capInFlight")}</p>}
                 </div>
                 {saved && (
                   <Field

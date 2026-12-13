@@ -5,8 +5,10 @@ from pydantic import BaseModel, TypeAdapter
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
+from app.ai.metering import calls
+from app.ai.usage_totals import CostTotals, call_cost_totals
 from app.core.ownership import OwnedRepository
-from app.db.models import AssistRun, Scene, SceneVersion
+from app.db.models import AssistRun, ModelCall, Scene, SceneVersion
 
 type ScreenplayOutcome = Literal[
     "pending",
@@ -31,6 +33,12 @@ class ScreenplaySceneOutcome(BaseModel):
     scene_id: UUID
     outcome: ScreenplayOutcome
     version_id: UUID | None = None
+
+
+class ScreenplaySceneResult(ScreenplaySceneOutcome):
+    known_cost_usd: str | None = None
+    unknown_cost_calls: int = 0
+    cost_usd: str | None = None
 
 
 _outcomes = TypeAdapter(list[ScreenplaySceneOutcome])
@@ -69,7 +77,7 @@ def with_screenplay_outcome(
 
 async def screenplay_scene_outcomes(
     session: AsyncSession, run: AssistRun
-) -> list[ScreenplaySceneOutcome]:
+) -> list[ScreenplaySceneResult]:
     if run.tool != "screenplay_adapt":
         return []
     entries = stored_outcomes(run)
@@ -107,6 +115,20 @@ async def screenplay_scene_outcomes(
     latest = {version.scene_id: version for version in reversed(versions)}
     attempts = run.anchor.get("attempt_scenes")
     attempted = set(attempts.values()) if isinstance(attempts, dict) else set()
+    costs: dict[str, CostTotals] = {}
+    if isinstance(attempts, dict):
+        recorded = await calls(session, run.owner_id).list(
+            limit=None,
+            extra=(ModelCall.action_id == run.action_id,),
+            options=(load_only(ModelCall.id, ModelCall.attempt, raiseload=True),),
+        )
+        totals = await call_cost_totals(
+            session, run.owner_id, [row.id for row in recorded]
+        )
+        for row in recorded:
+            key = attempts.get(str(row.attempt))
+            if isinstance(key, str):
+                costs[key] = costs.get(key, CostTotals()) + totals[row.id]
     erased = run.anchor.get("erased_scene_ids")
     unavailable = set(erased) if isinstance(erased, list) else set()
     result = []
@@ -135,13 +157,17 @@ async def screenplay_scene_outcomes(
                 outcome = cast(ScreenplayOutcome, run.status)
             else:
                 outcome = "not_started"
+        cost = costs[identifier].fields() if identifier in costs else None
         result.append(
-            ScreenplaySceneOutcome(
+            ScreenplaySceneResult(
                 scene_id=entry.scene_id,
                 outcome=outcome,
                 version_id=version.id
                 if version is not None and version.erased_at is None
                 else None,
+                cost_usd=cost["cost_usd"] if cost else None,
+                known_cost_usd=cost["known_cost_usd"] if cost else None,
+                unknown_cost_calls=cost["unknown_cost_calls"] if cost else 0,
             )
         )
     return result

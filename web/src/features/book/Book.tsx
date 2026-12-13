@@ -1,3 +1,4 @@
+import { describeLayoutMark } from "./layout-description";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -504,28 +505,8 @@ function BookEditor({
     word_chapter_page_break: t("book:settings.pageBreak"),
   };
   const description = (key: string, value: DraftValue | undefined) => {
-    if (key.startsWith("mark:")) {
-      const mark = value as Mark | undefined;
-      if (!mark) return t("book:contents.automaticNumber");
-      return (
-        [
-          mark.left_out ? t("book:contents.excluded") : undefined,
-          mark.start === "volume"
-            ? t("book:settings.volume")
-            : mark.start === "chapter"
-              ? t("book:contents.chapterStart")
-              : mark.start === "join"
-                ? t("book:contents.joined")
-                : mark.start === "continue"
-                  ? t("book:contents.continued")
-                  : undefined,
-          mark.heading ?? mark.title,
-          mark.volume_heading ?? mark.volume_title,
-        ]
-          .filter(Boolean)
-          .join(" · ") || t("book:contents.automaticNumber")
-      );
-    }
+    if (key.startsWith("mark:"))
+      return describeLayoutMark(t, value as Mark | undefined);
     if (typeof value === "boolean")
       return value ? t("book:editor.on") : t("book:editor.off");
     return knownValue(value) || t("book:editor.blank");

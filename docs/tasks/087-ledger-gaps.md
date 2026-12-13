@@ -21,3 +21,8 @@
 
 - [Session handling and money review](https://github.com/winkyme24/inkstage/pull/125)
 - [Project deletion and paid approaches review](https://github.com/winkyme24/inkstage/pull/123)
+
+## Follow-up after the money review
+
+- Settle abandoned attempts when an action closes. Project deletion can end the action while its producer is still saving provider usage. Count that open attempt as unknown immediately and let the producer settle it before falling back to an unknown ledger entry.
+- Show when the monthly cap is checked. Confirm that a failed settlement becomes unknown without a restart on both databases.

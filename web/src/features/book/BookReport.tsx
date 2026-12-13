@@ -11,6 +11,7 @@ export function BookReport({
   reveal,
   writingLanguage,
   expanded = false,
+  screenplay = false,
 }: {
   report: Report;
   scenes: ReadonlyMap<string, BookScene>;
@@ -19,6 +20,7 @@ export function BookReport({
   reveal: (id: string) => void;
   writingLanguage: string;
   expanded?: boolean;
+  screenplay?: boolean;
 }) {
   const { t } = useTranslation();
   const chapterFor = new Map(
@@ -26,13 +28,25 @@ export function BookReport({
       chapter.scenes.map((id) => [id, chapter] as const),
     ),
   );
-  const missing = report.not_chosen.filter((id) => chapterFor.has(id));
-  const missingOutside = report.not_chosen.filter((id) => !chapterFor.has(id));
+  const missing = screenplay
+    ? []
+    : report.not_chosen.filter((id) => chapterFor.has(id));
+  const missingOutside = screenplay
+    ? []
+    : report.not_chosen.filter((id) => !chapterFor.has(id));
   const placeholder = report.missing_text === "placeholder";
   const placeholderLanguage = writingLanguage.toLowerCase().startsWith("zh")
     ? "zh-CN"
     : "en";
   const groups = [
+    [
+      t("script:reportMissing", { count: report.not_adapted.length }),
+      screenplay ? report.not_adapted : [],
+    ],
+    [
+      t("script:reportChanged", { count: report.prose_changed.length }),
+      screenplay ? report.prose_changed : [],
+    ],
     [
       placeholder
         ? t("book:report.missingPlaceholder", { count: missing.length })
@@ -72,7 +86,13 @@ export function BookReport({
       report.empty_volumes,
     ],
     [
-      t("book:report.emptyChapters", { count: report.empty_chapters.length }),
+      screenplay
+        ? t("script:reportEmptyEpisodes", {
+            count: report.empty_chapters.length,
+          })
+        : t("book:report.emptyChapters", {
+            count: report.empty_chapters.length,
+          }),
       report.empty_chapters,
     ],
     [
@@ -154,14 +174,14 @@ export function BookReport({
     );
   }
 
+  const title = screenplay ? t("script:reportTitle") : t("book:report.title");
   return (
-    <section aria-label={t("book:report.title")} className={styles.report}>
-      {!expanded && (
-        <h2 className={styles.sectionTitle}>{t("book:report.title")}</h2>
-      )}
-      {!groups.some(([, entries]) => entries.length) && (
-        <p>{t("book:report.clear")}</p>
-      )}
+    <section aria-label={title} className={styles.report}>
+      {!expanded && <h2 className={styles.sectionTitle}>{title}</h2>}
+      {!groups.some(([, entries]) => entries.length) &&
+        !(screenplay && report.doubtful_lines.length) && (
+          <p>{t("book:report.clear")}</p>
+        )}
       {groups.map(
         ([label, ids, kind]) =>
           ids.length > 0 &&
@@ -179,7 +199,11 @@ export function BookReport({
       )}
       {report.chapters.length > 0 && (
         <details>
-          <summary>{t("book:report.chapterLengths")}</summary>
+          <summary>
+            {screenplay
+              ? t("script:reportEpisodeLengths")
+              : t("book:report.chapterLengths")}
+          </summary>
           <ul>
             {report.chapters.map(({ scene_id, characters }) => (
               <li key={scene_id}>
