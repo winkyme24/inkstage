@@ -109,3 +109,7 @@ button {
 [data-asset-recovery] p:last-child {
   margin-block-end: var(--space-0);
 }
+
+body:has([role="dialog"][data-state="open"]) {
+  overflow: hidden;
+}

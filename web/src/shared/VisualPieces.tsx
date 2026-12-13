@@ -96,10 +96,12 @@ export function FoldingDetails({
   children,
   details,
   context,
+  showCover = false,
 }: {
   children: ReactNode;
   details: ReactNode;
   context?: ReactNode;
+  showCover?: boolean;
 }) {
   const { t } = useTranslation();
   const id = useId();
@@ -147,6 +149,15 @@ export function FoldingDetails({
         data-expanded={expanded}
         aria-label={t("visual:details")}
       >
+        {showCover && (
+          <img
+            className={styles.detailsCover}
+            src="/assets/lighthouse.svg"
+            alt=""
+            width={340}
+            height={218}
+          />
+        )}
         {details}
       </aside>
     </div>
