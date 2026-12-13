@@ -1,9 +1,12 @@
 import asyncio
 import json
+from io import BytesIO
 from threading import Event
 from uuid import uuid4
+from zipfile import ZipFile
 
 from app.api import outputs
+from app.outputs.contracts import DOCX_MEDIA_TYPE, EPUB_MEDIA_TYPE
 from app.services.scene_data import ScenePlan, VersionText
 from app.services.scene_versions import SceneVersions
 from app.services.scenes import SceneStore
@@ -33,7 +36,7 @@ async def test_registry_layout_export_and_isolation(
     project = configured[1]
     registry = await send(client, "GET", "/api/outputs")
     assert [(item["id"], item["formats"]) for item in registry] == [
-        ("novel", ["txt", "markdown"]),
+        ("novel", ["txt", "markdown", "docx", "epub"]),
         ("screenplay", []),
     ]
     endpoint = novel_path(project)
@@ -50,6 +53,7 @@ async def test_registry_layout_export_and_isolation(
     assert layout["settings"]["form"] == "novel"
     assert "act_records" not in layout and "act_records" not in layout["settings"]
     layout["settings"]["paragraph_indent"] = False
+    layout["settings"]["word_chapter_page_break"] = False
     write = {
         "settings": layout["settings"],
         "revision": 0,
@@ -97,6 +101,24 @@ async def test_registry_layout_export_and_isolation(
     assert "Invented unsaved draft" not in download.text
     assert "Invented chosen text" not in caplog.text
     assert "Exact heading" not in caplog.text
+    for fmt, mime, member in (
+        ("docx", DOCX_MEDIA_TYPE, "word/document.xml"),
+        ("epub", EPUB_MEDIA_TYPE, "EPUB/chapter-0001.xhtml"),
+    ):
+        packaged = await client.get(f"{endpoint}/export", params={"format": fmt})
+        assert packaged.status_code == 200 and packaged.headers["content-type"] == mime
+        assert (
+            packaged.headers["content-disposition"]
+            == f'attachment; filename="novel.{fmt}"'
+        )
+        assert (
+            packaged.headers["Inkstage-Output-Report"]
+            == download.headers["Inkstage-Output-Report"]
+        )
+        with ZipFile(BytesIO(packaged.content)) as archive:
+            contents = archive.read(member)
+            assert b"Invented chosen text" in contents
+            assert b"Invented unsaved draft" not in contents
     await send(
         client,
         "GET",

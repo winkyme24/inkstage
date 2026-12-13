@@ -263,7 +263,9 @@
     },
     "FileFormat": {
       "txt": "纯文本",
-      "markdown": "Markdown"
+      "markdown": "Markdown",
+      "docx": "Word",
+      "epub": "EPUB"
     },
     "HeadingKind": {
       "chapter": "章",

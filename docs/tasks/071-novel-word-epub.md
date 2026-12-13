@@ -17,8 +17,19 @@
 | Check | Evidence |
 | --- | --- |
 | Automated read-back and official EPUBCheck | CI |
-| Word on Windows | Pending coordinator review |
+| Word on Windows | Desktop automation could not start Word (COM error `0x80080005`). Pending the coordinator's interactive check. |
 | WPS on Windows | Pending coordinator review |
 | Word and EPUB in the owner's workflow | Pending owner trial |
 
 For Word and WPS, open the files and check the contents links, heading levels, font, line spacing, page breaks, authored empty lines, and deeper indents. For EPUB, open the file on a phone, follow its contents links, and check the volume and chapter boundaries and the same paragraphs.
+
+The `novel-publication-samples` CI artifact contains short, multi-volume and edge-case books in both formats. To generate them locally from `server/`, run `uv run --locked python -m tests.novel_review_samples <output-directory>`.
+
+## Verification
+
+A Windows render of a loaded 750,000-character snapshot (250 scenes, 60 paragraphs each) took a median of 3.78 seconds for Word and 8.38 seconds for EPUB across three runs with allocation tracing enabled. Median peak additional Python allocations were 14.00 MiB for Word and 3.57 MiB for EPUB. These measurements exclude loading the snapshot and running the external validator.
+
+## Open questions
+
+- Word's contents list uses heading links with no page numbers. The `word_chapter_page_break` setting defaults on and controls ordinary chapter breaks. Volume headings retain their own pages when it is off.
+- The report counts disallowed controls and the two XML noncharacters for every output format. Tabs and line ends remain.

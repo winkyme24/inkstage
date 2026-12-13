@@ -124,6 +124,7 @@ class NovelLayoutSettings(CommonLayoutSettings):
     scene_break: SceneBreak = "empty_line"
     paragraph_indent: bool = True
     empty_line_between_paragraphs: bool = False
+    word_chapter_page_break: bool = True
 
 
 class ScreenplayLayoutSettings(CommonLayoutSettings):

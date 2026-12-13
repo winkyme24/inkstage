@@ -2021,7 +2021,7 @@ export interface components {
             name: components["schemas"]["Title"];
         };
         /** @enum {string} */
-        FileFormat: "txt" | "markdown";
+        FileFormat: "txt" | "markdown" | "docx" | "epub";
         /** @enum {string} */
         FindingCheck: "logic" | "motive" | "knowledge" | "setting" | "providence" | "thread" | "earned";
         /** FindingContent */
@@ -2588,6 +2588,11 @@ export interface components {
             title?: string | null;
             /** @default 卷 */
             volume_word: components["schemas"]["VolumeWord"];
+            /**
+             * Word Chapter Page Break
+             * @default true
+             */
+            word_chapter_page_break: boolean;
         };
         /** NumberNotice */
         NumberNotice: {
@@ -6007,6 +6012,8 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/epub+zip": string;
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": string;
                     "application/zip": string;
                     "text/markdown": string;
                     "text/plain": string;

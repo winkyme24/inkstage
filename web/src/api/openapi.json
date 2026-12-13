@@ -2671,7 +2671,9 @@
       "FileFormat": {
         "enum": [
           "txt",
-          "markdown"
+          "markdown",
+          "docx",
+          "epub"
         ],
         "type": "string"
       },
@@ -4554,6 +4556,11 @@
           "volume_word": {
             "$ref": "#/components/schemas/VolumeWord",
             "default": "\u5377"
+          },
+          "word_chapter_page_break": {
+            "default": true,
+            "title": "Word Chapter Page Break",
+            "type": "boolean"
           }
         },
         "title": "NovelLayoutSettings",
@@ -12448,6 +12455,18 @@
         "responses": {
           "200": {
             "content": {
+              "application/epub+zip": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
               "application/zip": {
                 "schema": {
                   "format": "binary",

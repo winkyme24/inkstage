@@ -7,10 +7,14 @@ from pydantic import BaseModel, Field
 from app.services.output_data import LayoutMark, LayoutSettings, OutputForm
 from app.services.scene_assembly import Assembly, AssemblyReport
 
-type FileFormat = Literal["txt", "markdown"]
+type FileFormat = Literal["txt", "markdown", "docx", "epub"]
 type OutputCapability = Literal["text"]
 type HeadingKind = Literal["chapter", "volume"]
 type HeadingNumberIssue = Literal["repeated", "skipped"]
+DOCX_MEDIA_TYPE = (
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+)
+EPUB_MEDIA_TYPE = "application/epub+zip"
 
 
 class OutputInfo(BaseModel):
@@ -33,6 +37,8 @@ class OutputContext:
     marks: tuple[LayoutMark, ...]
     assembly: Assembly
     unplaced_heading: str
+    contents_heading: str
+    untitled_heading: str
 
 
 @dataclass(frozen=True)

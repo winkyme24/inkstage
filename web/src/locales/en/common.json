@@ -263,7 +263,9 @@
     },
     "FileFormat": {
       "txt": "Plain text",
-      "markdown": "Markdown"
+      "markdown": "Markdown",
+      "docx": "Word",
+      "epub": "EPUB"
     },
     "HeadingKind": {
       "chapter": "Chapter",

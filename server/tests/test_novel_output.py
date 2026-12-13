@@ -27,6 +27,8 @@ def context(scenes, *, marks=(), settings=None, report=None):
             scenes, report or AssemblyReport(), {item.id: item.title for item in scenes}
         ),
         "Unplaced scenes",
+        "Contents",
+        "Untitled",
     )
 
 

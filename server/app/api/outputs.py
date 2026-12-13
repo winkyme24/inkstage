@@ -10,6 +10,8 @@ from app.core.auth import CurrentUser
 from app.core.i18n import translate
 from app.db.session import SessionDependency, WriteSession, begin_read_snapshot
 from app.outputs.contracts import (
+    DOCX_MEDIA_TYPE,
+    EPUB_MEDIA_TYPE,
     ExportOptions,
     FileFormat,
     OutputContext,
@@ -99,6 +101,7 @@ async def read_context(
         include_text=True,
         format="prose" if form == "novel" else "screenplay",
     )
+    messages = request.app.state.messages
     context = OutputContext(
         user.id,
         project.id,
@@ -107,7 +110,9 @@ async def read_context(
         layout.settings,
         tuple(layout.marks),
         assembly,
-        translate(request.app.state.messages, "export.scene_unplaced", user.locale, {}),
+        translate(messages, "export.scene_unplaced", user.locale, {}),
+        translate(messages, "export.contents", user.locale, {}),
+        translate(messages, "export.untitled", user.locale, {}),
     )
     await session.commit()
     return context
@@ -135,6 +140,8 @@ async def output_report(
                 "text/plain": {"schema": {"type": "string", "format": "binary"}},
                 "text/markdown": {"schema": {"type": "string", "format": "binary"}},
                 "application/zip": {"schema": {"type": "string", "format": "binary"}},
+                DOCX_MEDIA_TYPE: {"schema": {"type": "string", "format": "binary"}},
+                EPUB_MEDIA_TYPE: {"schema": {"type": "string", "format": "binary"}},
             },
             "headers": {
                 "Inkstage-Output-Report": {

@@ -1,8 +1,9 @@
 import re
 from collections.abc import Iterator
 
-FILE_NONCHARACTERS = "\ufffe\uffff"
-_DROP = str.maketrans("", "", FILE_NONCHARACTERS)
+_INVALID_FILE_CHARACTER = re.compile(
+    r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ufffe\uffff]"
+)
 _INLINE = re.compile(r"([\\\x60*_\[<&~])")
 _BLOCK = re.compile(r"^([ \t]*)([#\-+>])")
 _ORDERED = re.compile(r"^([ \t]*[0-9]+)([.)])(?=[ \t]|$)")
@@ -10,7 +11,11 @@ _EDGE_SPACE = re.compile(r"^[ \t]+|[ \t]+$")
 
 
 def file_text(text: str) -> str:
-    return text.translate(_DROP)
+    return _INVALID_FILE_CHARACTER.sub("", text)
+
+
+def invalid_file_character_count(text: str) -> int:
+    return sum(1 for _ in _INVALID_FILE_CHARACTER.finditer(text))
 
 
 def text_lines(text: str) -> list[str]:
