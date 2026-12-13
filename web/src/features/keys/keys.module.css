@@ -51,6 +51,7 @@
   font-size: var(--text-small);
 }
 
+.storedKey,
 .rowActions,
 .actions {
   display: flex;

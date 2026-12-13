@@ -14,6 +14,7 @@ import { useTranslation } from "react-i18next";
 import { ApiError } from "../../api/errors";
 import { useApi } from "../../shell/api-context";
 import { registerNavigation } from "../../shell/navigation";
+import { useNotify } from "../../shell/notifications";
 import { registerShellRoute } from "../../shell/routes";
 import { useSignedInUser } from "../../shell/user-context";
 import { AccountPage } from "../../shared/ScreenLayout";
@@ -43,6 +44,7 @@ registerNavigation({
 function KeysScreen() {
   const { t, i18n } = useTranslation();
   const api = useApi();
+  const notify = useNotify();
   const { id: userId } = useSignedInUser();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -399,7 +401,10 @@ function KeysScreen() {
             onChanged={refresh}
             onBusyChange={setBusy}
             onComplete={(_row, tested) => {
-              if (!tested) closeForm();
+              if (!tested) {
+                closeForm();
+                notify.saved();
+              }
             }}
           />
         )}

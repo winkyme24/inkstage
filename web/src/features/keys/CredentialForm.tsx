@@ -402,17 +402,29 @@ export function CredentialForm({
           <div className={styles.fullWidth}>
             <LabelValueList
               items={[
-                { id: "key", label: t("keys:secret"), value: saved.masked_key },
+                {
+                  id: "key",
+                  label: t("keys:secret"),
+                  value: (
+                    <span className={styles.storedKey}>
+                      <bdi>{saved.masked_key}</bdi>
+                      <span className={styles.success}>
+                        <span aria-hidden="true">✓ </span>
+                        {t("patterns:saved")}
+                      </span>
+                      <button
+                        className={styles.textButton}
+                        type="button"
+                        disabled={busy}
+                        onClick={() => setReplacing(true)}
+                      >
+                        {t("keys:replace")}
+                      </button>
+                    </span>
+                  ),
+                },
               ]}
             />
-            <button
-              className={styles.textButton}
-              type="button"
-              disabled={busy}
-              onClick={() => setReplacing(true)}
-            >
-              {t("keys:replace")}
-            </button>
           </div>
         )}
       </FormSection>
