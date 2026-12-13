@@ -5,6 +5,7 @@ from uuid import UUID
 
 from sqlalchemy import JSON, Uuid, true
 
+from app.core.config import SERVER_DIR
 from app.db.base import Base
 from app.db.models import OutlineNode
 from app.services.entities import EntityStore
@@ -163,10 +164,23 @@ def test_revision_guard_accounts_for_existing_row_writes() -> None:
         "undo_remove_nodes",
         # Sibling renumbering preserves logical order and effective revisions.
         "_position",
-        "_renumber_unplaced",
-        "resolve_unplaced_ties",
+        "assign_unplaced_orders",
     }
     assert updating_methods(EntityStore) == {"replace", "delete"}
+
+
+def test_active_adoption_effects_are_never_rewritten() -> None:
+    writes = []
+    for source in (SERVER_DIR / "app").rglob("*.py"):
+        for node in ast.walk(ast.parse(source.read_text(encoding="utf-8"))):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr in {"update", "values"}
+                and any(keyword.arg == "effects" for keyword in node.keywords)
+            ):
+                writes.append((source.name, node.lineno))
+    assert not writes
 
 
 class AliasedOutlineStore(OutlineStore):

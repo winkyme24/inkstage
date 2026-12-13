@@ -29,8 +29,9 @@ def downgrade() -> None:
         )
     ).all()
     for adoption_id, report in reports:
-        if isinstance(report, dict) and report.get("schema_version") == 1:
-            del report["schema_version"]
+        if isinstance(report, dict) and report.get("schema_version") in (1, 2):
+            report.pop("schema_version")
+            report.pop("unplaced_elsewhere_node_ids", None)
             connection.execute(
                 adoptions.update()
                 .where(adoptions.c.id == adoption_id)

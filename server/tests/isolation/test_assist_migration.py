@@ -93,8 +93,15 @@ async def test_0013_adds_and_drops_equivalence_without_changing_saved_runs(
                 (await conn.execute(select(history.c.id, history.c.undo_report))).all()
             )
             assert stored == {
-                UUID(adopted["adoption"]["id"]): first_report,
-                UUID(readopted["adoption"]["id"]): second_report,
+                UUID(result["adoption"]["id"]): {
+                    key: value
+                    for key, value in report.items()
+                    if key != "unplaced_elsewhere_node_ids"
+                }
+                for result, report in (
+                    (adopted, first_report),
+                    (readopted, second_report),
+                )
             }
     finally:
         await engine.dispose()

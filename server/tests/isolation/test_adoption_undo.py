@@ -51,7 +51,14 @@ async def undo(client, url, *, keep=False):
 
 def outcomes(payload):
     return {
-        key: payload[key] for key in ("anchor", "gap", "gap_destination", "complete")
+        key: payload[key]
+        for key in (
+            "anchor",
+            "gap",
+            "gap_destination",
+            "unplaced_elsewhere_node_ids",
+            "complete",
+        )
     }
 
 
@@ -637,7 +644,7 @@ async def test_undo_is_atomic_on_failure_and_concurrent_retries(
     )
     [after_success] = await records(configured)
     assert after_success.updated_at == after_success.undone_at
-    assert after_success.undo_report == {"schema_version": 1, **success.json()}
+    assert after_success.undo_report == {"schema_version": 2, **success.json()}
     assert "Invented private beat" not in caplog.text
     for payload in (detail, failed.json(), success.json(), conflict.json()):
         assert "Invented private beat" not in repr(payload)

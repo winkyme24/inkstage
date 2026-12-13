@@ -6,6 +6,7 @@ from uuid import UUID
 
 from sqlalchemy import select, true
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import load_only
 
 from app.core.errors import AppError
 from app.core.ownership import read_from_visible
@@ -27,13 +28,20 @@ from app.services.outline_data import (
     Placement,
     State,
 )
+from app.services.outline_order import (
+    POSITION_GAP as POSITION_GAP,
+)
+from app.services.outline_order import (
+    plan_unplaced_append,
+    reserved_orders,
+    unplaced_key,
+)
 from app.services.projects import (
     ProjectChildRepository,
     project_repository,
     project_writer,
 )
 
-POSITION_GAP = 2**20
 MAX_POSITION = 2**63 - 1
 
 
@@ -75,53 +83,8 @@ def outline_tree(
             unplaced.append(branch)
         elif node.parent_id not in branches:
             roots.append(branch)
-    unplaced.sort(key=lambda branch: _unplaced_key(branch.node))
+    unplaced.sort(key=lambda branch: unplaced_key(branch.node))
     return roots, unplaced
-
-
-def _unplaced_key(node: OutlineNode) -> tuple[int, UUID]:
-    order = node.unplaced_order
-    return (order if order is not None else MAX_POSITION + 1, node.id)
-
-
-@dataclass(frozen=True)
-class UnplacedTies:
-    displaced: dict[UUID, int]
-    uncertain: set[UUID]
-
-
-def plan_unplaced_ties(
-    nodes: Iterable[OutlineNode],
-    returning: dict[UUID, int | None],
-    reserved: set[int],
-    prior_returns: set[UUID],
-) -> UnplacedTies:
-    if not returning:
-        return UnplacedTies({}, set())
-    occupied: dict[int, list[UUID]] = {}
-    for node in sorted(nodes, key=_unplaced_key):
-        if node.position is None and node.unplaced_order is not None:
-            occupied.setdefault(node.unplaced_order, []).append(node.id)
-    groups: dict[int, set[UUID]] = {}
-    for node_id, order in returning.items():
-        if order is not None:
-            groups.setdefault(order, set()).add(node_id)
-    limits = occupied.keys() | groups.keys() | reserved
-    displaced: dict[UUID, int] = {}
-    uncertain: set[UUID] = set()
-    for order, node_ids in groups.items():
-        reused = occupied.get(order, [])
-        if len(node_ids) > 1 or order in reserved or prior_returns.intersection(reused):
-            uncertain.update(node_ids)
-            continue
-        ceiling = min((order // POSITION_GAP + 1) * POSITION_GAP, MAX_POSITION + 1)
-        upper = min((value for value in limits if value > order), default=ceiling)
-        if order + len(reused) >= min(upper, ceiling):
-            uncertain.update(node_ids)
-            continue
-        for offset, node_id in enumerate(reused, start=1):
-            displaced[node_id] = order + offset
-    return UnplacedTies(displaced, uncertain)
 
 
 class OutlineStore:
@@ -302,61 +265,27 @@ class OutlineStore:
     async def _next_unplaced_order(
         self, *, count: int = 1, moving: UUID | None = None
     ) -> int:
+        self._require_lock()
         nodes = await self._nodes.list(
             limit=None, extra=(OutlineNode.position.is_(None),)
         )
-        nodes = sorted((node for node in nodes if node.id != moving), key=_unplaced_key)
-        last = _unplaced_key(nodes[-1])[0] if nodes else 0
-        if last <= MAX_POSITION - count * POSITION_GAP:
-            return last + POSITION_GAP
-
-        return await self._renumber_unplaced(nodes)
-
-    async def _renumber_unplaced(self, nodes: list[OutlineNode]) -> int:
-        # Reserved slots travel with the unplaced queue even while their pieces
-        # are placed. Renumbering only the live rows would stale these slots.
         records = await self._adoptions.list(
             limit=None,
-            extra=(
-                AssistAdoption.undone_at.is_(None),
-                AssistAdoption.tool == "arrange",
-            ),
+            extra=(AssistAdoption.undone_at.is_(None),),
+            options=(load_only(AssistAdoption.effects, raiseload=True),),
         )
-        pending = [
-            (row, AdoptionEffects.model_validate(row.effects)) for row in records
-        ]
-
-        def slot_key(order: int | None, node_id: UUID) -> tuple[int, int, UUID]:
-            if order is None:
-                # Legacy null orders sort by id along with other null orders.
-                return MAX_POSITION + 1, 1, node_id
-            # A saved slot comes before a live node that reused its number.
-            return order, 0, UUID(int=0)
-
-        slots = {
-            slot_key(piece.unplaced_order_before, piece.node_id)
-            for _, effects in pending
-            for piece in effects.pieces_placed
-        }
-        node_keys = {node.id: (_unplaced_key(node)[0], 1, node.id) for node in nodes}
-        number = {
-            key: index * POSITION_GAP
-            for index, key in enumerate(sorted(slots | set(node_keys.values())), 1)
-        }
-        for node in nodes:
-            order = number[node_keys[node.id]]
-            if node.unplaced_order != order:
-                await self._nodes.update(node.id, unplaced_order=order)
-        for row, effects in pending:
-            if not effects.pieces_placed:
-                continue
-            for piece in effects.pieces_placed:
-                key = slot_key(piece.unplaced_order_before, piece.node_id)
-                piece.unplaced_order_before = number[key]
-            await self._adoptions.update(
-                row.id, effects=effects.model_dump(mode="json", exclude_unset=True)
-            )
-        return (len(number) + 1) * POSITION_GAP
+        reserved = reserved_orders(
+            piece
+            for row in records
+            for piece in AdoptionEffects.model_validate(row.effects).pieces_placed
+        )
+        first, assigned = plan_unplaced_append(
+            {node.id: node.unplaced_order for node in nodes if node.id != moving},
+            reserved,
+            count,
+        )
+        await self.assign_unplaced_orders(assigned)
+        return first
 
     async def _create_at(
         self,
@@ -500,8 +429,8 @@ class OutlineStore:
             same_as_revision=effective_revision_before,
         )
 
-    async def resolve_unplaced_ties(self, displaced: dict[UUID, int]) -> None:
-        """Move only the unplaced rows that reused a returning piece's order."""
+    async def assign_unplaced_orders(self, displaced: dict[UUID, int]) -> None:
+        """Number legacy rows or move only the rows that reused a saved slot."""
         self._require_lock()
         for node_id, order in displaced.items():
             await self._nodes.update(node_id, unplaced_order=order)
