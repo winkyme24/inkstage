@@ -520,9 +520,11 @@ it("waits for a fresh read on reopening and compares edited fields before PATCH"
       : HttpResponse.json(current);
   });
   const patch = vi.fn(async ({ request }: { request: Request }) => {
+    const body = (await request.json()) as components["schemas"]["IdeaPatch"];
     current = {
       ...current,
-      ...((await request.json()) as components["schemas"]["IdeaPatch"]),
+      text: body.text ?? current.text,
+      tags: body.tags ?? current.tags,
     };
     return HttpResponse.json(current);
   });
