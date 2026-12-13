@@ -121,6 +121,17 @@ def test_card_reference_fields_are_all_accounted_for() -> None:
 def updating_methods(store: type) -> set[str]:
     tree = ast.parse(inspect.getsource(store))
     fields = {"_nodes", "_entities", "_including_deleted"}
+
+    def is_repository(value: ast.expr) -> bool:
+        if isinstance(value, ast.IfExp):
+            return is_repository(value.body) or is_repository(value.orelse)
+        return (
+            isinstance(value, ast.Attribute)
+            and value.attr in fields
+            and isinstance(value.value, ast.Name)
+            and value.value.id == "self"
+        )
+
     methods = set()
     for method in ast.walk(tree):
         if not isinstance(method, ast.AsyncFunctionDef):
@@ -128,11 +139,7 @@ def updating_methods(store: type) -> set[str]:
         aliases = {
             target.id
             for assignment in ast.walk(method)
-            if isinstance(assignment, ast.Assign)
-            and isinstance(assignment.value, ast.Attribute)
-            and assignment.value.attr in fields
-            and isinstance(assignment.value.value, ast.Name)
-            and assignment.value.value.id == "self"
+            if isinstance(assignment, ast.Assign) and is_repository(assignment.value)
             for target in assignment.targets
             if isinstance(target, ast.Name)
         }
@@ -141,8 +148,7 @@ def updating_methods(store: type) -> set[str]:
             and isinstance(call.func, ast.Attribute)
             and call.func.attr in {"update", "soft_delete"}
             and (
-                isinstance(call.func.value, ast.Attribute)
-                and call.func.value.attr in fields
+                is_repository(call.func.value)
                 or isinstance(call.func.value, ast.Name)
                 and call.func.value.id in aliases
             )
@@ -166,7 +172,7 @@ def test_revision_guard_accounts_for_existing_row_writes() -> None:
         "_position",
         "assign_unplaced_orders",
     }
-    assert updating_methods(EntityStore) == {"replace", "delete"}
+    assert updating_methods(EntityStore) == {"_save_revision", "delete"}
 
 
 def test_active_adoption_effects_are_never_rewritten() -> None:
@@ -211,6 +217,9 @@ async def test_content_state_and_placement_writes_advance_revisions(
         assert card.revision == 2
         card = await cards.replace(card, content, None, restore=True)
         assert card.revision == 3
+        await cards.delete(card.id)
+        card = await cards.restore_deleted(card.id)
+        assert card.revision == 4
 
         outline = OutlineStore(session, project, locked=True)
         node = await outline.create(OutlineCreate(title="Node"))
