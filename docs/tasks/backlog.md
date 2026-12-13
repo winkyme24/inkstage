@@ -22,7 +22,7 @@ Login, settings (keys, usage), project list, then the outline screens. Starting 
 Scenes, versions, choosing, editing and a finished text per scene, without facts or knowledge. Allowed before the extraction experiment, on the conditions in `docs/design/story-layer.md` section 11. Designed in `docs/design/scene-workbench.md`; tasks are cut from its section 14. Its first table task also puts scenes, versions and their links to outline nodes into the bundle. `ideas.placed_scene_id` and the `placed` status are not part of that task: they wait until ideas are placed on scenes (follow-up in that design).
 
 ### Text outputs
-The novel module, then the screenplay module. Each needs a design first: the output-module registry (`extension-points.md` section 4) and the shared grouping of scenes into chapters and episodes (`story-layer.md` section 10, decision 2).
+The novel module, the import of existing chapters, then the screenplay module. Designed in `docs/design/text-outputs.md`, with the output-module registry (`extension-points.md` section 4) and the shared grouping of scenes into chapters and episodes (`story-layer.md` section 10, decision 2); tasks are cut from its section 12, beginning with T0 (the tables and bundle version 3). Left for later there: Fountain and Final Draft (after the owner has seen a first screenplay in Word), PDF, covers, importing EPUB.
 
 ### Extraction experiment
 `docs/design/story-layer.md` section 8. Needs no code. It now gates `facts`, `scene_refs`, `knowledge_events` and `threads`, and the scene status `final`, not the `scenes` table (section 11 of that document).
