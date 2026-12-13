@@ -1,10 +1,12 @@
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
 from sqlalchemy import ForeignKey, Select, Uuid, event, insert, inspect, select, update
+from sqlalchemy.engine import Result
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, ORMExecuteState, Session, mapped_column
 from sqlalchemy.sql import visitors
@@ -46,29 +48,51 @@ def _owned_tables() -> set[ClauseElement]:
     }
 
 
-def select_from_visible[*Columns](
-    build: Callable[..., Select[*Columns]], *sources: Select[*tuple[Any, ...]]
-) -> Select[*Columns]:
-    """Compose a read whose owned rows come exclusively from scoped subqueries."""
-    if not sources or any(
-        source.get_execution_options().get("owner_scope") is not True
-        for source in sources
-    ):
-        raise RuntimeError("Composed read requires scoped sources")
-    subqueries = tuple(source.subquery() for source in sources)
-    statement = build(*subqueries)
+@dataclass(frozen=True)
+class VisibleRows:
+    repository: "OwnedRepository[Any]"
+    extra: tuple[ColumnElement[bool], ...]
+
+
+def _require_visible_tables(
+    statement: ClauseElement, allowed: tuple[ClauseElement, ...]
+) -> None:
     owned_tables = _owned_tables()
-    visited: set[ClauseElement] = set(subqueries)
+    allowed_sources = set(allowed)
+    visited = set(allowed_sources)
     pending: list[ClauseElement] = [statement]
     while pending:
         node = pending.pop()
         if node in visited:
             continue
-        if node in owned_tables or getattr(node, "table", None) in owned_tables:
+        table = getattr(node, "table", None)
+        if node in owned_tables or (
+            table in owned_tables and table not in allowed_sources
+        ):
             raise RuntimeError("Composed read references an unscoped owned table")
         visited.add(node)
         pending.extend(node.get_children())
-    return statement.execution_options(owner_scope=True)
+
+
+async def read_from_visible[*Columns](
+    session: AsyncSession,
+    build: Callable[..., Select[*Columns]],
+    *sources: VisibleRows,
+) -> Result[*Columns]:
+    """Execute a read derived from scoped rows without exposing a marked statement."""
+    if not sources or any(
+        source.repository.session is not session for source in sources
+    ):
+        raise RuntimeError("Composed read requires scoped sources from this session")
+    subqueries = []
+    for source in sources:
+        repository = source.repository
+        query = repository._select_visible(*source.extra)
+        _require_visible_tables(query, (inspect(repository.model).local_table,))
+        subqueries.append(query.subquery())
+    statement = build(*subqueries)
+    _require_visible_tables(statement, tuple(subqueries))
+    return await session.execute(statement.execution_options(owner_scope=True))
 
 
 @event.listens_for(Session, "do_orm_execute")
@@ -136,20 +160,19 @@ class OwnedRepository[Model: OwnedMixin]:
         self.filters = (model.owner_id == owner_id, visible)
 
     async def get(self, identifier: UUID, *, for_update: bool = False) -> Model:
-        statement = self.select_visible(self.model.id == identifier)
+        statement = self._select_visible(self.model.id == identifier)
         if for_update:
             statement = statement.with_for_update()
-        row = await self.session.scalar(statement)
+        row = await self.session.scalar(statement.execution_options(owner_scope=True))
         if row is None:
             raise AppError("not_found", 404)
         return row
 
-    def select_visible(self, *extra: ColumnElement[bool]) -> Select[Model]:
-        return (
-            select(self.model)
-            .where(*self.filters, *extra)
-            .execution_options(owner_scope=True)
-        )
+    def _select_visible(self, *extra: ColumnElement[bool]) -> Select[Model]:
+        return select(self.model).where(*self.filters, *extra)
+
+    def visible_rows(self, *extra: ColumnElement[bool]) -> VisibleRows:
+        return VisibleRows(self, extra)
 
     async def list(
         self,
@@ -167,10 +190,11 @@ class OwnedRepository[Model: OwnedMixin]:
             else (created_at.asc(), identifier.asc())
         )
         rows = await self.session.scalars(
-            self.select_visible(*extra)
+            self._select_visible(*extra)
             .order_by(*(order_by or order))
             .offset(offset)
             .limit(limit)
+            .execution_options(owner_scope=True)
         )
         return list(rows)
 

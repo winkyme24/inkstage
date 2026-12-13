@@ -1,4 +1,3 @@
-from collections import defaultdict
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 from uuid import UUID
@@ -11,11 +10,15 @@ from app.ai.metering import (
     CallUsage,
     actions,
     load_usage,
-    summary_total,
     usd,
 )
 from app.ai.types import Unit
-from app.ai.usage_totals import monthly_cost_totals
+from app.ai.usage_totals import (
+    CostTotals,
+    action_cost_totals,
+    call_cost_total,
+    monthly_cost_totals,
+)
 from app.core.auth import CurrentUser
 from app.core.errors import AppError
 from app.db.models import Action, ModelCall
@@ -93,7 +96,7 @@ class MonthlyUsage(BaseModel):
     models: list[ModelUsage]
 
 
-def action_output(action: Action, records: list[CallUsage]) -> dict[str, object]:
+def action_output(action: Action, cost: CostTotals) -> dict[str, object]:
     return {
         "id": action.id,
         "project_id": action.project_id,
@@ -101,7 +104,8 @@ def action_output(action: Action, records: list[CallUsage]) -> dict[str, object]
         "status": action.status,
         "created_at": action.created_at,
         "finished_at": action.finished_at,
-        **summary_total(records),
+        "call_count": cost.call_count,
+        **cost.fields(),
     }
 
 
@@ -145,13 +149,8 @@ async def list_actions(
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> list[dict[str, object]]:
     page = await actions(session, user.id).list(offset=offset, limit=limit)
-    groups: dict[UUID, list[CallUsage]] = defaultdict(list)
-    if page:
-        for record in await load_usage(
-            session, user.id, ModelCall.action_id.in_([row.id for row in page])
-        ):
-            groups[record.call.action_id].append(record)
-    return [action_output(row, groups[row.id]) for row in page]
+    totals = await action_cost_totals(session, user.id, [row.id for row in page])
+    return [action_output(row, totals.get(row.id, CostTotals())) for row in page]
 
 
 @router.get("/actions/{identifier}", response_model=UsageActionDetail)
@@ -162,8 +161,11 @@ async def action_detail(
 ) -> dict[str, object]:
     row = await actions(session, user.id).get(identifier)
     records = await load_usage(session, user.id, ModelCall.action_id == row.id)
+    total = await call_cost_total(
+        session, user.id, [record.call.id for record in records]
+    )
     return {
-        **action_output(row, records),
+        **action_output(row, total),
         "calls": [call_output(record) for record in records],
     }
 

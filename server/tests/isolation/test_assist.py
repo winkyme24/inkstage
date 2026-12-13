@@ -581,7 +581,7 @@ async def test_run_history_costs_and_live_anchor_titles(
     rows = await history()
     for detail, title, cost, known, unknown in (
         (node, "Renamed sample node", "0.000000002", "0.000000002", 0),
-        (span, None, None, "0", 1),
+        (span, None, None, "0.000000001", 1),
         (whole, None, "0", "0", 0),
     ):
         row = rows[detail["id"]]
@@ -629,7 +629,7 @@ async def test_run_history_costs_and_live_anchor_titles(
         "/api/me/usage/summary", params={"month": utc_now().strftime("%Y-%m")}
     )
     assert report.status_code == 200, report.text
-    assert report.json()["known_cost_usd"] == "0.000000002"
+    assert report.json()["known_cost_usd"] == "0.000000003"
     assert report.json()["unknown_cost_calls"] == 1
     assert report.json()["credentials"][0]["call_count"] == 3
 

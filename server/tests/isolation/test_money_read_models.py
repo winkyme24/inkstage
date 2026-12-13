@@ -92,8 +92,8 @@ async def test_monthly_usage_exact_totals_and_revoked_labels(
         for credential, model, at, costs, complete in (
             (revoked, "outside", before, (42,), True),
             (revoked, "shared", start, (max_line, max_line), True),
-            (revoked, "shared", start, (None, 42), True),
-            (revoked, "partial", start, (42,), False),
+            (revoked, "shared", start, (None, max_line - 123), True),
+            (revoked, "partial", start, (max_line - 456,), False),
             (active, "shared", last, (max_line, 101), True),
             (active, "zero", last, (0,), True),
             (active, "zero", last, (), True),
@@ -133,7 +133,7 @@ async def test_monthly_usage_exact_totals_and_revoked_labels(
     result = await client.get(summary, params=params)
     assert result.status_code == 200, result.text
     report = result.json()
-    assert report["known_cost_usd"] == "27670116110.564327522"
+    assert report["known_cost_usd"] == "46116860184.273878557"
     assert report["unknown_cost_calls"] == 3
     assert report["credentials"] == [
         {
@@ -141,7 +141,7 @@ async def test_monthly_usage_exact_totals_and_revoked_labels(
             "label": "Retired sample",
             "call_count": 3,
             "cost_usd": None,
-            "known_cost_usd": "18446744073.709551614",
+            "known_cost_usd": "36893488147.419102649",
             "unknown_cost_calls": 2,
         },
         {
@@ -160,7 +160,7 @@ async def test_monthly_usage_exact_totals_and_revoked_labels(
         "model": "shared",
         "call_count": 3,
         "cost_usd": None,
-        "known_cost_usd": "27670116110.564327522",
+        "known_cost_usd": "36893488147.419103206",
         "unknown_cost_calls": 1,
     }
     assert by_model["zero"] == {
@@ -171,10 +171,23 @@ async def test_monthly_usage_exact_totals_and_revoked_labels(
         "known_cost_usd": "0",
         "unknown_cost_calls": 0,
     }
-    for model in ("partial", "unreported"):
+    for model, known in (("partial", "9223372036.854775351"), ("unreported", "0")):
         assert by_model[model]["cost_usd"] is None
-        assert by_model[model]["known_cost_usd"] == "0"
+        assert by_model[model]["known_cost_usd"] == known
         assert by_model[model]["unknown_cost_calls"] == 1
+    actions_path = "/api/me/usage/actions"
+    page = await client.get(actions_path)
+    assert page.status_code == 200, page.text
+    detail = await client.get(f"{actions_path}/{action.id}")
+    assert detail.status_code == 200, detail.text
+    expected = {
+        "cost_usd": None,
+        "known_cost_usd": "46116860184.273878641",
+        "unknown_cost_calls": 3,
+        "call_count": 9,
+    }
+    for action_report in (page.json()[0], detail.json()):
+        assert {key: action_report[key] for key in expected} == expected
     for month in ("2026-01", "2026-03"):
         outside = (await client.get(summary, params={"month": month})).json()
         assert outside["known_cost_usd"] == "0.000000042"

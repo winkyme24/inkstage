@@ -19,8 +19,8 @@ from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.sql.selectable import Subquery
 
 from app.ai.metering import calls, month_bounds, usage
-from app.core.ownership import OwnedRepository, select_from_visible
-from app.db.models import Credential, ModelCall, UsageEvent
+from app.core.ownership import OwnedRepository, read_from_visible
+from app.db.models import Credential, ModelCall
 from app.db.types import nusd_to_usd_str
 
 
@@ -66,34 +66,20 @@ WORD_BITS = 32
 BUCKET_BITS = 28
 
 
-def _call_costs(
-    session: AsyncSession, owner: UUID, *filters: ColumnElement[bool]
-) -> Select[Any]:
-    position = func.row_number().over(order_by=(ModelCall.created_at, ModelCall.id))
-    selected = (
-        calls(session, owner)
-        .select_visible(*filters)
-        .with_only_columns(
-            ModelCall.id,
-            ModelCall.action_id,
-            ModelCall.credential_id,
-            ModelCall.provider,
-            ModelCall.model,
-            ModelCall.usage_complete,
-            position.label("position"),
-        )
-    )
-    lines = (
-        usage(session, owner)
-        .select_visible()
-        .with_only_columns(UsageEvent.id, UsageEvent.call_id, UsageEvent.cost_nusd)
-    )
-    return select_from_visible(_cost_projection, selected, lines)
-
-
 def _cost_projection(selected: Subquery, lines: Subquery) -> Select[Any]:
+    row = selected.c
+    position = func.row_number().over(order_by=(row.created_at, row.id))
+    ranked = select(
+        row.id,
+        row.action_id,
+        row.credential_id,
+        row.provider,
+        row.model,
+        row.usage_complete,
+        position.label("position"),
+    ).subquery()
     cost = lines.c.cost_nusd
-    call = selected.c
+    call = ranked.c
     return (
         select(
             call.action_id,
@@ -112,7 +98,7 @@ def _cost_projection(selected: Subquery, lines: Subquery) -> Select[Any]:
                 func.count(lines.c.id) == func.count(cost),
             ).label("known"),
         )
-        .select_from(selected.outerjoin(lines, lines.c.call_id == call.id))
+        .select_from(ranked.outerjoin(lines, lines.c.call_id == call.id))
         .group_by(
             call.id,
             call.action_id,
@@ -126,9 +112,13 @@ def _cost_projection(selected: Subquery, lines: Subquery) -> Select[Any]:
 
 
 async def _group_totals(
-    session: AsyncSession, call_costs: Select[Any], *group_names: str
+    session: AsyncSession,
+    owner: UUID,
+    *group_names: str,
+    filters: tuple[ColumnElement[bool], ...],
 ) -> dict[tuple[object, ...], CostTotals]:
-    def grouped(costs: Subquery) -> Select[Any]:
+    def grouped(selected: Subquery, lines: Subquery) -> Select[Any]:
+        costs = _cost_projection(selected, lines).subquery()
         call = costs.c
         groups = [call[name] for name in group_names]
         bucket = call.position.bitwise_rshift(literal(BUCKET_BITS, Integer))
@@ -136,8 +126,8 @@ async def _group_totals(
             select(
                 *groups,
                 func.count().label("calls"),
-                func.sum(case((call.known, call.high), else_=0)).label("high"),
-                func.sum(case((call.known, call.low), else_=0)).label("low"),
+                func.sum(call.high).label("high"),
+                func.sum(call.low).label("low"),
                 func.sum(case((call.known, 0), else_=1)).label("unknown"),
             )
             .select_from(costs)
@@ -145,9 +135,14 @@ async def _group_totals(
             .order_by(func.min(call.position))
         )
 
-    statement = select_from_visible(grouped, call_costs)
+    result = await read_from_visible(
+        session,
+        grouped,
+        calls(session, owner).visible_rows(*filters),
+        usage(session, owner).visible_rows(),
+    )
     totals: dict[tuple[object, ...], CostTotals] = {}
-    for row in (await session.execute(statement)).mappings():
+    for row in result.mappings():
         group = tuple(row[name] for name in group_names)
         partial = CostTotals(
             int(row["calls"]),
@@ -163,8 +158,9 @@ async def action_cost_totals(
 ) -> dict[UUID, CostTotals]:
     if not action_ids:
         return {}
-    costs = _call_costs(session, owner, ModelCall.action_id.in_(action_ids))
-    totals = await _group_totals(session, costs, "action_id")
+    totals = await _group_totals(
+        session, owner, "action_id", filters=(ModelCall.action_id.in_(action_ids),)
+    )
     by_action: dict[UUID, CostTotals] = {}
     for (action,), total in totals.items():
         assert isinstance(action, UUID)
@@ -172,15 +168,31 @@ async def action_cost_totals(
     return by_action
 
 
+async def call_cost_total(
+    session: AsyncSession, owner: UUID, call_ids: list[UUID]
+) -> CostTotals:
+    # Detail responses show these exact append-only calls, even while new calls arrive.
+    total = CostTotals()
+    for start in range(0, len(call_ids), 400):
+        batch = call_ids[start : start + 400]
+        groups = await _group_totals(session, owner, filters=(ModelCall.id.in_(batch),))
+        total += groups.get((), CostTotals())
+    return total
+
+
 async def monthly_cost_totals(
     session: AsyncSession, owner: UUID, when: datetime
 ) -> MonthlyTotals:
     start, end = month_bounds(when)
-    costs = _call_costs(
-        session, owner, ModelCall.created_at >= start, ModelCall.created_at < end
-    )
     # Group by the finest grain once, then combine the disjoint SQL subtotals.
-    groups = await _group_totals(session, costs, "credential_id", "provider", "model")
+    groups = await _group_totals(
+        session,
+        owner,
+        "credential_id",
+        "provider",
+        "model",
+        filters=(ModelCall.created_at >= start, ModelCall.created_at < end),
+    )
     total = CostTotals()
     credentials: dict[UUID, CostTotals] = {}
     models: dict[tuple[str, str], CostTotals] = {}
@@ -198,11 +210,12 @@ async def monthly_cost_totals(
     identifiers = list(credentials)
     for start_index in range(0, len(identifiers), 400):
         batch = identifiers[start_index : start_index + 400]
-        statement = repository.select_visible(
-            Credential.id.in_(batch)
-        ).with_only_columns(Credential.id, Credential.label)
-        labels.update(
-            (identifier, label)
-            for identifier, label in await session.execute(statement)
+        result = await read_from_visible(
+            session,
+            lambda rows: select(rows.c.id, rows.c.label),
+            repository.visible_rows(Credential.id.in_(batch)),
         )
+        for identifier, label in result:
+            assert isinstance(identifier, UUID) and isinstance(label, str)
+            labels[identifier] = label
     return MonthlyTotals(total, credentials, models, labels)

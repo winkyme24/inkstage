@@ -21,3 +21,7 @@
 ## Out of scope
 
 Migrations, changes to metering writes, and frontend screens.
+
+## Open questions
+
+- Displayed totals include priced lines from partly known calls. The monthly cap still sums only fully priced calls with complete usage. The architect will decide whether the cap should use the same rule.

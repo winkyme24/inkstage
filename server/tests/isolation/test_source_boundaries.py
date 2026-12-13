@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.ownership import OwnedRepository, select_from_visible
+from app.core.ownership import OwnedRepository, read_from_visible
 from app.db.models import ModelCall, UsageEvent
 
 APP_DIR = Path(__file__).resolve().parents[2] / "app"
@@ -47,9 +47,16 @@ async def test_composed_read_requires_scoped_owned_sources() -> None:
     async with AsyncSession() as session:
         repository = OwnedRepository(session, ModelCall, uuid4(), true())
         with pytest.raises(RuntimeError, match="requires scoped sources"):
-            select_from_visible(lambda source: select(source.c.id), select(ModelCall))
+            await read_from_visible(session, lambda source: select(source.c.id))
         with pytest.raises(RuntimeError, match="unscoped owned table"):
-            select_from_visible(
+            await read_from_visible(
+                session,
                 lambda source: select(source.c.id, UsageEvent.cost_nusd),
-                repository.select_visible(),
+                repository.visible_rows(),
+            )
+        with pytest.raises(RuntimeError, match="unscoped owned table"):
+            await read_from_visible(
+                session,
+                lambda source: select(source.c.id),
+                repository.visible_rows(UsageEvent.call_id == ModelCall.id),
             )
