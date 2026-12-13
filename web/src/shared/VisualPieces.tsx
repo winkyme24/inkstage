@@ -147,7 +147,7 @@ export function OptionCard({
   ordinal?: string;
   summary: string;
   count: number;
-  surprising: boolean;
+  surprising?: boolean;
   selected: boolean;
   onSelect: () => void;
 }) {
@@ -159,7 +159,13 @@ export function OptionCard({
       type="button"
       aria-pressed={selected}
       aria-labelledby={id + "-title"}
-      aria-describedby={id + "-surprise " + id + "-count " + id + "-summary"}
+      aria-describedby={
+        (surprising === undefined ? "" : id + "-surprise ") +
+        id +
+        "-count " +
+        id +
+        "-summary"
+      }
       onClick={onSelect}
     >
       <span className={styles.optionHead}>
@@ -170,12 +176,14 @@ export function OptionCard({
         <span
           className={`${styles.optionMeta} ${surprising ? styles.surprise : ""}`}
         >
-          <span id={id + "-surprise"}>
-            {surprising && <span aria-hidden="true">✦ </span>}
-            {surprising ? t("visual:surprising") : t("visual:expected")}
-          </span>
+          {surprising !== undefined && (
+            <span id={id + "-surprise"}>
+              {surprising && <span aria-hidden="true">✦ </span>}
+              {surprising ? t("visual:surprising") : t("visual:expected")}
+            </span>
+          )}
           <span className={styles.optionCount}>
-            <span aria-hidden="true">· </span>
+            {surprising !== undefined && <span aria-hidden="true">· </span>}
             <span id={id + "-count"}>{t("visual:nodeCount", { count })}</span>
           </span>
         </span>

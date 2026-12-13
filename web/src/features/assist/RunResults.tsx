@@ -482,7 +482,11 @@ export function RunResults({
                       ? item.content.moves.length
                       : 0)
                   }
-                  surprising={option.flavour === "surprise"}
+                  surprising={
+                    run.tool === "arrange"
+                      ? undefined
+                      : option.flavour === "surprise"
+                  }
                   selected={item.id === selectedOption?.id}
                   onSelect={() => setOptionId(item.id)}
                 />
