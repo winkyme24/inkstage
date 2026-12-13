@@ -6,6 +6,11 @@
   "title": "墨台",
   "officialPricingBasis": "默认估算按 {{date}} 的官方定价计算。超长提示词、在服务商项目中选用 Fast 模式或使用区域端点，可能产生更高费用。以服务商账单为准。",
   "codes": {
+    "AdaptationStatus": {
+      "not_adapted": "尚未改编",
+      "adapted": "已改编",
+      "prose_changed": "正文已变更"
+    },
     "FindingGapKind": { "gap": "空缺" },
     "FindingRuleKind": { "rule": "项目规则" },
     "EstimateSource": {
@@ -408,6 +413,7 @@
       "strong": "强档"
     },
     "ToolCode": {
+      "screenplay_adapt": "改编剧本",
       "scene_approaches": "拟定写法",
       "scene_write": "撰写场景",
       "scene_revise": "改写场景",

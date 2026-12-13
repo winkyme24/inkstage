@@ -36,6 +36,7 @@ def test_scene_version_writes_are_limited_to_the_store():
         "services/scene_context.py",
         "services/scene_generation.py",
         "services/scene_versions.py",
+        "services/screenplay_runs.py",
     }
     for reader in (
         "api/bundles.py",
@@ -44,6 +45,7 @@ def test_scene_version_writes_are_limited_to_the_store():
         "services/scene_assembly.py",
         "services/scene_context.py",
         "services/scene_generation.py",
+        "services/screenplay_runs.py",
     ):
         tree = ast.parse((SERVER_DIR / "app" / reader).read_text(encoding="utf-8"))
         for node in ast.walk(tree):

@@ -218,6 +218,10 @@ SCENE_ROUTES = {
         ("DELETE", "/{scene_id}/versions/{version_id}"),
         ("PUT", "/{scene_id}/chosen"),
         ("DELETE", "/{scene_id}/chosen"),
+        ("GET", "/{scene_id}/adaptations/{form}"),
+        ("PUT", "/{scene_id}/adaptations/{form}/chosen"),
+        ("DELETE", "/{scene_id}/adaptations/{form}/chosen"),
+        ("POST", "/{scene_id}/adaptations/{form}/checked"),
     )
 }
 

@@ -25,7 +25,7 @@ from app.services.scene_context_data import (
     EstimateSource,
     SceneCostEstimate,
     ScenePricingStatus,
-    SceneTool,
+    SceneRunTool,
 )
 from app.services.scenes import SceneStore
 
@@ -56,22 +56,24 @@ class EstimatePricing:
 
 
 async def scene_pricing(
-    ai: AiRouter, store: SceneStore, tool: SceneTool
+    ai: AiRouter, store: SceneStore, tool: SceneRunTool, *, screenplay: bool = False
 ) -> tuple[EstimatePricing | None, ScenePricingStatus]:
-    tier, role = SCENE_RUN_TOOLS[tool]
+    priced_tool: SceneRunTool = "screenplay_adapt" if screenplay else tool
+    tier, role = SCENE_RUN_TOOLS[priced_tool]
     project = store.project
     pair = await ai.estimate_pair(store.session, project.owner_id, tier, role)
     if pair is None:
         return None, "no_usable_key"
-    pricing = pair_pricing(ai, tool, pair)
+    pricing = pair_pricing(ai, priced_tool, pair)
     if not price_available(pricing):
         return None, "missing_price"
     return pricing, "priced"
 
 
-def pair_pricing(ai: AiRouter, tool: SceneTool, pair: Pair) -> EstimatePricing:
+def pair_pricing(ai: AiRouter, tool: SceneRunTool, pair: Pair) -> EstimatePricing:
     prices = ai.meter.prices.get(cast(Provider, pair.provider), {}).get(pair.model, {})
-    cached = pair.supports_cache_marks and tool != "scene_approaches"
+    uncached = tool in {"scene_approaches", "screenplay_adapt"}
+    cached = pair.supports_cache_marks and not uncached
     return EstimatePricing(pair, prices, cached)
 
 
@@ -83,36 +85,65 @@ def price_available(pricing: EstimatePricing) -> bool:
 
 
 async def revise_quote(
-    ai: AiRouter, store: SceneStore, length: int
+    ai: AiRouter, store: SceneStore, length: int, *, screenplay: bool = False
 ) -> tuple[int, EstimateRates | None, ScenePricingStatus]:
-    tier, role = SCENE_RUN_TOOLS["scene_revise"]
+    tool: SceneRunTool = "screenplay_adapt" if screenplay else "scene_revise"
+    (quote,) = await output_quotes(ai, store, tool, [length])
+    if length > quote.limit:
+        raise AppError(
+            "scenes.revise_no_room", 409, {"limit": quote.limit, "length": length}
+        )
+    return quote.tokens, quote.rates, quote.pricing_status
+
+
+@dataclass(frozen=True)
+class OutputQuote:
+    tokens: int
+    limit: int
+    rates: EstimateRates | None = None
+    pricing_status: ScenePricingStatus = "no_usable_key"
+
+
+async def output_quotes(
+    ai: AiRouter, store: SceneStore, tool: SceneRunTool, lengths: list[int]
+) -> list[OutputQuote]:
+    if not lengths:
+        return []
+    tier, role = SCENE_RUN_TOOLS[tool]
     pairs = [
         pair
         async for pair in ai.usable_pairs(
             store.session, store.project.owner_id, tier, role
         )
     ]
-    rates = (
-        await rates_for_scene(store, pair_pricing(ai, "scene_revise", pairs[0]))
-        if pairs
-        else None
-    )
+    measured: dict[tuple[str, str], EstimateRates | None] = {}
+
+    async def samples(pair: Pair) -> EstimateRates | None:
+        key = (pair.provider, pair.model)
+        if key not in measured:
+            measured[key] = await rates_for_scene(store, pair_pricing(ai, tool, pair))
+        return measured[key]
+
+    rates = await samples(pairs[0]) if pairs else None
     rate = max(row.output_rate for row in rates.samples) if rates else Fraction(3, 2)
     buffered_rate = rate * Fraction(6, 5)
-    needed = ceil(length * buffered_rate) + 1000
-    largest = max((ai.output_limit(pair) for pair in pairs), default=0)
-    if needed > largest:
-        limit = max(0, floor((largest - 1000) / buffered_rate))
-        raise AppError("scenes.revise_no_room", 409, {"limit": limit, "length": length})
-    pair = next(pair for pair in pairs if ai.output_limit(pair) >= needed)
-    pricing = pair_pricing(ai, "scene_revise", pair)
-    if not price_available(pricing):
-        return needed, None, "missing_price"
-    if (pair.provider, pair.model) != (pairs[0].provider, pairs[0].model):
-        # Keep the cap computed from the primary route's observations. A cost
-        # estimate for the selected model needs that model's own measurements.
-        rates = await rates_for_scene(store, pricing)
-    return needed, rates, "priced"
+    candidates = [(pair, ai.output_limit(pair)) for pair in pairs]
+    largest = max((cap for _, cap in candidates), default=0)
+    limit = max(0, floor((largest - 1000) / buffered_rate))
+    quotes = []
+    for length in lengths:
+        needed = ceil(length * buffered_rate) + 1000
+        pair = next((pair for pair, cap in candidates if cap >= needed), None)
+        quote = OutputQuote(needed, limit)
+        if pair is not None:
+            pricing = pair_pricing(ai, tool, pair)
+            quote = (
+                OutputQuote(needed, limit, await samples(pair), "priced")
+                if price_available(pricing)
+                else OutputQuote(needed, limit, pricing_status="missing_price")
+            )
+        quotes.append(quote)
+    return quotes
 
 
 async def rates_for_scene(
@@ -128,7 +159,7 @@ async def rates_for_scene(
             select(runs.c.tool, runs.c.manifest, receipts.c.id)
             .select_from(receipts.join(runs, receipts.c.action_id == runs.c.action_id))
             .order_by(
-                case((runs.c.anchor["scene_id"].as_string().is_not(None), 0), else_=1),
+                case((runs.c.tool.in_(SCENE_RUN_TOOLS), 0), else_=1),
                 receipts.c.created_at.desc(),
                 receipts.c.id.desc(),
             )
@@ -187,7 +218,7 @@ async def rates_for_scene(
             sample.target_output_characters,
             sample.cut_short if sample.cut_short is not None else output_tokens >= 8192,
         )
-        (scenes if run_tool.startswith("scene_") else outlines).append(observed)
+        (scenes if run_tool in SCENE_RUN_TOOLS else outlines).append(observed)
     samples = scenes or outlines
     if not samples:
         return None
@@ -202,7 +233,7 @@ async def rates_for_scene(
 def estimate_cost(
     preview: ContextSizePreview,
     rates: EstimateRates,
-    tool: SceneTool,
+    tool: SceneRunTool,
     output_characters: int,
     output_cap: int,
 ) -> SceneCostEstimate | None:

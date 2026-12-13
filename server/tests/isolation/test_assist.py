@@ -46,6 +46,7 @@ ASSIST_REGISTRY = {AssistRun, AssistItem, AssistAdoption}
 ASSIST_ROUTES = {
     ("GET", "/api/assist/tools"),
     ("POST", PREFIX),
+    ("POST", PREFIX + "/screenplay-preview"),
     ("GET", PREFIX),
     ("GET", PREFIX + "/{run_id}"),
     ("DELETE", PREFIX + "/{run_id}"),

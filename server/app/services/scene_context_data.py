@@ -7,11 +7,18 @@ from pydantic import Field, model_validator
 from app.ai.types import Tier
 from app.core.user_text import UserText
 from app.services.entity_data import StrictFields
-from app.services.scene_data import ContextCut, DraftRevision, SceneLength, Size
+from app.services.scene_data import (
+    ContextCut,
+    DraftRevision,
+    SceneLength,
+    Size,
+    VersionFormat,
+)
 
 type SceneTool = Literal[
     "scene_approaches", "scene_write", "scene_revise", "scene_continue"
 ]
+type SceneRunTool = SceneTool | Literal["screenplay_adapt"]
 type EstimateSource = Literal["scene_calls", "outline_runs"]
 type ScenePricingStatus = Literal["priced", "missing_price", "no_usable_key"]
 
@@ -20,11 +27,13 @@ SCENE_RUN_TOOLS: dict[str, tuple[Tier, str]] = {
     "scene_write": ("strong", "scene.writer"),
     "scene_revise": ("strong", "scene.writer"),
     "scene_continue": ("strong", "scene.writer"),
+    "screenplay_adapt": ("strong", "screenplay.writer"),
 }
 
 
 class ContextRequest(StrictFields):
     tool: SceneTool
+    format: VersionFormat = "prose"
     context_size: Size | None = None
     target_length: SceneLength | None = None
     earlier_scene_ids: list[UUID] = Field(default_factory=list, max_length=3)
@@ -37,6 +46,8 @@ class ContextRequest(StrictFields):
 
     @model_validator(mode="after")
     def tool_input(self) -> Self:
+        if self.format == "screenplay" and self.tool != "scene_revise":
+            raise ValueError("Only revision accepts the screenplay format")
         base_count = sum(
             value is not None for value in (self.base_version_id, self.draft_revision)
         )
