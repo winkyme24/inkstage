@@ -153,19 +153,25 @@ async def _group_totals(
     return totals
 
 
+async def _totals_by_id(
+    session: AsyncSession, owner: UUID, group: str, *filters: ColumnElement[bool]
+) -> dict[UUID, CostTotals]:
+    totals = await _group_totals(session, owner, group, filters=filters)
+    by_id: dict[UUID, CostTotals] = {}
+    for (identifier,), total in totals.items():
+        assert isinstance(identifier, UUID)
+        by_id[identifier] = total
+    return by_id
+
+
 async def action_cost_totals(
     session: AsyncSession, owner: UUID, action_ids: list[UUID]
 ) -> dict[UUID, CostTotals]:
     if not action_ids:
         return {}
-    totals = await _group_totals(
-        session, owner, "action_id", filters=(ModelCall.action_id.in_(action_ids),)
+    return await _totals_by_id(
+        session, owner, "action_id", ModelCall.action_id.in_(action_ids)
     )
-    by_action: dict[UUID, CostTotals] = {}
-    for (action,), total in totals.items():
-        assert isinstance(action, UUID)
-        by_action[action] = total
-    return by_action
 
 
 async def call_cost_total(
@@ -180,10 +186,28 @@ async def call_cost_total(
     return total
 
 
+def _month_filters(when: datetime) -> tuple[ColumnElement[bool], ...]:
+    start, end = month_bounds(when)
+    return ModelCall.created_at >= start, ModelCall.created_at < end
+
+
+async def monthly_credential_totals(
+    session: AsyncSession, owner: UUID, when: datetime, credential_ids: list[UUID]
+) -> dict[UUID, CostTotals]:
+    if not credential_ids:
+        return {}
+    return await _totals_by_id(
+        session,
+        owner,
+        "credential_id",
+        *_month_filters(when),
+        ModelCall.credential_id.in_(credential_ids),
+    )
+
+
 async def monthly_cost_totals(
     session: AsyncSession, owner: UUID, when: datetime
 ) -> MonthlyTotals:
-    start, end = month_bounds(when)
     # Group by the finest grain once, then combine the disjoint SQL subtotals.
     groups = await _group_totals(
         session,
@@ -191,7 +215,7 @@ async def monthly_cost_totals(
         "credential_id",
         "provider",
         "model",
-        filters=(ModelCall.created_at >= start, ModelCall.created_at < end),
+        filters=_month_filters(when),
     )
     total = CostTotals()
     credentials: dict[UUID, CostTotals] = {}

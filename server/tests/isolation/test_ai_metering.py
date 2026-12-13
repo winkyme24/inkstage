@@ -28,7 +28,6 @@ from app.ai.metering import (
     calls,
     load_usage,
     month_bounds,
-    monthly_usage,
     usage,
 )
 from app.ai.providers.fake import FakeAdapter
@@ -347,7 +346,7 @@ async def test_unknown_usage_and_cap_boundary(
     unknown = await client.post("/api/playground/generate", json=body)
     assert unknown.json()["usage"] is None and unknown.json()["cost_usd"] is None
     fake.adapters = {"anthropic": FakeAdapter(usage=OBSERVED)}
-    # This known line meets the cap, but the cap still excludes partly known calls.
+    # This known line reaches the cap even though the call has an unpriced line.
     fake.meter.prices = {"anthropic": {"sample": {"token_in": "0.004"}}}
     partial = await client.post("/api/playground/generate", json=body)
     assert partial.json()["usage"] is not None and partial.json()["cost_usd"] is None
@@ -355,21 +354,25 @@ async def test_unknown_usage_and_cap_boundary(
     fake.meter.prices = {
         "anthropic": {"sample": {"token_in": "0.0005", "token_out": "0.00125"}}
     }
-    assert (await client.post("/api/playground/generate", json=body)).status_code == 200
     blocked = await client.post("/api/playground/generate", json=body)
     assert blocked.status_code == 422
     assert blocked.json()["error"]["code"] == "ai.no_usable_credentials"
+    assert blocked.json()["error"]["params"]["over_cap"] == 1
+    assert (await client.get("/api/me/credentials")).json()[0]["cap_unreliable"] is True
+    renamed = await client.patch(
+        f"/api/me/credentials/{key}", json={"label": "Renamed sample credential"}
+    )
+    assert renamed.status_code == 200, renamed.text
+    assert renamed.json()["cap_unreliable"] is True
     report = await client.get(
         "/api/me/usage/summary", params={"month": utc_now().strftime("%Y-%m")}
     )
     assert report.status_code == 200, report.text
-    assert report.json()["known_cost_usd"] == "0.000000008"
+    assert report.json()["known_cost_usd"] == "0.000000004"
     assert report.json()["unknown_cost_calls"] == 2
     async with fake.meter.read() as session:
-        records = await monthly_usage(
-            session, user.id, utc_now(), ModelCall.credential_id == key
-        )
-        assert [item.total for item in records] == [None, None, 4]
+        records = await load_usage(session, user.id, ModelCall.credential_id == key)
+        assert [item.total for item in records] == [None, None]
         assert records[0].lines == []
         assert any(line.cost_nusd is None for line in records[1].lines)
 

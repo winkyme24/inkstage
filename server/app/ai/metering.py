@@ -241,19 +241,3 @@ async def load_usage(
             lines[event.call_id].append(event)
         result.extend(CallUsage(row, lines[row.id]) for row in batch)
     return result
-
-
-async def monthly_usage(
-    session: AsyncSession,
-    owner: UUID,
-    when: datetime,
-    *filters: ColumnElement[bool],
-) -> list[CallUsage]:
-    start, end = month_bounds(when)
-    return await load_usage(
-        session,
-        owner,
-        ModelCall.created_at >= start,
-        ModelCall.created_at < end,
-        *filters,
-    )

@@ -14,17 +14,17 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.catalogue import PriceMap, Provider, TextTier
-from app.ai.metering import monthly_usage
 from app.ai.router import AiRouter
+from app.ai.usage_totals import monthly_credential_totals
 from app.core.auth import CurrentUser
 from app.core.config import Settings
 from app.core.errors import AppError
 from app.core.net import validate_outbound_url
 from app.core.user_text import UserText, reject_controls
 from app.db.base import utc_now
-from app.db.models import ModelCall
 from app.db.models.credentials import Credential
 from app.db.session import SessionDependency
 from app.db.types import nusd_to_usd_str, usd_to_nusd
@@ -182,6 +182,16 @@ def priced_tiers(row: Credential, prices: PriceMap) -> dict[TextTier, bool]:
     }
 
 
+async def unreliable_caps(
+    session: AsyncSession, owner: UUID, credentials: list[Credential]
+) -> set[UUID]:
+    capped = [row.id for row in credentials if row.monthly_cap_nusd is not None]
+    totals = await monthly_credential_totals(session, owner, utc_now(), capped)
+    return {
+        identifier for identifier, total in totals.items() if total.unknown_cost_calls
+    }
+
+
 @router.get("")
 async def list_credentials(
     request: Request,
@@ -192,16 +202,7 @@ async def list_credentials(
 ) -> list[CredentialOutput]:
     repository = CredentialRepository(session, user.id)
     page = await repository.list(offset=offset, limit=limit)
-    capped = [row.id for row in page if row.monthly_cap_nusd is not None]
-    unreliable = set()
-    if capped:
-        unreliable = {
-            item.call.credential_id
-            for item in await monthly_usage(
-                session, user.id, utc_now(), ModelCall.credential_id.in_(capped)
-            )
-            if item.total is None
-        }
+    unreliable = await unreliable_caps(session, user.id, page)
     keyring: MultiFernet = request.app.state.keyring
     ai: AiRouter = request.app.state.ai
     return [
@@ -256,7 +257,10 @@ async def update_credential(
         values.update(encrypt_key(data.key, keyring))
     row = await repository.change(identifier, **values)
     ai: AiRouter = request.app.state.ai
-    return CredentialOutput.from_row(row, keyring, ai.meter.prices)
+    unreliable = await unreliable_caps(session, user.id, [row])
+    return CredentialOutput.from_row(
+        row, keyring, ai.meter.prices, cap_unreliable=row.id in unreliable
+    )
 
 
 @router.delete("/{identifier}", status_code=204)
