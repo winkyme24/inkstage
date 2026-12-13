@@ -17,7 +17,7 @@ from app.services.assist.tools import (
     ProposedNode,
 )
 from app.services.outline_data import Body, Purpose, State, Title
-from app.services.scene_generation import SceneApproach
+from app.services.scene_generation import SceneApproach, SceneWriteRemarks
 
 
 class ResolvedProposal(ProposedNode):
@@ -75,6 +75,7 @@ CONTENT_MODELS = (
     Ordering,
     ImportedOutlineContent,
     SceneApproach,
+    SceneWriteRemarks,
 )
 
 

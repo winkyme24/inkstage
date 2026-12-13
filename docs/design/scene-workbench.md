@@ -277,7 +277,9 @@ If the model emitted unsupported control characters, the server replaces them be
 - **Cancelled, failed or disconnected mid-version.** Versions already complete stay. If at least 200 characters of the current one had arrived, they are stored as a version with `stop = cancelled` or `failed`; the author paid for them and may erase them. The remaining versions are not started. The run is `cancelled` or, with some versions written, `succeeded` in part (`partial`).
 - **The program is closed in the normal way.** The runner's orderly shutdown stores the text so far in the same way, with `stop = interrupted`.
 - **The program dies.** Nothing in memory survives; the run becomes `interrupted` as today. Complete versions were already stored.
-- **A refusal** from the provider (`ai.content_refused`) fails that version and the run continues with the next approach.
+- **A refusal** from the provider (`ai.content_refused`) keeps the current text as a version with `stop = failed` if at least 200 characters arrived, and the run continues with the next approach.
+- **An empty or remarks-only answer** skips that version and leaves the run partial. Any remarks are readable with the run, and the next approach still runs.
+- **A project deleted during a call** keeps the version already in progress for when the project is restored. The deletion still prevents further calls.
 - Nothing is retried automatically (rule 2).
 - **The scene changed while the run was going** (the author edited notes or cast): the version is stored anyway, with the manifest of what was actually sent. A version is a candidate text, not a write into the author's work, so there is nothing to refuse.
 - **The scene was deleted while the run was going:** the version is stored with the deleted scene and comes back if the scene is restored.

@@ -531,11 +531,18 @@ class AssistService:
         items: list[tuple[str, BaseModel]] | None = None,
         partial: bool = False,
         error_code: str | None = None,
+        preserve_interrupted: bool = False,
     ) -> None:
         async with self.ai.meter.write.begin() as session:
             repo = project_runs(session, owner, project_id)
-            run = await repo.get(run_id, for_update=True)
-            if run.status not in ACTIVE:
+            try:
+                run = await repo.get(run_id, for_update=True)
+            except AppError as exc:
+                if preserve_interrupted and exc.code == "not_found":
+                    return
+                raise
+            interrupted = preserve_interrupted and run.status == "interrupted"
+            if run.status not in ACTIVE and not interrupted:
                 return
             manifest = await settle_scene_attempt(session, run)
             attempts = await calls(session, owner).list(
@@ -601,6 +608,14 @@ class AssistService:
                     kind=kind,
                     content=content,
                 )
+            if interrupted:
+                await repo.update(
+                    run.id,
+                    manifest=manifest,
+                    partial=partial or run.partial,
+                    updated_at=utc_now(),
+                )
+                return
             await complete(
                 repo,
                 run,

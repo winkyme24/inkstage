@@ -14,6 +14,7 @@ from app.ai.providers.http import (
     response_object,
     sse_json,
 )
+from app.ai.providers.schema import plain_schema
 from app.ai.types import (
     ProviderCredential,
     StopReason,
@@ -72,7 +73,10 @@ def payload(request: TextRequest, credential: ProviderCredential) -> dict[str, A
         params["extra_body"] = {"temperature": request.temperature}
     if request.json_schema is not None:
         params["output_config"] = {
-            "format": {"type": "json_schema", "schema": request.json_schema}
+            "format": {
+                "type": "json_schema",
+                "schema": plain_schema(request.json_schema),
+            }
         }
     return params
 

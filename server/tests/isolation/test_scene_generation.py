@@ -36,6 +36,7 @@ class Shot:
     stop: str = "end"
     failure: Exception | None = None
     pause: asyncio.Event | None = None
+    tail: str = ""
 
 
 class ScenesFake(FakeAdapter):
@@ -46,6 +47,7 @@ class ScenesFake(FakeAdapter):
         self.shots = shots
         self.requests = []
         self.planner_requests = []
+        self.planner_text = None
         self.checked_out = {}
         pool = app.state.session_factory.kw["bind"].pool
 
@@ -80,7 +82,7 @@ class ScenesFake(FakeAdapter):
         assert request.json_schema is not None
         self.planner_requests.append(request)
         return TextResult(
-            text=json.dumps({"items": self.options()}),
+            text=self.planner_text or json.dumps({"items": self.options()}),
             stop_reason="end",
             usage=Usage(token_in=7, token_out=5),
         )
@@ -96,8 +98,10 @@ class ScenesFake(FakeAdapter):
             await shot.pause.wait()
         if shot.failure is not None:
             raise shot.failure
+        if shot.tail:
+            yield TextDelta(text=shot.tail)
         yield TextResult(
-            text=shot.text,
+            text=shot.text + shot.tail,
             stop_reason=shot.stop,
             usage=Usage(token_in=7, token_out=5),
         )
@@ -360,6 +364,223 @@ async def test_generated_controls_are_replaced_and_explained_in_remarks(
         "text": "The bell rang.\ufffdThe cart stopped.",
         "remarks": app.state.messages["en"]["scenes.controls_replaced"],
     }
+
+
+@pytest.mark.parametrize(
+    ("case", "count", "partial"),
+    [
+        ("fence", 3, False),
+        ("invalid", 2, True),
+        ("extra", 3, True),
+        ("flavours", 3, True),
+        ("long", 3, True),
+        ("controls", 3, True),
+    ],
+)
+async def test_paid_approaches_keep_valid_options(
+    app, client, configured, case, count, partial
+):
+    project = configured[1]
+    fake = setup(app, configured, [])
+    options = fake.options()
+    match case:
+        case "invalid":
+            options[0]["content"]["risk"] = ""
+        case "extra":
+            options.append(options[0])
+            options[0]["content"]["extra"] = "Ignore."
+        case "flavours":
+            options[0]["content"]["flavour"] = "surprise"
+        case "long":
+            options[0]["content"]["risk"] = "a" * 281
+            options[0]["content"]["leaves_out"] = "b" * 295
+        case "controls":
+            options[0]["content"]["risk"] = "Rain\fand wind."
+    body = json.dumps({"items": options})
+    fake.planner_text = f"Here are the options.\n```json\n{body}\n```"
+    scene = await make_scene(client, project)
+    url = await enqueue_scene(client, project, scene["id"], {}, tool="scene_approaches")
+    result = await terminal(client, url)
+    assert result["status"] == "succeeded" and result["partial"] is partial
+    assert len(result["items"]) == count
+    assert len(fake.planner_requests) == 1
+    if case == "long":
+        assert len(result["items"][0]["content"]["risk"]) == 280
+        assert result["error_code"] == "scenes.approaches_shortened"
+    elif case == "controls":
+        assert result["items"][0]["content"]["risk"] == "Rain\ufffdand wind."
+
+
+async def test_empty_and_remarks_only_variants_skip_and_keep_notes(
+    app, client, configured, caplog
+):
+    project = configured[1]
+    note = "Could not place the beat."
+    fake = setup(
+        app,
+        configured,
+        [Shot("  "), Shot(f" \t===REMARKS===\t\n{note}"), Shot("It rang.")],
+    )
+    scene_id = (await make_scene(client, project))["id"]
+    options = await get_options(client, project, scene_id)
+    url = await enqueue_scene(client, project, scene_id, {"approach_item_ids": options})
+    result = await terminal(client, url)
+    assert result["status"] == "succeeded" and result["partial"]
+    [remark] = result["items"]
+    assert remark["content"] == {"position": 2, "text": note}
+    assert note not in str(result["manifest"]) and note not in caplog.text
+    [version] = await send(client, "GET", f"{path(project)}/{scene_id}/versions")
+    assert version["title"] == "Approach 3"
+    assert len(fake.requests) == 3
+
+
+async def test_both_refusal_paths_keep_arrived_text_and_continue(
+    app, client, configured
+):
+    project = configured[1]
+    one = "One bell rang. " * 16
+    two = "Two bells rang. " * 15
+    fake = setup(
+        app,
+        configured,
+        [
+            Shot(one, failure=ContentRefused()),
+            Shot(two, stop="refusal"),
+            Shot("Then the third."),
+        ],
+    )
+    scene_id = (await make_scene(client, project))["id"]
+    options = await get_options(client, project, scene_id)
+    url = await enqueue_scene(client, project, scene_id, {"approach_item_ids": options})
+    result = await terminal(client, url)
+    assert result["status"] == "succeeded" and result["partial"]
+    versions_url = f"{path(project)}/{scene_id}/versions"
+    versions = await send(client, "GET", versions_url)
+    assert {version["title"]: version["stop"] for version in versions} == {
+        "Approach 1": "failed",
+        "Approach 2": "failed",
+        "Approach 3": None,
+    }
+    for version in versions:
+        detail = await send(client, "GET", f"{versions_url}/{version['id']}")
+        assert (
+            detail["content"]["text"]
+            == {
+                "Approach 1": one,
+                "Approach 2": two,
+                "Approach 3": "Then the third.",
+            }[version["title"]]
+        )
+    assert len(fake.requests) == 3
+
+
+async def test_completed_short_text_survives_store_retry(
+    app, client, configured, monkeypatch
+):
+    project = configured[1]
+    text = "The cart stopped."
+    fake = setup(app, configured, [Shot(text)])
+    original = scene_generation.SceneVersions.add_generated
+    writes = 0
+
+    async def fail_once(*args, **kwargs):
+        nonlocal writes
+        writes += 1
+        if writes == 1:
+            raise RuntimeError("Invented temporary write failure")
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(scene_generation.SceneVersions, "add_generated", fail_once)
+    scene_id = (await make_scene(client, project))["id"]
+    url = await enqueue_scene(client, project, scene_id, {"direction": "Begin."})
+    assert (await terminal(client, url))["status"] == "succeeded"
+    versions_url = f"{path(project)}/{scene_id}/versions"
+    [row] = await send(client, "GET", versions_url)
+    assert row["stop"] is None
+    assert (await send(client, "GET", f"{versions_url}/{row['id']}"))["content"][
+        "text"
+    ] == text
+    assert writes == 2 and len(fake.requests) == 1
+
+
+async def test_project_trash_keeps_dispatched_version_on_restore(
+    app, client, configured
+):
+    project = configured[1]
+    held = asyncio.Event()
+    fake = setup(app, configured, [Shot("The cart waited.", pause=held)])
+    scene_id = (await make_scene(client, project))["id"]
+    url = await enqueue_scene(client, project, scene_id, {"direction": "Begin."})
+    task = app.state.runner._tasks[UUID(url.rsplit("/", 1)[1])]
+    project_url = f"/api/projects/{project}"
+    try:
+        await see_progress(client, url, 1)
+        await send(client, "DELETE", project_url, status=204)
+        await send(client, "GET", url, status=404)
+    finally:
+        held.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    await send(client, "POST", f"{project_url}/restore")
+    result = await terminal(client, url)
+    assert result["status"] == "interrupted" and result["partial"]
+    assert result["cost_usd"] == "0.000000012"
+    versions_url = f"{path(project)}/{scene_id}/versions"
+    [row] = await send(client, "GET", versions_url)
+    assert (await send(client, "GET", f"{versions_url}/{row['id']}"))["content"][
+        "text"
+    ] == "The cart waited."
+    assert len(fake.requests) == 1
+
+
+@pytest.mark.parametrize(
+    "fragment", ["=", "===", "===REM", "===REMARKS===", " \t===REM"]
+)
+def test_poll_hides_a_partial_delimiter(fragment):
+    assert (
+        scene_generation.chunkwise_preview(f"First line.\r\n{fragment}")
+        == "First line.\r\n"
+    )
+
+
+@pytest.mark.parametrize("oversized", [False, True])
+async def test_writer_keeps_second_body_and_remarks_with_padded_delimiters(
+    app, client, configured, oversized
+):
+    project = configured[1]
+    first = "The bell. " * (4001 if oversized else 1)
+    second = "The gate opened. " * 25
+    held = asyncio.Event()
+    setup(
+        app,
+        configured,
+        [
+            Shot(
+                f"{first}\n \t===REM",
+                pause=held,
+                tail=f"ARKS=== \r\n{second}\n\t===REMARKS=== \nNote after the prose.",
+            )
+        ],
+    )
+    scene_id = (await make_scene(client, project))["id"]
+    url = await enqueue_scene(client, project, scene_id, {"direction": "Begin."})
+    try:
+        progress = await see_progress(client, url, 1)
+        assert "===REM" not in progress["text"]
+    finally:
+        held.set()
+    assert (await terminal(client, url))["status"] == "succeeded"
+    versions_url = f"{path(project)}/{scene_id}/versions"
+    [row] = await send(client, "GET", versions_url)
+    version = await send(client, "GET", f"{versions_url}/{row['id']}")
+    assert version["content"]["text"] == (
+        first[:30_000] if oversized else f"{first}\n{second}"
+    )
+    assert version["content"]["remarks"].splitlines() == [
+        "Note after the prose.",
+        app.state.messages["en"]["scenes.extra_remarks_delimiter"],
+    ]
+    assert row["stop"] == ("max_tokens" if oversized else None)
 
 
 @pytest.mark.parametrize("ending", ["cancelled", "interrupted", "broken", "short"])
