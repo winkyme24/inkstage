@@ -92,6 +92,7 @@ class Paragraph:
     findings: list[Finding] = field(default_factory=list)
     attached: int = 0
     added: int = 0
+    formatting: list[Element] = field(default_factory=list)
 
     def report(
         self,
@@ -178,7 +179,11 @@ class WordReader:
     def _run(self, paragraph: Paragraph, node: Element) -> None:
         properties = node.find(W + "rPr")
         styles = self.styles.ancestry(value(properties, "rStyle"))
-        formatting = [properties, *(style.find(W + "rPr") for style in styles)]
+        formatting = [
+            properties,
+            *(style.find(W + "rPr") for style in styles),
+            *paragraph.formatting,
+        ]
 
         def enabled(name: str) -> bool:
             for parent in formatting:
@@ -349,7 +354,9 @@ class WordReader:
 
     def _paragraph(self, node: Element) -> None:
         paragraph = Paragraph(self._place())
-        style, contents, number_id, index = self.styles.paragraph(node.find(W + "pPr"))
+        style, contents, number_id, index, paragraph.formatting = self.styles.paragraph(
+            node.find(W + "pPr")
+        )
         if number_id is not None:
             prefix = self.numbers.take(number_id, index)
             if prefix is None:

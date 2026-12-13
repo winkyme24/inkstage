@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from app.services.manuscript_import import prepare
+from app.services.manuscript_import import prepare, word_archive
 from app.services.output_layouts import OutputLayouts
 from app.services.projects import project_writer
 from tests.accounts.test_auth import login
@@ -264,7 +264,7 @@ async def test_import_can_be_removed_but_changed_marks_drafts_and_titles_stay(
 
 
 async def test_changed_encoding_changes_sample_and_keeps_project_empty(
-    client, manuscript_project
+    client, manuscript_project, monkeypatch
 ):
     source = "楔子\n窗邊".encode("big5")
     path = f"{manuscript_project[2]}/manuscript-import"
@@ -286,6 +286,14 @@ async def test_changed_encoding_changes_sample_and_keeps_project_empty(
         response = await client.post(f"{path}/preview", files=files(payload, name=name))
         assert response.status_code == 422
         assert response.json()["error"]["code"] == expected
+    monkeypatch.setattr(word_archive, "reader_safe", lambda: False)
+    response = await client.post(
+        f"{path}/preview",
+        files=files(document(paragraph("Invented text")), name="sample.docx"),
+    )
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "import.reader_unsafe"
+    assert (await post_preview(client, path, "Invented text"))["kind"] == "text"
     assert (await client.get(f"{manuscript_project[2]}/scenes")).json() == []
 
 

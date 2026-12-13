@@ -9,7 +9,12 @@ from app.services.manuscript_import.data import (
     Prepared,
     RemovedManuscript,
 )
-from app.services.output_data import LayoutChange, LayoutMark, ReadingScene
+from app.services.output_data import (
+    LayoutChange,
+    LayoutMark,
+    NovelLayoutSettings,
+    ReadingScene,
+)
 from app.services.output_grouping import chapters
 from app.services.output_layouts import Layout, OutputLayouts
 from app.services.scene_data import SceneBrief, VersionText, hash_text
@@ -105,10 +110,12 @@ async def confirm_manuscript(
         )
         scenes.append(scene.id)
         marks.append(mark)
-    settings = previous.settings.model_copy(
+    novel_settings = previous.settings
+    assert isinstance(novel_settings, NovelLayoutSettings)
+    settings = novel_settings.model_copy(
         update={
             "imported_front_matter": [
-                *previous.settings.imported_front_matter,
+                *novel_settings.imported_front_matter,
                 *prepared.front_matter,
             ],
         }

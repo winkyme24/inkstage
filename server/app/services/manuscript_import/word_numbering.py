@@ -162,6 +162,20 @@ class WordStyles:
             if root is not None
             else {}
         )
+        self.default_paragraph = next(
+            (
+                key
+                for key, style in self.by_id.items()
+                if attribute(style, "type") == "paragraph"
+                and attribute(style, "default") in {"1", "true", "on"}
+            ),
+            None,
+        )
+        self.default_run = (
+            root.find(f"{W}docDefaults/{W}rPrDefault/{W}rPr")
+            if root is not None
+            else None
+        )
 
     def ancestry(self, identifier: str | None) -> list[Element]:
         styles: list[Element] = []
@@ -177,8 +191,8 @@ class WordStyles:
 
     def paragraph(
         self, properties: Element | None
-    ) -> tuple[int | None, bool, str | None, int]:
-        identifier = value(properties, "pStyle")
+    ) -> tuple[int | None, bool, str | None, int, list[Element]]:
+        identifier = value(properties, "pStyle") or self.default_paragraph
         styles = self.ancestry(identifier)
         labels = {identifier or "", *(value(style, "name") or "" for style in styles)}
         contents = any(
@@ -202,4 +216,11 @@ class WordStyles:
             built_in = re.fullmatch(r"heading\s*([1-9])", identifier or "", re.I)
             if built_in:
                 outline = int(built_in[1]) - 1
-        return outline, contents, number if number != "0" else None, index
+        formatting = [
+            style_properties
+            for style in styles
+            if (style_properties := style.find(W + "rPr")) is not None
+        ]
+        if self.default_run is not None:
+            formatting.append(self.default_run)
+        return outline, contents, number if number != "0" else None, index, formatting

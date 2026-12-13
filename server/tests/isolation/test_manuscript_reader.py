@@ -320,6 +320,24 @@ def test_chapter_detection_combines_word_styles_and_literal_headings():
     assert report.findings[0].kind == "contents"
 
 
+def test_run_formatting_inherited_from_word_paragraph_style_is_accounted_for():
+    styles = (
+        f'<w:styles xmlns:w="{W}"><w:style w:styleId="Sample">'
+        "<w:rPr><w:vanish/></w:rPr></w:style></w:styles>"
+    )
+    payload = document(
+        paragraph("Chapter 1")
+        + paragraph("Visible")
+        + paragraph("Hidden", '<w:pPr><w:pStyle w:val="Sample"/></w:pPr>'),
+        {"word/styles.xml": styles},
+    )
+    _, _, report, chapters, _ = plan(payload, "invented.docx")
+    assert chapters[0].text == "Visible\n"
+    assert [(item.kind, item.text) for item in report.findings] == [
+        ("hidden_text", "Hidden")
+    ]
+
+
 @pytest.mark.parametrize(
     ("filename", "data", "expected"),
     [
