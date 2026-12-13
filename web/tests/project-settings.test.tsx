@@ -227,6 +227,45 @@ it("retains a rejected settings edit and compares the current value before overw
   await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(2));
 }, 30_000);
 
+it("offers explicit retry and copy for uncertain rule creation", async () => {
+  mockSettings();
+  const post = vi
+    .fn()
+    .mockImplementationOnce(() => HttpResponse.error())
+    .mockImplementation(() =>
+      HttpResponse.json(
+        {
+          id: "00000000-0000-4000-8000-000000000011",
+          project_id: project.id,
+          text: "Track the location of the brass key.",
+          applies_to: null,
+          created_at: project.created_at,
+          updated_at: project.updated_at,
+        },
+        { status: 201 },
+      ),
+    );
+  server.use(http.post(rulesUrl, post));
+  await renderWithProviders({ path });
+  await userEvent.click(await screen.findByRole("link", { name: "Add rule" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  const input = dialog.getByRole("textbox", { name: "Rule" });
+  fireEvent.change(input, {
+    target: { value: "Track the location of the brass key." },
+  });
+  await userEvent.click(dialog.getByRole("button", { name: "Save rule" }));
+  expect(
+    await dialog.findByRole("link", { name: "Check rules in a new tab" }),
+  ).toBeVisible();
+  expect(dialog.getByRole("button", { name: "Copy rule text" })).toBeEnabled();
+  fireEvent.keyDown(input, { key: "s", ctrlKey: true });
+  expect(post).toHaveBeenCalledOnce();
+  await userEvent.click(
+    dialog.getByRole("button", { name: "I checked. Add the rule" }),
+  );
+  await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+});
+
 it("creates and edits a scoped rule, keeps the server order, and deletes and restores it", async () => {
   mockSettings();
   const sample = {

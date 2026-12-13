@@ -60,5 +60,7 @@
   "discarded": "点子已舍弃。",
   "broughtBack": "点子已找回。",
   "deleted": "点子已移到「最近删除」。",
-  "restored": "点子已恢复。"
+  "restored": "点子已恢复。",
+  "createAnyway": "仍然新建",
+  "checkIdeaList": "查看点子池"
 }

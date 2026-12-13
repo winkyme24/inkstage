@@ -10,6 +10,7 @@ from sqlalchemy import true
 from app.core.config import SERVER_DIR
 from app.core.errors import AppError
 from app.db.models import OutputLayout, SceneAdaptation, SceneVersion
+from app.services.bundle_data import BundleLayout
 from app.services.bundle_import import import_project, parse_bundle
 from app.services.output_data import (
     ActRecord,
@@ -325,6 +326,35 @@ def test_layout_settings_reject_the_other_form_and_client_act_records():
     ):
         with pytest.raises(ValidationError, match=field):
             settings_type.model_validate({field: value})
+
+
+def test_bundle_layout_text_obeys_the_shared_limits():
+    heading = "例" * 500
+    front_matter = ["字" * 30_000] * 20
+    fields = ("heading", "title", "volume_heading", "volume_title")
+    mark = {"scene_id": uuid4(), **dict.fromkeys(fields, heading)}
+    settings = {
+        "form": "novel",
+        "title": heading,
+        "imported_front_matter": front_matter,
+    }
+    layout = {"id": uuid4(), "form": "novel", "settings": settings, "marks": [mark]}
+    BundleLayout.model_validate(layout)
+
+    for field in fields:
+        with pytest.raises(ValidationError, match=field):
+            BundleLayout.model_validate(
+                layout | {"marks": [mark | {field: heading + "例"}]}
+            )
+    for field, value in (
+        ("title", heading + "例"),
+        ("imported_front_matter", [*front_matter, "More"]),
+        ("imported_front_matter", ["字" * 30_001]),
+    ):
+        with pytest.raises(ValidationError, match=field):
+            BundleLayout.model_validate(
+                layout | {"settings": settings | {field: value}}
+            )
 
 
 @pytest.mark.parametrize("small", [False, True])

@@ -14,7 +14,7 @@ type PageProps = {
   compact?: boolean;
 };
 
-type ProjectLayout = "standard" | "outline" | "centered";
+type ProjectLayout = "standard" | "outline" | "centered" | "scenes";
 
 export function AccountPage(props: PageProps) {
   return <PageFrame {...props} kind="account" />;
