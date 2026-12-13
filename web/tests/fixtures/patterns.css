@@ -4,6 +4,11 @@
   gap: var(--space-5);
   margin-block: var(--space-5);
 }
+.look-card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-card);
+}
 @media (max-width: 1050px) {
   .review-columns {
     grid-template-columns: minmax(0, 1fr);

@@ -1,4 +1,4 @@
-import { expect } from "@playwright/test";
+import { expect, type Locator } from "@playwright/test";
 import { validationKeys } from "../src/api/errors";
 import { test as base } from "./support/smoke";
 
@@ -61,6 +61,69 @@ test("signs in and out with the SQLite-backed server", async ({ page }) => {
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   expect((await page.request.get("/api/auth/me")).status()).toBe(401);
+});
+
+test("keeps not-found and project status panels inset and compact", async ({
+  page,
+}) => {
+  const width = 1366;
+  const height = 768;
+  await page.setViewportSize({ width, height });
+  await expect(
+    await page.request.post("/api/auth/login", {
+      data: {
+        email: process.env.INKSTAGE_SMOKE_EMAIL,
+        password: process.env.INKSTAGE_SMOKE_PASSWORD,
+      },
+    }),
+  ).toBeOK();
+  const main = page.getByRole("main");
+  const header = page.getByRole("banner");
+  async function expectInset(panel: Locator) {
+    await expect(panel).toBeVisible();
+    const [box, bar] = await Promise.all([
+      panel.boundingBox(),
+      header.boundingBox(),
+    ]);
+    expect(box?.x).toBeGreaterThan(0);
+    expect((box?.x ?? width) + (box?.width ?? width)).toBeLessThan(width);
+    expect(box?.y).toBeGreaterThan((bar?.y ?? 0) + (bar?.height ?? 0));
+    expect((box?.y ?? height) + (box?.height ?? height)).toBeLessThan(
+      height / 2,
+    );
+  }
+  await page.goto("/missing-screen-example");
+  await expect(
+    main.getByRole("heading", { name: "Page not found" }),
+  ).toBeVisible();
+  await expectInset(main.locator("section"));
+
+  const project = "00000000-0000-4000-8000-000000000042";
+  let release = () => {};
+  const finish = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(`**/api/projects/${project}`, async (route) => {
+    await finish;
+    await route.continue();
+  });
+  try {
+    await Promise.all([
+      page.waitForRequest(
+        (request) =>
+          new URL(request.url()).pathname === `/api/projects/${project}`,
+      ),
+      page.goto(`/p/${project}`),
+    ]);
+    await expect(header).toBeVisible();
+    await expectInset(main.getByRole("status"));
+  } finally {
+    release();
+  }
+  await expect(
+    main.getByRole("heading", { name: "Something went wrong" }),
+  ).toBeVisible();
+  await expectInset(main.locator("section"));
 });
 
 test("recovers from a missing asset without replacing an open form", async ({

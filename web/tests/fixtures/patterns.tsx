@@ -38,6 +38,11 @@ import {
   CardPickerExample,
 } from "./CardPickerExample";
 import "./patterns.css";
+import {
+  LookAccountExample,
+  LookExample,
+  LookShellExample,
+} from "./LookExample";
 
 const params = new URL(location.href).searchParams;
 const en = params.get("lang") === "en";
@@ -451,6 +456,12 @@ createRoot(document.getElementById("root")!).render(
   <I18nextProvider i18n={language}>
     {params.has("password") ? (
       <PasswordExample />
+    ) : params.has("look") ? (
+      <LookExample english={en} />
+    ) : params.has("look-account") ? (
+      <LookAccountExample empty={params.has("empty")} />
+    ) : params.has("look-shell") ? (
+      <LookShellExample />
     ) : params.has("picker-dialog") ? (
       <CardPickerDialogExample many={params.has("picker-many")} />
     ) : params.has("picker") ? (

@@ -15,7 +15,12 @@ import {
 import { createApi } from "../api/client";
 import { ApiError } from "../api/errors";
 import type { components } from "../api/schema";
-import { EmptyState, ErrorState, LoadingState } from "../shared/RegionStates";
+import {
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  StatusFrame,
+} from "../shared/RegionStates";
 import { WarningMark } from "../shared/WarningMark";
 import { AccountHeader, AppFrame } from "./AppFrame";
 import { AuthScreen } from "./AuthScreen";
@@ -39,9 +44,14 @@ function routePath(pathname: string) {
   return pathname.replace(/\/+$/u, "") || "/";
 }
 
-function noticeScreen(pathname: string) {
-  const project = matchPath("/p/:project/*", pathname)?.params.project;
-  return `${project ?? ""}:${screenPattern(pathname)}`;
+function noticeScreen({
+  pathname,
+  search,
+}: {
+  pathname: string;
+  search: string;
+}) {
+  return routePath(pathname) + search;
 }
 
 function focusMain() {
@@ -101,11 +111,13 @@ function RegisteredScreen({ pattern }: { pattern: string }) {
         <Route
           path="*"
           element={
-            <EmptyState
-              title={t("shell:notFound")}
-              description={t("shell:notFoundHelp")}
-              actions={<Link to={projectsPath}>{t("shell:projects")}</Link>}
-            />
+            <StatusFrame>
+              <EmptyState
+                title={t("shell:notFound")}
+                description={t("shell:notFoundHelp")}
+                actions={<Link to={projectsPath}>{t("shell:projects")}</Link>}
+              />
+            </StatusFrame>
           }
         />
       </Routes>
@@ -116,11 +128,11 @@ function RegisteredScreen({ pattern }: { pattern: string }) {
 function Main({
   children,
   pattern,
-  account = false,
+  flush = false,
 }: {
   children: ReactNode;
   pattern?: string;
-  account?: boolean;
+  flush?: boolean;
 }) {
   const main = useRef<HTMLElement>(null);
   const { pathname } = useLocation();
@@ -133,7 +145,7 @@ function Main({
       ref={main}
       id="main"
       tabIndex={-1}
-      className={account ? styles.accountMain : styles.main}
+      className={flush ? styles.flushMain : styles.main}
     >
       {children}
     </main>
@@ -201,7 +213,7 @@ function Shell({
       saved: () =>
         publish({
           message: t("shell:saved"),
-          savedOn: noticeScreen(currentLocation.current.pathname),
+          savedOn: noticeScreen(currentLocation.current),
         }),
       adopted: (undo) => publish({ message: t("shell:adopted"), undo }),
       // Calls throw to their caller. A notice is opt-in when it owns the error.
@@ -400,7 +412,7 @@ function Shell({
       return pathname === "/password" ? (
         <>
           <AccountHeader />
-          <Main account>
+          <Main flush>
             <AuthScreen
               key="forced"
               mode="password"
@@ -431,8 +443,12 @@ function Shell({
       return pathname === "/login" ? (
         <>
           <AccountHeader />
-          <Main account>
-            <AuthScreen mode="login" submit={signIn} />
+          <Main flush>
+            <AuthScreen
+              mode="login"
+              submit={signIn}
+              sessionEnded={Boolean(address.current?.userId)}
+            />
           </Main>
         </>
       ) : (
@@ -467,8 +483,19 @@ function Shell({
           projectLabel={title}
           projectMissing={projectMissing}
           signOut={<SignOut perform={signOut} />}
+          savedRevision={
+            notices.find((notice) => notice.savedOn === noticeScreen(location))
+              ?.id
+          }
+          clearReceipt={() =>
+            setNotices((current) =>
+              current.some((notice) => notice.savedOn)
+                ? current.filter((notice) => !notice.savedOn)
+                : current,
+            )
+          }
         >
-          <Main pattern={pattern} account={pathname === "/password"}>
+          <Main pattern={pattern} flush={pathname === "/password"}>
             {region}
           </Main>
         </AppFrame>
@@ -488,7 +515,7 @@ function Shell({
     );
   }
 
-  const activeNoticeScreen = noticeScreen(location.pathname);
+  const activeNoticeScreen = noticeScreen(location);
   useEffect(() => {
     setNotices((current) =>
       current.some(
