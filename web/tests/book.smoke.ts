@@ -447,6 +447,16 @@ async function captureLargeBook(
       .click();
     await expect(modal.getByText(/【此处缺：鼓楼后的渡口】/u)).toBeVisible();
     await expect(modal.getByText(/传错名字的信札/u)).toBeVisible();
+    const heading = await modal
+      .getByRole("heading", { name: /^纯文本/u })
+      .boundingBox();
+    const close = await modal
+      .getByRole("button", { name: "关闭", exact: true })
+      .boundingBox();
+    expect(close?.x ?? 0).toBeGreaterThan(heading?.x ?? 0);
+    expect(close?.y ?? Infinity).toBeLessThan(
+      (heading?.y ?? 0) + (heading?.height ?? 0) / 2,
+    );
     await page.screenshot({
       path: join(folder, `zh-CN-${width}-500-range.png`),
     });

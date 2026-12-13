@@ -925,6 +925,20 @@
   font-size: var(--text-brand);
 }
 
+.dialog[data-scroll-body="true"] .dialogHeading {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+
+.dialog[data-scroll-body="true"] .dialogHeading h2 {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.dialog[data-scroll-body="true"] .dialogClose {
+  flex-shrink: 0;
+}
+
 .dialogClose {
   inline-size: var(--pattern-dialog-close);
   font-size: var(--pattern-section-title);
