@@ -316,7 +316,7 @@ test("pages card search using a look-ahead row and can recover from a failed pag
   const user = await renderTransfer();
   await user.click(screen.getByRole("radio", { name: "Chosen cards" }));
   await user.click(
-    await screen.findByRole("button", { name: "Harbor card 1", exact: true }),
+    await screen.findByRole("button", { name: /^Harbor card 1$/u }),
   );
   expect(screen.queryByRole("button", { name: "Harbor card 21" })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Next page" }));
