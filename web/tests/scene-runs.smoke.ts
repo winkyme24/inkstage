@@ -464,13 +464,20 @@ for (const locale of ["en", "zh-CN"] as const) {
         await expect(
           page.getByRole("checkbox", { name: /窗板的响声/u }),
         ).toBeVisible();
+        await page.getByRole("checkbox", { name: /一盏没熄的灯/u }).uncheck();
+        await page.getByRole("checkbox", { name: /先让院门开/u }).uncheck();
         await page
-          .getByRole("button", { name: /写出勾选的 3 种写法/u })
+          .getByRole("button", { name: /写出勾选的 1 种写法/u })
           .click();
         await expect(
           reviewDialog.getByRole("heading", { name: copy.preview }),
         ).toBeVisible();
-        await reviewDialog.getByRole("button", { name: "取消" }).click();
+        await sendReviewed();
+        await raiseBudget();
+        await expect
+          .poll(async () => (await loadVersions()).length, { timeout: 20_000 })
+          .toBe(3);
+        expect((await loadVersions())[0]?.title).toBe("窗板的响声");
 
         for (const [direction, expected] of [
           ["灯下长断", 1],
