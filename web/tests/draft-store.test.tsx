@@ -55,6 +55,9 @@ it("keeps blocked drafts in memory and retains edits made during a save", async 
   const saved = store.save(draft, () => request);
   expect(store.isUnsafe()).toBe(true);
   const { draft: newer } = store.write(scope, 1, "Sample", { title: "After" });
+  await expect(store.save(newer, async () => {})).rejects.toThrow(
+    "A different version of this draft is being saved",
+  );
   finish();
   await saved;
   expect(store.list(scope.accountId)).toEqual([newer]);

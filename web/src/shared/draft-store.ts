@@ -66,7 +66,10 @@ function browserStorage(name: "localStorage" | "sessionStorage") {
 export class DraftStore {
   private readonly volatile = new Map<string, Draft>();
   private readonly removed = new Set<string>();
-  private readonly pending = new Map<string, Promise<void>>();
+  private readonly pending = new Map<
+    string,
+    { version: string; work: Promise<void> }
+  >();
 
   constructor(
     readonly tabId: string,
@@ -135,7 +138,9 @@ export class DraftStore {
   async save(draft: Draft, write: () => Promise<void>): Promise<void> {
     const key = draftKey(draft);
     const active = this.pending.get(key);
-    if (active) return active;
+    if (active?.version === draft.version) return active.work;
+    if (active)
+      throw new Error("A different version of this draft is being saved");
     if (this.read(key)?.version !== draft.version)
       throw new Error("Draft changed before save");
     // A reload after a sent write may leave its outcome unknown.
@@ -148,7 +153,7 @@ export class DraftStore {
       .finally(() => {
         this.pending.delete(key);
       });
-    this.pending.set(key, work);
+    this.pending.set(key, { version: draft.version, work });
     return work;
   }
 
@@ -157,7 +162,7 @@ export class DraftStore {
     await Promise.allSettled(
       initial.map(async (draft) => {
         const pending = this.pending.get(draftKey(draft));
-        if (pending) return pending;
+        if (pending) return pending.work;
         const writer = writers.get(draft.scope.resource);
         if (draft.tabId === this.tabId && writer && !draft.retryRequired) {
           await this.save(draft, () => writer(api, draft));
