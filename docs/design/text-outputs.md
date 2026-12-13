@@ -35,8 +35,8 @@ Four rules, the first three carried over:
 The story layer keeps one order, the reading order of scenes. A form (novel, screenplay) does not get its own order or its own tree. It gets **marks** on scenes:
 
 - "a chapter starts here", with its heading;
-- "a volume starts here", with a title;
-- "this scene joins the chapter before it";
+- "a volume starts here", with its heading (a volume start is always a chapter start too);
+- "this scene joins the chapter before it", and, for a join made by cutting one long chapter, "continues without a break";
 - "leave this scene out of this form".
 
 A chapter is the run of scenes from one start to the next. Each form has a default for a scene with no mark. For the **novel** every scene starts a chapter, titled like the scene: "one scene per section" as decided. For the **screenplay** no scene starts anything: one continuous script, until the author marks where an episode begins.
@@ -45,13 +45,17 @@ Marks alone would let one scene's move change another scene's chapter: delete th
 
 | The author's act | What happens to the marks | Told |
 | --- | --- | --- |
-| The first scene of a chapter (or volume, or episode) is deleted, moved away or left out, and other scenes are joined to it | the start, with its heading and volume title, passes to the next scene of that chapter | "Chapter … now begins with scene …" |
-| That scene is restored or brought back | it takes the start back if the scene holding it still has it unchanged; otherwise it joins the chapter it lands in | which of the two |
+| The first scene of a chapter (or episode) is deleted, moved away or left out, and other scenes are joined to it | the chapter's start, with its heading, passes to the next scene of that chapter; if the scene also opened a volume, the volume start goes with it | "Chapter … now begins with scene …" |
+| The first chapter of a volume is deleted, moved away or left out, whether it is one scene or several, and the volume has other chapters | the volume start, with its heading, passes to the next chapter of that volume. The chapter that moved keeps its own chapter heading and belongs to the volume it lands in | "Volume … now begins with chapter …" |
+| The only chapter of a volume is deleted, moved away or left out | the volume start stays on it: a moved chapter takes its volume along; a deleted or left-out one leaves the volume with nothing in it, kept for a restore and reported before an export | "Volume … has no chapter now" |
+| A chapter is moved to a place inside another volume, or to the very front of the book before the first volume | it belongs to the volume it lands in, or to none | "Now in volume …" |
+| That scene or chapter is restored or brought back | it takes the start back if the one holding it still has it unchanged; otherwise it joins the chapter, or the volume, it lands in | which of the two |
 | A scene is created or moved to a place between two scenes of one chapter | it joins that chapter | "Added to chapter …" |
-| A joined scene is moved elsewhere | it joins the chapter it lands in | "Now part of chapter …" |
-| A scene that is a whole chapter by itself is moved | its chapter moves with it | nothing changes for others; not announced |
+| A joined scene is moved elsewhere | it joins the chapter of the scene now before it; exactly between two chapters that is the earlier one, and at the very front of the book it starts a chapter | "Now part of chapter …" |
+| A scene cut from a long chapter ("continues without a break") is moved, or a scene is put between two such pieces | the "continues" becomes an ordinary join at that place, since the text no longer runs on | "A break now shows between … and …" |
+| A scene that is a whole chapter by itself, and opens no volume, is moved within its volume | its chapter moves with it | nothing changes for others; not announced |
 
-Every such change is returned with the answer to the act and shown as a notice that names the chapters. An act that changes no other scene's chapter says nothing. No other path changes a mark except the author editing the layout.
+Every such change is returned with the answer to the act and shown as a notice that names the chapters and volumes. So a volume never takes over the chapters of the next one, and never loses its own, without the author being told. An act that changes no other scene's chapter says nothing. No other path changes a mark except the author editing the layout.
 
 Rejected: a tree of volumes and chapters with scenes assigned to them. It is a second order to keep in step with the first, and it needs the same table of rules plus one for scenes that belong nowhere.
 
@@ -90,7 +94,7 @@ Scene numbers, the list of people in a scene and the layout are produced at expo
 Each chosen screenplay text knows which prose version it was made from. If the scene's chosen prose is now another version, the screenplay scene says "the prose has changed since this was adapted". The author adapts again (a new version to compare), or says "still right", which records the prose version they checked against. Nothing else happens.
 
 ### T8. The author's own headings are kept as written
-A chapter's mark may carry the heading exactly as the author wrote it (`第三十七回　渡口夜雨`, `楔子`). Such a heading is written into the book as it stands and no number is generated for it. Only chapters without their own heading are numbered by the tool, continuing from the last heading whose number it could read. Section 4 gives the rule. Importing chapters 37 to 39 therefore gives chapters 37 to 39, and a 楔子 or 番外 shifts nothing.
+A chapter's mark may carry the heading exactly as the author wrote it (`第三十七回　渡口夜雨`, `楔子`). Such a heading is written into the book as it stands and no number is generated for it. Only chapters without their own heading are numbered by the tool, continuing from the last heading whose number it could read. Volumes follow the same rule with their own count: `第二卷　江湖` is written once, as it stands. Section 4 gives the rule. Importing chapters 37 to 39 therefore gives chapters 37 to 39, and a 楔子 or 番外 shifts nothing.
 
 ## 3. Left out on purpose
 
@@ -113,7 +117,7 @@ A chapter's mark may carry the heading exactly as the author wrote it (`第三�
 The novel module reads the assembly of `scene-workbench.md` section 10 and applies the novel layout:
 
 - scenes in reading order with their chosen text, grouped by the marks of T1;
-- a volume opens where a volume mark stands; a volume mark always starts a chapter too;
+- a volume opens where a volume mark stands; a volume mark always starts a chapter too. A chapter before the first volume mark belongs to no volume;
 - a scene marked "leave out" is not in the file and is counted in the report as left out on purpose;
 - chosen scenes that have no place in the reading order follow at the end under their own heading, as the workbench decided.
 
@@ -128,6 +132,10 @@ A chapter's start mark holds one of three things:
 
 The first generated number is the layout's starting number (default 1) unless an earlier own heading set the count. The report lists own headings whose numbers repeat or skip, as information; nothing is corrected.
 
+**Volumes have the same three cases and their own count.** A volume mark holds an own heading (`第二卷　江湖`, `卷一`, `外篇`), written exactly as it stands with no number generated; or a title only, which gets the volume word and the next volume number; or "no number". The volume word and number are never put in front of an own heading. Chapter numbers run through the whole book and do not restart in a volume, unless own headings say otherwise.
+
+**A renamed scene.** An own heading belongs to the chapter, not to the scene, so renaming the scene afterwards does not change the book. The layout shows the heading beside the scene's title whenever the two differ, with "use the scene's title" one step away.
+
 ### Layout settings (per project, per form)
 | Setting | Values | Default |
 | --- | --- | --- |
@@ -136,7 +144,7 @@ The first generated number is the layout's starting number (default 1) unless an
 | Chapter word and numerals, for generated numbers | 章 / 回 / 节 / none; Chinese numerals (第十二回) or Arabic | 章, Chinese |
 | Starting number | a number | 1 |
 | Volume word | 卷 / 部 / none | 卷 |
-| Scene break between two scenes of one chapter | an empty line / a centred mark (※) / nothing | an empty line |
+| Scene break between two scenes of one chapter | an empty line / a centred mark (※) / nothing. Never written between two scenes joined as "continues without a break" | an empty line |
 | Paragraph indent | on / off | on |
 | Empty line between paragraphs (plain text only) | on / off | off |
 | A scene with no chosen text | a visible placeholder line (【此处缺：title】) / left out | placeholder |
@@ -146,14 +154,15 @@ The first generated number is the layout's starting number (default 1) unless an
 The stored text of a scene is a sequence of lines. A line with text is a paragraph; an empty line is the author's own spacing.
 
 - **Empty lines are kept.** Every empty line in the stored text appears in every format: as an empty line in plain text, an empty paragraph in Word, a spacing paragraph in EPUB, and a paragraph holding a non-breaking space in Markdown. Many authors mark a break inside a chapter this way; it must survive.
+- **A chapter cut for length leaves no trace.** Scenes joined as "continues without a break" (section 6) are written one after the other with a paragraph end between them and nothing else: no scene break, no empty line, no mark. If the author had an empty line at the cut, it is the last line of the earlier piece and is written as any empty line.
 - **Deeper indents are kept.** The indent setting concerns the normal paragraph indent of two full-width spaces. In plain text and Markdown two full-width spaces are added only to a paragraph that begins with no white space at all. In Word and EPUB the indent is a paragraph style; a paragraph that begins with two full-width spaces has exactly those two removed in the file, and anything beyond them (a letter or a verse indented further) is written as it is.
-- **Markdown does not reinterpret the text.** A `#`, `*`, `-`, `+`, `>`, `_`, a backtick, a `[` or `<`, or digits followed by a full stop at the start of a line, are escaped so that a Markdown reader shows the characters the author wrote. Paragraphs are separated by one empty line, as Markdown requires. S1b's Markdown export of scene texts and this one use the same function for paragraphs and escaping; T1 adds grouping, headings and front matter to it and does not write a second one.
+- **Markdown does not reinterpret the text.** Anywhere in a line `*`, `_`, a backtick, `[`, `<` and the backslash are escaped; at the start of a line also `#`, `-`, `+`, `>` and digits followed by a full stop. A Markdown reader then shows the characters the author wrote. Paragraphs are separated by one empty line, as Markdown requires. S1b's Markdown export of scene texts and this one use the same function for paragraphs and escaping; T1 adds grouping, headings and front matter to it and does not write a second one.
 - **Characters that cannot be in a file.** U+FFFE and U+FFFF, which the API accepts today and XML forbids, are left out of the exported file and the report says where.
 
 ### Chinese typography
 - **Paragraphs.** One paragraph per line in plain text, which is what web-novel editors expect; Windows line endings there.
 - **Headings.** A volume heading on its own page in Word and its own file in EPUB.
-- **Scene breaks** by the setting above, between two scenes of one chapter only, never at a chapter's edge.
+- **Scene breaks** by the setting above, between two scenes of one chapter only, never at a chapter's edge and never inside a chapter cut for length.
 - **Line-breaking rules** (no line starting with 。 or ending with 「) are the job of Word and of the reading program; nothing is inserted for them.
 - **The punctuation check.** The report counts, per scene, half-width `,.?!:;()` next to Chinese characters, straight quotes, `...` or `。。。` for ……, and `--` for ——. It changes nothing.
 
@@ -182,7 +191,7 @@ The README says "exports Word" or "exports EPUB" only after the owner's line exi
 The screen shows the report first, and the same report is returned with the file's metadata:
 
 - from the workbench: scenes with no chosen text; chosen scenes with no place; scenes whose working draft differs from the chosen text; chosen texts that are not finished;
-- new here: scenes left out on purpose; a mark on a deleted scene that could not be passed on (the chapter had no other scene); chapters with no text at all; own headings whose numbers repeat or skip; the punctuation counts; characters left out of the file; the length of each chapter and of the book in characters.
+- new here: scenes left out on purpose; a mark on a deleted scene that could not be passed on (the chapter had no other scene); volumes with no chapter; chapters with no text at all; own headings whose numbers repeat or skip; the punctuation counts; characters left out of the file; the length of each chapter and of the book in characters.
 
 The author can export with any of these open. The report is never hidden behind the download.
 
@@ -215,13 +224,15 @@ The author can export with any of these open. The report is never hidden behind 
 ## 6. Importing existing chapters
 
 ### The rule
-**Every character of the source is either in a scene or named in the report with its place.** The report is part of the preview and of the answer to the import, and the author can save it as a text file. It is not stored on the server.
+**Every character of the source is either in a scene or named in the report with its place.** "In a scene" includes the heading kept for its chapter or volume. The report is part of the preview and of the answer to the import, and the author can save it as a text file. It is not stored on the server.
+
+**The rule is counted.** The reader counts every character of text it finds in the parts it opens, line endings apart. The report opens with three figures: characters in scenes and headings, characters in the report, characters in the file. The first two must add up to the third. Characters the reader wrote out itself (automatic numbers) are counted apart as added. If the figures do not add up, the first line of the report says how many characters are unaccounted for; that is a fault of the reader, and the tests require zero for every test file.
 
 ### How it goes
 1. The author picks a file: Word (`.docx`), plain text or Markdown.
 2. **For a text file, the encoding is shown, not guessed in silence.** A file that is valid UTF-8, or has a UTF-8 or UTF-16 mark, is read as that. Anything else is offered as GB18030, with Big5 and UTF-16 as the other choices. Either way the preview opens with a sample of the decoded text (the first lines and a few from the middle) and the encoding beside it, and the author switches if the sample is nonsense. Big5 decodes as GB18030 without any error, so only a person looking at it can tell.
 3. The server proposes chapters and returns, for each, its heading, its length and its first line; and the report of step 5. Nothing is stored. The preview also returns a hash of the file.
-4. The author looks at the list. They can untick an entry, correct a heading, merge an entry into the one before, and say where in the reading order the chapters go (at the end, or after a scene).
+4. The author looks at the list. They can untick an entry, correct a heading, merge an entry into the one before, and say where in the reading order the chapters go (at the end, or after a scene). An unticked entry is listed in the report with its heading, its place and its length as left out by choice, and counts there. When an entry is merged into the one before, its heading line stays in the text as a line of its own, where it stood. A corrected heading is reported with the words it had in the file.
 5. On confirm the file is sent again with these choices **and the hash**; if the file is not the one that was previewed, nothing is created and the preview is made again. The server then creates, in one transaction: a scene per chapter, in order; a version of origin `imported` holding the text; that version as the scene's chosen text; the chapter's heading and the volume marks in the novel layout. The answer lists what was created, with the report.
 
 The file is uploaded twice so that the server never keeps a manuscript between two requests.
@@ -230,17 +241,19 @@ The file is uploaded twice so that the server never keeps a manuscript between t
 All of these are applied together, not the first that finds something; Word files often style only the volumes and type the chapters by hand.
 
 - Heading styles in Word; `#` headings in Markdown.
-- A short line alone that has the form of a heading: 第…章 / 回 / 节 / 卷 / 部 with Chinese or Arabic numerals, 卷一, 楔子, 引子, 序章, 序, 尾声, 后记, 番外, `（一）`, `12.` or `12、` alone on a line, `Chapter 1`.
+- A short line alone that has the form of a heading. Volume forms: 第…卷 / 部, 卷一. Chapter forms: 第…章 / 回 with Chinese or Arabic numerals, 楔子, 引子, 序章, 序, 尾声, 后记, 番外, `Chapter 1`. Section forms: 第…节, `（一）`, `一、`, `12.` or `12、` alone on a line.
+- **Sections inside chapters stay text by default.** If the file has any chapter form (or heading styles of two levels), lines of a section form, and headings of the lower style level, are kept as lines of text in their chapter. If the file has only section forms, they are the chapters. The preview says which it did and how many such lines there are ("214 numbered sections kept inside 38 chapters"), and offers the other choice for the whole file: each section a chapter of its own.
 - The author's own marker line, or "the whole file is one chapter", if nothing is found or the proposal is wrong.
 
 Doubtful cases are shown as doubtful, not decided:
 
 - **A contents page.** Paragraphs in Word's contents styles are not headings. A run of heading lines with no text between them is marked "this looks like a list of chapters" and is, by default, kept as text of the entry it stands in.
 - **Text before the first heading** (a title page, a preface, an author's note) is its own entry, "before the first chapter". The author chooses: a scene of its own, the layout's front matter, or not imported, in which case the report lists it as left out by choice.
-- **A chapter longer than a version may be** (30 000 characters) becomes consecutive scenes cut at a paragraph break, each joined to the chapter (T1), so that it exports as one chapter again.
+- **Text between a volume heading and its first chapter** (a verse, an epigraph) is its own entry too, "at the head of volume …". By default it becomes a scene that opens the volume as a chapter with no heading and no number; the author may instead put it at the start of the first chapter's text, or leave it out, reported.
+- **A chapter longer than a version may be** (30 000 characters) becomes consecutive scenes cut at a paragraph break, each joined to the one before as "continues without a break" (T1). The export writes them as one run of paragraphs (section 4), so the chapter comes back as it was, and the round trip below covers it. A single paragraph longer than the limit is cut at a sentence end and reported with its place, because that cut does show as a paragraph end.
 
 ### Headings and numbers
-The heading line is kept whole as the chapter's own heading (T8) and is not repeated in the text. The scene's title is the heading without its number (`渡口夜雨`), or the whole heading if nothing else is left (`第十二回`, `楔子`).
+The heading line is kept whole as the chapter's or the volume's own heading (T8) and is not repeated in the text. The scene's title is the heading without its number (`渡口夜雨`), or the whole heading if nothing else is left (`第十二回`, `楔子`).
 
 **Automatic numbers in Word.** Many manuscripts number their headings with a list, so that "第一章" is nowhere in the text. The reader opens `numbering.xml` and writes out the number as Word would show it, for the common formats: Arabic, Chinese numerals (一, 十二, 一百零三), Chinese with 第…章 or similar text around the counter, and letters. This is done for headings and for numbered paragraphs in the body, since the author sees those numbers as part of their text. Each place where a number was written out is counted in the report with the first few. A number format the reader does not know is not guessed: the report names the paragraph and says a number is missing there.
 
@@ -258,9 +271,14 @@ The heading line is kept whole as the chapter's own heading (T8) and is not repe
 | Hidden text | not in the text | each one with its place and words |
 | A manual line break inside a paragraph | a new line | how many |
 | A link | its visible text | each target |
-| Headers, footers, page numbers, fields | nothing | named as not read |
+| Fields (cross-references, dates, links stored as fields, page references) | the visible result, as the text it is | how many; the field's instruction is not read and is named as such |
+| A field with no stored result (a page number, a contents list to be updated) | nothing | each one with its place |
+| Headers and footers | nothing | named as not read; these parts are not opened and are outside the count |
 | Form feed and vertical tab (old text files) | a line break | how many, and the first few lines |
 | Any other control character, U+FFFE, U+FFFF | removed | each one, with its line number |
+| **Anything else that holds text and that the reader does not know** (content controls, symbols, formulas, whatever a later Word adds) | not in the text | each one: its place, the kind of element, and its text |
+
+The last row is how the reader is written: it walks every element of the parts it opens, and an element it has no rule for is not skipped but reported with whatever text is inside it. Text in a content control is ordinary text and has a rule: it goes into the scene.
 
 Otherwise the text of a chapter is stored as it is in the file: its paragraphs, its empty lines, its punctuation, its leading spaces. Only line endings are made uniform.
 
@@ -271,7 +289,7 @@ Otherwise the text of a chapter is stored as it is in the file: its paragraphs, 
 - Limits: 20 MB, 2 000 chapters per import. Over a limit the import refuses and names the count; it never cuts.
 
 ### Round trip
-The acceptance test of the import task: import a file, export plain text with indent off, and compare. **Headings, paragraphs and empty lines are equal, in order**, and whatever is not equal is exactly what the report listed. The same for a Word file exported as Word and read back. The owner's first trial (section 13) is this test on three real chapters.
+The acceptance test of the import task: import a file, export plain text with indent off, and compare. **Volume headings, chapter headings, paragraphs and empty lines are equal, in order**, including a chapter that was cut for length, and whatever is not equal is exactly what the report listed. The three figures of the rule add up. The same for a Word file exported as Word and read back. The owner's first trial (section 13) is this test on three real chapters.
 
 ## 7. The screenplay
 
@@ -337,7 +355,7 @@ The screenplay **module** only lays out chosen screenplay texts. The model call 
 ### Tables
 One task, T0, adds everything below in one migration, so that the tasks after it run in parallel without touching the schema and the bundle format changes once.
 
-**`output_layouts`** — one row per project and form at most. `form` (`novel` / `screenplay`), `settings` (JSON, validated, with `schema_version`), `marks` (JSON list of `{scene_id, start: chapter | volume | join | null, heading, title, numbered, volume_title, left_out}`), `revision`, `updated_at`. `UNIQUE (project_id, form)`.
+**`output_layouts`** — one row per project and form at most. `form` (`novel` / `screenplay`), `settings` (JSON, validated, with `schema_version`), `marks` (JSON list of `{scene_id, start: chapter | volume | join | continue | null, heading, title, numbered, volume_heading, volume_title, volume_numbered, left_out}`), `revision`, `updated_at`. `UNIQUE (project_id, form)`.
 
 The marks are a JSON list and not a table because they are one document with one revision. They hold references to scenes, so rule 3 applies: validated through the repository when written, resolved through it when read, and a scene that is missing reads as missing. The scene store is the only other writer, by the table of T1, and it raises the layout's `revision` when it changes a mark, so that an open layout screen meets the usual conflict dialog.
 
@@ -375,7 +393,7 @@ Two entries in the project navigation, through the registry: **成书** (`/p/:pr
 - **Left:** the book as it will be: volumes, chapters and, inside each, its scenes, in reading order. Per scene, in words: chosen, not chosen, not finished, draft differs, left out. Per scene three controls: starts a chapter (with its heading), joins the chapter before, leave out. A volume is opened from a chapter's menu.
 - **Right, top:** the report as short sentences with counts, each a link to the scenes it names.
 - **Right, below:** export. One button per format; the settings of section 4 folded under "排版", with the title and author on top. A range of chapters can be chosen.
-- **Import** opens as its own step-by-step view: pick a file; the sample of what was read, with the encoding and its choice; the proposed chapters with heading, length and first line, doubtful ones marked; the report of what is not plain text; where the chapters go; confirm; what was created.
+- **Import** opens as its own step-by-step view: pick a file; the sample of what was read, with the encoding and its choice; the proposed chapters with heading, length and first line, doubtful ones marked, and the choice for numbered sections; the report of what is not plain text; where the chapters go; confirm; what was created.
 - **Notices** from T1 appear wherever the scene was moved or deleted, not only here.
 
 ### 剧本
@@ -458,11 +476,11 @@ One PR each. "Final" is the architect's final review after the coordinator's. S-
 ## 14. What must be tested
 
 - Isolation for the new tables and every route.
-- Grouping: no marks gives one chapter per scene (novel) and one run (screenplay); start, join, volume and left-out marks; **every row of the table in T1**, each with its notice, and that an act which changes no other scene's chapter returns none; a chapter of three joined scenes with its first, middle and last scene deleted, moved and restored in turn; the layout's revision rises when the scene store changes a mark.
-- Headings: own headings written as they are; the count continuing from 第三十七回; 楔子 and 番外 not counted; "no number"; the starting number; repeated and skipped numbers reported; Chinese numerals past 10, 20, 100 and 110.
-- Each format is built from invented text and read back; the EPUB passes `epubcheck`; `mimetype` is first and uncompressed; the Word contents list has its entries. Paragraph text, empty lines and deeper indents equal the stored text in every format, with indent on and off; Markdown with `#`, `*`, `_`, `1.` and `>` at line starts reads back as the same characters; U+FFFE is left out and reported; GB18030 output of a character outside GBK.
+- Grouping: no marks gives one chapter per scene (novel) and one run (screenplay); start, join, volume and left-out marks; **every row of the table in T1**, each with its notice, and that an act which changes no other scene's chapter returns none; a chapter of three joined scenes with its first, middle and last scene deleted, moved and restored in turn; **a book of one-scene chapters in two volumes: the first chapter of volume 2 deleted, moved into volume 1, moved to the end, left out and restored, and each time the other chapters of volume 2 are still in volume 2**; a volume's only chapter; a joined scene moved exactly between two chapters; a "continues" piece moved; the layout's revision rises when the scene store changes a mark.
+- Headings: own headings written as they are; a volume's own heading written once, with no generated number before it; a volume with a title only gets one; a renamed scene keeps the chapter's heading; the count continuing from 第三十七回; 楔子 and 番外 not counted; "no number"; the starting number; repeated and skipped numbers reported; Chinese numerals past 10, 20, 100 and 110.
+- Each format is built from invented text and read back; the EPUB passes `epubcheck`; `mimetype` is first and uncompressed; the Word contents list has its entries. Paragraph text, empty lines and deeper indents equal the stored text in every format, with indent on and off; Markdown with `#`, `1.` and `>` at line starts, and `*`, `_`, a backtick and `[` in the middle of a line, reads back as the same characters; a chapter cut for length is written with nothing at the cut but the end of a paragraph, as between any two paragraphs of that format, in every format; U+FFFE is left out and reported; GB18030 output of a character outside GBK.
 - The report: each case of section 4; an export with every case open still succeeds and names them.
-- Import: each way of finding chapters, and several together; a contents page; text before the first heading in each of its three outcomes; the round trip of section 6 for text and for Word, headings included; a chapter over the length limit. **For each row of the table in section 6, a file that has it, and the assertion that its characters are in a scene or in the report.** Automatic numbers in each known format and one unknown. Big5, GB18030 and UTF-16 files with and without marks, and that the choice of encoding changes the sample. A changed file between preview and confirm. `.doc`, `.wps` and a password-protected file. Nothing is stored by the preview. "Remove this import" keeps touched scenes and removes its own marks.
+- Import: each way of finding chapters, and several together; a contents page; text before the first heading in each of its three outcomes; the round trip of section 6 for text and for Word, headings included; a chapter over the length limit comes back whole; a paragraph over the limit. **For each row of the table in section 6, a file that has it, and the assertion that the three figures add up: characters in scenes and headings plus characters in the report equal the characters in the file.** A file with an element the reader has no rule for: its text is in the report. A field with a visible result; an unticked entry; an entry merged into the one before keeps its heading as a line; text at the head of a volume in each of its three outcomes; a file with chapters and numbered sections, by default and with the other choice, and a file with numbered sections only. Automatic numbers in each known format and one unknown. Big5, GB18030 and UTF-16 files with and without marks, and that the choice of encoding changes the sample. A changed file between preview and confirm. `.doc`, `.wps` and a password-protected file. Nothing is stored by the preview. "Remove this import" keeps touched scenes and removes its own marks.
 - The reader: the self-test; with the self-test forced to fail, Word import answers `import.reader_unsafe` and text import still works; hostile files (entity expansion, an external entity, a document type, a ZIP that expands past the limit while its header claims little, too many parts, a missing part, a ZIP that is not a Word file) are refused with a code and no trace.
 - Screenplay: the reader of T6 on tidy and untidy text never fails; `墙上贴着：明日封江` is action; a known person and a short unknown name are speech; doubtful lines are listed. Adaptation stores the source version; each state of T7, including "still right" and a second change after it; the screenplay draft and the prose draft of one scene do not disturb each other; every version query is by format; the prose pointer refuses a screenplay version and the other way round; the budget question before a run of several; cost as in the workbench; no hidden side in the request.
 - Registry: both modules listed, reached only through it, given no session.
