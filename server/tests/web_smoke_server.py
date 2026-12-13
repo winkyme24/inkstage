@@ -66,7 +66,7 @@ def main() -> None:
         )
         if setup:
             os.environ["INKSTAGE_SETUP_TOKEN"] = token
-            # The compatible-service fixture points at loopback and is mocked in Chromium.
+            # Chromium mocks the compatible service at a loopback address.
             os.environ["INKSTAGE_ALLOW_PRIVATE_BASE_URLS"] = "true"
         command.upgrade(Config(str(SERVER_DIR / "alembic.ini")), "head")
         if not setup:
