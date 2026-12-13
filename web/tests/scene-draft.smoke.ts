@@ -221,8 +221,16 @@ for (const locale of ["en", "zh-CN"] as const) {
         expect((await stored.json()).content.text).toBe(loser);
         await otherPage.reload();
         await expect(there).toHaveValue(winner);
+        await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+        await otherPage.bringToFront();
         const exact = "木".repeat(30_000);
-        await there.fill(exact);
+        await otherPage.evaluate(
+          (text) => navigator.clipboard.writeText(text),
+          exact,
+        );
+        await there.press("Control+a");
+        await there.press("Control+v");
+        await expect(there).toHaveValue(exact);
         await there.press("Control+s");
         await expect
           .poll(
@@ -234,7 +242,12 @@ for (const locale of ["en", "zh-CN"] as const) {
           )
           .toBe(30_000);
         const over = exact + "月";
-        await there.fill(over);
+        await otherPage.evaluate(
+          (text) => navigator.clipboard.writeText(text),
+          over,
+        );
+        await there.press("Control+a");
+        await there.press("Control+v");
         await expect(
           otherPage.getByRole("alert").filter({ hasText: words.max }),
         ).toBeVisible();
