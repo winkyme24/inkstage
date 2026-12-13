@@ -39,9 +39,14 @@ function routePath(pathname: string) {
   return pathname.replace(/\/+$/u, "") || "/";
 }
 
-function noticeScreen(pathname: string) {
-  const project = matchPath("/p/:project/*", pathname)?.params.project;
-  return `${project ?? ""}:${screenPattern(pathname)}`;
+function noticeScreen({
+  pathname,
+  search,
+}: {
+  pathname: string;
+  search: string;
+}) {
+  return routePath(pathname) + search;
 }
 
 function focusMain() {
@@ -201,7 +206,7 @@ function Shell({
       saved: () =>
         publish({
           message: t("shell:saved"),
-          savedOn: noticeScreen(currentLocation.current.pathname),
+          savedOn: noticeScreen(currentLocation.current),
         }),
       adopted: (undo) => publish({ message: t("shell:adopted"), undo }),
       // Calls throw to their caller. A notice is opt-in when it owns the error.
@@ -467,6 +472,17 @@ function Shell({
           projectLabel={title}
           projectMissing={projectMissing}
           signOut={<SignOut perform={signOut} />}
+          savedRevision={
+            notices.find((notice) => notice.savedOn === noticeScreen(location))
+              ?.id
+          }
+          clearReceipt={() =>
+            setNotices((current) =>
+              current.some((notice) => notice.savedOn)
+                ? current.filter((notice) => !notice.savedOn)
+                : current,
+            )
+          }
         >
           <Main pattern={pattern} flush>
             {region}
@@ -488,7 +504,7 @@ function Shell({
     );
   }
 
-  const activeNoticeScreen = noticeScreen(location.pathname);
+  const activeNoticeScreen = noticeScreen(location);
   useEffect(() => {
     setNotices((current) =>
       current.some(

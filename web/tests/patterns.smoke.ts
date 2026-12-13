@@ -90,7 +90,9 @@ test("project paper starts at the header and fills the viewport", async ({
   await page.setViewportSize({ width: 1366, height: 768 });
   const violations = await openFixture(page, request, "?look&lang=en");
   const header = page.getByRole("banner");
-  const sidebar = page.getByRole("complementary");
+  const sidebar = page
+    .getByRole("complementary")
+    .filter({ hasText: "Outline" });
   const [bar, paper] = await Promise.all([
     header.boundingBox(),
     sidebar.boundingBox(),
@@ -137,6 +139,35 @@ test("project paper starts at the header and fills the viewport", async ({
   await capture(page, "look-1366x768");
   await page.setViewportSize({ width: 1920, height: 1080 });
   await capture(page, "look-1920x1080");
+  expect(violations).toEqual([]);
+});
+
+test("project list separates language and time and the landing carries its heading", async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const violations = await openFixture(page, request, "?look-account&lang=en");
+  const row = page.getByRole("listitem");
+  const [title, language, time] = await Promise.all([
+    row.getByText("River Notes").boundingBox(),
+    row.getByText("English").boundingBox(),
+    row.getByText("1 January 2026").boundingBox(),
+  ]);
+  expect(title?.x).toBeLessThan(language?.x ?? 0);
+  expect(language?.x).toBeLessThan(time?.x ?? 0);
+  await row.getByRole("button", { name: "Rename" }).click();
+  await expect(page.getByRole("main").getByRole("status")).toHaveText(
+    "✓ Saved",
+  );
+  await capture(page, "look-project-list-1366x768");
+  await page.goto(fixturePath + "?look-account&empty&lang=en");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Projects");
+  await expect(page.getByRole("link", { name: "New project" })).toBeVisible();
+  await expect(page.locator('img[src="/assets/lighthouse.svg"]')).toBeVisible();
+  await capture(page, "look-project-empty-1366x768");
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await capture(page, "look-project-empty-1920x1080");
   expect(violations).toEqual([]);
 });
 

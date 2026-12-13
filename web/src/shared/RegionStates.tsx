@@ -16,19 +16,24 @@ export function EmptyState({
   title,
   description,
   actions,
+  afterActions,
   heading: Heading = "h1",
   illustrated,
+  standalone,
 }: {
   title: string;
   description: string;
   actions?: ReactNode;
+  afterActions?: ReactNode;
   heading?: "h1" | "h2" | "h3";
   illustrated?: boolean;
+  standalone?: boolean;
 }) {
   return (
     <section
       className={styles.panel}
       data-illustrated={illustrated || undefined}
+      data-standalone={(illustrated && standalone) || undefined}
     >
       {illustrated && (
         <img className={styles.cover} src="/assets/lighthouse.svg" alt="" />
@@ -37,6 +42,7 @@ export function EmptyState({
         <Heading>{title}</Heading>
         <p>{description}</p>
         {actions && <div className={styles.actions}>{actions}</div>}
+        {afterActions}
       </div>
     </section>
   );

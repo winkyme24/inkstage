@@ -2,6 +2,8 @@
   "pinned": "已钉选",
   "pin": "钉选",
   "nodeState": "节点状态",
+  "showCover": "显示封面",
+  "hideCover": "隐藏封面",
   "surprising": "出人意料",
   "expected": "意料之中",
   "nodeCount_other": "{{count}} 个节点",

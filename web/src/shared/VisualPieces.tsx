@@ -97,6 +97,43 @@ export function PinToggle({
   );
 }
 
+export function CardStamp({
+  children,
+  compact,
+}: {
+  children: ReactNode;
+  compact?: boolean;
+}) {
+  return (
+    <span
+      className={styles.stamp}
+      aria-hidden="true"
+      data-compact={compact || undefined}
+    >
+      {children}
+    </span>
+  );
+}
+
+export function CoverSwitch({
+  visible,
+  onChange,
+}: {
+  visible: boolean;
+  onChange: (visible: boolean) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <button
+      className={styles.coverSwitch}
+      type="button"
+      onClick={() => onChange(!visible)}
+    >
+      {visible ? t("visual:hideCover") : t("visual:showCover")}
+    </button>
+  );
+}
+
 export function OptionCard({
   title,
   summary,
@@ -165,11 +202,13 @@ export function FoldingDetails({
   details,
   context,
   showCover = false,
+  layout,
 }: {
   children: ReactNode;
   details: ReactNode;
   context?: ReactNode;
   showCover?: boolean;
+  layout?: "outline";
 }) {
   const { t } = useTranslation();
   const id = useId();
@@ -193,8 +232,8 @@ export function FoldingDetails({
     if (distance > 0) window.scrollBy({ top: distance, behavior: "instant" });
   }, [expanded]);
   return (
-    <div className={styles.columns}>
-      <div>
+    <div className={styles.columns} data-layout={layout}>
+      <div className={styles.detailsMain}>
         {children}
         <div className={styles.detailsActions}>
           <button

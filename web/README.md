@@ -120,3 +120,18 @@ published labels for the group. For plurals, use the base key with i18next's
   Pass the current title as `title` for the page heading and render its
   editable control as a compact field with a `variant="title"` textarea.
   Use `StateSelect` and `PinToggle` for the two independent controls.
+- Use `QuietAction` and `QuietLink` for row commands, with `destructive` for a
+  delete command. Place dialog commands in `actions` and use `PrimaryAction`
+  or `PrimaryLink` for the primary command. `ConfirmDialog beforeConfirm`
+  inserts a secondary command such as export between Cancel and Confirm.
+- Place `SavedReceipt` by the saved field or trigger. `useSavedReceipt()`
+  supplies `revision`, `saved()` and `clear()`. Clear local receipts on edit,
+  view changes and dialog open. The existing `notify.saved()` shows an inline
+  header receipt.
+- For project lists choose `SelectionList layout="project"`, optionally
+  `density="compact"`. Supply `description`, `time` and `actions` separately.
+  For a project landing with no rows, use `EmptyState illustrated standalone`
+  and its `afterActions` slot for the aligned recently deleted disclosure.
+- Choose `FoldingDetails layout="outline"` for the flush dividing rule and
+  manuscript inset. Use `CoverSwitch` and `CardStamp` for the cover control
+  and involved-card marks.
