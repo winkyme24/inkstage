@@ -3651,6 +3651,113 @@
         "title": "KeptEffect",
         "type": "object"
       },
+      "LayoutChange": {
+        "additionalProperties": false,
+        "properties": {
+          "affected_scene_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Affected Scene Ids",
+            "type": "array"
+          },
+          "chapter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chapter"
+          },
+          "code": {
+            "$ref": "#/components/schemas/LayoutChangeCode"
+          },
+          "form": {
+            "$ref": "#/components/schemas/OutputForm"
+          },
+          "other_scene_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Other Scene Id"
+          },
+          "previous_scene_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Scene Id"
+          },
+          "scene_id": {
+            "format": "uuid",
+            "title": "Scene Id",
+            "type": "string"
+          },
+          "volume": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume"
+          }
+        },
+        "required": [
+          "form",
+          "code",
+          "scene_id"
+        ],
+        "title": "LayoutChange",
+        "type": "object"
+      },
+      "LayoutChangeCode": {
+        "enum": [
+          "chapter_transferred",
+          "volume_transferred",
+          "volume_empty",
+          "volume_changed",
+          "marks_restored",
+          "start_retained",
+          "volume_closed",
+          "volume_moved",
+          "scene_joined",
+          "chapter_changed",
+          "break_added"
+        ],
+        "type": "string"
+      },
+      "LayoutChanges": {
+        "additionalProperties": false,
+        "properties": {
+          "layout_changes": {
+            "items": {
+              "$ref": "#/components/schemas/LayoutChange"
+            },
+            "title": "Layout Changes",
+            "type": "array"
+          }
+        },
+        "title": "LayoutChanges",
+        "type": "object"
+      },
       "Leftover": {
         "additionalProperties": false,
         "properties": {
@@ -4277,7 +4384,8 @@
           "generated",
           "author",
           "edited",
-          "mixed"
+          "mixed",
+          "imported"
         ],
         "type": "string"
       },
@@ -4573,6 +4681,13 @@
         ],
         "title": "OutlineTree",
         "type": "object"
+      },
+      "OutputForm": {
+        "enum": [
+          "novel",
+          "screenplay"
+        ],
+        "type": "string"
       },
       "PasswordInput": {
         "properties": {
@@ -6005,7 +6120,8 @@
           "chosen",
           "before_replace",
           "conflict",
-          "base"
+          "base",
+          "imported"
         ],
         "type": "string"
       },
@@ -6229,6 +6345,7 @@
         "type": "object"
       },
       "SceneDetail": {
+        "additionalProperties": false,
         "properties": {
           "brief": {
             "$ref": "#/components/schemas/SceneBrief-Output"
@@ -6294,6 +6411,13 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "layout_changes": {
+            "items": {
+              "$ref": "#/components/schemas/LayoutChange"
+            },
+            "title": "Layout Changes",
+            "type": "array"
           },
           "missing_cards": {
             "$ref": "#/components/schemas/MissingSceneCards"
@@ -8013,6 +8137,9 @@
               }
             ]
           },
+          "format": {
+            "$ref": "#/components/schemas/VersionFormat"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -8081,6 +8208,18 @@
             "title": "Scene Id",
             "type": "string"
           },
+          "source_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Version Id"
+          },
           "stop": {
             "anyOf": [
               {
@@ -8117,6 +8256,8 @@
         "required": [
           "id",
           "scene_id",
+          "format",
+          "source_version_id",
           "origin",
           "saved_as",
           "parent_ids",
@@ -8132,6 +8273,13 @@
         ],
         "title": "VersionDetail",
         "type": "object"
+      },
+      "VersionFormat": {
+        "enum": [
+          "prose",
+          "screenplay"
+        ],
+        "type": "string"
       },
       "VersionSummary": {
         "properties": {
@@ -8164,6 +8312,9 @@
                 "type": "null"
               }
             ]
+          },
+          "format": {
+            "$ref": "#/components/schemas/VersionFormat"
           },
           "id": {
             "format": "uuid",
@@ -8223,6 +8374,18 @@
             "title": "Scene Id",
             "type": "string"
           },
+          "source_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Version Id"
+          },
           "stop": {
             "anyOf": [
               {
@@ -8259,6 +8422,8 @@
         "required": [
           "id",
           "scene_id",
+          "format",
+          "source_version_id",
           "origin",
           "saved_as",
           "parent_ids",
@@ -10127,6 +10292,24 @@
               "title": "Project Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "revision",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2147483647,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
+            }
           }
         ],
         "responses": {
@@ -10275,6 +10458,24 @@
               "format": "uuid",
               "title": "Project Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "revision",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2147483647,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Revision"
             }
           }
         ],
@@ -11977,6 +12178,15 @@
               ],
               "title": "Scene Id"
             }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/VersionFormat",
+              "default": "prose"
+            }
           }
         ],
         "responses": {
@@ -12041,7 +12251,14 @@
           }
         ],
         "responses": {
-          "204": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LayoutChanges"
+                }
+              }
+            },
             "description": "Successful Response"
           },
           "422": {
@@ -12207,6 +12424,15 @@
               "title": "Deleted",
               "type": "boolean"
             }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/VersionFormat",
+              "default": "prose"
+            }
           }
         ],
         "responses": {
@@ -12254,6 +12480,15 @@
               "format": "uuid",
               "title": "Project Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/VersionFormat",
+              "default": "prose"
             }
           }
         ],
@@ -12393,6 +12628,15 @@
               "title": "Deleted",
               "type": "boolean"
             }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/VersionFormat",
+              "default": "prose"
+            }
           }
         ],
         "responses": {
@@ -12440,6 +12684,15 @@
               "format": "uuid",
               "title": "Project Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/VersionFormat",
+              "default": "prose"
             }
           }
         ],
@@ -12500,6 +12753,15 @@
               "format": "uuid",
               "title": "Project Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/VersionFormat",
+              "default": "prose"
             }
           }
         ],
@@ -12760,6 +13022,15 @@
               "title": "Deleted",
               "type": "boolean"
             }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/VersionFormat",
+              "default": "prose"
+            }
           }
         ],
         "responses": {
@@ -12811,6 +13082,15 @@
               "format": "uuid",
               "title": "Project Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/VersionFormat",
+              "default": "prose"
             }
           }
         ],
@@ -12908,6 +13188,15 @@
               "title": "Project Id",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/VersionFormat",
+              "default": "prose"
+            }
           }
         ],
         "responses": {
@@ -12969,6 +13258,15 @@
               "title": "Deleted",
               "type": "boolean"
             }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/VersionFormat",
+              "default": "prose"
+            }
           }
         ],
         "responses": {
@@ -13026,6 +13324,15 @@
               "format": "uuid",
               "title": "Project Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/VersionFormat",
+              "default": "prose"
             }
           }
         ],

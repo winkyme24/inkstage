@@ -467,7 +467,7 @@ async def test_small_bundle_preserves_kept_generated_text(
     )
     assert reply.status_code == 200
     bundle = parse_bundle(reply.content)
-    assert bundle.format_version == 2
+    assert bundle.format_version == 3
     assert bundle.omitted_generated_versions == 1
     assert b'"manifest"' not in reply.content
     assert b'"run_id"' not in reply.content

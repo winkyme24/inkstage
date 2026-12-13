@@ -1,0 +1,316 @@
+@import "../../styles/breakpoints.css";
+
+.layout {
+  display: grid;
+  grid-template-columns: var(--pattern-project-columns);
+  min-block-size: calc(100dvh - var(--size-header));
+}
+
+.sidebar {
+  background: var(--color-tree-surface);
+  border-inline-end: var(--pattern-sidebar-border) solid var(--color-border);
+  min-inline-size: 0;
+  padding: var(--pattern-sidebar-block) var(--pattern-sidebar-inline);
+}
+
+.sidebar h2 {
+  font-family: var(--font-heading);
+  font-size: var(--pattern-list-title);
+  font-weight: var(--weight-strong);
+  line-height: var(--leading-body);
+  margin: 0 var(--space-tree-heading-inline)
+    calc(var(--space-tree-heading-after) - var(--space-1));
+}
+
+.listArea[hidden] {
+  display: none;
+}
+
+.search {
+  width: 100%;
+  margin-block-end: calc(var(--pattern-search-gap) - var(--border-emphasis));
+}
+
+.groups {
+  max-block-size: max(20rem, calc(100dvh - var(--size-header) - 11rem));
+  overflow: auto;
+  scrollbar-width: thin;
+  margin-inline: calc(-1 * var(--space-1));
+  padding-inline: var(--space-1);
+}
+
+.rows,
+.trashRows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.kindToggle,
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  text-align: start;
+  min-block-size: var(--size-tree-row);
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+  padding: var(--space-1) var(--space-3);
+  overflow-wrap: anywhere;
+}
+
+.kindToggle {
+  font-weight: var(--weight-strong);
+  padding-inline-start: var(--space-tree-heading-inline);
+}
+
+.row {
+  font-weight: var(--weight-normal);
+}
+
+.row[aria-current] {
+  background: var(--color-tree-selected);
+  box-shadow: inset var(--border-tree-current) 0
+    var(--color-tree-selected-marker);
+  font-weight: var(--weight-strong);
+  text-decoration: none;
+}
+
+.rowMeta {
+  margin-inline-start: auto;
+}
+
+.row:not([aria-current]):hover,
+.kindToggle:hover {
+  background: var(--pattern-list-hover);
+}
+
+.sideActions {
+  border-block-start: var(--border-width) solid var(--color-border);
+  margin-block-start: var(--space-form-field);
+  padding-block-start: var(--space-form-field);
+  display: grid;
+  gap: var(--space-2);
+}
+
+.create {
+  width: 100%;
+  text-align: start;
+}
+
+.workspace {
+  scroll-margin-block-start: var(--card-header-height, var(--size-header));
+  min-inline-size: 0;
+  padding: var(--pattern-sidebar-block) var(--space-workspace);
+}
+
+.heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-form-field);
+  margin-block-end: var(--pattern-heading-gap);
+  flex-wrap: wrap;
+}
+
+.heading h1 {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: var(--text-setup-heading);
+  font-weight: var(--weight-strong);
+  line-height: var(--leading-heading);
+  overflow-wrap: anywhere;
+}
+
+.editFields {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-inline-size: 0;
+}
+
+.editor .heading {
+  margin-block-end: var(--space-2);
+}
+
+.meta,
+.inline,
+.footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-form-field);
+}
+
+.meta,
+.mutedAlias,
+.muted,
+.sideNote {
+  color: var(--color-text-muted);
+  font-size: var(--text-option-tag);
+}
+
+.sideNote,
+.muted {
+  margin: var(--space-1) var(--space-0);
+}
+
+.muted {
+  padding-inline-start: var(--space-3);
+}
+
+.saveStatus[data-saved="true"] {
+  color: var(--color-success-text);
+}
+
+.names,
+.sides {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--pattern-form-column-gap);
+}
+
+.sides {
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: var(--space-workspace);
+  margin-block-start: var(--space-2);
+}
+
+.sides > section + section {
+  border-inline-start: var(--border-width) solid var(--color-border);
+  padding-inline-start: calc(var(--space-details-inline) + var(--space-2));
+}
+
+.editor h2,
+.history h2 {
+  position: relative;
+  font-size: var(--pattern-section-title);
+  padding-inline-start: var(--space-field-label);
+  margin: var(--space-0) var(--space-0) var(--space-2);
+}
+
+.editor h2::before,
+.history h2::before {
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block-start: var(--space-1);
+  inline-size: var(--border-field-marker);
+  block-size: var(--space-3);
+  background: var(--color-field-marker);
+  content: "";
+}
+
+.layout .field {
+  grid-template-columns:
+    calc(
+      var(--pattern-field-size) - 2 * var(--space-2) - var(--space-form-field)
+    )
+    minmax(0, 1fr);
+  margin-block: var(--space-1);
+}
+
+.sides .field {
+  margin-block: var(--space-field-label);
+}
+
+.layout .sourceFields .field {
+  grid-template-columns: var(--pattern-field-columns);
+}
+
+.field input,
+.field select,
+.footer input {
+  width: 100%;
+}
+
+.field input,
+.field select,
+.field textarea,
+.footer input {
+  background: var(--color-proposal-surface);
+  padding-block: var(--space-form-result);
+}
+
+.footer {
+  margin-block-start: var(--space-2);
+  justify-content: end;
+}
+
+.footer input {
+  flex: 1;
+  min-inline-size: min(100%, 16rem);
+}
+
+.formGroup,
+.repeatRow {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.repeatRow {
+  border-block-end: var(--border-width) solid var(--color-border);
+  padding-block-end: var(--space-2);
+}
+
+.formGroup button,
+.repeatRow button {
+  justify-self: start;
+}
+
+.history > section {
+  border-block-end: var(--border-width) solid var(--color-border);
+  margin-block-start: var(--space-3);
+  padding-block-end: var(--space-2);
+}
+
+.readFields {
+  margin: 0;
+}
+
+.readFields > div {
+  display: grid;
+  grid-template-columns: var(--pattern-label-columns);
+  column-gap: var(--space-form-field);
+  padding-block: var(--space-1);
+}
+
+.readFields dt {
+  font-weight: var(--weight-strong);
+  color: var(--pattern-field-label);
+}
+
+.readFields dd {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+
+.trashRows li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--space-form-field);
+  border-block-end: var(--border-width) solid var(--color-border);
+  padding: var(--space-2) var(--space-1);
+}
+
+.layout:lang(en) .field {
+  grid-template-columns: var(--pattern-field-columns);
+}
+
+@media (--breakpoint-stacked) {
+  .sides,
+  .names,
+  .layout .field,
+  .layout:lang(en) .field,
+  .layout .sourceFields .field {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sides > section + section {
+    border-inline-start: 0;
+    padding-inline-start: 0;
+  }
+}

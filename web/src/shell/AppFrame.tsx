@@ -6,6 +6,7 @@ import { SavedReceipt } from "../shared/SavedReceipt";
 import { navigationEntries, projectHeaderActions } from "./navigation";
 import type { NavigationEntry } from "./navigation";
 import { ProjectContext } from "./project-context";
+import { ProjectNavigation } from "./ProjectNavigation";
 import { RenderBoundary } from "./RenderBoundary";
 import { shellHeaderStatuses } from "./routes";
 import { useFeatures } from "./useFeatures";
@@ -80,25 +81,19 @@ export function AppFrame({
           entry.area === area &&
           (!entry.feature || features[entry.feature] !== "locked"),
       )
-      .map((entry) => (
-        <NavLink
-          key={entry.id}
-          to={generatePath(entry.route, { project: project ?? null })}
-          end={entry.route === "/p/:project"}
-        >
-          {entry.route === "/me/keys" && AccountHint ? (
-            <AccountHint
-              fallback={i18n.getFixedT(i18n.language)(entry.labelKey)}
-            />
-          ) : (
-            i18n.getFixedT(i18n.language)(entry.labelKey)
-          )}
-        </NavLink>
-      ));
+      .map((entry) => ({
+        id: entry.id,
+        to: generatePath(entry.route, { project: project ?? null }),
+        end: entry.route === "/p/:project",
+        label: i18n.getFixedT(i18n.language)(entry.labelKey),
+      }));
   }
 
   const projectLinks = project && !projectMissing ? links("project") : [];
   const projectActions = loadedProject ? projectHeaderActions() : [];
+  const fullTitle =
+    loadedProject?.name ??
+    (typeof projectLabel === "string" ? projectLabel : undefined);
   return (
     <div
       className={styles.frame}
@@ -117,26 +112,21 @@ export function AppFrame({
       <header
         className={styles.header}
         data-project-actions={projectActions.length > 0 || undefined}
+        data-project-nav={projectLinks.length > 0 || undefined}
       >
         <Brand />
         {projectLabel && (
-          <span className={styles.project}>
-            <span
-              className={styles.projectName}
-              title={
-                loadedProject?.name ??
-                (typeof projectLabel === "string" ? projectLabel : undefined)
-              }
-            >
+          <span
+            className={styles.project}
+            tabIndex={fullTitle ? 0 : undefined}
+            title={fullTitle}
+          >
+            <span className={styles.projectName} title={fullTitle}>
               {projectLabel}
             </span>
           </span>
         )}
-        {projectLinks.length > 0 && (
-          <nav aria-label={t("shell:projectNav")} className={styles.nav}>
-            {projectLinks}
-          </nav>
-        )}
+        {projectLinks.length > 0 && <ProjectNavigation links={projectLinks} />}
         <div className={styles.rightGroup}>
           <span className={styles.receiptSlot}>
             <SavedReceipt revision={savedRevision} onHeader />
@@ -154,7 +144,15 @@ export function AppFrame({
           ))}
           <div className={styles.account}>
             <nav aria-label={t("shell:accountNav")} className={styles.nav}>
-              {links("account")}
+              {links("account").map(({ id, to, end, label }) => (
+                <NavLink key={id} to={to} end={end}>
+                  {to === "/me/keys" && AccountHint ? (
+                    <AccountHint fallback={label} />
+                  ) : (
+                    label
+                  )}
+                </NavLink>
+              ))}
             </nav>
             {signOut}
           </div>

@@ -255,7 +255,10 @@ async def scene_excerpts(
     if not chosen_ids:
         return [], [], [], None
     versions = ProjectChildRepository(
-        store.session, SceneVersion, store.project, SceneVersion.erased_at.is_(None)
+        store.session,
+        SceneVersion,
+        store.project,
+        SceneVersion.erased_at.is_(None) & (SceneVersion.format == "prose"),
     )
     lengths = {
         row.id: row.char_count
@@ -551,7 +554,7 @@ async def call_blocks(
                 instruction_hash=hash_text(request.direction),
             ),
         )
-    versions = SceneVersions(store)
+    versions = SceneVersions(store, "prose")
     base_id = request.base_version_id
     if base_id is not None or save_draft_base:
         if base_id is not None:

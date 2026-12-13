@@ -27,9 +27,11 @@ from app.db.models import (
     EntityRevision,
     Idea,
     OutlineNode,
+    OutputLayout,
     Project,
     ProjectRule,
     Scene,
+    SceneAdaptation,
     SceneCast,
     SceneDraft,
     SceneNode,
@@ -261,7 +263,15 @@ def test_route_completeness_detects_unregistered_route(app: FastAPI) -> None:
 # These tables store account, authentication and platform audit infrastructure.
 # They have no creative-content owner and are deliberately excluded from isolation.
 INFRASTRUCTURE_TABLES = frozenset({"users", "sessions", "audit_log"})
-SCENE_STORE_REGISTRY = {Scene, SceneCast, SceneNode, SceneDraft, SceneVersion}
+SCENE_STORE_REGISTRY = {
+    Scene,
+    SceneCast,
+    SceneNode,
+    SceneDraft,
+    SceneVersion,
+    OutputLayout,
+    SceneAdaptation,
+}
 
 
 def test_isolation_registry_covers_all_owned_models() -> None:

@@ -15,6 +15,25 @@
   --pattern-finding-status-text: 14px;
   --pattern-history-status-width: 10ch;
   --pattern-project-columns: var(--size-tree-panel) minmax(0, 1fr);
+  --scene-sidebar: 260px;
+  --scene-main-inset: 2vw;
+  --scene-title: 32px;
+  --scene-row-height: 45px;
+  --scene-number-width: 26px;
+  --scene-number-variant: tabular-nums;
+  --scene-status-size: 13px;
+  --scene-status-icon: 16px;
+  --scene-small-label: 14px;
+  --scene-notes-font: 21px;
+  --scene-notes-measure: calc(34 * var(--scene-notes-font));
+  --scene-involved-title: 21px;
+  --scene-section-mark: 4px;
+  --scene-settings-split: 55.17% minmax(0, 1fr);
+  --scene-label-width: 125px;
+  --scene-field-gap: 15px;
+  --scene-title-size-large: 40px;
+  --scene-tab-height: 43px;
+  --scene-tab-border: 3px;
   --pattern-settings-columns: minmax(0, 1.15fr) minmax(0, 1fr);
   --pattern-settings-rule-inset: 2.5vw;
   --pattern-settings-rule-text: 19px;
@@ -146,6 +165,24 @@
   --pattern-notice-compact-inline: 12px;
   --pattern-notice-compact-gap: 6px;
   --pattern-notice-compact-leading: 1.6;
+}
+
+@media (--breakpoint-details) {
+  :root {
+    --scene-sidebar: 301px;
+    --scene-main-inset: min(42px, 2.5vw);
+    --scene-involved: 280px;
+  }
+}
+
+@media (--breakpoint-wide-inline) {
+  :root {
+    --scene-sidebar: 345px;
+    --scene-involved: 335px;
+    --scene-title: var(--scene-title-size-large);
+    --scene-notes-font: 25px;
+    --scene-row-height: 63px;
+  }
 }
 
 @media (--breakpoint-wide-inline) and (--breakpoint-wide-block) {

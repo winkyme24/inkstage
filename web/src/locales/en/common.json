@@ -224,6 +224,7 @@
       "author": "Written by me",
       "edited": "Edited",
       "generated": "Generated",
+      "imported": "Imported",
       "mixed": "Mixed"
     },
     "SavedAs": {
@@ -232,7 +233,29 @@
       "chosen": "Chosen",
       "conflict": "Saved from a conflict",
       "generated": "Generated",
+      "imported": "Saved from an import",
       "kept": "Kept"
+    },
+    "LayoutChangeCode": {
+      "break_added": "A scene break was added",
+      "chapter_changed": "Chapter membership changed",
+      "chapter_transferred": "Chapter start moved",
+      "marks_restored": "Grouping marks restored",
+      "scene_joined": "Scene joined a chapter",
+      "start_retained": "The chapter or volume start stayed where it was",
+      "volume_changed": "Volume membership changed",
+      "volume_closed": "Volume closed",
+      "volume_empty": "Volume has no chapters",
+      "volume_moved": "Volume moved with its chapter",
+      "volume_transferred": "Volume start moved"
+    },
+    "OutputForm": {
+      "novel": "Novel",
+      "screenplay": "Screenplay"
+    },
+    "VersionFormat": {
+      "prose": "Prose",
+      "screenplay": "Screenplay"
     },
     "ContextCutKind": {
       "cast": "Cast",
@@ -257,12 +280,12 @@
       "scene_write": "Write scene"
     },
     "SceneStatus": {
-      "draft": "Draft",
-      "idea": "Idea"
+      "draft": "Writing",
+      "idea": "Not started"
     },
     "Size": {
       "standard": "Standard",
-      "wide": "Wide"
+      "wide": "More context"
     },
     "State": {
       "fixed": "Fixed",
