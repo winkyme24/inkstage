@@ -111,7 +111,10 @@ export function Scenes() {
   }
 
   function update(scene: Scene) {
-    cache.setQueryData(sceneKeys.detail(project.id, scene.id), scene);
+    const key = sceneKeys.detail(project.id, scene.id);
+    // A detail read started before the save can still contain the previous revision.
+    void cache.cancelQueries({ queryKey: key, exact: true });
+    cache.setQueryData(key, scene);
     void cache.invalidateQueries({ queryKey: sceneKeys.list(project.id) });
   }
 
