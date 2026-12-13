@@ -48,6 +48,11 @@ export const validationKeys = [
   "errors:validation.string_too_long",
   "errors:validation.string_pattern_mismatch",
   "errors:validation.value_error",
+  "errors:validation.assist_anchor_shape",
+  "errors:validation.assist_anchor_order",
+  "errors:validation.assist_purpose_required",
+  "errors:validation.assist_nothing_to_arrange",
+  "errors:validation.reference_missing",
 ] as const;
 
 export const providerCauseKeys = [

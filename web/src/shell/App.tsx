@@ -607,6 +607,7 @@ function Shell({
         <AppFrame
           projectLabel={title}
           projectMissing={projectMissing}
+          showStatus={pathname !== "/password"}
           signOut={<SignOut perform={signOut} />}
           accountHint={setup?.AccountHint}
           savedRevision={
