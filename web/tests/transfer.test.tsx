@@ -269,7 +269,7 @@ test("keeps chosen cards across searches and repeats each card ID in both export
     "place",
   );
   await user.type(
-    screen.getByRole("searchbox", { name: "Search cards to export" }),
+    screen.getByRole("searchbox", { name: "Search cards" }),
     "station",
   );
   await user.click(await screen.findByRole("button", { name: "Old Station" }));
