@@ -246,12 +246,16 @@ class Installation:
 
     @staticmethod
     def console(pid: int, action: str) -> None:
-        subprocess.run(
+        result = subprocess.run(
             [sys.executable, __file__, "--console", str(pid), action],
             timeout=10,
-            check=True,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
             creationflags=subprocess.DETACHED_PROCESS,
         )
+        if result.returncode:
+            raise RuntimeError(f"Console {action} failed: {result.stderr}")
 
     def stop(self, process: subprocess.Popen[bytes], pid: int) -> None:
         self.console(pid, "close")
