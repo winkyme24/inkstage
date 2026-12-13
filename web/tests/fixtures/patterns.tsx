@@ -34,6 +34,7 @@ import {
 import "../../src/styles/tokens.css";
 import "../../src/styles/base.css";
 import "./patterns.css";
+import { LookExample } from "./LookExample";
 
 const params = new URL(location.href).searchParams;
 const en = params.get("lang") === "en";
@@ -447,6 +448,8 @@ createRoot(document.getElementById("root")!).render(
   <I18nextProvider i18n={language}>
     {params.has("password") ? (
       <PasswordExample />
+    ) : params.has("look") ? (
+      <LookExample english={en} />
     ) : (
       <BrowserRouter>
         <Gallery />

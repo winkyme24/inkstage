@@ -22,6 +22,22 @@
   padding: var(--pattern-sidebar-block) var(--space-workspace);
 }
 
+.page[data-layout="outline"] .sidebar {
+  padding-block-start: var(--pattern-outline-sidebar-top);
+  padding-inline: var(--pattern-outline-sidebar-inline);
+}
+
+.page[data-layout="outline"] .pageContent {
+  padding-block: var(--space-0);
+}
+
+@media (--breakpoint-form-labels) {
+  .page[data-sidebar="true"] {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+  }
+}
+
 .pageHeading,
 .editorHeading,
 .headerActions,
@@ -57,7 +73,7 @@
   font-size: var(--pattern-page-title);
 }
 
-.page[data-kind="project"] h1 {
+.page[data-kind="project"] .pageHeading h1 {
   font-size: var(--text-setup-heading);
 }
 
@@ -212,6 +228,32 @@
   margin-block-end: var(--space-3);
 }
 
+.editor[data-metadata="true"] .editorHeading {
+  min-block-size: var(--pattern-editor-meta-height);
+  margin-block-end: var(--space-0);
+  font-size: var(--text-result);
+}
+
+.editorMetadata {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pattern-editor-meta-gap);
+  color: var(--color-text-muted);
+}
+
+.editor[data-metadata="true"] .editorBody {
+  gap: var(--pattern-ruled-section-gap);
+}
+
+.editor[data-metadata="true"] .saveStatus[data-state="saved"] {
+  color: var(--color-text-muted);
+}
+
+.editor[data-metadata="true"] .saveStatus[data-long="true"] {
+  flex-basis: 100%;
+}
+
 .editorBody[data-columns="2"],
 .formBody[data-columns="2"] {
   grid-template-columns: var(--pattern-editor-columns);
@@ -261,6 +303,70 @@
   color: var(--pattern-field-label);
   font-size: var(--text-result);
   font-weight: var(--weight-strong);
+}
+
+.field[data-variant="compact"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.field[data-variant="compact"] > label,
+.editorTitle {
+  position: absolute;
+  inline-size: var(--size-hidden);
+  block-size: var(--size-hidden);
+  clip-path: inset(var(--clip-hidden));
+  overflow: hidden;
+}
+
+.field[data-variant="ruled"] {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-0) var(--pattern-editor-meta-gap);
+}
+
+.field[data-variant="ruled"] > label {
+  grid-area: 1 / 1;
+  display: flex;
+  align-items: center;
+  gap: var(--pattern-editor-meta-gap);
+  margin-block-end: var(--pattern-ruled-label-gap);
+  padding-block-start: var(--space-0);
+  color: var(--color-action);
+}
+
+.field[data-variant="ruled"] > label::before {
+  content: "";
+  flex: none;
+  inline-size: var(--border-field-marker);
+  block-size: var(--pattern-section-title);
+  background: var(--color-field-marker);
+}
+
+.field[data-variant="ruled"] > label svg {
+  flex: none;
+  inline-size: var(--pattern-ruled-pen-size);
+  block-size: var(--pattern-ruled-pen-size);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: var(--pattern-ruled-pen-stroke);
+}
+
+.field[data-variant="ruled"] .fieldControl {
+  display: contents;
+}
+
+.field[data-variant="ruled"] .fieldControl > :not(.counter) {
+  grid-column: 1 / -1;
+}
+
+.field[data-variant="ruled"] .counter {
+  grid-area: 1 / 2;
+  margin: var(--space-0);
+  font-size: var(--text-result);
+}
+
+.field[data-variant="ruled"]:not(:focus-within)
+  .counter:not([data-near-limit]) {
+  visibility: hidden;
 }
 
 .fieldControl {
@@ -697,6 +803,86 @@
   font-size: var(--pattern-manuscript-text);
   line-height: var(--leading-quotation);
   max-inline-size: var(--measure-story);
+}
+
+.growingField[data-rows="1"] :is(textarea, .growingMirror) {
+  min-block-size: calc(1lh + 2 * var(--space-2) + 2 * var(--border-width));
+}
+
+.fieldControl
+  .growingField[data-variant="compact"]
+  :is(textarea, .growingMirror) {
+  max-inline-size: none;
+  font-family: var(--font-body);
+  font-size: var(--pattern-input-text);
+  line-height: var(--leading-edited-proposal);
+  -webkit-text-stroke-width: var(--space-0);
+}
+
+.fieldControl .growingField[data-variant="ruled"] :is(textarea, .growingMirror),
+.fieldControl
+  .growingField[data-variant="title"]
+  :is(textarea, .growingMirror) {
+  min-block-size: 1lh;
+  max-inline-size: none;
+  padding: var(--space-0);
+  border: none;
+  border-radius: var(--space-0);
+  background: var(--fill-transparent);
+  color: var(--color-manuscript);
+  font-family: var(--font-story);
+}
+
+.fieldControl
+  .growingField[data-variant="ruled"]
+  :is(textarea, .growingMirror) {
+  padding-inline-end: var(--pattern-ruled-inline-end);
+  font-size: var(--pattern-ruled-font);
+  font-weight: var(--weight-normal);
+  line-height: var(--pattern-ruled-leading);
+  -webkit-text-stroke-width: var(--pattern-ruled-stroke);
+}
+
+.fieldControl .growingField[data-variant="ruled"] textarea {
+  background-image: var(--pattern-ruled-background);
+  background-attachment: local;
+}
+
+.fieldControl
+  .growingField[data-variant="ruled"][data-rows="3"]
+  :is(textarea, .growingMirror) {
+  min-block-size: 3lh;
+}
+
+.fieldControl
+  .growingField[data-variant="ruled"][data-rows="4"]
+  :is(textarea, .growingMirror) {
+  min-block-size: 4lh;
+}
+
+.fieldControl .growingField[data-variant="title"] {
+  margin-block-start: var(--pattern-outline-title-top);
+}
+
+.fieldControl
+  .growingField[data-variant="title"]
+  :is(textarea, .growingMirror) {
+  font-size: var(--pattern-outline-title-size);
+  font-weight: var(--weight-strong);
+  line-height: var(--leading-heading);
+  letter-spacing: var(--pattern-outline-title-tracking);
+}
+
+.fieldControl
+  .growingField[data-variant="title"]
+  :is(textarea, .growingMirror):lang(en) {
+  font-family: var(--font-heading-latin);
+}
+
+.fieldControl
+  .growingField:is([data-variant="ruled"], [data-variant="title"])
+  textarea:hover {
+  background-color: var(--color-manuscript-hover);
 }
 
 @supports (field-sizing: content) {

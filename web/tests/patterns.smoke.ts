@@ -83,6 +83,63 @@ async function capture(page: Page, name: string, fullPage = true) {
     });
 }
 
+test("project paper starts at the header and fills the viewport", async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const violations = await openFixture(page, request, "?look&lang=en");
+  const header = page.getByRole("banner");
+  const sidebar = page.getByRole("complementary");
+  const [bar, paper] = await Promise.all([
+    header.boundingBox(),
+    sidebar.boundingBox(),
+  ]);
+  expect(paper?.x).toBe(0);
+  expect(paper?.y).toBe(bar?.height);
+  expect((paper?.y ?? 0) + (paper?.height ?? 0)).toBeGreaterThanOrEqual(768);
+  const captureAction = page.getByRole("button", { name: "+ Add idea" });
+  const account = page.getByRole("button", { name: "Sign out" });
+  expect((await captureAction.boundingBox())?.x).toBeLessThan(
+    (await account.boundingBox())?.x ?? 0,
+  );
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "The ferry landing",
+  );
+  const body = page.getByRole("textbox", { name: "Body" });
+  const initialBody = await body.boundingBox();
+  expect(initialBody?.height).toBeGreaterThanOrEqual(172);
+  const counter = page.getByText(/4000/u);
+  await expect(counter).toBeHidden();
+  await body.focus();
+  await expect(counter).toBeVisible();
+  await body.fill("A line of manuscript.\n".repeat(12));
+  expect((await body.boundingBox())?.height).toBeGreaterThan(
+    initialBody?.height ?? 0,
+  );
+  // Keep the screenshot a short document at both desktop sizes.
+  await body.fill("The ferry returned after the rain.");
+  await page
+    .getByRole("combobox", { name: "Node state" })
+    .selectOption("rough");
+  const pin = page.getByRole("button", { name: "Pin", exact: true });
+  await expect(pin).toHaveAttribute("aria-pressed", "true");
+  await pin.click();
+  await expect(pin).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByRole("combobox", { name: "Node state" })).toHaveValue(
+    "rough",
+  );
+  await page
+    .getByRole("combobox", { name: "Node state" })
+    .selectOption("fixed");
+  await pin.click();
+  await body.blur();
+  await capture(page, "look-1366x768");
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await capture(page, "look-1920x1080");
+  expect(violations).toEqual([]);
+});
+
 async function checkContrast(page: Page) {
   const pairs = await page.evaluate(() => {
     const pairs = [
