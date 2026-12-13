@@ -6,19 +6,20 @@ Nothing here is to be implemented until it becomes a numbered task file. The not
 
 ## Next up
 
-The order of work is in `docs/workflow.md`, "Current sequence". This phase ends with finished text (novel and screenplay).
+The order of work is in `docs/workflow.md`, "Current sequence". The working scope of this phase, set by the coordinator from the owner's goal of stopping before text becomes pictures, is finished text: a novel and a screenplay.
 
 ### Make adoption safe
 - **Task 019**: `arrange` context fixes from the PR #47 review. Coordinator review only.
-- **Adoption record and undo**: `docs/design/adoption-undo.md` (proposed). Three steps, each one PR with an architect final review. Step 1 also fixes the `picked` defect described in its section 7. Cut the tasks after the design is approved.
-- **Outline writes check the revision.** `PATCH`, move and delete of an outline node take the `revision` the client last saw and answer 409 when the node has changed since, as entity writes already do. Without it, a second tab or a slow screen silently overwrites a newer edit. Required before the outline screen is built; the trial script (Task 016) is updated in the same task. Coordinator review only.
-- **Export says when a bundle is too large to import.** Import limits the number of records (Task 015) and the file size; export has no limit, so a large project can be exported into a file that cannot be imported again, and the author learns it only at import. The export must still contain everything; it also reports which import limits the file exceeds. This matters more now that an alternative plot line is made by export and import. Coordinator review only.
+- **Adoption record and undo**: `docs/design/adoption-undo.md`. Three steps, each one PR with an architect final review. Step 1 also fixes the `picked` defect described in its section 7. Step 2 (undo) is dispatched directly after step 1.
+- **Task 020** (built, PR #50, in review) covers the two items below. Coordinator review only.
+- **Outline writes check the revision.** `PATCH`, move and delete of an outline node take the `revision` the client last saw and answer 409 when the node has changed since, as entity writes already do. Without it, a second tab or a slow screen silently overwrites a newer edit. Required before the outline screen is built.
+- **Export says when a bundle is too large to import.** Import limits the number of records (Task 015) and the file size; export has no limit, so a large project can be exported into a file that cannot be imported again, and the author learns it only at import. The export must still contain everything; it also reports which import limits the file exceeds. This matters more now that an alternative plot line is made by export and import.
 
-### Frontend shell and Docker
-Login, settings (keys, usage), project list, then the outline screens. `docker compose up` for self-hosting. The design is `docs/design/frontend.md` (being written). Visual design is done by three models together (`docs/workflow.md`, Roles).
+### Frontend shell and one-command start
+Login, settings (keys, usage), project list, then the outline screens. Starting the program with one command: a Windows package that needs no Docker comes first, then `docker compose up` for self-hosting. The design is `docs/design/frontend.md` (PR #49, in review). Visual design is done by three models together (`docs/workflow.md`, Roles).
 
 ### Minimal writing workbench
-Scenes, versions, choosing, editing and a finished text per scene, without facts or knowledge. Allowed before the extraction experiment, on the conditions in `docs/design/story-layer.md` section 11. Needs the scene-workbench design first (architect). Deferred to its first table task: `ideas.placed_scene_id` and the `placed` status.
+Scenes, versions, choosing, editing and a finished text per scene, without facts or knowledge. Allowed before the extraction experiment, on the conditions in `docs/design/story-layer.md` section 11. Needs the scene-workbench design first (architect). Its first table task also puts scenes, versions and their links to outline nodes into the bundle. Deferred to its first table task: `ideas.placed_scene_id` and the `placed` status.
 
 ### Text outputs
 The novel module, then the screenplay module. Each needs a design first: the output-module registry (`extension-points.md` section 4) and the shared grouping of scenes into chapters and episodes (`story-layer.md` section 10, decision 2).
@@ -38,7 +39,7 @@ The novel module, then the screenplay module. Each needs a design first: the out
 - Merging a bundle into an existing project, and importing cards from free text, are left for later.
 
 ### Extension points
-`docs/design/extension-points.md` is **approved** (2026-12-11). Step 1 (loader, routes, features endpoint, isolation registry) is cut together with the frontend shell; step 2 (`Payer`) when work on the hosted service starts. Both get an architect final review.
+`docs/design/extension-points.md` is **approved** (2026-12-11). Step 1 (loader, routes, features endpoint, isolation registry) comes **later than the frontend shell** (decided 2026-12-13): it is built with the first thing that needs an extension, the hosted service or the first closed module. Nothing in this phase is an extension, so the loader would return empty lists and give the author nothing. The shell builds only the two frontend seams now: the navigation registry and the features hook, which answers "nothing registered" without a request. Step 2 (`Payer`) when work on the hosted service starts. Both steps get an architect final review.
 
 ### Background runner for multi-call actions
 In-process asyncio tasks, status in the database, progress over SSE (`AGENTS.md` tech stack). The minimal form (polling, no SSE) is built (`docs/design/outline-and-assist.md` section 10, Task 011). Progress over SSE comes with the frontend.
@@ -93,20 +94,22 @@ By the owner, after a review of the foundation and the overall architecture by t
 - **Team collaboration is not built now.** See "Organisations and team work" above.
 - **Steps 6–8 of `outline-and-assist.md` are postponed.** A minimal writing workbench comes first and is tried on real work.
 - **An alternative plot line** is handled, for now, by exporting the project and importing it as a new project. No branching inside a project.
-- **This phase ends before text becomes pictures.** Finished text means a novel and a screenplay. Storyboard, image, audio and video are not started.
-- **Roles and the merge rule** are in `docs/workflow.md`: the coordinator merges once the required review and CI have passed.
+- **This phase ends before text becomes pictures.** Storyboard, image, audio and video are not started. From this goal the coordinator has set the working scope of the phase: finished text, meaning a novel and a screenplay.
+- **Roles and the merge rule** are in `docs/workflow.md`: the coordinator merges once the required review and CI have passed. Designs merge the same way and the coordinator then tells the owner in plain language. Product direction, money, licensing, promises to users, the visual direction and any weakening of a non-negotiable rule in `AGENTS.md` wait for the owner.
 
 By the architect, in the same round (reasons are in the documents named):
 
 - **Adoption gets its own record and an undo** (`docs/design/adoption-undo.md`). Chosen over a general change log and over undo by per-node revision history.
-- **A minimal workbench may create `scenes` and `scene_versions` before the extraction experiment**, on conditions (`story-layer.md` section 11). The recommendation to finish the experiment before any scene table was not followed: neither outcome of the experiment changes those two tables, and the workbench's use supplies the experiment's material.
+- **A minimal workbench may create `scenes` and `scene_versions` before the extraction experiment**, on conditions (`story-layer.md` section 11). The experiment is not required before these two tables: neither outcome of the experiment changes those two tables, and the workbench's use supplies the experiment's material.
 - **Outline nodes and scenes are many-to-many**, stored as a link table (`story-layer.md` section 11).
-- **Not taken up:** moving every id to UUIDv7 and a global increasing clock. The review itself withdrew both: they would widen the ordering question instead of settling it, and touch authentication.
+- **Extension points step 1 comes later than the frontend shell**, with two frontend seams now (see "Extension points").
+- **The Windows package comes before Docker** in the one-command start work.
+- **Not taken up:** moving every id to UUIDv7 and a global increasing clock. They would widen the ordering question instead of settling it, and touch authentication.
 
 Left open, to be decided when cut:
 
 - **A wording edit to an anchor blocks adoption.** Any edit to the anchored node, even a corrected typo, makes every option of an earlier run answer `assist.anchor_changed`, and the author must pay for a new run. Two remedies were proposed: tell fields apart (a change of wording is not a change of place or state), or let the author confirm and adopt anyway, as is already done for changes around the anchor. The architect leans to the second, limited to edits of content: the server cannot judge whether a rewrite is small, the author can, and once undo exists a wrong adoption is cheap to take back. It needs the manifest to record the anchor's parent and neighbours so that a move still refuses. Decide after adoption undo is merged, from how often the trial runs into it.
-- **Test failures on Windows.** Two reviewers saw different numbers of failing tests on Windows. Reproduce on a clean checkout and find the cause before deciding whether anything in the suite or the code needs to change. CI (Linux, both databases) is green.
+- **Test failures on Windows.** Failing tests were reported on Windows, in differing numbers. Reproduce on a clean checkout and find the cause before deciding whether anything in the suite or the code needs to change. CI (Linux, both databases) is green.
 
 ## Decisions made on 2026-12-06 (constraints for the tasks above)
 

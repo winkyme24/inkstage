@@ -26,7 +26,7 @@
 
 ### What works today
 
-A backend API (Python, FastAPI) that runs on SQLite or PostgreSQL. Every feature below is tested on both databases in CI. Model features use your own API key. When you use one, the text it works on (the relevant parts of your outline, your cards and rules, and what you typed) is sent to the model provider you configured; a remote model receives the text sent to it.
+A backend API (Python, FastAPI) that runs on SQLite or PostgreSQL. Every feature below is tested on both databases in CI. Model features use your own API key. When you use one, the text it works on is sent to the model provider you configured, and a remote model receives the text sent to it: what you typed or pasted, the title of every node in your outline, the full text of the nodes around the place you asked about, the cards involved and your rules; some tools also send a one-line list of all your characters and factions, or your ideas.
 
 - **Bring in your outline, word for word** — paste an outline and it becomes a tree of editable nodes. The model only marks where to cut; the server slices your text, so nothing you wrote is reworded.
 - **You approve what goes into your story** — AI suggestions arrive as proposals. You read them, edit them, and only then write them into the outline, at the place you pointed to. If the outline changed in the meantime, you are told what changed before anything is written.
@@ -38,13 +38,13 @@ A backend API (Python, FastAPI) that runs on SQLite or PostgreSQL. Every feature
 - **Ask about your own story** — a question is answered against your outline, your characters and your rules, in the background, with the cost of each run recorded.
 - **Characters and world** — characters (public persona and true self), places, factions, items and lore with provenance and sources; every change is kept as a version you can restore.
 - **Idea pool** — fragments, tags, search, discard and restore.
-- **Take it out, bring it back** — export the whole project, one stretch of the outline or selected cards, as Markdown to read and paste elsewhere or as a project file; a project file imports as a new project with nothing lost.
+- **Take it out, bring it back** — export the whole project, one stretch of the outline or selected cards, as Markdown to read and paste elsewhere or as a project file. A project file imports as a new project with your settings, rules, cards, outline and ideas as they were; the history of card changes is included on request, the record of AI suggestions is not, and a very large project can exceed the import limits.
 - **Projects** — genres, target forms, logic and setting rigor, and your own standing rules for the AI.
 - **Your own model keys** — Anthropic, OpenAI and any OpenAI-compatible provider (for example xAI's Grok, DeepSeek or Gemini's compatible endpoint). Keys are encrypted at rest, with priorities, monthly caps and failover between keys.
 - **Usage metering** — every model call records tokens and cost, priced from your own price list; unknown cost is shown as unknown, never as zero.
 - **Accounts and isolation** — four account tiers, server-side sessions, an append-only audit log, and every user's work scoped to that user in one central place; a test fails if any route is left uncovered.
 
-Next: a record and an undo for everything you adopt, a writing interface, and Docker deployment. After that, a first workbench for writing scenes, and the novel and screenplay outputs. To run the backend locally, see [`server/README.md`](server/README.md).
+Next: a record and an undo for everything you adopt, a writing interface, and a way to start it with one command. After that, a first workbench for writing scenes, and the novel and screenplay outputs. To run the backend locally, see [`server/README.md`](server/README.md).
 
 ## Why Inkstage
 
@@ -165,7 +165,7 @@ Wuxia, xianxia, fantasy, sci-fi, mystery, detective, horror, the supernatural, h
 
 | Phase | Scope | Status |
 | --- | --- | --- |
-| 1 · Foundation | ✅ Accounts & roles · ✅ model layer with your own keys · ✅ usage metering · ✅ i18n · ✅ project settings · ✅ characters & world · ✅ idea pool · ✅ outline with focused AI help · ✅ project export & import (Markdown, project file)<br>🛠️ undo for adopted suggestions · writing interface · Docker · logic & historical review | 🛠️ In progress |
+| 1 · Foundation | ✅ Accounts & roles · ✅ model layer with your own keys · ✅ usage metering · ✅ i18n · ✅ project settings · ✅ characters & world · ✅ idea pool · ✅ outline with focused AI help · ✅ project export & import (Markdown, project file)<br>🛠️ undo for adopted suggestions · writing interface · one-command start<br>⏸️ postponed: guided start · logic & historical review | 🛠️ In progress |
 | 2 · Scene Workbench | Three-pane workbench, AI actors, takes with surprises, review panel, knowledge states, canon | Planned |
 | 3 · Structure & Growth | Owed promises, retcon analysis, foreshadowing ledger, twist re-reading, emotion curve, style & preference learning | Planned |
 | 4 · Scripts & Release | Screenplay, storyboard, translation, admin console, public release | Planned |

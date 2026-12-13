@@ -1,8 +1,8 @@
 # Workflow — who does what
 
-> 中文摘要：一位所有者和几个 AI 角色的分工。架构师（Claude Fable 5.2）负责设计文档、硬规则、大模块的拆解、模型提示词的措辞，以及**重要 PR 的终审**；协调者（Claude Opus 5.5）负责拆任务、派活、审核每一个 PR 和日常工作，**审核和自动检查都通过后由协调者合并，然后派下一件事**；实现者（Codex，GPT-6.2 Sol）按任务文件写代码；界面的视觉设计由 Opus 5.5、GPT-6.3 Astra、Gemini 4 Neon 三方一起做。审核分两级：普通 PR 只需协调者审，重要的才交架构师终审，哪些算重要见规则 2 的表。所有者决定产品方向、批准设计，以及一切有关钱、许可证和对用户承诺的事。原则是：越难反悔的决定越往上交，越具体可验证的事越往下放。先有设计，再有任务。
+> 中文摘要：一位所有者和几个 AI 角色的分工。架构师（Claude Fable 5.2）负责设计文档、硬规则、大模块的拆解、模型提示词的措辞，以及**重要 PR 的终审**；协调者（Claude Opus 5.5）负责拆任务、派活、审核每一个 PR 和日常工作，**审核和自动检查都通过后由协调者合并，然后派下一件事**；实现者（Codex，GPT-6.2 Sol）按任务文件写代码；界面的视觉设计由 Opus 5.5、GPT-6.3 Astra、Gemini 4 Neon 三方一起做。审核分两级：普通 PR 只需协调者审，重要的才交架构师终审，哪些算重要见规则 2 的表。设计和其他 PR 一样，审核通过就合并，由协调者用大白话告诉所有者；只有产品方向、钱、许可证、对用户的承诺、界面的视觉方向，以及会削弱 `AGENTS.md` 里"不可商量"规则的改动，才等所有者决定。原则是：越难反悔的决定越往上交，越具体可验证的事越往下放。先有设计，再有任务。
 >
-> 2026-12-13 所有者决定：团队协作现在不做；大纲求助的第 6–8 步推迟，先做一个最小的写作工作台并用真实作品试用；剧情分叉暂时用"导出再导入成新项目"；本阶段做到成品文字（小说、剧本）为止，分镜、图像、声音、视频都不开工。
+> 2026-12-13 所有者决定：团队协作现在不做；大纲求助的第 6–8 步推迟，先做一个最小的写作工作台并用真实作品试用；剧情分叉暂时用"导出再导入成新项目"；本阶段在"文字变成画面"之前停下，分镜、图像、声音、视频都不开工。协调者据此把本阶段的工作范围定为：做到成品文字，也就是小说和剧本。
 
 Inkstage is built by one human owner and several AI roles. This file says which role does what, so that each session can start from the repository alone, without earlier conversations.
 
@@ -16,9 +16,9 @@ The principle: **the harder a decision is to undo, the higher it goes; the more 
 | Does not | Write routine task files, track progress, review ordinary PRs, or merge | Change hard rules; make structural decisions that have no design document behind them; merge past a failed check or an unresolved final-review finding | Go beyond the task's scope; change the tech stack; merge |
 | Writes to | `docs/design/`, `AGENTS.md`, the decision sections of `docs/tasks/backlog.md` | `docs/tasks/NNN-*.md`, PR comments, the work sections of `backlog.md` | Code, tests, PR descriptions |
 
-**Front-end visual design** — how the screens look and feel: layout, colour, type, spacing, motion — is worked out together by Claude Opus 5.5, GPT-6.3 Astra and Gemini 4 Neon. Where they propose different looks, the owner chooses. What the screens must do and how the frontend is structured comes from `docs/design/frontend.md`; the code is written by the implementer from task files, like any other code.
+**Front-end visual design** — how the screens look and feel: layout, colour, type, spacing, motion — is worked out together by Claude Opus 5.5, GPT-6.3 Astra and Gemini 4 Neon. The visual direction is the owner's choice: where they propose different looks, the owner picks. What the screens must do and how the frontend is structured comes from `docs/design/frontend.md`; the code is written by the implementer from task files, like any other code.
 
-The **owner** decides product direction, approves designs, and is the only one who decides anything about money, licensing or what users are promised. The owner no longer merges PRs (rule 6) and can stop any merge.
+The **owner** decides product direction, the visual direction, and anything about money, licensing or what users are promised. The owner no longer merges PRs and does not approve designs one by one (rule 6), and can stop any merge.
 
 ## Rules
 
@@ -54,11 +54,11 @@ Applied to the work that is planned today:
 | Work | Architect writes | Final review |
 | --- | --- | --- |
 | Task 019 `arrange` context fixes | — | no |
-| Adoption record and undo (`adoption-undo.md`, three steps) | the design | **yes** — each step, for the reasons in its section 10 |
-| Outline writes check the revision the client saw; export says when a bundle exceeds the import limits (backlog, "Next up") | — | no |
+| Adoption record and undo (`adoption-undo.md`, three steps; undo is dispatched directly after the record) | the design | **yes** — each step, for the reasons in its section 10 |
+| Task 020: outline writes check the revision the client saw; export says when a bundle exceeds the import limits (built, PR #50, in review) | — | no |
 | Frontend | — (`docs/design/frontend.md` is being written separately) | **yes** for the shell: sign-in, API client, error and locale handling; no for screens |
-| Docker and deployment | — | **yes** — keys, exposure, rate limits |
-| Extension points: loader and surface (with the frontend shell) | `extension-points.md` (approved) | **yes** |
+| One-command start: the Windows package first, then Docker and deployment | — | **yes** — keys, exposure, rate limits |
+| *Later* — extension points: loader and surface, with the first thing that needs an extension. The frontend shell carries only two seams for it now (`extension-points.md` section 8) | `extension-points.md` (approved) | **yes** |
 | Minimal writing workbench: `scenes`, `scene_versions`, the link from scenes to outline nodes (`story-layer.md` section 11) | scene-workbench design first | **yes** — each task that adds a table |
 | Text outputs: novel, then screenplay | design first (output modules, grouping into chapters and episodes) | first module yes, later ones no |
 | Story-layer ledger: `facts`, `scene_refs`, `knowledge_events`, `threads` — only after the extraction experiment | design decisions from the experiment's numbers | **yes** — each task that adds a table |
@@ -104,17 +104,17 @@ The coordinator merges a PR when all of these hold, and not before:
 Then the coordinator merges, brings `backlog.md` and the sequence below up to date if the merge changed them, and dispatches the next work.
 
 - A role does not give the required review of its own work. A PR written by the architect (a design, a prompt, a change to `AGENTS.md`) is reviewed by the coordinator. The coordinator's own task files and docs need no second reviewer, as long as they touch nothing in the left column of rule 2.
-- **A new or changed design in `docs/design/`, and any change to `AGENTS.md`, also needs the owner's approval before it is merged.** The owner is given a short plain-language summary of each decision; the coordinator notes the approval in the PR.
-- Anything about money, licensing or what users are promised is merged only on the owner's word.
+- **A design in `docs/design/`, or a change to `AGENTS.md`, merges like any other PR**: after its required review and CI, with its open questions settled. When it merges, the coordinator tells the owner in plain language what was decided and what it means for them.
+- **What waits for the owner:** choices about product direction, money, licensing, what users are promised, the visual direction, and any change that weakens a non-negotiable rule in `AGENTS.md`. The coordinator names that choice and asks about it alone. Where it can be separated, the rest of the PR does not wait.
 - If the coordinator and the architect disagree about a finding, the PR waits and the owner decides.
 - Nobody merges with a failing check, and nobody overrides a check to merge.
 
 ## Current sequence
 
-This phase ends with **finished text**: a novel and a screenplay produced from the author's story. Turning text into pictures or sound is not started in this phase.
+The owner's goal for this phase is to stop before text becomes pictures. From that goal the coordinator has set the working scope: the phase ends with **finished text**, a novel and a screenplay produced from the author's story. Turning text into pictures or sound is not started in this phase.
 
-1. **Make adoption safe.** Task 019; then the adoption record and undo (`adoption-undo.md`); the revision check on outline writes; the notice when an export exceeds the import limits.
-2. **Put the outline on screen**, in parallel with 1: the frontend design, the shell (with the extension loader), Docker, then the outline screens. The owner works on a real outline on screen. "Adopt" is not offered on screen before undo is merged.
+1. **Make adoption safe.** Task 019; Task 020 (the revision check on outline writes and the notice when an export exceeds the import limits; built, in review); then the adoption record and, directly after it, undo (`adoption-undo.md`).
+2. **Put the outline on screen**, in parallel with 1: the frontend design, the shell, a way to start with one command (the Windows package first, then Docker), then the outline screens. The shell carries two small seams for extensions; the extension loader itself comes later, with the first thing that needs it. The owner works on a real outline on screen. "Adopt" is not offered on screen before undo is merged.
 3. **A minimal writing workbench.** The architect writes the scene-workbench design: scenes, versions, choosing, editing, a finished text per scene; no facts and no knowledge ledger (`story-layer.md` section 11). The tables, then the screens. The owner tries it on real work.
 4. **Text outputs:** the novel module, then the screenplay module, each from a design. This is where the phase ends.
 

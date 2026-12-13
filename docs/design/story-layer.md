@@ -283,7 +283,7 @@ Un-finalising clears `canon_version_id`; the version and its rows stay.
 - **Position renumbering under concurrent edits.** Single-user per project for now; renumber inside one transaction.
 - **JSON `data` drift.** Every JSON field is validated by a versioned Pydantic model; migrations upgrade old `schema_version`s explicitly.
 
-## 8. Experiment before building scenes
+## 8. Experiment before building the ledger
 
 Purpose: find out whether a model can propose a scene's bookkeeping well enough that confirming it is quick. Do this before any task creates `facts`, `scene_refs`, `knowledge_events` or `threads`, and before any code can set a scene to `final`. (Until 2026-12-13 this sentence also named `scenes`; section 11 says why that changed and on what conditions.) It needs no code and does not wait for Task 004: it runs in an ordinary chat. Only the cost figure waits for the playground.
 
@@ -305,7 +305,7 @@ Purpose: find out whether a model can propose a scene's bookkeeping well enough 
 - *Adjust the prompt and repeat once:* results close to that.
 - *Change the approach:* the author rewrites most proposals or finds the marking tedious. Then keep D1, D2, D5 and D6, and make references and knowledge events author-initiated: the author marks what matters and the model only assists. The tables stay the same; the workbench changes.
 
-The coordinator can run the session; the result table (numbers only, no manuscript text) goes into the PR or issue that cuts the first scene task.
+The coordinator can run the session; the result table (numbers only, no manuscript text) goes into the PR or issue that cuts the first ledger task.
 
 ## 9. Build order
 
@@ -337,21 +337,22 @@ Made after a review of the architecture by three models and the owner's decision
 
 Why this is safe. Section 8 was written to protect the part of this design that depends on a model proposing bookkeeping: D3 and D4. It says itself what happens if the experiment fails: D1, D2, D5 and D6 are kept and the tables stay the same; only the way the ledger is filled changes. So no result of the experiment changes `scenes` or `scene_versions`. Making the workbench wait for it would buy nothing, and the workbench is what produces real scenes to run the experiment on.
 
-The review recommended finishing the experiment before any scene table. That order is not taken, for the reason above. Its concern is met by the conditions below.
+Finishing the experiment before any scene table was considered and not taken, for the reason above. The concern behind it is met by the conditions below.
 
 Conditions, binding on the scene-workbench design and on every task cut from it:
 
 1. **No ledger.** The minimal workbench creates no fact, reference, knowledge event or thread, and runs no extraction. Nothing in it claims to check knowledge, debts or consistency.
 2. **No canon.** Decision 4 of section 10 stands: `final` means in canon, with bookkeeping. The bookkeeping does not exist yet, so no code path sets `status = final` or `canon_version_id`. Scenes are `idea` or `draft`.
-3. **"Finished as text" is its own pointer.** The author's choice of the version that is the scene's text is stored in a separate nullable column on `scenes` (working name `chosen_version_id`), not in `canon_version_id`. Text outputs (novel, screenplay) read the chosen version of draft scenes; section 4 already lets tools that need no ledger work on drafts. When finalising arrives it starts from the chosen version. Whether the two pointers later become one is for the scene-workbench design to say.
+3. **"Finished as text" is its own pointer.** The author's choice of the version that is the scene's text is stored in a separate nullable column on `scenes` (working name `chosen_version_id`), not in `canon_version_id`. Its foreign key carries the scene as well as the owner, `(chosen_version_id, id, owner_id, project_id) → scene_versions (id, scene_id, owner_id, project_id)`, so that it cannot point at another scene's version. Text outputs (novel, screenplay) read the chosen version of draft scenes; section 4 already lets tools that need no ledger work on drafts. When finalising arrives it starts from the chosen version. Whether the two pointers later become one is for the scene-workbench design to say.
 4. **Versions are immutable from the first row** (D5), and carry `manifest` and `action_id` from the start, so that versions written now can be given their bookkeeping later.
 5. **Only the columns in use.** Columns that serve the ledger alone (`reset`, `parallel_key`, `story_day`) arrive by add-column migrations with the features that need them.
 6. **The scene-workbench design settles, before any table task:** how an immutable version is reconciled with the author's right to erase their text (compare the erasure of assist runs); which order the minimal workbench shows (`story_pos`, `narrative_pos` or both); what a single generation call costs. The backlog's requirement to measure one real scene's cost applies to the multi-call AI crew, which is not part of the minimal workbench.
-7. **The experiment is still run**, on real scenes, while the workbench is built and tried. Its result table goes into the PR that cuts the first ledger task, as section 8 says.
+7. **Scenes travel with the project.** The first task that creates these tables also puts scenes, their versions and their links to outline nodes into the bundle, export and import. An alternative plot line is made by export and import, and would otherwise lose the written text.
+8. **The experiment is still run**, on real scenes, while the workbench is built and tried. Its result table goes into the PR that cuts the first ledger task, as section 8 says.
 
 ### 11.2 Outline nodes and scenes: many-to-many
 
-The review was split: one member for one node to many scenes, two for many-to-many. Until now this document and `outline-and-assist.md` D1 each said, in passing, that a scene refers to "the node" it realises. Neither listed that as a decision, and neither had examined the question.
+The alternative considered was one node to many scenes: a single column on `scenes`. Until now this document and `outline-and-assist.md` D1 each said, in passing, that a scene refers to "the node" it realises. Neither listed that as a decision, and neither had examined the question.
 
 **Ruling: many-to-many, stored as a link table.** The documents decide it, by cases they already contain:
 

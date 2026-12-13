@@ -124,7 +124,7 @@ Owner's decision, 2026-12-13: organisations are not built now, and nothing in ow
 
 ## 8. Build order
 
-1. **Loader and surface** — entry-point discovery, router mounting, `GET /api/extensions`, `GET /api/features` with the `feature.locked` error, the isolation registry accepting extension models, and a tiny test extension under `server/tests/` that exercises all of it. Built together with the frontend shell. Architect final review (first PR of a new layer).
+1. **Loader and surface** — entry-point discovery, router mounting, `GET /api/extensions`, `GET /api/features` with the `feature.locked` error, the isolation registry accepting extension models, and a tiny test extension under `server/tests/` that exercises all of it. **Built later than the frontend shell** (decided 2026-12-13; the earlier plan was to build the two together): it comes with the first thing that needs an extension, the hosted service or the first closed module. Nothing built in the current phase is an extension, so with the loader in place both endpoints would return empty lists. The frontend shell builds only two seams now, so that no screen changes when this step arrives: a navigation registry that core screens already use to register their entries, and a features hook that answers "nothing registered" from a constant and makes no request. Architect final review (first PR of a new layer).
 2. **Payer** — refactor the router's credential selection behind `Payer`, with `own_keys` as the only payer and no behaviour change; `actions.payer`; `Estimate`. Built when work on the hosted service starts. Architect final review (model layer).
 3. **Output module registry** — with the first core output module.
 4. **Organisations** — design first (section 6).
