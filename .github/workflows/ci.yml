@@ -41,7 +41,60 @@ jobs:
         with:
           python-version: "3.12"
           enable-cache: true
+      - name: Enable PostgreSQL statement and I/O timings
+        if: matrix.database == 'postgresql'
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec "$POSTGRES_CONTAINER" psql -U inkstage -d inkstage_test -v ON_ERROR_STOP=1 \
+            -c "ALTER SYSTEM SET log_min_duration_statement = '500ms'" \
+            -c 'ALTER SYSTEM SET log_parameter_max_length = 0' \
+            -c 'ALTER SYSTEM SET log_checkpoints = on' \
+            -c 'ALTER SYSTEM SET track_io_timing = on' \
+            -c 'ALTER SYSTEM SET track_wal_io_timing = on' \
+            -c 'SELECT pg_reload_conf()'
       - run: uv sync --locked
+      - name: Measure SQLite file waits in three polling tests
+        if: matrix.database == 'sqlite'
+        run: |
+          if ! command -v strace >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y strace
+          fi
+          trace_dir="$(mktemp -d)"
+          trap 'rm -rf "$trace_dir"' EXIT
+          result=0
+          strace -ff -qq -T -yy -s 0 -e trace=fsync,fdatasync,fcntl,pread64,pwrite64 \
+            -o "$trace_dir/sqlite" uv run --no-sync pytest -q \
+            tests/isolation/test_scene_retention.py::test_linked_open_nonleaf_adopts_inside_node \
+            'tests/isolation/test_scene_generation.py::test_completed_short_text_survives_store_retry[False]' \
+            tests/isolation/test_stress_test.py::test_flesh_out_two_options_and_open_anchor_without_fix \
+            || result=$?
+          # Summarize database files only. Keep raw calls and paths out of the logs.
+          awk '
+            /\.db(-wal|-shm)?>/ && match($0, /(fsync|fdatasync|fcntl|pread64|pwrite64)\(/) {
+              operation = substr($0, RSTART, RLENGTH - 1)
+              if ($0 ~ /F_SETLK/ && $0 ~ /EAGAIN|EACCES/) busy++
+              if (match($0, /<[0-9.]+>$/)) {
+                milliseconds = 1000 * substr($0, RSTART + 1, RLENGTH - 2)
+                count[operation]++
+                total[operation] += milliseconds
+                if (milliseconds > longest[operation]) longest[operation] = milliseconds
+              }
+            }
+            END {
+              split("fsync fdatasync fcntl pread64 pwrite64", operations, " ")
+              for (position = 1; position <= 5; position++) {
+                operation = operations[position]
+                printf "%s: %d calls, %.3f ms total, %.3f ms longest\n", operation,
+                  count[operation], total[operation], longest[operation]
+                observed += count[operation]
+              }
+              printf "File-lock attempts denied: %d\n", busy
+              if (!observed) exit 1
+            }
+          ' "$trace_dir"/sqlite.*
+          exit "$result"
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy app
@@ -63,6 +116,32 @@ jobs:
           done
           curl --fail --silent http://127.0.0.1:8765/api/health
           curl --fail --silent http://127.0.0.1:8765/docs > /dev/null
+      - name: Summarize PostgreSQL statement and I/O timings
+        if: ${{ !cancelled() && matrix.database == 'postgresql' }}
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          # Keep durations and command types without printing SQL or its values.
+          docker logs "$POSTGRES_CONTAINER" 2>&1 | awk '
+            /checkpoint (starting|complete)/ { print }
+            match($0, /duration: [0-9.]+ ms/) {
+              duration = substr($0, RSTART, RLENGTH)
+              tail = substr($0, RSTART + RLENGTH)
+              sub(/^[[:space:]]*(statement: |(execute|parse|bind) [^:]+: )[[:space:]]*/, "", tail)
+              split(tail, words, /[[:space:];]+/)
+              command = toupper(words[1])
+              if (command !~ /^(BEGIN|COMMIT|UPDATE|INSERT|DELETE|SELECT|CREATE|ALTER|DROP|TRUNCATE|WITH|CHECKPOINT)$/) {
+                command = "other"
+              }
+              print command, duration
+            }
+          '
+          docker exec "$POSTGRES_CONTAINER" psql -U inkstage -d inkstage_test -v ON_ERROR_STOP=1 \
+            -c 'SELECT checkpoints_timed, checkpoints_req, checkpoint_write_time, checkpoint_sync_time FROM pg_stat_bgwriter' \
+            -c 'SELECT wal_write, wal_write_time, wal_sync, wal_sync_time FROM pg_stat_wal' \
+            -c 'SELECT backend_type, sum(reads) AS reads, sum(read_time) AS read_ms,
+                sum(writes) AS writes, sum(write_time) AS write_ms, sum(fsyncs) AS fsyncs,
+                sum(fsync_time) AS fsync_ms FROM pg_stat_io GROUP BY backend_type ORDER BY backend_type'
 
   novel-publication:
     runs-on: ubuntu-latest
