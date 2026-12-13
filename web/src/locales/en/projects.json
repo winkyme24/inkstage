@@ -1,0 +1,53 @@
+{
+  "title": "Projects",
+  "activeList": "Active projects",
+  "create": "New project",
+  "import": "Import project file",
+  "name": "Project name",
+  "writingLanguage": "Writing language",
+  "writingLanguageHint": "Use a language tag such as en or zh-CN.",
+  "rename": "Rename project",
+  "renameAction": "Rename",
+  "renameNamed": "Rename {{name}}",
+  "deleteAction": "Delete",
+  "deleteNamed": "Delete {{name}}",
+  "delete": "Delete project",
+  "deleteDescription": "This project will leave the active list. You can restore it later from Recently deleted projects.",
+  "exportFirst": "Export project file first",
+  "exporting": "Exporting…",
+  "restore": "Restore",
+  "restoreNamed": "Restore {{name}}",
+  "restoreDescription": "This project will return to the active list.",
+  "trash": "Recently deleted projects",
+  "trashEmpty": "There are no recently deleted projects.",
+  "updatedAt": "Updated {{date}}",
+  "deletedAt": "Deleted {{date}}",
+  "importDescription": "The selected project file always imports as a new project.",
+  "importInvalid": "The project file contains invalid data.",
+  "bundleFile": "Project file",
+  "optionalName": "Project name (optional)",
+  "imported": "Project imported",
+  "backToList": "Back to projects",
+  "openImported": "Open new project",
+  "droppedTitle": "References left out",
+  "dropped": "{{record}} · {{field}} → {{target}}",
+  "count": "{{label}} · {{number}}",
+  "counts": {
+    "outline": "Outline nodes",
+    "cards": "Cards",
+    "ideas": "Ideas",
+    "rules": "Rules",
+    "revisions": "Card revisions"
+  },
+  "empty": {
+    "title": "No projects yet",
+    "description": "Create a project to start writing, or bring in a project file."
+  },
+  "account": {
+    "title": "Account",
+    "displayName": "Signed in as {{name}}",
+    "language": "Interface language",
+    "locale": "Language",
+    "security": "Password"
+  }
+}

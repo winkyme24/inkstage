@@ -1,0 +1,60 @@
+@import "../../styles/breakpoints.css";
+
+.list {
+  inline-size: min(var(--pattern-project-list-width), 88vw, 100%);
+  margin-inline: auto;
+}
+
+@media (--breakpoint-wide-inline) and (--breakpoint-wide-block) {
+  .list {
+    inline-size: min(var(--pattern-project-list-wide-width), 88vw, 100%);
+  }
+}
+
+.rowActions,
+.formActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.account {
+  max-inline-size: var(--pattern-project-list-width);
+}
+
+.formActions {
+  justify-content: end;
+}
+
+.toolbar {
+  display: flex;
+  justify-content: end;
+  margin-block-end: var(--space-3);
+}
+
+.dialogForm {
+  display: grid;
+  gap: var(--space-3);
+  margin-block-start: var(--space-3);
+}
+
+.loadRegion {
+  margin-block-end: var(--space-4);
+}
+
+.deleted {
+  margin-block-start: var(--space-5);
+}
+
+.primary {
+  background: var(--color-action);
+  border-color: var(--color-action);
+  color: var(--color-on-action);
+}
+
+.primary:hover {
+  background: var(--color-action-hover);
+  border-color: var(--color-action-hover);
+  color: var(--color-on-action);
+}
