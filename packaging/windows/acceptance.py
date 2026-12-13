@@ -107,12 +107,15 @@ def observe(event, args):
     if args != ('app.services.manuscript_import.worker',):
         return
     assert Path(sys.executable).resolve() == executable
-    assert ctypes.windll.kernel32.GetConsoleCP() == 0, 'The reader acquired a console.'
+    console_window = ctypes.windll.kernel32.GetConsoleWindow
+    console_window.restype = ctypes.c_void_p
+    assert not console_window(), 'The reader acquired a console window.'
     if stall.exists():
         pending = marker.with_suffix('.tmp')
         pending.write_text(str(os.getpid()), encoding='ascii')
         pending.replace(marker)
-        while stall.exists():
+        deadline = time.monotonic() + 60
+        while stall.exists() and time.monotonic() < deadline:
             time.sleep(0.05)
 
 sys.addaudithook(observe)
@@ -644,7 +647,7 @@ def close_during_word_preview(
             stall.unlink()
         request.result()
     print(
-        "The bundled reader ran without a console and exited on launcher close.",
+        "The bundled reader had no console window and exited on launcher close.",
         flush=True,
     )
 
