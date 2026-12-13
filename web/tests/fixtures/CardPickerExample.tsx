@@ -5,6 +5,7 @@ import {
   type CardPickerSelection,
 } from "../../src/shared/CardPicker";
 import { AccountPage } from "../../src/shared/ScreenLayout";
+import { Dialog } from "../../src/shared/Dialog";
 
 const pickerLongName =
   "沿着山城旧站一路延伸直到雨水汇入河道之前的那段非常长的街道名称";
@@ -46,6 +47,48 @@ export function CardPickerExample() {
         />
         {created && <p role="status">页面已收到新建卡片操作</p>}
       </AccountPage>
+    </main>
+  );
+}
+
+const longPage = Array.from({ length: 50 }, (_, index): CardPickerCard => ({
+  id: `fixture-card-${index + 1}`,
+  kind: "character",
+  name: `Fixture card ${index + 1}`,
+}));
+
+const longSelection = longPage.slice(0, 30).map((card) => ({
+  ...card,
+  name: `${card.name} — The old station beyond the hills where the water meets the river`,
+}));
+
+export function CardPickerDialogExample({ many = false }: { many?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [selected, select] = useState<CardPickerSelection[]>(
+    many ? longSelection : [],
+  );
+  const cards = many ? [...longSelection, ...longPage.slice(30)] : longPage;
+  return (
+    <main>
+      <Dialog
+        title="Choose cards for a scene"
+        trigger={<button type="button">Open the card picker</button>}
+        open={open}
+        onOpenChange={setOpen}
+      >
+        <CardPicker
+          label="Scene cards"
+          query={query}
+          onQueryChange={setQuery}
+          results={cards.filter(({ name }) =>
+            name.toLowerCase().includes(query.toLowerCase()),
+          )}
+          selected={selected}
+          onSelectionChange={select}
+          maxSelections={many ? 30 : 2}
+        />
+      </Dialog>
     </main>
   );
 }

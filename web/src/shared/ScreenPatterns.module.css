@@ -32,6 +32,8 @@
 }
 
 .page[data-layout="outline"] .pageContent {
+  display: flex;
+  flex-direction: column;
   padding-block: var(--space-0);
 }
 
@@ -296,20 +298,6 @@
   color: var(--color-error-text);
 }
 
-.savedReceipt {
-  color: var(--color-success-text);
-  font-size: var(--text-result);
-  font-weight: var(--weight-normal);
-}
-
-.savedReceipt:empty {
-  position: absolute;
-}
-
-.savedReceipt[data-on-header="true"] {
-  color: var(--color-brand);
-}
-
 .formSection {
   min-inline-size: var(--space-0);
   margin: var(--pattern-section-top) var(--space-0) var(--space-0);
@@ -347,7 +335,8 @@
 }
 
 .field[data-variant="compact"] > label,
-.editorTitle {
+.editorTitle,
+.table caption[data-style="hidden"] > span {
   position: absolute;
   inline-size: var(--size-hidden);
   block-size: var(--size-hidden);
@@ -534,6 +523,23 @@
   font-weight: var(--weight-normal);
 }
 
+.disclosure[data-emphasis="true"] summary {
+  align-items: center;
+  min-block-size: var(--pattern-disclosure-row-height);
+  padding-block: var(--space-1);
+  background: var(--color-tree-surface);
+  color: var(--color-action);
+}
+
+.disclosure[data-emphasis="true"] .disclosureMark {
+  inline-size: var(--pattern-disclosure-mark-width);
+  text-align: center;
+}
+
+.disclosure[data-emphasis="true"] .disclosureSummary {
+  font-weight: var(--weight-strong);
+}
+
 .disclosureBody {
   padding-block-end: var(--space-3);
 }
@@ -556,6 +562,30 @@
   text-align: start;
 }
 
+.table caption[data-style="section"] {
+  padding-block-end: var(--pattern-ruled-label-gap);
+  color: var(--color-action);
+  font-size: var(--pattern-section-title);
+}
+
+.table caption[data-style="section"] > span {
+  display: flex;
+  align-items: center;
+  gap: var(--pattern-editor-meta-gap);
+}
+
+.table caption[data-style="section"] > span::before {
+  content: "";
+  flex: none;
+  inline-size: var(--border-field-marker);
+  block-size: var(--pattern-section-title);
+  background: var(--color-field-marker);
+}
+
+.table caption[data-style="hidden"] {
+  padding: var(--space-0);
+}
+
 .table :is(th, td) {
   padding: var(--pattern-table-block) var(--pattern-table-inline);
   border-block-end: var(--border-width) solid var(--color-border);
@@ -568,6 +598,14 @@
   color: var(--color-tree-status);
   font-size: var(--text-result);
   font-weight: var(--weight-normal);
+}
+
+.table[data-row-header-weight="normal"] th[scope="row"] {
+  font-weight: var(--weight-normal);
+}
+
+.table[data-vertical-align="middle"] :is(th, td) {
+  vertical-align: middle;
 }
 
 .table [data-kind="number"] {
@@ -811,6 +849,13 @@
   color: var(--color-success-text);
 }
 
+.notice[data-density="compact"] {
+  margin-block-end: var(--pattern-notice-compact-gap);
+  padding: var(--pattern-notice-compact-block)
+    var(--pattern-notice-compact-inline);
+  line-height: var(--pattern-notice-compact-leading);
+}
+
 .notice[data-tone="warning"] {
   border-inline-start-color: var(--color-error-marker);
   background: var(--color-error-surface);
@@ -883,7 +928,7 @@
   padding: var(--space-0);
   border: none;
   border-radius: var(--space-0);
-  background: var(--fill-transparent);
+  background-color: var(--fill-transparent);
   color: var(--color-manuscript);
   font-family: var(--font-story);
 }
@@ -900,7 +945,7 @@
 
 .fieldControl .growingField[data-variant="ruled"] textarea {
   background-image: var(--pattern-ruled-background);
-  background-attachment: local;
+  background-attachment: var(--pattern-ruled-attachment);
 }
 
 .fieldControl

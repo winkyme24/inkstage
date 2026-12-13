@@ -33,7 +33,10 @@ import {
 } from "../../src/shared/ScreenLayout";
 import "../../src/styles/tokens.css";
 import "../../src/styles/base.css";
-import { CardPickerExample } from "./CardPickerExample";
+import {
+  CardPickerDialogExample,
+  CardPickerExample,
+} from "./CardPickerExample";
 import "./patterns.css";
 import { LookAccountExample, LookExample } from "./LookExample";
 
@@ -449,12 +452,14 @@ createRoot(document.getElementById("root")!).render(
   <I18nextProvider i18n={language}>
     {params.has("password") ? (
       <PasswordExample />
-    ) : params.has("picker") ? (
-      <CardPickerExample />
     ) : params.has("look") ? (
       <LookExample english={en} />
     ) : params.has("look-account") ? (
       <LookAccountExample empty={params.has("empty")} />
+    ) : params.has("picker-dialog") ? (
+      <CardPickerDialogExample many={params.has("picker-many")} />
+    ) : params.has("picker") ? (
+      <CardPickerExample />
     ) : (
       <BrowserRouter>
         <Gallery />

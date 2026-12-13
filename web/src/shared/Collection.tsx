@@ -156,6 +156,9 @@ type Column<Row> = {
 
 export function DataTable<Row>({
   caption,
+  captionStyle = "default",
+  rowHeaderWeight = "bold",
+  verticalAlign = "top",
   columns,
   rows,
   rowId,
@@ -163,6 +166,9 @@ export function DataTable<Row>({
   empty,
 }: {
   caption: string;
+  captionStyle?: "default" | "section" | "hidden";
+  rowHeaderWeight?: "bold" | "normal";
+  verticalAlign?: "top" | "middle";
   columns: readonly Column<Row>[];
   rows: readonly Row[];
   rowId: (row: Row) => string;
@@ -179,9 +185,13 @@ export function DataTable<Row>({
     >
       <table
         className={styles.table}
+        data-row-header-weight={rowHeaderWeight}
+        data-vertical-align={verticalAlign}
         aria-busy={state === "refreshing" || undefined}
       >
-        <caption>{caption}</caption>
+        <caption data-style={captionStyle}>
+          <span>{caption}</span>
+        </caption>
         {columns.some((column) => column.widthPercent !== undefined) && (
           <colgroup>
             {columns.map((column) => (
