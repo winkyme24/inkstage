@@ -1,8 +1,3 @@
-.intro {
-  color: var(--color-text-muted);
-  margin-block-end: var(--space-3);
-}
-
 .identity strong {
   font-family: var(--font-heading);
   font-size: var(--pattern-compact-table-title);
@@ -16,6 +11,7 @@
 .block {
   display: block;
   color: var(--color-text-muted);
+  font-weight: var(--weight-normal);
 }
 
 .identity bdi,
@@ -29,8 +25,30 @@
 }
 
 .warning {
+  display: block;
   white-space: normal;
   text-align: start;
+}
+
+.priceNote {
+  white-space: normal;
+  text-align: start;
+  font-size: var(--text-result);
+}
+
+.notes {
+  margin-block-start: var(--space-3);
+  font-size: var(--text-result);
+  color: var(--color-text-muted);
+}
+
+.capWarning {
+  border-inline-start: var(--border-option-selected) solid
+    var(--color-error-marker);
+  padding: var(--pattern-notice-block) var(--space-3);
+  background: var(--color-error-surface);
+  color: var(--color-error-text);
+  font-size: var(--text-result);
 }
 
 .success {
@@ -66,8 +84,32 @@
 }
 
 .actions {
+  justify-content: flex-end;
   border-block-start: var(--border-width) solid var(--color-border);
   padding-block-start: var(--space-3);
+}
+
+.rowActions {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-0);
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--pattern-editor-gap) var(--pattern-form-column-gap);
+  margin-block: var(--space-3);
+}
+
+.secret {
+  -webkit-text-security: disc;
+}
+
+@media (max-width: 680px) {
+  .fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .textButton,
@@ -96,6 +138,10 @@
   display: grid;
   gap: var(--space-option-summary);
   margin-block-end: var(--space-3);
+}
+
+.results > div > * {
+  margin-block-end: var(--space-0);
 }
 
 .results:empty {

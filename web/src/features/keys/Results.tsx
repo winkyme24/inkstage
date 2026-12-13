@@ -54,6 +54,7 @@ export function ResultRow({
   return (
     <div id={id}>
       <Notice
+        density="compact"
         tone={
           result.state === "failed"
             ? "warning"
