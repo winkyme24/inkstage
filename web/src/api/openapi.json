@@ -1428,23 +1428,6 @@
       },
       "DeletedEntityOutput": {
         "properties": {
-          "aliases": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Aliases",
-            "type": "array"
-          },
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "data": {
-            "additionalProperties": true,
-            "title": "Data",
-            "type": "object"
-          },
           "deleted_at": {
             "format": "date-time",
             "title": "Deleted At",
@@ -1467,62 +1450,17 @@
             "title": "Project Id",
             "type": "string"
           },
-          "provenance": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Provenance"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "revision": {
             "title": "Revision",
             "type": "integer"
-          },
-          "secret": {
-            "title": "Secret",
-            "type": "boolean"
-          },
-          "sources": {
-            "items": {
-              "$ref": "#/components/schemas/CitationOutput"
-            },
-            "title": "Sources",
-            "type": "array"
-          },
-          "summary": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Summary"
-          },
-          "updated_at": {
-            "format": "date-time",
-            "title": "Updated At",
-            "type": "string"
           }
         },
         "required": [
-          "kind",
-          "name",
-          "aliases",
-          "summary",
-          "data",
-          "provenance",
-          "sources",
-          "secret",
           "id",
           "project_id",
+          "kind",
+          "name",
           "revision",
-          "created_at",
-          "updated_at",
           "deleted_at"
         ],
         "title": "DeletedEntityOutput",

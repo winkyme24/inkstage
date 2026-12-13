@@ -1590,17 +1590,6 @@ export interface components {
         };
         /** DeletedEntityOutput */
         DeletedEntityOutput: {
-            /** Aliases */
-            aliases: string[];
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /** Data */
-            data: {
-                [key: string]: unknown;
-            };
             /**
              * Deleted At
              * Format: date-time
@@ -1619,20 +1608,8 @@ export interface components {
              * Format: uuid
              */
             project_id: string;
-            provenance: components["schemas"]["Provenance"] | null;
             /** Revision */
             revision: number;
-            /** Secret */
-            secret: boolean;
-            /** Sources */
-            sources: components["schemas"]["CitationOutput"][];
-            /** Summary */
-            summary: string | null;
-            /**
-             * Updated At
-             * Format: date-time
-             */
-            updated_at: string;
         };
         /** DeletedIdeaOutput */
         DeletedIdeaOutput: {

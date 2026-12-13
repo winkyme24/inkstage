@@ -55,10 +55,9 @@ class Runner:
         finally:
             self._saving.discard(run_id)
 
-    def interrupt_after_attempt(self, run_ids: Iterable[UUID]) -> None:
+    def interrupt(self, run_ids: Iterable[UUID]) -> None:
         for run_id in run_ids:
-            if run_id in self._tasks:
-                self._stops.setdefault(run_id, "interrupted")
+            self._request_stop(run_id, "interrupted")
 
     async def cancel(self, run_id: UUID) -> None:
         await self._stop([run_id], "cancelled")
@@ -69,14 +68,20 @@ class Runner:
     async def _stop(
         self, run_ids: list[UUID], status: Literal["cancelled", "interrupted"]
     ) -> None:
-        tasks = []
-        for run_id in run_ids:
-            if (task := self._tasks.get(run_id)) is None:
-                continue
-            if not task.cancelling():
-                self._stops.setdefault(run_id, status)
-                if run_id not in self._saving:
-                    task.cancel()
-            tasks.append(task)
+        tasks = [
+            task
+            for run_id in run_ids
+            if (task := self._request_stop(run_id, status)) is not None
+        ]
         if tasks:
             await asyncio.shield(asyncio.gather(*tasks, return_exceptions=True))
+
+    def _request_stop(
+        self, run_id: UUID, status: Literal["cancelled", "interrupted"]
+    ) -> asyncio.Task[None] | None:
+        task = self._tasks.get(run_id)
+        if task is not None and not task.cancelling():
+            self._stops.setdefault(run_id, status)
+            if run_id not in self._saving:
+                task.cancel()
+        return task

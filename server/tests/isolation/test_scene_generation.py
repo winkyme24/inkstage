@@ -540,7 +540,8 @@ async def test_project_trash_keeps_dispatched_version_on_restore(
 ):
     project = configured[1]
     held = asyncio.Event()
-    fake = setup(app, configured, [Shot("The cart waited.", pause=held)])
+    text = ("The cart waited. " * 15).strip()
+    fake = setup(app, configured, [Shot(text, pause=held)])
     scene_id = (await make_scene(client, project))["id"]
     scene_url = f"{path(project)}/{scene_id}"
     screenplay = {"format": "screenplay"}
@@ -566,19 +567,22 @@ async def test_project_trash_keeps_dispatched_version_on_restore(
         await see_progress(client, url, 1)
         await send(client, "DELETE", project_url, status=204)
         await send(client, "GET", url, status=404)
+        async with asyncio.timeout(10):
+            with pytest.raises(asyncio.CancelledError):
+                await asyncio.shield(task)
     finally:
         held.set()
-    with pytest.raises(asyncio.CancelledError):
-        await task
     await send(client, "POST", f"{project_url}/restore")
     result = await terminal(client, url)
     assert result["status"] == "interrupted" and result["partial"]
-    assert result["cost_usd"] == "0.000000012"
+    assert result["cost_usd"] is None
+    assert result["known_cost_usd"] == "0.000000007"
     versions_url = f"{path(project)}/{scene_id}/versions"
     [row] = await send(client, "GET", versions_url)
+    assert row["stop"] == "interrupted"
     assert (await send(client, "GET", f"{versions_url}/{row['id']}"))["content"][
         "text"
-    ] == "The cart waited."
+    ] == text
     assert row["format"] == "prose"
     assert await send(client, "GET", versions_url, params=screenplay) == [
         screenplay_version

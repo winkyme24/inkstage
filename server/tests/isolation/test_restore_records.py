@@ -62,8 +62,11 @@ async def test_record_trash_and_concurrent_restore(
     path = resource.collection
     if resource.parent is not None:
         path = path.format(project_id=await resource.parent(client))
-    first = await post(client, path, **resource.create_body)
-    second = await post(client, path, **resource.create_body)
+    body = resource.create_body
+    if model is Entity:
+        body = {**body, "aliases": ["Sample alias"], "summary": "Invented details"}
+    first = await post(client, path, **body)
+    second = await post(client, path, **body)
     if model is Idea:
         response = await client.patch(
             f"{path}/{first['id']}", json={"status": "discarded"}
@@ -87,8 +90,11 @@ async def test_record_trash_and_concurrent_restore(
             client, path, deleted=True, status="loose", tag="sample tag"
         ) == [older]
     if model is Entity:
+        assert recent == {
+            key: first[key] for key in ("id", "project_id", "kind", "name", "revision")
+        } | {"deleted_at": recent["deleted_at"]}
         assert await listing(
-            client, path, deleted=True, kind="character", q="sAMPLE", limit=1
+            client, path, deleted=True, kind="character", q="sAMPLE aLIAS", limit=1
         ) == [recent]
         assert await listing(client, path, deleted=True, kind="item") == []
 
@@ -116,6 +122,9 @@ async def test_record_trash_and_concurrent_restore(
     restored = next(result.json() for result in results if result.is_success)
     assert restored["id"] == first["id"]
     assert "deleted_at" not in restored
+    if model is Entity:
+        assert restored["summary"] == body["summary"]
+        assert restored["aliases"] == body["aliases"]
     await restore(client, f"{path}/{second['id']}")
     assert await listing(client, path, deleted=True) == []
     assert (await client.post(restore_path)).status_code == 404
@@ -152,15 +161,11 @@ async def test_project_restore_only_reveals_previously_live_children(
     assert (await client.get(f"{outline_url(project_id)}/{node_id}")).status_code == 200
 
 
-@pytest.mark.parametrize(
-    ("retryable_failure", "failed_delete"),
-    [(False, False), (True, False), (True, True)],
-)
+@pytest.mark.parametrize("failed_delete", [False, True])
 async def test_project_restore_does_not_revive_a_pending_assist_run(
     client: AsyncClient,
     configured: Configured,
     monkeypatch: pytest.MonkeyPatch,
-    retryable_failure: bool,
     failed_delete: bool,
 ) -> None:
     owner, project_id, fake, ai = configured
@@ -182,7 +187,7 @@ async def test_project_restore_does_not_revive_a_pending_assist_run(
         nonlocal attempts
         attempts += 1
         result = await original_generate(request, credential)
-        if retryable_failure and attempts == 1:
+        if attempts == 1:
             credential.usage = result.usage
             raise RateLimited()
         return result
@@ -229,6 +234,8 @@ async def test_project_restore_does_not_revive_a_pending_assist_run(
         else:
             await delete(client, project_path)
             assert (await client.get(run_path)).status_code == 404
+            # The fake provider is still blocked, so this requires actual cancellation.
+            await asyncio.wait_for(finished.wait(), timeout=10)
             await restore(client, project_path)
     finally:
         fake.release.set()
@@ -244,8 +251,9 @@ async def test_project_restore_does_not_revive_a_pending_assist_run(
     assert reply.json()["items"] == []
     detail = await client.get(f"/api/me/usage/actions/{run['action_id']}")
     [call] = detail.json()["calls"]
-    assert call["status"] == ("error" if retryable_failure else "ok")
-    assert call["cost_usd"] is not None and call["usage_reported"]
+    assert attempts == 1
+    assert call["status"] == "aborted"
+    assert call["cost_usd"] is None and not call["usage_reported"]
 
     await AssistService(ai, fake.app.state.runner).execute(owner, project_id, queued.id)
     pending = await client.get(f"{PREFIX.format(project_id=project_id)}/{queued.id}")
