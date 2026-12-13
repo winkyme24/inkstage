@@ -241,6 +241,7 @@
   "runApproachNote": "Note for the writer (optional)",
   "runTargetLength": "Target length in characters (optional)",
   "runApproaches": "Approaches",
+  "runApproachesReady": "Writing approaches are ready to choose below.",
   "runSurprise": "Unexpected approach",
   "runOpens": "Opening",
   "runCarriedBy": "Point of view",

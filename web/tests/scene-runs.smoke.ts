@@ -348,6 +348,41 @@ for (const locale of ["en", "zh-CN"] as const) {
       await expect.poll(readDraftText, { timeout: 10_000 }).toBe(original);
       await expect(page.getByRole("dialog")).toBeHidden();
       if (locale === "zh-CN") {
+        const split = 3;
+        const composed = "窗外下了雨。";
+        const before = original.slice(0, split);
+        const after = original.slice(split);
+        await draft.focus();
+        await draft.evaluate((input: HTMLTextAreaElement, position) => {
+          input.setSelectionRange(position, position);
+        }, split);
+        const ime = await context.newCDPSession(page);
+        try {
+          await ime.send("Input.imeSetComposition", {
+            text: "chuang",
+            selectionStart: 6,
+            selectionEnd: 6,
+          });
+          await ime.send("Input.insertText", { text: composed });
+        } finally {
+          await ime.detach();
+        }
+        await expect(draft).toHaveValue(before + composed + after);
+        const takeAfterComposition = page
+          .getByRole("button", { name: copy.take })
+          .first();
+        const paragraph = await takeAfterComposition
+          .locator("..")
+          .locator("p")
+          .textContent();
+        await takeAfterComposition.click();
+        await expect(draft).toHaveValue(
+          `${before}${composed}\n\n${paragraph}\n\n${after}`,
+        );
+        await draft.fill(original);
+        await draft.press("Control+s");
+        await expect.poll(readDraftText).toBe(original);
+
         await page.getByRole("button", { name: "收起来源稿" }).click();
         const directionButton = page.getByRole("button", {
           name: "按我的说明写一版",
@@ -444,7 +479,7 @@ for (const locale of ["en", "zh-CN"] as const) {
         const historyPage = (url: URL) =>
           url.pathname === runApi && url.searchParams.has("offset");
         for (const note of ["拒绝这组写法", "给我一组新写法"]) {
-          await openRunDetails();
+          await page.goto(plan);
           await page
             .getByRole("button", { name: copy.approaches, exact: true })
             .click();
@@ -460,6 +495,7 @@ for (const locale of ["en", "zh-CN"] as const) {
           }
           await sendReviewed();
           await raiseBudget();
+          await expect(page).toHaveURL(/\?view=compare/u);
           await expect
             .poll(
               async () => {
@@ -473,7 +509,18 @@ for (const locale of ["en", "zh-CN"] as const) {
               { timeout: 20_000 },
             )
             .toBeTruthy();
-          await openRunDetails();
+          if (note === "拒绝这组写法")
+            await expect(
+              page.getByRole("alert").filter({
+                hasText: "模型服务商拒绝生成内容。",
+              }),
+            ).toBeVisible();
+          else
+            await expect(
+              page.getByRole("status").filter({
+                hasText: "写法已准备好，可在下方选用。",
+              }),
+            ).toBeVisible();
           await expect(
             page.getByRole("checkbox", {
               name: note === "拒绝这组写法" ? /窗板的响声/u : /先听檐下的响动/u,

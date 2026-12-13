@@ -33,6 +33,7 @@ import styles from "./SceneRuns.module.css";
 type Receipt = { session: string; previous: string | null };
 type Review = { request: SceneRunRequest; receipt: Receipt };
 type SentRun = Pick<SceneRun, "id" | "created_at" | "input" | "tool">;
+type RunHint = Omit<SentRun, "input">;
 const historyPageSize = 50;
 
 function loadReceipt(key: string): Receipt | undefined {
@@ -102,9 +103,9 @@ export function SceneRuns({
   const [stopping, setStopping] = useState(false);
   const submittingNow = useRef(false);
   const stoppingNow = useRef(false);
-  const lastAccepted = useRef<SentRun>(undefined);
 
   const historyKey = sceneKeys.runs(project.id, scene.id);
+  const acceptedKey = [...historyKey, "accepted-run"];
   const history = useInfiniteQuery({
     queryKey: historyKey,
     initialPageParam: 0,
@@ -148,8 +149,16 @@ export function SceneRuns({
   });
   const found = lookup.data?.[0];
   const newest = historyRows[0];
+  // Acceptance may switch from the plan to compare before history catches up.
+  const accepted = cache.getQueryData<RunHint>(acceptedKey);
+  const newestKnown =
+    !accepted ||
+    historyRows.some(({ id }) => id === accepted.id) ||
+    (newest && Date.parse(newest.created_at) > Date.parse(accepted.created_at))
+      ? newest
+      : accepted;
   const running = historyRows.find(isActiveRun);
-  const currentId = selected ?? found?.id ?? running?.id ?? newest?.id;
+  const currentId = selected ?? found?.id ?? running?.id ?? newestKnown?.id;
   const progress = useRunPoller<SceneRun>({
     queryKey: sceneKeys.run(project.id, scene.id, currentId ?? ""),
     queryFn: ({ signal }) => readSceneRun(api, project.id, currentId!, signal),
@@ -244,8 +253,12 @@ export function SceneRuns({
     }
   }
 
+  function rememberAcceptedRun({ id, created_at, tool }: SentRun) {
+    cache.setQueryData<RunHint>(acceptedKey, { id, created_at, tool });
+  }
+
   const acceptRecoveredRun = useEffectEvent((run: SentRun) => {
-    lastAccepted.current = run;
+    rememberAcceptedRun(run);
     clearAcceptedInstruction(run);
     setSelected(run.id);
     remember();
@@ -263,15 +276,6 @@ export function SceneRuns({
     setFailure(undefined);
     setBudgetQuestion(undefined);
     setIntent(undefined);
-    // A paid submission can be accepted before the history query catches up.
-    const accepted = lastAccepted.current;
-    const newestKnown =
-      !accepted ||
-      historyRows.some(({ id }) => id === accepted.id) ||
-      (newest &&
-        Date.parse(newest.created_at) > Date.parse(accepted.created_at))
-        ? newest
-        : accepted;
     setReview({
       request,
       receipt:
@@ -305,7 +309,7 @@ export function SceneRuns({
         digest,
         confirmation,
       );
-      lastAccepted.current = run;
+      rememberAcceptedRun(run);
       clearAcceptedInstruction(run);
       remember();
       setSelected(run.id);
@@ -399,6 +403,13 @@ export function SceneRuns({
       {current.error_message && (
         <Notice tone="warning">{current.error_message}</Notice>
       )}
+      {current.tool === "scene_approaches" &&
+        !active &&
+        current.items.some(({ kind }) => kind === "option") && (
+          <Notice tone="success" density="compact">
+            {t("scenes:runApproachesReady")}
+          </Notice>
+        )}
       {current.tool === "scene_write" &&
         (current.status === "failed" ||
           (!active && current.status !== "succeeded" && !current.partial)) && (
@@ -679,7 +690,12 @@ export function SceneRuns({
     </section>
   );
   const showDetails =
-    detailsOpen ?? (!hasVersions || active || Boolean(selectedApproach));
+    detailsOpen ??
+    (!hasVersions ||
+      active ||
+      current?.tool === "scene_approaches" ||
+      (current === undefined && newestKnown?.tool === "scene_approaches") ||
+      Boolean(selectedApproach));
   return compare ? (
     <>
       {showRunOutcome && runResult}

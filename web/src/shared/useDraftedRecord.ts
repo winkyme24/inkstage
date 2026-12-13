@@ -622,8 +622,7 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
           (versioned && revision(latest) < revision(confirmedRecord.current))
         )
           return { status: "unsaved", reason: "failed" };
-        confirmedRecord.current = latest;
-        confirmedFromResponse.current = true;
+        setBase(remember(latest));
       }
       return { status: "confirmed", record: confirmedRecord.current };
     }

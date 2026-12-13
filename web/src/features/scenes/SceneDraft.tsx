@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useMemo, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactNode, SyntheticEvent } from "react";
 import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../api/errors";
@@ -260,6 +260,10 @@ function DraftEditor({
     setSubmitted(undefined);
     setFailure(undefined);
     setAction(next);
+  }
+
+  function rememberCursor(event: SyntheticEvent<HTMLTextAreaElement>) {
+    cursor.current = event.currentTarget.selectionEnd;
   }
 
   async function takeParagraph(version: SceneVersion, paragraph: string) {
@@ -694,16 +698,16 @@ function DraftEditor({
                   aria-describedby={countId}
                   aria-invalid={tooLong || undefined}
                   value={editor.values.text}
-                  onSelect={(event) => {
-                    cursor.current = event.currentTarget.selectionEnd;
-                  }}
+                  onSelect={rememberCursor}
+                  onInput={rememberCursor}
+                  onCompositionEnd={rememberCursor}
                   onClick={(event) => {
                     if (event.detail === 1 && !event.shiftKey)
                       moveCaretBelowTextToEnd(
                         event.currentTarget,
                         event.clientY,
                       );
-                    cursor.current = event.currentTarget.selectionEnd;
+                    rememberCursor(event);
                   }}
                   onPaste={(event) => {
                     const input = event.clipboardData.getData("text/plain");
