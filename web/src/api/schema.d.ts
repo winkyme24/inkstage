@@ -1756,6 +1756,10 @@ export interface components {
             /** Cards Created */
             cards_created: string[];
             gap_replaced: components["schemas"]["GapDetail"] | null;
+            /** Names */
+            names: {
+                [key: string]: string;
+            };
             /** Nodes Created */
             nodes_created: string[];
             /** Pieces Placed */

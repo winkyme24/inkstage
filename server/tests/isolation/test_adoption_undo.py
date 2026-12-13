@@ -414,6 +414,11 @@ async def test_replaced_gap_restores_same_row(client, configured, placement):
         "between": "present",
     }.get(placement, "root")
     detail = (await client.get(target)).json()
+    assert detail["effects"]["names"][original] == "Original gap"
+    assert (
+        detail["effects"]["names"][adopted["nodes"][0]["id"]]
+        == (adopted["nodes"][0]["title"])
+    )
     assert (
         detail["effects"]["gap_replaced"]["parent_status"]
         == detail["preview"]["gap_parent"]
@@ -646,7 +651,8 @@ async def test_undo_is_atomic_on_failure_and_concurrent_retries(
     assert after_success.updated_at == after_success.undone_at
     assert after_success.undo_report == {"schema_version": 2, **success.json()}
     assert "Invented private beat" not in caplog.text
-    for payload in (detail, failed.json(), success.json(), conflict.json()):
+    assert "Invented private beat" in detail["effects"]["names"].values()
+    for payload in (failed.json(), success.json(), conflict.json()):
         assert "Invented private beat" not in repr(payload)
 
 
