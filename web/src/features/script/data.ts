@@ -20,6 +20,8 @@ export const resource = "screenplay-layout";
 export const scriptKeys = {
   scope: (project: string) => keys.projectData(project, "script"),
   scenes: (project: string) => keys.projectData(project, "script", "scenes"),
+  deletedScenes: (project: string) =>
+    keys.projectData(project, "script", "deleted-scenes"),
   scene: (project: string, scene: string) =>
     keys.projectData(project, "script", "scene", scene),
   version: (

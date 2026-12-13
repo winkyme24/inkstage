@@ -86,7 +86,13 @@ export function BookReport({
       report.empty_volumes,
     ],
     [
-      t("book:report.emptyChapters", { count: report.empty_chapters.length }),
+      screenplay
+        ? t("script:reportEmptyEpisodes", {
+            count: report.empty_chapters.length,
+          })
+        : t("book:report.emptyChapters", {
+            count: report.empty_chapters.length,
+          }),
       report.empty_chapters,
     ],
     [
@@ -193,7 +199,11 @@ export function BookReport({
       )}
       {report.chapters.length > 0 && (
         <details>
-          <summary>{t("book:report.chapterLengths")}</summary>
+          <summary>
+            {screenplay
+              ? t("script:reportEpisodeLengths")
+              : t("book:report.chapterLengths")}
+          </summary>
           <ul>
             {report.chapters.map(({ scene_id, characters }) => (
               <li key={scene_id}>

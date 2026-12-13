@@ -17,6 +17,7 @@ import { ProjectPage } from "../../shared/ScreenLayout";
 import { getDraftStore } from "../../shared/draft-store";
 import type { DraftStore } from "../../shared/draft-store";
 import { useDraftedRecord } from "../../shared/useDraftedRecord";
+import { isActiveRun } from "../../shared/useRunPoller";
 import { useApi } from "../../shell/api-context";
 import { useProject } from "../../shell/project-context";
 import { useSignedInUser } from "../../shell/user-context";
@@ -151,6 +152,7 @@ function ScriptWorkspace({
   const pending = Boolean(editor.draft);
   const conflict = editor.conflict.current;
   const outcomes = live?.scene_outcomes;
+  const runActive = isActiveRun(live);
   useEffect(() => {
     if (!outcomes) return;
     for (const { scene_id } of outcomes) {
@@ -162,7 +164,21 @@ function ScriptWorkspace({
       });
     }
     void cache.invalidateQueries({ queryKey: scriptKeys.report(project.id) });
-  }, [cache, project.id, outcomes]);
+    if (
+      !runActive ||
+      outcomes.some(({ outcome }) => outcome === "unavailable")
+    ) {
+      void cache.invalidateQueries({ queryKey: scriptKeys.scenes(project.id) });
+      void cache.invalidateQueries({
+        queryKey: scriptKeys.deletedScenes(project.id),
+      });
+    }
+  }, [cache, project.id, outcomes, runActive]);
+  const unavailable = new Set(
+    outcomes
+      ?.filter(({ outcome }) => outcome === "unavailable")
+      .map(({ scene_id }) => scene_id),
+  );
   const missing = new Set(report.data?.not_adapted);
   const awaitingChoice = new Set(report.data?.unselected_adaptations);
   const changed = new Set(report.data?.prose_changed);
@@ -246,6 +262,8 @@ function ScriptWorkspace({
                   <span>
                     {mark?.left_out ? (
                       t("script:leftOut")
+                    ) : unavailable.has(scene.id) ? (
+                      t("script:stateUnavailable")
                     ) : report.data ? (
                       <State
                         awaitingChoice={
@@ -484,6 +502,17 @@ function SelectedScene({
     queryFn: ({ signal }) =>
       loadVersion(api, project.id, scene.id, displayId!, signal, "screenplay"),
   });
+  const chosenScript = useQuery({
+    queryKey: scriptKeys.version(
+      project.id,
+      scene.id,
+      scriptId ?? "",
+      "screenplay",
+    ),
+    enabled: Boolean(newId && scriptId) && mode === "read",
+    queryFn: ({ signal }) =>
+      loadVersion(api, project.id, scene.id, scriptId!, signal, "screenplay"),
+  });
   const sourceId = adaptation.source_version_id;
   const source = useQuery({
     queryKey: scriptKeys.version(project.id, scene.id, sourceId ?? ""),
@@ -703,6 +732,15 @@ function SelectedScene({
                     <QuietAction onClick={() => useAsDraft(newId)}>
                       {t("script:useAsDraft")}
                     </QuietAction>
+                    {scriptId && (
+                      <span className={styles.versionCredit}>
+                        {chosenScript.data
+                          ? t("script:exportUsesVersion", {
+                              number: chosenScript.data.version_number,
+                            })
+                          : t("script:exportUsesChosen")}
+                      </span>
+                    )}
                   </div>
                 )
               }

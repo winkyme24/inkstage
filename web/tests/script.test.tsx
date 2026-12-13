@@ -147,6 +147,7 @@ it("previews each scene and waits for the explicit budget choice", async () => {
           estimate: null,
           known_cost_usd: "0.21",
           unknown_cost_calls: 0,
+          unsettled_calls: 0,
           active_runs: 0,
           budget_usd: "0.2",
           budget_reached: id === "a",
@@ -172,6 +173,23 @@ it("previews each scene and waits for the explicit budget choice", async () => {
     http.post(url(runs), async ({ request }) => {
       const received = (await request.json()) as Schema["RunCreate"];
       submissions.push(received);
+      if (submissions.length === 3)
+        return error(
+          409,
+          "scenes.budget_confirmation_stale",
+          "A run may have started.",
+        );
+      if (submissions.length === 4)
+        return HttpResponse.json(
+          {
+            error: {
+              code: "scenes.submission_changed",
+              message: "Look for a previous run.",
+              params: { context_changed: true },
+            },
+          },
+          { status: 409 },
+        );
       return submissions.length < 3
         ? HttpResponse.json(
             {
@@ -246,7 +264,12 @@ it("previews each scene and waits for the explicit budget choice", async () => {
     dialog.queryByText("Continuing raises the limit to USD 0.41."),
   ).not.toBeInTheDocument();
   await userEvent.click(skip);
-  expect(await dialog.findByText("No run was started.")).toBeVisible();
+  expect(
+    await dialog.findByText(
+      "The budget changed and this request did not start a run. Review the plan before starting.",
+    ),
+  ).toBeVisible();
+  expect(dialog.queryByText("A run may have started.")).not.toBeInTheDocument();
   expect(submissions[2]).toMatchObject({
     budget_confirmation: "2." + "a".repeat(64),
     session_id: submissions[0]?.session_id,
@@ -255,4 +278,18 @@ it("previews each scene and waits for the explicit budget choice", async () => {
     skip_no_room: true,
     anchor: { scene_ids: ["a", "c", "d", "e"] },
   });
+  expect(submissions).toHaveLength(3);
+  const start = dialog.getByRole("button", { name: "Start adaptation" });
+  await waitFor(() => expect(start).toBeEnabled());
+  await userEvent.click(start);
+  expect(
+    await dialog.findByText(
+      "The chosen prose or other material to send changed. This request did not start a run. Review the new plan.",
+    ),
+  ).toBeVisible();
+  expect(
+    dialog.queryByText("Look for a previous run."),
+  ).not.toBeInTheDocument();
+  expect(submissions).toHaveLength(4);
+  expect(submissions[3]?.budget_confirmation).toBeUndefined();
 });

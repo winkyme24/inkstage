@@ -839,7 +839,7 @@ async def test_screenplay_submission_is_pinned_and_recovers_without_replaying(
     }
     token = str(uuid4())
     payload = adaptation_body([scene], session_id=token, scene_submission=submission)
-    await send(
+    changed = await send(
         client,
         "POST",
         endpoint,
@@ -849,6 +849,7 @@ async def test_screenplay_submission_is_pinned_and_recovers_without_replaying(
             "scene_submission": {**submission, "context_digest": "0" * 64},
         },
     )
+    assert changed["error"]["params"]["context_changed"] is True
     assert not fake.requests
     run = await send(client, "POST", endpoint, status=202, json=payload)
     result = await terminal(client, f"{endpoint}/{run['id']}")

@@ -21,6 +21,7 @@ import {
   draftText,
   eraseVersion,
   loadProse,
+  loadVersion,
   listVersions,
   proseFields,
   proseLimit,
@@ -280,18 +281,39 @@ function DraftEditor({
       return "retry";
     },
   });
-  const length = Array.from(editor.values.text).length;
+  const seedId =
+    editor.base.revision === 0 && !editor.draft
+      ? scene.chosen_version_id
+      : undefined;
+  const seed = useQuery({
+    queryKey: sceneKeys.version(project.id, scene.id, seedId ?? "", format),
+    enabled: Boolean(seedId),
+    queryFn: ({ signal }) =>
+      loadVersion(api, project.id, scene.id, seedId!, signal, format),
+  });
+  const draftTextShown =
+    seedId && seed.data ? seed.data.content.text : editor.values.text;
+  const draftParents =
+    seedId && seed.data ? [seedId] : editor.values.parent_ids;
+  const length = Array.from(draftTextShown).length;
   const tooLong = length > proseLimit;
   const chosen = versions.data?.find(
     ({ id }) => id === scene.chosen_version_id,
   );
+  const canChooseDraft =
+    !tooLong &&
+    length > 0 &&
+    !seedId &&
+    (!scene.chosen_version_id || Boolean(chosen));
   const chosenNumber =
     chosen &&
     t("scenes:versionNumber", {
       number: chosen.version_number,
     });
-  const parents = editor.values.parent_ids.map((id) =>
-    versions.data?.find((version) => version.id === id),
+  const parents = draftParents.map((id) =>
+    seedId === id && seed.data
+      ? seed.data
+      : versions.data?.find((version) => version.id === id),
   );
   const draftOrigin = parents.some((parent) => !parent)
     ? t("scenes:draftOriginUnknown")
@@ -365,7 +387,11 @@ function DraftEditor({
         if (confirmed.reason === "conflict") void editor.save();
         return false;
       }
-      const { text } = confirmed.record;
+      if (seedId && !seed.data && confirmed.record.revision === 0) return false;
+      const text =
+        confirmed.record.revision === 0 && seedId && seed.data
+          ? seed.data.content.text
+          : confirmed.record.text;
       const position = useCursor
         ? Math.min(cursor.current ?? text.length, text.length)
         : text.length;
@@ -799,8 +825,17 @@ function DraftEditor({
           headingLeading={
             <div className={styles.draftOrigin}>
               <span>{draftOrigin}</span>
-              {editor.status.state === "idle" && (
-                <span role="status">{t("patterns:saved")}</span>
+              {seedId && seed.data ? (
+                <span>
+                  {t("scenes:draftStartsFromChosen", {
+                    number: seed.data.version_number,
+                  })}
+                </span>
+              ) : (
+                !seedId &&
+                editor.status.state === "idle" && (
+                  <span role="status">{t("patterns:saved")}</span>
+                )
               )}
             </div>
           }
@@ -812,13 +847,17 @@ function DraftEditor({
               {!mixing && format !== "screenplay" && (
                 <>
                   <QuietAction
-                    disabled={tooLong || !length || editOpening}
+                    disabled={
+                      tooLong || !length || editOpening || Boolean(seedId)
+                    }
                     onClick={() => void startDraftEdit("scene_revise")}
                   >
                     {t("scenes:reviseText")}
                   </QuietAction>
                   <QuietAction
-                    disabled={tooLong || !length || editOpening}
+                    disabled={
+                      tooLong || !length || editOpening || Boolean(seedId)
+                    }
                     onClick={() => void startDraftEdit("scene_continue")}
                   >
                     {t("scenes:continueText")}
@@ -836,14 +875,14 @@ function DraftEditor({
                 </QuietAction>
               )}
               <QuietAction
-                disabled={tooLong || !length}
+                disabled={tooLong || !length || Boolean(seedId)}
                 onClick={() => open({ kind: "save" })}
               >
                 {t("scenes:saveVersion")}
               </QuietAction>
               {!scene.draft_differs && (
                 <PrimaryAction
-                  disabled={tooLong || !length}
+                  disabled={!canChooseDraft}
                   onClick={() => open({ kind: "chooseDraft" })}
                 >
                   {t("scenes:chooseDraft")}
@@ -876,7 +915,7 @@ function DraftEditor({
                     : t("scenes:restoreChosen")}
                 </QuietAction>
                 <PrimaryAction
-                  disabled={tooLong || !length}
+                  disabled={!canChooseDraft}
                   onClick={() => open({ kind: "chooseDraft" })}
                 >
                   {t("scenes:chooseDraft")}
@@ -902,6 +941,16 @@ function DraftEditor({
               {tooLong && (
                 <Notice tone="warning">{t("scenes:proseTooLong")}</Notice>
               )}
+              {seedId &&
+                !seed.data &&
+                (seed.error ? (
+                  <ErrorState
+                    message={seed.error.message}
+                    retry={() => void seed.refetch()}
+                  />
+                ) : (
+                  <LoadingState />
+                ))}
               {cleanedPaste && (
                 <Notice tone="warning">
                   {t("scenes:proseControlsCleaned")}
@@ -917,7 +966,8 @@ function DraftEditor({
                   rows={1}
                   aria-describedby={countId}
                   aria-invalid={tooLong || undefined}
-                  value={editor.values.text}
+                  value={draftTextShown}
+                  disabled={Boolean(seedId && !seed.data)}
                   onSelect={rememberCursor}
                   onInput={rememberCursor}
                   onCompositionEnd={rememberCursor}
@@ -946,19 +996,14 @@ function DraftEditor({
                     editor.stage({
                       text: event.currentTarget.value,
                       parent_ids: mixParent.current
-                        ? [
-                            ...new Set([
-                              ...editor.values.parent_ids,
-                              mixParent.current,
-                            ]),
-                          ]
-                        : editor.values.parent_ids,
+                        ? [...new Set([...draftParents, mixParent.current])]
+                        : draftParents,
                     });
                   }}
                 />
                 {!nativeProseGrowth && (
                   <div aria-hidden="true" className={styles.proseMirror}>
-                    {editor.values.text}
+                    {draftTextShown}
                     {"\u00a0"}
                   </div>
                 )}
@@ -1007,6 +1052,16 @@ function DraftEditor({
               })}
             </p>
           )}
+          {action.kind === "chooseDraft" &&
+            chosen &&
+            length * 2 < chosen.char_count && (
+              <Notice tone="warning">
+                {t("scenes:shorterDraft", {
+                  current: chosen.char_count,
+                  draft: length,
+                })}
+              </Notice>
+            )}
           {action.kind === "erase" && (
             <ErasureWarning screenplay={format === "screenplay"} />
           )}

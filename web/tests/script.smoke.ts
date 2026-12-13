@@ -117,6 +117,7 @@ test("adapts a screenplay once, protects prose, checks changes and exports", asy
     await expect(page.getByRole("region", { name: "选定正文" })).toContainText(
       "旗绳绷紧了。",
     );
+    await expect(page.getByText(/集没有选定剧本/u)).toBeVisible();
     const order = await page
       .getByRole("navigation", { name: "剧本阅读顺序" })
       .boundingBox();
@@ -202,18 +203,6 @@ test("adapts a screenplay once, protects prose, checks changes and exports", asy
     ).toBeVisible();
     await page.reload();
     await expect(newScript).toBeVisible();
-    await page.getByRole("button", { name: "用作工作稿", exact: true }).click();
-    await page
-      .getByRole("dialog")
-      .getByRole("button", { name: "用作工作稿", exact: true })
-      .click();
-    await expect(
-      page.getByRole("textbox", { name: "剧本工作稿 · 改过的" }),
-    ).toHaveValue(/旗绳轻碰木杆/u);
-    await page
-      .getByRole("navigation", { name: "剧本视图" })
-      .getByRole("button", { name: "原文与剧本" })
-      .click();
     await page.getByRole("button", { name: "选定", exact: true }).click();
     await page
       .getByRole("dialog")
@@ -226,9 +215,33 @@ test("adapts a screenplay once, protects prose, checks changes and exports", asy
       .getByRole("navigation", { name: "剧本视图" })
       .getByRole("button", { name: "改稿", exact: true })
       .click();
-    await page
-      .getByRole("textbox", { name: "剧本工作稿 · 改过的" })
-      .fill("△ 远处的旗被风吹动。");
+    const scriptDraft = page.getByRole("textbox", {
+      name: "剧本工作稿 · 改过的",
+    });
+    await expect(scriptDraft).toHaveValue(/旗绳轻碰木杆/u);
+    const startingText = await scriptDraft.inputValue();
+    const readScriptDraft = async () =>
+      (await (
+        await page.request.get(sceneApi + "/draft?format=screenplay")
+      ).json()) as Schema["DraftResponse"];
+    expect(await readScriptDraft()).toMatchObject({ revision: 0, text: "" });
+    const chosen = (await (
+      await page.request.get(sceneApi + "/adaptations/screenplay")
+    ).json()) as Schema["ScreenplayState"];
+    await scriptDraft.fill(startingText + "\n△ 远处的旗被风吹动。");
+    await expect.poll(readScriptDraft).toMatchObject({
+      parent_ids: [chosen.chosen_version_id],
+      text: startingText + "\n△ 远处的旗被风吹动。",
+    });
+    await scriptDraft.fill("等。");
+    await page.getByRole("button", { name: "选定工作稿", exact: true }).click();
+    await expect(
+      dialog.getByText(
+        `选定稿有 ${Array.from(startingText).length} 字，工作稿有 2 字。`,
+        { exact: false },
+      ),
+    ).toBeVisible();
+    await dialog.getByRole("button", { name: "取消", exact: true }).click();
     await expect
       .poll(
         async () =>
@@ -238,7 +251,7 @@ test("adapts a screenplay once, protects prose, checks changes and exports", asy
             ).json()) as Schema["DraftResponse"]
           ).text,
       )
-      .toBe("△ 远处的旗被风吹动。");
+      .toBe("等。");
     expect(
       (
         (await (
@@ -299,6 +312,14 @@ test("adapts a screenplay once, protects prose, checks changes and exports", asy
     await earlier.selectOption({ index: 1 });
     await expect(result).toContainText("The voice needs a visible action.");
     expect(accepted).toBe(2);
+    await expect(page.getByText("导出用选定的第 1 版。")).toBeVisible();
+    await page.getByRole("button", { name: "用作工作稿", exact: true }).click();
+    await dialog
+      .getByRole("button", { name: "用作工作稿", exact: true })
+      .click();
+    await expect(
+      page.getByRole("textbox", { name: "剧本工作稿 · 改过的" }),
+    ).toHaveValue(/旗绳轻碰木杆/u);
   } finally {
     await expect(await page.request.delete(api)).toBeOK();
   }

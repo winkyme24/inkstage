@@ -16,7 +16,12 @@ import { ErrorState, LoadingState } from "../../shared/RegionStates";
 import { isActiveRun, useRunPoller } from "../../shared/useRunPoller";
 import { useApi } from "../../shell/api-context";
 import { useSignedInUser } from "../../shell/user-context";
-import { readSceneRun, SceneRunCost, stopSceneRun } from "../scenes/public";
+import {
+  listDeletedScenes,
+  readSceneRun,
+  SceneRunCost,
+  stopSceneRun,
+} from "../scenes/public";
 import {
   latestRun,
   listScriptRuns,
@@ -375,7 +380,15 @@ export function ScriptRuns({
         if (error.status > 0 && error.status < 500) {
           setFailure(error.message);
           remember();
-          if (error.code === "scenes.budget_confirmation_stale") {
+          if (
+            error.code === "scenes.budget_confirmation_stale" ||
+            error.params.context_changed === true
+          ) {
+            setFailure(
+              error.params.context_changed === true
+                ? t("script:contextChanged")
+                : t("script:budgetNoLongerApplies"),
+            );
             setQuestion(undefined);
             setRequoted(true);
             void preview.refetch();
@@ -434,6 +447,14 @@ export function ScriptRuns({
           leftOut: false,
         }))
         .sort((a, b) => (a.number || Infinity) - (b.number || Infinity));
+  const deleted = useQuery({
+    queryKey: scriptKeys.deletedScenes(project),
+    enabled: results.some(({ id }) => !names.has(id)),
+    queryFn: ({ signal }) => listDeletedScenes(api, project, signal),
+  });
+  const deletedNames = new Map(
+    deleted.data?.map(({ id, title }) => [id, title]),
+  );
   const budgetCount = question?.budget.length ?? 0;
   const noRoomCount = question?.noRoom.length ?? 0;
   const otherCalls = (checked?.calls ?? 0) - budgetCount;
@@ -544,14 +565,15 @@ export function ScriptRuns({
             })}
           </strong>
           <span>
-            {remaining.length > 0 ? (
-              remainingEstimate ? (
-                t("script:remainingEstimate", remainingEstimate)
-              ) : (
-                t("script:remainingUnknown", { count: remaining.length })
-              )
-            ) : (
-              <SceneRunCost {...summary} active />
+            <SceneRunCost {...summary} active />
+            {remaining.length > 0 && (
+              <>
+                {" "}
+                ·{" "}
+                {remainingEstimate
+                  ? t("script:remainingEstimate", remainingEstimate)
+                  : t("script:remainingUnknown", { count: remaining.length })}
+              </>
             )}
           </span>
           <QuietAction disabled={busy} onClick={() => void cancel()}>
@@ -650,7 +672,9 @@ export function ScriptRuns({
                     <div className={styles.resultRow}>
                       <span>{number || ""}</span>
                       <strong>
-                        {names.get(id) ?? t("script:unavailableScene")}
+                        {names.get(id) ??
+                          deletedNames.get(id) ??
+                          t("script:unavailableScene")}
                       </strong>
                       <span>
                         {outcome

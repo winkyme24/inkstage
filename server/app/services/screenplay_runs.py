@@ -475,7 +475,7 @@ async def prepare_screenplay_generation(
     if expected_context is not None and expected_context != batch_digest(
         available, no_room, omitted, tier
     ):
-        raise AppError("scenes.submission_changed", 409)
+        raise AppError("scenes.submission_changed", 409, {"context_changed": True})
     pricing_status = batch_pricing(available)
     writing = Writing.model_validate(store.project.writing, context=STORED_TEXT)
     skipped = await confirm_screenplay_budget(

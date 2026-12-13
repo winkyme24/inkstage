@@ -44,6 +44,8 @@
   "exportsVersion": "工作稿与选定正文不同，导出用{{version}}。",
   "restoreChosen": "把工作稿恢复为选定正文",
   "choiceExport": "「{{title}}」· {{source}} · {{origin}} · {{length}}。导出时，这一场会使用这份文字。",
+  "draftStartsFromChosen": "从选定的第 {{number, number}} 版开始",
+  "shorterDraft": "选定稿有 {{current, number}} 字，工作稿有 {{draft, number}} 字。选定工作稿后，导出的整场都会使用这份工作稿。",
   "versionHeading": "版本与来源",
   "versionLength": "字数",
   "whySaved": "保存缘由",
