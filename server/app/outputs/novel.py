@@ -5,10 +5,12 @@ from io import BytesIO, StringIO
 from uuid import UUID
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from app.core.errors import AppError
 from app.outputs.contracts import (
     DOCX_MEDIA_TYPE,
     EPUB_MEDIA_TYPE,
     ChapterLength,
+    ContentsChapter,
     ExportOptions,
     FileFormat,
     OutputContext,
@@ -53,13 +55,91 @@ class NovelPlan:
     unplaced: list[AssemblyScene]
     report: OutputReport
 
+    def selection(
+        self, ctx: OutputContext, options: ExportOptions
+    ) -> tuple[int, list[NovelChapter], list[AssemblyScene], OutputReport]:
+        if options.first_scene is not None or options.last_scene is not None:
+            if (
+                options.first_scene is None
+                or options.last_scene is None
+                or options.first is not None
+                or options.last is not None
+            ):
+                raise invalid_field("query.first_scene", "export_range")
+            indices = {chapter.id: i for i, chapter in enumerate(self.chapters, 1)}
+            first = indices.get(options.first_scene)
+            last = indices.get(options.last_scene)
+            if first is None or last is None or first > last:
+                raise AppError("export.range_changed", 409)
+        else:
+            if options.first is None and options.last is None:
+                return 1, self.chapters, self.unplaced, self.report
+            first = options.first if options.first is not None else 1
+            last = options.last if options.last is not None else len(self.chapters)
+            if not 1 <= first <= last <= len(self.chapters):
+                raise invalid_field("query.from", "export_range")
+        selected = self.chapters[first - 1 : last]
+        ids = {scene.id for chapter in selected for scene in chapter.scenes}
+        volume_ids = {chapter.volume[0] for chapter in selected if chapter.volume}
+        report = self.report
+        lengths = report.chapters[first - 1 : last]
+        assert ctx.assembly is not None
+        positions = {scene: i for i, scene in enumerate(ctx.assembly.placed_ids)}
+        start = positions[selected[0].id] if first > 1 else 0
+        stop = (
+            positions[self.chapters[last].id]
+            if last < len(self.chapters)
+            else len(positions)
+        )
+        return (
+            first,
+            selected,
+            [],
+            OutputReport(
+                layout_revision=report.layout_revision,
+                missing_text=report.missing_text,
+                not_chosen=[scene for scene in report.not_chosen if scene in ids],
+                draft_differs=[scene for scene in report.draft_differs if scene in ids],
+                unfinished=[scene for scene in report.unfinished if scene in ids],
+                left_out=[
+                    scene
+                    for scene in report.left_out
+                    if start <= positions.get(scene, -1) < stop
+                ],
+                empty_chapters=[
+                    scene for scene in report.empty_chapters if scene in ids
+                ],
+                heading_numbers=[
+                    row
+                    for row in report.heading_numbers
+                    if row.scene_id in ids
+                    or (row.kind == "volume" and row.scene_id in volume_ids)
+                ],
+                punctuation=[row for row in report.punctuation if row.scene_id in ids],
+                removed_characters=[
+                    row
+                    for row in report.removed_characters
+                    if row.scene_id is None
+                    or row.scene_id in ids
+                    or (row.field == "volume_heading" and row.scene_id in volume_ids)
+                ],
+                chapters=lengths,
+                contents=report.contents[first - 1 : last],
+                characters=sum(row.characters for row in lengths),
+            ),
+        )
+
 
 def analyse(ctx: OutputContext) -> NovelPlan:
     settings = ctx.settings
     assert isinstance(settings, NovelLayoutSettings)
     assembly = ctx.assembly
     assert assembly is not None
-    report = OutputReport(**assembly.report.model_dump())
+    report = OutputReport(
+        **assembly.report.model_dump(),
+        layout_revision=ctx.layout_revision,
+        missing_text=settings.missing_text,
+    )
     marks = {mark.scene_id: mark for mark in ctx.marks}
     scenes = assembly.scenes
     groups = chapters(
@@ -186,6 +266,16 @@ def analyse(ctx: OutputContext) -> NovelPlan:
         ChapterLength(scene_id=scene_id, characters=length)
         for scene_id, length in lengths.items()
     ]
+    report.contents = [
+        ContentsChapter(
+            scene_id=chapter.id,
+            heading=file_text(chapter.heading),
+            volume_id=chapter.volume[0] if chapter.volume else None,
+            volume_heading=file_text(chapter.volume[1]) if chapter.volume else None,
+            scenes=[scene.id for scene in chapter.scenes],
+        )
+        for chapter in by_id.values()
+    ]
     return NovelPlan(list(by_id.values()), unplaced, report)
 
 
@@ -263,8 +353,10 @@ class NovelOutput:
         formats=("txt", "markdown", "docx", "epub"),
     )
 
-    def report(self, ctx: OutputContext) -> OutputReport:
-        return analyse(ctx).report
+    def report(
+        self, ctx: OutputContext, options: ExportOptions | None = None
+    ) -> OutputReport:
+        return analyse(ctx).selection(ctx, options or ExportOptions())[3]
 
     def render(
         self, ctx: OutputContext, format: FileFormat, options: ExportOptions
@@ -272,16 +364,7 @@ class NovelOutput:
         plan = analyse(ctx)
         settings = ctx.settings
         assert isinstance(settings, NovelLayoutSettings)
-        chapters_to_export = plan.chapters
-        ranged = options.first is not None or options.last is not None
-        first = 1
-        if ranged:
-            first = options.first if options.first is not None else 1
-            last = options.last if options.last is not None else len(plan.chapters)
-            if not 1 <= first <= last <= len(plan.chapters):
-                raise invalid_field("query.from", "export_range")
-            chapters_to_export = plan.chapters[first - 1 : last]
-        unplaced = [] if ranged else plan.unplaced
+        first, chapters_to_export, unplaced, report = plan.selection(ctx, options)
         marks = {mark.scene_id: mark for mark in ctx.marks}
         if options.split:
             if format != "txt":
@@ -323,7 +406,7 @@ class NovelOutput:
                         ),
                     )
             return RenderedOutput(
-                archive.getvalue(), "application/zip", "novel.zip", plan.report
+                archive.getvalue(), "application/zip", "novel.zip", report
             )
         if format in {"docx", "epub"}:
             book = publication(ctx, chapters_to_export, unplaced, marks)
@@ -332,10 +415,10 @@ class NovelOutput:
                     write_word(book),
                     DOCX_MEDIA_TYPE,
                     "novel.docx",
-                    plan.report,
+                    report,
                 )
             return RenderedOutput(
-                write_epub(book), EPUB_MEDIA_TYPE, "novel.epub", plan.report
+                write_epub(book), EPUB_MEDIA_TYPE, "novel.epub", report
             )
         media = (
             "text/markdown; charset=utf-8"
@@ -347,7 +430,7 @@ class NovelOutput:
             render_book(ctx, format, chapters_to_export, unplaced, marks=marks),
             media,
             filename,
-            plan.report,
+            report,
         )
 
 

@@ -107,6 +107,69 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
+it("stages an undo against its own confirmed save before React renders it", async () => {
+  await initializeI18n("en");
+  const store = new DraftStore("sample-tab", backingStorage()().storage);
+  const first = deferred<RecordValue>();
+  const inserted = { body: "Server text with a paragraph", revision: 2 };
+  const write = vi.fn<(draft: Draft<Fields>) => Promise<RecordValue>>();
+  write.mockImplementationOnce(() => first.promise);
+  write.mockResolvedValueOnce({ ...snapshot, revision: 3 });
+  const view = editor(store, async () => inserted, write);
+  act(() => view.result.current.update("body", inserted.body));
+  const beforeConfirmation = view.result.current;
+  await act(async () => {
+    const saving = beforeConfirmation.save();
+    first.resolve(inserted);
+    expect(await saving).toBe(true);
+    beforeConfirmation.update("body", snapshot.body);
+    expect(await beforeConfirmation.save()).toBe(true);
+  });
+  expect(write.mock.calls.map(([draft]) => draft.revision)).toEqual([1, 2]);
+  expect(view.result.current.values.body).toBe(snapshot.body);
+});
+
+it("shows the fetched record when a sign-out save was confirmed through the store", async () => {
+  await initializeI18n("en");
+  const store = new DraftStore("sample-tab", backingStorage()().storage);
+  const fromAnotherWindow = {
+    body: "New text from another window",
+    revision: 3,
+  };
+  let server = fromAnotherWindow;
+  registerDraftWriter(scope.resource, async () => 2);
+  const write = vi.fn(async (draft: Draft<Fields>) => {
+    if (draft.revision !== server.revision)
+      throw new ApiError(409, "revision_conflict", "Conflict");
+    server = { body: draft.fields.body!, revision: server.revision + 1 };
+    return server;
+  });
+  const view = editor(store, async () => server, write, snapshot, {
+    automatic: true,
+  });
+  act(() => view.result.current.update("body", "Text saved at sign-out"));
+  await act(async () => {
+    expect(await store.flush(scope.accountId, unusedApi)).toEqual([]);
+    expect(await view.result.current.flushDraft()).toEqual({
+      status: "confirmed",
+      record: fromAnotherWindow,
+    });
+  });
+  expect(view.result.current.base).toEqual(fromAnotherWindow);
+  expect(view.result.current.values.body).toBe(fromAnotherWindow.body);
+
+  const latest = { body: "Another edit", revision: 4 };
+  server = latest;
+  act(() => view.result.current.update("body", "Local edit"));
+  await act(async () => {
+    expect(await view.result.current.save()).toBe(false);
+  });
+  expect(view.result.current.conflict.current).toEqual(latest);
+  expect(view.result.current.conflict.open).toBe(true);
+  expect(server).toEqual(latest);
+  view.unmount();
+});
+
 it("keeps the latest confirmation when an older record arrives or a draft is discarded", async () => {
   await initializeI18n("en");
   const store = new DraftStore("sample-tab", backingStorage()().storage);

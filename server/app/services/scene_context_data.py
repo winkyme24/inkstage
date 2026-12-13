@@ -9,6 +9,7 @@ from app.core.user_text import UserText
 from app.services.entity_data import StrictFields
 from app.services.scene_data import (
     ContextCut,
+    Digest,
     DraftRevision,
     SceneLength,
     Size,
@@ -91,6 +92,7 @@ class SceneCostEstimate(StrictFields):
 
 class ContextSizePreview(StrictFields):
     context_size: Size
+    context_digest: Digest
     available: bool
     common_characters: int
     limit: int
