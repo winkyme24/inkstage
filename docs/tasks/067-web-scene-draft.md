@@ -28,6 +28,8 @@ Use the shared draft store and `useDraftedRecord`, conflict and confirmation dia
 
 Test revisions and both archive paths with two windows, including randomized recovery sequences, failed and lost responses, reload, session expiry, long and oversized text, and Chinese composition. Exercise all draft-dependent actions, deletion, restoration, erasure, outline links and the four export report cases. Check real browser behavior and capture the main states in both languages.
 
+The scene plan can save notes up to 30,000 characters, as specified in section 7. The separate 4,000-character cap in section 4 applies to notes used for model preview and generation. The plan editor retains the storage limit and the API is unchanged.
+
 ## Follow-ups
 
 F-S2 owns model runs, comparison, paragraph picking and cost.

@@ -49,10 +49,6 @@ const referenceFields = [
   "extra_card_ids",
 ] as const;
 
-function sameValue(first: unknown, second: unknown) {
-  return JSON.stringify(first) === JSON.stringify(second);
-}
-
 function cardReferences(fields: PlanFields) {
   return [
     ...fields.cast.map(({ character_id }) => character_id),
@@ -134,14 +130,12 @@ export function ScenePlan({
   const formElement = useRef<HTMLFormElement>(null);
   const ids = Array.from(new Set(cardReferences(form.values)));
   const savedPlan = review ? planFields(review) : undefined;
-  const reviewIds = savedPlan ? cardReferences(savedPlan) : [];
-  const queriedIds = Array.from(new Set([...ids, ...reviewIds]));
   const differingCardIds = savedPlan
     ? new Set(
         referenceFields.flatMap((key) => {
           const mine = form.values[key];
           const saved = savedPlan[key];
-          if (sameValue(mine, saved)) return [];
+          if (!form.differsFromSaved(key, saved)) return [];
           if (key === "cast")
             return [...form.values.cast, ...savedPlan.cast].map(
               ({ character_id }) => character_id,
@@ -152,6 +146,7 @@ export function ScenePlan({
         }),
       )
     : new Set<string>();
+  const queriedIds = Array.from(new Set([...ids, ...differingCardIds]));
   const cards = useQueries({
     queries: queriedIds.map((id) => ({
       queryKey: sceneKeys.card(project.id, id),
@@ -240,7 +235,7 @@ export function ScenePlan({
       label: string,
       format: (value: PlanFields[Key]) => string,
     ) {
-      if (!sameValue(form.values[key], saved[key]))
+      if (form.differsFromSaved(key, saved[key]))
         fields.push({
           label,
           mine: format(form.values[key]),

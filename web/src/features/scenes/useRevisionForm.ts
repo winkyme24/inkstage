@@ -192,6 +192,13 @@ export function useRevisionForm<Fields extends DraftFields>({
 
   return {
     values: { ...base.fields, ...draft?.fields } as Fields,
+    differsFromSaved<Key extends keyof Fields>(key: Key, saved: Fields[Key]) {
+      return (
+        draft !== undefined &&
+        Object.hasOwn(draft.fields, key) &&
+        JSON.stringify(draft.fields[key]) !== JSON.stringify(saved)
+      );
+    },
     draft,
     stored,
     error,
