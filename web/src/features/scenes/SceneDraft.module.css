@@ -44,6 +44,20 @@
   margin-inline-start: auto;
 }
 
+.editorBar {
+  padding: var(--space-2) var(--scene-main-inset);
+  border-block-end: var(--border-width) solid var(--color-border);
+}
+
+.editorBar > div {
+  flex: 1;
+  justify-content: flex-end;
+}
+
+.editorBar [role="status"] {
+  margin-inline-end: auto;
+}
+
 .paper {
   inline-size: min(100%, var(--scene-notes-measure));
   margin-inline: auto;

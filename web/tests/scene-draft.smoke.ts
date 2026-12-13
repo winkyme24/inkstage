@@ -21,6 +21,7 @@ const labels = {
     erase: "Erase scene",
     mine: "Use this window’s draft",
     other: "Use the other window’s draft",
+    earlierDraft: "Unsaved text from an earlier window",
     max: /up to 30,000 characters/u,
   },
   "zh-CN": {
@@ -38,6 +39,7 @@ const labels = {
     erase: "抹掉整场",
     mine: "用这个窗口的稿",
     other: "用另一个窗口的稿",
+    earlierDraft: "其他窗口留有未保存的文字",
     max: /最多能保存 30,000 个字符/u,
   },
 } as const;
@@ -103,6 +105,7 @@ for (const locale of ["en", "zh-CN"] as const) {
       const first =
         "井边的风转暖了。陆芒把陶盆移进门廊，给路过的人留出半步。\n\n她把铜勺倒扣在台阶上，等它干透。";
       await draft.fill(first);
+      await expect(page.getByText(words.earlierDraft)).toBeHidden();
       await capture(page, locale + "-01-working-draft");
       await confirm(page, words.save);
       await confirm(page, words.choose);
@@ -178,12 +181,15 @@ for (const locale of ["en", "zh-CN"] as const) {
       const url = `/p/${project}/scenes/${scene.id}?view=write`;
       const otherPage = await context.newPage();
       try {
+        await otherPage.setViewportSize({ width: 1366, height: 768 });
         await Promise.all([page.goto(url), otherPage.goto(url)]);
         const here = page.getByRole("textbox", { name: words.draft });
         const there = otherPage.getByRole("textbox", { name: words.draft });
         await expect(there).toBeVisible();
-        const first = "甲窗：一只青陶碗倒扣在窗台上。";
-        const second = "乙窗：信折成四折，放在陶碗下面。";
+        const first =
+          "一只青陶碗倒扣在窗台上。雨停以后，窗框拢着淡淡的水汽。\n\n她掀开碗沿，从底下摸出一张纸。墨迹已经洇开，只剩一个字还看得清。";
+        const second =
+          "信折成四折，放在陶碗下面。她等脚步声出了巷子，才从窗台上把碗挪开。\n\n纸背粘着一片干叶。她捏着叶柄，认出那是井边那棵树上的。";
         await there.fill(second);
         await here.fill(first);
         await here.press("Control+s");

@@ -293,7 +293,12 @@ function DraftEditor({
         </Notice>
       )}
       {submitted && <Notice tone="success">{submitted}</Notice>}
-      <DraftRecovery {...editor.recovery} />
+      <DraftRecovery
+        {...editor.recovery}
+        candidates={editor.recovery.candidates.filter(
+          (entry) => entry.version !== editor.draft?.version,
+        )}
+      />
       {!editor.stored && (
         <Notice tone="warning">{t("scenes:storageFailure")}</Notice>
       )}
@@ -317,6 +322,7 @@ function DraftEditor({
         />
       ) : (
         <EditorFrame
+          headingClassName={styles.editorBar}
           status={editor.status}
           onSave={() => void editor.save()}
           actions={

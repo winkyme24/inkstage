@@ -141,6 +141,7 @@ export function EditorFrame({
   onSave,
   actions,
   children,
+  headingClassName,
   columns = 1,
 }: {
   title?: string;
@@ -150,6 +151,7 @@ export function EditorFrame({
   onSave?: () => void;
   actions?: ReactNode;
   children: ReactNode;
+  headingClassName?: string;
 }) {
   const { t } = useTranslation();
   const composing = useRef(false);
@@ -191,7 +193,11 @@ export function EditorFrame({
       }}
     >
       {metadata && title && <h1 className={styles.editorTitle}>{title}</h1>}
-      <div className={styles.editorHeading}>
+      <div
+        className={[styles.editorHeading, headingClassName]
+          .filter(Boolean)
+          .join(" ")}
+      >
         {metadata ? (
           <div className={styles.editorMetadata}>
             {metadata.path}
