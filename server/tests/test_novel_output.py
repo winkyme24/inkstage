@@ -119,6 +119,33 @@ def test_first_authored_number_does_not_count_as_a_skip_after_generated_numbers(
     assert not exported.report.heading_numbers
 
 
+def test_contents_report_keeps_a_volume_with_unheaded_opening_text():
+    opening = scene(1, "The lamps went out.")
+    chapter = scene(2, "The ferry set off.")
+    ctx = context(
+        [opening, chapter],
+        marks=(
+            LayoutMark(
+                scene_id=opening.id,
+                start="volume",
+                volume_heading="Volume one",
+                heading="",
+            ),
+            LayoutMark(scene_id=chapter.id, start="chapter", heading="The crossing"),
+        ),
+    )
+
+    report = file_output("novel").report(ctx)
+
+    assert [item.heading for item in report.contents] == ["", "The crossing"]
+    assert [item.volume_id for item in report.contents] == [opening.id, opening.id]
+    assert [item.volume_heading for item in report.contents] == [
+        "Volume one",
+        "Volume one",
+    ]
+    assert [item.scenes for item in report.contents] == [[opening.id], [chapter.id]]
+
+
 def test_headings_use_independent_counts_and_keep_exact_author_text():
     data = [scene(i, "Body", title=f"Renamed {i}") for i in range(1, 9)]
     marks = (
