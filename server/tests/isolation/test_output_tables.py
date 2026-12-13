@@ -1,0 +1,225 @@
+from asyncio import to_thread
+from uuid import uuid4
+
+import pytest
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import true
+
+from app.core.config import SERVER_DIR
+from app.core.errors import AppError
+from app.db.models import SceneVersion
+from app.services.bundle_import import import_project, parse_bundle
+from app.services.output_data import LayoutMark, LayoutSettings
+from app.services.output_layouts import OutputLayouts
+from app.services.projects import ProjectChildRepository, project_writer
+from app.services.scene_adaptations import SceneAdaptations
+from app.services.scene_assembly import assemble_scenes
+from app.services.scene_data import DraftText, ScenePlan, VersionText
+from app.services.scene_versions import MissingDraftParents, SceneVersions
+from app.services.scenes import SceneStore
+from tests.isolation.test_assist import configured as configured
+from tests.isolation.test_scene_retention import bundle_for
+from tests.isolation.test_scenes import writer
+
+
+@pytest.mark.parametrize("erased_source", [False, True])
+async def test_bundle_v3_keeps_layouts_formats_and_source(
+    app, configured, erased_source
+):
+    async with writer(app, configured) as (session, project):
+        store = SceneStore(session, project)
+        layouts = OutputLayouts(session, project)
+        prose = SceneVersions(store)
+        screenplay = SceneVersions(store, "screenplay")
+        scene = await store.create(ScenePlan(title="Example scene"), place=True)
+        source = await prose.import_version(
+            scene,
+            uuid4(),
+            VersionText(text="Invented source"),
+            "generated",
+            "generated",
+            [],
+        )
+        imported = await prose._insert_version(
+            scene,
+            VersionText(text="Invented chapter"),
+            "imported",
+            "imported",
+            [],
+            import_id=uuid4(),
+        )
+        await prose.choose(scene.id, imported.id)
+        await prose.save_draft(scene.id, 0, DraftText(text="Prose working text"))
+        chosen = await screenplay.import_version(
+            scene,
+            uuid4(),
+            VersionText(text="Invented screenplay"),
+            "generated",
+            "generated",
+            [],
+            source_version_id=source.id,
+        )
+        omitted = await screenplay.import_version(
+            scene,
+            uuid4(),
+            VersionText(text="Unchosen screenplay"),
+            "generated",
+            "generated",
+            [],
+        )
+        adaptations = SceneAdaptations(session, project)
+        for invalid, pointer in (
+            (chosen.id, prose.choose),
+            (imported.id, screenplay.choose),
+            (chosen.id, adaptations.check),
+        ):
+            with pytest.raises(AppError, match="not_found"):
+                await pointer(scene.id, invalid)
+        await screenplay.choose(scene.id, chosen.id)
+        await adaptations.check(scene.id, source.id)
+        await screenplay.import_draft(
+            scene,
+            DraftText(text="Screenplay working text", parent_ids=[chosen.id]),
+            source_version_id=source.id,
+            missing=MissingDraftParents(),
+        )
+        assert await prose.choice_state(scene.id) == (True, False)
+        assert await screenplay.choice_state(scene.id) == (True, False)
+        assembly = await assemble_scenes(store, format="screenplay", include_text=True)
+        assert assembly.scenes[0].text == "Invented screenplay"
+        with pytest.raises(AppError, match="scenes.version_chosen"):
+            await screenplay.erase_version(scene.id, chosen.id)
+        for form in ("novel", "screenplay"):
+            await layouts.save(
+                form,
+                LayoutSettings(note="Invented layout note"),
+                [
+                    LayoutMark(
+                        scene_id=scene.id,
+                        start="volume",
+                        title="Opening",
+                        volume_heading="Volume heading",
+                    )
+                ],
+                0,
+            )
+        if erased_source:
+            await prose.erase_version(scene.id, source.id)
+        complete = await bundle_for(session, project)
+        assert any(row.id == omitted.id for row in complete.scenes[0].versions)
+        small = await bundle_for(session, project, small=True)
+        assert small.format_version == 3 and small.omitted_generated_versions == 1
+        assert {row.id for row in small.scenes[0].versions} == (
+            {imported.id, chosen.id}
+            if erased_source
+            else {imported.id, chosen.id, source.id}
+        )
+        assert bool(small.dropped_references) is erased_source
+        assert b"import_id" not in small.model_dump_json().encode()
+        # A layout reference outside the bundle is dropped and reported on import.
+        missing = uuid4()
+        small.layouts[0].marks.append(LayoutMark(scene_id=missing, start="chapter"))
+        result = await import_project(
+            session,
+            project.owner_id,
+            parse_bundle(small.model_dump_json().encode()),
+            name=None,
+        )
+        assert result.counts["scene_adaptations"] == 1
+        assert result.counts["output_layouts"] == 2
+        assert missing in {drop.target for drop in result.dropped_references}
+
+    async with project_writer(
+        app.state.write_session_factory, configured[0], result.project_id
+    ) as (session, project):
+        store = SceneStore(session, project)
+        [scene] = await store.list_scenes()
+        prose = SceneVersions(store)
+        screenplay = SceneVersions(store, "screenplay")
+        assert (await prose.get_draft(scene.id)).text == "Prose working text"
+        [chosen] = await screenplay.history(scene.id)
+        draft = await screenplay.get_draft(scene.id)
+        adaptation = await SceneAdaptations(session, project).get(scene.id)
+        assert (
+            chosen.source_version_id
+            == draft.source_version_id
+            == adaptation.checked_version_id
+        )
+        assert adaptation.chosen_version_id == chosen.id
+        assert chosen.id != small.scenes[0].adaptation.chosen_version_id
+        fetched_source = await ProjectChildRepository(
+            session, SceneVersion, project, SceneVersion.format == "prose"
+        ).get(chosen.source_version_id)
+        assert (fetched_source.erased_at is not None) is erased_source
+        assert (
+            await prose.get_version(scene.id, scene.chosen_version_id)
+        ).origin == "imported"
+        assert (
+            await prose.get_version(scene.id, scene.chosen_version_id)
+        ).import_id is None
+        novel = await OutputLayouts(session, project).get("novel")
+        assert [mark.scene_id for mark in novel.marks] == [scene.id]
+        assert novel.marks[0].volume_heading == "Volume heading"
+        assert (await bundle_for(session, project)).scenes[0].erased_source_ids == (
+            [fetched_source.id] if erased_source else []
+        )
+
+
+@pytest.mark.parametrize("format_version", [1, 2])
+async def test_legacy_bundle_still_imports(app, configured, format_version):
+    from app.services.bundle_data import Bundle
+
+    async with writer(app, configured) as (session, project):
+        payload = {
+            "format": "inkstage.bundle",
+            "format_version": format_version,
+            "project": {"name": "Example", "writing_language": "en"},
+        }
+        if format_version == 2:
+            payload["scenes"] = [
+                {
+                    "id": str(uuid4()),
+                    "title": "Earlier scene",
+                    "draft": {"text": "Earlier text"},
+                }
+            ]
+        result = await import_project(
+            session, project.owner_id, Bundle.model_validate(payload), name=None
+        )
+        assert result.counts.get("scene_drafts", 0) == int(format_version == 2)
+        assert "output_layouts" not in result.counts
+
+
+async def test_output_migration_preserves_existing_scene_choices(
+    app, configured, settings
+):
+    async with writer(app, configured) as (session, project):
+        store = SceneStore(session, project)
+        scene = await store.create(ScenePlan(title="Existing scene"))
+        versions = SceneVersions(store)
+        await versions.save_draft(scene.id, 0, DraftText(text="Invented existing text"))
+        chosen = await versions.choose_draft(scene.id, 1)
+        scene_id, chosen_id = scene.id, chosen.id
+    await app.state.session_factory.kw["bind"].dispose()
+    config = Config(str(SERVER_DIR / "alembic.ini"))
+    with pytest.MonkeyPatch.context() as env:
+        env.setenv("INKSTAGE_DATABASE_URL", settings.database_url)
+        env.setenv("INKSTAGE_DATA_DIR", str(settings.data_dir))
+        await to_thread(command.downgrade, config, "0015")
+        await to_thread(command.upgrade, config, "head")
+        await to_thread(command.check, config)
+    async with writer(app, configured) as (session, project):
+        store = SceneStore(session, project)
+        assert (await store.live.get(scene_id)).chosen_version_id == chosen_id
+        assert (
+            await SceneVersions(store).get_draft(scene_id)
+        ).text == "Invented existing text"
+        assert (
+            len(
+                await ProjectChildRepository(
+                    session, SceneVersion, project, true()
+                ).list()
+            )
+            == 1
+        )

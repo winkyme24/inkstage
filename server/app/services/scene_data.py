@@ -11,11 +11,13 @@ type SceneTitle = Annotated[UserText, Field(min_length=1, max_length=200)]
 type SceneLength = Annotated[StrictInt, Field(ge=1, le=8000)]
 type ScenePosition = Annotated[StrictInt, Field(ge=1, le=2**63 - 1)]
 type SceneBudget = Annotated[StrictInt, Field(ge=0, le=2**63 - 1)]
-type Origin = Literal["generated", "author", "edited", "mixed"]
+type VersionFormat = Literal["prose", "screenplay"]
+VERSION_FORMATS: tuple[VersionFormat, ...] = ("prose", "screenplay")
+type Origin = Literal["generated", "author", "edited", "mixed", "imported"]
 type DraftOrigin = Literal["author", "edited", "mixed"]
 type DraftMoment = Literal["kept", "chosen", "before_replace", "conflict", "base"]
 type SavedAs = Literal[
-    "generated", "kept", "chosen", "before_replace", "conflict", "base"
+    "generated", "kept", "chosen", "before_replace", "conflict", "base", "imported"
 ]
 type Flavour = Literal["expected", "surprise"]
 type Stop = Literal["max_tokens", "cancelled", "failed", "interrupted"]

@@ -14,6 +14,7 @@ from app.db.types import nusd_to_usd_str
 from app.services.entity_data import RevisionNumber, StrictFields, invalid_field
 from app.services.output_data import LayoutChange
 from app.services.projects import project_repository, project_writer
+from app.services.scene_adaptations import SceneAdaptations
 from app.services.scene_assembly import AssemblyReport, assemble_scenes
 from app.services.scene_data import (
     CastEntry,
@@ -30,6 +31,7 @@ from app.services.scene_data import (
     ScenePlanPatch,
     SceneStatus,
     Stop,
+    VersionFormat,
     VersionText,
 )
 from app.services.scene_versions import SceneVersions
@@ -72,6 +74,8 @@ class VersionSummary(BaseModel):
 
     id: UUID
     scene_id: UUID
+    format: VersionFormat
+    source_version_id: UUID | None
     origin: Origin
     saved_as: SavedAs
     parent_ids: list[UUID]
@@ -193,21 +197,38 @@ ReadStore = Annotated[SceneStore, Depends(read_store)]
 WriteStore = Annotated[SceneStore, Depends(write_store, scope="function")]
 
 
-async def detail(store: SceneStore, scene: Scene) -> SceneDetail:
+async def detail(
+    store: SceneStore, scene: Scene, format: VersionFormat = "prose"
+) -> SceneDetail:
     deleted = scene.deleted_at is not None
     plan, missing_cards = await store.plan_with_missing(scene.id, deleted=deleted)
-    report = (await assemble_scenes(store, selected={scene.id}, deleted=deleted)).report
+    report = (
+        await assemble_scenes(
+            store, selected={scene.id}, deleted=deleted, format=format
+        )
+    ).report
+    chosen_id = scene.chosen_version_id
+    if format == "screenplay":
+        adaptation = await SceneAdaptations(store.session, store.project).get(scene.id)
+        chosen_id = adaptation.chosen_version_id if adaptation else None
     return SceneDetail(
         **SceneSummary.model_validate(scene).model_dump(
-            exclude={"outline_node_ids", "draft_differs", "chosen_unfinished"}
+            exclude={
+                "outline_node_ids",
+                "draft_differs",
+                "chosen_unfinished",
+                "chosen_version_id",
+            }
         ),
         outline_node_ids=plan.outline_node_ids,
         draft_differs=bool(report.draft_differs),
         chosen_unfinished=bool(report.unfinished),
+        chosen_version_id=chosen_id,
         place_id=plan.place_id,
         cast=plan.cast,
         missing_cards=missing_cards,
         brief=plan.brief,
+        layout_changes=store.layout_changes,
         budget_usd=nusd_to_usd_str(scene.budget_nusd)
         if scene.budget_nusd is not None
         else None,
@@ -252,10 +273,12 @@ async def list_scenes(store: ReadStore, deleted: bool = False) -> list[SceneSumm
 
 @router.get("/assembly")
 async def assembly_report(
-    store: ReadStore, scene_id: Annotated[list[UUID] | None, Query()] = None
+    store: ReadStore,
+    scene_id: Annotated[list[UUID] | None, Query()] = None,
+    format: VersionFormat = "prose",
 ) -> AssemblyReport:
     selected = set(scene_id) if scene_id is not None else None
-    return (await assemble_scenes(store, selected=selected)).report
+    return (await assemble_scenes(store, selected=selected, format=format)).report
 
 
 @router.post("", status_code=201)
@@ -305,7 +328,7 @@ async def delete_scene(
     store: WriteStore,
 ) -> LayoutChanges:
     await store.delete(scene_id, revision)
-    return LayoutChanges()
+    return LayoutChanges(layout_changes=store.layout_changes)
 
 
 @router.post("/{scene_id}/restore")
@@ -322,27 +345,33 @@ async def erase_scene(scene_id: UUID, data: SceneRevision, store: WriteStore) ->
 
 @router.get("/{scene_id}/draft")
 async def get_draft(
-    scene_id: UUID, store: ReadStore, deleted: bool = False
+    scene_id: UUID,
+    store: ReadStore,
+    deleted: bool = False,
+    format: VersionFormat = "prose",
 ) -> DraftResponse:
     return draft_response(
-        await SceneVersions(store).get_draft(scene_id, deleted=deleted)
+        await SceneVersions(store, format).get_draft(scene_id, deleted=deleted)
     )
 
 
 @router.put("/{scene_id}/draft")
 async def save_draft(
-    scene_id: UUID, data: SaveDraft, store: WriteStore
+    scene_id: UUID, data: SaveDraft, store: WriteStore, format: VersionFormat = "prose"
 ) -> DraftResponse:
     return draft_response(
-        await SceneVersions(store).save_draft(scene_id, data.revision, data)
+        await SceneVersions(store, format).save_draft(scene_id, data.revision, data)
     )
 
 
 @router.post("/{scene_id}/draft/replace")
 async def replace_draft(
-    scene_id: UUID, data: DraftVersionSource | DraftTextSource, store: WriteStore
+    scene_id: UUID,
+    data: DraftVersionSource | DraftTextSource,
+    store: WriteStore,
+    format: VersionFormat = "prose",
 ) -> ConflictReplacement | DraftResponse:
-    versions = SceneVersions(store)
+    versions = SceneVersions(store, format)
     if isinstance(data, DraftVersionSource):
         return draft_response(
             await versions.replace_draft(
@@ -364,9 +393,12 @@ async def replace_draft(
 
 @router.get("/{scene_id}/versions")
 async def list_versions(
-    scene_id: UUID, store: ReadStore, deleted: bool = False
+    scene_id: UUID,
+    store: ReadStore,
+    deleted: bool = False,
+    format: VersionFormat = "prose",
 ) -> list[VersionSummary]:
-    rows = await SceneVersions(store).history(
+    rows = await SceneVersions(store, format).history(
         scene_id, deleted=deleted, include_content=False
     )
     return [VersionSummary.model_validate(row) for row in rows]
@@ -382,8 +414,9 @@ async def keep_version(
     data: DraftRevisionRequest | KeepConflictText,
     store: WriteStore,
     response: Response,
+    format: VersionFormat = "prose",
 ) -> VersionSummary | EmptyConflictArchive:
-    versions = SceneVersions(store)
+    versions = SceneVersions(store, format)
     if isinstance(data, KeepConflictText):
         _, row = await versions.resolve_conflict(
             scene_id, data.draft_revision, data, keep_mine=False
@@ -398,46 +431,66 @@ async def keep_version(
 
 @router.get("/{scene_id}/versions/{version_id}")
 async def get_version(
-    scene_id: UUID, version_id: UUID, store: ReadStore, deleted: bool = False
+    scene_id: UUID,
+    version_id: UUID,
+    store: ReadStore,
+    deleted: bool = False,
+    format: VersionFormat = "prose",
 ) -> VersionDetail:
     return version_detail(
-        await SceneVersions(store).get_version(scene_id, version_id, deleted=deleted)
+        await SceneVersions(store, format).get_version(
+            scene_id, version_id, deleted=deleted
+        )
     )
 
 
 @router.patch("/{scene_id}/versions/{version_id}")
 async def patch_version_note(
-    scene_id: UUID, version_id: UUID, data: NotePatch, store: WriteStore
+    scene_id: UUID,
+    version_id: UUID,
+    data: NotePatch,
+    store: WriteStore,
+    format: VersionFormat = "prose",
 ) -> VersionSummary:
     return VersionSummary.model_validate(
-        await SceneVersions(store).set_note(
+        await SceneVersions(store, format).set_note(
             scene_id, version_id, data.note, expected_note=data.expected_note
         )
     )
 
 
 @router.delete("/{scene_id}/versions/{version_id}", status_code=204)
-async def erase_version(scene_id: UUID, version_id: UUID, store: WriteStore) -> None:
-    await SceneVersions(store).erase_version(scene_id, version_id)
+async def erase_version(
+    scene_id: UUID, version_id: UUID, store: WriteStore, format: VersionFormat = "prose"
+) -> None:
+    await SceneVersions(store, format).erase_version(scene_id, version_id)
 
 
 @router.put("/{scene_id}/chosen")
 async def choose_version(
-    scene_id: UUID, data: VersionChoice | DraftRevisionRequest, store: WriteStore
+    scene_id: UUID,
+    data: VersionChoice | DraftRevisionRequest,
+    store: WriteStore,
+    format: VersionFormat = "prose",
 ) -> SceneDetail:
-    versions = SceneVersions(store)
+    versions = SceneVersions(store, format)
     if isinstance(data, VersionChoice):
         scene = await versions.choose(scene_id, data.version_id)
     else:
         await versions.choose_draft(scene_id, data.draft_revision)
         scene = await store.live.get(scene_id)
-    return await detail(store, scene)
+    return await detail(store, scene, format)
 
 
 @router.delete("/{scene_id}/chosen")
 async def clear_choice(
-    scene_id: UUID, store: WriteStore, deleted: bool = False
+    scene_id: UUID,
+    store: WriteStore,
+    deleted: bool = False,
+    format: VersionFormat = "prose",
 ) -> SceneDetail:
     return await detail(
-        store, await SceneVersions(store).choose(scene_id, None, deleted=deleted)
+        store,
+        await SceneVersions(store, format).choose(scene_id, None, deleted=deleted),
+        format,
     )
