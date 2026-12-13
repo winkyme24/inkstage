@@ -1,12 +1,30 @@
+@import "../../styles/breakpoints.css";
+
 .treePane {
   max-block-size: calc(100dvh - var(--size-header));
   overflow: auto;
-  padding: var(--space-1);
+}
+
+@media (--breakpoint-form-labels) {
+  .treePane {
+    max-block-size: calc((100dvh - var(--size-header)) / 3);
+  }
+}
+
+.treeTitle {
+  margin-block-end: var(--space-tree-heading-after);
+  padding-inline: var(--space-tree-heading-inline);
+  font-size: var(--text-heading);
 }
 
 .unplaced {
   border-block-start: var(--border-width) solid var(--color-tree-divider);
-  margin-block-start: var(--space-4);
+  margin-block-start: var(--space-tree-divider-block);
+  padding-block-start: var(--space-tree-divider-block);
+}
+
+.unplaced h3 {
+  padding-inline: var(--space-tree-heading-inline);
 }
 
 .coverHeading {
@@ -15,7 +33,7 @@
   align-items: baseline;
   justify-content: space-between;
   gap: var(--space-2);
-  margin-block-end: var(--space-4);
+  margin-block-end: var(--space-tree-heading-inline);
 }
 
 .coverHeading strong {
@@ -23,8 +41,35 @@
   font-size: var(--text-heading);
 }
 
+.coverHeading strong:lang(en) {
+  font-family: var(--font-heading-latin);
+}
+
+.involved {
+  margin-block-start: var(--space-details-block);
+}
+
+.involved h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--pattern-editor-meta-gap);
+  margin-block-end: var(--space-2);
+  color: var(--color-action);
+  font-family: var(--font-body);
+  font-size: var(--pattern-section-title);
+}
+
+.involved h2::before {
+  content: "";
+  flex: none;
+  inline-size: var(--border-field-marker);
+  block-size: var(--pattern-section-title);
+  background: var(--color-field-marker);
+}
+
 .cards {
   list-style: none;
+  margin: var(--space-0);
   padding: var(--space-0);
 }
 
@@ -32,19 +77,17 @@
   display: flex;
   align-items: center;
   gap: var(--space-card);
-  padding-block: var(--space-3);
+  padding-block: var(--pattern-section-title);
   border-block-end: var(--border-width) solid var(--color-border);
 }
 
-.cardMark {
-  display: grid;
-  place-items: center;
-  flex: none;
-  inline-size: var(--size-card-mark);
-  block-size: var(--size-card-mark);
-  border-radius: var(--radius-card-mark);
-  font-family: var(--font-quotation);
-  font-size: var(--text-card-mark);
-  background: var(--color-card-surface);
-  color: var(--color-card-text);
+.cards strong {
+  display: block;
+  margin-block-end: var(--pattern-quiet-block);
+  font-size: var(--pattern-section-title);
+}
+
+.cards li > div > div {
+  color: var(--color-text-muted);
+  font-size: var(--text-result);
 }
