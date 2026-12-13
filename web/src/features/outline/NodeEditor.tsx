@@ -13,6 +13,7 @@ import { EditorFrame } from "../../shared/ScreenLayout";
 import { PinToggle, StateSelect } from "../../shared/VisualPieces";
 import type { DraftScope, DraftStore } from "../../shared/draft-store";
 import { useDraftedRecord } from "../../shared/useDraftedRecord";
+import type { DraftSaveResult } from "../../shared/useDraftedRecord";
 import { DraftRecovery } from "../../shared/DraftRecovery";
 import { useApi } from "../../shell/api-context";
 import {
@@ -61,7 +62,9 @@ export function NodeEditor({
   editIntent?: EditIntent;
   select: (id: string) => void;
   deleted?: boolean;
-  actions?: ReactNode;
+  actions?: (
+    flushDraft: () => Promise<DraftSaveResult<NodeDetail>>,
+  ) => ReactNode;
 }) {
   const { t, i18n } = useTranslation();
   const api = useApi();
@@ -270,7 +273,7 @@ export function NodeEditor({
       onSave={draft ? () => void editor.save() : undefined}
       actions={
         <>
-          {actions}
+          {actions?.(editor.flushDraft)}
           {!deleted && (
             <QuietAction
               data-outline-editor-action

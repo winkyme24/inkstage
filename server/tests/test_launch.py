@@ -1,3 +1,4 @@
+import asyncio
 import errno
 import hashlib
 import json
@@ -27,6 +28,22 @@ from app.launch_config import LaunchConfig, configure
 from app.launch_files import open_guard, open_private, try_lock, write_private
 from app.launch_messages import MESSAGES, LaunchError
 from app.launch_server import Instance
+
+
+async def test_disconnect_log_keeps_transport_details_off_the_console(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    loop = asyncio.get_running_loop()
+    previous = loop.get_exception_handler()
+    with launch_server._log_disconnects(tmp_path):
+        loop.call_exception_handler(
+            {"exception": ConnectionResetError("fixture details")}
+        )
+    assert loop.get_exception_handler() is previous
+    assert capsys.readouterr().err == ""
+    assert (tmp_path / "launcher.log").read_text("utf-8") == (
+        "Browser connection closed (ConnectionResetError)\n"
+    )
 
 
 @pytest.fixture

@@ -19,9 +19,13 @@ import {
 } from "../../shared/VisualPieces";
 import { getDraftStore } from "../../shared/draft-store";
 import type { Draft, DraftStore } from "../../shared/draft-store";
+import type { DraftSaveResult } from "../../shared/useDraftedRecord";
 import { useApi } from "../../shell/api-context";
 import { useProject } from "../../shell/project-context";
 import { useSignedInUser } from "../../shell/user-context";
+import { HelpWorkspace } from "../assist/HelpWorkspace";
+import { useRun } from "../assist/queries";
+import { selectionFromRun } from "../assist/selectionContext";
 import { ImportedProjectNotice } from "../projects/public";
 import { CreateNodeDialog } from "./CreateNodeDialog";
 import { NodeEditor } from "./NodeEditor";
@@ -140,6 +144,13 @@ export function Outline() {
   const api = useApi();
   const cache = useQueryClient();
   const [params, setParams] = useSearchParams();
+  const helpOpen = params.has("help") || params.has("run");
+  const helpView =
+    params.get("run") ?? params.get("tool") ?? params.get("help");
+  const previousHelpView = useRef(helpView);
+  const helpButton = useRef<HTMLButtonElement>(null);
+  const openingHelp = useRef(false);
+  const [helpError, setHelpError] = useState<string>();
   const key = positionKey(account.id, project.id);
   const view = useRef(readPosition(key));
   const [closed, setClosed] = useState(() => new Set(view.current.collapsed));
@@ -216,11 +227,15 @@ export function Outline() {
   );
   const [filterClosed, setFilterClosed] = useState(() => new Set<string>());
   const anchor = readOutlineSelection(params);
+  const observedRun = useRun(project.id, params.get("run"), false);
+  const marked = observedRun.data
+    ? selectionFromRun(observedRun.data.anchor)
+    : anchor;
   const interval = new Map<string, "start" | "between" | "end">();
   if (start) interval.set(start, "start");
-  if (anchor.kind === "span") {
-    const from = anchor.afterId ? index.get(anchor.afterId) : undefined;
-    const to = anchor.beforeId ? index.get(anchor.beforeId) : undefined;
+  if (marked.kind === "span") {
+    const from = marked.afterId ? index.get(marked.afterId) : undefined;
+    const to = marked.beforeId ? index.get(marked.beforeId) : undefined;
     if (from && to && validStretch(from, to)) {
       from.siblings.slice(from.index, to.index + 1).forEach((entry, offset) => {
         interval.set(
@@ -246,6 +261,13 @@ export function Outline() {
       keyboardQueue.current = [];
     };
   }, []);
+  useEffect(() => {
+    if (previousHelpView.current === helpView) return;
+    previousHelpView.current = helpView;
+    if (helpOpen)
+      document.getElementById("assist-heading")?.focus({ preventScroll: true });
+    else helpButton.current?.focus({ preventScroll: true });
+  }, [helpOpen, helpView]);
   useEffect(() => {
     if (!store) return;
     function inspect() {
@@ -289,12 +311,12 @@ export function Outline() {
     if (!tree.data || !selected) return;
     view.current.node = selected;
     savePosition(key, view.current);
-    if (!params.has("node")) {
+    if (!helpOpen && !params.has("node")) {
       const next = new URLSearchParams(params);
       next.set("node", selected);
       setParams(next, { replace: true, preventScrollReset: true });
     }
-  }, [key, params, selected, setParams, tree.data]);
+  }, [helpOpen, key, params, selected, setParams, tree.data]);
   useEffect(() => {
     if (tree.data && !didRestoreScroll.current && sidebar.current) {
       sidebar.current.scrollTop = view.current.scroll;
@@ -318,7 +340,12 @@ export function Outline() {
     setEditIntent(edit ? { id, target: edit } : undefined);
     setParams(
       (previous) => {
-        return writeOutlineSelection(previous, { kind: "node", nodeId: id });
+        const next = writeOutlineSelection(previous, {
+          kind: "node",
+          nodeId: id,
+        });
+        if (edit) for (const name of ["help", "tool", "run"]) next.delete(name);
+        return next;
       },
       { preventScrollReset: true },
     );
@@ -652,6 +679,43 @@ export function Outline() {
       { preventScrollReset: true },
     );
     setStart(undefined);
+  }
+
+  async function openHelp(
+    flushDraft: () => Promise<DraftSaveResult<NodeDetail>>,
+  ) {
+    if (openingHelp.current) return;
+    openingHelp.current = true;
+    setHelpError(undefined);
+    try {
+      if ((await flushDraft()).status !== "confirmed") {
+        if (mounted.current) setHelpError(t("assist:saveBeforeHelp"));
+        return;
+      }
+      await refresh();
+      if (!mounted.current) return;
+      setParams(
+        (previous) => {
+          const next =
+            selected && readOutlineSelection(previous).kind === "outline"
+              ? writeOutlineSelection(previous, {
+                  kind: "node",
+                  nodeId: selected,
+                })
+              : new URLSearchParams(previous);
+          next.set("help", "tools");
+          return next;
+        },
+        { preventScrollReset: true },
+      );
+    } catch (error) {
+      if (mounted.current)
+        setHelpError(
+          error instanceof ApiError ? error.message : t("errors:unexpected"),
+        );
+    } finally {
+      openingHelp.current = false;
+    }
   }
 
   function nodeActions(entry: Entry) {
@@ -1050,7 +1114,18 @@ export function Outline() {
         ))}
         select={select}
         editIntent={editIntent?.id === selected ? editIntent : undefined}
-        actions={index.get(selected) && nodeActions(index.get(selected)!)}
+        actions={(flushDraft) => (
+          <>
+            <QuietAction
+              ref={helpButton}
+              data-outline-editor-action
+              onClick={() => void openHelp(flushDraft)}
+            >
+              {t("assist:help")}
+            </QuietAction>
+            {index.get(selected) && nodeActions(index.get(selected)!)}
+          </>
+        )}
       />
     );
   }
@@ -1091,6 +1166,7 @@ export function Outline() {
       <div className={styles.work}>
         <ImportedProjectNotice key={project.id} projectId={project.id} />
         {!trash && receipt}
+        {helpError && <Notice tone="warning">{helpError}</Notice>}
         {trash ? (
           <OutlineTrash
             project={project.id}
@@ -1102,6 +1178,13 @@ export function Outline() {
               requestAnimationFrame(() => heading.current?.focus());
             }}
             restore={(node) => begin({ kind: "restore", node })}
+          />
+        ) : helpOpen && tree.data ? (
+          <HelpWorkspace
+            key={project.id}
+            outline={tree.data}
+            projectId={project.id}
+            language={project.writing_language}
           />
         ) : emptyOutline ? (
           nodeRegion()

@@ -5,6 +5,10 @@
   "dismiss": "Dismiss",
   "title": "Inkstage",
   "codes": {
+    "EstimateSource": {
+      "scene_calls": "Earlier scene calls",
+      "outline_runs": "Earlier outline runs"
+    },
     "ActionStatus": {
       "running": "Running",
       "succeeded": "Succeeded",
@@ -298,6 +302,8 @@
       "strong": "Strong tier"
     },
     "ToolCode": {
+      "scene_approaches": "Plan approaches",
+      "scene_write": "Write scene",
       "import_outline": "Import outline",
       "free_question": "Free question",
       "bridge": "Bridge",

@@ -28,6 +28,8 @@
 
 A backend API (Python, FastAPI) that runs on SQLite or PostgreSQL. Every feature below is tested on both databases in CI. Model features use your own API key. When you use one, the text it works on is sent to the model provider you configured, and a remote model receives the text sent to it: what you typed or pasted, the title of every node in your outline, the full text of the nodes around the place you asked about, the cards involved and your rules; some tools also send a one-line list of all your characters and factions, or your ideas.
 
+Scene writing runs can also send the chosen text of earlier scenes, your style samples and the scene's notes. The context preview reports what fits and what was cut.
+
 - **Bring in your outline, word for word** — paste an outline and it becomes a tree of editable nodes. The model only marks where to cut; the server slices your text, so nothing you wrote is reworded.
 - **You approve what goes into your story** — AI suggestions arrive as proposals. You read them, edit them, and only then write them into the outline, at the place you pointed to. If the outline changed in the meantime, you are told what changed before anything is written.
 - **An outline that knows what is settled** — each node is fixed, rough or still open; scenes you are determined to show can be pinned; fragments can wait unplaced until you know where they go.
