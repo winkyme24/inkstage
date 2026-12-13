@@ -18,7 +18,7 @@ from app.db.models import (
 )
 from app.db.types import nusd_to_usd_str, usd_to_nusd
 from app.services.assist.context import anchored_scene_ids, entities
-from app.services.assist.runs import AssistService, project_runs
+from app.services.assist.runs import AssistService, record_screenplay_selection
 from app.services.assist.tools import read_prompt
 from app.services.entity_data import CharacterData, EntityKind, StrictFields, parse_data
 from app.services.output_data import ScreenplayLayoutSettings
@@ -392,14 +392,11 @@ async def prepare_screenplay_generation(
     selected = [item for item in prepared if item.scene.id not in skipped]
     if not selected:
         raise AppError("scenes.adaptation_no_scenes", 409)
-    await project_runs(store.session, run.owner_id, run.project_id).update(
-        run.id,
-        anchor={
-            "scene_ids": [str(item.scene.id) for item in selected],
-            "skipped_scene_ids": [
-                str(scene_id) for scene_id in [*omitted, *sorted(skipped)]
-            ],
-        },
+    await record_screenplay_selection(
+        store.session,
+        run,
+        [item.scene.id for item in selected],
+        [*omitted, *sorted(skipped)],
     )
     first = selected[0]
     trace = first.call.trace

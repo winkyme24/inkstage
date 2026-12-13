@@ -130,6 +130,21 @@ def run_items(session: AsyncSession, run: AssistRun) -> OwnedRepository[AssistIt
     )
 
 
+async def record_screenplay_selection(
+    session: AsyncSession,
+    run: AssistRun,
+    selected: list[UUID],
+    skipped: list[UUID],
+) -> None:
+    await project_runs(session, run.owner_id, run.project_id).update(
+        run.id,
+        anchor={
+            "scene_ids": [str(scene_id) for scene_id in selected],
+            "skipped_scene_ids": [str(scene_id) for scene_id in skipped],
+        },
+    )
+
+
 async def finding_anchors(
     session: AsyncSession, run: AssistRun, items: list[AssistItem]
 ) -> dict[UUID, list[str]]:

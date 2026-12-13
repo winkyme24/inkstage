@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, Path, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
@@ -16,7 +16,7 @@ from app.db.session import SessionDependency, begin_read_snapshot
 from app.db.types import nusd_to_usd_str
 from app.services.assist.context import entities
 from app.services.entity_data import RevisionNumber, StrictFields, invalid_field
-from app.services.output_data import LayoutChange
+from app.services.output_data import LayoutChange, ScreenplayForm
 from app.services.projects import project_repository, project_writer
 from app.services.scene_adaptations import SceneAdaptations
 from app.services.scene_assembly import AssemblyReport, assemble_scenes
@@ -538,6 +538,7 @@ async def clear_choice(
 
 
 type AdaptationStatus = Literal["not_adapted", "adapted", "prose_changed"]
+ScreenplayPath = Annotated[ScreenplayForm, Path()]
 
 
 class ScreenplayState(StrictFields):
@@ -592,7 +593,7 @@ async def adaptation_state(store: SceneStore, scene_id: UUID) -> ScreenplayState
 
 @router.get("/{scene_id}/adaptations/{form}")
 async def show_adaptation(
-    scene_id: UUID, form: Literal["screenplay"], store: ReadStore
+    scene_id: UUID, form: ScreenplayPath, store: ReadStore
 ) -> ScreenplayState:
     return await adaptation_state(store, scene_id)
 
@@ -600,7 +601,7 @@ async def show_adaptation(
 @router.put("/{scene_id}/adaptations/{form}/chosen")
 async def choose_adaptation(
     scene_id: UUID,
-    form: Literal["screenplay"],
+    form: ScreenplayPath,
     data: VersionChoice | DraftRevisionRequest,
     store: WriteStore,
 ) -> ScreenplayState:
@@ -614,7 +615,7 @@ async def choose_adaptation(
 
 @router.delete("/{scene_id}/adaptations/{form}/chosen")
 async def clear_adaptation(
-    scene_id: UUID, form: Literal["screenplay"], store: WriteStore
+    scene_id: UUID, form: ScreenplayPath, store: WriteStore
 ) -> ScreenplayState:
     await SceneVersions(store, form).choose(scene_id, None)
     return await adaptation_state(store, scene_id)
@@ -623,7 +624,7 @@ async def clear_adaptation(
 @router.post("/{scene_id}/adaptations/{form}/checked")
 async def check_adaptation(
     scene_id: UUID,
-    form: Literal["screenplay"],
+    form: ScreenplayPath,
     data: CheckAdaptation,
     store: WriteStore,
 ) -> ScreenplayState:

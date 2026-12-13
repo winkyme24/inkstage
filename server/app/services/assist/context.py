@@ -390,7 +390,7 @@ async def assemble_context(
 
     # With a single end, the same node can anchor either side of the crossing.
     place = (
-        {"place": anchor.model_dump(mode="json", exclude_none=True)}
+        {"place": anchor.model_dump(mode="json", exclude_defaults=True)}
         if run.tool == "bridge"
         and (anchor.after_id is None or anchor.before_id is None)
         else {}

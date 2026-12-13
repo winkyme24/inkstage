@@ -13818,9 +13818,7 @@
             "name": "form",
             "required": true,
             "schema": {
-              "const": "screenplay",
-              "title": "Form",
-              "type": "string"
+              "$ref": "#/components/schemas/ScreenplayForm"
             }
           },
           {
@@ -13878,9 +13876,7 @@
             "name": "form",
             "required": true,
             "schema": {
-              "const": "screenplay",
-              "title": "Form",
-              "type": "string"
+              "$ref": "#/components/schemas/ScreenplayForm"
             }
           },
           {
@@ -13948,9 +13944,7 @@
             "name": "form",
             "required": true,
             "schema": {
-              "const": "screenplay",
-              "title": "Form",
-              "type": "string"
+              "$ref": "#/components/schemas/ScreenplayForm"
             }
           },
           {
@@ -14006,9 +14000,7 @@
             "name": "form",
             "required": true,
             "schema": {
-              "const": "screenplay",
-              "title": "Form",
-              "type": "string"
+              "$ref": "#/components/schemas/ScreenplayForm"
             }
           },
           {

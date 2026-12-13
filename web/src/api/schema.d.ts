@@ -6740,7 +6740,7 @@ export interface operations {
             header?: never;
             path: {
                 scene_id: string;
-                form: "screenplay";
+                form: components["schemas"]["ScreenplayForm"];
                 project_id: string;
             };
             cookie?: never;
@@ -6773,7 +6773,7 @@ export interface operations {
             header?: never;
             path: {
                 scene_id: string;
-                form: "screenplay";
+                form: components["schemas"]["ScreenplayForm"];
                 project_id: string;
             };
             cookie?: never;
@@ -6810,7 +6810,7 @@ export interface operations {
             header?: never;
             path: {
                 scene_id: string;
-                form: "screenplay";
+                form: components["schemas"]["ScreenplayForm"];
                 project_id: string;
             };
             cookie?: never;
@@ -6847,7 +6847,7 @@ export interface operations {
             header?: never;
             path: {
                 scene_id: string;
-                form: "screenplay";
+                form: components["schemas"]["ScreenplayForm"];
                 project_id: string;
             };
             cookie?: never;
