@@ -10,6 +10,22 @@
   grid-template-columns: var(--pattern-project-columns);
 }
 
+.page[data-layout="centered"] {
+  inline-size: var(--pattern-page-size);
+  max-inline-size: 100%;
+  min-block-size: calc(100dvh - var(--size-header));
+  margin-inline: auto;
+  margin-block: calc(var(--space-0) - var(--space-main));
+  display: flex;
+}
+
+.page[data-kind="project"][data-layout="centered"] .pageContent {
+  display: flex;
+  flex: auto;
+  flex-direction: column;
+  padding-inline: var(--space-0);
+}
+
 .sidebar {
   min-inline-size: var(--space-0);
   padding: var(--pattern-sidebar-block) var(--pattern-sidebar-inline);

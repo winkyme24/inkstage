@@ -17,7 +17,9 @@ export function AccountPage(props: PageProps) {
   return <PageFrame {...props} kind="account" />;
 }
 
-export function ProjectPage(props: PageProps & { sidebar?: ReactNode }) {
+export function ProjectPage(
+  props: PageProps & { sidebar?: ReactNode; layout?: "centered" },
+) {
   return <PageFrame {...props} kind="project" />;
 }
 
@@ -29,9 +31,11 @@ function PageFrame({
   actions,
   subNavigation,
   state = "ready",
+  layout,
 }: PageProps & {
   kind: "project" | "account";
   sidebar?: ReactNode;
+  layout?: "centered";
 }) {
   const { t } = useTranslation();
   const loading = state === "loading";
@@ -40,6 +44,7 @@ function PageFrame({
       className={styles.page}
       data-kind={kind}
       data-sidebar={Boolean(sidebar) || undefined}
+      data-layout={layout}
       aria-busy={state === "refreshing" || undefined}
     >
       {sidebar && (

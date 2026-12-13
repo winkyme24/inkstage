@@ -63,6 +63,26 @@ async function accessible(root: HTMLElement) {
   ).toEqual([]);
 }
 
+it("opts into a centered project frame without changing the default frame", async () => {
+  await show(
+    "en",
+    <>
+      <ProjectPage title="Default project" />
+      <ProjectPage title="Centered project" layout="centered" />
+    </>,
+  );
+  expect(
+    screen
+      .getByRole("heading", { name: "Default project" })
+      .closest("[data-kind]"),
+  ).not.toHaveAttribute("data-layout");
+  expect(
+    screen
+      .getByRole("heading", { name: "Centered project" })
+      .closest("[data-kind]"),
+  ).toHaveAttribute("data-layout", "centered");
+});
+
 describe.each(["en", "zh-CN"] as const)("shared patterns in %s", (locale) => {
   const label = (en: string, zh: string) => (locale === "en" ? en : zh);
   const long = "这是一段需要在较窄的窗口自然折行并保留全部内容的中文说明文字";
