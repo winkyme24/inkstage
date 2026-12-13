@@ -211,13 +211,14 @@ async def test_every_adopting_tool_writes_one_record(
     assert await outline_snapshot(client, project_id) == before
     async with ai.meter.read() as session:
         store = await OutlineStore.for_project(session, owner, project_id)
-        assert (await store.get(UUID(left))).revision == (
-            3 if tool in BEAT_TOOLS else 1
-        )
+        anchor = await store.get(UUID(left))
+        assert anchor.revision == (3 if tool in BEAT_TOOLS else 1)
+        assert anchor.effective_revision == 1
         assert (await store.get(UUID(right))).revision == 1
         for placed_piece in expected["pieces_placed"]:
             node = await store.get(UUID(placed_piece["node_id"]))
             assert node.revision == placed_piece["revision_after"] + 1
+            assert node.effective_revision == placed_piece["effective_revision_before"]
             assert node.unplaced_order == placed_piece["unplaced_order_before"]
     assert set(undone.json()["removed_node_ids"]) == {
         effect["id"] for effect in expected["nodes_created"]
@@ -237,14 +238,10 @@ async def test_every_adopting_tool_writes_one_record(
             "Sample record node" not in payload and "Sample record body" not in payload
         )
     retry = await client.post(endpoint, json=body)
-    if tool in (*BEAT_TOOLS, "arrange"):
-        assert retry.status_code == 409
-        assert retry.json()["error"]["code"] == "assist.anchor_changed"
-    else:
-        assert retry.status_code == 201, retry.text
-        retry_id = retry.json()["adoption"]["id"]
-        collection = ADOPTIONS.format(project_id=project_id)
-        assert (await client.post(f"{collection}/{retry_id}/undo")).status_code == 200
+    assert retry.status_code == 201, retry.text
+    retry_id = retry.json()["adoption"]["id"]
+    collection = ADOPTIONS.format(project_id=project_id)
+    assert (await client.post(f"{collection}/{retry_id}/undo")).status_code == 200
     alternative = next(
         (
             entry
@@ -255,11 +252,7 @@ async def test_every_adopting_tool_writes_one_record(
     )
     if alternative is not None:
         retry = await client.post(item_path(run_url, alternative), json=body)
-        if tool in (*BEAT_TOOLS, "arrange"):
-            assert retry.status_code == 409
-            assert retry.json()["error"]["code"] == "assist.anchor_changed"
-        else:
-            assert retry.status_code == 201, retry.text
+        assert retry.status_code == 201, retry.text
     assert "Sample record body" not in caplog.text
     assert "Sample record node" not in caplog.text
     assert "Sample record body" not in json.dumps(record.effects)
