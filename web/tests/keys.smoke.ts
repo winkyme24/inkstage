@@ -1,6 +1,7 @@
 import { expect } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
+import type { components } from "../src/api/schema";
 import { test } from "./support/smoke";
 
 test.afterEach(async ({ page }) => {
@@ -133,6 +134,38 @@ for (const sample of [
       sample.viewport.width === 1366 ? "8px" : "17px",
     );
     await capture("list");
+    if (screenshotDir) {
+      const listPath = "**/api/me/credentials?*";
+      await page.route(listPath, async (route) => {
+        const response = await route.fetch();
+        const rows =
+          (await response.json()) as components["schemas"]["CredentialOutput"][];
+        const original = rows[0];
+        const examples = original
+          ? [
+              {
+                ...original,
+                id: "00000000-0000-4000-8000-000000000010",
+                label: "Repair sample",
+                unreadable: true,
+                cap_unreliable: true,
+              },
+              {
+                ...original,
+                id: "00000000-0000-4000-8000-000000000011",
+                label: "Rejected sample",
+                status: "invalid",
+              },
+            ]
+          : [];
+        await route.fulfill({ response, json: [...rows, ...examples] });
+      });
+      await page.reload();
+      await expect(page.getByText("Repair sample")).toBeVisible();
+      await capture("needs-attention");
+      await page.unroute(listPath);
+      await page.reload();
+    }
     await edit.click();
     dialog = page.getByRole("dialog");
     await expect(dialog.getByText("…-key")).toBeVisible();
