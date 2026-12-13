@@ -242,10 +242,15 @@ it(
     search.focus();
     fireEvent.compositionStart(search);
     fireEvent.change(search, { target: { value: "zh" } });
-    fireEvent.keyDown(search, { key: "ArrowDown", isComposing: true });
-    expect(fireEvent.keyDown(search, { key: "Enter", isComposing: true })).toBe(
-      true,
-    );
+    const compositionKey = (key: string) =>
+      new KeyboardEvent("keydown", {
+        key,
+        isComposing: true,
+        bubbles: true,
+        cancelable: true,
+      });
+    fireEvent(search, compositionKey("ArrowDown"));
+    expect(fireEvent(search, compositionKey("Enter"))).toBe(true);
     expect(search).toHaveFocus();
     expect(search).toHaveValue("zh");
     expect(searchRequest).not.toHaveBeenCalled();
