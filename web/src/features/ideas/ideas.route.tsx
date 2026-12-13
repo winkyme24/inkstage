@@ -1,10 +1,10 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import type { components } from "../../api/schema";
-import { Pagination, SelectionList } from "../../shared/Collection";
+import { Pagination } from "../../shared/Collection";
 import { QuietAction } from "../../shared/Actions";
 import {
   EmptyState,
@@ -47,6 +47,7 @@ function IdeaFiltersPanel({
   const { id, writing_language: language } = useProject();
   const path = ideaPath(id);
   const navigate = useNavigate();
+  const tagCountId = useId();
   const [search, setSearch] = useState(filters.q);
   const [composing, setComposing] = useState(false);
   useEffect(() => {
@@ -130,28 +131,40 @@ function IdeaFiltersPanel({
           retry={() => void tags.refetch()}
         />
       ) : (
-        <SelectionList
-          label={t("ideas:tags")}
-          layout="project"
-          density="compact"
-          state={
-            tags.isPending
-              ? "loading"
-              : tags.isFetching
-                ? "refreshing"
-                : "ready"
-          }
-          selectedId={filters.tag || undefined}
-          onSelect={(tag) =>
-            change({ ...filters, tag: filters.tag === tag ? "" : tag })
-          }
-          rows={(tags.data ?? []).map(({ tag, count }) => ({
-            id: tag,
-            title: tag,
-            meta: <span lang={language}>{number.format(count)}</span>,
-          }))}
-          empty={<p className={styles.note}>{t("ideas:noTags")}</p>}
-        />
+        <section
+          aria-label={t("ideas:tags")}
+          aria-busy={tags.isFetching || undefined}
+        >
+          {tags.isPending ? (
+            <LoadingState />
+          ) : tags.data?.length ? (
+            <ul className={styles.tagFilters} role="list">
+              {tags.data.map(({ tag, count }, index) => (
+                <li key={tag}>
+                  <QuietAction
+                    aria-label={tag}
+                    aria-describedby={`${tagCountId}-${index}`}
+                    aria-pressed={filters.tag === tag}
+                    lang={language}
+                    onClick={() =>
+                      change({
+                        ...filters,
+                        tag: filters.tag === tag ? "" : tag,
+                      })
+                    }
+                  >
+                    {tag}{" "}
+                    <span id={`${tagCountId}-${index}`}>
+                      {number.format(count)}
+                    </span>
+                  </QuietAction>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className={styles.note}>{t("ideas:noTags")}</p>
+          )}
+        </section>
       )}
     </div>
   );
