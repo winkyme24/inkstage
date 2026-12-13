@@ -391,7 +391,7 @@ it.each([
 it("shows import counts and dropped references and refreshes the project list", async () => {
   const result: ImportResult = {
     project_id: project.id,
-    counts: { outline_nodes: 2, entities: 1 },
+    counts: { outline_nodes: 2, entities: 1, ideas: 0, rules: 0 },
     dropped_references: [
       {
         record: "00000000-0000-4000-8000-000000000090",
@@ -453,6 +453,9 @@ it("shows import counts and dropped references and refreshes the project list", 
     name: "Imported “Fresh notebook”",
   });
   expect(within(done).getByText("Outline nodes · 2")).toBeVisible();
+  expect(within(done).getByText("Ideas · 0")).toBeVisible();
+  expect(within(done).getByText("Rules · 0")).toBeVisible();
+  expect(within(done).queryByText(/Card revisions/u)).not.toBeInTheDocument();
   expect(
     within(done).getByText(
       "Card 1 linked to “Rain at the window” is missing (22222222).",
@@ -472,6 +475,39 @@ it("shows import counts and dropped references and refreshes the project list", 
   expect(
     await screen.findByRole("button", { name: project.name }),
   ).toBeVisible();
+});
+
+it("shows a success receipt without inventing missing counts", async () => {
+  server.use(
+    http.post(url("/api/projects/import"), () =>
+      HttpResponse.json<ImportResult>(
+        {
+          project_id: project.id,
+          counts: {},
+          dropped_references: [],
+        },
+        { status: 201 },
+      ),
+    ),
+  );
+  await projectPage(() => HttpResponse.json([]));
+  const user = userEvent.setup();
+  await user.click(
+    await screen.findByRole("button", { name: "Import project file" }),
+  );
+  const dialog = await screen.findByRole("dialog");
+  await user.upload(
+    within(dialog).getByLabelText("Project file"),
+    projectFile(),
+  );
+  await user.click(
+    within(dialog).getByRole("button", { name: "Import as new project" }),
+  );
+  const result = await screen.findByRole("dialog", {
+    name: "Project imported",
+  });
+  expect(within(result).getByRole("status")).toHaveTextContent("Imported");
+  expect(within(result).queryByRole("list")).not.toBeInTheDocument();
 });
 
 it("applies account language only on a successful save and reuses the password route", async () => {

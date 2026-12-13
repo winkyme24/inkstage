@@ -164,6 +164,7 @@ test("uses the project and account screens against the SQLite-backed server", as
   await importing.getByRole("button", { name: "导入为新项目" }).press("Enter");
   const result = page.getByRole("dialog", { name: "已导入《雨声记录》" });
   await expect(result.getByText(/窗边的雨.*22222222/u)).toBeVisible();
+  await expect(result.getByText("卡片 · 0", { exact: true })).toBeVisible();
   await picture(page, "zh-1366-import-result");
   await result.getByRole("button", { name: "返回项目列表" }).press("Enter");
   await expect(

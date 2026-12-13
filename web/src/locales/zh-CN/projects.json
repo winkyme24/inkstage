@@ -25,6 +25,7 @@
   "bundleFile": "项目包文件",
   "optionalName": "项目名（可选）",
   "imported": "项目已导入",
+  "importComplete": "已导入",
   "backToList": "返回项目列表",
   "openImported": "打开新项目",
   "droppedTitle": "未保留的引用",

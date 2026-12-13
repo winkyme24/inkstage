@@ -394,17 +394,26 @@ function ImportResultDetails({
     [t("projects:counts.rules"), data.counts.rules],
     [t("projects:counts.revisions"), data.counts.entity_revisions],
   ] as const;
+  const reported = counts.filter(
+    (entry): entry is readonly [string, number] => entry[1] !== undefined,
+  );
   return (
-    <div role="status">
-      <ul className={styles.importCounts}>
-        {counts.map(([label, count]) =>
-          count === undefined || count === 0 ? null : (
-            <li key={label}>
-              {t("projects:count", { label, number: number.format(count) })}
-            </li>
-          ),
-        )}
-      </ul>
+    <>
+      <div className={styles.importReceipt}>
+        <Notice tone="success">
+          {reported.length ? (
+            <ul className={styles.importCounts} role="list">
+              {reported.map(([label, count]) => (
+                <li key={label}>
+                  {t("projects:count", { label, number: number.format(count) })}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            t("projects:importComplete")
+          )}
+        </Notice>
+      </div>
       {data.dropped_references.length > 0 && (
         <FormSection title={t("projects:droppedTitle")}>
           <ul>
@@ -438,6 +447,6 @@ function ImportResultDetails({
           </ul>
         </FormSection>
       )}
-    </div>
+    </>
   );
 }

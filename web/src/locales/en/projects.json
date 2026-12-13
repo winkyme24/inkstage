@@ -25,6 +25,7 @@
   "bundleFile": "Project file",
   "optionalName": "Project name (optional)",
   "imported": "Project imported",
+  "importComplete": "Imported",
   "backToList": "Back to projects",
   "openImported": "Open new project",
   "droppedTitle": "References left out",
