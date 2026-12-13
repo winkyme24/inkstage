@@ -1,6 +1,7 @@
 {
   "navigation": "正文",
   "readingOrder": "阅读顺序",
+  "placedScenes": "阅读顺序中的场",
   "adjust": "调整顺序",
   "add": "+ 新建",
   "noPlaced": "阅读顺序中还没有场。",

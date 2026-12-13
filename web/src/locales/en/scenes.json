@@ -1,6 +1,7 @@
 {
   "navigation": "Writing",
   "readingOrder": "Reading order",
+  "placedScenes": "Scenes in reading order",
   "adjust": "Reorder",
   "add": "+ New scene",
   "noPlaced": "No scenes in reading order yet.",

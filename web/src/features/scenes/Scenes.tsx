@@ -172,7 +172,7 @@ export function Scenes() {
           ) : (
             <>
               <SelectionList
-                label={t("scenes:readingOrder")}
+                label={t("scenes:placedScenes")}
                 rows={rows(placed, true)}
                 selectedId={selected}
                 onSelect={show}
