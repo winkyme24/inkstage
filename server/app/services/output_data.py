@@ -20,6 +20,9 @@ type SceneBreak = Literal["empty_line", "mark", "none"]
 type ScreenplayKind = Literal["film", "series", "short_series"]
 type EpisodeWord = Literal["集", "none"]
 type SceneNumbering = Literal["continuous", "per_episode"]
+type LayoutAct = Literal[
+    "create", "move", "delete", "restore", "leave_out", "bring_back"
+]
 OUTPUT_FORMS: tuple[OutputForm, ...] = ("novel", "screenplay")
 type LayoutChangeCode = Literal[
     "chapter_transferred",
@@ -80,9 +83,10 @@ class MarkChange(StrictFields):
 
 class ActRecord(StrictFields):
     scene_id: UUID
+    act: LayoutAct
     before: Neighbours | None
     after: Neighbours | None
-    marks: Annotated[list[MarkChange], Field(min_length=1)]
+    marks: list[MarkChange]
 
     @model_validator(mode="after")
     def unique_marks(self) -> Self:

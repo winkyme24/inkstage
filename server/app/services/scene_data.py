@@ -26,7 +26,8 @@ type SceneStatus = Literal["idea", "draft"]
 type DraftRevision = Annotated[StrictInt, Field(ge=0, le=2**31 - 1)]
 type Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 type Size = Literal["standard", "wide"]
-type ProseText = Annotated[UserText, Field(max_length=30_000)]
+PROSE_LIMIT = 30_000
+type ProseText = Annotated[UserText, Field(max_length=PROSE_LIMIT)]
 type ContextCutKind = Literal[
     "style_notes",
     "style_samples",
