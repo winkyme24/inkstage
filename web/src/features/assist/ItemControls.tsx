@@ -136,7 +136,9 @@ export function ItemControls({
         >
           {t("assist:record")}
         </button>
-        {(adopted || (item.kind !== "finding" && item.state !== "picked")) && (
+        {(adopted ||
+          (item.state !== "picked" &&
+            (item.kind !== "finding" || item.state !== "open"))) && (
           <span className={styles.metadata}>
             {adopted
               ? t("assist:adopted")

@@ -193,6 +193,7 @@ it("shows a finding with a selectable node and explains a terminal interruption"
     items: [
       item("sample-run", {
         kind: "finding",
+        state: "ignored",
         content: {
           check: "logic",
           severity: "hard",
@@ -210,6 +211,9 @@ it("shows a finding with a selectable node and explains a terminal interruption"
   });
   expect(await screen.findByText(/program restarted/)).toBeVisible();
   expect(screen.getByText("Nothing lights the quay.")).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "Record" }).parentElement,
+  ).toHaveTextContent("Ignored");
   await user.click(screen.getByRole("button", { name: node.title }));
   expect(
     screen.getByRole("treeitem", { name: new RegExp(node.title) }),
@@ -235,11 +239,13 @@ it("stages a valid decision and note together and keeps adoption read-only", asy
   });
   const patch = vi.fn(async ({ request }: { request: Request }) => {
     expect(await request.json()).toEqual({ state: "fixed", note: "Checked." });
-    return HttpResponse.json({
+    const updated = item(run.id, {
       ...run.items[0],
       state: "fixed",
       note: "Checked.",
     });
+    run.items[0] = updated;
+    return HttpResponse.json(updated);
   });
   server.use(
     http.get(runsPath + "/" + run.id, () => HttpResponse.json(run)),
@@ -285,6 +291,7 @@ it("stages a valid decision and note together and keeps adoption read-only", asy
   await user.click(within(dialog).getByRole("button", { name: "Save" }));
   await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
   await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  expect(buttons[0]?.parentElement).toHaveTextContent("Resolved");
 });
 
 it("shows local loading, catalogue failure, and empty history states", async () => {
@@ -405,6 +412,11 @@ it("sends a selected option to the idea pool and requires confirmation to erase 
   await waitFor(() => expect(dialog).not.toBeInTheDocument());
   expect(send).toHaveBeenCalledTimes(1);
   await user.click(screen.getByRole("button", { name: "Run history" }));
+  expect(
+    await screen.findByText(
+      "Known cost $0.004210003, plus 1 call with unknown cost",
+    ),
+  ).toBeVisible();
   await user.click(await screen.findByRole("button", { name: "Erase run" }));
   dialog = await screen.findByRole("dialog");
   expect(dialog).toHaveTextContent("Older backups may still contain this run.");
