@@ -222,6 +222,17 @@ class OutputLayout(ProjectChildMixin, Base):
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
 
 
+class ManuscriptReceipt(ProjectChildMixin, Base):
+    __tablename__ = "manuscript_receipts"
+    __table_args__ = (
+        *project_child_constraints("manuscript_receipts"),
+        Index("ix_manuscript_receipts_owner_id_project_id", "owner_id", "project_id"),
+    )
+
+    removed: Mapped[bool] = mapped_column(server_default=false())
+    data: Mapped[dict[str, object]] = mapped_column(JSON(none_as_null=True))
+
+
 def _adaptation_version(column: str) -> ForeignKeyConstraint:
     return ForeignKeyConstraint(
         (column, "scene_id", "owner_id", "project_id"),

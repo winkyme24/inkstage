@@ -41,6 +41,8 @@ function markerLabel(t: TFunction, mark: RevisionMarker) {
       return t("scenes:editUnchanged");
     case "rewritten":
       return t("scenes:editChanged");
+    case "possible":
+      return t("scenes:editPossibleRewrite");
     case "whitespace":
       return t("scenes:editWhitespace");
     case "added":
