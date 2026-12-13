@@ -36,6 +36,10 @@
   margin: var(--space-0);
 }
 
+.header h1 {
+  font-size: var(--pattern-page-title);
+}
+
 .metadata {
   color: var(--color-text-muted);
   font-size: var(--text-small);
