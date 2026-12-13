@@ -114,6 +114,8 @@ async def test_usage_routes_do_not_expose_another_owner(
     assert (await client.get(resource.route)).json() == []
     assert (await client.get(summary, params={"month": month})).json() == {
         "month": month,
+        "known_cost_usd": "0",
+        "unknown_cost_calls": 0,
         "credentials": [],
         "models": [],
     }

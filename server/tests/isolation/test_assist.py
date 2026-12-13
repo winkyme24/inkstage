@@ -529,10 +529,110 @@ async def test_output_truncation(configured, client):
     headers = {"Accept-Language": "en"}
     translated = {**detail, "error_message": messages["zh-CN"][detail["error_code"]]}
     assert (await client.get(path, headers=headers)).json() == translated
-    for field in ("items", "cost_usd", "known_cost_usd", "unknown_cost_calls"):
+    del translated["items"]
+    assert (await client.get(listing, headers=headers)).json() == [
+        {**translated, "anchor_title": None}
+    ]
+    for field in ("cost_usd", "known_cost_usd", "unknown_cost_calls"):
         del translated[field]
-    assert (await client.get(listing, headers=headers)).json() == [translated]
     assert (await client.post(f"{path}/cancel", headers=headers)).json() == translated
+
+
+async def test_run_history_costs_and_live_anchor_titles(
+    configured: tuple[UUID, UUID, Script, AiRouter],
+    client: AsyncClient,
+    account_factory: AccountFactory,
+) -> None:
+    owner, project_id, _, ai = configured
+    outline = f"/api/projects/{project_id}/outline/nodes"
+    listing = PREFIX.format(project_id=project_id)
+
+    async def add_node(path: str, title: str) -> dict:
+        response = await client.post(path, json={"title": title})
+        assert response.status_code == 201, response.text
+        return response.json()
+
+    first = await add_node(outline, "First sample node")
+    second = await add_node(outline, "Second sample node")
+
+    async def start(anchor: dict) -> dict:
+        run = await enqueue(client, project_id, anchor=anchor)
+        detail = await terminal(client, f"{listing}/{run['id']}")
+        assert detail["status"] == "succeeded"
+        return detail
+
+    node = await start({"node_id": first["id"]})
+    ai.meter.prices = {"anthropic": {"sample": {"token_in": "0.001"}}}
+    span = await start(
+        {"parent_id": None, "after_id": first["id"], "before_id": second["id"]}
+    )
+    ai.meter.prices = {"anthropic": {"sample": {"token_in": "0", "token_out": "0"}}}
+    whole = await start({})
+    changed = await client.patch(
+        f"{outline}/{first['id']}",
+        json={"title": "Renamed sample node", "revision": first["revision"]},
+    )
+    assert changed.status_code == 200, changed.text
+
+    async def history() -> dict[str, dict]:
+        response = await client.get(listing)
+        assert response.status_code == 200, response.text
+        return {row["id"]: row for row in response.json()}
+
+    rows = await history()
+    for detail, title, cost, known, unknown in (
+        (node, "Renamed sample node", "0.000000002", "0.000000002", 0),
+        (span, None, None, "0.000000001", 1),
+        (whole, None, "0", "0", 0),
+    ):
+        row = rows[detail["id"]]
+        assert row["anchor_title"] == title
+        assert (row["cost_usd"], row["known_cost_usd"], row["unknown_cost_calls"]) == (
+            cost,
+            known,
+            unknown,
+        )
+        for field in ("cost_usd", "known_cost_usd", "unknown_cost_calls"):
+            assert row[field] == detail[field]
+
+    deleted = await client.delete(
+        f"{outline}/{first['id']}", params={"revision": changed.json()["revision"]}
+    )
+    assert deleted.status_code == 204
+    assert (await history())[node["id"]]["anchor_title"] is None
+
+    sibling_project = await project(client)
+    sibling = await add_node(
+        f"/api/projects/{sibling_project}/outline/nodes", "Sample from another project"
+    )
+    other = await account_factory(Role.ADMIN)
+    original_cookies = dict(client.cookies)
+    client.cookies.clear()
+    await login(client, other.email)
+    foreign_project = await project(client)
+    foreign = await add_node(
+        f"/api/projects/{foreign_project}/outline/nodes", "Sample from another account"
+    )
+    assert (await client.get(listing)).status_code == 404
+    client.cookies.clear()
+    client.cookies.update(original_cookies)
+    async with ai.meter.write.begin() as session:
+        repository = project_runs(session, owner, project_id)
+        for run, target in ((whole, sibling), (span, foreign)):
+            await repository.update(UUID(run["id"]), anchor={"node_id": target["id"]})
+    rows = await history()
+    assert rows[whole["id"]]["anchor_title"] is None
+    assert rows[span["id"]]["anchor_title"] is None
+
+    assert (await client.delete(f"{listing}/{node['id']}")).status_code == 204
+    assert node["id"] not in await history()
+    report = await client.get(
+        "/api/me/usage/summary", params={"month": utc_now().strftime("%Y-%m")}
+    )
+    assert report.status_code == 200, report.text
+    assert report.json()["known_cost_usd"] == "0.000000003"
+    assert report.json()["unknown_cost_calls"] == 1
+    assert report.json()["credentials"][0]["call_count"] == 3
 
 
 async def test_tool_readiness_is_scoped_and_uses_router_rules(

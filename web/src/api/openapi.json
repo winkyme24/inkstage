@@ -927,6 +927,10 @@
             "title": "Known Cost Usd",
             "type": "string"
           },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
           "unknown_cost_calls": {
             "title": "Unknown Cost Calls",
             "type": "integer"
@@ -937,7 +941,8 @@
           "cost_usd",
           "known_cost_usd",
           "unknown_cost_calls",
-          "credential_id"
+          "credential_id",
+          "label"
         ],
         "title": "CredentialUsage",
         "type": "object"
@@ -2845,6 +2850,10 @@
             "title": "Credentials",
             "type": "array"
           },
+          "known_cost_usd": {
+            "title": "Known Cost Usd",
+            "type": "string"
+          },
           "models": {
             "items": {
               "$ref": "#/components/schemas/ModelUsage"
@@ -2855,10 +2864,16 @@
           "month": {
             "title": "Month",
             "type": "string"
+          },
+          "unknown_cost_calls": {
+            "title": "Unknown Cost Calls",
+            "type": "integer"
           }
         },
         "required": [
           "month",
+          "known_cost_usd",
+          "unknown_cost_calls",
           "credentials",
           "models"
         ],
@@ -4376,12 +4391,204 @@
           "updated_at",
           "finished_at",
           "entity_ids",
-          "items",
           "cost_usd",
           "known_cost_usd",
-          "unknown_cost_calls"
+          "unknown_cost_calls",
+          "items"
         ],
         "title": "RunDetail",
+        "type": "object"
+      },
+      "RunListEntry": {
+        "properties": {
+          "action_id": {
+            "format": "uuid",
+            "title": "Action Id",
+            "type": "string"
+          },
+          "anchor": {
+            "additionalProperties": true,
+            "title": "Anchor",
+            "type": "object"
+          },
+          "anchor_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anchor Title"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "entity_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Entity Ids",
+            "type": "array"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "error_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Message"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "independence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Independence"
+          },
+          "input": {
+            "additionalProperties": true,
+            "title": "Input",
+            "type": "object"
+          },
+          "known_cost_usd": {
+            "title": "Known Cost Usd",
+            "type": "string"
+          },
+          "manifest": {
+            "additionalProperties": true,
+            "title": "Manifest",
+            "type": "object"
+          },
+          "options": {
+            "additionalProperties": true,
+            "title": "Options",
+            "type": "object"
+          },
+          "partial": {
+            "title": "Partial",
+            "type": "boolean"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RunStatus"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
+          },
+          "tool": {
+            "$ref": "#/components/schemas/ToolCode"
+          },
+          "unknown_cost_calls": {
+            "title": "Unknown Cost Calls",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "tool",
+          "status",
+          "step",
+          "anchor",
+          "session_id",
+          "input",
+          "options",
+          "manifest",
+          "independence",
+          "error_code",
+          "error_message",
+          "partial",
+          "action_id",
+          "created_at",
+          "updated_at",
+          "finished_at",
+          "entity_ids",
+          "cost_usd",
+          "known_cost_usd",
+          "unknown_cost_calls",
+          "anchor_title"
+        ],
+        "title": "RunListEntry",
         "type": "object"
       },
       "RunOptions": {
@@ -6753,7 +6960,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/RunOutput"
+                    "$ref": "#/components/schemas/RunListEntry"
                   },
                   "title": "Response List Runs Api Projects  Project Id  Assist Runs Get",
                   "type": "array"

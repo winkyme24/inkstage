@@ -187,7 +187,9 @@ async def test_playground_metering_and_no_content_leaks(
     ).json()
     assert summary == {
         "month": month,
-        "credentials": [{**costs, "credential_id": str(key)}],
+        "known_cost_usd": "0.000000004",
+        "unknown_cost_calls": 0,
+        "credentials": [{**costs, "credential_id": str(key), "label": "anthropic"}],
         "models": [{**costs, "provider": "anthropic", "model": "sample"}],
     }
     async with engine.connect() as connection:
@@ -345,7 +347,8 @@ async def test_unknown_usage_and_cap_boundary(
     unknown = await client.post("/api/playground/generate", json=body)
     assert unknown.json()["usage"] is None and unknown.json()["cost_usd"] is None
     fake.adapters = {"anthropic": FakeAdapter(usage=OBSERVED)}
-    fake.meter.prices = {"anthropic": {"sample": {"token_in": "0.0005"}}}
+    # This known line meets the cap, but the cap still excludes partly known calls.
+    fake.meter.prices = {"anthropic": {"sample": {"token_in": "0.004"}}}
     partial = await client.post("/api/playground/generate", json=body)
     assert partial.json()["usage"] is not None and partial.json()["cost_usd"] is None
     assert (await client.get("/api/me/credentials")).json()[0]["cap_unreliable"] is True
@@ -356,6 +359,12 @@ async def test_unknown_usage_and_cap_boundary(
     blocked = await client.post("/api/playground/generate", json=body)
     assert blocked.status_code == 422
     assert blocked.json()["error"]["code"] == "ai.no_usable_credentials"
+    report = await client.get(
+        "/api/me/usage/summary", params={"month": utc_now().strftime("%Y-%m")}
+    )
+    assert report.status_code == 200, report.text
+    assert report.json()["known_cost_usd"] == "0.000000008"
+    assert report.json()["unknown_cost_calls"] == 2
     async with fake.meter.read() as session:
         records = await monthly_usage(
             session, user.id, utc_now(), ModelCall.credential_id == key
@@ -436,6 +445,7 @@ async def test_cap_uses_utc_completion_month(
     assert summary.json()["credentials"] == [
         {
             "credential_id": str(credential_id),
+            "label": "anthropic",
             "call_count": 1,
             "cost_usd": "0.000000004",
             "known_cost_usd": "0.000000004",

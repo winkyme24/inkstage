@@ -1,4 +1,12 @@
 from pathlib import Path
+from uuid import uuid4
+
+import pytest
+from sqlalchemy import select, true
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.ownership import OwnedRepository, read_from_visible
+from app.db.models import ModelCall, UsageEvent
 
 APP_DIR = Path(__file__).resolve().parents[2] / "app"
 
@@ -33,3 +41,22 @@ def test_api_and_services_do_not_use_raw_connections() -> None:
     assert not offenders, (
         f"Raw connection access under app/api/ or app/services/: {offenders}"
     )
+
+
+async def test_composed_read_requires_scoped_owned_sources() -> None:
+    async with AsyncSession() as session:
+        repository = OwnedRepository(session, ModelCall, uuid4(), true())
+        with pytest.raises(RuntimeError, match="requires scoped sources"):
+            await read_from_visible(session, lambda source: select(source.c.id))
+        with pytest.raises(RuntimeError, match="unscoped owned table"):
+            await read_from_visible(
+                session,
+                lambda source: select(source.c.id, UsageEvent.cost_nusd),
+                repository.visible_rows(),
+            )
+        with pytest.raises(RuntimeError, match="unscoped owned table"):
+            await read_from_visible(
+                session,
+                lambda source: select(source.c.id),
+                repository.visible_rows(UsageEvent.call_id == ModelCall.id),
+            )
