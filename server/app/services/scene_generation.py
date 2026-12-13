@@ -307,7 +307,7 @@ class SceneGeneration:
                 call_id=call.id,
             )
             block = self.prepared.calls[index]
-            await SceneVersions(SceneStore(session, project)).add_generated(
+            await SceneVersions(SceneStore(session, project), "prose").add_generated(
                 self.scene_id,
                 self.run_id,
                 text,

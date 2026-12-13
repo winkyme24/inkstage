@@ -55,8 +55,8 @@ Applied to the work that is planned today:
 | --- | --- | --- |
 | Task 019 `arrange` context fixes | — | no |
 | Adoption record and undo (`adoption-undo.md`, three steps; undo is dispatched directly after the record) | the design | **yes** — each step, for the reasons in its section 10 |
-| Task 020: outline writes check the revision the client saw; export says when a bundle exceeds the import limits (built, PR #50, in review) | — | no |
-| Frontend | — (`docs/design/frontend.md` is being written separately) | **yes** for the shell: sign-in, API client, error and locale handling; no for screens |
+| Task 020: outline writes check the revision the client saw; export says when a bundle exceeds the import limits (merged in PR #50) | — | no |
+| Frontend | [Frontend design](design/frontend.md) | **yes** for the shell: sign-in, API client, error and locale handling; no for screens |
 | One-command start: the Windows package first, then Docker and deployment | — | **yes** — keys, exposure, rate limits |
 | *Later* — extension points: loader and surface, with the first thing that needs an extension. The frontend shell carries only two seams for it now (`extension-points.md` section 8) | `extension-points.md` (approved) | **yes** |
 | Minimal writing workbench: `scenes`, `scene_versions`, the link from scenes to outline nodes (`story-layer.md` section 11) | scene-workbench design first | **yes** — each task that adds a table |
@@ -113,10 +113,10 @@ Then the coordinator merges, brings `backlog.md` and the sequence below up to da
 
 The owner's goal for this phase is to stop before text becomes pictures. From that goal the coordinator has set the working scope: the phase ends with **finished text**, a novel and a screenplay produced from the author's story. Turning text into pictures or sound is not started in this phase.
 
-1. **Make adoption safe.** Task 019; Task 020 (the revision check on outline writes and the notice when an export exceeds the import limits; built, in review); then the adoption record and, directly after it, undo (`adoption-undo.md`).
-2. **Put the outline on screen**, in parallel with 1: the frontend design, the shell, a way to start with one command (the Windows package first, then Docker), then the outline screens. The shell carries two small seams for extensions; the extension loader itself comes later, with the first thing that needs it. The owner works on a real outline on screen. "Adopt" is not offered on screen before undo is merged.
-3. **A minimal writing workbench.** The architect writes the scene-workbench design: scenes, versions, choosing, editing, a finished text per scene; no facts and no knowledge ledger (`story-layer.md` section 11). The tables, then the screens. The owner tries it on real work.
-4. **Text outputs:** the novel module, then the screenplay module, each from a design. This is where the phase ends.
+1. **Adoption safety.** Tasks 019 and 020, adoption records, undo and readoption are on main.
+2. **The browser app.** The shell, outline editor, first adoption flows and portable Windows package are on main. The remaining Help flows, Docker and the accessibility pass are in the [frontend build order](design/frontend.md#13-build-order). The extension loader still waits for the first feature that needs it.
+3. **A minimal writing workbench.** Scene planning is in the browser. The writing and version interfaces follow the [workbench build order](design/scene-workbench.md#14-build-order), then the owner's trial.
+4. **Text outputs.** The layout stores and bundle version 3 are merged. The novel, manuscript import and screenplay steps follow the [text outputs build order](design/text-outputs.md#12-build-order). This is where the phase ends.
 
 Alongside 3 and 4, needing no code: the owner runs the extraction experiment (`story-layer.md` section 8) on real scenes.
 
