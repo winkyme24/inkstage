@@ -234,6 +234,7 @@ async def test_failover_by_error_class(
     fake: AiRouter,
     client: AsyncClient,
     account_factory: AccountFactory,
+    monkeypatch: pytest.MonkeyPatch,
     failure: type,
     tries: int,
 ) -> None:
@@ -245,6 +246,13 @@ async def test_failover_by_error_class(
         "anthropic": FakeAdapter(error=failure),
         "openai": FakeAdapter("recovered", OBSERVED),
     }
+    recorded_at = utc_now()
+    monkeypatch.setattr("app.ai.metering.utc_now", lambda: recorded_at)
+    # A shared timestamp and reverse IDs would put the second attempt first.
+    call_ids = iter((UUID(int=2), UUID(int=1)))
+    monkeypatch.setattr(
+        ModelCall.__table__.c.id.default, "arg", lambda _: next(call_ids)
+    )
     reply = await client.post(
         "/api/playground/generate",
         json={
@@ -259,9 +267,15 @@ async def test_failover_by_error_class(
     page = (await client.get("/api/me/usage/actions")).json()
     assert page[0]["status"] == ("succeeded" if tries == 2 else "failed")
     detail = (await client.get(f"/api/me/usage/actions/{page[0]['id']}")).json()
-    assert len(detail["calls"]) == tries
-    assert detail["calls"][0]["error_class"] == failure.__name__
-    assert detail["calls"][0]["status"] == "error"
+    attempts = detail["calls"]
+    assert [attempt["attempt"] for attempt in attempts] == list(range(1, tries + 1))
+    assert {datetime.fromisoformat(attempt["created_at"]) for attempt in attempts} == {
+        recorded_at
+    }
+    assert attempts[0]["error_class"] == failure.__name__
+    assert attempts[0]["status"] == "error"
+    if tries == 2:
+        assert attempts[1]["status"] == "ok"
     async with fake.meter.read() as session:
         assert (await CredentialRepository(session, user.id).get(first)).status == (
             "invalid" if failure is AuthFailed else "active"
