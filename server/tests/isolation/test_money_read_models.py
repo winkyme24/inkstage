@@ -128,6 +128,8 @@ async def test_monthly_usage_exact_totals_and_revoked_labels(
     foreign_total = (await client.get(summary, params=params)).json()
     assert foreign_total["known_cost_usd"] == "0.000000042"
     assert [row["label"] for row in foreign_total["credentials"]] == ["Foreign sample"]
+    actions_path = "/api/me/usage/actions"
+    assert (await client.get(f"{actions_path}/{action.id}")).status_code == 404
     client.cookies.clear()
     await login(client, owner.email)
     result = await client.get(summary, params=params)
@@ -175,11 +177,15 @@ async def test_monthly_usage_exact_totals_and_revoked_labels(
         assert by_model[model]["cost_usd"] is None
         assert by_model[model]["known_cost_usd"] == known
         assert by_model[model]["unknown_cost_calls"] == 1
-    actions_path = "/api/me/usage/actions"
     page = await client.get(actions_path)
     assert page.status_code == 200, page.text
     detail = await client.get(f"{actions_path}/{action.id}")
     assert detail.status_code == 200, detail.text
+    assert {
+        (call["credential_id"], call["credential_label"])
+        for call in detail.json()["calls"]
+    } == {(str(revoked), "Retired sample"), (str(active), "Current sample")}
+    assert (await client.get(f"{actions_path}/{other_action.id}")).status_code == 404
     expected = {
         "cost_usd": None,
         "known_cost_usd": "46116860184.273878641",

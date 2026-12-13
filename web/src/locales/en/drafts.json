@@ -1,0 +1,19 @@
+{
+  "conflict": "This version has changed",
+  "conflictHelp": "Choose which version to keep. Inkstage keeps your draft if you close this window.",
+  "mine": "My draft",
+  "current": "Current version",
+  "keepMine": "Keep my draft",
+  "keepCurrent": "Discard my draft and keep the current version",
+  "copyKeepCurrent": "Copy my draft and keep the current version",
+  "copy": "Copy my draft",
+  "autosavePaused": "Automatic saving is paused. Choose Save to save now.",
+  "copyFailed": "Could not copy the draft. Your draft is still here.",
+  "actionFailed": "Could not finish. Your draft is still here.",
+  "signOutTitle": "Some drafts are still unsaved",
+  "signOutHelp": "Go back to keep working, or sign out and leave the drafts here for your next sign-in.",
+  "signOutUnsafeHelp": "Go back to copy or save your drafts, or sign out and keep this window open.",
+  "signOutVolatile": "Some drafts could not be stored. Keep this browser window open to retain them.",
+  "keepAndSignOut": "Keep drafts and sign out",
+  "goBack": "Go back"
+}

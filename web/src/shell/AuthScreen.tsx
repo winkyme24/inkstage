@@ -12,9 +12,15 @@ interface AuthScreenProps {
   mode: "login" | "password";
   submit: (first: string, second: string) => Promise<void>;
   signOut?: React.ReactNode;
+  sessionEnded?: boolean;
 }
 
-export function AuthScreen({ mode, submit, signOut }: AuthScreenProps) {
+export function AuthScreen({
+  mode,
+  submit,
+  signOut,
+  sessionEnded,
+}: AuthScreenProps) {
   const { t, i18n } = useTranslation();
   const login = mode === "login";
   const [first, second] = login ? loginFields : passwordFields;
@@ -84,6 +90,9 @@ export function AuthScreen({ mode, submit, signOut }: AuthScreenProps) {
       <section className={styles.panel}>
         <div className={styles.intro}>
           <h1>{login ? t("auth:signIn") : t("auth:changePassword")}</h1>
+          {login && sessionEnded && (
+            <p role="status">{t("auth:sessionEnded")}</p>
+          )}
           {!login && <p>{t("auth:passwordHint")}</p>}
           <img className={styles.art} src="/assets/lighthouse.svg" alt="" />
         </div>

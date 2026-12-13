@@ -1,5 +1,6 @@
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import timedelta
 from uuid import UUID, uuid4
 
 import pytest
@@ -9,7 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from app.ai.metering import calls, usage
+from app.ai.metering import actions, calls, usage
 from app.ai.providers.fake import FakeAdapter
 from app.ai.types import Usage
 from app.core.ownership import OwnedMixin, unscoped
@@ -84,6 +85,43 @@ METERING_ROUTES = {
     ("GET", "/api/me/usage/actions/{identifier}"),
     ("GET", "/api/me/usage/summary"),
 }
+
+
+async def test_usage_action_pages_start_with_the_newest_actions(
+    engine: AsyncEngine,
+    client: AsyncClient,
+    account_factory: AccountFactory,
+) -> None:
+    owner = await account_factory()
+    await login(client, owner.email)
+    start = utc_now()
+    async with make_session_factory(engine).begin() as session:
+        repository = actions(session, owner.id)
+        # Include equal timestamps across a page boundary and UUIDs that do
+        # not sort in the same order as creation time.
+        for minute, identifier in (
+            (0, 32),
+            (2, 10),
+            (1, 99),
+            (2, 20),
+            (0, 40),
+            (2, 30),
+        ):
+            await repository.create(
+                id=UUID(int=identifier),
+                created_at=start + timedelta(minutes=minute),
+                type="playground",
+                status="succeeded",
+            )
+
+    for offset, expected in ((0, [30, 20]), (2, [10, 99]), (4, [40, 32]), (6, [])):
+        page = await client.get(
+            "/api/me/usage/actions", params={"offset": offset, "limit": 2}
+        )
+        assert page.status_code == 200
+        assert [row["id"] for row in page.json()] == [
+            str(UUID(int=identifier)) for identifier in expected
+        ]
 
 
 @pytest.mark.parametrize(

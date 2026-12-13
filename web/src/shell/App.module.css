@@ -2,12 +2,12 @@
   padding: var(--space-main);
 }
 
-.accountMain {
+.flushMain {
   padding: var(--space-0);
 }
 
 .main:focus-visible,
-.accountMain:focus-visible {
+.flushMain:focus-visible {
   outline: none;
 }
 

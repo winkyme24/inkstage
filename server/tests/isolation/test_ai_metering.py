@@ -151,6 +151,7 @@ async def test_playground_metering_and_no_content_leaks(
                 "provider": "anthropic",
                 "model": "sample",
                 "credential_id": str(key),
+                "credential_label": "anthropic",
                 "role": None,
                 "streamed": False,
                 "attempt": 1,

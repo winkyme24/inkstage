@@ -45,6 +45,98 @@ import {
 
 afterEach(cleanup);
 
+it("optionally gives a selection list one Tab stop and exposes row descriptions", async () => {
+  const select = vi.fn();
+  await show(
+    "en",
+    <>
+      <button type="button">Before the list</button>
+      <SelectionList
+        label="Outline choices"
+        keyboardNavigation
+        rows={[
+          {
+            id: "first",
+            title: "Chapter",
+            description: "First book › Chapter",
+          },
+          {
+            id: "second",
+            title: "Chapter",
+            description: "Second book › Chapter",
+          },
+        ]}
+        onSelect={select}
+      />
+      <button type="button">After the list</button>
+    </>,
+  );
+  const user = userEvent.setup();
+  const first = screen.getByRole("button", {
+    name: "Chapter",
+    description: "First book › Chapter",
+  });
+  const second = screen.getByRole("button", {
+    name: "Chapter",
+    description: "Second book › Chapter",
+  });
+  await user.click(screen.getByRole("button", { name: "Before the list" }));
+  await user.tab();
+  expect(first).toHaveFocus();
+  await user.keyboard("{ArrowDown}");
+  expect(second).toHaveFocus();
+  await user.keyboard("{Enter}");
+  expect(select).toHaveBeenCalledExactlyOnceWith("second");
+  await user.tab();
+  expect(screen.getByRole("button", { name: "After the list" })).toHaveFocus();
+});
+
+it("can disable confirmation while leaving cancellation available", async () => {
+  const confirm = vi.fn();
+  await show(
+    "en",
+    <ConfirmDialog
+      open
+      title="Copy"
+      confirmLabel="Create copy"
+      confirmDisabled
+      onOpenChange={() => {}}
+      onConfirm={confirm}
+    />,
+  );
+  expect(screen.getByRole("button", { name: "Create copy" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
+});
+
+it("opts into a centered project page and outline row indentation", async () => {
+  const onSelect = vi.fn();
+  await show(
+    "en",
+    <ProjectPage title="Transfer" layout="centered">
+      <SelectionList
+        label="Outline nodes"
+        layout="outline"
+        selectedId="child"
+        rows={[
+          { id: "parent", title: "The river" },
+          { id: "child", title: "The crossing", depth: 2 },
+        ]}
+        onSelect={onSelect}
+      />
+    </ProjectPage>,
+  );
+  expect(
+    screen.getByRole("heading", { name: "Transfer" }).closest("[data-layout]"),
+  ).toHaveAttribute("data-layout", "centered");
+  const parent = screen.getByRole("button", { name: "The river" });
+  const child = screen.getByRole("button", { name: "The crossing" });
+  expect(parent.querySelectorAll("[aria-hidden]")).toHaveLength(0);
+  expect(child.querySelectorAll('[aria-hidden="true"]')).toHaveLength(2);
+  expect(child).toHaveAttribute("aria-current", "true");
+  fireEvent.click(parent);
+  expect(onSelect).toHaveBeenCalledExactlyOnceWith("parent");
+});
+
 async function show(locale: "en" | "zh-CN", children: ReactNode) {
   const language = await initializeI18n(locale);
   return render(
@@ -62,6 +154,76 @@ async function accessible(root: HTMLElement) {
       .violations,
   ).toEqual([]);
 }
+
+it("lets a controlled disclosure follow both external selection and activation", async () => {
+  function Controlled() {
+    const [open, setOpen] = useState(false);
+    return (
+      <>
+        <button type="button" onClick={() => setOpen(true)}>
+          Select item
+        </button>
+        <CollapsibleSection title="Item" open={open} onOpenChange={setOpen}>
+          Details
+        </CollapsibleSection>
+      </>
+    );
+  }
+
+  const user = userEvent.setup();
+  await show("en", <Controlled />);
+  const details = screen.getByText("Details").closest("details");
+  expect(details).not.toHaveAttribute("open");
+  await user.click(screen.getByRole("button", { name: "Select item" }));
+  expect(details).toHaveAttribute("open");
+  await user.tab();
+  const summary = details?.querySelector("summary");
+  expect(summary).toHaveFocus();
+  await user.click(summary!);
+  expect(details).not.toHaveAttribute("open");
+});
+
+it("applies compact account and table layouts only when requested", async () => {
+  await show(
+    "en",
+    <>
+      <AccountPage title="Normal">
+        <DataTable
+          caption="Normal table"
+          rows={[]}
+          columns={[]}
+          rowId={String}
+        />
+      </AccountPage>
+      <AccountPage compact title="Compact">
+        <DataTable
+          compact
+          hideCaption
+          caption="Compact table"
+          rows={[]}
+          columns={[]}
+          rowId={String}
+        />
+      </AccountPage>
+    </>,
+  );
+  const normal = screen.getByRole("table", { name: "Normal table" });
+  const compact = screen.getByRole("table", { name: "Compact table" });
+  expect(normal).not.toHaveAttribute("data-compact");
+  expect(normal.closest("[data-kind]")).not.toHaveAttribute("data-compact");
+  expect(compact).toHaveAttribute("data-compact", "true");
+  expect(compact.querySelector("caption")).toHaveAttribute(
+    "data-visually-hidden",
+    "true",
+  );
+  expect(normal.querySelector("caption")).not.toHaveAttribute(
+    "data-visually-hidden",
+  );
+  expect(compact.closest("[data-kind]")).toHaveAttribute(
+    "data-compact",
+    "true",
+  );
+});
 
 describe.each(["en", "zh-CN"] as const)("shared patterns in %s", (locale) => {
   const label = (en: string, zh: string) => (locale === "en" ? en : zh);
@@ -480,6 +642,51 @@ describe.each(["en", "zh-CN"] as const)("shared patterns in %s", (locale) => {
     await vi.waitFor(() => expect(remove).toHaveFocus());
     expect(confirmAction).not.toHaveBeenCalled();
   });
+});
+
+it("labels a section table and its collapsed detail table", async () => {
+  const columns = [
+    {
+      id: "name",
+      label: "Name",
+      kind: "rowHeader" as const,
+      cell: (name: string) => name,
+    },
+  ];
+  await show(
+    "en",
+    <>
+      <DataTable
+        caption="By model"
+        captionStyle="section"
+        columns={columns}
+        rows={["Sample model"]}
+        rowId={(name) => name}
+        rowHeaderWeight="normal"
+      />
+      <CollapsibleSection title="Run details" emphasis>
+        <DataTable
+          caption="Individual calls"
+          captionStyle="hidden"
+          columns={columns}
+          rows={["First call"]}
+          rowId={(name) => name}
+        />
+      </CollapsibleSection>
+    </>,
+  );
+  expect(
+    within(screen.getByRole("table", { name: "By model" })).getByRole(
+      "rowheader",
+      { name: "Sample model" },
+    ),
+  ).toBeVisible();
+  const summary = screen.getByText("Run details");
+  const disclosure = summary.closest("details");
+  expect(disclosure).not.toHaveAttribute("open");
+  await userEvent.click(summary);
+  expect(disclosure).toHaveAttribute("open");
+  expect(screen.getByRole("table", { name: "Individual calls" })).toBeVisible();
 });
 
 it("unlocks confirmation after a void handler's request fails", async () => {
