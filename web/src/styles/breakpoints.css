@@ -1,12 +1,13 @@
-@custom-media --breakpoint-details (min-width: 80rem);
-@custom-media --breakpoint-stacked (max-width: 64rem);
-@custom-media --breakpoint-wide-inline (min-width: 96rem);
-@custom-media --breakpoint-wide-block (min-height: 56rem);
+@custom-media --breakpoint-details (min-width: 1300px);
+@custom-media --breakpoint-stacked (max-width: 1050px);
+@custom-media --breakpoint-form-labels (max-width: 520px);
+@custom-media --breakpoint-wide-inline (min-width: 1600px);
+@custom-media --breakpoint-wide-block (min-height: 920px);
 
 /* Preserve the existing custom properties for consumers of the skin tokens. */
 :root {
-  --breakpoint-details: 80rem;
-  --breakpoint-stacked: 64rem;
-  --breakpoint-wide-inline: 96rem;
-  --breakpoint-wide-block: 56rem;
+  --breakpoint-details: 1300px;
+  --breakpoint-stacked: 1050px;
+  --breakpoint-wide-inline: 1600px;
+  --breakpoint-wide-block: 920px;
 }
