@@ -245,6 +245,11 @@
       "style_samples": "Style samples",
       "surroundings": "Surroundings"
     },
+    "ScenePricingStatus": {
+      "priced": "Prices available",
+      "missing_price": "Model price unavailable",
+      "no_usable_key": "No usable key"
+    },
     "SceneTool": {
       "scene_approaches": "Plan approaches",
       "scene_continue": "Continue scene",

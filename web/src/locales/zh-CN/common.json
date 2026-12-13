@@ -245,6 +245,11 @@
       "style_samples": "风格样本",
       "surroundings": "相关大纲"
     },
+    "ScenePricingStatus": {
+      "priced": "已有价格",
+      "missing_price": "模型价格未知",
+      "no_usable_key": "没有可用密钥"
+    },
     "SceneTool": {
       "scene_approaches": "拟定写法",
       "scene_continue": "续写场景",

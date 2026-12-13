@@ -58,6 +58,10 @@ class Pair:
     provider: str
     model: str
 
+    @property
+    def supports_cache_marks(self) -> bool:
+        return self.provider == "anthropic"
+
 
 Unavailable = Literal["disabled", "invalid", "over_cap", "unreadable"]
 

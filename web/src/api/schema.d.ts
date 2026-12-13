@@ -1360,6 +1360,7 @@ export interface components {
             output_cap_tokens: number;
             /** Price Unavailable */
             price_unavailable: boolean;
+            pricing_status: components["schemas"]["ScenePricingStatus"];
             selected_size: components["schemas"]["Size"];
             /** Sizes */
             sizes: components["schemas"]["ContextSizePreview"][];
@@ -3160,6 +3161,8 @@ export interface components {
             revision: components["schemas"]["RevisionNumber"];
             title?: components["schemas"]["SceneTitle"] | null;
         };
+        /** @enum {string} */
+        ScenePricingStatus: "priced" | "missing_price" | "no_usable_key";
         /** SceneRevision */
         SceneRevision: {
             revision: components["schemas"]["RevisionNumber"];

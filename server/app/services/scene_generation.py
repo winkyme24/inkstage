@@ -532,7 +532,7 @@ async def prepare_scene_generation(
         + ":"
         + ":".join(hash_text(call.block.content) for call in context.calls)
     )
-    pricing = await scene_pricing(assist.ai, store, request.tool)
+    _, pricing_status = await scene_pricing(assist.ai, store, request.tool)
     await confirm_scene_budget(
         store,
         source.scene,
@@ -540,7 +540,7 @@ async def prepare_scene_generation(
         run,
         budget_confirmation,
         context_digest,
-        price_unavailable=pricing is None,
+        pricing_status=pricing_status,
     )
     return SceneGeneration(
         assist,

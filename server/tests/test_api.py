@@ -209,6 +209,9 @@ async def test_openapi_cli_exports_named_api_types(
     assert schema == (await client.get("/openapi.json")).json()
     components = schema["components"]["schemas"]
     assert set(components["ToolCode"]["enum"]) == set(TOOLS) | set(SCENE_RUN_TOOLS)
+    assert components["ContextPreview"]["properties"]["pricing_status"]["$ref"] == (
+        "#/components/schemas/ScenePricingStatus"
+    )
     assert {"position", "total", "text"} == set(
         components["SceneWriteProgress"]["required"]
     )

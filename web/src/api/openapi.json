@@ -861,6 +861,9 @@
             "title": "Price Unavailable",
             "type": "boolean"
           },
+          "pricing_status": {
+            "$ref": "#/components/schemas/ScenePricingStatus"
+          },
           "selected_size": {
             "$ref": "#/components/schemas/Size"
           },
@@ -886,6 +889,7 @@
           "active_runs",
           "budget_unreliable",
           "price_unavailable",
+          "pricing_status",
           "budget_every_run",
           "budget_usd",
           "includes_earlier_reveals"
@@ -6679,6 +6683,14 @@
         ],
         "title": "ScenePatch",
         "type": "object"
+      },
+      "ScenePricingStatus": {
+        "enum": [
+          "priced",
+          "missing_price",
+          "no_usable_key"
+        ],
+        "type": "string"
       },
       "SceneRevision": {
         "additionalProperties": false,

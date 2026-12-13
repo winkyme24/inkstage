@@ -226,8 +226,9 @@ What is not done, because quality would pay for it: a cheaper model for the writ
 
 - The estimate is the server's, never the client's (`frontend.md`, principle 4). It is computed from measured facts only: the tokens per character that this model reported for this project's earlier calls, in and out, and the prices in `pricing.yaml`. It is given as a range and labelled as an estimate.
 - Before the project's first scene call, the ratio measured on this model's other runs in the project (the outline tools) is used, and the label says so.
-- The estimate includes the number of measured calls. Its lower end allows a cache read from the first writer call. Its upper end allows a cache write on every call and adds the largest measured overshoot of an earlier answer over its target. Revising estimates the whole base and continuing estimates the new text. Both respect the output token cap.
+- The estimate includes the number of measured calls. Its lower end allows a cache read from the first writer call and subtracts the largest measured shortfall below an earlier answer's target. Its upper end allows a cache write on every call and adds the largest measured overshoot over the target. Revising estimates the whole base and continuing estimates the new text. Both respect the output token cap.
 - Without measurements for that model in the project, the estimate is null and the screen shows the sizes. Without configured prices the estimate is also null and the preview flags the budget as unreliable. Unpriced usage does not contribute to known spend.
+- The estimate uses the first usable route. A call sent to a different model after failover can cost a different amount. The preview reports missing prices separately from having no usable key.
 
 ### After a run
 

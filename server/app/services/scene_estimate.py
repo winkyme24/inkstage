@@ -23,6 +23,7 @@ from app.services.scene_context_data import (
     ContextSizePreview,
     EstimateSource,
     SceneCostEstimate,
+    ScenePricingStatus,
     SceneTool,
 )
 from app.services.scenes import SceneStore
@@ -54,20 +55,20 @@ class EstimatePricing:
 
 async def scene_pricing(
     ai: AiRouter, store: SceneStore, tool: SceneTool
-) -> EstimatePricing | None:
+) -> tuple[EstimatePricing | None, ScenePricingStatus]:
     tier, role = SCENE_RUN_TOOLS[tool]
     project = store.project
     pair = await ai.estimate_pair(store.session, project.owner_id, tier, role)
     if pair is None:
-        return None
+        return None, "no_usable_key"
     prices = ai.meter.prices.get(cast(Provider, pair.provider), {}).get(pair.model, {})
-    cached = pair.provider == "anthropic" and tier == "strong"
+    cached = pair.supports_cache_marks and tool != "scene_approaches"
     required: set[Unit] = {"token_in", "token_out"}
     if cached:
         required.update(("token_cache_write", "token_cache_read"))
     if not required.issubset(prices):
-        return None
-    return EstimatePricing(pair, prices, cached)
+        return None, "missing_price"
+    return EstimatePricing(pair, prices, cached), "priced"
 
 
 async def rates_for_scene(
@@ -168,16 +169,13 @@ def estimate_cost(
         outputs = outputs or [row.output_characters for row in samples]
         low_characters, high_characters = min(outputs), max(outputs)
     else:
-        low_characters = output_characters
         comparable = [row for row in samples if row.tool == tool]
-        overrun = max(
-            (
-                row.output_characters - row.target_output_characters
-                for row in comparable
-                if row.target_output_characters is not None
-            ),
-            default=0,
-        )
+        deviations = [
+            row.output_characters - row.target_output_characters
+            for row in comparable
+            if row.target_output_characters is not None
+        ]
+        low_characters = max(0, output_characters + min(0, min(deviations, default=0)))
         old_length = max(
             (
                 row.output_characters
@@ -186,7 +184,9 @@ def estimate_cost(
             ),
             default=0,
         )
-        high_characters = max(output_characters + max(overrun, 0), old_length)
+        high_characters = max(
+            output_characters + max(0, max(deviations, default=0)), old_length
+        )
     ends = []
     for input_rate, output_rate, characters, choose, cache_price in (
         (

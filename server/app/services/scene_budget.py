@@ -18,6 +18,7 @@ from app.services.assist.runs import (
     confirmation_receipt,
     project_runs,
 )
+from app.services.scene_context_data import ScenePricingStatus
 from app.services.scene_data import Writing
 from app.services.scenes import SceneStore
 
@@ -32,14 +33,15 @@ class SceneSpend:
     active_runs: int
     run_ids: tuple[str, ...]
 
-    def fields(self, *, price_unavailable: bool) -> dict[str, object]:
+    def fields(self, *, pricing_status: ScenePricingStatus) -> dict[str, object]:
         return {
             "known_cost_usd": nusd_to_usd_str(self.totals.known_nusd),
             "unknown_cost_calls": self.totals.unknown_cost_calls,
             "active_runs": self.active_runs,
-            "budget_unreliable": price_unavailable
+            "budget_unreliable": pricing_status != "priced"
             or bool(self.totals.unknown_cost_calls),
-            "price_unavailable": price_unavailable,
+            "price_unavailable": pricing_status == "missing_price",
+            "pricing_status": pricing_status,
         }
 
 
@@ -101,7 +103,7 @@ async def confirm_scene_budget(
     confirmation: str | None,
     context_digest: str,
     *,
-    price_unavailable: bool,
+    pricing_status: ScenePricingStatus,
 ) -> None:
     # This is run admission under the same project lock that serializes enqueue.
     spend = await scene_spend(store, scene.id, excluding=run.id)
@@ -115,7 +117,7 @@ async def confirm_scene_budget(
     new_limit = (
         min(MAX_BUDGET, spend.totals.known_nusd + increment) if increment else None
     )
-    fields = spend.fields(price_unavailable=price_unavailable)
+    fields = spend.fields(pricing_status=pricing_status)
     snapshot: dict[str, object] = {
         "owner": str(run.owner_id),
         "project": str(run.project_id),
@@ -151,8 +153,10 @@ async def confirm_scene_budget(
     ]
     if spend.totals.unknown_cost_calls:
         message_suffixes.append("scenes.budget_unknown_calls")
-    if price_unavailable:
+    if pricing_status == "missing_price":
         message_suffixes.append("scenes.budget_no_price")
+    elif pricing_status == "no_usable_key":
+        message_suffixes.append("scenes.budget_no_usable_key")
     raise AppError(
         "scenes.budget_reached",
         409,

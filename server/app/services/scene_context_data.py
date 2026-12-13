@@ -13,6 +13,7 @@ type SceneTool = Literal[
     "scene_approaches", "scene_write", "scene_revise", "scene_continue"
 ]
 type EstimateSource = Literal["scene_calls", "outline_runs"]
+type ScenePricingStatus = Literal["priced", "missing_price", "no_usable_key"]
 
 SCENE_RUN_TOOLS: dict[str, tuple[Tier, str]] = {
     "scene_approaches": ("fast", "scene.approaches"),
@@ -99,6 +100,7 @@ class ContextPreview(StrictFields):
     active_runs: int
     budget_unreliable: bool
     price_unavailable: bool
+    pricing_status: ScenePricingStatus
     budget_every_run: bool
     budget_usd: str
     includes_earlier_reveals: bool

@@ -17,6 +17,7 @@
   "scenes.budget_every_run": "每次运行前都会询问。",
   "scenes.budget_unknown_calls": "另有 {unknown_cost_calls} 次调用的花费未知。",
   "scenes.budget_no_price": "本次运行的模型价格未知，无法计价的用量不计入预算。",
+  "scenes.budget_no_usable_key": "这项工具需要的模型档位目前没有可用的密钥。",
   "scenes.budget_confirmation_stale": "这次预算确认已失效。运行可能已开始，请查看这一场的运行记录。",
   "scenes.budget_confirmation_used": "这次确认已经启动了运行，请打开该运行查看进度。",
   "scenes.continuation_no_room": "原文已达到版本上限（{limit} 字）。请选择较短的原文再续写。",
