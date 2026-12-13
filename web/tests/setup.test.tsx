@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { File as NodeFile } from "node:buffer";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
@@ -131,9 +131,9 @@ it("keeps a resumed key step open to show both tests after the saved key appears
   await author.type(screen.getByLabelText("Fast model"), "sample-fast");
   await author.type(screen.getByLabelText("Strong model"), "sample-strong");
   await author.click(screen.getByRole("button", { name: "Save and test" }));
-  expect(
-    await screen.findByText(/sample-strong.*Passed · Cost unknown/u),
-  ).toBeVisible();
+  await waitFor(() =>
+    expect(screen.getAllByText(/Passed · Cost unknown/u)).toHaveLength(2),
+  );
   expect(testModel).toHaveBeenCalledTimes(2);
   expect(
     screen.getByRole("heading", { name: "Add a model key" }),
