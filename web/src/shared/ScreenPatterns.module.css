@@ -1,4 +1,5 @@
-.page[data-kind="account"] {
+.page[data-kind="account"],
+.page[data-layout="centered"] {
   inline-size: var(--pattern-page-size);
   max-inline-size: 100%;
   margin-inline: auto;
@@ -18,15 +19,13 @@
   grid-template-columns: var(--pattern-project-columns);
 }
 
-.page[data-layout="centered"] {
-  inline-size: var(--pattern-page-size);
-  max-inline-size: 100%;
+.page[data-layout="centered"][data-fill="true"] {
   min-block-size: calc(100dvh - var(--size-header));
-  margin-inline: auto;
+  padding-block: var(--space-0);
   display: flex;
 }
 
-.page[data-kind="project"][data-layout="centered"] .pageContent {
+.page[data-layout="centered"][data-fill="true"] .pageContent {
   display: flex;
   flex: auto;
   flex-direction: column;

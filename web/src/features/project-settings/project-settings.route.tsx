@@ -46,7 +46,7 @@ function SettingsPage() {
   }
   const failure = visibleError(settings.error);
   return (
-    <ProjectPage title={t("project-settings:title")} layout="centered">
+    <ProjectPage title={t("project-settings:title")} layout="centered" fill>
       <div className={styles.columns}>
         {failure ? (
           <ErrorState

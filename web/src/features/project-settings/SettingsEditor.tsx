@@ -170,6 +170,7 @@ export function SettingsEditor({
   return (
     <ProjectPage
       layout="centered"
+      fill
       title={t("project-settings:title")}
       actions={
         <>

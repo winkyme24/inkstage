@@ -210,6 +210,7 @@ it("opts into a centered project frame without changing the default frame", asyn
     <>
       <ProjectPage title="Default project" />
       <ProjectPage title="Centered project" layout="centered" />
+      <ProjectPage title="Full-height project" layout="centered" fill />
     </>,
   );
   expect(
@@ -222,6 +223,16 @@ it("opts into a centered project frame without changing the default frame", asyn
       .getByRole("heading", { name: "Centered project" })
       .closest("[data-kind]"),
   ).toHaveAttribute("data-layout", "centered");
+  expect(
+    screen
+      .getByRole("heading", { name: "Centered project" })
+      .closest("[data-kind]"),
+  ).not.toHaveAttribute("data-fill");
+  expect(
+    screen
+      .getByRole("heading", { name: "Full-height project" })
+      .closest("[data-kind]"),
+  ).toHaveAttribute("data-fill", "true");
 });
 
 it.each(["Cancel", "Escape", "Close"])(
