@@ -9,7 +9,10 @@ SERVER_DIR = Path(__file__).resolve().parents[2]
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_prefix="INKSTAGE_", env_file=SERVER_DIR / ".env", extra="ignore"
+        env_prefix="INKSTAGE_",
+        env_file=SERVER_DIR / ".env",
+        extra="ignore",
+        hide_input_in_errors=True,
     )
 
     data_dir: Path = Path("../data")
@@ -27,6 +30,9 @@ class Settings(BaseSettings):
     public_url: HttpUrl | None = None
     cookie_secure: bool = True
     master_keys: str | None = Field(default=None, repr=False)
+    setup_token: str | None = Field(
+        default=None, min_length=32, repr=False, exclude=True
+    )
     allow_private_base_urls: bool = False
     session_ttl_days: int = Field(default=30, ge=1)
     login_max_failures: int = Field(default=5, ge=1)
