@@ -15,3 +15,9 @@
 ## Out of scope
 
 Provider calls, generation, cost estimates and UI.
+
+## Implementation choices
+
+- S2 loads the appendix prompts so the preview can count the system and tool instructions. S3a will use the same prepared blocks when making calls.
+- The map is shared across scenes at the same size. A scene that hits the total cap can need another whole-level cut after earlier text gives way.
+- The preview counts the serialized blocks in characters and lists cuts without echoing the material. The output caps are 2,048 tokens for approaches and 8,192 for each writer call pending S3a measurements.

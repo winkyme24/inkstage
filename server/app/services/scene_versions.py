@@ -392,7 +392,14 @@ class SceneVersions:
             (Entity, manifest.entity_revisions),
             (Scene, manifest.reveal_scene_ids),
             (ProjectRule, manifest.rule_ids),
-            (SceneVersion, [entry.version_id for entry in manifest.earlier_text]),
+            (
+                SceneVersion,
+                [
+                    entry.version_id
+                    for entry in [*manifest.earlier_text, manifest.next_text]
+                    if entry is not None
+                ],
+            ),
         ):
             repo = ProjectChildRepository(session, model, project, true())
             for identifier in ids:

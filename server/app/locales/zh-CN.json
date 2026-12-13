@@ -6,6 +6,7 @@
   "model_presets.missing_usage": "如果供应商没有提供用量，墨台就无法显示费用。",
   "import.too_large": "项目包超过 32 MiB 限制。",
   "scenes.version_chosen": "请先选用其他版本或取消选用，再擦除这个版本。",
+  "scenes.context_too_large": "场景上下文超过上限。请先试试「多给一些」，也可以缩短场景备注或拆分场景。",
   "import.unsupported_version": "该项目包的格式版本高于本服务支持的版本 {supported}。",
   "export.writing_language": "写作语言",
   "export.scenes": "场景",

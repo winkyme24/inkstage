@@ -6,6 +6,7 @@
   "model_presets.missing_usage": "If the provider leaves out usage, Inkstage can't show the cost.",
   "import.too_large": "The bundle exceeds the 32 MiB limit.",
   "scenes.version_chosen": "Choose a different version or clear the choice before erasing this version.",
+  "scenes.context_too_large": "The scene context is too large. Try Wide, or shorten the scene notes or split the scene.",
   "import.unsupported_version": "This bundle format version is newer than supported version {supported}.",
   "export.writing_language": "Writing language",
   "export.scenes": "Scenes",

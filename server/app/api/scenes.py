@@ -5,6 +5,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.concurrency import run_in_threadpool
 
 from app.core.auth import CurrentUser
 from app.db.models import Scene, SceneDraft, SceneVersion
@@ -13,6 +14,8 @@ from app.db.types import nusd_to_usd_str
 from app.services.entity_data import RevisionNumber, StrictFields
 from app.services.projects import project_repository, project_writer
 from app.services.scene_assembly import AssemblyReport, assemble_scenes
+from app.services.scene_context import context_preview, load_scene_prompts
+from app.services.scene_context_data import ContextPreview, ContextRequest
 from app.services.scene_data import (
     CastEntry,
     DraftRevision,
@@ -256,6 +259,14 @@ async def get_scene(
     return await detail(
         store, await (store.trash if deleted else store.live).get(scene_id)
     )
+
+
+@router.post("/{scene_id}/context-preview")
+async def preview_scene_context(
+    scene_id: UUID, data: ContextRequest, store: ReadStore
+) -> ContextPreview:
+    prompts = await run_in_threadpool(load_scene_prompts)
+    return await context_preview(store, scene_id, data, prompts)
 
 
 @router.patch("/{scene_id}")
