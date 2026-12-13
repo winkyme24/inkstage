@@ -29,9 +29,13 @@ from app.launch_server import Instance
 
 @pytest.fixture
 def home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
-    for key in os.environ.copy():
-        if key.startswith("INKSTAGE_"):
-            monkeypatch.delenv(key)
+    # Commands export settings in-process here. Restore even keys absent on entry.
+    isolated = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith("INKSTAGE_")
+    }
+    monkeypatch.setattr(os, "environ", isolated)
     monkeypatch.setitem(Settings.model_config, "env_file", None)
     monkeypatch.setattr("app.launch_messages._language", lambda: "en")
     home = tmp_path / "墨台 test home"
@@ -187,7 +191,16 @@ def test_daily_and_manual_backup_of_live_wal(
         copies = config.settings.data_dir / "backups"
         launch_backup.prepare_database(config.settings, database)
         launch_backup.prepare_database(config.settings, database)
-        assert len(list(copies.glob("*.db"))) == 1
+        (fresh,) = copies.glob("*.db")
+        timestamp = (datetime.now(UTC) - timedelta(days=2)).strftime(
+            launch_backup._DATE
+        )
+        old = fresh.with_name(
+            fresh.name.replace(fresh.name.split("-")[2], timestamp, 1)
+        )
+        fresh.rename(old)
+        launch_backup.prepare_database(config.settings, database)
+        assert len(list(copies.glob("*.db"))) == 2
         manual = tmp_path / "备份 copies"
         assert launch.main(["backup", "--to", str(manual)]) == 0
         with closing(sqlite3.connect(next(manual.glob("*.db")))) as copy:
@@ -248,6 +261,18 @@ def test_failed_pre_migration_copy_and_crash(
             launch_backup.prepare_database(config.settings, database)
     assert len(list(folder.glob("*.db"))) == 2
     assert database.stat().st_size == 0
+
+    def fail_migration(*_args: Any) -> None:
+        raise RuntimeError("dummy migration failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("app.launch_backup.command.upgrade", fail_migration)
+        with pytest.raises(LaunchError, match="migration_copy") as failed:
+            launch_backup.prepare_database(config.settings, database)
+        copy = failed.value.values["path"]
+        assert isinstance(copy, Path) and copy.is_file() and copy != good
+        assert database.stat().st_size == 0 and good.read_bytes() == original
+
     launch_backup.prepare_database(config.settings, database)
     assert database.stat().st_size > 0 and good.read_bytes() == original
 
