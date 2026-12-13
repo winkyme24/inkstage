@@ -181,6 +181,7 @@ export function RuleEditor({
     if (!ready || saving.current || composing.current) return;
     saving.current = true;
     setPending(true);
+    let leaving = false;
     try {
       if (!(await editor.save(true, compared))) return;
       const remaining = (
@@ -207,11 +208,13 @@ export function RuleEditor({
         );
         store.discard(remaining);
       }
-      if (mounted.current && (newId || !remaining))
+      if (mounted.current && (newId || !remaining)) {
+        leaving = true;
         saved(remaining ? newId : undefined);
+      }
     } finally {
-      saving.current = false;
-      if (mounted.current) setPending(false);
+      if (!leaving) saving.current = false;
+      if (mounted.current && !leaving) setPending(false);
     }
   }
 

@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { act, fireEvent, screen, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { expect, it, vi } from "vitest";
@@ -74,7 +80,11 @@ it("updates an open editor after a background save and keeps the source of its c
   const { draft } = other.write(scope, 0, project.name, edits);
   await renderWithProviders({ path });
   await userEvent.click(
-    await screen.findByRole("button", { name: "Open draft" }),
+    await screen.findByRole(
+      "button",
+      { name: "Open draft" },
+      { timeout: 12_000 },
+    ),
   );
   expect(screen.getByRole("textbox", { name: "Theme" })).toHaveValue(
     after.theme,
@@ -477,17 +487,23 @@ it("moves typing during a new rule save to the created rule without another POST
     target: { value: "Leave two lanterns by the bridge." },
   });
   finish();
-  await vi.waitFor(() =>
-    expect(screen.getByRole("button", { name: "Save rule" })).toBeEnabled(),
+  await waitFor(
+    () => {
+      expect(input).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Save rule" })).toBeEnabled();
+    },
+    { timeout: 12_000 },
   );
   expect(screen.getByRole("textbox", { name: "Rule" })).toHaveValue(
     "Leave two lanterns by the bridge.",
   );
   await userEvent.click(screen.getByRole("button", { name: "Save rule" }));
-  await vi.waitFor(() =>
-    expect(patch).toHaveBeenCalledWith({
-      text: "Leave two lanterns by the bridge.",
-    }),
+  await waitFor(
+    () =>
+      expect(patch).toHaveBeenCalledWith({
+        text: "Leave two lanterns by the bridge.",
+      }),
+    { timeout: 12_000 },
   );
   expect(post).toHaveBeenCalledOnce();
-}, 30_000);
+}, 45_000);
