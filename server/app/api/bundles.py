@@ -19,6 +19,7 @@ from app.services.bundle_markdown import markdown
 from app.services.project_data import Name
 
 router = APIRouter(prefix="/api/projects")
+type ExportFormat = Literal["markdown", "bundle"]
 
 
 @router.get("/{project_id}/export")
@@ -27,8 +28,8 @@ async def download(
     request: Request,
     user: CurrentUser,
     session: SessionDependency,
-    format: Literal["markdown", "bundle"],
-    scope: ExportScope = "project",
+    format: Annotated[ExportFormat, Query()],
+    scope: Annotated[ExportScope, Query()] = "project",
     node_id: UUID | None = None,
     entity_id: Annotated[list[UUID] | None, Query()] = None,
     history: bool = False,

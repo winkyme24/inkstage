@@ -245,10 +245,11 @@ defaults to five seconds. Provider timeout defaults to 300 seconds.
 
 Monthly credential caps are a best-effort brake based on known completed costs
 in the current UTC month. A call that crosses the limit or concurrent calls may
-overshoot. Calls of unknown cost do not count toward the cap. The credentials
-list marks such a cap with `cap_unreliable`. Usage and cost are reported as
-unknown when the necessary provider counts or prices are missing. No prompt or
-model output is stored in the metering tables.
+overshoot. Every known cost line counts toward the cap, even for a call with
+unknown cost. The credentials list sets `cap_unreliable` when any call in the
+month has unknown cost, because the known total is a lower bound. Usage and
+cost are reported as unknown when the necessary provider counts or prices are
+missing. No prompt or model output is stored in the metering tables.
 
 ## 试用 / Trial
 

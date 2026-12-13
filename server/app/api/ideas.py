@@ -37,6 +37,10 @@ class IdeaOutput(BaseModel):
     updated_at: datetime
 
 
+class DeletedIdeaOutput(IdeaOutput):
+    deleted_at: datetime
+
+
 class TagCount(BaseModel):
     tag: str
     count: int
@@ -63,16 +67,29 @@ WriteStore = Annotated[IdeaStore, Depends(write_store, scope="function")]
 
 @router.get("")
 async def list_ideas(
+    request: Request,
     store: ReadStore,
-    status: StatusFilter = "loose",
+    status: Annotated[StatusFilter, Query()] = "loose",
     tag: Annotated[list[Tag] | None, Query()] = None,
     q: Annotated[UserText, Query(max_length=4000)] = "",
     offset: Offset = 0,
     limit: Limit = 50,
-) -> list[IdeaOutput]:
+    deleted: bool = False,
+) -> list[DeletedIdeaOutput | IdeaOutput]:
+    """List live ideas, or deleted ideas of all statuses when no status is given."""
+    output = DeletedIdeaOutput if deleted else IdeaOutput
+    if deleted and "status" not in request.query_params:
+        status = "all"
     return [
-        IdeaOutput.model_validate(row)
-        for row in await store.list_ideas(status, tag or [], q, offset, limit)
+        output.model_validate(row)
+        for row in await store.list_ideas(
+            status,
+            tag or [],
+            q,
+            offset,
+            limit,
+            deleted=deleted,
+        )
     ]
 
 
@@ -99,3 +116,8 @@ async def change_idea(idea_id: UUID, data: IdeaPatch, store: WriteStore) -> Idea
 @router.delete("/{idea_id}", status_code=204)
 async def delete_idea(idea_id: UUID, store: WriteStore) -> None:
     await store.delete(idea_id)
+
+
+@router.post("/{idea_id}/restore")
+async def restore_idea(idea_id: UUID, store: WriteStore) -> IdeaOutput:
+    return IdeaOutput.model_validate(await store.restore(idea_id))

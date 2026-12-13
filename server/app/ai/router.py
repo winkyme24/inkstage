@@ -7,6 +7,7 @@ from uuid import UUID
 
 from anyio import CancelScope
 from cryptography.fernet import MultiFernet
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.catalogue import PLACEHOLDER, Catalogue, TextTier
 from app.ai.errors import (
@@ -17,7 +18,7 @@ from app.ai.errors import (
     OutcomeUnknown,
     ProviderError,
 )
-from app.ai.metering import Attempt, MeteredResult, Metering, actions, monthly_usage
+from app.ai.metering import Attempt, MeteredResult, Metering, actions
 from app.ai.types import (
     CallContext,
     Capability,
@@ -28,9 +29,10 @@ from app.ai.types import (
     TextResult,
     Tier,
 )
+from app.ai.usage_totals import CostTotals, monthly_credential_totals
 from app.core.errors import AppError
 from app.db.base import utc_now
-from app.db.models import Credential, ModelCall
+from app.db.models import Credential
 from app.services.credentials import CredentialRepository, decrypt_key
 
 logger = logging.getLogger(__name__)
@@ -148,36 +150,61 @@ class AiRouter:
         return resolve(self.catalogue, rows, cast(TextTier, f"text.{tier}"), ctx.role)
 
     async def _prepare(
-        self, ctx: CallContext, pair: Pair
+        self, owner: UUID, pair: Pair
     ) -> tuple[ProviderCredential, bytes] | Unavailable | None:
         async with self.meter.read() as session:
-            repository = CredentialRepository(session, ctx.user)
-            try:
-                row = await repository.get(pair.credential_id)
-                if row.status == "disabled" or row.status == "invalid":
-                    return cast(Unavailable, row.status)
-                cap = row.monthly_cap_nusd
-                if cap is not None:
-                    records = await monthly_usage(
-                        session, ctx.user, utc_now(), ModelCall.credential_id == row.id
-                    )
-                    if sum(record.total or 0 for record in records) >= cap:
-                        return "over_cap"
-                ciphertext = row.encrypted_key
-                key = decrypt_key(ciphertext, self.keyring)
-                if ciphertext is None or key is None:
-                    logger.warning("Skipping unreadable credential %s", row.id)
-                    return "unreadable"
-                return (
-                    ProviderCredential(
-                        model=pair.model, key=key, base_url=row.base_url
-                    ),
-                    ciphertext,
-                )
-            except AppError as exc:
-                if exc.code == "not_found":
-                    return None
-                raise
+            prepared = await self._prepare_pair(session, owner, pair)
+        if prepared == "unreadable":
+            logger.warning("Skipping unreadable credential %s", pair.credential_id)
+        return prepared
+
+    async def _prepare_pair(
+        self, session: AsyncSession, owner: UUID, pair: Pair
+    ) -> tuple[ProviderCredential, bytes] | Unavailable | None:
+        repository = CredentialRepository(session, owner)
+        try:
+            row = await repository.get(pair.credential_id)
+        except AppError as exc:
+            if exc.code == "not_found":
+                return None
+            raise
+        if row.status == "disabled" or row.status == "invalid":
+            return cast(Unavailable, row.status)
+        cap = row.monthly_cap_nusd
+        if cap is not None:
+            totals = await monthly_credential_totals(
+                session, owner, utc_now(), [row.id]
+            )
+            if totals.get(row.id, CostTotals()).known_nusd >= cap:
+                return "over_cap"
+        ciphertext = row.encrypted_key
+        key = decrypt_key(ciphertext, self.keyring)
+        if ciphertext is None or key is None:
+            return "unreadable"
+        return (
+            ProviderCredential(model=pair.model, key=key, base_url=row.base_url),
+            ciphertext,
+        )
+
+    async def has_usable_pair(
+        self, session: AsyncSession, owner: UUID, tier: Tier, role: str
+    ) -> bool:
+        rows = await CredentialRepository(session, owner).list(limit=None)
+        try:
+            pairs, _ = resolve(
+                self.catalogue, rows, cast(TextTier, f"text.{tier}"), role
+            )
+        except AppError as exc:
+            if exc.code in {"ai.no_credential_for_tier", "ai.no_usable_credentials"}:
+                return False
+            raise
+        checked: set[UUID] = set()
+        for pair in pairs:
+            if pair.credential_id not in checked:
+                checked.add(pair.credential_id)
+                if isinstance(await self._prepare_pair(session, owner, pair), tuple):
+                    return True
+        return False
 
     @staticmethod
     def _failed(errors: list[str], reasons: Mapping[UUID, Unavailable]) -> AppError:
@@ -208,7 +235,7 @@ class AiRouter:
         for pair in pairs:
             if pair.credential_id in reasons:
                 continue
-            prepared = await self._prepare(ctx, pair)
+            prepared = await self._prepare(ctx.user, pair)
             if isinstance(prepared, str):
                 reasons[pair.credential_id] = prepared
                 continue
@@ -269,7 +296,7 @@ class AiRouter:
         for pair in pairs:
             if pair.credential_id in reasons:
                 continue
-            prepared = await self._prepare(ctx, pair)
+            prepared = await self._prepare(ctx.user, pair)
             if isinstance(prepared, str):
                 reasons[pair.credential_id] = prepared
                 continue

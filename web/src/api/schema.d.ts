@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/api/assist/tools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Tools */
+        get: operations["list_tools_api_assist_tools_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/login": {
         parameters: {
             query?: never;
@@ -298,6 +315,23 @@ export interface paths {
         patch: operations["update_project_api_projects__identifier__patch"];
         trace?: never;
     };
+    "/api/projects/{identifier}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore Project */
+        post: operations["restore_project_api_projects__identifier__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/assist/adoptions": {
         parameters: {
             query?: never;
@@ -473,6 +507,23 @@ export interface paths {
         patch: operations["change_entity_api_projects__project_id__entities__entity_id__patch"];
         trace?: never;
     };
+    "/api/projects/{project_id}/entities/{entity_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore Entity */
+        post: operations["restore_entity_api_projects__project_id__entities__entity_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/entities/{entity_id}/revisions": {
         parameters: {
             query?: never;
@@ -548,7 +599,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Ideas */
+        /**
+         * List Ideas
+         * @description List live ideas, or deleted ideas of all statuses when no status is given.
+         */
         get: operations["list_ideas_api_projects__project_id__ideas_get"];
         put?: never;
         /** Create Idea */
@@ -593,6 +647,23 @@ export interface paths {
         head?: never;
         /** Change Idea */
         patch: operations["change_idea_api_projects__project_id__ideas__idea_id__patch"];
+        trace?: never;
+    };
+    "/api/projects/{project_id}/ideas/{idea_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore Idea */
+        post: operations["restore_idea_api_projects__project_id__ideas__idea_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/projects/{project_id}/outline/nodes": {
@@ -702,6 +773,23 @@ export interface paths {
         patch: operations["update_project_rule_api_projects__project_id__rules__rule_id__patch"];
         trace?: never;
     };
+    "/api/projects/{project_id}/rules/{rule_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore Project Rule */
+        post: operations["restore_project_rule_api_projects__project_id__rules__rule_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/settings": {
         parameters: {
             query?: never;
@@ -741,6 +829,8 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @enum {string} */
+        ActionStatus: "running" | "succeeded" | "failed" | "interrupted";
         /** Adoption */
         Adoption: {
             /**
@@ -790,8 +880,7 @@ export interface components {
             report: components["schemas"]["UndoReport"] | null;
             /** Run Id */
             run_id: string | null;
-            /** Tool */
-            tool: string;
+            tool: components["schemas"]["ToolCode"];
             /** Undone At */
             undone_at: string | null;
         };
@@ -824,8 +913,7 @@ export interface components {
             pieces_placed: number;
             /** Run Id */
             run_id: string | null;
-            /** Tool */
-            tool: string;
+            tool: components["schemas"]["ToolCode"];
             /** Undone At */
             undone_at: string | null;
         };
@@ -883,7 +971,13 @@ export interface components {
             parent_id?: string | null;
         };
         /** @enum {string} */
+        AnchorKind: "outline" | "node" | "span";
+        /** @enum {string} */
         AnchorOutcome: "restored" | "shared" | "kept" | "gone";
+        /** Answer */
+        Answer: {
+            text: components["schemas"]["ExplanatoryText"];
+        };
         /** ArrangeAdoption */
         ArrangeAdoption: {
             /**
@@ -911,13 +1005,26 @@ export interface components {
             state: components["schemas"]["State"];
             title: components["schemas"]["Title"];
         };
+        /** @enum {string} */
+        CallStatus: "ok" | "error" | "aborted";
         CardText: string;
+        /** @enum {string} */
+        CauseKind: "outside_constraint" | "own_choice" | "false_belief" | "changed_identity" | "duty" | "other";
         /** Citation */
         Citation: {
             locator?: components["schemas"]["CardText"] | null;
             title: components["schemas"]["ShortText"];
             /** Url */
             url?: string | null;
+        };
+        /** CitationOutput */
+        CitationOutput: {
+            /** Locator */
+            locator: string | null;
+            /** Title */
+            title: string;
+            /** Url */
+            url: string | null;
         };
         /** CredentialCreate */
         CredentialCreate: {
@@ -974,10 +1081,8 @@ export interface components {
             };
             /** Priority */
             priority: number;
-            /** Provider */
-            provider: string;
-            /** Status */
-            status: string;
+            provider: components["schemas"]["Provider"];
+            status: components["schemas"]["CredentialStatus"];
             /** Tier Models */
             tier_models: {
                 [key: string]: string;
@@ -995,12 +1100,169 @@ export interface components {
             monthly_cap_usd?: string | null;
             /** Priority */
             priority?: number | null;
-            /** Status */
-            status?: ("active" | "disabled") | null;
+            status?: components["schemas"]["CredentialPatchStatus"] | null;
             /** Tier Models */
             tier_models?: {
                 [key: string]: string;
             } | null;
+        };
+        /** @enum {string} */
+        CredentialPatchStatus: "active" | "disabled";
+        /** @enum {string} */
+        CredentialStatus: "active" | "disabled" | "invalid";
+        /** CredentialUsage */
+        CredentialUsage: {
+            /** Call Count */
+            call_count: number;
+            /** Cost Usd */
+            cost_usd: string | null;
+            /**
+             * Credential Id
+             * Format: uuid
+             */
+            credential_id: string;
+            /** Known Cost Usd */
+            known_cost_usd: string;
+            /** Label */
+            label: string;
+            /** Unknown Cost Calls */
+            unknown_cost_calls: number;
+        };
+        /** DeletedEntityOutput */
+        DeletedEntityOutput: {
+            /** Aliases */
+            aliases: string[];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Data */
+            data: {
+                [key: string]: unknown;
+            };
+            /**
+             * Deleted At
+             * Format: date-time
+             */
+            deleted_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            kind: components["schemas"]["EntityKind"];
+            /** Name */
+            name: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            provenance: components["schemas"]["Provenance"] | null;
+            /** Revision */
+            revision: number;
+            /** Secret */
+            secret: boolean;
+            /** Sources */
+            sources: components["schemas"]["CitationOutput"][];
+            /** Summary */
+            summary: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** DeletedIdeaOutput */
+        DeletedIdeaOutput: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Deleted At
+             * Format: date-time
+             */
+            deleted_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            status: components["schemas"]["IdeaStatus"];
+            /** Tags */
+            tags: string[];
+            /** Text */
+            text: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Verification */
+            verification: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** DeletedProjectOutput */
+        DeletedProjectOutput: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Deleted At
+             * Format: date-time
+             */
+            deleted_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Writing Language */
+            writing_language: string;
+        };
+        /** DeletedProjectRuleOutput */
+        DeletedProjectRuleOutput: {
+            applies_to: components["schemas"]["ReviewCheck"] | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Deleted At
+             * Format: date-time
+             */
+            deleted_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Text */
+            text: string;
         };
         /** DroppedReference */
         DroppedReference: {
@@ -1037,12 +1299,10 @@ export interface components {
             reason?: components["schemas"]["UndoEffectReason"] | null;
             /** Replacing Adoption Id */
             replacing_adoption_id?: string | null;
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "untouched" | "changed" | "gone";
+            status: components["schemas"]["EffectStatus"];
         };
+        /** @enum {string} */
+        EffectStatus: "untouched" | "changed" | "gone";
         /** EntityContent */
         EntityContent: {
             aliases?: components["schemas"]["AliasList"];
@@ -1064,6 +1324,47 @@ export interface components {
         EntityIds: string[];
         /** @enum {string} */
         EntityKind: "character" | "place" | "faction" | "item" | "lore";
+        /** EntityOutput */
+        EntityOutput: {
+            /** Aliases */
+            aliases: string[];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Data */
+            data: {
+                [key: string]: unknown;
+            };
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            kind: components["schemas"]["EntityKind"];
+            /** Name */
+            name: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            provenance: components["schemas"]["Provenance"] | null;
+            /** Revision */
+            revision: number;
+            /** Secret */
+            secret: boolean;
+            /** Sources */
+            sources: components["schemas"]["CitationOutput"][];
+            /** Summary */
+            summary: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
         /** EntityPatch */
         EntityPatch: {
             aliases?: components["schemas"]["AliasList"] | null;
@@ -1080,6 +1381,128 @@ export interface components {
             sources?: components["schemas"]["SourceList"] | null;
             summary?: components["schemas"]["CardText"] | null;
         };
+        /** EntityRevisionDetail */
+        EntityRevisionDetail: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Note */
+            note: string | null;
+            /** Revision */
+            revision: number;
+            snapshot: components["schemas"]["EntitySnapshot"];
+        };
+        /** EntityRevisionOutput */
+        EntityRevisionOutput: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Note */
+            note: string | null;
+            /** Revision */
+            revision: number;
+        };
+        /** EntitySnapshot */
+        EntitySnapshot: {
+            /** Aliases */
+            aliases: string[];
+            /** Data */
+            data: {
+                [key: string]: unknown;
+            };
+            kind: components["schemas"]["EntityKind"];
+            /** Name */
+            name: string;
+            provenance: components["schemas"]["Provenance"] | null;
+            /** Secret */
+            secret: boolean;
+            /** Sources */
+            sources: components["schemas"]["CitationOutput"][];
+            /** Summary */
+            summary: string | null;
+        };
+        ExplanatoryText: string;
+        /** @enum {string} */
+        ExportFormat: "markdown" | "bundle";
+        /** @enum {string} */
+        ExportScope: "project" | "node" | "entities";
+        /** FigureContent */
+        FigureContent: {
+            /** Cards */
+            cards: components["schemas"]["EntitySnapshot"][];
+            /** Conflicts With */
+            conflicts_with: components["schemas"]["FigureText"][];
+            costs: components["schemas"]["FigureText"];
+            /** Does */
+            does: components["schemas"]["FigureText"][];
+            /** Draws On */
+            draws_on: components["schemas"]["FigureText"][];
+            enters_at: components["schemas"]["ShortNote"] | null;
+            flavour: components["schemas"]["OptionFlavour"];
+            holds_because: components["schemas"]["FigureText"];
+            kind: components["schemas"]["FigureKind"];
+            line: components["schemas"]["FigureText"];
+            methods: components["schemas"]["FigureText"];
+            name: components["schemas"]["Title"];
+            /** Nodes */
+            nodes: components["schemas"]["ResolvedFigureProposal"][];
+            not_a_mask: components["schemas"]["FigureText"];
+            own_logic: components["schemas"]["FigureText"];
+            scale: components["schemas"]["FigureScale"];
+            /** Sets Up */
+            sets_up: components["schemas"]["FigureText"][];
+            /** Ties */
+            ties: components["schemas"]["FigureTie"][];
+            title: components["schemas"]["Title"];
+            wants: components["schemas"]["FigureText"];
+            who: components["schemas"]["FigureText"];
+        };
+        /** @enum {string} */
+        FigureKind: "character" | "faction";
+        /** @enum {string} */
+        FigureScale: "one_arc" | "recurring";
+        FigureText: string;
+        /** FigureTie */
+        FigureTie: {
+            how: components["schemas"]["FigureText"];
+            name: components["schemas"]["Title"];
+        };
+        /** @enum {string} */
+        FindingCheck: "logic" | "motive" | "knowledge" | "setting" | "providence" | "thread" | "earned";
+        /** FindingContent */
+        FindingContent: {
+            check: components["schemas"]["FindingCheck"];
+            /** Node Ids */
+            node_ids: string[];
+            /** Problem */
+            problem: string;
+            severity: components["schemas"]["FindingSeverity"];
+            /** @default null */
+            suggestion: components["schemas"]["ShortNote"] | null;
+        };
+        /** @enum {string} */
+        FindingSeverity: "hard" | "soft" | "minor";
+        /** FleshOutContent */
+        FleshOutContent: {
+            /** Conflicts With */
+            conflicts_with: components["schemas"]["ExplanatoryText"][];
+            costs: components["schemas"]["ExplanatoryText"];
+            /** Does */
+            does: components["schemas"]["ExplanatoryText"][];
+            /** Draws On */
+            draws_on: components["schemas"]["ExplanatoryText"][];
+            flavour: components["schemas"]["OptionFlavour"];
+            holds_because: components["schemas"]["ExplanatoryText"];
+            /** Nodes */
+            nodes: components["schemas"]["ResolvedProposal"][];
+            /** Sets Up */
+            sets_up: components["schemas"]["ExplanatoryText"][];
+            title: components["schemas"]["Title"];
+        };
         /** GapDestination */
         GapDestination: {
             /** After Id */
@@ -1095,8 +1518,7 @@ export interface components {
         GapDetail: {
             /** Next Sibling Id */
             next_sibling_id: string | null;
-            /** Next Sibling Status */
-            next_sibling_status: ("untouched" | "changed" | "gone") | null;
+            next_sibling_status: components["schemas"]["EffectStatus"] | null;
             /**
              * Node Id
              * Format: uuid
@@ -1107,8 +1529,7 @@ export interface components {
             parent_status: components["schemas"]["GapParent"];
             /** Previous Sibling Id */
             previous_sibling_id: string | null;
-            /** Previous Sibling Status */
-            previous_sibling_status: ("untouched" | "changed" | "gone") | null;
+            previous_sibling_status: components["schemas"]["EffectStatus"] | null;
         };
         GapKey: string;
         /** GapMove */
@@ -1125,6 +1546,10 @@ export interface components {
         GapOutcome: "restored" | "restored_elsewhere" | "kept" | "gone";
         /** @enum {string} */
         GapParent: "root" | "present" | "gone" | "unplaced" | "depth_limit";
+        /** GapReading */
+        GapReading: {
+            text: components["schemas"]["FigureText"];
+        };
         /** @enum {string} */
         Genre: "wuxia" | "xianxia" | "xuanhuan" | "fantasy" | "scifi" | "apocalypse" | "infinite_flow" | "system" | "suspense" | "mystery" | "thriller" | "horror" | "supernatural" | "crime" | "history" | "alt_history" | "intrigue" | "palace" | "military" | "espionage" | "urban" | "workplace" | "business" | "family" | "youth" | "literary" | "biography" | "romance" | "sweet_romance" | "angst" | "lgbtq" | "comedy" | "time_travel" | "rebirth" | "esports" | "sports" | "light_novel" | "children" | "other";
         /** HTTPValidationError */
@@ -1136,6 +1561,16 @@ export interface components {
         IdeaCreate: {
             tags?: components["schemas"]["TagList"];
             text: components["schemas"]["IdeaText"];
+        };
+        /** IdeaNote */
+        IdeaNote: {
+            after_id: components["schemas"]["GapKey"] | null;
+            /**
+             * Idea Id
+             * Format: uuid
+             */
+            idea_id: string;
+            reason: components["schemas"]["Reason"];
         };
         /** IdeaOutput */
         IdeaOutput: {
@@ -1192,13 +1627,36 @@ export interface components {
              */
             project_id: string;
         };
+        /** ImportedNode */
+        ImportedNode: {
+            body: components["schemas"]["Body"] | null;
+            /** Children */
+            children: components["schemas"]["ImportedNode"][];
+            /** Entity Ids */
+            entity_ids: string[];
+            /** Pinned */
+            pinned: boolean;
+            purpose: components["schemas"]["Purpose"] | null;
+            state: components["schemas"]["State"];
+            title: components["schemas"]["Title"];
+        };
+        /** ImportedOutlineContent */
+        ImportedOutlineContent: {
+            /** Nodes */
+            nodes: components["schemas"]["ImportedNode"][];
+        };
+        /** @enum {string} */
+        ItemKind: "answer" | "option" | "proposal" | "finding" | "question" | "verdict";
         /** ItemOutput */
         ItemOutput: {
             /** Adoption Id */
             adoption_id?: string | null;
             /** Agreement */
             agreement: string | null;
-            /** Content */
+            /**
+             * Content
+             * @description See Answer or OptionContent for free_question, OptionContent for bridge and ground_emotion, JustifyContent for justify, GapReading or FigureContent for enrich_cast, FindingContent for stress_test, FleshOutContent for flesh_out, Ordering for arrange, and ImportedOutlineContent for import_outline. Erased items can contain an empty object.
+             */
             content: {
                 [key: string]: unknown;
             };
@@ -1207,8 +1665,7 @@ export interface components {
              * Format: uuid
              */
             id: string;
-            /** Kind */
-            kind: string;
+            kind: components["schemas"]["ItemKind"];
             /** Note */
             note: string | null;
             /** Position */
@@ -1218,8 +1675,7 @@ export interface components {
              * Format: uuid
              */
             run_id: string;
-            /** State */
-            state: string;
+            state: components["schemas"]["ItemState"];
             /** Unanchored */
             unanchored: boolean;
             /**
@@ -1240,6 +1696,26 @@ export interface components {
         };
         /** @enum {string} */
         ItemState: "open" | "picked" | "dismissed" | "ignored" | "fixed" | "answered";
+        /** JustifyContent */
+        JustifyContent: {
+            cause_kind: components["schemas"]["CauseKind"];
+            /** Conflicts With */
+            conflicts_with: components["schemas"]["ExplanatoryText"][];
+            costs: components["schemas"]["ExplanatoryText"];
+            /** Does */
+            does: components["schemas"]["ExplanatoryText"][];
+            /** Draws On */
+            draws_on: components["schemas"]["ExplanatoryText"][];
+            flavour: components["schemas"]["OptionFlavour"];
+            holds_because: components["schemas"]["ExplanatoryText"];
+            /** Nodes */
+            nodes: components["schemas"]["ResolvedProposal"][];
+            /** Sets Up */
+            sets_up: components["schemas"]["ExplanatoryText"][];
+            title: components["schemas"]["Title"];
+            why_it_happens: components["schemas"]["ExplanatoryText"];
+            why_it_lasts: components["schemas"]["ExplanatoryText"];
+        };
         /** KeptEffect */
         KeptEffect: {
             /**
@@ -1252,7 +1728,18 @@ export interface components {
             /** Replacing Adoption Id */
             replacing_adoption_id?: string | null;
         };
+        /** Leftover */
+        Leftover: {
+            /**
+             * Node Id
+             * Format: uuid
+             */
+            node_id: string;
+            reason: components["schemas"]["Reason"];
+        };
         LocalCard: string;
+        /** @enum {string} */
+        Locale: "en" | "zh-CN";
         /** LoginInput */
         LoginInput: {
             /** Email */
@@ -1269,22 +1756,19 @@ export interface components {
             cache: boolean;
             /** Content */
             content: string;
-            /**
-             * Role
-             * @enum {string}
-             */
-            role: "user" | "assistant";
+            role: components["schemas"]["MessageRole"];
         };
+        /** @enum {string} */
+        MessageRole: "user" | "assistant";
         /** MetaResponse */
         MetaResponse: {
-            /** Default Locale */
-            default_locale: string;
+            default_locale: components["schemas"]["Locale"];
             /** Public Url */
             public_url: string | null;
             /** Setup Required */
             setup_required: boolean;
             /** Supported Locales */
-            supported_locales: string[];
+            supported_locales: components["schemas"]["Locale"][];
             /** Version */
             version: string;
         };
@@ -1315,6 +1799,33 @@ export interface components {
             name: string;
             provider: components["schemas"]["Provider"];
             tier_models: components["schemas"]["PresetTierModels"];
+        };
+        /** ModelUsage */
+        ModelUsage: {
+            /** Call Count */
+            call_count: number;
+            /** Cost Usd */
+            cost_usd: string | null;
+            /** Known Cost Usd */
+            known_cost_usd: string;
+            /** Model */
+            model: string;
+            provider: components["schemas"]["Provider"];
+            /** Unknown Cost Calls */
+            unknown_cost_calls: number;
+        };
+        /** MonthlyUsage */
+        MonthlyUsage: {
+            /** Credentials */
+            credentials: components["schemas"]["CredentialUsage"][];
+            /** Known Cost Usd */
+            known_cost_usd: string;
+            /** Models */
+            models: components["schemas"]["ModelUsage"][];
+            /** Month */
+            month: string;
+            /** Unknown Cost Calls */
+            unknown_cost_calls: number;
         };
         Move: components["schemas"]["PieceMove"] | components["schemas"]["GapMove"];
         /** NodeDetail */
@@ -1355,6 +1866,37 @@ export interface components {
             updated_at: string;
         };
         Note: string;
+        /** OptionContent */
+        OptionContent: {
+            /** Conflicts With */
+            conflicts_with: components["schemas"]["ExplanatoryText"][];
+            costs: components["schemas"]["ExplanatoryText"];
+            /** Does */
+            does: components["schemas"]["ExplanatoryText"][];
+            /** Draws On */
+            draws_on: components["schemas"]["ExplanatoryText"][];
+            flavour: components["schemas"]["OptionFlavour"];
+            holds_because: components["schemas"]["ExplanatoryText"];
+            /** Nodes */
+            nodes: components["schemas"]["ResolvedProposal"][];
+            /** Sets Up */
+            sets_up: components["schemas"]["ExplanatoryText"][];
+            title: components["schemas"]["Title"];
+        };
+        /** @enum {string} */
+        OptionFlavour: "expected" | "surprise";
+        /** Ordering */
+        Ordering: {
+            costs: components["schemas"]["Reason"];
+            holds_because: components["schemas"]["Reason"];
+            /** Ideas */
+            ideas: components["schemas"]["IdeaNote"][];
+            /** Leftover */
+            leftover: components["schemas"]["Leftover"][];
+            /** Moves */
+            moves: components["schemas"]["Move"][];
+            title: components["schemas"]["Title"];
+        };
         /** OutlineBulk */
         OutlineBulk: {
             /** After Id */
@@ -1462,6 +2004,25 @@ export interface components {
             stream: boolean;
             tier?: components["schemas"]["Tier"] | null;
         };
+        /** PlaygroundOutput */
+        PlaygroundOutput: {
+            /**
+             * Action Id
+             * Format: uuid
+             */
+            action_id: string;
+            /**
+             * Call Id
+             * Format: uuid
+             */
+            call_id: string;
+            /** Cost Usd */
+            cost_usd: string | null;
+            stop_reason: components["schemas"]["StopReason"];
+            /** Text */
+            text: string;
+            usage: components["schemas"]["Usage"] | null;
+        };
         /** PresetTierModels */
         PresetTierModels: {
             /** Text.Fast */
@@ -1473,8 +2034,7 @@ export interface components {
         ProfileInput: {
             /** Display Name */
             display_name?: string | null;
-            /** Locale */
-            locale?: ("en" | "zh-CN") | null;
+            locale?: components["schemas"]["Locale"] | null;
         };
         /** ProjectCreate */
         ProjectCreate: {
@@ -1586,6 +2146,28 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** ResolvedFigureProposal */
+        ResolvedFigureProposal: {
+            body: components["schemas"]["Body"] | null;
+            /** Entity Ids */
+            entity_ids: (string | components["schemas"]["LocalCard"])[];
+            /** Entity Names */
+            entity_names: components["schemas"]["Title"][];
+            purpose: components["schemas"]["Purpose"] | null;
+            state: components["schemas"]["State"];
+            title: components["schemas"]["Title"];
+        };
+        /** ResolvedProposal */
+        ResolvedProposal: {
+            body: components["schemas"]["Body"] | null;
+            /** Entity Ids */
+            entity_ids: string[];
+            /** Entity Names */
+            entity_names: components["schemas"]["Title"][];
+            purpose: components["schemas"]["Purpose"] | null;
+            state: components["schemas"]["State"];
+            title: components["schemas"]["Title"];
+        };
         /** @enum {string} */
         ReviewCheck: "logic" | "setting" | "knowledge" | "motive" | "providence";
         RevisionNumber: number;
@@ -1595,6 +2177,11 @@ export interface components {
         };
         /** @enum {string} */
         Rigour: "high" | "medium" | "low";
+        /**
+         * Role
+         * @enum {string}
+         */
+        Role: "admin" | "super_admin" | "operator" | "user";
         RuleText: string;
         /** RunCreate */
         RunCreate: {
@@ -1632,6 +2219,8 @@ export interface components {
             entity_ids: string[];
             /** Error Code */
             error_code: string | null;
+            /** Error Message */
+            error_message: string | null;
             /** Finished At */
             finished_at: string | null;
             /**
@@ -1669,8 +2258,77 @@ export interface components {
             status: components["schemas"]["RunStatus"];
             /** Step */
             step: string | null;
-            /** Tool */
-            tool: string;
+            tool: components["schemas"]["ToolCode"];
+            /** Unknown Cost Calls */
+            unknown_cost_calls: number;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** RunListEntry */
+        RunListEntry: {
+            /**
+             * Action Id
+             * Format: uuid
+             */
+            action_id: string;
+            /** Anchor */
+            anchor: {
+                [key: string]: unknown;
+            };
+            /** Anchor Title */
+            anchor_title: string | null;
+            /** Cost Usd */
+            cost_usd: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Entity Ids */
+            entity_ids: string[];
+            /** Error Code */
+            error_code: string | null;
+            /** Error Message */
+            error_message: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Independence */
+            independence: string | null;
+            /** Input */
+            input: {
+                [key: string]: unknown;
+            };
+            /** Known Cost Usd */
+            known_cost_usd: string;
+            /** Manifest */
+            manifest: {
+                [key: string]: unknown;
+            };
+            /** Options */
+            options: {
+                [key: string]: unknown;
+            };
+            /** Partial */
+            partial: boolean;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Session Id */
+            session_id: string | null;
+            status: components["schemas"]["RunStatus"];
+            /** Step */
+            step: string | null;
+            tool: components["schemas"]["ToolCode"];
             /** Unknown Cost Calls */
             unknown_cost_calls: number;
             /**
@@ -1712,6 +2370,8 @@ export interface components {
             entity_ids: string[];
             /** Error Code */
             error_code: string | null;
+            /** Error Message */
+            error_message: string | null;
             /** Finished At */
             finished_at: string | null;
             /**
@@ -1745,8 +2405,7 @@ export interface components {
             status: components["schemas"]["RunStatus"];
             /** Step */
             step: string | null;
-            /** Tool */
-            tool: string;
+            tool: components["schemas"]["ToolCode"];
             /**
              * Updated At
              * Format: date-time
@@ -1761,20 +2420,21 @@ export interface components {
             display_name: string;
             /** Email */
             email: string;
-            /**
-             * Locale
-             * @enum {string}
-             */
-            locale: "en" | "zh-CN";
+            locale: components["schemas"]["Locale"];
             /** Password */
             password: string;
             /** Token */
             token: string;
         };
+        ShortNote: string;
         ShortText: string;
         SourceList: components["schemas"]["Citation"][];
         /** @enum {string} */
         State: "fixed" | "rough" | "open";
+        /** @enum {string} */
+        StatusFilter: "loose" | "discarded" | "all";
+        /** @enum {string} */
+        StopReason: "end" | "max_tokens" | "stop" | "refusal";
         Tag: string;
         /** TagCount */
         TagCount: {
@@ -1791,6 +2451,17 @@ export interface components {
         /** @enum {string} */
         Tier: "fast" | "strong";
         Title: string;
+        /** @enum {string} */
+        ToolCode: "arrange" | "import_outline" | "free_question" | "bridge" | "justify" | "ground_emotion" | "enrich_cast" | "stress_test" | "flesh_out";
+        /** ToolOutput */
+        ToolOutput: {
+            /** Anchors */
+            anchors: components["schemas"]["AnchorKind"][];
+            /** Ready */
+            ready: boolean;
+            tier: components["schemas"]["Tier"];
+            tool: components["schemas"]["ToolCode"];
+        };
         /** TreeNode */
         TreeNode: {
             /** Body */
@@ -1869,6 +2540,147 @@ export interface components {
              */
             keep_edited: boolean;
         };
+        /** @enum {string} */
+        Unit: "token_in" | "token_cache_write" | "token_cache_read" | "token_out";
+        /** Usage */
+        Usage: {
+            /**
+             * Token Cache Read
+             * @default 0
+             */
+            token_cache_read: number | null;
+            /**
+             * Token Cache Write
+             * @default 0
+             */
+            token_cache_write: number | null;
+            /** Token In */
+            token_in: number | null;
+            /** Token Out */
+            token_out: number | null;
+            /**
+             * Token Reasoning
+             * @default 0
+             */
+            token_reasoning: number | null;
+        };
+        /** UsageAction */
+        UsageAction: {
+            /** Call Count */
+            call_count: number;
+            /** Cost Usd */
+            cost_usd: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Finished At */
+            finished_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Known Cost Usd */
+            known_cost_usd: string;
+            /** Project Id */
+            project_id: string | null;
+            status: components["schemas"]["ActionStatus"];
+            /** Type */
+            type: string;
+            /** Unknown Cost Calls */
+            unknown_cost_calls: number;
+        };
+        /** UsageActionDetail */
+        UsageActionDetail: {
+            /** Call Count */
+            call_count: number;
+            /** Calls */
+            calls: components["schemas"]["UsageCall"][];
+            /** Cost Usd */
+            cost_usd: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Finished At */
+            finished_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Known Cost Usd */
+            known_cost_usd: string;
+            /** Project Id */
+            project_id: string | null;
+            status: components["schemas"]["ActionStatus"];
+            /** Type */
+            type: string;
+            /** Unknown Cost Calls */
+            unknown_cost_calls: number;
+        };
+        /** UsageCall */
+        UsageCall: {
+            /**
+             * Action Id
+             * Format: uuid
+             */
+            action_id: string;
+            /** Attempt */
+            attempt: number;
+            /** Cost Usd */
+            cost_usd: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Credential Id
+             * Format: uuid
+             */
+            credential_id: string;
+            /** Error Class */
+            error_class: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Latency Ms */
+            latency_ms: number;
+            /** Model */
+            model: string;
+            /** Project Id */
+            project_id: string | null;
+            provider: components["schemas"]["Provider"];
+            /** Provider Request Id */
+            provider_request_id: string | null;
+            /** Role */
+            role: string | null;
+            status: components["schemas"]["CallStatus"];
+            /** Streamed */
+            streamed: boolean;
+            /** Token Reasoning */
+            token_reasoning: number | null;
+            /** Usage */
+            usage: components["schemas"]["UsageLine"][];
+            /** Usage Reported */
+            usage_reported: boolean;
+        };
+        /** UsageLine */
+        UsageLine: {
+            /** Cost Usd */
+            cost_usd: string | null;
+            /** Quantity */
+            quantity: number;
+            unit: components["schemas"]["Unit"];
+            /** Unit Price Per Million */
+            unit_price_per_million: string | null;
+        };
         /** UserOutput */
         UserOutput: {
             /** Display Name */
@@ -1880,12 +2692,10 @@ export interface components {
              * Format: uuid
              */
             id: string;
-            /** Locale */
-            locale: string;
+            locale: components["schemas"]["Locale"];
             /** Must Change Password */
             must_change_password: boolean;
-            /** Role */
-            role: string;
+            role: components["schemas"]["Role"];
         };
         /** ValidationError */
         ValidationError: {
@@ -1909,6 +2719,26 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    list_tools_api_assist_tools_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToolOutput"][];
+                };
+            };
+        };
+    };
     login_api_auth_login_post: {
         parameters: {
             query?: never;
@@ -2213,9 +3043,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    }[];
+                    "application/json": components["schemas"]["UsageAction"][];
                 };
             };
             /** @description Validation Error */
@@ -2246,9 +3074,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["UsageActionDetail"];
                 };
             };
             /** @description Validation Error */
@@ -2279,9 +3105,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["MonthlyUsage"];
                 };
             };
             /** @description Validation Error */
@@ -2354,7 +3178,8 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["PlaygroundOutput"];
+                    "text/event-stream": string;
                 };
             };
             /** @description Validation Error */
@@ -2373,6 +3198,7 @@ export interface operations {
             query?: {
                 offset?: number;
                 limit?: number;
+                deleted?: boolean;
             };
             header?: never;
             path?: never;
@@ -2386,7 +3212,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ProjectOutput"][];
+                    "application/json": (components["schemas"]["DeletedProjectOutput"] | components["schemas"]["ProjectOutput"])[];
                 };
             };
             /** @description Validation Error */
@@ -2563,6 +3389,37 @@ export interface operations {
             };
         };
     };
+    restore_project_api_projects__identifier__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                identifier: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectOutput"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_adoptions_api_projects__project_id__assist_adoptions_get: {
         parameters: {
             query?: {
@@ -2670,7 +3527,7 @@ export interface operations {
     list_runs_api_projects__project_id__assist_runs_get: {
         parameters: {
             query?: {
-                tool?: string | null;
+                tool?: components["schemas"]["ToolCode"] | string | null;
                 status?: components["schemas"]["RunStatus"] | null;
                 session_id?: string | null;
                 offset?: number;
@@ -2690,7 +3547,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RunOutput"][];
+                    "application/json": components["schemas"]["RunListEntry"][];
                 };
             };
             /** @description Validation Error */
@@ -2914,6 +3771,7 @@ export interface operations {
                 q?: string | null;
                 offset?: number;
                 limit?: number;
+                deleted?: boolean;
             };
             header?: never;
             path: {
@@ -2929,9 +3787,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    }[];
+                    "application/json": (components["schemas"]["DeletedEntityOutput"] | components["schemas"]["EntityOutput"])[];
                 };
             };
             /** @description Validation Error */
@@ -2966,9 +3822,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["EntityOutput"];
                 };
             };
             /** @description Validation Error */
@@ -3000,9 +3854,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["EntityOutput"];
                 };
             };
             /** @description Validation Error */
@@ -3068,9 +3920,39 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["EntityOutput"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_entity_api_projects__project_id__entities__entity_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entity_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntityOutput"];
                 };
             };
             /** @description Validation Error */
@@ -3105,9 +3987,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    }[];
+                    "application/json": components["schemas"]["EntityRevisionOutput"][];
                 };
             };
             /** @description Validation Error */
@@ -3140,9 +4020,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["EntityRevisionDetail"];
                 };
             };
             /** @description Validation Error */
@@ -3179,9 +4057,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["EntityOutput"];
                 };
             };
             /** @description Validation Error */
@@ -3198,8 +4074,8 @@ export interface operations {
     download_api_projects__project_id__export_get: {
         parameters: {
             query: {
-                format: "markdown" | "bundle";
-                scope?: "project" | "node" | "entities";
+                format: components["schemas"]["ExportFormat"];
+                scope?: components["schemas"]["ExportScope"];
                 node_id?: string | null;
                 entity_id?: string[] | null;
                 history?: boolean;
@@ -3235,11 +4111,12 @@ export interface operations {
     list_ideas_api_projects__project_id__ideas_get: {
         parameters: {
             query?: {
-                status?: "loose" | "discarded" | "all";
+                status?: components["schemas"]["StatusFilter"];
                 tag?: components["schemas"]["Tag"][] | null;
                 q?: string;
                 offset?: number;
                 limit?: number;
+                deleted?: boolean;
             };
             header?: never;
             path: {
@@ -3255,7 +4132,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["IdeaOutput"][];
+                    "application/json": (components["schemas"]["DeletedIdeaOutput"] | components["schemas"]["IdeaOutput"])[];
                 };
             };
             /** @description Validation Error */
@@ -3412,6 +4289,38 @@ export interface operations {
                 "application/json": components["schemas"]["IdeaPatch"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdeaOutput"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_idea_api_projects__project_id__ideas__idea_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                idea_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -3678,6 +4587,7 @@ export interface operations {
             query?: {
                 offset?: number;
                 limit?: number;
+                deleted?: boolean;
             };
             header?: never;
             path: {
@@ -3693,7 +4603,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ProjectRuleOutput"][];
+                    "application/json": (components["schemas"]["DeletedProjectRuleOutput"] | components["schemas"]["ProjectRuleOutput"])[];
                 };
             };
             /** @description Validation Error */
@@ -3787,6 +4697,38 @@ export interface operations {
                 "application/json": components["schemas"]["ProjectRulePatch"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectRuleOutput"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_project_rule_api_projects__project_id__rules__rule_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                rule_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

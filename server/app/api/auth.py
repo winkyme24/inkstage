@@ -1,6 +1,6 @@
 import secrets
 from datetime import timedelta
-from typing import Annotated, Literal
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Request, Response
@@ -9,8 +9,9 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import COOKIE_NAME, CurrentUser
-from app.core.config import Settings
+from app.core.config import Locale, Settings
 from app.core.errors import AppError
+from app.core.permissions import Role
 from app.core.security import LoginThrottle, Passwords, token_digest
 from app.core.user_text import UserText, reject_controls
 from app.db.base import utc_now
@@ -44,7 +45,7 @@ class PasswordInput(BaseModel):
 class ProfileInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     display_name: Annotated[UserText, Field(max_length=120)] | None = None
-    locale: Literal["en", "zh-CN"] | None = None
+    locale: Locale | None = None
 
 
 class UserOutput(BaseModel):
@@ -52,8 +53,8 @@ class UserOutput(BaseModel):
     id: UUID
     email: str
     display_name: str
-    role: str
-    locale: str
+    role: Role
+    locale: Locale
     must_change_password: bool
 
 

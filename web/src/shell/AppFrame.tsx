@@ -1,0 +1,87 @@
+import type { ReactNode } from "react";
+import { NavLink, generatePath, useMatch } from "react-router";
+import { useTranslation } from "react-i18next";
+import { navigationEntries } from "./navigation";
+import type { NavigationEntry } from "./navigation";
+import { useFeatures } from "./useFeatures";
+import styles from "./AppFrame.module.css";
+
+function Brand() {
+  const { t } = useTranslation();
+  return (
+    <span className={styles.brand}>
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M2 17l10 4 10-4M2 12l10 4 10-4M2 7l10-4 10 4-10 4z" />
+      </svg>
+      {t("common:title")}
+    </span>
+  );
+}
+
+export function AccountHeader() {
+  return (
+    <header className={styles.header}>
+      <Brand />
+    </header>
+  );
+}
+
+export function AppFrame({
+  children,
+  projectLabel,
+  projectMissing,
+  signOut,
+}: {
+  children: ReactNode;
+  projectLabel?: ReactNode;
+  projectMissing?: boolean;
+  signOut: ReactNode;
+}) {
+  const { t, i18n } = useTranslation();
+  const project = useMatch("/p/:project/*")?.params.project;
+  const features = useFeatures();
+  const entries = navigationEntries();
+
+  function links(area: NavigationEntry["area"]) {
+    return entries
+      .filter(
+        (entry) =>
+          entry.area === area &&
+          (!entry.feature || features[entry.feature] !== "locked"),
+      )
+      .map((entry) => (
+        <NavLink
+          key={entry.id}
+          to={generatePath(entry.route, { project: project ?? null })}
+          end={entry.route === "/p/:project"}
+        >
+          {i18n.getFixedT(i18n.language)(entry.labelKey)}
+        </NavLink>
+      ));
+  }
+
+  const projectLinks = project && !projectMissing ? links("project") : [];
+  return (
+    <>
+      <a className={styles.skip} href="#main">
+        {t("shell:skip")}
+      </a>
+      <header className={styles.header}>
+        <Brand />
+        {projectLabel && <span className={styles.project}>{projectLabel}</span>}
+        {projectLinks.length > 0 && (
+          <nav aria-label={t("shell:projectNav")} className={styles.nav}>
+            {projectLinks}
+          </nav>
+        )}
+        <div className={styles.account}>
+          <nav aria-label={t("shell:accountNav")} className={styles.nav}>
+            {links("account")}
+          </nav>
+          {signOut}
+        </div>
+      </header>
+      {children}
+    </>
+  );
+}

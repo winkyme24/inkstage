@@ -257,7 +257,7 @@ No global state library: server state lives in the query cache, the rest in the 
 ### 6.4 API client and types
 
 - `server` exports its OpenAPI document with a command (`python -m app.cli openapi`, G5a), written to `web/src/api/openapi.json` and **committed**. `pnpm gen:api` turns it into `web/src/api/schema.d.ts`, also committed.
-- CI fails when either file is stale: the server job regenerates the document and diffs it; the web job regenerates the types and diffs them. A backend PR that changes the API therefore shows the change in a reviewable file, and the frontend build breaks where it is affected.
+- The web CI job regenerates the document and the types, then checks both files for changes. A backend PR that changes the API therefore shows the change in a reviewable file, and the frontend build breaks where it is affected.
 - All calls go through one `api` object built on those types. Screens never call `fetch`.
 - Several routes return untyped objects today (entities, usage, playground, and the `content` of assist items). G5a gives them response models and publishes the per-tool item schemas. Until then the client declares the few missing types by hand in one file, `api/untyped.ts`, which G5a deletes.
 - The client adds `Accept-Language` from the interface language (it matters before sign-in; afterwards the server uses the account's locale).
@@ -268,9 +268,9 @@ No global state library: server state lives in the query cache, the rest in the 
 Every non-2xx answer is parsed into one `ApiError {status, code, message, params}`. A response that is not the envelope (a proxy page, a network failure) becomes `code: "network"` or `"unexpected"` with a local message.
 
 - **Behaviour is chosen by `code`, text by `message`.** The server's message is already in the user's language and is shown as it is. The client holds its own text only for what the server cannot say: network failure; the field-level `type` values in `validation_failed` (`params.errors[{field, type}]`); and the provider causes inside `ai.all_credentials_failed` (`params.errors`), which are class names. These are mapped in `locales/*/errors.json` with a general fallback.
-- Where an error is shown: field errors on the field; a failed save beside the save control, with the draft kept; a failed load in the region that failed, with retry; anything unexpected as a toast plus the error boundary for render failures. A `404` on a project or node shows "not found" in place and a way back; it is also what another user's record answers, and the client treats the two alike.
+- Show field errors on the field, a failed save beside the control with the draft kept, and a failed load in its region with retry. Unexpected errors use the same placement. Use a notice when it is the only feedback and the error boundary for render failures. A `404` on a project or node shows "not found" in place and a way back; it is also what another user's record answers, and the client treats the two alike.
 - Codes with their own handling: the three `auth.*` codes above, `revision_conflict` (6.7), `assist.outline_changed`, `assist.anchor_changed`, `assist.already_adopted`, `assist.not_adoptable`, `assist.adoption_edited`, `assist.too_many_runs` (the start button explains that two runs are already going), `ai.no_credential_for_tier` and `ai.no_usable_credentials` (a link to the keys screen), `ai.all_credentials_failed` (4.5), `import.too_large`, `import.unsupported_version`.
-- For `ai.no_usable_credentials`, `params.unreadable > 0` means a candidate key could not be read. The keys screen identifies the unreadable credentials by their `unreadable` flag.
+- Model calls skip unreadable keys. If no key is usable, `ai.no_usable_credentials` reports their count in `params.unreadable`. The keys screen identifies them by their `unreadable` flag.
 - Nothing the author wrote is put into an error report, a console log or an analytics call. There is no telemetry.
 
 ### 6.6 Locales
@@ -447,7 +447,7 @@ Both halves of G11 are required for this section's promise. Until G11 is merged 
 
 **Nothing here blocks hosting.** A hosted server sets `INKSTAGE_PUBLIC_URL=https://…`, runs behind a proxy, uses PostgreSQL through `INKSTAGE_DATABASE_URL`, takes its master key from its secret store instead of a file, and configures no setup token. The web app has no address built in. What hosting still needs is already listed elsewhere and unchanged: the login rate limit and lockout redesign, the admin console API, API tokens.
 
-**Development.** `pnpm dev` runs Vite with `/api` proxied to the server. The browser's origin is then the Vite address, so the developer's `.env` adds it to `INKSTAGE_ALLOWED_ORIGINS`. The web README says so.
+**Development.** Develop screens against the built app served by FastAPI so the API and the frontend share an origin. `pnpm dev` starts Vite for frontend tooling without an API proxy.
 
 ### 9.6 Backup, upgrade, migration
 
@@ -613,13 +613,15 @@ One line is one PR. **Review** follows `docs/workflow.md` rule 2: "final" means 
 
 **What can start together.** B0, U1, B1, B2, B3, B5, B6 and F1 have no dependency on one another. B4 follows B3; B7 follows B3 and B4. After F2a: F2b, F4, F5, F6, F12, F13, F14 and F15 are independent of one another. The outline chain is the critical path: F6 → F7, and F6 → F8 → F9 → F10 / F11; F7 and F8 run side by side.
 
-**What waits for the owner.** Only F2c, the skin. F1 and F2a use neutral tokens; every screen task builds on the tokens and gets its look when F2c lands, so the visual choice does not hold up structure.
+**Visual direction.** The owner has chosen the skin for F2c. F1 and F2a use neutral tokens, and screen tasks use the approved visual roles as F2c lands.
 
 **First usable point for the owner:** the Windows package (B8) with F2a, F2b, F4, F3, F6, F7 and F8: double-click, create the account, add a key, build an outline by hand, ask every tool and read what it says, send options to the idea pool. **Adoption follows with F9**, as soon as U2 is merged; U1 and U2 start at the same time as everything else so that the interval is short.
 
 Final reviews in total: B2, B3, B4, B5, B6, B7, B8, F1, F2a; then B11; B10 if built; U1 and U2 under their own design.
 
 ## 14. Visual brief
+
+**Chosen on 2026-12-13.** The [visual specification](visual.md) records the approved direction. The brief below records the original design exercise.
 
 This section is written to be handed over on its own. Everything a designer needs is inside it.
 
@@ -784,9 +786,11 @@ The designers should know how their work will be judged; the owner should use th
 4. **No code signing for now;** the Windows warning is accepted and stated in the release notes.
 5. **The Chinese terms of 12.3 are the working default,** aligned with the Markdown export where the two differed.
 
-**Still the owner's:**
+**Decided by the owner** (2026-12-13):
 
-6. **The visual direction,** after the three mockups arrive (section 14). Only task F2c waits for it.
+6. **The visual direction**, recorded in the [visual specification](visual.md).
+
+**Still the owner's:**
 7. **Whether the owner reaches model providers through a proxy.** If yes, B10 is built before F4; if no, it stays in the backlog.
 
 **Amendments this design needs in `AGENTS.md`.** Made in this PR, as their own commit. Three lines:
