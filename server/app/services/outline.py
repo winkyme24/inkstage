@@ -2,7 +2,7 @@ from collections.abc import AsyncIterator, Iterable, Iterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import select, true
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -24,6 +24,12 @@ from app.services.outline_data import (
     OutlinePatch,
     Placement,
 )
+from app.services.outline_trash import (
+    deletion_group,
+    restorable_nodes,
+    restore_placement,
+    sibling_anchors,
+)
 from app.services.projects import (
     ProjectChildRepository,
     project_repository,
@@ -43,6 +49,24 @@ class OutlineBranch:
         yield self.node
         for child in self.children:
             yield from child.walk()
+
+
+def deleted_branches(nodes: list[OutlineNode]) -> list[OutlineBranch]:
+    branches = {node.id: OutlineBranch(node) for node in nodes}
+    roots = []
+    for branch in branches.values():
+        parent = branches.get(branch.node.parent_id) if branch.node.parent_id else None
+        if parent is not None and deletion_group(parent.node) == deletion_group(
+            branch.node
+        ):
+            parent.children.append(branch)
+        else:
+            roots.append(branch)
+    for branch in branches.values():
+        branch.children.sort(
+            key=lambda child: (child.node.position or 0, child.node.id)
+        )
+    return roots
 
 
 def outline_branches(
@@ -143,6 +167,10 @@ class OutlineStore:
             else (),
             order_by=(OutlineNode.position.asc(), OutlineNode.id.asc()),
         )
+
+    async def trash(self) -> list[OutlineBranch]:
+        nodes, _ = await restorable_nodes(self._including_deleted)
+        return deleted_branches(nodes)
 
     async def has_origin(self, item_id: UUID) -> bool:
         return bool(
@@ -370,18 +398,77 @@ class OutlineStore:
             revision=node.revision + 1,
         )
 
-    async def delete(self, node_id: UUID, *, revision: int | None = None) -> None:
-        subtree = await self._subtree(await self._for_edit(node_id, revision))
+    async def delete(
+        self, node_id: UUID, *, revision: int | None = None, for_adoption: bool = False
+    ) -> None:
+        root = await self._for_edit(node_id, revision)
+        live = await self.list_nodes()
+        subtree = outline_branches(live)[node_id]
+        deletion: dict[str, str | None] = {"kind": "assist_gap"}
+        root_deletion = deletion
+        if not for_adoption:
+            deletion = {"batch": str(uuid4())}
+            root_deletion = deletion | sibling_anchors(root, live)
         now = utc_now()
         for node in subtree.walk():
-            await self._nodes.soft_delete(node.id, deleted_at=now, updated_at=now)
+            await self._nodes.soft_delete(
+                node.id,
+                deleted_at=now,
+                updated_at=now,
+                deletion=root_deletion if node.id == node_id else deletion,
+            )
+
+    async def restore(self, node_id: UUID) -> OutlineBranch:
+        self._require_lock()
+        nodes, retained_gaps = await restorable_nodes(self._including_deleted)
+        subtree = next(
+            (branch for branch in deleted_branches(nodes) if branch.node.id == node_id),
+            None,
+        )
+        if subtree is None:
+            raise AppError("not_found", 404)
+        root = subtree.node
+        placement, position = None, None
+        if node_id not in retained_gaps:
+            placement, position = restore_placement(
+                root, subtree_height(subtree), await self.list_nodes()
+            )
+        # Unplaced fragments are leaves. Keep a subtree together at the end
+        # of the top-level tree when its original slot cannot accept it.
+        if placement is None and subtree.children:
+            placement = Placement()
+        if placement is not None and position is None:
+            position = await self._position(placement)
+        order = await self._next_unplaced_order() if placement is None else None
+        now = utc_now()
+        for node in subtree.walk():
+            location = (
+                {
+                    "parent_id": placement.parent_id if placement is not None else None,
+                    "position": position,
+                    "unplaced_order": order,
+                }
+                if node.id == root.id
+                else {}
+            )
+            await self._including_deleted.update(
+                node.id,
+                deleted_at=None,
+                deletion=None,
+                updated_at=now,
+                revision=node.revision + 1,
+                **location,
+            )
+        return subtree
 
     async def undo_remove_nodes(self, ids: list[UUID]) -> None:
         """Remove exactly the classified rows without cascading to any other node."""
         self._require_lock()
         now = utc_now()
         for node_id in ids:
-            await self._nodes.soft_delete(node_id, deleted_at=now, updated_at=now)
+            await self._nodes.soft_delete(
+                node_id, deleted_at=now, updated_at=now, deletion={"kind": "assist"}
+            )
 
     async def undo_unplace(self, node_id: UUID, order: int | None) -> None:
         node = await self._for_edit(node_id, None)
@@ -410,6 +497,7 @@ class OutlineStore:
         await self._including_deleted.update(
             gap_id,
             deleted_at=None,
+            deletion=None,
             parent_id=placement.parent_id if placement is not None else None,
             position=position,
             unplaced_order=order,
