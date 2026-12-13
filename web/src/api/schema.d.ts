@@ -3203,6 +3203,7 @@ export interface operations {
                 offset?: number;
                 limit?: number;
                 deleted?: boolean;
+                newest_first?: boolean;
             };
             header?: never;
             path?: never;

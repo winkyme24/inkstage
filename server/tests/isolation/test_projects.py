@@ -28,6 +28,10 @@ async def test_project_crud_and_pagination(
     first = await client.get("/api/projects", params={"limit": 2})
     second = await client.get("/api/projects", params={"limit": 2, "offset": 2})
     assert [item["id"] for item in first.json() + second.json()] == ids
+    recent = await client.get(
+        "/api/projects", params={"limit": 2, "newest_first": True}
+    )
+    assert [item["id"] for item in recent.json()] == ids[:0:-1]
 
     path = f"/api/projects/{ids[0]}"
     initial = (await client.get(path)).json()
