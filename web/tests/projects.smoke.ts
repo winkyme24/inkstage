@@ -170,10 +170,23 @@ test("uses the project and account screens against the SQLite-backed server", as
     page.getByRole("button", { name: "雨声记录", exact: true }),
   ).toBeVisible();
 
-  for (let number = 1; number <= 9; number++) {
+  const existing = await page.request.get("/api/projects");
+  await expect(existing).toBeOK();
+  const names = [
+    "夏夜的候车室",
+    "山路尽头",
+    "一张旧船票",
+    "桥头的早餐铺",
+    "玻璃房里的风",
+    "从北坡出发",
+    "停摆的钟",
+    "树影来信",
+    "晨雾之后",
+  ].slice(0, 11 - (await existing.json()).length);
+  for (const name of names) {
     const seeded = await page.request.post("/api/projects", {
       headers: { Origin: baseURL ?? "" },
-      data: { name: `练习册 ${number}`, writing_language: "zh-CN" },
+      data: { name, writing_language: "zh-CN" },
     });
     expect(seeded.status()).toBe(201);
   }
@@ -181,7 +194,7 @@ test("uses the project and account screens against the SQLite-backed server", as
   const projects = page.getByRole("region", { name: "现有项目" });
   await expect(projects.getByRole("listitem")).toHaveCount(10);
   await expect(projects.getByRole("listitem").first()).toContainText(
-    "练习册 9",
+    names.at(-1)!,
   );
   await expect(page.getByRole("button", { name: "上一页" })).toHaveCount(0);
   await picture(page, "zh-1366-projects-first-page");
