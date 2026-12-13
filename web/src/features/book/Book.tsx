@@ -171,6 +171,7 @@ function BookEditor({
   const [rangeDraft, setRangeDraft] = useState(range);
   const [rangeNeedsReview, setRangeNeedsReview] = useState(false);
   const [split, setSplit] = useState(false);
+  const [savingLayout, setSavingLayout] = useState(false);
   const [exportFailure, setExportFailure] = useState("");
   const [checking, setChecking] = useState(false);
   const [review, setReview] = useState<Report>();
@@ -414,14 +415,19 @@ function BookEditor({
   }
 
   async function saveLayout(button: HTMLButtonElement) {
-    if (await editor.save()) {
-      if (
-        document.activeElement === button ||
-        document.activeElement === document.body
-      )
-        document
-          .getElementById("book-contents-title")
-          ?.focus({ preventScroll: true });
+    setSavingLayout(true);
+    try {
+      if (await editor.save()) {
+        if (
+          document.activeElement === button ||
+          document.activeElement === document.body
+        )
+          document
+            .getElementById("book-contents-title")
+            ?.focus({ preventScroll: true });
+      }
+    } finally {
+      setSavingLayout(false);
     }
   }
 
@@ -532,6 +538,7 @@ function BookEditor({
                   type="button"
                   className={styles.saveLayout}
                   disabled={
+                    savingLayout ||
                     !valid ||
                     editor.status.state === "saving" ||
                     Boolean(conflict)

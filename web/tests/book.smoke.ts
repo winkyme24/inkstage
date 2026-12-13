@@ -115,12 +115,42 @@ test("reviews and exports a book, and keeps layout edits when a scene moves", as
   await expect(
     page.getByText(labels.contents.unsaved, { exact: true }).first(),
   ).toBeVisible();
+  let receivedSave!: () => void;
+  let releaseSave!: () => void;
+  const saveReceived = new Promise<void>((resolve) => {
+    receivedSave = resolve;
+  });
+  const saveReleased = new Promise<void>((resolve) => {
+    releaseSave = resolve;
+  });
+  const layoutUrl = `**${api}/outputs/novel/layout`;
+  let held = false;
+  await page.route(layoutUrl, async (route) => {
+    if (held || route.request().method() !== "PUT") {
+      await route.continue();
+      return;
+    }
+    held = true;
+    const response = await route.fetch();
+    receivedSave();
+    await saveReleased;
+    await route.fulfill({ response });
+  });
   await save.click();
-  await expect(page.getByRole("heading", { name: /入海/u })).toBeVisible();
-  await page.getByRole("button", { name: "木筏靠岸", exact: true }).click();
-  await page.getByRole("button", { name: labels.contents.joinChapter }).click();
-  await expect(modal).toContainText("灯塔换灯");
-  await modal.getByRole("button", { name: labels.editor.apply }).click();
+  try {
+    await saveReceived;
+    await page.getByRole("button", { name: "木筏靠岸", exact: true }).click();
+    await page
+      .getByRole("button", { name: labels.contents.joinChapter })
+      .click();
+    await expect(modal).toContainText("灯塔换灯");
+    await modal.getByRole("button", { name: labels.editor.apply }).click();
+    await expect(save).toBeDisabled();
+  } finally {
+    releaseSave();
+  }
+  await expect(save).toBeEnabled();
+  await page.unroute(layoutUrl);
   await save.click();
   await expect(page.getByText(labels.editor.saved)).toBeVisible();
   await page.getByText(labels.settings.title, { exact: true }).click();
