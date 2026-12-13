@@ -82,9 +82,7 @@ async def assemble_scenes(
                 version.c.id.label("version_id"),
                 version.c.char_count,
                 version.c.stop,
-                (
-                    (draft.c.text_hash != version.c.text_hash) & (draft.c.text != "")
-                ).label("draft_differs"),
+                (draft.c.text_hash != version.c.text_hash).label("draft_differs"),
                 *([text.label("text")] if include_text else []),
             )
             .select_from(source)

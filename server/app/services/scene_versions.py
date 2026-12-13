@@ -5,7 +5,7 @@ from typing import Literal
 from uuid import UUID
 
 from sqlalchemy import true
-from sqlalchemy.orm import defer
+from sqlalchemy.orm import defer, load_only
 
 from app.core.errors import AppError
 from app.core.ownership import OwnedRepository
@@ -117,7 +117,7 @@ class SceneVersions:
             )
         )
         return await self._versions(scene_id).list(
-            limit=None, newest_first=True, options=options
+            limit=None, order_by=(SceneVersion.version_number.desc(),), options=options
         )
 
     async def _parents(self, scene_id: UUID, ids: list[UUID]) -> list[SceneVersion]:
@@ -228,11 +228,22 @@ class SceneVersions:
         ever_chosen: bool = False,
         source_version_id: UUID | None = None,
         import_id: UUID | None = None,
+        version_number: int | None = None,
     ) -> SceneVersion:
         await self._validate_source(scene.id, source_version_id)
+        if version_number is None:
+            # Writers hold the project and scene locks through version insertion.
+            previous = await self._versions(scene.id, erased=True).list(
+                limit=1,
+                extra=(SceneVersion.version_number.is_not(None),),
+                order_by=(SceneVersion.version_number.desc(),),
+                options=(load_only(SceneVersion.version_number),),
+            )
+            version_number = ((previous[0].version_number or 0) if previous else 0) + 1
         row = await self._versions(scene.id).create(
             scene_id=scene.id,
             format=self.format,
+            version_number=version_number,
             source_version_id=source_version_id,
             import_id=import_id,
             origin=origin,
@@ -548,6 +559,7 @@ class SceneVersions:
         ever_chosen: bool = False,
         source_version_id: UUID | None = None,
         import_id: UUID | None = None,
+        version_number: int | None = None,
     ) -> SceneVersion:
         # The bundle importer scopes preallocated parent ids to this scene.
         return await self._insert_version(
@@ -565,6 +577,7 @@ class SceneVersions:
             ever_chosen=ever_chosen,
             source_version_id=source_version_id,
             import_id=import_id,
+            version_number=version_number,
         )
 
     async def import_draft(

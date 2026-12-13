@@ -4077,6 +4077,8 @@ export interface components {
             title: string | null;
             /** Unknown Cost Calls */
             unknown_cost_calls?: number | null;
+            /** Version Number */
+            version_number: number;
         };
         /** @enum {string} */
         VersionFormat: "prose" | "screenplay";
@@ -4120,6 +4122,8 @@ export interface components {
             title: string | null;
             /** Unknown Cost Calls */
             unknown_cost_calls?: number | null;
+            /** Version Number */
+            version_number: number;
         };
         /** VersionText */
         VersionText: {

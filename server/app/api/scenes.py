@@ -79,6 +79,7 @@ class VersionSummary(BaseModel):
 
     id: UUID
     scene_id: UUID
+    version_number: int
     format: VersionFormat
     source_version_id: UUID | None
     origin: Origin
@@ -223,15 +224,15 @@ async def detail(
                 "outline_node_ids",
                 "draft_differs",
                 "chosen_unfinished",
-                "chosen_version_id",
                 "chosen_char_count",
+                "chosen_version_id",
             }
         ),
         outline_node_ids=plan.outline_node_ids,
         draft_differs=bool(assembly.report.draft_differs),
         chosen_unfinished=bool(assembly.report.unfinished),
-        chosen_version_id=chosen_id,
         chosen_char_count=assembly.chosen_char_counts[scene.id],
+        chosen_version_id=chosen_id,
         place_id=plan.place_id,
         cast=plan.cast,
         missing_cards=missing_cards,
