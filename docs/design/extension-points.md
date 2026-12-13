@@ -111,6 +111,8 @@ class Entitlements(Protocol):
 
 Teams need projects that several accounts can open. That changes who owns a row, which is `AGENTS.md` rule 3 and the centre of the isolation design. It is **not** to be added by an extension reaching around the ownership rules. It needs its own design in this repository (an organisation as an owner in its own right, explicit membership, and the isolation suite extended to cover it) before any code. Until then extensions must not share one user's creative content with another account by any means.
 
+Owner's decision, 2026-12-13: organisations are not built now, and nothing in ownership or metering is changed in preparation for them.
+
 ## 7. Rules every extension must follow
 
 1. `AGENTS.md` applies in full: no content in logs, all model calls through `app/ai/`, error envelope, locales, soft deletion, integer money.
