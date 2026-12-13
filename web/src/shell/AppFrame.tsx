@@ -29,10 +29,12 @@ export function AccountHeader() {
 export function AppFrame({
   children,
   projectLabel,
+  projectMissing,
   signOut,
 }: {
   children: ReactNode;
   projectLabel?: ReactNode;
+  projectMissing?: boolean;
   signOut: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
@@ -58,7 +60,7 @@ export function AppFrame({
       ));
   }
 
-  const projectLinks = project ? links("project") : [];
+  const projectLinks = project && !projectMissing ? links("project") : [];
   return (
     <>
       <a className={styles.skip} href="#main">

@@ -1,4 +1,5 @@
 @import "./breakpoints.css";
+@import "./pattern-tokens.css";
 
 /* Keep roles defined for future outline, continuation, and setup screens in
    this file even before their components consume the tokens. */
@@ -91,7 +92,7 @@
   --color-setup-step-line: #ae99a8;
 
   --font-body: "Microsoft YaHei", sans-serif;
-  --font-heading-latin: Georgia, Cambria, serif;
+  --font-heading-latin: Georgia, Cambria, SimSun, serif;
   --font-story: SimSun, "Songti SC", serif;
   --font-quotation: KaiTi, SimSun, serif;
   --weight-normal: 400;
@@ -170,6 +171,7 @@
   --size-cover: 21vh;
   --size-card-mark: 39px;
   --size-hidden: 1px;
+  --layer-notices: 1;
   --clip-hidden: 50%;
   --radius-round-marker: 50%;
   --duration-motion: 0s;
@@ -206,6 +208,7 @@
   --size-form-label: 90px;
   --size-setup-step-line: 58px;
   --size-cover-expanded: 238px;
+  --size-details-cover-limit: 100%;
   --color-hover-surface: #462f4812;
   --layout-details-columns: minmax(var(--space-0), 1fr)
     var(--size-details-panel);
@@ -310,6 +313,7 @@
     --space-details-gap: var(--space-0);
     --display-details-toggle: inline-flex;
     --display-details-closed: none;
+    --size-details-cover-limit: min(100%, var(--size-cover-expanded));
     --space-details-block: 18px;
     --space-details-inline: var(--space-0);
     --border-details-top: var(--border-width);

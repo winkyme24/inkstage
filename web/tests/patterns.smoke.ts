@@ -1,0 +1,568 @@
+import { expect, type Page, type APIRequestContext } from "@playwright/test";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { build } from "vite";
+import { test } from "./support/smoke";
+
+const fixturePath = "/tests/fixtures/patterns.html";
+const web = fileURLToPath(new URL("../", import.meta.url));
+const screenshotDir = process.env.INKSTAGE_PATTERN_SCREENSHOTS;
+let assets: Map<string, string | Buffer>;
+
+test.beforeAll(async () => {
+  const bundle = await build({
+    root: web,
+    logLevel: "error",
+    build: { write: false, rollupOptions: { input: join(web, fixturePath) } },
+  });
+  if (Array.isArray(bundle) || !("output" in bundle))
+    throw new Error("Expected one pattern fixture bundle.");
+  assets = new Map(
+    bundle.output.map((entry) => [
+      "/" + entry.fileName,
+      entry.type === "chunk"
+        ? entry.code
+        : typeof entry.source === "string"
+          ? entry.source
+          : Buffer.from(entry.source),
+    ]),
+  );
+  if (screenshotDir) await mkdir(screenshotDir, { recursive: true });
+});
+
+async function openFixture(
+  page: Page,
+  request: APIRequestContext,
+  search = "",
+) {
+  const server = await request.get("/login");
+  const csp = server.headers()["content-security-policy"];
+  const origin = new URL(server.url()).origin;
+  expect(await server.text()).not.toContain("/tests/fixtures/patterns");
+  expect(csp).toContain("style-src 'self'");
+  expect(csp).toContain("script-src 'self'");
+  const violations: string[] = [];
+  page.on("console", (message) => {
+    if (
+      /content security policy|securitypolicyviolation/iu.test(message.text())
+    )
+      violations.push(message.text());
+  });
+  page.on("pageerror", (error) => violations.push(error.message));
+  await page.route("**/*", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) {
+      violations.push("Off-origin request: " + url.origin);
+      await route.abort();
+      return;
+    }
+    const path = url.pathname;
+    const asset = assets.get(path);
+    if (asset === undefined) return route.continue();
+    const contentType = path.endsWith(".css")
+      ? "text/css"
+      : path.endsWith(".js")
+        ? "text/javascript"
+        : "text/html";
+    return route.fulfill({
+      body: asset,
+      contentType,
+      headers: { "content-security-policy": csp ?? "" },
+    });
+  });
+  await page.goto(fixturePath + search);
+  return violations;
+}
+
+async function capture(page: Page, name: string, fullPage = true) {
+  if (screenshotDir)
+    await page.screenshot({
+      path: join(screenshotDir, "patterns-" + name + ".png"),
+      fullPage,
+    });
+}
+
+async function checkContrast(page: Page) {
+  const pairs = await page.evaluate(() => {
+    const pairs = [
+      ["color-text", "color-background", 4.5],
+      ["pattern-placeholder", "color-proposal-surface", 4.5],
+      ["pattern-selected-small", "color-tree-selected", 4.5],
+      ["pattern-field-label", "color-background", 4.5],
+      ["color-tree-status", "pattern-disabled-surface", 4.5],
+      ["pattern-notice-text", "color-tree-surface", 4.5],
+      ["color-error-text", "color-error-surface", 4.5],
+      ["color-success-text", "color-success-surface", 4.5],
+      ["color-on-action", "pattern-danger", 4.5],
+      ["color-control-border", "color-proposal-surface", 3],
+      ["color-focus", "color-setup-surface", 3],
+    ] as const;
+    const palette = getComputedStyle(document.documentElement);
+    function luminance(role: string) {
+      const hex = palette.getPropertyValue("--" + role).trim();
+      const linear = [1, 3, 5].map((index) => {
+        const component =
+          Number.parseInt(hex.slice(index, index + 2), 16) / 255;
+        return component <= 0.04045
+          ? component / 12.92
+          : ((component + 0.055) / 1.055) ** 2.4;
+      });
+      return (
+        0.2126 * (linear[0] ?? 0) +
+        0.7152 * (linear[1] ?? 0) +
+        0.0722 * (linear[2] ?? 0)
+      );
+    }
+    return pairs.map(([fg, bg, minimum]) => {
+      const foreground = luminance(fg);
+      const background = luminance(bg);
+      return {
+        fg,
+        bg,
+        minimum,
+        ratio:
+          (Math.max(foreground, background) + 0.05) /
+          (Math.min(foreground, background) + 0.05),
+      };
+    });
+  });
+  for (const { fg, bg, minimum, ratio } of pairs) {
+    expect(ratio, fg + " on " + bg).toBeGreaterThanOrEqual(minimum);
+  }
+}
+
+test("Radix dialog and confirmation trap focus under the server CSP", async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const violations = await openFixture(page, request, "?lang=en");
+  const opener = page.getByRole("button", { name: "Open dialog" });
+  await opener.press("Enter");
+  const dialog = page.getByRole("dialog", {
+    name: "Edit additional information",
+  });
+  await expect(dialog).toBeVisible();
+  await expect(page.locator("body")).toHaveCSS("overflow", "hidden");
+  const close = dialog.getByRole("button", { name: "Close" });
+  const done = dialog.getByRole("button", { name: "Done" });
+  await expect(close).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(done).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(close).toBeFocused();
+  await expect(page.locator("style, script:not([src])")).toHaveCount(0);
+  await capture(page, "dialog-1366x768", false);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(page.locator("body")).not.toHaveCSS("overflow", "hidden");
+  await expect(opener).toBeFocused();
+  const remove = page.getByRole("button", { name: "Remove item" });
+  await remove.press("Enter");
+  const confirmation = page.getByRole("dialog", {
+    name: "Remove this record?",
+  });
+  await expect(
+    confirmation.getByRole("button", { name: "Cancel" }),
+  ).toBeFocused();
+  await capture(page, "confirm-1366x768", false);
+  await page.keyboard.press("Escape");
+  await expect(confirmation).toBeHidden();
+  await expect(remove).toBeFocused();
+  await expect(
+    page.getByRole("button", {
+      name: "The old station and the surrounding streets",
+    }),
+  ).toBeVisible();
+  expect(violations).toEqual([]);
+});
+
+test("patterns wrap at desktop and narrow widths and expose menu reasons", async ({
+  page,
+  request,
+}) => {
+  const violations = await openFixture(page, request);
+  for (const [width, height] of [
+    [1366, 768],
+    [1920, 1080],
+    [360, 740],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await expect(
+      page.getByRole("heading", { name: "共用页面组件" }),
+    ).toBeVisible();
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+    await capture(page, width + "x" + height);
+  }
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.getByRole("button", { name: "更多操作" }).press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  const disabled = page.getByRole("menuitem", { name: "移动记录" });
+  await expect(disabled).toBeFocused();
+  await expect(disabled).toHaveAccessibleDescription(
+    "需要先选择一个有权限的目标位置。",
+  );
+  await capture(page, "menu-1366x768");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "更多操作" })).toBeFocused();
+  const summary = page.locator("summary");
+  await summary.press("Space");
+  await expect(page.getByRole("textbox", { name: "来源说明" })).toBeVisible();
+  await summary.press("Enter");
+  await expect(page.getByRole("textbox", { name: "来源说明" })).toBeHidden();
+  await checkContrast(page);
+
+  const zhOpener = page.getByRole("button", { name: "打开对话框" });
+  await zhOpener.press("Enter");
+  await expect(
+    page.getByRole("dialog", { name: "编辑补充信息" }),
+  ).toBeVisible();
+  await capture(page, "dialog-zh-1366x768", false);
+  await page.keyboard.press("Escape");
+  await expect(zhOpener).toBeFocused();
+
+  await page.goto(fixturePath + "?loading");
+  await expect(page.getByRole("status")).toHaveCount(2);
+  await capture(page, "loading-1366x768");
+  expect(violations).toEqual([]);
+});
+
+test("nested menu Escape and save shortcuts stay in their own surface", async ({
+  page,
+  request,
+}) => {
+  const violations = await openFixture(page, request, "?lang=en");
+  const opener = page.getByRole("button", { name: "Open dialog" });
+  await opener.press("Enter");
+  const dialog = page.getByRole("dialog", {
+    name: "Edit additional information",
+  });
+  const title = dialog.getByRole("textbox", { name: "Title" });
+  await title.fill("Unsaved dialog title");
+  await title.press("Control+s");
+  const actions = dialog.getByRole("button", { name: "Dialog actions" });
+  await actions.press("ArrowDown");
+  const menu = dialog.getByRole("menu", { name: "Dialog actions" });
+  await expect(
+    menu.getByRole("menuitem", { name: "Inspect details" }),
+  ).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(dialog).toBeVisible();
+  await expect(actions).toBeFocused();
+  await expect(title).toHaveValue("Unsaved dialog title");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText("Not saved", { exact: true })).toBeVisible();
+  expect(violations).toEqual([]);
+});
+
+test("sub-navigation preserves the draft and pagers keep focus at the ends", async ({
+  page,
+  request,
+}) => {
+  const violations = await openFixture(page, request, "?lang=en");
+  const search = page.getByRole("searchbox", { name: "Search entries" });
+  await search.fill("station");
+  const tags = page.getByRole("textbox", { name: "Tags" });
+  await tags.fill("Unsubmitted tag");
+  await page.getByRole("link", { name: "Results and empty states" }).click();
+  await expect(page).toHaveURL(/\/patterns-review\/results#results$/u);
+  await expect(search).toHaveValue("station");
+  await expect(tags).toHaveValue("Unsubmitted tag");
+  await expect(
+    page.getByRole("link", { name: "Results and empty states" }),
+  ).toHaveAttribute("aria-current", "page");
+  await page.getByRole("button", { name: "Next page" }).press("Enter");
+  await expect(page.getByText("Page 2", { exact: true })).toBeFocused();
+  await page.getByRole("button", { name: "Previous page" }).press("Enter");
+  await expect(page.getByText("Page 1", { exact: true })).toBeFocused();
+  expect(violations).toEqual([]);
+});
+
+test("menus in a table escape clipping on desktop and narrow viewports", async ({
+  page,
+  request,
+}) => {
+  const violations = await openFixture(page, request, "?lang=en");
+  for (const width of [1366, 360]) {
+    await page.setViewportSize({ width, height: 768 });
+    const trigger = page.getByRole("button", { name: "Row actions two" });
+    await trigger.scrollIntoViewIfNeeded();
+    await trigger.press("ArrowDown");
+    const menu = page.getByRole("menu", { name: "Row actions two" });
+    const last = menu.getByRole("menuitem", { name: "Remove record" });
+    await expect(menu).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("End");
+    await expect(last).toBeFocused();
+    await expect(last).toBeInViewport({ ratio: 1 });
+    expect(
+      await last.evaluate((item) => {
+        const { left, top, width, height } = item.getBoundingClientRect();
+        const hit = document.elementFromPoint(
+          left + width / 2,
+          top + height / 2,
+        );
+        return item === hit || item.contains(hit);
+      }),
+    ).toBe(true);
+    await capture(page, "table-menu-" + width, false);
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+  }
+  expect(violations).toEqual([]);
+});
+
+test("text areas grow with wrapping, and long dialogs scroll as a whole", async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 760, height: 560 });
+  const violations = await openFixture(page, request);
+  await page.getByRole("button", { name: "打开对话框" }).press("Enter");
+  const dialog = page.getByRole("dialog", { name: "编辑补充信息" });
+  const note = dialog.getByRole("textbox", { name: "一句说明" });
+  const startingHeight = (await note.boundingBox())?.height ?? 0;
+  const value = "这段文字会按字段的实际宽度自动折行并完整保留最后一行。".repeat(
+    32,
+  );
+  await note.fill(value);
+  await expect(note).toHaveAccessibleDescription(
+    Array.from(value).length + " / 240 个字符",
+  );
+  expect((await note.boundingBox())?.height).toBeGreaterThan(startingHeight);
+  expect(
+    await note.evaluate(
+      (field) => field.scrollHeight <= field.clientHeight + 1,
+    ),
+  ).toBe(true);
+  expect(
+    await dialog.evaluate((frame) => frame.scrollHeight > frame.clientHeight),
+  ).toBe(true);
+  await capture(page, "growing-dialog-760x560", false);
+  const removedRules = await page.evaluate(() => {
+    let removed = 0;
+    for (const sheet of document.styleSheets) {
+      for (let index = sheet.cssRules.length - 1; index >= 0; index--) {
+        const rule = sheet.cssRules[index];
+        if (
+          rule instanceof CSSSupportsRule &&
+          rule.conditionText.includes("field-sizing")
+        ) {
+          sheet.deleteRule(index);
+          removed++;
+        }
+      }
+    }
+    return removed;
+  });
+  expect(removedRules).toBeGreaterThan(0);
+  await note.fill(value + "\n最后一行");
+  expect(
+    await note.evaluate(
+      (field) => field.scrollHeight <= field.clientHeight + 1,
+    ),
+  ).toBe(true);
+  expect(violations).toEqual([]);
+});
+
+test("folded details keep the entire cover and allow it to be hidden", async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1299, height: 768 });
+  const violations = await openFixture(page, request, "?lang=en");
+  await page.getByRole("button", { name: "Show related cards" }).press("Enter");
+  const details = page.getByRole("complementary", { name: "Related cards" });
+  const cover = details.locator('img[src="/assets/lighthouse.svg"]');
+  await expect(cover).toBeVisible();
+  const size = await cover.boundingBox();
+  expect(size?.width).toBeLessThanOrEqual(238);
+  expect((size?.width ?? 0) / (size?.height ?? 1)).toBeCloseTo(340 / 218, 2);
+  await details
+    .getByRole("button", { name: "Hide cover" })
+    .scrollIntoViewIfNeeded();
+  await capture(page, "folded-cover-1299x768", false);
+  await details.getByRole("button", { name: "Hide cover" }).click();
+  await expect(cover).toHaveCount(0);
+  expect(violations).toEqual([]);
+});
+
+test("a double click runs a confirmation once without caller busy state", async ({
+  page,
+  request,
+}) => {
+  const violations = await openFixture(page, request, "?lang=en");
+  await page.getByRole("button", { name: "Remove item" }).press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Remove this record?" });
+  const confirm = dialog.getByRole("button", { name: "Confirm removal" });
+  await confirm.dblclick();
+  await expect(page.locator('[aria-label="Confirmation count"]')).toHaveText(
+    "1",
+  );
+  expect(violations).toEqual([]);
+});
+
+test("the Chinese password warning states the minimum length", async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const violations = await openFixture(page, request, "?password");
+  await page.getByRole("button", { name: "修改密码" }).click();
+  const field = page.getByLabel("新密码", { exact: true });
+  await expect(field).toHaveAccessibleDescription("新密码至少需要 10 个字符");
+  await expect(field).toBeFocused();
+  if (screenshotDir)
+    await page.screenshot({
+      path: join(screenshotDir, "password-change-warning-1366x768.png"),
+    });
+  expect(violations).toEqual([]);
+});
+
+test("card picker keeps long names, missing selections and keyboard order under CSP", async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  const violations = await openFixture(page, request, "?picker");
+  const search = page.getByRole("searchbox", { name: "搜索卡片" });
+  const selected = page.getByRole("list", { name: "已选卡片" });
+  const first = page.getByRole("button", { name: "巡路人" });
+  await expect(selected.getByText("引用缺失")).toBeVisible();
+  await search.focus();
+  const ime = await page.context().newCDPSession(page);
+  await ime.send("Input.imeSetComposition", {
+    text: "ditu",
+    selectionStart: 4,
+    selectionEnd: 4,
+  });
+  await expect(search).toHaveValue("ditu");
+  await expect(first).toBeVisible();
+  await ime.send("Input.insertText", { text: "地图" });
+  await expect(search).toHaveValue("地图");
+  await expect(first).toHaveCount(0);
+  await ime.detach();
+  await page.getByRole("button", { name: "清空搜索" }).click();
+  await search.press("ArrowDown");
+  await expect(first).toBeFocused();
+  await first.press("ArrowDown");
+  const long = page.getByRole("button", {
+    name: "沿着山城旧站一路延伸直到雨水汇入河道之前的那段非常长的街道名称",
+    exact: true,
+  });
+  await expect(long).toBeFocused();
+  await long.press("Space");
+  await expect(long).toHaveAttribute("aria-pressed", "true");
+  await expect(first).toHaveAttribute("aria-disabled", "true");
+  await expect(page.getByRole("button", { name: "新建卡片" })).toBeDisabled();
+  await page.getByRole("button", { name: "下一页" }).press("Enter");
+  await expect(page.getByText("第 2 页", { exact: true })).toBeFocused();
+  await expect(selected.getByRole("listitem")).toHaveCount(2);
+  await selected.getByRole("button", { name: "移除 旧车票" }).press("Enter");
+  await expect(
+    selected.getByRole("button", { name: /移除 沿着山城/u }),
+  ).toBeFocused();
+  await page.getByRole("button", { name: "新建卡片" }).click();
+  await expect(page.getByText("页面已收到新建卡片操作")).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  expect(violations).toEqual([]);
+});
+
+test("keeps card selections and the limit visible while scrolling a 50-result dialog", async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const violations = await openFixture(page, request, "?lang=en&picker-dialog");
+  await page
+    .getByRole("button", { name: "Open the card picker" })
+    .press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Choose cards for a scene" });
+  const search = dialog.getByRole("searchbox");
+  const first = dialog.getByRole("button", {
+    name: "Fixture card 1",
+    exact: true,
+  });
+  const last = dialog.getByRole("button", {
+    name: "Fixture card 50",
+    exact: true,
+  });
+  const selected = dialog.getByRole("list", { name: "Selected cards" });
+  await search.press("ArrowDown");
+  await expect(first).toBeFocused();
+  await first.press("Space");
+  await first.press("End");
+  await expect(last).toBeFocused();
+  await last.press("Space");
+  await expect(last).toBeInViewport();
+  await expect(
+    selected.getByText("Fixture card 1", { exact: true }),
+  ).toBeInViewport();
+  await expect(
+    selected.getByText("Fixture card 50", { exact: true }),
+  ).toBeInViewport();
+  await expect(
+    dialog.getByText("2 of 2 cards selected.", { exact: false }),
+  ).toBeInViewport();
+  await expect(
+    dialog.getByText("Remove a card before adding another."),
+  ).toBeInViewport();
+  await expect(
+    dialog.getByRole("button", { name: "Fixture card 49", exact: true }),
+  ).toHaveAttribute("aria-disabled", "true");
+  expect(violations).toEqual([]);
+});
+
+test("keeps results reachable with 30 long card selections on a desktop", async ({
+  page,
+  request,
+}) => {
+  const viewport = { width: 1366, height: 768 };
+  await page.setViewportSize(viewport);
+  const violations = await openFixture(
+    page,
+    request,
+    "?lang=en&picker-dialog&picker-many",
+  );
+  await page.getByRole("button", { name: "Open the card picker" }).click();
+  const dialog = page.getByRole("dialog", { name: "Choose cards for a scene" });
+  const selected = dialog.getByRole("list", { name: "Selected cards" });
+  await expect(selected.getByRole("listitem")).toHaveCount(30);
+  const dimensions = await selected.evaluate(
+    ({ clientHeight, scrollHeight }) => ({
+      clientHeight,
+      scrollHeight,
+    }),
+  );
+  expect(dimensions.clientHeight).toBeLessThan(viewport.height / 3);
+  expect(dimensions.scrollHeight).toBeGreaterThan(dimensions.clientHeight);
+  const lastSelected = selected.getByRole("button", {
+    name: /^Remove Fixture card 30 /u,
+  });
+  await lastSelected.focus();
+  await expect(lastSelected).toBeInViewport();
+  await expect(
+    dialog.getByText("Remove a card before adding another."),
+  ).toBeInViewport();
+
+  const search = dialog.getByRole("searchbox");
+  await search.press("ArrowDown");
+  await page.keyboard.press("End");
+  const lastResult = dialog.getByRole("button", { name: "Fixture card 50" });
+  await expect(lastResult).toBeFocused();
+  await expect(lastResult).toBeInViewport();
+  await expect(
+    dialog.getByText("30 of 30 cards selected.", { exact: false }),
+  ).toBeInViewport();
+  expect(violations).toEqual([]);
+});
