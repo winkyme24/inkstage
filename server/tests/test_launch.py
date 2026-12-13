@@ -26,7 +26,7 @@ from app.core.config import Settings
 from app.core.crypto import generate_master_key, master_keyring
 from app.launch_config import LaunchConfig, configure
 from app.launch_files import open_guard, open_private, try_lock, write_private
-from app.launch_messages import MESSAGES, LaunchError
+from app.launch_messages import MESSAGES, EntryNames, LaunchError
 from app.launch_server import Instance
 
 
@@ -187,6 +187,59 @@ def test_configuration_and_missing_web(
     assert config.database and not config.database.exists()
 
 
+def test_set_outbound_proxy(
+    home: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    config = configure(load_keys=False)
+    path = config.directory / "launch.toml"
+    path.write_text("port = 47602\n# local settings\n", encoding="utf-8")
+    display = "http://127.0.0.1:7890"
+    for entry in ("127.0.0.1:7890", " http：／／127.0.0.1：7890 "):
+        monkeypatch.setattr(
+            launch.getpass, "getpass", lambda _prompt, value=entry: value
+        )
+        assert launch.main(["set-proxy"]) == 0
+        assert tomllib.loads(path.read_text("utf-8"))["outbound_proxy"] == display + "/"
+        assert MESSAGES["en"]["proxy_saved"].format(address=display) in (
+            capsys.readouterr().out
+        )
+    previous = path.read_bytes()
+    for entry, error in (
+        ("SoCkS5://127.0.0.1:7891", "proxy_socks"),
+        ("127.0.0.1:7890/path", "proxy_invalid"),
+    ):
+        monkeypatch.setattr(
+            launch.getpass, "getpass", lambda _prompt, value=entry: value
+        )
+        assert launch.main(["set-proxy"]) == 1
+        assert MESSAGES["en"][error] in capsys.readouterr().out
+        assert path.read_bytes() == previous
+    address = "http://sample:invented@127.0.0.1:7890"
+    monkeypatch.setattr(launch.getpass, "getpass", lambda _prompt: address)
+    assert launch.main(["set-proxy"]) == 0
+    content = path.read_text(encoding="utf-8")
+    assert "# local settings" in content
+    assert tomllib.loads(content)["outbound_proxy"] == address + "/"
+    config = configure(load_keys=False)
+    assert config.port == 47602
+    assert "invented" not in repr(config)
+    output = capsys.readouterr().out
+    assert MESSAGES["en"]["proxy_saved"].format(address=display) in output
+    assert "sample" not in output
+    assert "invented" not in output
+    config.export()
+    assert os.environ["INKSTAGE_OUTBOUND_PROXY"] == address + "/"
+    monkeypatch.setenv("INKSTAGE_OUTBOUND_PROXY", "https://proxy.example.test:8000")
+    assert str(configure(load_keys=False).settings.outbound_proxy) == (
+        "https://proxy.example.test:8000/"
+    )
+    monkeypatch.delenv("INKSTAGE_OUTBOUND_PROXY")
+    monkeypatch.setattr(launch.getpass, "getpass", lambda _prompt: "")
+    assert launch.main(["set-proxy"]) == 0
+    assert MESSAGES["en"]["proxy_off"] in capsys.readouterr().out
+    assert configure(load_keys=False).settings.outbound_proxy is None
+
+
 def test_port_question(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     with launch_server._bind("127.0.0.1", 0) as taken:
         port = taken.getsockname()[1]
@@ -330,6 +383,63 @@ def test_prune_retains_seven_valid_copies(home: Path) -> None:
     assert not good[0].exists()
     assert all(path.exists() for path in good[1:])
     assert bad.exists() and unrelated.exists()
+
+
+def test_prune_keeps_upgrades_separate(home: Path) -> None:
+    config = configure()
+    database = _database(config)
+    folder = home / "backups"
+    daily = [launch_backup.write_backup(database, folder) for _ in range(8)]
+    upgrades = [
+        launch_backup.write_backup(database, folder, kind="upgrade") for _ in range(4)
+    ]
+    manual = launch_backup.write_backup(database, folder, kind="manual")
+    launch_backup.prune(folder)
+    assert {entry.path for entry in launch_backup.copies(folder)} == {
+        *daily[1:],
+        *upgrades[1:],
+        manual,
+    }
+
+
+@pytest.mark.parametrize("pin", [False, True])
+def test_last_backup_with_work_survives_empty_upgrades(
+    tmp_path: Path, pin: bool
+) -> None:
+    database = tmp_path / "inkstage.db"
+    folder = tmp_path / "backups"
+    with closing(sqlite3.connect(database)) as connection, connection:
+        connection.execute("CREATE TABLE alembic_version (version_num TEXT)")
+        connection.execute("INSERT INTO alembic_version VALUES ('0015')")
+        connection.execute("CREATE TABLE projects (deleted_at TEXT)")
+        connection.execute("INSERT INTO projects VALUES ('2020-01-01')")
+    if pin:
+        launch_backup.write_backup(database, folder)
+    work = launch_backup.write_backup(database, folder, kind="upgrade")
+    with closing(sqlite3.connect(database)) as connection, connection:
+        connection.execute("DELETE FROM projects")
+    launch_backup.write_backup(database, folder)
+    if pin:
+        launch_backup._pin_backup(folder)
+        assert not work.exists()
+        work = work.with_name(work.name.replace("-upgrade-", "-kept-", 1))
+    upgrades = [
+        launch_backup.write_backup(database, folder, kind="upgrade") for _ in range(3)
+    ]
+    launch_backup.prune(folder)
+    assert work.is_file() and launch_backup._verify(work).has_work
+    assert all(path.exists() for path in upgrades)
+
+
+def test_launcher_filenames_are_supplied_by_the_caller(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("app.launch_messages._language", lambda: "en")
+    assert launch.main(["--help"], entries=EntryNames(backup="Sample backup.cmd")) == 0
+    assert "Sample backup.cmd --to" in capsys.readouterr().out
+    assert launch.main(["--help"]) == 0
+    source = capsys.readouterr().out
+    assert "python -m app.launch backup --to" in source and ".cmd" not in source
 
 
 def test_packaged_version_falls_back_to_distribution(

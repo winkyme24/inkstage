@@ -5,16 +5,26 @@ import { Notice } from "../../shared/Notice";
 import type { Tier } from "./model";
 
 export type TestResult =
-  | { state: "passed"; cost: string | null }
-  | { state: "failed"; reason: string; rejected: boolean }
+  | { state: "passed"; cost: string | null; proxyReached?: boolean | null }
+  | {
+      state: "failed";
+      reason: string;
+      rejected: boolean;
+      proxyReached?: boolean;
+      proxyFailure?: boolean;
+    }
   | { state: "pending" | "skipped" };
 
 export function testFailure(error: ApiError, language: i18n) {
   const causes = Array.isArray(error.params.errors) ? error.params.errors : [];
   const rejected =
     error.code === "ai.all_credentials_failed" && causes.includes("AuthFailed");
+  const proxyFailure =
+    error.code === "ai.proxy_connection_failed" ||
+    error.code === "ai.proxy_tunnel_refused";
   const stop =
     rejected ||
+    proxyFailure ||
     [
       "network",
       "unexpected",
@@ -31,7 +41,7 @@ export function testFailure(error: ApiError, language: i18n) {
       : causes.find((item): item is string => typeof item === "string");
     reason = providerCauseMessage(cause ?? "", language);
   }
-  return { reason, rejected, stop };
+  return { reason, rejected, proxyFailure, stop };
 }
 
 export function TierName({ tier }: { tier: Tier }) {
@@ -75,6 +85,15 @@ export function ResultRow({
             : result.state === "pending"
               ? t("keys:testing")
               : t("keys:notTested")}
+        {"proxyReached" in result &&
+          typeof result.proxyReached === "boolean" && (
+            <>
+              {" "}
+              {result.proxyReached
+                ? t("keys:proxyReached")
+                : t("keys:proxyUnconfirmed")}
+            </>
+          )}
       </Notice>
     </div>
   );

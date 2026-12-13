@@ -28,6 +28,7 @@ from app.api.meta import VERSION
 from app.api.meta import router as meta_router
 from app.api.model_presets import router as model_presets_router
 from app.api.outline import router as outline_router
+from app.api.outputs import router as outputs_router
 from app.api.playground import router as playground_router
 from app.api.projects import router as projects_router
 from app.api.scenes import router as scenes_router
@@ -78,11 +79,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         keyring = master_keyring(configured.master_keys)
         application.state.keyring = keyring
         catalogue = load_catalogue(configured.models_file)
-        prices = load_pricing(configured.pricing_file)
+        pricing = load_pricing(configured.pricing_file)
+        application.state.official_prices_as_of = pricing.official_prices_as_of
         application.state.model_presets = load_presets(
             configured.presets_file,
             application.state.messages,
-            allow_private=configured.allow_private_base_urls,
+            allow_private=(
+                configured.allow_private_base_urls and configured.outbound_proxy is None
+            ),
         )
         passwords = Passwords(configured)
         await passwords.initialize()
@@ -110,7 +114,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 engine, write, configured.action_stale_minutes
             )
             application.state.ai = AiRouter(
-                Metering(read, write, prices),
+                Metering(read, write, pricing.prices),
                 catalogue,
                 keyring,
                 {
@@ -154,6 +158,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(entities_router)
     application.include_router(ideas_router)
     application.include_router(outline_router)
+    application.include_router(outputs_router)
     application.include_router(scenes_router)
     application.include_router(writing_router)
     application.include_router(playground_router)

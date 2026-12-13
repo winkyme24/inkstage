@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Never
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.launch_files import write_private
-from app.launch_messages import LaunchError, message, say
+from app.launch_messages import EntryNames, LaunchError, message, say, use_entry_names
 
 if TYPE_CHECKING:
     from app.launch_config import LaunchConfig
@@ -41,6 +41,7 @@ def _parse(argv: Sequence[str]) -> argparse.Namespace:
     source.add_argument("--from", dest="source", type=Path)
     source.add_argument("--folder", type=Path)
     commands.add_parser("reset-password", add_help=False, allow_abbrev=False)
+    commands.add_parser("set-proxy", add_help=False, allow_abbrev=False)
     return parser.parse_args(argv)
 
 
@@ -52,7 +53,7 @@ def _backup(config: LaunchConfig, destination: Path, include_key: bool) -> None:
         raise LaunchError("backup_postgres")
     if not database.is_file():
         raise LaunchError("backup_missing")
-    copy = write_backup(database, destination.resolve(), automatic=False)
+    copy = write_backup(database, destination.resolve(), kind="manual")
     if include_key:
         config.load_keys(create=False)
         say("backup_key")
@@ -79,6 +80,22 @@ def _prompt_password() -> str:
         return TypeAdapter(Password).validate_python(password)
     except ValidationError:
         raise LaunchError("password_invalid") from None
+
+
+def _set_proxy() -> None:
+    from app.launch_config import save_outbound_proxy
+
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", getpass.GetPassWarning)
+            address = getpass.getpass(message("proxy_prompt"))
+    except (getpass.GetPassWarning, EOFError):
+        raise LaunchError("proxy_terminal") from None
+    saved = save_outbound_proxy(address)
+    if saved is None:
+        say("proxy_off")
+    else:
+        say("proxy_saved", address=saved)
 
 
 async def _reset(config: LaunchConfig) -> None:
@@ -121,11 +138,21 @@ async def _reset(config: LaunchConfig) -> None:
     say("reset_ok")
 
 
-def main(argv: Sequence[str] | None = None, *, build_id: str | None = None) -> int:
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    build_id: str | None = None,
+    entries: EntryNames | None = None,
+) -> int:
+    with use_entry_names(entries):
+        return _main(argv, build_id)
+
+
+def _main(argv: Sequence[str] | None, build_id: str | None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv in (["--help"], ["-h"]) or (
         len(argv) == 2
-        and argv[0] in {"start", "backup", "restore", "reset-password"}
+        and argv[0] in {"start", "backup", "restore", "reset-password", "set-proxy"}
         and argv[1] in {"--help", "-h"}
     ):
         say("help")
@@ -134,6 +161,9 @@ def main(argv: Sequence[str] | None = None, *, build_id: str | None = None) -> i
     try:
         passthrough = argv[:1] == ["cli"]
         args = None if passthrough else _parse(argv)
+        if args is not None and args.command == "set-proxy":
+            _set_proxy()
+            return 0
         if args is not None and args.command == "start":
             say("boot")
         from app.launch_config import configure
