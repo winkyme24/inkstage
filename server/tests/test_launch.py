@@ -121,6 +121,7 @@ def test_refuse_key_with_unverified_access(
         raise PermissionError
 
     monkeypatch.setattr("app.launch_config.open_private", unreadable)
+    monkeypatch.setattr("app.launch_config.open_for_repair", unreadable)
     before = key.stat()
     with pytest.raises(LaunchError, match="bad_key_file"):
         configure()
@@ -363,6 +364,8 @@ async def startup(self, sockets=None):
     await original(self, sockets)
 
 def browser(url):
+    assert "INKSTAGE_MASTER_KEYS" not in os.environ
+    assert "INKSTAGE_SETUP_TOKEN" not in os.environ
     prefix, _, fragment = url.partition("#")
     print("BROWSER", prefix, hashlib.sha256(fragment.encode()).hexdigest(), flush=True)
     return True

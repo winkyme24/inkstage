@@ -366,10 +366,10 @@ What still needs a terminal or a file, by design: resetting the admin password (
 
 ### 9.1 The launcher
 
-One entry point, `python -m app.launch <command>`, in the server package. It is the only thing the packagings wrap, so they cannot drift apart. Every command — `start`, `backup`, `reset-password`, and `cli …` for any other CLI command — begins with the **same configuration step**, so none of them can open a different database from the one the server uses:
+One entry point, `python -m app.launch <command>`, in the server package. The packages wrap it so they share the same behavior. The `start`, `backup`, `restore`, `reset-password` and `cli …` commands share a configuration step so they open the same database:
 
 1. Resolve the **home folder** (9.2) and create it on first start.
-2. Resolve the master key (9.4).
+2. Resolve the master key for commands that use it (9.4). Database backup and restore can run when the key is unreadable. Including the key in a backup requires a valid key.
 3. Build the settings: data directory, master keys, public URL, and from the public URL the allowed origin and whether cookies are `Secure` (9.5). Values already present in the environment win, so an operator can override anything.
 
 `start` then continues:
@@ -400,7 +400,7 @@ Everything the launcher says to a local user is one plain sentence per event, in
 
 **The web app** is built once (`pnpm build`) and its output is copied into each package; the server serves it (G1). Server and web are always released together under one version, shown in the interface from `meta.version`.
 
-**Windows, first.** A zip built by CI on a Windows runner: an embedded Python with the locked dependencies already installed, the server, the built web app, and three entries — *Start Inkstage*, *Back up*, *Reset password* — each of which calls the launcher. Unpack anywhere, double-click *Start*. No Python, no Docker, no administrator rights, and no network at start. A window stays open while the server runs and says in Chinese: the address, where the data is, "keep this window open", "close it to stop".
+**Windows, first.** A zip built by CI on a Windows runner includes an embedded Python with the locked dependencies, the server, the built web app and four launcher entries: *Start Inkstage*, *Back up*, *Restore Inkstage* and *Reset password*. Unpack anywhere and double-click *Start*. Start works offline without another installation or administrator rights. The window shows the address, where the data is and how to stop the server.
 
 Acceptance tests for the task, on a clean Windows 11 account, offline:
 - from unzip to the setup screen with one double-click;
@@ -452,13 +452,16 @@ Both halves of G11 are required for this section's promise. Until G11 is merged 
 ### 9.6 Backup, upgrade, migration
 
 - **Automatic copies.** At start the launcher writes a consistent copy of the SQLite database (the SQLite backup API, not a file copy of a live WAL database) to `<data>\backups\` when a migration is pending **or** the newest copy is more than a day old. Each is named with the time and the schema revision it holds.
-- **Pruning.** The newest seven are kept. Older ones are removed only after the server has started successfully, never before or during a migration, so a start that keeps failing cannot push out the last good copies.
-- If a migration fails the launcher stops and names the copy made before it; nothing is deleted.
+- **Pruning.** An older automatic copy can be removed after successful startup when at least seven newer verified copies are each at least as large and contain at least as many projects. An empty or smaller database cannot displace fuller copies. Before an intentional empty start the newest verified automatic copy is marked for permanent retention. Dates in the future do not count toward daily freshness or pruning.
+- A failed pre-upgrade copy stops startup. If the upgrade itself fails, the launcher names the verified copy it made first. A failed daily copy warns the author and startup can continue.
 - ***Back up*** (`python -m app.launch backup --to <folder>`) writes the same kind of copy to a folder the user chooses, while the server is running or stopped. This is the file to keep safe. For PostgreSQL the command refuses and points to `pg_dump`.
 - **What a copy contains.** A copy is the whole database as it was. A model key deleted later is still in earlier copies in encrypted form, and the content of a help run erased later is still in earlier copies. Restoring a copy brings both back. The delete dialogs for keys and runs say this (4.1, 4.5), and the user guide says how to remove old copies by hand for anyone who needs an erasure to be complete.
-- **Restore** is: stop, replace the database file with a copy, start. Documented with pictures in the Chinese user guide; not automated in the first version.
+- **Restore Inkstage** runs `python -m app.launch restore`. Close Inkstage before restoring. The window lists verified copies from the automatic backup folder with their date, size and project count and asks the author to choose a number. Use `restore --folder <folder>` to list manually saved copies or `restore --from <copy>` to select one directly.
+- The launcher checks the chosen copy, then preserves the current database and any SQLite `-wal`, `-shm` and rollback journal files in a safety folder before installing the replacement. It records enough on disk for another restore or start to complete an interrupted installation. The window names the safety folder when it finishes. Keep the master-key file separately.
+- If the database is missing or has no tables and earlier copies or a key exist, the launcher stops, lists backup dates and points to the newest verified copy. The author can restore it or explicitly run `start --empty` to begin again with the earlier copy protected.
+- A database held by another program calls for closing that program and retrying. A database too new for this launcher calls for a newer Inkstage. A damaged file is kept for recovery and the launcher describes the available verified copies.
 - **Upgrade, Windows:** unpack the new version, start it. Data and config are in the home folder and are found again. **Upgrade, Docker:** pull, `compose up`. Both run the steps above.
-- **Downgrade is not supported.** An older program refuses to start on newer data and the message says to restore the copy made before the upgrade.
+- **Downgrade is not supported.** An older program refuses to start on newer data and directs the author to use the newer program.
 - The project file export stays the author's own, content-level way to take work out and bring it back, independent of all of the above.
 
 ## 10. Extension points, step 1
@@ -818,6 +821,6 @@ Other:
 - Revisions for ideas, rules and the settings document (6.7).
 - Search inside node bodies (11.4).
 - Progress over SSE for runs (6.8).
-- A CLI command to clear a login lock (backlog); an automated restore of a backup (9.6).
+- A CLI command to clear a login lock (backlog).
 - Step 3 of `adoption-undo.md` (adopting again after an undo needs revision handling) is on that design's own order; F9 states what it shows when adopting again is refused.
 - The scene workbench design, which uses sections 4.9 and 6.

@@ -15,7 +15,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
-from threading import Event
+from threading import Event, Thread
 from urllib.parse import quote
 
 import httpx
@@ -24,12 +24,14 @@ from pydantic import ValidationError
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.types import Message, Receive, Scope, Send
 
+from app.api.meta import VERSION
 from app.core.config import Settings
 from app.db.session import make_engine, make_session_factory
 from app.launch_backup import prepare_database, prune
 from app.launch_config import LaunchConfig, save_port
 from app.launch_files import open_guard, open_private, try_lock, write_private
 from app.launch_messages import LaunchError, message, say
+from app.launch_restore import deliberate_empty_start, finish_restore
 from app.services.accounts import accounts_exist
 
 _CHALLENGE = "X-Inkstage-Launcher-Challenge"
@@ -108,6 +110,11 @@ def _open_browser(instance: Instance, setup_required: bool, no_browser: bool) ->
     say("browser")
 
 
+def _clear_browser_secrets() -> None:
+    os.environ.pop("INKSTAGE_MASTER_KEYS", None)
+    os.environ.pop("INKSTAGE_SETUP_TOKEN", None)
+
+
 def _reopen(path: Path, no_browser: bool, client: httpx.Client) -> bool:
     instance = _read_instance(path)
     if instance is None:
@@ -122,7 +129,10 @@ def _reopen(path: Path, no_browser: bool, client: httpx.Client) -> bool:
     setup_required = _setup_required(response, instance.proof_key, challenge)
     if setup_required is None:
         return False
+    if response.json().get("version") != VERSION:
+        say("running_other_version")
     say("running", url=instance.public_url)
+    _clear_browser_secrets()
     _open_browser(instance, setup_required, no_browser)
     return True
 
@@ -155,13 +165,15 @@ def _listener(config: LaunchConfig) -> socket.socket | None:
         ) not in {10048, 10013}:
             raise LaunchError("bind") from None
     public = config.settings.public_url
-    if (
+    if "INKSTAGE_PORT" in os.environ or (
         config.public_url_override
         and public is not None
         and public.host in {config.host, "localhost", "127.0.0.1", "[::1]"}
         and public.port == config.port
     ):
-        raise LaunchError("fixed_port", port=config.port)
+        raise LaunchError(
+            "fixed_port", port=config.port, path=config.directory / "launch.toml"
+        )
     for port in range(config.port + 1, min(config.port + 101, 65536)):
         try:
             candidate = _bind(config.host, port)
@@ -174,6 +186,7 @@ def _listener(config: LaunchConfig) -> socket.socket | None:
                 answer = ""
             if answer.strip().casefold() not in {"y", "yes", "是"}:
                 candidate.close()
+                say("port_declined")
                 return None
             save_port(config, port)
             config.set_port(port)
@@ -217,7 +230,7 @@ def _console_shutdown(server: _Server) -> Iterator[None]:
     stopped = Event()
 
     def close_window(event: int) -> int:
-        if event != 2:  # CTRL_CLOSE_EVENT
+        if event not in {2, 5, 6}:  # Close, logoff and system shutdown.
             return 0
         server.should_exit = True
         stopped.wait(4)
@@ -246,6 +259,7 @@ async def _serve(
     settings = config.settings.model_copy(
         update={"setup_token": os.environ.get("INKSTAGE_SETUP_TOKEN")}
     )
+    _clear_browser_secrets()
     application = create_app(settings)
 
     async def prove_instance(scope: Scope, receive: Receive, send: Send) -> None:
@@ -302,19 +316,28 @@ async def _run_server(
                 if server.should_exit:
                     return
                 if time.monotonic() >= deadline:
-                    raise LaunchError("startup")
+                    raise LaunchError("startup", path=settings.data_dir)
                 await asyncio.sleep(0.1)
             else:
                 if server.should_exit and not server.started:
-                    raise LaunchError("startup")
+                    raise LaunchError("startup", path=settings.data_dir)
                 await task
                 return
-            await asyncio.to_thread(_record, path, instance)
-            await asyncio.to_thread(prune, settings.data_dir / "backups")
-            say("ready", url=instance.public_url, data=settings.data_dir)
             await asyncio.to_thread(
-                _open_browser, instance, instance.setup_token is not None, no_browser
+                prune,
+                settings.data_dir / "backups",
+                stopping=lambda: server.should_exit,
             )
+            if server.should_exit:
+                return
+            await asyncio.to_thread(_record, path, instance)
+            say("ready", url=instance.public_url, data=settings.data_dir)
+            if not no_browser:
+                Thread(
+                    target=_open_browser,
+                    args=(instance, instance.setup_token is not None, False),
+                    daemon=True,
+                ).start()
             while instance.setup_token and not task.done():
                 await asyncio.sleep(0.25)
                 try:
@@ -343,18 +366,27 @@ async def _run_server(
             os.environ.pop("INKSTAGE_SETUP_TOKEN", None)
 
 
-def start(config: LaunchConfig, no_browser: bool) -> int:
+def start(config: LaunchConfig, no_browser: bool, *, empty: bool = False) -> int:
     path = config.directory / "launch.lock"
-    with open_guard(config.directory / "launch.guard") as guard:
+    guard_path = config.directory / "launch.guard"
+    try:
+        guard_file = open_guard(guard_path)
+    except OSError:
+        raise LaunchError("guard_access", path=guard_path) from None
+    with guard_file as guard:
         deadline = time.monotonic() + _TIMEOUT
         with httpx.Client(timeout=0.5, trust_env=False) as client:
             while not try_lock(guard):
+                if empty:
+                    raise LaunchError("restore_running")
                 if _reopen(path, no_browser, client):
                     return 0
                 if time.monotonic() >= deadline:
                     raise LaunchError("starting")
                 time.sleep(0.1)
         path.unlink(missing_ok=True)
+        if config.database is not None:
+            finish_restore(config.database)
         settings = config.settings
         assert settings.web_dir is not None
         try:
@@ -378,7 +410,14 @@ def start(config: LaunchConfig, no_browser: bool) -> int:
                 say("origins")
             if settings.cookie_secure != (settings.public_url.scheme == "https"):
                 say("cookies")
-            prepare_database(settings, config.database)
+            prepare_database(
+                settings,
+                config.database,
+                initialize=config.load_keys,
+                archive_empty=lambda: deliberate_empty_start(config),
+                key_file=config.directory / "master.key",
+                start_empty=empty,
+            )
             token = (
                 secrets.token_urlsafe(32)
                 if asyncio.run(_needs_setup(settings))
