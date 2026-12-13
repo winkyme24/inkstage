@@ -1,11 +1,38 @@
 {
   "title": "Inkstage",
   "codes": {
-    "CredentialPatch": {
-      "status": {
-        "active": "Active",
-        "disabled": "Disabled"
-      }
+    "ActionStatus": {
+      "running": "Running",
+      "succeeded": "Succeeded",
+      "failed": "Failed",
+      "interrupted": "Interrupted"
+    },
+    "AnchorKind": {
+      "outline": "Whole outline",
+      "node": "Outline node",
+      "span": "Outline span"
+    },
+    "CallStatus": {
+      "ok": "Succeeded",
+      "error": "Failed",
+      "aborted": "Aborted"
+    },
+    "CauseKind": {
+      "outside_constraint": "Outside constraint",
+      "own_choice": "Own choice",
+      "false_belief": "Mistaken belief",
+      "changed_identity": "Changed identity",
+      "duty": "Duty",
+      "other": "Other"
+    },
+    "CredentialPatchStatus": {
+      "active": "Active",
+      "disabled": "Disabled"
+    },
+    "CredentialStatus": {
+      "active": "Active",
+      "disabled": "Disabled",
+      "invalid": "Did not pass"
     },
     "EntityKind": {
       "character": "Character",
@@ -13,6 +40,37 @@
       "item": "Item",
       "lore": "Lore",
       "place": "Place"
+    },
+    "ExportFormat": {
+      "bundle": "Project bundle",
+      "markdown": "Markdown"
+    },
+    "ExportScope": {
+      "entities": "Cards",
+      "node": "Outline node",
+      "project": "Project"
+    },
+    "FigureKind": {
+      "character": "Character",
+      "faction": "Faction"
+    },
+    "FigureScale": {
+      "one_arc": "One story arc",
+      "recurring": "Recurring"
+    },
+    "FindingCheck": {
+      "knowledge": "What characters know",
+      "logic": "Logic",
+      "motive": "Motivation",
+      "providence": "Convenient coincidence",
+      "setting": "Setting",
+      "thread": "Story thread",
+      "earned": "Earned outcome"
+    },
+    "FindingSeverity": {
+      "hard": "Major",
+      "soft": "Moderate",
+      "minor": "Minor"
     },
     "Genre": {
       "alt_history": "Alternate history",
@@ -59,6 +117,14 @@
       "discarded": "Discarded",
       "loose": "Loose"
     },
+    "ItemKind": {
+      "answer": "Answer",
+      "option": "Option",
+      "proposal": "Proposal",
+      "finding": "Finding",
+      "question": "Question",
+      "verdict": "Verdict"
+    },
     "ItemState": {
       "answered": "Answered",
       "dismissed": "Dismissed",
@@ -67,17 +133,17 @@
       "open": "Undecided",
       "picked": "Selected"
     },
-    "Message": {
-      "role": {
-        "assistant": "Assistant",
-        "user": "User"
-      }
+    "Locale": {
+      "en": "English",
+      "zh-CN": "Simplified Chinese"
     },
-    "ProfileInput": {
-      "locale": {
-        "en": "English",
-        "zh-CN": "Simplified Chinese"
-      }
+    "MessageRole": {
+      "assistant": "Assistant",
+      "user": "User"
+    },
+    "OptionFlavour": {
+      "expected": "Expected",
+      "surprise": "Surprising"
     },
     "Provenance": {
       "artistic_licence": "Artistic licence",
@@ -102,6 +168,12 @@
       "low": "Low",
       "medium": "Medium"
     },
+    "Role": {
+      "admin": "Administrator",
+      "super_admin": "Super administrator",
+      "operator": "Operator",
+      "user": "User"
+    },
     "RunStatus": {
       "cancelled": "Cancelled",
       "failed": "Failed",
@@ -114,6 +186,17 @@
       "fixed": "Fixed",
       "open": "Open",
       "rough": "Rough"
+    },
+    "StatusFilter": {
+      "all": "All",
+      "discarded": "Discarded",
+      "loose": "Loose"
+    },
+    "StopReason": {
+      "end": "Completed",
+      "max_tokens": "Output limit reached",
+      "stop": "Stop sequence reached",
+      "refusal": "Refused"
     },
     "TargetForm": {
       "animation": "Animation",
@@ -135,29 +218,22 @@
       "fast": "Fast tier",
       "strong": "Strong tier"
     },
-    "operations": {
-      "download_api_projects__project_id__export_get": {
-        "parameters": {
-          "format": {
-            "bundle": "Project bundle",
-            "markdown": "Markdown"
-          },
-          "scope": {
-            "entities": "Cards",
-            "node": "Outline node",
-            "project": "Project"
-          }
-        }
-      },
-      "list_ideas_api_projects__project_id__ideas_get": {
-        "parameters": {
-          "status": {
-            "all": "All",
-            "discarded": "Discarded",
-            "loose": "Loose"
-          }
-        }
-      }
+    "ToolCode": {
+      "import_outline": "Import outline",
+      "free_question": "Free question",
+      "bridge": "Bridge",
+      "justify": "Justify",
+      "flesh_out": "Flesh out",
+      "ground_emotion": "Ground emotion",
+      "enrich_cast": "Enrich cast",
+      "stress_test": "Stress test",
+      "arrange": "Arrange"
+    },
+    "Unit": {
+      "token_in": "Input tokens",
+      "token_cache_write": "Cache write tokens",
+      "token_cache_read": "Cache read tokens",
+      "token_out": "Output tokens"
     }
   }
 }

@@ -1,11 +1,38 @@
 {
   "title": "墨台",
   "codes": {
-    "CredentialPatch": {
-      "status": {
-        "active": "已启用",
-        "disabled": "已停用"
-      }
+    "ActionStatus": {
+      "running": "进行中",
+      "succeeded": "已完成",
+      "failed": "失败",
+      "interrupted": "已中断"
+    },
+    "AnchorKind": {
+      "outline": "整个大纲",
+      "node": "大纲节点",
+      "span": "大纲区段"
+    },
+    "CallStatus": {
+      "ok": "已完成",
+      "error": "失败",
+      "aborted": "已终止"
+    },
+    "CauseKind": {
+      "outside_constraint": "外部限制",
+      "own_choice": "主动选择",
+      "false_belief": "错误认知",
+      "changed_identity": "身份变化",
+      "duty": "责任",
+      "other": "其他"
+    },
+    "CredentialPatchStatus": {
+      "active": "已启用",
+      "disabled": "已停用"
+    },
+    "CredentialStatus": {
+      "active": "已启用",
+      "disabled": "已停用",
+      "invalid": "未通过"
     },
     "EntityKind": {
       "character": "人物",
@@ -13,6 +40,37 @@
       "item": "物品",
       "lore": "设定",
       "place": "地点"
+    },
+    "ExportFormat": {
+      "bundle": "项目包",
+      "markdown": "Markdown"
+    },
+    "ExportScope": {
+      "entities": "卡片",
+      "node": "节点",
+      "project": "项目"
+    },
+    "FigureKind": {
+      "character": "人物",
+      "faction": "势力"
+    },
+    "FigureScale": {
+      "one_arc": "单条故事线",
+      "recurring": "多次登场"
+    },
+    "FindingCheck": {
+      "knowledge": "人物所知",
+      "logic": "逻辑",
+      "motive": "动机",
+      "providence": "巧合救场",
+      "setting": "设定",
+      "thread": "故事线索",
+      "earned": "结果有铺垫"
+    },
+    "FindingSeverity": {
+      "hard": "严重",
+      "soft": "一般",
+      "minor": "轻微"
     },
     "Genre": {
       "alt_history": "架空历史",
@@ -59,6 +117,14 @@
       "discarded": "已丢弃",
       "loose": "待整理"
     },
+    "ItemKind": {
+      "answer": "回答",
+      "option": "选项",
+      "proposal": "提案",
+      "finding": "发现的问题",
+      "question": "提问",
+      "verdict": "结论"
+    },
     "ItemState": {
       "answered": "已回答",
       "dismissed": "已排除",
@@ -67,17 +133,17 @@
       "open": "待决定",
       "picked": "已选"
     },
-    "Message": {
-      "role": {
-        "assistant": "助手",
-        "user": "用户"
-      }
+    "Locale": {
+      "en": "英语",
+      "zh-CN": "简体中文"
     },
-    "ProfileInput": {
-      "locale": {
-        "en": "英语",
-        "zh-CN": "简体中文"
-      }
+    "MessageRole": {
+      "assistant": "助手",
+      "user": "用户"
+    },
+    "OptionFlavour": {
+      "expected": "意料之中",
+      "surprise": "出人意料"
     },
     "Provenance": {
       "artistic_licence": "艺术加工",
@@ -102,6 +168,12 @@
       "low": "低",
       "medium": "中"
     },
+    "Role": {
+      "admin": "管理员",
+      "super_admin": "超级管理员",
+      "operator": "运营人员",
+      "user": "用户"
+    },
     "RunStatus": {
       "cancelled": "已取消",
       "failed": "失败",
@@ -114,6 +186,17 @@
       "fixed": "已定",
       "open": "空缺",
       "rough": "草拟"
+    },
+    "StatusFilter": {
+      "all": "全部",
+      "discarded": "已丢弃",
+      "loose": "待整理"
+    },
+    "StopReason": {
+      "end": "已完成",
+      "max_tokens": "已达到输出上限",
+      "stop": "已遇到停止标记",
+      "refusal": "模型拒绝回答"
     },
     "TargetForm": {
       "animation": "动画",
@@ -135,29 +218,22 @@
       "fast": "快档",
       "strong": "强档"
     },
-    "operations": {
-      "download_api_projects__project_id__export_get": {
-        "parameters": {
-          "format": {
-            "bundle": "项目包",
-            "markdown": "Markdown"
-          },
-          "scope": {
-            "entities": "卡片",
-            "node": "节点",
-            "project": "项目"
-          }
-        }
-      },
-      "list_ideas_api_projects__project_id__ideas_get": {
-        "parameters": {
-          "status": {
-            "all": "全部",
-            "discarded": "已丢弃",
-            "loose": "待整理"
-          }
-        }
-      }
+    "ToolCode": {
+      "import_outline": "导入大纲",
+      "free_question": "自由提问",
+      "bridge": "接续",
+      "justify": "立住",
+      "flesh_out": "细化",
+      "ground_emotion": "情感落地",
+      "enrich_cast": "丰富群像",
+      "stress_test": "推演检查",
+      "arrange": "排序"
+    },
+    "Unit": {
+      "token_in": "输入词元",
+      "token_cache_write": "缓存写入词元",
+      "token_cache_read": "缓存读取词元",
+      "token_out": "输出词元"
     }
   }
 }

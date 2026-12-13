@@ -10,6 +10,7 @@ from sqlalchemy import delete, select
 from app.core.auth import COOKIE_NAME, CurrentUser
 from app.core.config import Settings
 from app.core.errors import AppError
+from app.core.permissions import Role
 from app.core.security import LoginThrottle, Passwords, token_digest
 from app.core.user_text import UserText, reject_controls
 from app.db.base import utc_now
@@ -22,6 +23,7 @@ Email = Annotated[
     UserText, Field(min_length=3, max_length=254, pattern=r"^[^@\s]+@[^@\s]+$")
 ]
 Password = Annotated[UserText, Field(min_length=10, max_length=1024)]
+type Locale = Literal["en", "zh-CN"]
 
 
 class LoginInput(BaseModel):
@@ -43,7 +45,7 @@ class PasswordInput(BaseModel):
 class ProfileInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     display_name: Annotated[UserText, Field(max_length=120)] | None = None
-    locale: Literal["en", "zh-CN"] | None = None
+    locale: Locale | None = None
 
 
 class UserOutput(BaseModel):
@@ -51,8 +53,8 @@ class UserOutput(BaseModel):
     id: UUID
     email: str
     display_name: str
-    role: str
-    locale: str
+    role: Role
+    locale: Locale
     must_change_password: bool
 
 

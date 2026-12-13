@@ -1,6 +1,6 @@
 import json
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Literal
@@ -14,6 +14,35 @@ from app.services.assist.arrange import ArrangeOutput, Ordering
 from app.services.outline_data import Body, BulkNode, Purpose, State, Title
 
 type AnchorKind = Literal["outline", "node", "span"]
+type ToolCode = Literal[
+    "arrange",
+    "import_outline",
+    "free_question",
+    "bridge",
+    "justify",
+    "ground_emotion",
+    "enrich_cast",
+    "stress_test",
+    "flesh_out",
+]
+type ItemKind = Literal[
+    "answer", "option", "proposal", "finding", "question", "verdict"
+]
+type OptionFlavour = Literal["expected", "surprise"]
+type FindingCheck = Literal[
+    "logic", "motive", "knowledge", "setting", "providence", "thread", "earned"
+]
+type FindingSeverity = Literal["hard", "soft", "minor"]
+type CauseKind = Literal[
+    "outside_constraint",
+    "own_choice",
+    "false_belief",
+    "changed_identity",
+    "duty",
+    "other",
+]
+type FigureKind = Literal["character", "faction"]
+type FigureScale = Literal["one_arc", "recurring"]
 type ExplanatoryText = Annotated[UserText, Field(min_length=1, max_length=4000)]
 type ShortNote = Annotated[UserText, Field(max_length=2000)]
 type FigureText = Annotated[UserText, Field(min_length=1, max_length=2000)]
@@ -71,8 +100,8 @@ class ProposedNode(Fields):
 
 class Option(Fields):
     title: Title
-    flavour: Literal["expected", "surprise"]
-    nodes: list[ProposedNode] = Field(min_length=1, max_length=30)
+    flavour: OptionFlavour
+    nodes: Sequence[ProposedNode] = Field(min_length=1, max_length=30)
     holds_because: ExplanatoryText
     draws_on: list[ExplanatoryText]
     does: list[ExplanatoryText]
@@ -82,14 +111,12 @@ class Option(Fields):
 
 
 class FleshOutOption(Option):
-    nodes: list[ProposedNode] = Field(min_length=3, max_length=7)
+    nodes: Sequence[ProposedNode] = Field(min_length=3, max_length=7)
 
 
 class OutlineFinding(Fields):
-    check: Literal[
-        "logic", "motive", "knowledge", "setting", "providence", "thread", "earned"
-    ]
-    severity: Literal["hard", "soft", "minor"]
+    check: FindingCheck
+    severity: FindingSeverity
     problem: Annotated[UserText, Field(min_length=1, max_length=2000)]
     suggestion: ShortNote | None = None
     node_ids: list[UserText] = Field(min_length=1, max_length=2)
@@ -98,14 +125,7 @@ class OutlineFinding(Fields):
 class JustifyOption(Option):
     why_it_happens: ExplanatoryText
     why_it_lasts: ExplanatoryText
-    cause_kind: Literal[
-        "outside_constraint",
-        "own_choice",
-        "false_belief",
-        "changed_identity",
-        "duty",
-        "other",
-    ]
+    cause_kind: CauseKind
 
 
 class FigureTie(Fields):
@@ -115,7 +135,7 @@ class FigureTie(Fields):
 
 class Figure(Option):
     name: Title
-    kind: Literal["character", "faction"]
+    kind: FigureKind
     who: FigureText
     wants: FigureText
     own_logic: FigureText
@@ -124,8 +144,8 @@ class Figure(Option):
     not_a_mask: FigureText
     ties: list[FigureTie]
     enters_at: ShortNote | None
-    scale: Literal["one_arc", "recurring"]
-    nodes: list[ProposedNode] = Field(min_length=2, max_length=4)
+    scale: FigureScale
+    nodes: Sequence[ProposedNode] = Field(min_length=2, max_length=4)
     holds_because: FigureText
     draws_on: list[FigureText]
     does: list[FigureText]
@@ -135,7 +155,7 @@ class Figure(Option):
 
     @field_validator("nodes")
     @classmethod
-    def limit_node_text(cls, nodes: list[ProposedNode]) -> list[ProposedNode]:
+    def limit_node_text(cls, nodes: Sequence[ProposedNode]) -> Sequence[ProposedNode]:
         if any(node.body is not None and len(node.body) > 2000 for node in nodes):
             raise ValueError("Figure node bodies must have at most 2000 characters")
         return nodes

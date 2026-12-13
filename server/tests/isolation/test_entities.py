@@ -34,6 +34,62 @@ async def create(client: AsyncClient, path: str, **changes: object) -> dict:
     return response.json()
 
 
+async def test_entity_response_json(client: AsyncClient, entities: str) -> None:
+    row = await create(
+        client,
+        entities,
+        kind="lore",
+        provenance="historical",
+        sources=[{"title": "Sample citation"}],
+    )
+    path = f"{entities}/{row['id']}"
+    snapshot = {
+        "kind": "lore",
+        "name": "Invented entry",
+        "aliases": [],
+        "summary": None,
+        "data": {"schema_version": 1, "extra_fields": {}, "content": None},
+        "provenance": "historical",
+        "sources": [{"title": "Sample citation", "locator": None, "url": None}],
+        "secret": False,
+    }
+    assert row == {
+        **snapshot,
+        "id": row["id"],
+        "project_id": entities.split("/")[-2],
+        "revision": 1,
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+    assert row["created_at"].endswith("Z") and row["updated_at"].endswith("Z")
+    assert (await client.get(path)).json() == row
+    assert (await client.get(entities, params={"kind": "lore"})).json() == [row]
+
+    updated = (
+        await client.patch(path, json={"revision": 1, "name": "Edited sample"})
+    ).json()
+    assert updated == {
+        **row,
+        "name": "Edited sample",
+        "revision": 2,
+        "updated_at": updated["updated_at"],
+    }
+    history_path = f"{path}/revisions"
+    history = (await client.get(history_path)).json()
+    assert history == [
+        {"revision": 2, "note": None, "created_at": history[0]["created_at"]},
+        {"revision": 1, "note": None, "created_at": history[1]["created_at"]},
+    ]
+    assert (await client.get(f"{history_path}/1")).json() == {
+        **history[1],
+        "snapshot": snapshot,
+    }
+    restored = (
+        await client.post(f"{history_path}/1/restore", json={"revision": 2})
+    ).json()
+    assert restored == {**row, "revision": 3, "updated_at": restored["updated_at"]}
+
+
 async def test_entities_crud_search_and_lore_validation(
     client: AsyncClient, entities: str, caplog: pytest.LogCaptureFixture
 ) -> None:

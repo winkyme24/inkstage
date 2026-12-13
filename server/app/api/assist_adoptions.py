@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Query
@@ -24,6 +24,7 @@ from app.services.assist.adoption_records import (
     project_adoptions,
 )
 from app.services.assist.runs import project_runs
+from app.services.assist.tools import ToolCode
 from app.services.projects import ProjectChildRepository, project_repository
 
 router = APIRouter(prefix="/api/projects/{project_id}/assist/adoptions")
@@ -33,7 +34,7 @@ class AdoptionEntry(BaseModel):
     id: UUID
     item_id: UUID
     run_id: UUID | None
-    tool: str
+    tool: ToolCode
     created_at: datetime
     undone_at: datetime | None
     nodes_created: int
@@ -50,7 +51,7 @@ class AdoptionEntry(BaseModel):
             id=row.id,
             item_id=row.item_id,
             run_id=run_id,
-            tool=row.tool,
+            tool=cast(ToolCode, row.tool),
             created_at=row.created_at,
             undone_at=row.undone_at,
             nodes_created=len(effects.nodes_created),
