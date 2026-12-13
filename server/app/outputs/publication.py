@@ -19,7 +19,7 @@ class Paragraph:
 @dataclass(frozen=True)
 class Section:
     kind: Literal["volume", "chapter", "unplaced", "scene"]
-    heading: str
+    heading: str | None
     level: Literal[1, 2]
     body: list[Paragraph]
 
