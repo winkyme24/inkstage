@@ -117,9 +117,11 @@ for (const locale of ["en", "zh-CN"] as const) {
         await captureState(page, name, "conversion");
         await dialog.getByRole("button", { name: text.create }).click();
         await expect(dialog).toBeHidden();
-        const outline = await page.request.get(`${api}/outline`);
+        const outline = await page.request.get(`${api}/outline/nodes`);
         await expect(outline).toBeOK();
-        expect(await outline.text()).toContain(text.text);
+        const { unplaced } =
+          (await outline.json()) as components["schemas"]["OutlineTree"];
+        expect(unplaced.map((node) => node.title)).toEqual([text.text]);
         await page.getByRole("button", { name: text.delete }).click();
         await dialog.getByRole("button", { name: text.delete }).press("Enter");
         await expect(page.getByText(text.empty, { exact: true })).toBeVisible();
