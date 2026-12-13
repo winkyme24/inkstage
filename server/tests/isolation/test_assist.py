@@ -1,4 +1,5 @@
 import asyncio
+import gc
 import inspect
 import json
 from pathlib import Path
@@ -146,47 +147,98 @@ async def enqueue(client: AsyncClient, project_id: UUID, **values: object) -> di
 
 
 async def terminal(client: AsyncClient, path: str) -> dict:
+    loop = asyncio.get_running_loop()
+    last_reply_at = loop.time()
+    polls = 0
+    last_status = None
     try:
         async with asyncio.timeout(10):
             while True:
                 reply = await client.get(path)
                 assert reply.status_code == 200, reply.text
                 data = reply.json()
-                if data["status"] not in {"queued", "running"}:
+                last_reply_at = loop.time()
+                polls += 1
+                last_status = data["status"]
+                if last_status not in {"queued", "running"}:
                     return data
                 await asyncio.sleep(0.01)
     except TimeoutError as exc:
+        exc.add_note(
+            f"Completed polls: {polls}, last state: {last_status}, "
+            f"seconds since last response: {loop.time() - last_reply_at:.3f}"
+        )
         exc.add_note(await run_timeout_details(client, path))
         raise
+
+
+def task_frames(task: asyncio.Task) -> list[str]:
+    frames = task.get_stack()
+    current = task.get_coro()
+    seen: set[int] = set()
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if inspect.iscoroutine(current):
+            frame, current = current.cr_frame, current.cr_await
+        elif inspect.isasyncgen(current):
+            frame, current = current.ag_frame, current.ag_await
+        elif inspect.isgenerator(current):
+            frame, current = current.gi_frame, current.gi_yieldfrom
+        elif type(current).__name__ in {
+            "async_generator_asend",
+            "async_generator_athrow",
+        }:
+            # CPython's iterator wrappers expose the generator through GC only.
+            current = next(filter(inspect.isasyncgen, gc.get_referents(current)), None)
+            continue
+        else:
+            break
+        if frame is not None and frame not in frames:
+            frames.append(frame)
+    return [
+        f"{Path(frame.f_code.co_filename).name}:{frame.f_lineno}" for frame in frames
+    ]
+
+
+async def test_timeout_frames_include_the_suspended_stream():
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def stream():
+        entered.set()
+        await release.wait()
+        yield None
+
+    async def consume():
+        async for _ in stream():
+            pass
+
+    task = asyncio.create_task(consume())
+    try:
+        await entered.wait()
+        assert (
+            sum(frame.startswith("test_assist.py:") for frame in task_frames(task)) == 2
+        )
+    finally:
+        release.set()
+        await task
 
 
 async def run_timeout_details(client: AsyncClient, path: str) -> str:
     app = client._transport.app
     run_id = UUID(path.rsplit("/", 1)[-1])
     task = app.state.runner._tasks.get(run_id)
-    stack = (
-        [
-            f"{Path(frame.f_code.co_filename).name}:{frame.f_lineno}"
-            for frame in task.get_stack()
-        ]
-        if task is not None
-        else []
-    )
-    if task is not None:
-        # asyncio exposes one frame of a suspended task's stack. Follow the
-        # coroutine chain to show which database or provider await suspended it.
-        coroutine = task.get_coro()
-        while inspect.iscoroutine(coroutine):
-            frame = coroutine.cr_frame
-            if frame is not None:
-                entry = f"{Path(frame.f_code.co_filename).name}:{frame.f_lineno}"
-                if not stack or entry != stack[-1]:
-                    stack.append(entry)
-            coroutine = coroutine.cr_await
+    stack = task_frames(task) if task is not None else []
+    metering = [
+        task_frames(other)
+        for other in asyncio.all_tasks()
+        if getattr(other.get_coro(), "__qualname__", None) == "Metering.record"
+    ]
     engine = app.state.session_factory.kw["bind"]
     task_state = "absent" if task is None else f"active, cancelling={task.cancelling()}"
     details = (
         f"Run {run_id} task {task_state}, stack: {stack}\n"
+        f"Metering task stacks: {metering}\n"
         f"Connection pool: {engine.pool.status()}"
     )
     if engine.dialect.name != "postgresql":
@@ -198,17 +250,25 @@ async def run_timeout_details(client: AsyncClient, path: str) -> str:
                     """SELECT activity.pid, activity.state, activity.wait_event_type,
                               activity.wait_event, locks.mode, locks.granted,
                               locks.relation::regclass::text AS relation,
-                              pg_blocking_pids(activity.pid) AS blockers
+                              pg_blocking_pids(activity.pid) AS blockers,
+                              clock_timestamp() - activity.state_change AS state_age,
+                              clock_timestamp() - activity.xact_start AS transaction_age
                        FROM pg_stat_activity AS activity
                        LEFT JOIN pg_locks AS locks ON locks.pid = activity.pid
                        WHERE activity.datname = current_database()
                          AND activity.pid <> pg_backend_pid()
-                         AND (activity.wait_event_type = 'Lock' OR
+                         AND (activity.state = 'active' OR
                               activity.state LIKE 'idle in transaction%')
                        ORDER BY activity.pid, locks.granted, locks.mode"""
                 )
             )
-            return f"{details}\nPostgreSQL waiting or idle in transaction: {rows.all()}"
+            states = rows.all()
+        latest = app.state.runner._tasks.get(run_id)
+        after_snapshot = task_frames(latest) if latest is not None else []
+        return (
+            f"{details}\nPostgreSQL active or idle in transaction: {states}\n"
+            f"Run stack after PostgreSQL snapshot: {after_snapshot}"
+        )
     except (TimeoutError, SQLAlchemyError) as exc:
         return (
             f"{details}\nPostgreSQL lock diagnostics unavailable: {type(exc).__name__}"
