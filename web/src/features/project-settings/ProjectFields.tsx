@@ -29,10 +29,14 @@ export function ProjectFields({
   const [editingLanguageTag, setEditingLanguageTag] = useState(false);
   const customLanguage =
     editingLanguageTag || !languages.includes(value.writing_language);
-  const languageLabels = new Intl.DisplayNames(
-    i18n.resolvedLanguage ?? i18n.language,
-    { type: "language" },
-  );
+  const languageLabels: Record<string, string> = {
+    "zh-CN": t("projects:languages.zh-CN"),
+    en: t("projects:languages.en"),
+    ja: t("projects:languages.ja"),
+    ko: t("projects:languages.ko"),
+    es: t("projects:languages.es"),
+    fr: t("projects:languages.fr"),
+  };
   const targetDescriptions: Record<TargetForm, string> = {
     novel: t("project-settings:targetNovel"),
     film: t("project-settings:targetFilm"),
@@ -87,7 +91,7 @@ export function ProjectFields({
                 : ["en", "zh-CN", ...languages.slice(2)]
               ).map((code) => (
                 <option key={code} value={code}>
-                  {languageLabels.of(code)}
+                  {languageLabels[code]}
                 </option>
               ))}
               <option value="other">
@@ -121,7 +125,7 @@ export function ProjectFields({
             <textarea
               {...props}
               className={styles.theme}
-              rows={2}
+              rows={1}
               name="theme"
               lang={value.writing_language}
               value={value.theme}
@@ -135,7 +139,7 @@ export function ProjectFields({
           hint={t("project-settings:genresHint")}
           control={(props) => (
             <div className={styles.genreControls}>
-              <div className={styles.genreChoices}>
+              <div className={styles.genrePicker}>
                 <select
                   {...props}
                   value={genreChoice}
@@ -189,7 +193,7 @@ export function ProjectFields({
                             )
                           }
                         >
-                          {genre} <span aria-hidden="true">?</span>
+                          {genre} <span aria-hidden="true">×</span>
                         </QuietAction>
                       </li>
                     );

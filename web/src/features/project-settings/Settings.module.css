@@ -230,3 +230,10 @@
   margin: 0;
   padding: 0;
 }
+
+.genrePicker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-2);
+}
