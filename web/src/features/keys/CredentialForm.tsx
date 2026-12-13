@@ -78,6 +78,7 @@ export function CredentialForm({
   const form = useRef<HTMLFormElement>(null);
   const secret = useRef<HTMLInputElement>(null);
   const resultRegion = useRef<HTMLDivElement>(null);
+  const resultArea = useRef<HTMLDivElement>(null);
   const activeTest = useRef<AbortController | null>(null);
   const mounted = useRef(false);
   const composing = useRef(false);
@@ -149,7 +150,7 @@ export function CredentialForm({
   useEffect(() => {
     if (testing || testFinished) {
       resultRegion.current?.focus({ preventScroll: true });
-      resultRegion.current?.scrollIntoView?.({ block: "nearest" });
+      resultArea.current?.scrollIntoView?.({ block: "nearest" });
     }
   }, [testing, testFinished]);
 
@@ -704,57 +705,59 @@ export function CredentialForm({
         )}
       </div>
       {saveError && <Notice tone="warning">{saveError.message}</Notice>}
-      <div
-        ref={resultRegion}
-        className={styles.results}
-        tabIndex={-1}
-        role="region"
-        aria-label={t("keys:testResults")}
-        aria-live="polite"
-      >
-        {tiers.map((tier) => {
-          const result = results[tier];
-          return (
-            result && (
-              <ResultRow
-                key={tier}
-                id={id + tier}
-                tier={tier}
-                model={testModels[tier]}
-                result={result}
-              />
-            )
-          );
-        })}
-      </div>
-      <div className={styles.actions}>
-        {onClose && (
-          <QuietAction onClick={onClose} disabled={busy}>
-            {testFinished ? t("keys:done") : t("patterns:cancel")}
-          </QuietAction>
-        )}
-        {saved && (!replacing || !enabled) && (
-          <QuietAction
-            type="submit"
-            disabled={busy || testing || missing}
-            value="save"
-          >
-            {t("keys:saveOnly")}
-          </QuietAction>
-        )}
-        {(saved || presetIndex !== "") && canTest && (
-          <PrimaryAction
-            type="submit"
-            disabled={busy || testing || missing}
-            value="test"
-          >
-            {t("keys:saveTest")}
-          </PrimaryAction>
-        )}
-        {(saved || presetIndex !== "") && canTest && (
-          <span>{t("keys:billing")}</span>
-        )}
-        {busy && <span role="status">{t("patterns:saving")}</span>}
+      <div ref={resultArea}>
+        <div
+          ref={resultRegion}
+          className={styles.results}
+          tabIndex={-1}
+          role="region"
+          aria-label={t("keys:testResults")}
+          aria-live="polite"
+        >
+          {tiers.map((tier) => {
+            const result = results[tier];
+            return (
+              result && (
+                <ResultRow
+                  key={tier}
+                  id={id + tier}
+                  tier={tier}
+                  model={testModels[tier]}
+                  result={result}
+                />
+              )
+            );
+          })}
+        </div>
+        <div className={styles.actions}>
+          {onClose && (
+            <QuietAction onClick={onClose} disabled={busy}>
+              {testFinished ? t("keys:done") : t("patterns:cancel")}
+            </QuietAction>
+          )}
+          {saved && (!replacing || !enabled) && (
+            <QuietAction
+              type="submit"
+              disabled={busy || testing || missing}
+              value="save"
+            >
+              {t("keys:saveOnly")}
+            </QuietAction>
+          )}
+          {(saved || presetIndex !== "") && canTest && (
+            <PrimaryAction
+              type="submit"
+              disabled={busy || testing || missing}
+              value="test"
+            >
+              {t("keys:saveTest")}
+            </PrimaryAction>
+          )}
+          {(saved || presetIndex !== "") && canTest && (
+            <span>{t("keys:billing")}</span>
+          )}
+          {busy && <span role="status">{t("patterns:saving")}</span>}
+        </div>
       </div>
     </form>
   );

@@ -70,6 +70,13 @@
   margin-block-start: var(--space-2);
 }
 
+.prices {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-4);
+  margin-block-start: var(--space-0);
+}
+
 .prices,
 .presetNotes,
 .actions span {
