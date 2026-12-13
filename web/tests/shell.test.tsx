@@ -31,7 +31,6 @@ import type { Meta } from "../src/api/untyped";
 import { initializeI18n } from "../src/locales/i18n";
 import { App } from "../src/shell/App";
 import { useApi } from "../src/shell/api-context";
-import { navigationEntries } from "../src/shell/navigation";
 import * as navigation from "../src/shell/navigation";
 import type { User } from "../src/shell/session-types";
 import { useFeatures } from "../src/shell/useFeatures";
@@ -393,25 +392,23 @@ describe("authentication form errors", () => {
 });
 
 it("leaves core navigation ungated and reports no registered features", () => {
-  const entries = navigationEntries();
+  const entries = navigation.navigationEntries();
   expect(entries.length).toBeGreaterThan(0);
   expect(entries.every((entry) => !("feature" in entry))).toBe(true);
   expect(renderHook(useFeatures).result.current).toEqual({});
 });
 
 it("renders registered project links in the header beside account navigation", async () => {
-  const registry = vi
-    .spyOn(navigation, "navigationEntries")
-    .mockReturnValue([
-      ...navigationEntries(),
-      {
-        id: "outline",
-        area: "project",
-        route: "/p/:project",
-        labelKey: "common:title",
-        order: 10,
-      },
-    ]);
+  const registry = vi.spyOn(navigation, "navigationEntries").mockReturnValue([
+    ...navigation.navigationEntries(),
+    {
+      id: "outline",
+      area: "project",
+      route: "/p/:project",
+      labelKey: "common:title",
+      order: 10,
+    },
+  ]);
   try {
     server.use(http.get(url("/api/auth/me"), () => HttpResponse.json(account)));
     await show("/p/example");
