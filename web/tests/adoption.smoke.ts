@@ -263,7 +263,11 @@ for (const locale of ["zh-CN", "en"] as const) {
       await expect(
         page.getByText(labels.replaceGap.replace("{{title}}", gap.title)),
       ).toBeVisible();
-      await expect(page.getByPlaceholder(labels.titleOnly)).toHaveValue("");
+      const titleOnly = page.getByRole("textbox", {
+        name: labels.draftNodeBody.replace("{{title}}", "对岸的回音"),
+      });
+      await expect(titleOnly).toHaveAttribute("placeholder", labels.titleOnly);
+      await expect(titleOnly).toHaveValue("");
       await page
         .getByRole("textbox", {
           name: labels.draftNodeBody.replace("{{title}}", "灯光照在绳上"),
@@ -327,6 +331,7 @@ for (const locale of ["zh-CN", "en"] as const) {
           `${detailUrl}/items/${item.id}/adopt`,
           {
             data: {
+              accept_changes: false,
               nodes: [
                 {
                   title,

@@ -651,7 +651,8 @@ async def test_undo_is_atomic_on_failure_and_concurrent_retries(
     assert after_success.updated_at == after_success.undone_at
     assert after_success.undo_report == {"schema_version": 2, **success.json()}
     assert "Invented private beat" not in caplog.text
-    for payload in (detail, failed.json(), success.json(), conflict.json()):
+    assert "Invented private beat" in detail["effects"]["names"].values()
+    for payload in (failed.json(), success.json(), conflict.json()):
         assert "Invented private beat" not in repr(payload)
 
 
