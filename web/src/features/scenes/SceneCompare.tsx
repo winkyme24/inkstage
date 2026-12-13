@@ -13,6 +13,7 @@ import { useApi } from "../../shell/api-context";
 import { useProject } from "../../shell/project-context";
 import { loadVersion } from "./draft-data";
 import type { SceneVersion } from "./draft-data";
+import type { SceneRun } from "./run-data";
 import { sceneKeys } from "./keys";
 import type { Scene } from "./scene-data";
 import { SceneRunCost } from "./SceneRunPreview";
@@ -30,25 +31,33 @@ export function SceneCompare({
   scene,
   versions,
   mixing,
+  live,
+  destination,
   ...actions
 }: CompareActions & {
   scene: Scene;
   versions: SceneVersion[];
   mixing: boolean;
+  live?: SceneRun;
+  destination: string;
 }) {
   const { t } = useTranslation();
+  const project = useProject();
   const [left, setLeft] = useState<string>();
   const [right, setRight] = useState<string>();
   const [active, setActive] = useState<"left" | "right">("left");
-  const first = versions.find(({ id }) => id === left) ?? versions[0];
-  const second =
-    versions.find(({ id }) => id === right && id !== first?.id) ??
-    versions.find(({ id }) => id !== first?.id);
+  const first = live
+    ? versions.find(({ run_id }) => run_id === live.id)
+    : (versions.find(({ id }) => id === left) ?? versions[0]);
+  const second = live
+    ? undefined
+    : (versions.find(({ id }) => id === right && id !== first?.id) ??
+      versions.find(({ id }) => id !== first?.id));
   useEffect(() => {
-    if (first && left !== first.id) setLeft(first.id);
-    if (second && right !== second.id) setRight(second.id);
-  }, [first, second, left, right]);
-  if (!first)
+    if (!live && first && left !== first.id) setLeft(first.id);
+    if (!live && second && right !== second.id) setRight(second.id);
+  }, [first, second, left, right, live]);
+  if (!first && !live)
     return (
       <EmptyState
         title={t("scenes:noVersions")}
@@ -62,7 +71,7 @@ export function SceneCompare({
       data-mixing={mixing || undefined}
       aria-label={t("scenes:runCompare")}
     >
-      {second && (
+      {first && (second || live) && (
         <div className={styles.compareSwitch}>
           <QuietAction
             aria-pressed={active === "left"}
@@ -74,11 +83,16 @@ export function SceneCompare({
             aria-pressed={active === "right"}
             onClick={() => setActive("right")}
           >
-            {t("scenes:versionNumber", { number: second.version_number })}
+            {second
+              ? t("scenes:versionNumber", { number: second.version_number })
+              : t("scenes:runArriving")}
           </QuietAction>
         </div>
       )}
-      <div className={styles.pages} data-single={!second || undefined}>
+      <div
+        className={styles.pages}
+        data-single={(!second && (!live || !first)) || undefined}
+      >
         {(
           [
             { side: "left", version: first, select: setLeft },
@@ -93,11 +107,7 @@ export function SceneCompare({
                 data-current={side === active}
               >
                 <Field
-                  label={
-                    side === "left"
-                      ? t("scenes:runCompareFirst")
-                      : t("scenes:runCompareSecond")
-                  }
+                  label={t("scenes:runCompareVersion")}
                   control={(props) => (
                     <select
                       {...props}
@@ -107,7 +117,7 @@ export function SceneCompare({
                       {versions
                         .filter(
                           ({ id }) =>
-                            id !== (side === "left" ? second?.id : first.id),
+                            id !== (side === "left" ? second?.id : first?.id),
                         )
                         .map((row) => (
                           <option key={row.id} value={row.id}>
@@ -124,6 +134,7 @@ export function SceneCompare({
                   key={version.id}
                   scene={scene}
                   version={version}
+                  destination={destination}
                   {...actions}
                   take={(source, paragraph) => {
                     setActive(side);
@@ -132,6 +143,38 @@ export function SceneCompare({
                 />
               </div>
             ),
+        )}
+        {live && (
+          <div
+            className={styles.side}
+            data-current={!first || active === "right"}
+          >
+            <article className={styles.versionPage} data-origin="generated">
+              <header>
+                <h3>{t("scenes:runArriving")}</h3>
+                <p className={styles.versionMeta}>
+                  <SceneRunCost {...live} active />
+                </p>
+              </header>
+              <div
+                className={styles.reading}
+                role="region"
+                aria-label={t("scenes:runArriving")}
+                tabIndex={0}
+              >
+                {live.writing?.text ? (
+                  <div lang={project.writing_language}>{live.writing.text}</div>
+                ) : (
+                  <p>{t("scenes:runThinking")}</p>
+                )}
+              </div>
+              <footer className={styles.versionFoot}>
+                {live.writing
+                  ? t("scenes:runProgress", live.writing)
+                  : t("scenes:runWaitingForFirst")}
+              </footer>
+            </article>
+          </div>
         )}
       </div>
     </section>
@@ -145,7 +188,12 @@ function ReadingPage({
   replace,
   clear,
   take,
-}: CompareActions & { scene: Scene; version: SceneVersion }) {
+  destination,
+}: CompareActions & {
+  scene: Scene;
+  version: SceneVersion;
+  destination: string;
+}) {
   const { t } = useTranslation();
   const api = useApi();
   const project = useProject();
@@ -171,15 +219,13 @@ function ReadingPage({
       <header>
         <h3 lang={project.writing_language}>{title}</h3>
         {chosen && <ChosenMark>{t("scenes:chosen")}</ChosenMark>}
-        <p>
+        <p className={styles.versionMeta}>
           {version.origin === "generated"
             ? t("scenes:runGeneratedOrigin")
             : t(`common:codes.Origin.${version.origin}`)}
           {" · "}
           {t("scenes:chosenLength", { count: version.char_count })}
-          {version.flavour === "surprise" && <> · {t("scenes:runSurprise")}</>}
-        </p>
-        <p>
+          {" · "}
           {version.origin === "generated" ? (
             <SceneRunCost {...version} />
           ) : (
@@ -198,14 +244,6 @@ function ReadingPage({
           </details>
         )}
       </header>
-      {data.error && (
-        <ErrorState
-          heading="h3"
-          message={data.error.message}
-          retry={() => void data.refetch()}
-        />
-      )}
-      {data.isPending && <LoadingState />}
       <div
         className={styles.reading}
         role="region"
@@ -229,10 +267,19 @@ function ReadingPage({
           }
         }}
       >
+        {data.error && (
+          <ErrorState
+            heading="h3"
+            message={data.error.message}
+            retry={() => void data.refetch()}
+          />
+        )}
+        {data.isPending && <LoadingState />}
         {paragraphs.map((paragraph, index) => (
           <div key={index} className={styles.paragraph}>
             {paragraph.trim() && (
               <QuietAction
+                className={styles.takeButton}
                 disabled={taking !== undefined}
                 tabIndex={tabbable === index ? 0 : -1}
                 onFocus={() => setFocusedParagraph(index)}
@@ -260,8 +307,8 @@ function ReadingPage({
           </div>
         ))}
       </div>
-      <footer className={styles.actions}>
-        <span>{t("scenes:runTakeHelp")}</span>
+      <footer className={styles.versionFoot}>
+        <span>{t("scenes:runTakeDestination", { destination })}</span>
         {inserted !== undefined && (
           <span role="status">{t("scenes:runParagraphTaken")}</span>
         )}

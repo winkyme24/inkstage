@@ -1,3 +1,4 @@
+import { keepNewestRevision } from "../../shared/record-cache";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -254,6 +255,7 @@ function AnchorPreview({
   const details = useQueries({
     queries: nodes.map((node) => ({
       queryKey: outlineKeys.node(projectId, node.id),
+      structuralSharing: keepNewestRevision,
       queryFn: ({ signal }: { signal: AbortSignal }) =>
         loadNode(api, projectId, node.id, signal),
     })),
@@ -509,6 +511,7 @@ export function HelpWorkspace({
   const selectedId = selection.kind === "node" ? selection.nodeId : undefined;
   const nodeDetail = useQuery({
     queryKey: outlineKeys.node(projectId, selectedId ?? ""),
+    structuralSharing: keepNewestRevision,
     enabled: Boolean(
       !run && view !== "history" && selectedId && index.has(selectedId),
     ),

@@ -27,6 +27,8 @@ type ToolCode = Literal[
     "flesh_out",
     "scene_approaches",
     "scene_write",
+    "scene_revise",
+    "scene_continue",
 ]
 type ItemKind = Literal[
     "answer", "option", "proposal", "finding", "question", "verdict"

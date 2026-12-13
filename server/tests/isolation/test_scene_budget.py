@@ -86,6 +86,22 @@ async def test_preview_uses_measured_project_rates_without_dispatch(
     assert all(size["estimate"] is None for size in no_price["sizes"])
     assert no_price["known_cost_usd"] == observed["known_cost_usd"]
     assert no_price["budget_unreliable"] and no_price["price_unavailable"]
+    assert no_price["pricing_status"] == "missing_price"
+    await set_budget(client, project, "0")
+    enqueued = PREFIX.format(project_id=project)
+    body = {"tool": "scene_approaches", "anchor": {"scene_id": scene_id}}
+    price_error = await send(client, "POST", enqueued, status=409, json=body)
+    assert "model price is unavailable" in price_error["error"]["message"]
+    [credential] = await send(client, "GET", "/api/me/credentials")
+    await send(client, "DELETE", f"/api/me/credentials/{credential['id']}", status=204)
+    no_key = await preview(client, project, scene_id)
+    assert all(size["estimate"] is None for size in no_key["sizes"])
+    assert no_key["budget_unreliable"] and not no_key["price_unavailable"]
+    assert no_key["pricing_status"] == "no_usable_key"
+    key_error = await send(client, "POST", enqueued, status=409, json=body)
+    assert key_error["error"]["params"]["pricing_status"] == "no_usable_key"
+    assert "No usable key" in key_error["error"]["message"]
+    assert "model price" not in key_error["error"]["message"]
     assert len(fake.planner_requests) == 1
 
 
@@ -172,6 +188,43 @@ def test_writer_range_includes_every_cache_read_or_write_and_measured_overrun():
     wider = estimate_cost(context, rates, "scene_write", 2500, 8192)
     assert wider is not None and wider.measured_calls == 2
     assert Decimal(wider.high_usd) - Decimal(estimate.high_usd) == Decimal("0.0375")
+
+
+def test_estimate_low_end_uses_the_smallest_uncut_share_of_the_target():
+    context = ContextSizePreview(
+        context_digest="0" * 64,
+        context_size="standard",
+        available=True,
+        common_characters=15000,
+        limit=45000,
+        common_blocks=[],
+        per_call_characters=[0],
+        cut_details=[],
+        pov_shortened=False,
+    )
+    unit_rate = Fraction(1)
+    samples = (
+        RateSample("scene_write", unit_rate, unit_rate, 3800, 5000),
+        RateSample("scene_write", unit_rate, unit_rate, 10, 1000, cut_short=True),
+    ) + tuple(
+        RateSample("scene_write", unit_rate, unit_rate, size, 2500)
+        for size in (1800, 1900, 2000, 2100, 2500)
+    )
+    rates = EstimateRates(
+        "scene_calls",
+        samples,
+        {
+            "token_in": "5",
+            "token_out": "25",
+            "token_cache_write": "6.25",
+            "token_cache_read": "0.5",
+        },
+        True,
+    )
+    estimate = estimate_cost(context, rates, "scene_write", 2500, 8192)
+    assert estimate is not None and estimate.measured_calls == 7
+    assert estimate.low_usd == "0.0525"
+    assert Decimal(estimate.low_usd) + Decimal("0.0175") == Decimal("0.07")
 
 
 async def test_budget_confirmation_is_fresh_explicit_and_single_use(
@@ -313,6 +366,9 @@ async def test_revise_preview_prices_the_whole_base_and_continue_only_the_rest(
     app, client, configured
 ):
     _, project, _, ai = configured
+    ai.catalogue = ai.catalogue.model_copy(
+        update={"output_limits": {"anthropic": {"sample": 16_000}}}
+    )
     ai.meter.prices["anthropic"]["sample"].update(
         token_cache_write="0.001", token_cache_read="0.0001"
     )

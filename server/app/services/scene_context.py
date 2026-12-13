@@ -70,7 +70,12 @@ from app.services.scene_data import (
     Writing,
     hash_text,
 )
-from app.services.scene_estimate import estimate_cost, rates_for_scene, scene_pricing
+from app.services.scene_estimate import (
+    estimate_cost,
+    rates_for_scene,
+    revise_quote,
+    scene_pricing,
+)
 from app.services.scene_versions import SceneVersions
 from app.services.scenes import SceneStore, check_revision
 
@@ -875,12 +880,15 @@ async def context_preview(
     source, prepared = await prepare_context(store, scene_id, request, prompts)
     context = select_context(source, request, prepared)
     spend = await scene_spend(store, scene_id)
-    pricing = await scene_pricing(ai, store, request.tool)
-    rates = await rates_for_scene(store, pricing) if pricing is not None else None
-    cap = OUTPUT_CAPS[request.tool]
     # The approaches estimate uses observed output lengths. Other prompts
     # prepare the expected output length along with the call block.
     target = context.calls[0].output_characters or 0
+    if request.tool == "scene_revise":
+        cap, rates, pricing_status = await revise_quote(ai, store, target)
+    else:
+        cap = OUTPUT_CAPS[request.tool]
+        pricing, pricing_status = await scene_pricing(ai, store, request.tool)
+        rates = await rates_for_scene(store, pricing) if pricing is not None else None
     sizes = [
         item.preview.model_copy(
             update={
@@ -901,8 +909,10 @@ async def context_preview(
         known_cost_usd=nusd_to_usd_str(spend.totals.known_nusd),
         unknown_cost_calls=spend.totals.unknown_cost_calls,
         active_runs=spend.active_runs,
-        budget_unreliable=pricing is None or bool(spend.totals.unknown_cost_calls),
-        price_unavailable=pricing is None,
+        budget_unreliable=pricing_status != "priced"
+        or bool(spend.totals.unknown_cost_calls),
+        price_unavailable=pricing_status == "missing_price",
+        pricing_status=pricing_status,
         budget_every_run=project_budget(source.writing) == 0,
         budget_usd=nusd_to_usd_str(budget_limit(source.scene, source.writing)),
         includes_earlier_reveals=source.scene.narrative_pos is not None,

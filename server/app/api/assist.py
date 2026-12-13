@@ -100,8 +100,8 @@ class ItemOutput(BaseModel):
         "FigureContent for enrich_cast, FindingContent for stress_test, "
         "FleshOutContent for flesh_out, Ordering for arrange, and "
         "ImportedOutlineContent for import_outline, and SceneApproach for "
-        "scene_approaches and SceneWriteRemarks for scene_write. Erased items can "
-        "contain an empty object."
+        "scene_approaches and SceneWriteRemarks for scene writer runs. Erased items "
+        "can contain an empty object."
     )
     state: ItemState
     note: str | None
@@ -212,6 +212,7 @@ class SceneWriteProgress(BaseModel):
 class RunDetail(RunWithCost):
     items: list[ItemOutput]
     writing: SceneWriteProgress | None = None
+    unsettled_calls: int = 0
 
 
 class RunListEntry(RunWithCost):
@@ -267,10 +268,20 @@ async def enqueue(
                 prompts,
                 error_message(request, "scenes.controls_replaced"),
                 error_message(request, "scenes.extra_remarks_delimiter"),
+                error_message(
+                    request,
+                    "scenes.continuation_base_erased"
+                    if run.tool == "scene_continue"
+                    else "scenes.base_erased",
+                ),
                 data.budget_confirmation,
                 context_digest_expected=data.scene_submission.context_digest
                 if data.scene_submission is not None
                 else None,
+                revise_cut_remark=error_message(request, "scenes.revise_cut"),
+                continuation_repeat_remark=error_message(
+                    request, "scenes.continuation_repeat_removed"
+                ),
             )
             if prompts is not None
             else None
@@ -357,15 +368,23 @@ async def show(
         limit=None, order_by=(AssistItem.position.asc(),)
     )
     costs = await action_cost_totals(session, user.id, [run.action_id])
+    totals = costs.get(run.action_id, CostTotals())
+    pending = run.manifest.get("pending_attempt")
+    unsettled = (
+        run.status in ACTIVE
+        and run.tool in SCENE_RUN_TOOLS
+        and isinstance(pending, dict)
+        and type(number := pending.get("number")) is int
+        and number > totals.call_count
+    )
     progress = (
-        service(request).runner.progress(run.id)
-        if run.status in ACTIVE and run.tool == "scene_write"
-        else None
+        service(request).runner.progress(run.id) if run.status in ACTIVE else None
     )
     return RunDetail.model_validate(
         {
             **RunOutput.from_run(run, request).model_dump(),
-            **costs.get(run.action_id, CostTotals()).fields(),
+            **totals.fields(),
+            "unsettled_calls": int(unsettled),
             "items": await item_outputs(session, run, items),
             "writing": (
                 SceneWriteProgress(

@@ -10,6 +10,7 @@ import {
   accessible,
   account,
   error,
+  meta,
   mockSignedIn,
   renderWithProviders,
   server,
@@ -139,6 +140,23 @@ useTestServer();
 afterEach(() => vi.useRealTimers());
 
 describe("usage", () => {
+  it("shows the official price date in Chinese", async () => {
+    mockSignedIn({ ...account, locale: "zh-CN" });
+    server.use(
+      report(),
+      history([]),
+      http.get(url("/api/meta"), () =>
+        HttpResponse.json({ ...meta, official_prices_as_of: "2026-12-13" }),
+      ),
+    );
+    await renderWithProviders({ path });
+    expect(
+      await screen.findByText(
+        "默认估算按 2026-12-13 的官方定价计算。超长提示词、在服务商项目中选用 Fast 模式或使用区域端点，可能产生更高费用。以服务商账单为准。",
+      ),
+    ).toBeVisible();
+  });
+
   it("shows loading and then empty states", async () => {
     mockSignedIn();
     let finishLoading = () => {};

@@ -2,6 +2,7 @@ import asyncio
 import json
 from collections.abc import AsyncGenerator
 
+from app.ai.errors import OutcomeUnknown
 from app.ai.providers.fake import FakeAdapter
 from app.ai.types import ProviderCredential, TextDelta, TextRequest, TextResult, Usage
 
@@ -60,17 +61,71 @@ def choices(*, question: bool = False) -> dict[str, object]:
     return {"items": items}
 
 
+def ordering(request: TextRequest) -> dict[str, object]:
+    context = json.loads(
+        next(
+            message.content.split("\n", 1)[1]
+            for message in request.messages
+            if message.content.startswith("SURROUNDINGS\n")
+        )
+    )
+    first, second, spare = context["here"]
+    fixed = context["placed"][0]["id"]
+    return {
+        "items": [
+            {
+                "kind": "option",
+                "content": {
+                    "title": "先收河边的信",
+                    "moves": [
+                        {
+                            "node_id": first["id"],
+                            "parent_id": None,
+                            "after_id": fixed,
+                            "reason": "等渡船靠岸，再拆开信。",
+                        },
+                        {
+                            "node_id": second["id"],
+                            "parent_id": None,
+                            "after_id": first["id"],
+                            "reason": "认出船票后才出门。",
+                        },
+                        {
+                            "gap": "crossing",
+                            "parent_id": None,
+                            "after_id": second["id"],
+                            "title": "是谁拿走了旧船票",
+                            "purpose": "给后面的发现留出位置。",
+                        },
+                    ],
+                    "leftover": [{"node_id": spare["id"], "reason": "时间尚未定下。"}],
+                    "ideas": [],
+                    "holds_because": "潮水退了才有地方停船。",
+                    "costs": "要等到下一节才说明票是谁的。",
+                },
+            }
+        ]
+    }
+
+
 class AdoptionSmokeAdapter(FakeAdapter):
     async def generate_text(
         self, request: TextRequest, credential: ProviderCredential
     ) -> TextResult:
-        payload = (
-            {"markers": MARKERS}
-            if request.max_tokens == 8000
-            else choices(
-                question="Ferry question for the fixture" in request.model_dump_json()
+        if any(
+            "Arrangement smoke fixture" in message.content
+            for message in request.messages
+        ):
+            payload = ordering(request)
+        else:
+            payload = (
+                {"markers": MARKERS}
+                if request.max_tokens == 8000
+                else choices(
+                    question="Ferry question for the fixture"
+                    in request.model_dump_json()
+                )
             )
-        )
         fake = FakeAdapter(
             json.dumps(payload, ensure_ascii=False), Usage(token_in=1, token_out=1)
         )
@@ -120,14 +175,22 @@ class WorkbenchSmokeAdapter(AdoptionSmokeAdapter):
     async def stream_text(
         self, request: TextRequest, credential: ProviderCredential
     ) -> AsyncGenerator[TextDelta | TextResult, None]:
-        unfinished = "一盏没熄的灯" in request.model_dump_json()
+        payload = request.model_dump_json()
+        if "灯下短断" in payload or "灯下长断" in payload:
+            opening = "来客在檐下站住，敲了两下。"
+            if "灯下长断" in payload:
+                opening *= 25
+            yield TextDelta(text=opening)
+            await asyncio.sleep(2)
+            raise OutcomeUnknown()
+        unfinished = "一盏没熄的灯" in payload
         opening = (
             "屋角的灯还亮着，雨把窗纸打湿了一半。"
             if unfinished
             else "细雨落在院里，值夜人把灯往里挪了挪。"
         )
         yield TextDelta(text=opening)
-        await asyncio.sleep(3)
+        await asyncio.sleep(4)
         paragraphs = [
             "木门的插销不太顺。他用袖子裹住手，一边听门外的动静，一边把它轻轻往上抬。门外有人踩过一张湿纸，脚步声在井边停了下来。",
             "她把竹篮搁在门槛上，见屋里没有凳子，便靠着墙等。灯芯短了，光只够照见半幅窗纸。盆里的雨逐渐满了，两人都没有去倒。",

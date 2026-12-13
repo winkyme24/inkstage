@@ -16,12 +16,13 @@ const words = {
     budget: "Confirm the scene budget",
     estimateUnknown: "The cost cannot yet be estimated.",
     selected: "Write 2 selected approaches",
-    thinking: /Writing version \d of 2/u,
+    thinking: /Writing version 2 of 2/u,
     draft: "Working draft",
     added: "Paragraph added to the working draft",
     take: /Add paragraph 1 from version \d to the working draft/iu,
     compare: "Compare versions",
-    first: "First version",
+    version: "Version to read",
+    choose: "Choose this version",
   },
   "zh-CN": {
     approaches: "看写法",
@@ -31,12 +32,13 @@ const words = {
     budget: "确认这一场的预算",
     estimateUnknown: "暂时无法估算费用。",
     selected: "写出勾选的 2 种写法",
-    thinking: /正在写第 \d 版，共 2 版/u,
+    thinking: /正在写第 2 版，共 2 版/u,
     draft: "工作稿",
     added: "已把这一段放进工作稿",
     take: /把第 \d 版第 1 段放进工作稿/u,
     compare: "比稿",
-    first: "左边的版本",
+    version: "阅读版本",
+    choose: "选定这一版",
   },
 } as const;
 
@@ -52,7 +54,7 @@ for (const locale of ["en", "zh-CN"] as const) {
     page,
     context,
   }) => {
-    test.setTimeout(120_000);
+    test.setTimeout(180_000);
     const copy = words[locale];
     await page.setViewportSize({ width: 1366, height: 768 });
     const email = process.env.INKSTAGE_SMOKE_EMAIL;
@@ -100,15 +102,37 @@ for (const locale of ["en", "zh-CN"] as const) {
       const api = `/api/projects/${id}`;
       const initial = await page.request.get(api + "/writing");
       await expect(initial).toBeOK();
+      const budget = locale === "zh-CN" ? "0.0001" : "0";
       await expect(
         await page.request.put(api + "/writing", {
-          data: { ...(await initial.json()), scene_budget_usd: "0" },
+          data: { ...(await initial.json()), scene_budget_usd: budget },
         }),
       ).toBeOK();
+      if (locale === "zh-CN") {
+        const earlier = await page.request.post(api + "/scenes", {
+          data: { title: "院外的脚步", placement: { placed: true } },
+        });
+        await expect(earlier).toBeOK();
+        const earlierId = ((await earlier.json()) as Schema["SceneDetail"]).id;
+        await expect(
+          await page.request.put(`${api}/scenes/${earlierId}/draft`, {
+            data: {
+              revision: 0,
+              text: "井边响起脚步，灯被晚风吹斜。\n\n".repeat(800),
+            },
+          }),
+        ).toBeOK();
+        await expect(
+          await page.request.put(`${api}/scenes/${earlierId}/chosen`, {
+            data: { draft_revision: 1 },
+          }),
+        ).toBeOK();
+      }
       const created = await page.request.post(api + "/scenes", {
         data: {
           title: "门外的雨",
           brief: { notes: "让人物从敲门声认出来客。" },
+          placement: { placed: true },
         },
       });
       await expect(created).toBeOK();
@@ -134,15 +158,23 @@ for (const locale of ["en", "zh-CN"] as const) {
         dialog.getByText(copy.estimateUnknown).first(),
       ).toBeVisible();
       await capture(page, locale + "-01-preview");
+      if (locale === "zh-CN") {
+        const table = dialog.getByRole("table");
+        await expect(table.getByText(/截短 [1-9]/u)).toBeVisible();
+        await capture(page, "zh-CN-07-cut-context");
+      }
       const runApi = `${api}/assist/runs`;
       const history = `${runApi}?scene_id=${scene.id}`;
       expect(await (await page.request.get(history)).json()).toEqual([]);
       await dialog.getByRole("button", { name: copy.send }).click();
-      await expect(
-        dialog.getByRole("heading", { name: copy.budget }),
-      ).toBeVisible();
-      await capture(page, locale + "-02-budget");
-      await dialog.getByRole("button", { name: copy.confirmBudget }).click();
+      if (locale === "en") {
+        await expect(
+          dialog.getByRole("heading", { name: copy.budget }),
+        ).toBeVisible();
+        await expect(dialog.getByText(/Ask before each run/u)).toBeVisible();
+        await capture(page, locale + "-02-budget");
+        await dialog.getByRole("button", { name: copy.confirmBudget }).click();
+      }
       await expect(
         page.getByRole("checkbox", { name: /先让院门开/u }),
       ).toBeVisible();
@@ -154,6 +186,20 @@ for (const locale of ["en", "zh-CN"] as const) {
       await expect(
         dialog.getByRole("heading", { name: copy.budget }),
       ).toBeVisible();
+      const confirm = dialog.getByRole("button", {
+        name:
+          locale === "zh-CN"
+            ? /仅本场提高到 0\.00054 美元并开始/u
+            : copy.confirmBudget,
+      });
+      await expect(confirm).toBeVisible();
+      if (locale === "zh-CN") {
+        for (const value of ["0.00044 美元", "0.0001 美元", "0.00054 美元"])
+          await expect(
+            dialog.locator("dd").getByText(value, { exact: true }),
+          ).toBeVisible();
+        await capture(page, "zh-CN-02-raised-budget");
+      }
 
       // Commit at the server while withholding the successful answer from this window.
       await page.route(
@@ -165,17 +211,24 @@ for (const locale of ["en", "zh-CN"] as const) {
           await route.abort("connectionreset");
         },
       );
-      await dialog.getByRole("button", { name: copy.confirmBudget }).click();
+      await confirm.click();
       await expect(page.getByText(copy.thinking)).toBeVisible({
         timeout: 15_000,
       });
-      await capture(page, locale + "-04-arriving");
+      await expect(
+        page.getByRole("button", {
+          name:
+            locale === "zh-CN" ? "再查一次运行记录" : "Check for the run again",
+        }),
+      ).toBeHidden();
+      await capture(page, locale + "-04-second-version-arriving");
+      await page.unrouteAll({ behavior: "wait" });
       await page.reload();
       const other = await context.newPage();
       try {
         await other.goto(plan + "?view=compare");
         await expect(
-          other.getByRole("combobox", { name: copy.first }),
+          other.getByRole("combobox", { name: copy.version }).first(),
         ).toBeVisible({ timeout: 25_000 });
       } finally {
         await other.close();
@@ -203,7 +256,7 @@ for (const locale of ["en", "zh-CN"] as const) {
         (await (await page.request.get(sceneApi + "/draft")).json()).text,
       ).toBe(original);
       await expect(
-        page.getByRole("combobox", { name: copy.first }),
+        page.getByRole("combobox", { name: copy.version }).first(),
       ).toBeVisible();
       await expect(
         page.getByText("纽扣的来历由写手补出。").first(),
@@ -214,6 +267,12 @@ for (const locale of ["en", "zh-CN"] as const) {
         [1050, 768],
       ] as const) {
         await page.setViewportSize({ width, height });
+        const action = page
+          .getByRole("button", { name: copy.choose, exact: true })
+          .first();
+        await expect(action).toBeVisible();
+        const box = await action.boundingBox();
+        expect(box!.y + box!.height).toBeLessThanOrEqual(height + 1);
         await capture(page, locale + "-05-compare-" + width);
       }
       await page.setViewportSize({ width: 1366, height: 768 });
@@ -233,6 +292,62 @@ for (const locale of ["en", "zh-CN"] as const) {
             (await (await page.request.get(sceneApi + "/draft")).json()).text,
         )
         .toBe(original);
+      if (locale === "zh-CN") {
+        for (const [direction, expected] of [
+          ["灯下长断", 1],
+          ["灯下短断", 0],
+        ] as const) {
+          const broken = await page.request.post(api + "/scenes", {
+            data: { title: direction },
+          });
+          await expect(broken).toBeOK();
+          const brokenId = ((await broken.json()) as Schema["SceneDetail"]).id;
+          const brokenPath = `/p/${id}/scenes/${brokenId}`;
+          await page.goto(brokenPath);
+          await page.getByRole("button", { name: "按我的说明写一版" }).click();
+          await page
+            .getByRole("textbox", { name: "想请写手怎么写？" })
+            .fill(direction);
+          await page
+            .getByRole("dialog")
+            .getByRole("button", { name: copy.preview })
+            .click();
+          await page
+            .getByRole("dialog")
+            .getByRole("button", { name: copy.send })
+            .click();
+          const brokenHistory = `${runApi}?scene_id=${brokenId}`;
+          await expect
+            .poll(
+              async () => {
+                const [run] = (await (
+                  await page.request.get(brokenHistory)
+                ).json()) as Schema["RunListEntry"][];
+                return run?.finished_at;
+              },
+              { timeout: 20_000 },
+            )
+            .toBeTruthy();
+          const brokenVersions = (await (
+            await page.request.get(`${api}/scenes/${brokenId}/versions`)
+          ).json()) as Schema["VersionSummary"][];
+          expect(brokenVersions).toHaveLength(expected);
+          if (expected) {
+            expect(brokenVersions[0]?.stop).toBe("failed");
+            await expect(page.getByText(/没写完/u).first()).toBeVisible();
+          } else {
+            await expect(
+              page.getByRole("heading", { name: "还没有存下的版本" }),
+            ).toBeVisible();
+          }
+          await capture(
+            page,
+            expected
+              ? "zh-CN-08-broken-version-kept"
+              : "zh-CN-09-broken-under-200",
+          );
+        }
+      }
     } finally {
       await page.request.delete(`/api/me/credentials/${credentialId}`);
     }

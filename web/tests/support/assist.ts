@@ -105,6 +105,7 @@ export function runDetail(
     step: null,
     tool: "free_question",
     unknown_cost_calls: 1,
+    unsettled_calls: 0,
     ...overrides,
   };
 }

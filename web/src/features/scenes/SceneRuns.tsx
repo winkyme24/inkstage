@@ -15,12 +15,14 @@ import { sceneKeys } from "./keys";
 import {
   readSceneRun,
   readSceneRuns,
+  previewSceneRun,
   startSceneRun,
   stopSceneRun,
 } from "./run-data";
 import type { SceneRun, SceneRunRequest } from "./run-data";
 import type { Scene } from "./scene-data";
-import { SceneRunCost, SceneRunPreview } from "./SceneRunPreview";
+import { Estimate, SceneRunCost, SceneRunPreview } from "./SceneRunPreview";
+import type { BudgetQuestion } from "./SceneRunPreview";
 import styles from "./SceneRuns.module.css";
 
 type Receipt = { session: string; previous: string | null };
@@ -49,12 +51,14 @@ export function SceneRuns({
   hasVersions = false,
   planDirty = false,
   onCompare,
+  onWriting,
 }: {
   scene: Scene;
   compare?: boolean;
   hasVersions?: boolean;
   planDirty?: boolean;
   onCompare?: () => void;
+  onWriting?: (run: SceneRun | undefined) => void;
 }) {
   const { t, i18n } = useTranslation();
   const api = useApi();
@@ -68,10 +72,7 @@ export function SceneRuns({
   const [instruction, setInstruction] = useState("");
   const [review, setReview] = useState<Review>();
   const [target, setTarget] = useState("");
-  const [budgetQuestion, setBudgetQuestion] = useState<{
-    token: string;
-    message: string;
-  }>();
+  const [budgetQuestion, setBudgetQuestion] = useState<BudgetQuestion>();
   const [failure, setFailure] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
   const [stopping, setStopping] = useState(false);
@@ -130,8 +131,27 @@ export function SceneRuns({
     ? isActiveRun(progress.data)
     : isActiveRun(running);
   const current = progress.data;
+  const writing =
+    active && current?.tool === "scene_write" ? current : undefined;
+  const approachIds = Array.isArray(writing?.input.approach_item_ids)
+    ? writing.input.approach_item_ids.filter(
+        (value): value is string => typeof value === "string",
+      )
+    : [];
+  const queue = Array.from(
+    { length: writing?.writing?.total ?? (approachIds.length || 1) },
+    (_, index) => {
+      const item = approachRun?.items.find(
+        ({ id }) => id === approachIds[index],
+      );
+      return typeof item?.content.title === "string"
+        ? item.content.title
+        : t("scenes:runQueueEntry", { index: index + 1 });
+    },
+  );
   const runStatus = current?.status;
   const position = current?.writing?.position;
+  useEffect(() => onWriting?.(writing), [onWriting, writing]);
   useEffect(() => {
     if (runStatus === undefined) return;
     void cache.invalidateQueries({
@@ -206,13 +226,13 @@ export function SceneRuns({
         error instanceof ApiError
           ? error.message
           : t("scenes:runOutcomeUnknown");
-      if (
-        error instanceof ApiError &&
-        error.code === "scenes.budget_reached" &&
-        typeof error.params.confirmation === "string"
-      ) {
+      const budget =
+        error instanceof ApiError && error.code === "scenes.budget_reached"
+          ? budgetDetails(error.params)
+          : undefined;
+      if (budget) {
         remember();
-        setBudgetQuestion({ token: error.params.confirmation, message });
+        setBudgetQuestion(budget);
       } else {
         const known =
           error instanceof ApiError && error.status > 0 && error.status < 500;
@@ -222,7 +242,7 @@ export function SceneRuns({
         if (typeof foundId === "string") setSelected(foundId);
         setReview(undefined);
         setBudgetQuestion(undefined);
-        setFailure(message);
+        if (known) setFailure(message);
         void cache.invalidateQueries({ queryKey: historyKey });
       }
     } finally {
@@ -356,16 +376,35 @@ export function SceneRuns({
               </QuietAction>
             )}
           </div>
-          <p>
-            <SceneRunCost {...current} />
-          </p>
+          {current.tool !== "scene_approaches" || !approachRun || active ? (
+            <p>
+              <SceneRunCost {...current} active={active} />
+            </p>
+          ) : null}
           {current.partial && (
             <Notice tone="warning">{t("scenes:runPartial")}</Notice>
           )}
           {current.error_message && (
             <Notice tone="warning">{current.error_message}</Notice>
           )}
-          {active && (
+          {writing &&
+            !writing.writing?.text &&
+            (writing.writing?.position ?? 1) === 1 && (
+              <section
+                aria-label={t("scenes:runQueue")}
+                className={styles.runQueue}
+              >
+                <h3>{t("scenes:runQueue")}</h3>
+                <ol>
+                  {queue.map((title, index) => (
+                    <li key={index} lang={project.writing_language}>
+                      {title}
+                    </li>
+                  ))}
+                </ol>
+              </section>
+            )}
+          {active && (!compare || !writing) && (
             <>
               <p>
                 {current.writing
@@ -395,14 +434,18 @@ export function SceneRuns({
         </section>
       )}
       {compare && approachRun && (
-        <ApproachChoices
-          key={approachRun.id}
-          run={approachRun}
-          blocked={blocked}
-          generate={(ids) =>
-            openReview({ tool: "scene_write", approach_item_ids: ids })
-          }
-        />
+        <details open={!writing} className={styles.approachFold}>
+          <summary>{t("scenes:runApproaches")}</summary>
+          <ApproachChoices
+            key={approachRun.id}
+            sceneId={scene.id}
+            run={approachRun}
+            blocked={blocked}
+            generate={(ids) =>
+              openReview({ tool: "scene_write", approach_item_ids: ids })
+            }
+          />
+        </details>
       )}
       {intent && (
         <Dialog
@@ -513,6 +556,32 @@ export function SceneRuns({
   );
 }
 
+function budgetDetails(
+  params: Record<string, unknown>,
+): BudgetQuestion | undefined {
+  const {
+    confirmation,
+    known_cost_usd,
+    unknown_cost_calls,
+    budget_usd,
+    new_budget_usd,
+  } = params;
+  if (
+    typeof confirmation === "string" &&
+    typeof known_cost_usd === "string" &&
+    typeof unknown_cost_calls === "number" &&
+    typeof budget_usd === "string" &&
+    (new_budget_usd === null || typeof new_budget_usd === "string")
+  )
+    return {
+      token: confirmation,
+      known: known_cost_usd,
+      unknown: unknown_cost_calls,
+      limit: budget_usd,
+      next: new_budget_usd,
+    };
+}
+
 function newReceiptId() {
   if (crypto.randomUUID) return crypto.randomUUID();
   const bytes = crypto.getRandomValues(new Uint8Array(16));
@@ -531,24 +600,55 @@ function newReceiptId() {
 }
 
 function ApproachChoices({
+  sceneId,
   run,
   blocked,
   generate,
 }: {
+  sceneId: string;
   run: SceneRun;
   blocked: boolean;
   generate: (ids: string[]) => void;
 }) {
   const { t } = useTranslation();
+  const api = useApi();
+  const project = useProject();
   const options = run.items.filter((item) => item.kind === "option");
   const [unchecked, setUnchecked] = useState<string[]>([]);
   const selected = options.filter((item) => !unchecked.includes(item.id));
+  const ids = selected.map((item) => item.id);
+  const estimate = useQuery({
+    queryKey: [
+      ...sceneKeys.runs(project.id, sceneId),
+      "selected-estimate",
+      ...ids,
+    ],
+    enabled: !blocked && ids.length > 0,
+    queryFn: ({ signal }) =>
+      previewSceneRun(
+        api,
+        project.id,
+        sceneId,
+        {
+          tool: "scene_write",
+          approach_item_ids: ids,
+        },
+        signal,
+      ),
+  });
+  const size = estimate.data?.sizes.find(
+    (entry) => entry.context_size === estimate.data?.selected_size,
+  );
   if (!options.length) return null;
   return (
     <fieldset>
       <legend>{t("scenes:runApproaches")}</legend>
       <p>
-        <SceneRunCost {...run} />
+        {run.cost_usd === null ? (
+          <SceneRunCost {...run} />
+        ) : (
+          t("scenes:runFastPaid", { amount: run.cost_usd })
+        )}
       </p>
       <div className={styles.approaches}>
         {options.map(({ id, content }) => (
@@ -564,10 +664,14 @@ function ApproachChoices({
                 )
               }
             />
-            <strong>
-              {typeof content.title === "string" && content.title}
-            </strong>
-            {content.flavour === "surprise" && <p>{t("scenes:runSurprise")}</p>}
+            <span className={styles.approachTitle}>
+              <strong>
+                {typeof content.title === "string" && content.title}
+              </strong>
+              {content.flavour === "surprise" && (
+                <span>✦ {t("scenes:runSurprise")}</span>
+              )}
+            </span>
             <dl>
               {(
                 [
@@ -589,12 +693,22 @@ function ApproachChoices({
           </label>
         ))}
       </div>
-      <PrimaryAction
-        disabled={blocked || !selected.length}
-        onClick={() => generate(selected.map((item) => item.id))}
-      >
-        {t("scenes:runWriteSelected", { count: selected.length })}
-      </PrimaryAction>
+      <div className={styles.approachFoot}>
+        <div>
+          {t("scenes:runSelectedCalls", { count: ids.length })}
+          {size ? (
+            <Estimate size={size} />
+          ) : (
+            <p>{t("scenes:runEstimateUnknown")}</p>
+          )}
+        </div>
+        <PrimaryAction
+          disabled={blocked || !ids.length}
+          onClick={() => generate(ids)}
+        >
+          {t("scenes:runWriteSelected", { count: ids.length })}
+        </PrimaryAction>
+      </div>
     </fieldset>
   );
 }

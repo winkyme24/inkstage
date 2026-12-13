@@ -42,13 +42,13 @@ export function WritingSettings() {
   return (
     <ProjectPage layout="centered">
       <QuietLink to={scenePath(id)}>{t("scenes:back")}</QuietLink>
-      {writing.error ? (
+      {writing.data && store ? (
+        <SettingsForm record={writing.data} store={store} />
+      ) : writing.error && !writing.data ? (
         <ErrorState
           message={writing.error.message}
           retry={() => void writing.refetch()}
         />
-      ) : writing.data && store ? (
-        <SettingsForm record={writing.data} store={store} />
       ) : (
         <LoadingState />
       )}

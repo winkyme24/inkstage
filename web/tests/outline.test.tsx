@@ -489,7 +489,7 @@ it("shows the unplaced list and cards and keeps the draft and tree focus across 
   expect(placed).toHaveFocus();
 });
 
-it("does not save during IME and uses the loaded revision on save", async () => {
+it("saves after IME and keeps the confirmed revision when an older read is cached", async () => {
   mockOutline();
   const run = vi.fn(async ({ request }: { request: Request }) => {
     const body = (await request.json()) as Patch;
@@ -513,6 +513,25 @@ it("does not save during IME and uses the loaded revision on save", async () => 
   fireEvent.compositionEnd(body);
   fireEvent.keyDown(body, { key: "s", ctrlKey: true });
   await waitFor(() => expect(run).toHaveBeenCalledOnce());
+  await screen.findByText("Saved");
+  await userEvent.click(
+    within(screen.getByRole("tree", { name: "Unplaced" })).getByRole(
+      "treeitem",
+    ),
+  );
+  await waitFor(() =>
+    expect(screen.getByRole("textbox", { name: "Title" })).toHaveValue(
+      second.title,
+    ),
+  );
+  await userEvent.click(
+    within(screen.getByRole("tree", { name: "Placed nodes" })).getByRole(
+      "treeitem",
+    ),
+  );
+  expect(await screen.findByRole("textbox", { name: "Body" })).toHaveValue(
+    "Edited sample",
+  );
 });
 
 it("keeps 2,000 rows keyboard navigable", async () => {

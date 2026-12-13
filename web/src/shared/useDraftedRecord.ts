@@ -33,6 +33,7 @@ function matches<Fields extends DraftFields>(
 type Editor<Fields extends DraftFields, RecordType> = {
   store: DraftStore;
   scope: DraftScope;
+  /** Unversioned query callers cancel in-flight reads before caching a save. */
   record: RecordType;
   fields: (record: RecordType) => Fields;
   revision: (record: RecordType) => number;
@@ -88,6 +89,7 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
   const [base, setBase] = useState(record);
   const confirmedRecord = useRef(record);
   const confirmedFromResponse = useRef(true);
+  const confirmation = useRef(0);
   const [candidates, setCandidates] = useState(
     () => store.list(scope.accountId, scope) as Draft<Fields>[],
   );
@@ -170,6 +172,8 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
   useLayoutEffect(() => {
     const draftRevision = current.current?.revision;
     const revisionOf = revisionLatest.current;
+    if (versioned && revisionOf(record) < revisionOf(confirmedRecord.current))
+      return;
     if (
       (!current.current && !pending.current) ||
       (versioned &&
@@ -202,8 +206,7 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
             remoteRevision.current,
             event.revision,
           );
-          void loadLatest
-            .current()
+          void readRecord()
             .then(setRemote)
             .catch(() => undefined);
           return;
@@ -235,14 +238,16 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
         const next = event.current as Draft<Fields> | undefined;
         const confirmed = mergeWritten.current;
         mergeWritten.current = undefined;
-        confirmedRecord.current =
+        remember(
           confirmed ??
-          mergeLatest.current(
-            confirmedRecord.current,
-            event.draft.fields as Partial<Fields>,
-            event.revision,
-          );
-        confirmedFromResponse.current = confirmed !== undefined;
+            mergeLatest.current(
+              confirmedRecord.current,
+              event.draft.fields as Partial<Fields>,
+              event.revision,
+            ),
+          confirmed !== undefined,
+        );
+        confirmation.current += 1;
         setBase(confirmedRecord.current);
         current.current = next;
         setDraft(next);
@@ -263,6 +268,7 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
     const snapshot = current.current;
     const node =
       remote && revision(remote) >= revision(record) ? remote : record;
+    if (versioned && revision(node) < revision(confirmedRecord.current)) return;
     const remotelySaved =
       remoteRevision.current > 0 && revision(node) >= remoteRevision.current;
     if (
@@ -326,10 +332,32 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
     if (immediate?.includes(field) && !pending.current) void attempt(false);
   }
 
+  function remember(next: RecordType, fromResponse = true) {
+    if (
+      !versioned ||
+      revisionLatest.current(next) >=
+        revisionLatest.current(confirmedRecord.current)
+    ) {
+      confirmedRecord.current = next;
+      confirmedFromResponse.current = fromResponse;
+    }
+    return confirmedRecord.current;
+  }
+
+  async function readRecord() {
+    const started = confirmation.current;
+    const next = await loadLatest.current();
+    const stale = versioned
+      ? revisionLatest.current(next) <
+        revisionLatest.current(confirmedRecord.current)
+      : started !== confirmation.current;
+    if (!stale) return next;
+    if (confirmedFromResponse.current) return confirmedRecord.current;
+    throw new DOMException("The read was superseded", "AbortError");
+  }
+
   function reset(next: RecordType) {
-    confirmedRecord.current = next;
-    confirmedFromResponse.current = true;
-    setBase(next);
+    setBase(remember(next));
     publish(undefined);
     setStored(true);
     setStatus({ state: "idle" });
@@ -341,8 +369,7 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
   function acknowledge(snapshot: Draft<Fields>, confirmed: RecordType) {
     mergeWritten.current = confirmed;
     if (store.acknowledge(snapshot, revision(confirmed))) {
-      confirmedRecord.current = confirmed;
-      confirmedFromResponse.current = true;
+      remember(confirmed);
       return true;
     }
     mergeWritten.current = undefined;
@@ -390,7 +417,7 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
     let followUp: Draft<Fields> | undefined;
     try {
       if (snapshot.retryRequired) {
-        const latest = await load();
+        const latest = await readRecord();
         const latestRevision = revision(latest);
         const decision = reviewUnknown
           ? await reviewUnknown(snapshot, latest)
@@ -434,8 +461,8 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
           : await write(snapshot, resolution);
         if (next === undefined) return;
         mergeWritten.current = next;
-        confirmedRecord.current = next;
-        confirmedFromResponse.current = true;
+        remember(next);
+        confirmation.current += 1;
         return versioned ? revision(next) : 0;
       });
       if (closed.current) {
@@ -485,7 +512,7 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
           showConflict("deleted");
         if (failure.code === "revision_conflict" && !store.isFlushing()) {
           try {
-            const remote = await load();
+            const remote = await readRecord();
             if (
               remote &&
               versioned &&
@@ -515,7 +542,7 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
           failure.code === "network" ||
           failure.code === "unexpected"
         ) {
-          const latest = await load().catch(() => undefined);
+          const latest = await readRecord().catch(() => undefined);
           if (latest) {
             if (
               versioned &&
@@ -529,7 +556,7 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
           }
         }
       } else {
-        await load()
+        await readRecord()
           .then(setRemote)
           .catch(() => undefined);
       }

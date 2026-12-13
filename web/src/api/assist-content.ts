@@ -12,7 +12,9 @@ export const assistContentSchemas = {
   import_outline: { option: "ImportedOutlineContent" },
   justify: { option: "JustifyContent" },
   scene_approaches: { option: "SceneApproach" },
-  scene_write: {},
+  scene_continue: { answer: "SceneWriteRemarks" },
+  scene_revise: { answer: "SceneWriteRemarks" },
+  scene_write: { answer: "SceneWriteRemarks" },
   stress_test: { finding: "FindingContent" },
 } as const satisfies Record<
   Schemas["ToolCode"],

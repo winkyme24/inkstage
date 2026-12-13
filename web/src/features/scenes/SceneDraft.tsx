@@ -35,7 +35,10 @@ import { scopeFor } from "./scene-data";
 import type { Scene } from "./scene-data";
 import { ChosenMark, ErasureWarning, VersionHistory } from "./VersionHistory";
 import { SceneCompare } from "./SceneCompare";
+import { CompareInvolved } from "./CompareInvolved";
 import { SceneRuns } from "./SceneRuns";
+import type { SceneRun } from "./run-data";
+import type { SceneSummary } from "./scene-data";
 import styles from "./SceneDraft.module.css";
 
 type Action =
@@ -58,6 +61,8 @@ type Props = {
   sceneRefreshNotice?: ReactNode;
   comparing?: boolean;
   onWrite?: () => void;
+  readingOrder?: SceneSummary[];
+  onCompareScene?: (id: string) => void;
 };
 
 export function SceneDraft(props: Props) {
@@ -118,6 +123,8 @@ function DraftEditor({
   sceneRefreshNotice,
   comparing,
   onWrite,
+  readingOrder,
+  onCompareScene,
 }: Props & { record: ProseDraft; backgroundNotice: ReactNode }) {
   const { t } = useTranslation();
   const api = useApi();
@@ -139,6 +146,7 @@ function DraftEditor({
   const [mixing, setMixing] = useState(false);
   const [useCursor, setUseCursor] = useState(true);
   const [mixFailure, setMixFailure] = useState<string>();
+  const [live, setLive] = useState<SceneRun>();
   const textarea = useRef<HTMLTextAreaElement>(null);
   const comparePanel = useRef<HTMLElement>(null);
   const cursor = useRef<number | undefined>(undefined);
@@ -461,60 +469,95 @@ function DraftEditor({
           className={mixing ? styles.mixPanel : styles.comparePanel}
           aria-label={t("scenes:runCompare")}
         >
-          {comparing && (
-            <div hidden={mixing}>
-              <SceneRuns
-                scene={scene}
-                compare
-                hasVersions={Boolean(versions.data?.length)}
-              />
-            </div>
+          {comparing && !mixing && readingOrder && (
+            <nav
+              className={styles.compareReadingOrder}
+              aria-label={t("scenes:readingOrder")}
+            >
+              <h2>{t("scenes:readingOrder")}</h2>
+              <ul>
+                {readingOrder.map((entry) => (
+                  <li key={entry.id} lang={project.writing_language}>
+                    <QuietAction
+                      aria-current={entry.id === scene.id}
+                      onClick={() => onCompareScene?.(entry.id)}
+                    >
+                      {entry.title}
+                    </QuietAction>
+                  </li>
+                ))}
+              </ul>
+            </nav>
           )}
-          {versions.error && (
-            <ErrorState
-              heading="h3"
-              message={versions.error.message}
-              retry={() => void versions.refetch()}
-            />
-          )}
-          {!versions.data && versions.isPending && <LoadingState />}
-          {mixing && (
-            <div className={styles.historyActions}>
-              <label>
-                {t("scenes:runInsertAt")}{" "}
-                <select
-                  value={useCursor ? "cursor" : "end"}
-                  onChange={(event) =>
-                    setUseCursor(event.currentTarget.value === "cursor")
-                  }
-                >
-                  <option value="cursor">{t("scenes:runCursor")}</option>
-                  <option value="end">{t("scenes:runEnd")}</option>
-                </select>
-              </label>
-              <QuietAction
-                onClick={() => {
-                  setMixing(false);
-                  if (!comparing)
-                    requestAnimationFrame(() => textarea.current?.focus());
-                }}
+          <div className={styles.compareContent}>
+            {comparing && (
+              <div
+                hidden={mixing}
+                className={styles.runShelf}
+                data-empty={(!versions.data?.length && !live) || undefined}
               >
-                {t("scenes:runCloseMix")}
-              </QuietAction>
-            </div>
-          )}
-          {mixFailure && <Notice tone="warning">{mixFailure}</Notice>}
-          {versions.data && (
-            <SceneCompare
-              scene={scene}
-              versions={versions.data}
-              mixing={mixing}
-              choose={(version) => open({ kind: "choose", version })}
-              replace={(version) => open({ kind: "replace", version })}
-              clear={() => open({ kind: "clear" })}
-              take={takeParagraph}
-            />
-          )}
+                <SceneRuns
+                  scene={scene}
+                  compare
+                  onWriting={setLive}
+                  hasVersions={Boolean(versions.data?.length)}
+                />
+              </div>
+            )}
+            {versions.error && (
+              <ErrorState
+                heading="h3"
+                message={versions.error.message}
+                retry={() => void versions.refetch()}
+              />
+            )}
+            {!versions.data && versions.isPending && <LoadingState />}
+            {mixing && (
+              <div className={styles.historyActions}>
+                <label>
+                  {t("scenes:runInsertAt")}{" "}
+                  <select
+                    className={styles.takeTarget}
+                    value={useCursor ? "cursor" : "end"}
+                    onChange={(event) =>
+                      setUseCursor(event.currentTarget.value === "cursor")
+                    }
+                  >
+                    <option value="cursor">{t("scenes:runCursor")}</option>
+                    <option value="end">{t("scenes:runEnd")}</option>
+                  </select>
+                </label>
+                <QuietAction
+                  onClick={() => {
+                    setMixing(false);
+                    if (!comparing)
+                      requestAnimationFrame(() => textarea.current?.focus());
+                  }}
+                >
+                  {t("scenes:runCloseMix")}
+                </QuietAction>
+              </div>
+            )}
+            {mixFailure && <Notice tone="warning">{mixFailure}</Notice>}
+            {versions.data && (
+              <SceneCompare
+                scene={scene}
+                versions={versions.data}
+                mixing={mixing}
+                live={mixing ? undefined : live}
+                destination={
+                  useCursor && cursor.current !== undefined
+                    ? t("scenes:runCursor")
+                    : t("scenes:runEnd")
+                }
+                choose={(version) => open({ kind: "choose", version })}
+                replace={(version) => open({ kind: "replace", version })}
+                clear={() => open({ kind: "clear" })}
+                take={takeParagraph}
+              />
+            )}
+          </div>
+          {comparing && !mixing && <CompareInvolved scene={scene} />}
         </section>
       )}
       {!comparing && !mixing && mixFailure && (
@@ -547,15 +590,16 @@ function DraftEditor({
           secondarySave
           actions={
             <>
-              <QuietAction
-                aria-pressed={mixing}
-                onClick={() => {
-                  setMixFailure(undefined);
-                  setMixing((open) => !open);
-                }}
-              >
-                {t("scenes:runMix")}
-              </QuietAction>
+              {!mixing && (
+                <QuietAction
+                  onClick={() => {
+                    setMixFailure(undefined);
+                    setMixing((open) => !open);
+                  }}
+                >
+                  {t("scenes:runMix")}
+                </QuietAction>
+              )}
               <QuietAction
                 disabled={tooLong || !length}
                 onClick={() => open({ kind: "save" })}

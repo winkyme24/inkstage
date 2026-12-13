@@ -14,16 +14,55 @@ import type { SceneRunRequest, SendScope, SendSize } from "./run-data";
 import { loadOutline, loadScenes } from "./scene-data";
 import styles from "./SceneRuns.module.css";
 
+export type BudgetQuestion = {
+  token: string;
+  known: string;
+  unknown: number;
+  limit: string;
+  next: string | null;
+};
+
+const cutBlocks = {
+  style_notes: 2,
+  style_samples: 2,
+  outline: 3,
+  cast: 4,
+  earlier_text: 5,
+  picked_text: 5,
+  surroundings: 6,
+  next_text: 7,
+  reveal_lines: 8,
+} as const;
+
 export function SceneRunCost({
   cost_usd,
   known_cost_usd,
   unknown_cost_calls,
+  unsettled_calls,
+  active,
 }: {
   cost_usd?: string | null;
   known_cost_usd?: string | null;
   unknown_cost_calls?: number | null;
+  unsettled_calls?: number;
+  active?: boolean;
 }) {
   const { t } = useTranslation();
+  if (active)
+    return (
+      <>
+        {t("scenes:runCostSoFar", {
+          amount: known_cost_usd,
+          count: unsettled_calls ?? 0,
+        })}
+        {!!unknown_cost_calls && (
+          <>
+            {" · "}
+            {t("scenes:runCostUnknownCount", { count: unknown_cost_calls })}
+          </>
+        )}
+      </>
+    );
   if (unknown_cost_calls && known_cost_usd != null)
     return t("scenes:runCostLowerBound", {
       amount: known_cost_usd,
@@ -34,7 +73,7 @@ export function SceneRunCost({
     : t("scenes:runCost", { amount: cost_usd });
 }
 
-function Estimate({ size }: { size: SendSize }) {
+export function Estimate({ size }: { size: SendSize }) {
   const { t } = useTranslation();
   return size.estimate ? (
     <p>
@@ -64,7 +103,7 @@ export function SceneRunPreview({
   revision: number;
   request: SceneRunRequest;
   submitting: boolean;
-  budgetQuestion?: { token: string; message: string };
+  budgetQuestion?: BudgetQuestion;
   close: () => void;
   submit: (
     request: SceneRunRequest,
@@ -146,6 +185,12 @@ export function SceneRunPreview({
   const selected = preview?.sizes.find(
     (entry) => entry.context_size === (size ?? preview.selected_size),
   );
+  const standard = preview?.sizes.find(
+    ({ context_size }) => context_size === "standard",
+  );
+  const wide = preview?.sizes.find(
+    ({ context_size }) => context_size === "wide",
+  );
   const name = (context: SendScope) =>
     context === "wide" ? t("scenes:runWide") : t("scenes:runStandard");
   const blocks = [
@@ -164,14 +209,80 @@ export function SceneRunPreview({
     count: preview?.calls ?? 0,
     cap: preview?.output_cap_tokens ?? 0,
   };
+  function send(confirmation?: string) {
+    if (selected)
+      submit(
+        { ...request, context_size: selected.context_size },
+        selected.context_digest,
+        confirmation,
+      );
+  }
+  if (budgetQuestion && selected) {
+    return (
+      <Dialog
+        open
+        busy={submitting}
+        title={t("scenes:runBudgetQuestion")}
+        onOpenChange={(open) => {
+          if (!open) close();
+        }}
+        actions={
+          <>
+            <QuietAction disabled={submitting} onClick={close}>
+              {t("patterns:cancel")}
+            </QuietAction>
+            <PrimaryAction
+              disabled={submitting}
+              onClick={() => send(budgetQuestion.token)}
+            >
+              {budgetQuestion.next === null
+                ? t("scenes:runBudgetConfirm")
+                : t("scenes:runBudgetRaiseAndStart", {
+                    amount: budgetQuestion.next,
+                  })}
+            </PrimaryAction>
+          </>
+        }
+      >
+        <dl className={styles.budgetAmounts}>
+          <div>
+            <dt>{t("scenes:runBudgetKnown")}</dt>
+            <dd>
+              {t("scenes:runBudgetDollars", { amount: budgetQuestion.known })}
+            </dd>
+          </div>
+          <div>
+            <dt>{t("scenes:runBudgetUnknown")}</dt>
+            <dd>{budgetQuestion.unknown}</dd>
+          </div>
+          <div>
+            <dt>{t("scenes:runBudgetLimit")}</dt>
+            <dd>
+              {t("scenes:runBudgetDollars", { amount: budgetQuestion.limit })}
+            </dd>
+          </div>
+          {budgetQuestion.next !== null && (
+            <div>
+              <dt>{t("scenes:runBudgetNewLimit")}</dt>
+              <dd>
+                {t("scenes:runBudgetDollars", { amount: budgetQuestion.next })}
+              </dd>
+            </div>
+          )}
+        </dl>
+        {budgetQuestion.next === null && (
+          <Notice tone="warning">{t("scenes:runBudgetEveryTime")}</Notice>
+        )}
+        <Estimate size={selected} />
+      </Dialog>
+    );
+  }
   return (
     <Dialog
       open
       wide
       busy={submitting}
-      title={
-        budgetQuestion ? t("scenes:runBudgetQuestion") : t("scenes:runPreview")
-      }
+      title={t("scenes:runPreview")}
       onOpenChange={(open) => {
         if (!open) close();
       }}
@@ -182,25 +293,13 @@ export function SceneRunPreview({
           </QuietAction>
           <PrimaryAction
             disabled={submitting || query.isError || !selected?.available}
-            onClick={() => {
-              if (selected)
-                submit(
-                  { ...request, context_size: selected.context_size },
-                  selected.context_digest,
-                  budgetQuestion?.token,
-                );
-            }}
+            onClick={() => send()}
           >
-            {budgetQuestion
-              ? t("scenes:runBudgetConfirm")
-              : t("scenes:runSend")}
+            {t("scenes:runSend")}
           </PrimaryAction>
         </>
       }
     >
-      {budgetQuestion && (
-        <Notice tone="warning">{budgetQuestion.message}</Notice>
-      )}
       {query.error ? (
         <ErrorState
           heading="h3"
@@ -239,7 +338,22 @@ export function SceneRunPreview({
           {preview.price_unavailable && (
             <Notice tone="warning">{t("scenes:runNoPrice")}</Notice>
           )}
-          <fieldset disabled={submitting || Boolean(budgetQuestion)}>
+          {standard && wide && (
+            <p>
+              {t("scenes:runContextSummary", {
+                common: standard.common_characters,
+                extra: Math.max(
+                  0,
+                  wide.common_characters - standard.common_characters,
+                ),
+              })}{" "}
+              {selected.cut_details.length
+                ? t("scenes:runContextHasCuts")
+                : t("scenes:runNoCuts")}
+            </p>
+          )}
+          <Estimate size={selected} />
+          <fieldset disabled={submitting}>
             <legend>{t("scenes:runContextSize")}</legend>
             {preview.sizes.map((entry) => (
               <label key={entry.context_size} className={styles.sizeChoice}>
@@ -256,60 +370,83 @@ export function SceneRunPreview({
               </label>
             ))}
           </fieldset>
-          {preview.sizes.map((entry) => (
-            <section key={entry.context_size}>
-              <h3>{name(entry.context_size)}</h3>
-              <Estimate size={entry} />
-              {!entry.available && (
-                <Notice tone="warning">{t("scenes:runTooLarge")}</Notice>
-              )}
-              <details open={entry.context_size === selected.context_size}>
-                <summary>{t("scenes:runMaterials")}</summary>
-                <dl className={styles.materials}>
-                  {entry.common_blocks.map((block) => (
-                    <div key={block.block}>
-                      <dt>{blocks[block.block]}</dt>
-                      <dd>
-                        {t("scenes:chosenLength", { count: block.characters })}
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-                {entry.per_call_characters.map((count, index) => (
-                  <p key={index}>
-                    {t("scenes:runCallMaterial", { count, index: index + 1 })}
-                  </p>
-                ))}
-                {entry.pov_shortened && <p>{t("scenes:runPovShortened")}</p>}
-                {entry.cut_details.length > 0 ? (
-                  <ul>
-                    {entry.cut_details.map((cut, index) => {
-                      const titles = (cut.ids ?? []).flatMap(
-                        (id) => names.get(id) ?? [],
-                      );
-                      return (
-                        <li key={index}>
-                          {t(`common:codes.ContextCutKind.${cut.kind}`)}
-                          {" · "}
-                          {t("scenes:runCutCounts", {
-                            omitted: cut.omitted ?? 0,
-                            shortened: cut.shortened ?? 0,
-                          })}
-                          {titles.length > 0 && (
-                            <p lang={project.writing_language}>
-                              {titles.join(t("scenes:versionSeparator"))}
-                            </p>
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                ) : (
-                  <p>{t("scenes:runNoCuts")}</p>
-                )}
-              </details>
-            </section>
+          {!selected.available && (
+            <Notice tone="warning">{t("scenes:runTooLarge")}</Notice>
+          )}
+          <div className={styles.materialScroll}>
+            <table className={styles.materials}>
+              <thead>
+                <tr>
+                  <th scope="col">{t("scenes:runMaterials")}</th>
+                  <th scope="col">{t("scenes:runStandard")}</th>
+                  <th scope="col">{t("scenes:runWide")}</th>
+                  <th scope="col">{t("scenes:runScopeAndCuts")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {blocks.map((label, block) => {
+                  const standardChars = standard?.common_blocks.find(
+                    (entry) => entry.block === block,
+                  )?.characters;
+                  const wideChars = wide?.common_blocks.find(
+                    (entry) => entry.block === block,
+                  )?.characters;
+                  const blockCuts = preview.sizes.flatMap((entry) =>
+                    entry.cut_details
+                      .filter((cut) => cutBlocks[cut.kind] === block)
+                      .map((cut) => ({ ...cut, size: entry.context_size })),
+                  );
+                  if (
+                    standardChars === undefined &&
+                    wideChars === undefined &&
+                    !blockCuts.length
+                  )
+                    return null;
+                  return (
+                    <tr key={block}>
+                      <th scope="row">{label}</th>
+                      <td>{standardChars ?? "—"}</td>
+                      <td>{wideChars ?? "—"}</td>
+                      <td>
+                        {blockCuts.length
+                          ? blockCuts.map((cut, index) => {
+                              const titles = (cut.ids ?? []).flatMap(
+                                (id) => names.get(id) ?? [],
+                              );
+                              return (
+                                <div key={index}>
+                                  {name(cut.size)}
+                                  {" · "}
+                                  {t(`common:codes.ContextCutKind.${cut.kind}`)}
+                                  {" · "}
+                                  {t("scenes:runCutCounts", {
+                                    omitted: cut.omitted ?? 0,
+                                    shortened: cut.shortened ?? 0,
+                                  })}
+                                  {titles.length > 0 && (
+                                    <div lang={project.writing_language}>
+                                      {titles.join(
+                                        t("scenes:versionSeparator"),
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })
+                          : "—"}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          {selected.per_call_characters.map((count, index) => (
+            <p key={index}>
+              {t("scenes:runCallMaterial", { count, index: index + 1 })}
+            </p>
           ))}
+          {selected.pov_shortened && <p>{t("scenes:runPovShortened")}</p>}
           {preview.includes_earlier_reveals && (
             <p>{t("scenes:runEarlierReveals")}</p>
           )}

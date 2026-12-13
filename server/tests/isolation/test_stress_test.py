@@ -88,7 +88,7 @@ async def test_all_check_categories_and_severities(client, configured, caplog):
     assert run["manifest"]["surroundings"] == [left, right]
     assert [row["id"] for row in sent_surroundings(fake)["here"]] == [left, right]
     assert sent_surroundings(fake)["here"][0]["body"] == body
-    assert fake.request.max_tokens == 10000
+    assert fake.request.max_tokens == 8192
     assert fake.request.system_block().content == "\n\n".join(
         read_prompt(name)[1] for name in ("_frame.md", "stress_test.md")
     )

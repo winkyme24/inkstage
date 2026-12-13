@@ -507,6 +507,10 @@ export function Scenes() {
             onPlan={() => show(detail.data!.id)}
             onSceneSaved={update}
             comparing={comparing}
+            readingOrder={scenes}
+            onCompareScene={(id) =>
+              void navigate(scenePath(project.id, id) + "?view=compare")
+            }
             onWrite={() =>
               void navigate(
                 scenePath(project.id, detail.data!.id) + "?view=write",
