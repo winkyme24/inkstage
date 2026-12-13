@@ -81,7 +81,6 @@
   display: grid;
   gap: var(--space-2);
   min-inline-size: var(--space-0);
-  --pattern-search-gap: var(--space-2);
 }
 
 .importInstructions,
@@ -122,6 +121,12 @@
 .secondaryLink:hover,
 .actions .secondary:hover {
   background: var(--pattern-list-hover);
+}
+
+.actions > :is(button, a),
+.actions .secondary,
+.secondaryLink {
+  padding-block: var(--space-0);
 }
 
 .copyReceipt {

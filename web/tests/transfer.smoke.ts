@@ -143,6 +143,8 @@ for (const { locale, width, height, messages, byKeyboard } of layouts) {
       await page.evaluate(() => window.scrollTo(0, 0));
       const bounds = await control.boundingBox();
       expect(bounds).not.toBeNull();
+      expect(bounds?.y).toBeGreaterThanOrEqual(0);
+      expect(bounds?.height).toBeCloseTo(40, 0);
       expect((bounds?.y ?? height) + (bounds?.height ?? 0)).toBeLessThanOrEqual(
         height,
       );
