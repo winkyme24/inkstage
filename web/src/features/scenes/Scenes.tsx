@@ -1,10 +1,11 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { ApiError } from "../../api/errors";
 import { PrimaryAction, QuietAction, QuietLink } from "../../shared/Actions";
 import { DataTable, SelectionList } from "../../shared/Collection";
+import { ConfirmDialog } from "../../shared/Dialog";
 import { Notice } from "../../shared/Notice";
 import {
   EmptyState,
@@ -17,8 +18,13 @@ import type { DraftStore } from "../../shared/draft-store";
 import { useApi } from "../../shell/api-context";
 import { useProject } from "../../shell/project-context";
 import { useSignedInUser } from "../../shell/user-context";
+import { outlineKeys } from "../outline/keys";
+import { deleteScene, restoreScene } from "./draft-data";
+import { RecentlyDeletedScenes } from "./RecentlyDeletedScenes";
+import { SceneExport } from "./SceneExport";
 import { SceneNameDialog } from "./SceneNameDialog";
 import { ScenePlan } from "./ScenePlan";
+import { SceneDraft } from "./SceneDraft";
 import { sceneKeys } from "./keys";
 import {
   loadOutline,
@@ -39,13 +45,21 @@ export function Scenes() {
   const navigate = useNavigate();
   const cache = useQueryClient();
   const { scene: routeScene } = useParams();
-  const [mode, setMode] = useState<"plan" | "order">("plan");
+  const [search] = useSearchParams();
+  const writing = search.get("view") === "write";
+  const [mode, setMode] = useState<"plan" | "order" | "deleted">("plan");
   const [dialog, setDialog] = useState<"create" | SceneSummary>();
   const [store, setStore] = useState<DraftStore>();
   const [movement, setMovement] = useState<string>();
   const [failure, setFailure] = useState<ApiError>();
   const [orderSaved, setOrderSaved] = useState(false);
   const [readingOrderOpen, setReadingOrderOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [deleting, setDeleting] = useState<SceneSummary>();
+  const [deleteError, setDeleteError] = useState<string>();
+  const [justDeleted, setJustDeleted] = useState<SceneSummary>();
+  const [undoBusy, setUndoBusy] = useState(false);
+  const [undoError, setUndoError] = useState<string>();
   const readingOrder = useRef<HTMLElement>(null);
   useEffect(() => {
     void getDraftStore().then(setStore);
@@ -94,6 +108,62 @@ export function Scenes() {
   function update(scene: Scene) {
     cache.setQueryData(sceneKeys.detail(project.id, scene.id), scene);
     void cache.invalidateQueries({ queryKey: sceneKeys.list(project.id) });
+  }
+
+  function refreshStructure() {
+    void cache.invalidateQueries({ queryKey: sceneKeys.list(project.id) });
+    void cache.invalidateQueries({ queryKey: sceneKeys.deleted(project.id) });
+    void cache.invalidateQueries({ queryKey: outlineKeys.all(project.id) });
+  }
+
+  function restored(scene: Scene) {
+    setJustDeleted(undefined);
+    update(scene);
+    refreshStructure();
+    show(scene.id);
+  }
+
+  async function undoDelete() {
+    if (!justDeleted || undoBusy) return;
+    setUndoBusy(true);
+    setUndoError(undefined);
+    try {
+      restored(await restoreScene(api, project.id, justDeleted));
+    } catch (error) {
+      setUndoError(
+        error instanceof ApiError ? error.message : t("drafts:actionFailed"),
+      );
+    } finally {
+      setUndoBusy(false);
+    }
+  }
+
+  async function remove() {
+    if (!deleting) return false;
+    setDeleteError(undefined);
+    try {
+      await deleteScene(api, project.id, deleting);
+      const next = scenes.find((scene) => scene.id !== deleting.id);
+      cache.setQueryData<SceneSummary[]>(
+        sceneKeys.list(project.id),
+        (previous) => previous?.filter((scene) => scene.id !== deleting.id),
+      );
+      cache.removeQueries({
+        queryKey: sceneKeys.detail(project.id, deleting.id),
+      });
+      setJustDeleted({ ...deleting, revision: deleting.revision + 1 });
+      setUndoError(undefined);
+      setDeleting(undefined);
+      refreshStructure();
+      if (next) show(next.id);
+      else void navigate(scenePath(project.id));
+    } catch (error) {
+      setDeleteError(
+        error instanceof ApiError ? error.message : t("drafts:actionFailed"),
+      );
+      refreshStructure();
+      return false;
+    }
   }
 
   async function move(scene: SceneSummary, placement: Placement) {
@@ -168,96 +238,133 @@ export function Scenes() {
       number: ordered ? position.format(index + 1) : "—",
       language: project.writing_language,
       description: status(scene),
+      detail:
+        scene.chosen_char_count != null
+          ? t("scenes:chosenLength", { count: scene.chosen_char_count })
+          : undefined,
     }));
   }
   return (
     <ProjectPage
-      layout="scenes"
+      layout={writing ? undefined : "scenes"}
       sidebar={
-        <>
-          <QuietAction
-            className={styles.sidebarToggle}
-            aria-expanded={readingOrderOpen}
-            aria-controls="scene-sidebar"
-            onClick={() => setReadingOrderOpen((open) => !open)}
-          >
-            {t("scenes:readingOrder")}
-          </QuietAction>
-          <section
-            ref={readingOrder}
-            className={styles.sidebar}
-            aria-labelledby="scene-reading-order"
-            id="scene-sidebar"
-            data-open={readingOrderOpen || undefined}
-          >
-            <div className={styles.titleLine}>
-              <h2 id="scene-reading-order">{t("scenes:readingOrder")}</h2>
-              <div className={styles.actions}>
-                {scenes.length > 0 && (
+        writing ? undefined : (
+          <>
+            <QuietAction
+              className={styles.sidebarToggle}
+              aria-expanded={readingOrderOpen}
+              aria-controls="scene-sidebar"
+              onClick={() => setReadingOrderOpen((open) => !open)}
+            >
+              {t("scenes:readingOrder")}
+            </QuietAction>
+            <section
+              ref={readingOrder}
+              className={styles.sidebar}
+              aria-labelledby="scene-reading-order"
+              id="scene-sidebar"
+              data-open={readingOrderOpen || undefined}
+            >
+              <div className={styles.titleLine}>
+                <h2 id="scene-reading-order">{t("scenes:readingOrder")}</h2>
+                <div className={styles.actions}>
+                  {scenes.length > 0 && (
+                    <QuietAction
+                      onClick={() => {
+                        setMode("order");
+                        setOrderSaved(false);
+                      }}
+                    >
+                      {t("scenes:adjust")}
+                    </QuietAction>
+                  )}
                   <QuietAction
-                    onClick={() => {
-                      setMode("order");
-                      setOrderSaved(false);
-                    }}
+                    disabled={!store}
+                    onClick={() => setDialog("create")}
                   >
-                    {t("scenes:adjust")}
+                    {t("scenes:add")}
                   </QuietAction>
-                )}
-                <QuietAction
-                  disabled={!store}
-                  onClick={() => setDialog("create")}
-                >
-                  {t("scenes:add")}
-                </QuietAction>
+                </div>
               </div>
-            </div>
-            {list.isPending ? (
-              <LoadingState />
-            ) : list.error ? (
-              <ErrorState
-                heading="h3"
-                message={list.error.message}
-                retry={() => void list.refetch()}
-              />
-            ) : (
-              <>
-                <SelectionList
-                  label={t("scenes:placedScenes")}
-                  rows={rows(placed, true)}
-                  selectedId={selected}
-                  onSelect={show}
-                  keyboardNavigation
-                  density="compact"
-                  layout="scene"
-                  empty={<p>{t("scenes:noPlaced")}</p>}
+              {list.isPending ? (
+                <LoadingState />
+              ) : list.error ? (
+                <ErrorState
+                  heading="h3"
+                  message={list.error.message}
+                  retry={() => void list.refetch()}
                 />
-                {unplaced.length > 0 && (
-                  <section className={styles.unplaced}>
-                    <h3>{t("scenes:unplaced")}</h3>
-                    <SelectionList
-                      label={t("scenes:unplaced")}
-                      rows={rows(unplaced, false)}
-                      selectedId={selected}
-                      onSelect={show}
-                      keyboardNavigation
-                      density="compact"
-                      layout="scene"
-                    />
-                  </section>
-                )}
-              </>
-            )}
-            <div className={styles.sidebarLinks}>
-              <QuietLink to={`/p/${project.id}/settings/writing`}>
-                {t("scenes:writingSettings")}
-              </QuietLink>
-            </div>
-          </section>
-        </>
+              ) : (
+                <>
+                  <SelectionList
+                    label={t("scenes:placedScenes")}
+                    rows={rows(placed, true)}
+                    selectedId={selected}
+                    onSelect={show}
+                    keyboardNavigation
+                    density="compact"
+                    layout="scene"
+                    empty={<p>{t("scenes:noPlaced")}</p>}
+                  />
+                  {unplaced.length > 0 && (
+                    <section className={styles.unplaced}>
+                      <h3>{t("scenes:unplaced")}</h3>
+                      <SelectionList
+                        label={t("scenes:unplaced")}
+                        rows={rows(unplaced, false)}
+                        selectedId={selected}
+                        onSelect={show}
+                        keyboardNavigation
+                        density="compact"
+                        layout="scene"
+                      />
+                    </section>
+                  )}
+                </>
+              )}
+              <div className={styles.sidebarLinks}>
+                <QuietAction onClick={() => setMode("deleted")}>
+                  {t("scenes:recentlyDeleted")}
+                </QuietAction>
+                <QuietAction
+                  disabled={!store || !scenes.length}
+                  onClick={() => setExportOpen(true)}
+                >
+                  {t("scenes:exportReport")}
+                </QuietAction>
+                <QuietLink to={`/p/${project.id}/settings/writing`}>
+                  {t("scenes:writingSettings")}
+                </QuietLink>
+              </div>
+            </section>
+          </>
+        )
       }
     >
       <div className={styles.main}>
-        {list.isPending ? (
+        {justDeleted && mode !== "deleted" && (
+          <Notice
+            tone="success"
+            action={
+              <QuietAction
+                disabled={undoBusy}
+                onClick={() => void undoDelete()}
+              >
+                {t("scenes:putBack")}
+              </QuietAction>
+            }
+          >
+            {t("scenes:deleteReceipt", { title: justDeleted.title })}
+          </Notice>
+        )}
+        {undoError && <Notice tone="warning">{undoError}</Notice>}
+        {mode === "deleted" ? (
+          <RecentlyDeletedScenes
+            placed={placed}
+            onBack={() => setMode("plan")}
+            onRestored={restored}
+          />
+        ) : list.isPending ? (
           <LoadingState />
         ) : !list.isError && !scenes.length && !routeScene ? (
           <EmptyState
@@ -392,6 +499,13 @@ export function Scenes() {
           selected ? (
             <LoadingState />
           ) : null
+        ) : writing ? (
+          <SceneDraft
+            scene={detail.data}
+            store={store}
+            onPlan={() => show(detail.data!.id)}
+            onSceneSaved={update}
+          />
         ) : (
           <>
             {outline.error && (
@@ -406,8 +520,22 @@ export function Scenes() {
               scene={detail.data}
               store={store}
               nodes={outline.data ?? []}
-              onSaved={update}
+              onSaved={(scene) => {
+                update(scene);
+                void cache.invalidateQueries({
+                  queryKey: outlineKeys.all(project.id),
+                });
+              }}
               onRename={() => setDialog(detail.data!)}
+              onDelete={() => {
+                setDeleteError(undefined);
+                setDeleting(detail.data);
+              }}
+              onWrite={() =>
+                void navigate(
+                  scenePath(project.id, detail.data!.id) + "?view=write",
+                )
+              }
             />
           </>
         )}
@@ -430,6 +558,28 @@ export function Scenes() {
           inspect={async () =>
             (await list.refetch({ throwOnError: true })).data ?? []
           }
+        />
+      )}
+      {deleting && (
+        <ConfirmDialog
+          open
+          destructive
+          title={t("scenes:deleteTitle", { title: deleting.title })}
+          description={t("scenes:deleteHelp")}
+          confirmLabel={t("scenes:delete")}
+          onOpenChange={(open) => {
+            if (!open) setDeleting(undefined);
+          }}
+          onConfirm={remove}
+        >
+          {deleteError && <Notice tone="warning">{deleteError}</Notice>}
+        </ConfirmDialog>
+      )}
+      {exportOpen && store && (
+        <SceneExport
+          scenes={scenes}
+          store={store}
+          onClose={() => setExportOpen(false)}
         />
       )}
       {routeScene && detail.error && (

@@ -1,5 +1,7 @@
 from uuid import UUID
 
+from sqlalchemy import event
+
 from app.core.user_text import STORED_TEXT
 from app.services.scene_data import ScenePlan, VersionText
 from app.services.scene_versions import SceneVersions
@@ -29,6 +31,44 @@ async def make_scene(client, project_id, title="Example", *, placed=False):
         status=201,
         json={"title": title, "placement": {"placed": placed}},
     )
+
+
+async def test_scene_list_counts_chosen_characters_in_one_query(
+    app, client, configured
+):
+    project = configured[1]
+
+    async def choose(text):
+        scene = await make_scene(client, project)
+        url = f"{path(project)}/{scene['id']}"
+        await send(client, "PUT", f"{url}/draft", json={"revision": 0, "text": text})
+        result = await send(client, "PUT", f"{url}/chosen", json={"draft_revision": 1})
+        assert result["chosen_char_count"] == len(text)
+        return scene["id"]
+
+    async def list_and_count():
+        queries = []
+
+        def record_query(
+            _conn, _cursor, statement, _parameters, _context, _executemany
+        ):
+            if "FROM scene_versions" in statement:
+                queries.append(statement)
+
+        bind = app.state.session_factory.kw["bind"].sync_engine
+        event.listen(bind, "before_cursor_execute", record_query)
+        try:
+            scenes = await send(client, "GET", path(project))
+        finally:
+            event.remove(bind, "before_cursor_execute", record_query)
+        assert len(queries) == 1
+        return {scene["id"]: scene["chosen_char_count"] for scene in scenes}
+
+    first = await choose("纸舟🌙")
+    assert await list_and_count() == {first: 3}
+    unchosen = (await make_scene(client, project))["id"]
+    second = await choose("Rain")
+    assert await list_and_count() == {first: 3, unchosen: None, second: 4}
 
 
 async def test_scene_drafts_conflicts_choices_and_erase(client, configured, caplog):

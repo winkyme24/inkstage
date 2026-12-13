@@ -1,0 +1,215 @@
+@import "../../styles/breakpoints.css";
+
+.workspace {
+  min-inline-size: var(--space-0);
+  block-size: var(--size-app-window);
+  display: flex;
+  flex-direction: column;
+}
+
+.sceneHeader,
+.paperHeading,
+.historyActions {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.sceneHeader {
+  position: sticky;
+  inset-block-start: var(--space-0);
+  z-index: var(--layer-header);
+  align-items: center;
+  min-block-size: var(--scene-focus-header);
+  padding-inline: var(--scene-main-inset);
+  background: var(--color-header);
+  color: var(--color-brand);
+}
+
+.sceneHeader h1 {
+  margin: var(--space-0);
+  font-size: var(--scene-involved-title);
+}
+
+.sceneHeader button {
+  color: var(--color-nav);
+  background: var(--fill-transparent);
+}
+
+.workspace .sceneHeader button:is(:hover, [aria-pressed="true"]) {
+  color: var(--color-nav-current);
+  background: var(--color-header);
+  box-shadow: inset 0 calc(-1 * var(--scene-tab-border))
+    var(--color-nav-indicator);
+}
+
+.sceneHeader button:focus-visible {
+  outline-color: var(--color-focus-on-header);
+}
+
+.sceneHeader > :last-child {
+  margin-inline-start: auto;
+}
+
+.workspace .editorBar {
+  padding: var(--scene-focus-padding) var(--scene-main-inset);
+  margin-block-end: var(--space-0);
+  border-block-end: var(--border-width) solid var(--color-border);
+}
+
+.editorBar > div {
+  flex: 1;
+  justify-content: flex-end;
+}
+
+.editorBar > div > [role="status"],
+.draftOrigin:has([role="status"]) {
+  margin-inline-end: auto;
+}
+
+.draftOrigin,
+.chosenMark {
+  display: inline-flex;
+  gap: var(--space-2);
+  align-items: center;
+  font-size: var(--scene-small-label);
+}
+
+.chosenMark {
+  margin-inline-start: var(--space-2);
+}
+
+.chosenMark svg {
+  inline-size: var(--scene-status-icon);
+  block-size: var(--scene-status-icon);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: var(--pattern-ruled-pen-stroke);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.workspace > section:has(.editorBar),
+.workspace .editorBody {
+  min-block-size: var(--space-0);
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-0);
+}
+
+.difference {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  padding: var(--space-2) var(--scene-main-inset);
+  background: var(--color-node-gap-background);
+  color: var(--scene-difference-text);
+}
+
+.difference p {
+  margin: var(--space-0);
+}
+
+.paperScroll {
+  flex: 1;
+  min-block-size: var(--space-0);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-inline: var(--space-2);
+}
+
+.paper {
+  inline-size: min(100%, var(--scene-notes-measure));
+  min-block-size: 100%;
+  margin-inline: auto;
+  padding-block-end: var(--space-3);
+  display: flex;
+  flex-direction: column;
+}
+
+.paperHeading {
+  justify-content: space-between;
+  margin-block: var(--space-3);
+  color: var(--color-action);
+  font-size: var(--scene-small-label);
+}
+
+.paperHeading label {
+  padding-inline-start: var(--space-2);
+  border-inline-start: var(--scene-section-mark) solid var(--color-field-marker);
+  font-size: var(--pattern-section-title);
+  font-weight: var(--weight-strong);
+}
+
+.manuscript,
+.proseMirror,
+.versionText {
+  color: var(--color-manuscript);
+  font-family: var(--font-story);
+  font-size: var(--scene-notes-font);
+  line-height: var(--pattern-ruled-leading);
+  overflow-wrap: anywhere;
+}
+
+.proseGrowth {
+  display: grid;
+  flex: 1;
+}
+
+.proseMirror {
+  visibility: hidden;
+  white-space: pre-wrap;
+}
+
+.manuscript,
+.proseMirror {
+  grid-area: 1 / 1;
+  display: block;
+  inline-size: 100%;
+  min-block-size: 1lh;
+  padding: var(--space-0);
+  border: var(--space-0);
+  border-radius: var(--space-0);
+}
+
+.manuscript {
+  background: var(--pattern-ruled-background);
+  overflow: hidden;
+  resize: none;
+  field-sizing: content;
+  -webkit-text-stroke-width: var(--pattern-ruled-stroke);
+}
+
+.manuscript:focus {
+  outline: var(--width-focus) solid var(--color-focus);
+  outline-offset: var(--offset-focus);
+}
+
+.versionText {
+  max-block-size: var(--size-prose-editor);
+  overflow: auto;
+  white-space: pre-wrap;
+  background: var(--color-background);
+  padding-inline: var(--space-2);
+}
+
+.history {
+  min-block-size: var(--space-0);
+  overflow: auto;
+  flex: 1;
+  padding: var(--space-3) var(--scene-main-inset);
+}
+
+.versionOrigin {
+  font-size: var(--scene-small-label);
+}
+
+.erasureWarning {
+  border-inline-start: var(--scene-tab-border) solid var(--color-field-marker);
+  padding-inline-start: var(--space-2);
+  color: var(--color-error-text);
+  font-weight: var(--weight-strong);
+}
