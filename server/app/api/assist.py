@@ -344,6 +344,9 @@ async def enqueue(
                 continuation_repeat_remark=error_message(
                     request, "scenes.continuation_repeat_removed"
                 ),
+                continuation_limit_remark=error_message(
+                    request, "scenes.continuation_limit"
+                ),
             )
             if prompts is not None
             else None
