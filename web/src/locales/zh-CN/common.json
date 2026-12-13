@@ -291,6 +291,9 @@
       "omit": "不导入"
     },
     "ManuscriptFinding": {
+      "chapter_number_gap": "章号跳号",
+      "chapter_number_repeated": "章号重复",
+      "chapter_number_out_of_order": "章号顺序颠倒",
       "encoding_mark": "编码标记",
       "encoding_unreadable": "无法解码的字符",
       "encoding_replacement": "旧编码字符转换",

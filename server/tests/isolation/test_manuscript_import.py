@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 import json
 import os
+import sys
 import tracemalloc
 from time import perf_counter
 from uuid import UUID, uuid4
@@ -9,12 +10,24 @@ from uuid import UUID, uuid4
 import pytest
 from httpx import ASGITransport, AsyncClient
 
-from app.services.manuscript_import import prepare, word_archive
+from app.api import manuscript_import
+from app.services.manuscript_import import prepare, word_archive, worker
+from app.services.manuscript_import.word_reader import MC
 from app.services.output_layouts import OutputLayouts
 from app.services.projects import project_writer
 from tests.accounts.test_auth import login
 from tests.isolation.test_isolation import create_project
 from tests.isolation.test_manuscript_reader import document, paragraph
+
+
+@pytest.fixture
+def inline_manuscript_reader(monkeypatch):
+    async def read(fields, data):
+        prepared = worker.prepare_input(fields, data)
+        worker.warn_difference(prepared)
+        return prepared
+
+    monkeypatch.setattr(manuscript_import, "run_reader", read)
 
 
 @pytest.fixture
@@ -65,6 +78,61 @@ async def scene_and_text(client, root, identifier):
     assert version["origin"] == version["saved_as"] == "imported"
     assert version["manifest"] is None
     return scene, version["content"]["text"]
+
+
+async def test_word_repeated_alternatives_are_read_and_reported(
+    client, manuscript_project
+):
+    newer, older = "字" * 900, "字词" * 450
+    markup = (
+        f'<w:p><w:r><mc:AlternateContent xmlns:mc="{MC[1:-1]}">'
+        f"<mc:Choice><w:t>{newer}</w:t></mc:Choice>"
+        f"<mc:Fallback><w:t>{older}</w:t></mc:Fallback>"
+        "</mc:AlternateContent></w:r></w:p>"
+    )
+    path = f"{manuscript_project[2]}/manuscript-import"
+    preview = await post_preview(
+        client, path, document(markup * 20), name="sample.docx"
+    )
+    report = preview["report"]
+    assert [
+        finding["text"]
+        for finding in report["findings"]
+        if finding["kind"] == "alternate_content"
+    ] == [older] * 20
+    assert report["figures"]["kept"] == len(newer) * 20
+    assert report["figures"]["difference"] == 0
+
+
+async def test_reader_deadline_kills_process_before_the_refusal(
+    app, client, manuscript_project, monkeypatch
+):
+    children = []
+    create = asyncio.create_subprocess_exec
+
+    async def observe(*args, **kwargs):
+        child = await create(*args, **kwargs)
+        children.append(child)
+        return child
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", observe)
+    monkeypatch.setattr(manuscript_import, "READER_TIMEOUT", 1)
+    path = f"{manuscript_project[2]}/manuscript-import"
+    with monkeypatch.context() as stalled:
+        stalled.setattr(
+            worker, "COMMAND", (sys.executable, "-c", "import time; time.sleep(30)")
+        )
+        response = await client.post(
+            f"{path}/preview", files=files("Sample", token=None)
+        )
+    assert response.status_code == 408, response.text
+    assert response.json()["error"]["code"] == "import.reader_timeout"
+    assert response.json()["error"]["params"] == {"seconds": 1}
+    assert len(children) == 1 and children[0].returncode is not None
+    assert (await client.get(f"{manuscript_project[2]}/scenes")).json() == []
+    assert not app.state.manuscript_slots.locked()
+    monkeypatch.setattr(manuscript_import, "READER_TIMEOUT", 60)
+    await post_preview(client, path, "Sample")
 
 
 async def test_preview_confirm_binds_exact_file_choices_project_and_owner(
@@ -169,7 +237,7 @@ async def test_preview_confirm_binds_exact_file_choices_project_and_owner(
 
 
 async def test_preview_reports_exact_difference_and_confirm_requires_it(
-    client, manuscript_project, monkeypatch, caplog
+    client, manuscript_project, monkeypatch, caplog, inline_manuscript_reader
 ):
     path = f"{manuscript_project[2]}/manuscript-import"
     source = "Chapter 1 Sample\nInvented removed words\nChapter 2 End\nBody"
@@ -270,7 +338,7 @@ async def test_import_can_be_removed_but_changed_marks_drafts_and_titles_stay(
 
 
 async def test_changed_encoding_changes_sample_and_keeps_project_empty(
-    client, manuscript_project, monkeypatch
+    client, manuscript_project
 ):
     source = "楔子\n窗邊".encode("big5")
     path = f"{manuscript_project[2]}/manuscript-import"
@@ -297,6 +365,13 @@ async def test_changed_encoding_changes_sample_and_keeps_project_empty(
         response = await client.post(f"{path}/preview", files=files(payload, name=name))
         assert response.status_code == 422
         assert response.json()["error"]["code"] == expected
+    assert (await client.get(f"{manuscript_project[2]}/scenes")).json() == []
+
+
+async def test_reader_safety_refusal_translates_at_the_api(
+    client, manuscript_project, monkeypatch, inline_manuscript_reader
+):
+    path = f"{manuscript_project[2]}/manuscript-import"
     monkeypatch.setattr(word_archive, "reader_safe", lambda: False)
     response = await client.post(
         f"{path}/preview",
@@ -514,7 +589,7 @@ async def test_heading_choices_recompute_preview_and_bind_confirmation(
 ):
     path = f"{manuscript_project[2]}/manuscript-import"
     source = (
-        "Chapter 1 Harbor\nOpen water\n第三回：他记得清清楚楚\n"
+        "Chapter 1 Harbor\nOpen water\n第三回他记得清清楚楚，\n"
         "Rain\nChapter 2 Dusk\nWind"
     )
     before = await post_preview(client, path, source)
@@ -530,7 +605,7 @@ async def test_heading_choices_recompute_preview_and_bind_confirmation(
     after = await post_preview(client, path, source, choices=choices)
     assert [item["heading"] for item in after["entries"]] == [
         "Chapter 1 Harbor",
-        "第三回：他记得清清楚楚",
+        "第三回他记得清清楚楚，",
     ]
     assert (
         await client.post(

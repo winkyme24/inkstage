@@ -291,6 +291,9 @@
       "omit": "Leave out"
     },
     "ManuscriptFinding": {
+      "chapter_number_gap": "Gap in chapter numbers",
+      "chapter_number_repeated": "Repeated chapter number",
+      "chapter_number_out_of_order": "Chapter number out of order",
       "encoding_mark": "Encoding marker",
       "encoding_unreadable": "Unreadable encoded character",
       "encoding_replacement": "Legacy encoding replacement",

@@ -1,7 +1,6 @@
 import hashlib
 import hmac
 import json
-import logging
 from collections import Counter
 from collections.abc import Callable
 from uuid import NAMESPACE_OID, UUID, uuid5
@@ -17,11 +16,9 @@ from app.services.manuscript_import.data import (
     Prepared,
 )
 from app.services.manuscript_import.reader import read_manuscript
-from app.services.manuscript_import.upload import Upload, parse_upload
+from app.services.manuscript_import.upload import parse_upload
 from app.services.output_data import LayoutMark
 from app.services.scene_data import VersionText, hash_text
-
-logger = logging.getLogger(__name__)
 
 
 def prepare(
@@ -33,7 +30,7 @@ def prepare(
     *,
     fallback_title: Callable[[ManuscriptEntryKind, int], str] | None = None,
     confirming: bool = False,
-) -> tuple[Prepared, Upload]:
+) -> Prepared:
     upload = parse_upload(payload, content_type)
     decoded = read_manuscript(upload.file, upload.filename, upload.encoding)
     visible = [block.text for block in decoded.blocks if block.structural]
@@ -74,18 +71,6 @@ def prepare(
     matching_token = upload.token is not None and hmac.compare_digest(
         upload.token, token
     )
-    mismatch = bool(
-        report.figures.difference
-        or report.entries_with_difference
-        or report.difference_outside_entries
-    )
-    if mismatch:
-        logger.warning(
-            "Manuscript reader difference kind=%s difference=%d entries=%d",
-            decoded.kind,
-            report.figures.difference,
-            len(report.entries_with_difference),
-        )
     parts = Counter(chapter.entry_id for chapter in chapters)
     seen: Counter[int] = Counter()
     scenes: list[PlannedScene] = []
@@ -146,7 +131,6 @@ def prepare(
             )
             versions.append(
                 {
-                    "scene_id": mark.scene_id,
                     "format": "prose",
                     "origin": "imported",
                     "saved_as": "imported",
@@ -156,33 +140,29 @@ def prepare(
                     "content": version.model_dump(mode="json"),
                     "char_count": len(chapter.text),
                     "text_hash": hash_text(chapter.text),
-                    "manifest": {
-                        "import_mark_hash": hash_text(mark.model_dump_json()),
-                        "import_chapter": plan.entry_id if chapter.numbered else None,
-                    },
-                    "import_id": preview.import_id,
                 }
             )
     return Prepared(
-        preview,
-        chapters,
-        front,
-        marks,
-        versions,
-        {chapter.entry_id for chapter in chapters if chapter.numbered},
-        hashlib.sha256(claims).hexdigest(),
-        matching_token,
-    ), upload
+        preview=preview,
+        front_matter=front,
+        marks=marks,
+        versions=versions,
+        numbered_entries={chapter.entry_id for chapter in chapters if chapter.numbered},
+        claims_hash=hashlib.sha256(claims).hexdigest(),
+        matching_token=matching_token,
+        submitted_token=upload.token,
+        accepted_difference=upload.accepted_difference,
+    )
 
 
-def check_acceptance(report: ImportReport, upload: Upload) -> None:
+def check_acceptance(report: ImportReport, accepted_difference: int | None) -> None:
     difference = report.figures.difference
     if (
         difference
         or report.entries_with_difference
         or report.difference_outside_entries
-        or upload.accepted_difference is not None
-    ) and upload.accepted_difference != difference:
+        or accepted_difference is not None
+    ) and accepted_difference != difference:
         raise AppError("import.difference_unaccepted", 422, {"difference": difference})
 
 

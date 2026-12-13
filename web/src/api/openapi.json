@@ -4664,6 +4664,9 @@
       },
       "ManuscriptFinding": {
         "enum": [
+          "chapter_number_gap",
+          "chapter_number_repeated",
+          "chapter_number_out_of_order",
           "contents",
           "encoding_mark",
           "encoding_unreadable",

@@ -2653,7 +2653,7 @@ export interface components {
         /** @enum {string} */
         ManuscriptEntryKind: "chapter" | "front" | "volume_head";
         /** @enum {string} */
-        ManuscriptFinding: "contents" | "encoding_mark" | "encoding_unreadable" | "encoding_replacement" | "markdown_marker" | "doubtful_heading" | "heading_break" | "heading_separator" | "undefined_symbol" | "undefined_number" | "added_number" | "emphasis" | "footnote" | "endnote" | "comment" | "table" | "object" | "text_box" | "ruby" | "tracked_change" | "deleted_text" | "hidden_text" | "manual_break" | "link" | "field_instruction" | "empty_field" | "header_footer" | "control_break" | "control_removed" | "unknown_element" | "alternate_content" | "paragraph_cut" | "corrected_heading" | "excluded" | "sections";
+        ManuscriptFinding: "chapter_number_gap" | "chapter_number_repeated" | "chapter_number_out_of_order" | "contents" | "encoding_mark" | "encoding_unreadable" | "encoding_replacement" | "markdown_marker" | "doubtful_heading" | "heading_break" | "heading_separator" | "undefined_symbol" | "undefined_number" | "added_number" | "emphasis" | "footnote" | "endnote" | "comment" | "table" | "object" | "text_box" | "ruby" | "tracked_change" | "deleted_text" | "hidden_text" | "manual_break" | "link" | "field_instruction" | "empty_field" | "header_footer" | "control_break" | "control_removed" | "unknown_element" | "alternate_content" | "paragraph_cut" | "corrected_heading" | "excluded" | "sections";
         /** ManuscriptImportSummary */
         ManuscriptImportSummary: {
             /** Chapter Count */
