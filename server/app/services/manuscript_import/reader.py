@@ -17,6 +17,7 @@ from app.services.manuscript_import.reader_data import (
     ManuscriptKind,
     ReaderPlan,
     SourcePlace,
+    characters,
 )
 from app.services.manuscript_import.word_reader import read_word
 
@@ -240,6 +241,7 @@ def read_plan(
             replace(chapter, text=chapter.text if confirming else "", source_blocks=())
             for chapter in chapters
         ],
+        [characters(chapter.text) for chapter in chapters],
         front,
         decoded.heading_candidates,
     )

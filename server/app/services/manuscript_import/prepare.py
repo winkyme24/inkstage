@@ -75,7 +75,9 @@ def prepare(
     parts = Counter(chapter.entry_id for chapter in chapters)
     seen: Counter[int] = Counter()
     scenes: list[PlannedScene] = []
-    for position, chapter in enumerate(chapters, 1):
+    for position, (chapter, character_count) in enumerate(
+        zip(chapters, manuscript.scene_characters, strict=True), 1
+    ):
         seen[chapter.entry_id] += 1
         title = chapter.title
         if title is None:
@@ -92,7 +94,7 @@ def prepare(
                 parts=parts[chapter.entry_id],
                 position=position,
                 place=chapter.place,
-                characters=characters(chapter.text),
+                characters=character_count,
             )
         )
     front_ids = {

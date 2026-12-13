@@ -185,6 +185,8 @@ async def test_word_process_is_reused_then_reaped(
     )
     assert first["sample"][0] == "First sample"
     assert second["sample"][0] == "Second sample"
+    assert first["scenes"][0]["characters"] == len("First sample")
+    assert second["scenes"][0]["characters"] == len("Second sample")
     assert len(children) == 1
     await asyncio.wait_for(children[0].wait(), timeout=10)
 

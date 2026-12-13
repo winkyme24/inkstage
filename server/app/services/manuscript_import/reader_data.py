@@ -221,5 +221,6 @@ class ReaderPlan:
     entries: list[EntryPreview]
     report: ImportReport
     chapters: list[Chapter]
+    scene_characters: list[int]
     front_matter: list[str]
     heading_candidates: list[HeadingCandidate]
