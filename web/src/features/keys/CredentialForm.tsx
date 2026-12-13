@@ -81,6 +81,7 @@ export function CredentialForm({
   const id = useId();
   const form = useRef<HTMLFormElement>(null);
   const secret = useRef<HTMLInputElement>(null);
+  const serviceChoice = useRef<HTMLSelectElement>(null);
   const resultRegion = useRef<HTMLDivElement>(null);
   const resultArea = useRef<HTMLDivElement>(null);
   const activeTest = useRef<AbortController | null>(null);
@@ -120,7 +121,11 @@ export function CredentialForm({
   });
   const needsKey = !saved || replacing;
   const setup = presentation === "setup";
-  const TestAction = setup ? "button" : bothPassed && onClose ? QuietAction : PrimaryAction;
+  const TestAction = setup
+    ? "button"
+    : bothPassed && onClose
+      ? QuietAction
+      : PrimaryAction;
   const canTest =
     enabled && (needsKey || (saved.status !== "invalid" && !saved.unreadable));
   const hasUnpricedModel =
@@ -170,6 +175,10 @@ export function CredentialForm({
   useEffect(() => {
     if (replacing) secret.current?.focus();
   }, [replacing]);
+
+  useEffect(() => {
+    if (setup) serviceChoice.current?.focus();
+  }, [setup]);
 
   function choosePreset(index: string) {
     setPresetIndex(index);
@@ -413,12 +422,19 @@ export function CredentialForm({
                 : undefined
             }
             label={setup ? t("keys:provider") : t("keys:preset")}
-            hint={presetsLoading ? t("common:loading") : undefined}
+            hint={
+              presetsLoading
+                ? t("common:loading")
+                : setup
+                  ? t("setup:keySkipHelp")
+                  : undefined
+            }
             error={presetsError}
             control={(props) => (
               <div className={styles.preset}>
                 <select
                   {...props}
+                  ref={serviceChoice}
                   value={setup ? setupService : presetIndex}
                   disabled={busy || testing}
                   onChange={(event) => {
@@ -807,6 +823,13 @@ export function CredentialForm({
               )
             );
           })}
+          {setup &&
+            testFinished &&
+            tiers.some((tier) => results[tier]?.state === "failed") && (
+              <p className={styles.setupResultHelp}>
+                {t("setup:keyContinueHelp")}
+              </p>
+            )}
         </div>
         <div className={styles.actions}>
           {onClose && !bothPassed && (

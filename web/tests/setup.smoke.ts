@@ -100,10 +100,9 @@ test("starts in an empty installation and creates the first outline node", async
     await chooseInterface("zh-CN", "添加模型密钥");
     await page.setViewportSize({ width: 1366, height: 768 });
     await page.getByLabel("服务").selectOption("openai_compatible");
-    await page.getByLabel("接口地址").fill("https://models.example.test/v1");
+    await page.getByLabel("接口地址").fill("https://127.0.0.1:9/v1");
     await capture("zh-compatible-key");
     await page.setViewportSize({ width: 1920, height: 1080 });
-    await page.getByLabel("服务").selectOption({ label: "OpenAI" });
     await page.getByLabel("模型密钥").fill("invented-setup-smoke-key");
     await page.getByLabel("快档模型").fill("sample-fast");
     await page.getByLabel("强档模型").fill("sample-strong");
@@ -136,23 +135,36 @@ test("starts in an empty installation and creates the first outline node", async
       }
     });
     await page.getByRole("button", { name: "保存并测试" }).click();
-    await expect(page.getByText(/请检查模型名/u)).toBeVisible();
+    await expect(page.getByText(/通过 · \$0\.0001/u)).toBeVisible();
+    await expect(
+      page.getByText("可以继续，未通过的档位稍后再试。"),
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "先跳过" })).toHaveCount(0);
     await capture("zh-model-results");
     await page.setViewportSize({ width: 1366, height: 768 });
     await capture("zh-model-results-1366");
     await page.setViewportSize({ width: 1920, height: 1080 });
     await page.unroute(endpoint);
-    await page.getByRole("button", { name: "下一步" }).press("Enter");
-  } else {
-    await page.getByRole("button", { name: "先跳过" }).click();
-    await expect(page.getByText("已跳过", { exact: true })).toBeVisible();
+    const credentials = await page.request.get(origin + "/api/me/credentials");
+    const [fixture] =
+      (await credentials.json()) as components["schemas"]["CredentialOutput"][];
+    expect(fixture?.id).toBeTruthy();
+    expect(
+      await page.request.delete(origin + "/api/me/credentials/" + fixture!.id),
+    ).toBeOK();
+    await page.reload();
   }
+  await expect(page.getByLabel("服务")).toBeFocused();
+  await page.getByRole("button", { name: "先跳过" }).click();
+  await expect(page.getByText("已跳过", { exact: true })).toBeVisible();
 
   await expect(
     page.getByRole("heading", { name: "第一个项目", exact: true }),
   ).toBeVisible();
   const projectName = page.getByLabel("项目名称");
   if (output) {
+    await projectName.fill("纸桥来信");
+    await capture("zh-project-after-skip");
     await page.setViewportSize({ width: 1366, height: 768 });
     await chooseInterface("en", "First project");
     await page.getByLabel("Project name").fill("纸桥来信");

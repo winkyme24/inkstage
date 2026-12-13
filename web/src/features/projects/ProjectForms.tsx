@@ -10,6 +10,7 @@ import { useApi } from "../../shell/api-context";
 import { projectPath } from "../../shell/last-project";
 import { useScreenForm } from "./form";
 import { writingLanguages } from "./languages";
+import { bundleLabels, DroppedReferences } from "./import-report";
 import styles from "./Projects.module.css";
 
 type ProjectInput = components["schemas"]["ProjectCreate"];
@@ -199,39 +200,6 @@ export function ProjectNameDialog({
   );
 }
 
-async function bundleLabels(file: File) {
-  const names = new Map<string, string>();
-  let projectName: string | undefined;
-  try {
-    const bundle: unknown = JSON.parse(await file.text());
-    if (!bundle || typeof bundle !== "object") return { names };
-    const fields = bundle as Record<string, unknown>;
-    if (
-      typeof fields.project === "object" &&
-      fields.project &&
-      "name" in fields.project &&
-      typeof fields.project.name === "string"
-    )
-      projectName = fields.project.name;
-    for (const collection of [fields.entities, fields.outline_nodes]) {
-      if (!Array.isArray(collection)) continue;
-      for (const record of collection) {
-        if (
-          !record ||
-          typeof record !== "object" ||
-          typeof record.id !== "string"
-        )
-          continue;
-        const name = record.name ?? record.title;
-        if (typeof name === "string") names.set(record.id, name);
-      }
-    }
-  } catch {
-    // The server already imported the bundle; reference IDs still identify omissions.
-  }
-  return { names, projectName };
-}
-
 export function ProjectImportDialog({
   close,
   changed,
@@ -414,39 +382,7 @@ function ImportResultDetails({
           )}
         </Notice>
       </div>
-      {data.dropped_references.length > 0 && (
-        <FormSection title={t("projects:droppedTitle")}>
-          <ul>
-            {data.dropped_references.map(({ record, field, target }, index) => {
-              const values = {
-                record: names.get(record) ?? record.slice(0, 8),
-                field,
-                target: names.get(target) ?? target.slice(0, 8),
-              };
-              const relation = /(?:^|\.)relations\.(\d+)\.entity_id$/u.exec(
-                field,
-              );
-              const card = /^entity_ids\.(\d+)$/u.exec(field);
-              const message = relation
-                ? t("projects:droppedRelation", {
-                    ...values,
-                    number: Number(relation[1]) + 1,
-                  })
-                : card
-                  ? t("projects:droppedCard", {
-                      ...values,
-                      number: Number(card[1]) + 1,
-                    })
-                  : field.endsWith(".parent_place_id")
-                    ? t("projects:droppedLocation", values)
-                    : field === "parent_id"
-                      ? t("projects:droppedParent", values)
-                      : t("projects:dropped", values);
-              return <li key={record + field + target + index}>{message}</li>;
-            })}
-          </ul>
-        </FormSection>
-      )}
+      <DroppedReferences references={data.dropped_references} names={names} />
     </>
   );
 }

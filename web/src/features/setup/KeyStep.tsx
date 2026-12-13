@@ -26,14 +26,16 @@ export function KeyStep({ next }: { next: (skipped: boolean) => void }) {
         onSaved={() => setSaved(true)}
       />
       <div className={styles.actions}>
-        <button
-          type="button"
-          className={styles.quiet}
-          disabled={busy}
-          onClick={advance}
-        >
-          {t("setup:skip")}
-        </button>
+        {!saved && (
+          <button
+            type="button"
+            className={styles.quiet}
+            disabled={busy}
+            onClick={advance}
+          >
+            {t("setup:skip")}
+          </button>
+        )}
         <button
           type="button"
           className={styles.primary}

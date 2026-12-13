@@ -6,8 +6,11 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { expect, it, vi } from "vitest";
 import type { components } from "../src/api/schema";
+import { ImportedProjectNotice } from "../src/features/projects/public";
 import "../src/features/setup/setup.route";
 import { captureSetupToken } from "../src/shell/setup-token";
+import { registerShellRoute } from "../src/shell/routes";
+import { useProject } from "../src/shell/project-context";
 import {
   account,
   accessible,
@@ -41,6 +44,14 @@ const savedCredential = {
 } satisfies components["schemas"]["CredentialOutput"];
 
 useTestServer();
+
+registerShellRoute({
+  path: "/p/:project",
+  Component: function ImportedOutline() {
+    const project = useProject();
+    return <ImportedProjectNotice key={project.id} projectId={project.id} />;
+  },
+});
 
 function reads(key = false, hasProject = false) {
   server.use(
@@ -123,10 +134,9 @@ it("keeps a resumed key step open to show both tests after the saved key appears
   );
   await renderWithProviders({ path: "/setup" });
   const author = userEvent.setup();
-  await author.selectOptions(
-    await screen.findByLabelText("Provider"),
-    "openai",
-  );
+  const provider = await screen.findByLabelText("Provider");
+  expect(provider).toHaveFocus();
+  await author.selectOptions(provider, "openai");
   await author.type(screen.getByLabelText("API key"), "invented-key-fixture");
   await author.type(screen.getByLabelText("Fast model"), "sample-fast");
   await author.type(screen.getByLabelText("Strong model"), "sample-strong");
@@ -135,6 +145,9 @@ it("keeps a resumed key step open to show both tests after the saved key appears
     expect(screen.getAllByText(/Passed · Cost unknown/u)).toHaveLength(2),
   );
   expect(testModel).toHaveBeenCalledTimes(2);
+  expect(
+    screen.queryByRole("button", { name: "Skip for now" }),
+  ).not.toBeInTheDocument();
   expect(
     screen.getByRole("heading", { name: "Add a model key" }),
   ).toBeVisible();
@@ -262,13 +275,22 @@ it("lets an existing account dismiss the offer and resume project setup without 
     await screen.findByRole("button", { name: "Import project file" }),
   );
   const dialog = within(screen.getByRole("dialog"));
+  const bundle = {
+    outline_nodes: [{ id: "sample-node", title: "Sample node" }],
+  };
   const importRequest = vi.fn(async ({ request }: { request: Request }) => {
-    expect(await request.json()).toEqual({ example: true });
+    expect(await request.json()).toEqual(bundle);
     return HttpResponse.json(
       {
         project_id: project.id,
         counts: {},
-        dropped_references: [],
+        dropped_references: [
+          {
+            record: "sample-node",
+            field: "entity_ids.0",
+            target: "missing-card",
+          },
+        ],
       } satisfies components["schemas"]["ImportResult"],
       { status: 201 },
     );
@@ -276,7 +298,7 @@ it("lets an existing account dismiss the offer and resume project setup without 
   server.use(http.post(url("/api/projects/import"), importRequest));
   await author.upload(
     dialog.getByLabelText("Project file"),
-    new NodeFile(['{"example":true}'], "sample.json", {
+    new NodeFile([JSON.stringify(bundle)], "sample.json", {
       type: "application/json",
     }) as unknown as File,
   );
@@ -284,6 +306,7 @@ it("lets an existing account dismiss the offer and resume project setup without 
     dialog.getByRole("button", { name: "Import project file" }),
   );
   expect(await screen.findByText(project.name)).toBeVisible();
+  expect(await screen.findByText(/Sample node.*missing-/u)).toBeVisible();
   expect(importRequest).toHaveBeenCalledTimes(1);
   expect(submit).not.toHaveBeenCalled();
 });

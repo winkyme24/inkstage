@@ -66,6 +66,8 @@ def main() -> None:
         )
         if setup:
             os.environ["INKSTAGE_SETUP_TOKEN"] = token
+            # The compatible-service fixture points at loopback and is mocked in Chromium.
+            os.environ["INKSTAGE_ALLOW_PRIVATE_BASE_URLS"] = "true"
         command.upgrade(Config(str(SERVER_DIR / "alembic.ini")), "head")
         if not setup:
             args = parser().parse_args(["create-admin", "--email", email])

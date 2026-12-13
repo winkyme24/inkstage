@@ -107,7 +107,7 @@ function SetupScreen({
     }
   }, [user, active, loadingOrFailed, key.data, project.data, step]);
   useEffect(() => {
-    title.current?.focus();
+    if (step !== "key" || loadingOrFailed) title.current?.focus();
   }, [step, loadingOrFailed]);
   if (user && !active && key.data === true && project.data === true)
     return <Navigate to="/projects" replace />;

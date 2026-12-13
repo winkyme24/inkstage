@@ -9,6 +9,7 @@ import { Field } from "../../shared/Fields";
 import { Notice } from "../../shared/Notice";
 import { useApi } from "../../shell/api-context";
 import { projectPath } from "../../shell/last-project";
+import { rememberDroppedReferences } from "../projects/public";
 import { useSetupForm } from "./useSetupForm";
 import styles from "./Setup.module.css";
 
@@ -69,7 +70,10 @@ function ImportProject({
               body: {},
               bodySerializer: () => file,
             });
-            if (data) openProject(data.project_id);
+            if (data) {
+              await rememberDroppedReferences(data, file);
+              openProject(data.project_id);
+            }
           } finally {
             refresh();
           }

@@ -198,3 +198,7 @@
   order: 2;
   margin-block-end: var(--space-0);
 }
+
+.setupResultHelp {
+  font-size: var(--text-result);
+}

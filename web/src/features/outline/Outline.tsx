@@ -23,6 +23,7 @@ import type { Draft, DraftStore } from "../../shared/draft-store";
 import { useApi } from "../../shell/api-context";
 import { useProject } from "../../shell/project-context";
 import { useSignedInUser } from "../../shell/user-context";
+import { ImportedProjectNotice } from "../projects/public";
 import { NodeEditor } from "./NodeEditor";
 import { OutlineTree } from "./OutlineTree";
 import type { EditTarget } from "./OutlineTree";
@@ -453,6 +454,7 @@ export function Outline() {
         tree.isPending ? "loading" : tree.isFetching ? "refreshing" : "ready"
       }
     >
+      <ImportedProjectNotice key={project.id} projectId={project.id} />
       <FoldingDetails
         layout="outline"
         showCover={cover}
