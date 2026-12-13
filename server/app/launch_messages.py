@@ -23,8 +23,11 @@ MESSAGES = {
             "Add your previous model keys again in Model keys."
         ),
         "bad_key_file": (
-            "Cannot use {path}. Fix access to the file or move it aside "
-            "before starting again."
+            "Inkstage cannot use the master key file at {path}. "
+            "Restore a working copy if you have one. Otherwise, move the file to a "
+            "safe place and start Inkstage again. Inkstage will create a new master "
+            "key. Your manuscripts will stay in place. Open Model keys and enter "
+            "your model keys again."
         ),
         "bad_key_env": "The configured master keys are invalid.",
         "key_missing": "No key was found at {path}. Keep the database copy.",
@@ -74,7 +77,7 @@ MESSAGES = {
         ),
         "empty_prompt": "Type EMPTY and press Enter to start with an empty database. ",
         "empty_word": "empty",
-        "empty_refused": "Start normally to keep the existing database.",
+        "empty_refused": "Empty start cancelled. Open Restore Inkstage to find a copy.",
         "empty_confirmed": "Starting with an empty database as requested.",
         "recover_damaged": "Use Restore Inkstage when you have a verified copy.",
         "migration": "The data upgrade failed at {path}. Keep the file and retry.",
@@ -135,18 +138,20 @@ MESSAGES = {
         "config": "请检查 {path} 和以 INKSTAGE 开头的环境设置，再启动墨台。",
         "config_home": "请检查墨台主目录是否可用，再启动墨台。",
         "data": "无法准备 {path}，请检查磁盘空间和文件夹是否可写。",
-        "web": "程序网页文件不完整，请重新解压安装包或重新构建网页。",
-        "new_key": "正在准备首次启动，请保持窗口打开。",
+        "web": "墨台的网页文件不完整，请重新解压墨台程序。",
+        "new_key": "已生成新的主密钥，请保持窗口打开。",
         "lost_key": (
-            "主密钥文件缺失，已创建新密钥。作品仍可使用。"
-            "请在「模型密钥」中重新添加以前保存的密钥。"
+            "找不到原来的主密钥文件，已生成新密钥。稿件仍在。"
+            "请打开「模型密钥」，重新填写以前用过的模型密钥。"
         ),
         "bad_key_file": (
-            "无法读取或验证 {path}，请保留它，并从自己的备份复制正确的密钥再试。"
+            "墨台无法使用主密钥文件 {path}。如果有可用的备份，请用备份替换这个文件。"
+            "如果没有备份，请把这个文件移到别处保管，再启动墨台。墨台会生成新的主密钥。"
+            "稿件仍在。启动后，请打开「模型密钥」，重新填写以前用过的模型密钥。"
         ),
         "bad_key_env": "主密钥设置无效，请检查 INKSTAGE_MASTER_KEYS 后重试。",
-        "key_missing": "找不到 {path}；可继续使用已保存的数据库副本。",
-        "key_repaired": "已将 {path} 限制为当前账号可访问，可继续使用墨台。",
+        "key_missing": "找不到主密钥文件 {path}，请保留数据库副本。",
+        "key_repaired": "已修正 {path} 的权限，现在只有你的系统账号可以访问它。",
         "origins": "允许来源与公开网址不一致，请检查 INKSTAGE_ALLOWED_ORIGINS。",
         "cookies": "登录设置与公开网址不一致，请检查 INKSTAGE_COOKIE_SECURE。",
         "network": "墨台正在监听本机以外的连接。请在前置代理配置 TLS 和登录限流。",
@@ -162,8 +167,9 @@ MESSAGES = {
         "running": "墨台已在 {url} 运行。",
         "running_other_version": "当前窗口运行的是另一个版本，请关闭它再启动此版本。",
         "ready": (
-            "墨台网址为 {url}，数据位于 {data}。请保持窗口打开，关闭窗口即可停止。"
-            "可使用「备份」另存副本。"
+            "墨台已启动，网址是 {url}。你的数据保存在 {data}。"
+            "使用时请保持这个窗口打开，关闭窗口即可退出。"
+            "要把副本存到别处，请打开「备份」。"
         ),
         "browser": "无法打开浏览器。请再次启动墨台以重试。",
         "startup": "墨台无法启动，请保留 {path} 中的文件并重试。",
@@ -182,12 +188,12 @@ MESSAGES = {
         "choose_empty": "请打开「恢复墨台」还原副本，或在启动窗口中选择从空白开始。",
         "empty_prompt": "如要从空白开始，请输入「空白」并按回车。 ",
         "empty_word": "空白",
-        "empty_refused": "请正常启动墨台，以继续使用现有数据库。",
-        "empty_confirmed": "将按你的选择从空白开始，请在浏览器中完成设置。",
+        "empty_refused": "已取消从空白开始。可以先打开「恢复墨台」查看可用的副本。",
+        "empty_confirmed": "墨台将从空白开始。启动后，请在浏览器中完成设置。",
         "recover_damaged": "如有校验通过的副本，请打开「恢复墨台」。",
         "migration": "升级 {path} 时出错，请保留文件并重试。",
         "migration_copy": "升级数据时出错，请保留校验通过的副本 {path}。",
-        "backup_ok": "已将校验通过的数据库备份写入 {path}。",
+        "backup_ok": "备份已保存至 {path}，并已验证可以读取。",
         "backup_failed": (
             "无法在 {path} 保存校验通过的副本，请检查空间、文件夹和源文件。"
         ),
@@ -209,8 +215,8 @@ MESSAGES = {
         "restore_choice_invalid": "请重新打开「恢复墨台」并输入列表中的编号。",
         "restore_invalid": "副本 {path} 校验未通过，请选择其他副本。",
         "restore_failed": "无法在 {path} 准备恢复，请检查空间及文件夹是否可写。",
-        "restore_pending": "恢复在 {path} 暂停，请关闭占用数据的程序后重试。",
-        "restore_ok": "数据已就位，原文件保存在 {path}，可以启动墨台。",
+        "restore_pending": "恢复尚未完成，文件在 {path}。请关闭占用数据的程序后重试。",
+        "restore_ok": "恢复完成，可以启动墨台。恢复前的文件保存在 {path}。",
         "no_admin": "找不到管理员，请先完成首次设置。",
         "password": "新的管理员密码：",
         "signin_email": "请使用 {email} 登录。",
