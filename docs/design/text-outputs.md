@@ -96,11 +96,11 @@ The stored text is what a Chinese screenwriter would type, and the author edits 
 场景：渡口　夜　外
 △ 雨。渡船系在桩上，船头一盏风灯。
 △ 沈砚收了伞，站在栈桥尽头。
-老周：（不抬头）今晚不开船。
+船工（不抬头）：今晚不开船。
 沈砚：我不过河。我等人。
 ```
 
-A line that begins with `场景：` is a scene line. A line in `【…】` is a transition or a note. A line `name：words`, with an optional `（…）` after the name, is speech **only if** the part before the colon is a known person of the project (a card's name or alias, or a speaker already used in this script) or is at most six characters with no punctuation. Everything else is action; the leading `△` is kept if present and added on export if not. So `墙上贴着：明日封江` is action. A line the reader is unsure about (a colon, no `△`, a name it does not know) is listed for the author in the screenplay's report. The reader never fails: a line it cannot place is action.
+A line that begins with `场景：` is a scene line. A line in `【…】` is a transition or a note. Speech uses `name：words` or `name（direction）：words`. The reader also accepts half-width parentheses and the older `name：（direction）words` form. It keeps the parenthesized text as the direction and tests the bare name. A known person (a card's name or alias, or a speaker already used in this script) or a name of at most six characters with no punctuation is speech. Everything else is action; the leading `△` is kept if present and added on export if not. So `墙上贴着：明日封江` is action. A line the reader is unsure about (a colon, no `△`, a name it does not know) is listed for the author in the screenplay's report. The reader never fails: a line it cannot place is action.
 
 Scene numbers, the list of people in a scene and the layout are produced at export.
 
@@ -337,6 +337,7 @@ The acceptance test of the import task: import a file, export plain text with in
 - **From:** the scene's chosen prose text. A scene without one cannot be adapted.
 - **How:** the tool `screenplay_adapt`, one model call per scene, catalogue role `screenplay.writer`, `strong` tier by default. A run may cover up to ten scenes, one call after another, each stored as it ends; cancel stops between or inside a call exactly as in the workbench.
 - **Budget in a run of several.** Before the run starts, scenes that have reached their budget are named in one question: adapt them too, or skip them. The run never stops to ask.
+- **Room for the whole scene.** Each call uses the chosen prose length and the same output-token calculation and model selection as revise. Preview and enqueue return 409 if every selected scene that would be adapted exceeds model capacity. In a mixed batch, preview lists the scenes that exceed capacity and enqueue requires explicit confirmation to skip them. Sources deleted or erased before their call are skipped. A response that reaches the cap is kept as an unfinished version with a remark.
 - **Result:** a version of the scene with `format = screenplay`, origin `generated`, and the id of the prose version it was made from. It appears in the same compare view as prose versions do, beside the prose.
 - **Editing:** the screenplay has its own working draft (one per scene and format), saved, replaced, chosen and protected in two windows by the workbench's rules without exception. `scene_revise` works on a screenplay version too, with the screenplay's system prompt.
 - **Choosing:** a second pointer, per scene and form. The prose choice and the screenplay choice are independent.
@@ -409,7 +410,7 @@ The marks are a JSON list and not a table because they are one document with one
 | `scene_versions.origin` gains `imported`; `saved_as` gains `imported`; a nullable `import_id` | T4 (the decision) |
 | `scene_drafts` gains `format` and is unique on `(scene_id, format)`. The reviewer and the coordinator agreed to put this into S1a; T0 then only adds the second format's value | T5 |
 | `scene_versions.format` gains `screenplay`; a nullable `source_version_id` (same scene) | T5, T7 |
-| the anchor of a run stays `{scene_id}`; the tool says which format | — |
+| A screenplay adaptation run accepts `{scene_ids}` for a batch. The run retains scene ids for its call receipts, including after erasure. Other scene runs keep `{scene_id}` | T4 |
 
 ### Bundle
 **T0 owns `format_version` 3, complete:** layouts with their settings of both forms, their marks (scene ids remapped; a mark whose scene is not in the bundle is dropped and reported) and their act records (a record naming a scene that is not in the bundle is dropped, without a report, since it is not the author's text), adaptations, screenplay versions and drafts with `source_version_id` remapped, and the origin `imported`. No later task of this design changes what version 3 means; a later need gets version 4. Versions 1 and 2 still import. `import_id` is not exported.
@@ -481,7 +482,8 @@ Invented sample: a book titled 寒江录 with two volumes, 第一回　渡口夜
 - `GET /api/projects/{id}/outputs/{form}/export?format=…&from=…&to=…` (the file; the report's counts in response headers).
 - `POST /api/projects/{id}/manuscript-import/preview` (file, encoding, and the choices once the author has made any) and `POST …/manuscript-import` (file, encoding, choices, the preview's token, and the accepted difference if there is one); `DELETE …/manuscript-import/{import_id}`.
 - The workbench's scene routes that move, delete, restore or create a scene return `layout_changes` (T1).
-- Screenplay: the workbench's version, draft and choice routes take `format`; `PUT` and `DELETE /scenes/{id}/adaptations/{form}/chosen`; `POST /scenes/{id}/adaptations/{form}/checked`; runs with the tool `screenplay_adapt` and a list of scene ids.
+- Screenplay: the workbench's version, draft and choice routes take `format`. `GET /scenes/{id}/adaptations/screenplay` gives the chosen adaptation's state and doubtful line numbers. Use `PUT` and `DELETE /scenes/{id}/adaptations/screenplay/chosen` for its choice and `POST /scenes/{id}/adaptations/screenplay/checked` with the two version ids the author checked.
+- `POST /assist/runs/screenplay-preview` takes `scene_ids`. Enqueue uses `screenplay_adapt` and `anchor: {scene_ids}`. The preview reports the cap of each planned call and lists any scenes that exceed capacity in `no_room`. A batch question returns one confirmation and identifies the affected scenes by id. Resubmit the same selection with the confirmation. Use `skip_no_room` to approve omitting the scenes with insufficient capacity and `skip_over_budget` to omit scenes named in the budget question.
 
 Every route is owner-scoped and in the isolation suite. No manuscript, layout or screenplay text is logged.
 
@@ -534,7 +536,7 @@ Versioned files in `server/app/prompts/`, in English; the model answers in the p
 
 **`_screenwriter.md`** (system)
 ```
-version: 1
+version: 2
 
 You adapt scenes of an author's own novel into screenplay form. The author decides
 everything; what you write is a candidate the author will compare and rewrite.
@@ -565,7 +567,7 @@ Form. Write plain text in these line forms and no others:
 - An action line: △ then what is seen or heard, in the present tense, one beat per line.
   Every action line begins with △, also when it contains a colon.
 - A spoken line: the speaker's name exactly as given in PEOPLE, a full-width colon, then
-  the words. A manner or a small action may follow the name in full-width parentheses.
+  the words. Put a direction after the name and before the colon, as in 船工（低声）：等一等。
 - A transition or a note for the reader of the script, only where needed, in 【 】.
 Do not number scenes, do not list the people of a scene, and add no title.
 

@@ -9,10 +9,14 @@ export type Destination =
   | { scope: "project" }
   | { scope: "node"; node_id: string }
   | { scope: "entities"; entity_id: string[] };
-export type ExportOptions = Destination & {
-  format: ExportQuery["format"];
-  history?: boolean;
-};
+export type ExportOptions =
+  | (Destination & { format: ExportQuery["format"]; history?: boolean })
+  | {
+      scope: "scenes";
+      scene_id: string[];
+      format: "markdown";
+      history?: never;
+    };
 
 const exportPath = "/api/projects/{project_id}/export";
 const exceedsHeader = "Inkstage-Import-Exceeds";
@@ -27,6 +31,9 @@ export function exportAddress(projectId: string, options: ExportOptions) {
   if (options.scope === "node") query.set("node_id", options.node_id);
   if (options.scope === "entities") {
     for (const id of options.entity_id) query.append("entity_id", id);
+  }
+  if (options.scope === "scenes") {
+    for (const id of options.scene_id) query.append("scene_id", id);
   }
   return (
     exportPath.replace("{project_id}", encodeURIComponent(projectId)) +

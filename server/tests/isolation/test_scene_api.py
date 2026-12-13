@@ -1,5 +1,7 @@
 from uuid import UUID
 
+from sqlalchemy import event
+
 from app.core.user_text import STORED_TEXT
 from app.services.scene_data import ScenePlan, VersionText
 from app.services.scene_versions import SceneVersions
@@ -29,6 +31,44 @@ async def make_scene(client, project_id, title="Example", *, placed=False):
         status=201,
         json={"title": title, "placement": {"placed": placed}},
     )
+
+
+async def test_scene_list_counts_chosen_characters_in_one_query(
+    app, client, configured
+):
+    project = configured[1]
+
+    async def choose(text):
+        scene = await make_scene(client, project)
+        url = f"{path(project)}/{scene['id']}"
+        await send(client, "PUT", f"{url}/draft", json={"revision": 0, "text": text})
+        result = await send(client, "PUT", f"{url}/chosen", json={"draft_revision": 1})
+        assert result["chosen_char_count"] == len(text)
+        return scene["id"]
+
+    async def list_and_count():
+        queries = []
+
+        def record_query(
+            _conn, _cursor, statement, _parameters, _context, _executemany
+        ):
+            if "FROM scene_versions" in statement:
+                queries.append(statement)
+
+        bind = app.state.session_factory.kw["bind"].sync_engine
+        event.listen(bind, "before_cursor_execute", record_query)
+        try:
+            scenes = await send(client, "GET", path(project))
+        finally:
+            event.remove(bind, "before_cursor_execute", record_query)
+        assert len(queries) == 1
+        return {scene["id"]: scene["chosen_char_count"] for scene in scenes}
+
+    first = await choose("纸舟🌙")
+    assert await list_and_count() == {first: 3}
+    unchosen = (await make_scene(client, project))["id"]
+    second = await choose("Rain")
+    assert await list_and_count() == {first: 3, unchosen: None, second: 4}
 
 
 async def test_scene_drafts_conflicts_choices_and_erase(client, configured, caplog):
@@ -215,9 +255,9 @@ async def test_assembly_report_and_markdown_include_all_four_cases(
         and "Unplaced private draft" not in response.text
     )
     assert "Not chosen yet" in response.text
-    assert "Not placed in the order yet" in response.text
-    assert "The chosen text is unfinished" in response.text
-    assert "Choose the draft to export it" in response.text
+    assert "Unplaced" in response.text
+    assert "Not finished" in response.text
+    assert "The export uses the chosen text." in response.text
     assert "Unplaced draft only" in response.text
     subset = await client.get(
         export,
@@ -230,6 +270,55 @@ async def test_assembly_report_and_markdown_include_all_four_cases(
     assert subset.status_code == 200
     assert "Unplaced book text" in subset.text
     assert "Unfinished book text" not in subset.text
+
+    await send(client, "PATCH", "/api/me", json={"locale": "zh-CN"})
+    chinese = await client.get(export, params={"format": "markdown"})
+    assert chinese.status_code == 200
+    assert "还没选定" in chinese.text
+    assert "未安放" in chinese.text
+    assert "没写完" in chinese.text
+    assert "工作稿与选定正文不同。导出用选定正文。" in chinese.text
+
+
+async def test_version_numbers_keep_erased_gaps_per_scene_and_format(
+    client, configured
+):
+    project = configured[1]
+    scene = await make_scene(client, project, "Bell tower")
+    url = f"{path(project)}/{scene['id']}"
+
+    async def save(text, revision, scene_url=url, format="prose"):
+        params = {"format": format}
+        await send(
+            client,
+            "PUT",
+            f"{scene_url}/draft",
+            params=params,
+            json={"text": text, "revision": revision},
+        )
+        return await send(
+            client,
+            "POST",
+            f"{scene_url}/versions",
+            status=201,
+            params=params,
+            json={"draft_revision": revision + 1},
+        )
+
+    first = await save("The bell rang.", 0)
+    second = await save("The bell rang twice.", 1)
+    assert [first["version_number"], second["version_number"]] == [1, 2]
+    await send(client, "DELETE", f"{url}/versions/{first['id']}", status=204)
+    third = await save("Someone answered.", 2)
+    history = await send(client, "GET", f"{url}/versions")
+    assert [(row["id"], row["version_number"]) for row in history] == [
+        (third["id"], 3),
+        (second["id"], 2),
+    ]
+    other = await make_scene(client, project, "The gate")
+    other_version = await save("The gate opened.", 0, f"{path(project)}/{other['id']}")
+    script = await save("The bell rings.", 0, format="screenplay")
+    assert other_version["version_number"] == script["version_number"] == 1
 
 
 async def test_scene_routes_are_all_isolated(client, configured, account_factory):
@@ -256,6 +345,13 @@ async def test_scene_routes_are_all_isolated(client, configured, account_factory
             return {"json": {"node_id": missing_parent}}
         if template.endswith("/context-preview"):
             return {"json": {"tool": "scene_approaches"}}
+        if template.endswith("/checked"):
+            return {
+                "json": {
+                    "prose_version_id": version["id"],
+                    "screenplay_version_id": version["id"],
+                }
+            }
         if template.endswith("/move"):
             return {"json": {"revision": 1, "placed": False}}
         if template.endswith("/draft"):
@@ -275,7 +371,10 @@ async def test_scene_routes_are_all_isolated(client, configured, account_factory
     async def deny_in(target, same_owner):
         for method, template in sorted(SCENE_ROUTES):
             endpoint = template.format(
-                project_id=target, scene_id=scene["id"], version_id=version["id"]
+                project_id=target,
+                scene_id=scene["id"],
+                version_id=version["id"],
+                form="screenplay",
             )
             if same_owner and (method, template) == ("GET", SCENES_PATH):
                 assert await send(client, method, endpoint) == []
@@ -400,7 +499,7 @@ async def test_conflict_retries_empty_draft_deleted_preview_and_note_guard(
     assert patch["note"] not in str(error)
     assert (await send(client, "GET", version_url))["note"] == patch["note"]
     await send(client, "PUT", f"{url}/draft", json={"revision": 1, "text": ""})
-    assert not (await send(client, "GET", url))["draft_differs"]
+    assert (await send(client, "GET", url))["draft_differs"]
     save = await send(
         client, "PUT", f"{url}/draft", json={"revision": 2, "text": "More prose"}
     )

@@ -181,14 +181,20 @@ async def export_scenes(
             )
         return result
 
-    omitted = 0
-    for row in sorted(rows, key=lambda item: (item.created_at, item.id)):
+    visible = [row for row in rows if row.erased_at is None]
+    slots = sorted(
+        (row for row in visible if row.id in kept_ids),
+        key=lambda row: (row.created_at, row.id),
+    )
+    omitted = len(visible) - len(slots)
+    # Keep the chronological interleaving of formats. Within a format the
+    # portable list order carries the permanent version order.
+    numbered: dict[tuple[UUID, str], list[SceneVersion]] = defaultdict(list)
+    for row in sorted(slots, key=lambda item: item.version_number or 0, reverse=True):
+        numbered[row.scene_id, row.format].append(row)
+    for slot in slots:
+        row = numbered[slot.scene_id, slot.format].pop()
         scene = output[row.scene_id]
-        if row.erased_at is not None:
-            continue
-        if row.id not in kept_ids:
-            omitted += 1
-            continue
         scene.versions.append(
             BundleSceneVersion.model_validate(
                 {
@@ -391,9 +397,11 @@ async def import_scenes(
                 version.source_version_id,
             )
             prepared.append((version, timestamp, parents, source_version))
+        version_counts = dict.fromkeys(VERSION_FORMATS, 0)
         for version, timestamp, parents, source_version in sorted(
             prepared, key=lambda item: item[0].format != "prose"
         ):
+            version_counts[version.format] += 1
             await versions[version.format].import_version(
                 row,
                 identifiers[version.id],
@@ -414,6 +422,7 @@ async def import_scenes(
                     and record.adaptation.chosen_version_id == version.id
                 ),
                 source_version_id=source_version,
+                version_number=version_counts[version.format],
             )
             version_count += 1
         chosen = reference(
