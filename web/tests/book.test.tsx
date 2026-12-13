@@ -40,7 +40,23 @@ function fixture(count: number) {
       }) satisfies Schema["SceneSummary"],
   );
   const initial: Schema["LayoutResponse"] = {
-    settings: { form: "novel", starting_number: 1 },
+    settings: {
+      form: "novel",
+      schema_version: 1,
+      author: "",
+      synopsis: "",
+      note: "",
+      chapter_word: "章",
+      volume_word: "卷",
+      empty_line_between_paragraphs: false,
+      paragraph_indent: true,
+      word_chapter_page_break: true,
+      numerals: "chinese",
+      starting_number: 1,
+      missing_text: "placeholder",
+      scene_break: "empty_line",
+      text_encoding: "utf-8",
+    },
     marks: [],
     revision: 0,
     layout_changes: [],
@@ -126,8 +142,7 @@ it("saves draft marks and settings together using the layout revision", async ()
   await renderWithProviders({ path: route });
   const contents = await screen.findByRole("region", { name: "Book" });
   const first = within(contents).getByRole("button", {
-    name: "Harbour scene 1",
-    exact: true,
+    name: /^Harbour scene 1$/u,
   });
   await user.click(first);
   await user.click(screen.getByRole("button", { name: "Leave out" }));
