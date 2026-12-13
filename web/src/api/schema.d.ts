@@ -1386,8 +1386,8 @@ export interface components {
             /** Common Characters */
             common_characters: number;
             context_size: components["schemas"]["Size"];
-            /** Cuts */
-            cuts: components["schemas"]["ContextCut"][];
+            /** Cut Details */
+            cut_details: components["schemas"]["ContextCut"][];
             /** Limit */
             limit: number;
             /** Per Call Characters */
@@ -3041,10 +3041,6 @@ export interface components {
             context_size: components["schemas"]["Size"];
             /** Cut Details */
             cut_details?: components["schemas"]["ContextCut"][];
-            /** Cuts */
-            cuts?: {
-                [key: string]: number;
-            };
             /** Earlier Text */
             earlier_text?: components["schemas"]["EarlierText"][];
             /** Entity Revisions */
@@ -3059,6 +3055,7 @@ export interface components {
             node_revisions?: {
                 [key: string]: number;
             };
+            outline_map?: components["schemas"]["SceneOutlineMap"] | null;
             /** Prompt Versions */
             prompt_versions?: number[];
             /** Provider */
@@ -3088,6 +3085,14 @@ export interface components {
             revision: components["schemas"]["RevisionNumber"];
         };
         SceneNote: string;
+        /** SceneOutlineMap */
+        SceneOutlineMap: {
+            /** Count */
+            count: number;
+            /** Depth */
+            depth: number | null;
+            hash: components["schemas"]["Digest"];
+        };
         /** ScenePatch */
         ScenePatch: {
             brief?: components["schemas"]["SceneBrief-Input"] | null;

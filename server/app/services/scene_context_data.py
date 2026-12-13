@@ -68,7 +68,7 @@ class ContextSizePreview(StrictFields):
     limit: int
     common_blocks: list[ContextBlockSize]
     per_call_characters: list[int]
-    cuts: list[ContextCut]
+    cut_details: list[ContextCut]
 
 
 class ContextPreview(StrictFields):

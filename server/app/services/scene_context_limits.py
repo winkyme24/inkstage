@@ -5,9 +5,15 @@ from dataclasses import dataclass, field
 from uuid import UUID
 
 from app.db.models import OutlineNode
-from app.services.scene_data import ContextCut, EarlierText, Size
+from app.services.scene_data import (
+    ContextCut,
+    EarlierText,
+    SceneOutlineMap,
+    Size,
+    hash_text,
+)
 
-PARAGRAPH = re.compile(r"\r?\n[ \t]*\r?\n")
+PARAGRAPH = re.compile(r"(?:\r\n|[\r\n])(?:[ \t]*(?:\r\n|[\r\n]))*")
 
 
 @dataclass(frozen=True)
@@ -52,6 +58,7 @@ class Packed:
     entity_revisions: tuple[tuple[UUID, int], ...] = ()
     earlier: tuple[EarlierText, ...] = ()
     fits: bool = True
+    outline_map: SceneOutlineMap | None = None
 
 
 def map_block(tree: list[tuple[OutlineNode, int]], limit: int) -> Packed:
@@ -80,17 +87,17 @@ def map_block(tree: list[tuple[OutlineNode, int]], limit: int) -> Packed:
     while depth >= 0 and len(rendered) > limit:
         depth -= 1
         rendered = content(depth)
-    omitted = [node.id for node, level in tree if level > depth]
-    cuts = (
-        (ContextCut(kind="outline", ids=omitted, omitted=len(omitted)),)
-        if omitted
-        else ()
-    )
+    omitted = sum(level > depth for _, level in tree)
+    cuts = (ContextCut(kind="outline", omitted=omitted),) if omitted else ()
     return Packed(
         rendered,
         cuts,
-        tuple(node for node, level in tree if level <= depth),
         fits=len(rendered) <= limit,
+        outline_map=SceneOutlineMap(
+            hash=hash_text(rendered),
+            depth=depth if depth >= 0 else None,
+            count=len(tree) - omitted,
+        ),
     )
 
 

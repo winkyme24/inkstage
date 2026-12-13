@@ -7,6 +7,7 @@
   "import.too_large": "The bundle exceeds the 32 MiB limit.",
   "scenes.version_chosen": "Choose a different version or clear the choice before erasing this version.",
   "scenes.context_too_large": "The scene context is too large. Try Wide, or shorten the scene notes or split the scene.",
+  "scenes.notes_too_long": "The scene notes exceed the context limit of {limit} characters. Shorten the notes before starting the run.",
   "import.unsupported_version": "This bundle format version is newer than supported version {supported}.",
   "export.writing_language": "Writing language",
   "export.scenes": "Scenes",

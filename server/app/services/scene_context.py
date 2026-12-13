@@ -1,6 +1,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from decimal import Decimal
+from typing import cast
 from uuid import UUID
 
 from sqlalchemy import true
@@ -10,10 +11,16 @@ from app.core.errors import AppError
 from app.core.user_text import STORED_TEXT
 from app.db.models import AssistItem, AssistRun, Entity, OutlineNode, ProjectRule, Scene
 from app.db.types import nusd_to_usd_str
-from app.services.assist.context import card, walk
+from app.services.assist.context import walk
 from app.services.assist.runs import project_runs
 from app.services.assist.tools import read_prompt
-from app.services.entity_data import invalid_field
+from app.services.entity_data import (
+    CharacterData,
+    EntityKind,
+    character_brief,
+    invalid_field,
+    parse_data,
+)
 from app.services.outline import OutlineStore, outline_tree
 from app.services.project_settings import ProjectSettings
 from app.services.projects import ProjectChildRepository
@@ -59,6 +66,7 @@ OUTPUT_CAPS: dict[SceneTool, int] = {
     "scene_continue": 8192,
 }
 CACHE_MARKS = {3, 4, 5, 8}
+SCENE_NOTES_LIMIT = 4000
 
 
 @dataclass(frozen=True)
@@ -170,6 +178,27 @@ async def chosen_excerpt(versions: SceneVersions, scene: Scene) -> Excerpt | Non
     return Excerpt(scene.id, row.id, scene.title, text)
 
 
+def writer_card(entity: Entity) -> dict[str, object]:
+    data = (
+        character_brief(entity, "writer")
+        if entity.kind == "character"
+        else parse_data(cast(EntityKind, entity.kind), entity.data, from_storage=True)
+    )
+    fields = data.model_dump(
+        mode="json", exclude={"relations", "parent_place_id", "initial_holder_id"}
+    )
+    if isinstance(data, CharacterData):
+        fields["relations"] = [relation.label for relation in data.relations]
+    return {
+        "kind": entity.kind,
+        "name": entity.name,
+        "aliases": entity.aliases,
+        "summary": entity.summary,
+        "data": fields,
+        "secret": entity.secret,
+    }
+
+
 async def scene_source(
     store: SceneStore, scene_id: UUID, request: ContextRequest
 ) -> ContextSource:
@@ -227,7 +256,7 @@ async def scene_source(
             identifier,
             available[identifier].revision,
             {
-                **card(available[identifier]),
+                **writer_card(available[identifier]),
                 **(
                     {"scene_note": cast_notes[identifier]}
                     if identifier in cast_notes
@@ -315,7 +344,11 @@ async def call_blocks(
     request: ContextRequest,
     prompt: Prompt,
     target: SceneLength,
+    *,
+    save_draft_base: bool = False,
 ) -> tuple[CallBlock, ...]:
+    instruction = prompt.text.replace("<target_length>", str(target))
+
     def rendered(
         parts: dict[str, object],
         *,
@@ -323,7 +356,7 @@ async def call_blocks(
         instruction_hash: str | None = None,
         base_version_id: UUID | None = None,
     ) -> CallBlock:
-        content = f"{prompt.text}\n{block('CALL INPUT', parts)}"
+        content = f"{instruction}\n{block('CALL INPUT', parts)}"
         return CallBlock(
             ContextBlock(9, content),
             approach_item_id,
@@ -387,8 +420,16 @@ async def call_blocks(
             ),
         )
     versions = SceneVersions(store)
-    if request.base_version_id is not None:
-        version = await versions.get_version(scene.id, request.base_version_id)
+    base_id = request.base_version_id
+    if base_id is not None or save_draft_base:
+        if base_id is not None:
+            version = await versions.get_version(scene.id, base_id)
+        else:
+            assert request.draft_revision is not None
+            version = await versions.snapshot_draft(
+                scene.id, request.draft_revision, "base"
+            )
+            base_id = version.id
         text = version.content["text"]
         assert isinstance(text, str)
     else:
@@ -404,7 +445,7 @@ async def call_blocks(
     return (
         rendered(
             {label: text, "INSTRUCTION": request.instruction, "target_length": target},
-            base_version_id=request.base_version_id,
+            base_version_id=base_id,
             instruction_hash=hash_text(request.instruction)
             if request.instruction
             else None,
@@ -578,7 +619,7 @@ def build_context(
         for number in range(9)
     )
     available = (
-        len(source.brief.notes) <= 4000
+        len(source.brief.notes) <= SCENE_NOTES_LIMIT
         and excess <= 0
         and all(len(item.content) <= caps[number] for number, item in packed.items())
     )
@@ -591,11 +632,8 @@ def build_context(
     trace = SceneContextManifest(
         context_size=size,
         scene_revision=source.scene.revision,
-        node_revisions={
-            node.id: node.effective_revision
-            for number in (3, 6)
-            for node in packed[number].nodes
-        },
+        outline_map=packed[3].outline_map,
+        node_revisions={node.id: node.effective_revision for node in packed[6].nodes},
         entity_revisions=dict(packed[4].entity_revisions),
         earlier_text=list(packed[5].earlier),
         next_text=next_meta,
@@ -618,7 +656,7 @@ def build_context(
             for item in common
         ],
         per_call_characters=[len(item.block.content) for item in calls],
-        cuts=cuts,
+        cut_details=cuts,
     )
     return PreparedScene(common, calls, preview, trace)
 
@@ -628,6 +666,8 @@ async def prepare_context(
     scene_id: UUID,
     request: ContextRequest,
     prompts: dict[str, Prompt],
+    *,
+    save_draft_base: bool = False,
 ) -> tuple[ContextSource, dict[Size, PreparedScene]]:
     source = await scene_source(store, scene_id, request)
     target = (
@@ -637,11 +677,37 @@ async def prepare_context(
     )
     system = prompts["_planner" if request.tool == "scene_approaches" else "_writer"]
     prompt = prompts[request.tool]
-    calls = await call_blocks(store, source.scene, request, prompt, target)
+    calls = await call_blocks(
+        store, source.scene, request, prompt, target, save_draft_base=save_draft_base
+    )
     return source, {
         size: build_context(source, size, request.tool, target, system, prompt, calls)
         for size in LIMITS
     }
+
+
+def select_context(
+    source: ContextSource, request: ContextRequest, prepared: dict[Size, PreparedScene]
+) -> PreparedScene:
+    selected = request.context_size or source.writing.context_size
+    result = prepared[selected]
+    if not result.preview.available:
+        notes_length = len(source.brief.notes)
+        params: dict[str, object] = {
+            "selected_size": selected,
+            "sizes": [
+                item.preview.model_dump(mode="json") for item in prepared.values()
+            ],
+        }
+        if notes_length > SCENE_NOTES_LIMIT:
+            params.update(limit=SCENE_NOTES_LIMIT, characters=notes_length)
+            raise AppError("scenes.notes_too_long", 409, params)
+        raise AppError(
+            "scenes.context_too_large",
+            409,
+            params,
+        )
+    return result
 
 
 async def context_preview(
@@ -651,17 +717,7 @@ async def context_preview(
     prompts: dict[str, Prompt],
 ) -> ContextPreview:
     source, prepared = await prepare_context(store, scene_id, request, prompts)
-    selected = request.context_size or source.writing.context_size
-    sizes = [item.preview for item in prepared.values()]
-    if not prepared[selected].preview.available:
-        raise AppError(
-            "scenes.context_too_large",
-            409,
-            {
-                "selected_size": selected,
-                "sizes": [item.model_dump(mode="json") for item in sizes],
-            },
-        )
+    context = select_context(source, request, prepared)
     runs = await project_runs(
         store.session, store.project.owner_id, store.project.id, include_erased=True
     ).list(
@@ -677,9 +733,9 @@ async def context_preview(
         else format(Decimal(source.writing.scene_budget_usd), "f")
     )
     return ContextPreview(
-        selected_size=selected,
-        sizes=sizes,
-        calls=len(prepared[selected].calls),
+        selected_size=context.preview.context_size,
+        sizes=[item.preview for item in prepared.values()],
+        calls=len(context.calls),
         output_cap_tokens=OUTPUT_CAPS[request.tool],
         known_cost_usd=nusd_to_usd_str(spend.known_nusd),
         unknown_cost_calls=spend.unknown_cost_calls,

@@ -1005,11 +1005,11 @@
           "context_size": {
             "$ref": "#/components/schemas/Size"
           },
-          "cuts": {
+          "cut_details": {
             "items": {
               "$ref": "#/components/schemas/ContextCut"
             },
-            "title": "Cuts",
+            "title": "Cut Details",
             "type": "array"
           },
           "limit": {
@@ -1031,7 +1031,7 @@
           "limit",
           "common_blocks",
           "per_call_characters",
-          "cuts"
+          "cut_details"
         ],
         "title": "ContextSizePreview",
         "type": "object"
@@ -6202,13 +6202,6 @@
             "title": "Cut Details",
             "type": "array"
           },
-          "cuts": {
-            "additionalProperties": {
-              "type": "integer"
-            },
-            "title": "Cuts",
-            "type": "object"
-          },
           "earlier_text": {
             "items": {
               "$ref": "#/components/schemas/EarlierText"
@@ -6260,6 +6253,16 @@
             },
             "title": "Node Revisions",
             "type": "object"
+          },
+          "outline_map": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SceneOutlineMap"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "prompt_versions": {
             "items": {
@@ -6360,6 +6363,38 @@
       "SceneNote": {
         "maxLength": 200,
         "type": "string"
+      },
+      "SceneOutlineMap": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "minimum": 0.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "depth": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Depth"
+          },
+          "hash": {
+            "$ref": "#/components/schemas/Digest"
+          }
+        },
+        "required": [
+          "hash",
+          "depth",
+          "count"
+        ],
+        "title": "SceneOutlineMap",
+        "type": "object"
       },
       "ScenePatch": {
         "additionalProperties": false,

@@ -200,7 +200,7 @@ def version_detail(row: SceneVersion) -> VersionDetail:
     return VersionDetail(
         **VersionSummary.model_validate(row).model_dump(),
         content=VersionText.model_validate(row.content),
-        manifest=SceneManifest.model_validate(row.manifest) if row.manifest else None,
+        manifest=SceneManifest.from_storage(row.manifest) if row.manifest else None,
     )
 
 
