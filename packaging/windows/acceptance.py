@@ -20,8 +20,11 @@ import urllib.request
 import uuid
 import zipfile
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
 from ctypes import wintypes
+from http.client import RemoteDisconnected
+from io import BytesIO
 from pathlib import Path
 from urllib.error import URLError
 from urllib.parse import urljoin, urlsplit
@@ -89,6 +92,30 @@ def pick(*, parent, title, mustexist):
 filedialog.askdirectory = pick
 sys.argv = [entry, "backup"]
 run_path(entry, run_name="__main__")
+"""
+
+_READER_PROBE = """
+import ctypes
+import os
+import sys
+import time
+from pathlib import Path
+
+def observe(event, args):
+    if event != 'cpython.run_module':
+        return
+    if args != ('app.services.manuscript_import.worker',):
+        return
+    assert Path(sys.executable).resolve() == executable
+    assert ctypes.windll.kernel32.GetConsoleCP() == 0, 'The reader acquired a console.'
+    if stall.exists():
+        pending = marker.with_suffix('.tmp')
+        pending.write_text(str(os.getpid()), encoding='ascii')
+        pending.replace(marker)
+        while stall.exists():
+            time.sleep(0.05)
+
+sys.addaudithook(observe)
 """
 
 
@@ -220,6 +247,37 @@ class Installation:
 
     def json(self, path: str, data: dict | None = None, cookie: str = "") -> dict:
         with self.request(path, data, cookie) as response:
+            return json.load(response)
+
+    def upload(
+        self, path: str, cookie: str, name: str, content: bytes, token: str = ""
+    ) -> dict:
+        boundary = uuid.uuid4().hex
+        data = (
+            (
+                f'--{boundary}\r\nContent-Disposition: form-data; name="file"; '
+                f'filename="{name}"\r\nContent-Type: application/octet-stream\r\n\r\n'
+            ).encode("ascii")
+            + content
+            + b"\r\n"
+        )
+        if token:
+            data += (
+                f'--{boundary}\r\nContent-Disposition: form-data; name="token"\r\n\r\n'
+                f"{token}\r\n"
+            ).encode("ascii")
+        data += f"--{boundary}--\r\n".encode("ascii")
+        request = urllib.request.Request(
+            self.origin + path,
+            data,
+            {
+                "Origin": self.origin,
+                "Cookie": cookie,
+                "Content-Type": f"multipart/form-data; boundary={boundary}",
+            },
+        )
+        with self.opener.open(request, timeout=30) as response:
+            assert response.status == (201 if token else 200)
             return json.load(response)
 
     def entry(
@@ -428,6 +486,169 @@ def verify_setup_page(installation: Installation, instance: dict) -> None:
             assert response.status == 200 and response.read(1)
 
 
+def word_sample(text: str) -> bytes:
+    output = BytesIO()
+    with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as doc:
+        doc.writestr(
+            "[Content_Types].xml",
+            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+            '<Default Extension="rels" '
+            'ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+            '<Override PartName="/word/document.xml" ContentType="application/'
+            'vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
+            "</Types>",
+        )
+        doc.writestr(
+            "_rels/.rels",
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId1" Target="word/document.xml" '
+            'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"/>'
+            "</Relationships>",
+        )
+        doc.writestr(
+            "word/document.xml",
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+            "<w:body><w:p><w:r><w:t>Chapter 2</w:t></w:r></w:p>"
+            f"<w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:body></w:document>",
+        )
+    return output.getvalue()
+
+
+def verify_manuscript(
+    installation: Installation, project: str, cookie: str, word: bytes, word_text: str
+) -> None:
+    root = f"/api/projects/{project}"
+    path = f"{root}/manuscript-import"
+    plain_text = "A paper kite rose above the station."
+    for name, source, kind, expected in (
+        ("sample.txt", plain_text.encode(), "text", plain_text),
+        ("sample.docx", word, "word", word_text),
+    ):
+        preview = installation.upload(f"{path}/preview", cookie, name, source)
+        assert preview["kind"] == kind
+        assert any(expected in excerpt for excerpt in preview["sample"])
+        assert preview["report"]["figures"]["difference"] == 0
+        receipt = installation.upload(path, cookie, name, source, preview["token"])
+        assert receipt["import_id"] == preview["import_id"]
+        (scene_id,) = receipt["scene_ids"]
+        scene_path = f"{root}/scenes/{scene_id}"
+        scene = installation.json(scene_path, cookie=cookie)
+        version = installation.json(
+            f"{scene_path}/versions/{scene['chosen_version_id']}", cookie=cookie
+        )
+        assert (
+            version["origin"] == "imported" and version["content"]["text"] == expected
+        )
+
+    for format_, content_type in (
+        (
+            "docx",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        ),
+        ("epub", "application/epub+zip"),
+    ):
+        with installation.request(
+            f"{root}/outputs/novel/export?format={format_}", cookie=cookie
+        ) as response:
+            assert response.headers.get_content_type() == content_type
+            book = BytesIO(response.read())
+        with zipfile.ZipFile(book) as archive:
+            assert archive.testzip() is None
+            if format_ == "docx":
+                body = archive.read("word/document.xml")
+            else:
+                assert archive.read("mimetype") == b"application/epub+zip"
+                assert archive.read("META-INF/container.xml")
+                body = b"".join(
+                    archive.read(name)
+                    for name in archive.namelist()
+                    if name.startswith("EPUB/chapter-") and name.endswith(".xhtml")
+                )
+            assert body.index(plain_text.encode()) < body.index(word_text.encode())
+    print(
+        "Text and Word imports, scene reads, and Word and EPUB exports passed.",
+        flush=True,
+    )
+
+
+def install_reader_probe(runtime: Path, scratch: Path) -> tuple[Path, Path]:
+    site = runtime / "python/Lib/site-packages"
+    executable = runtime / "python/python.exe"
+    stall = scratch / "stall-reader"
+    marker = scratch / "reader-pid"
+    (site / "_inkstage_test_reader.py").write_text(
+        _READER_PROBE
+        + f"\nexecutable = Path({ascii(str(executable.resolve()))})\n"
+        + f"stall = Path({ascii(str(stall))})\nmarker = Path({ascii(str(marker))})\n",
+        encoding="ascii",
+    )
+    (site / "inkstage-test-reader.pth").write_text(
+        "import _inkstage_test_reader\n", encoding="ascii"
+    )
+    return stall, marker
+
+
+def close_during_word_preview(
+    installation: Installation,
+    project: str,
+    cookie: str,
+    word: bytes,
+    process: subprocess.Popen[bytes],
+    pid: int,
+    stall: Path,
+    marker: Path,
+) -> None:
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+    kernel.WaitForSingleObject.restype = wintypes.DWORD
+    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+    kernel.CloseHandle.restype = wintypes.BOOL
+
+    def preview() -> None:
+        try:
+            installation.upload(
+                f"/api/projects/{project}/manuscript-import/preview",
+                cookie,
+                "sample.docx",
+                word,
+            )
+        except (URLError, RemoteDisconnected, ConnectionResetError):
+            return
+        raise AssertionError("A stalled preview completed during shutdown.")
+
+    with ThreadPoolExecutor(max_workers=1) as requests:
+        stall.touch()
+        request = requests.submit(preview)
+        try:
+            deadline = time.monotonic() + 15
+            while not marker.is_file():
+                assert not request.done(), (
+                    "The Word preview ended before the reader started."
+                )
+                assert time.monotonic() < deadline, "The Word reader did not start."
+                time.sleep(0.05)
+            reader = kernel.OpenProcess(0x00100000, False, int(marker.read_bytes()))
+            if not reader:
+                raise ctypes.WinError(ctypes.get_last_error())
+            try:
+                assert kernel.WaitForSingleObject(reader, 0) == 258  # WAIT_TIMEOUT
+                installation.stop(process, pid)
+                assert kernel.WaitForSingleObject(reader, 0) == 0, (
+                    "The isolated Word reader survived closing the launcher."
+                )
+            finally:
+                kernel.CloseHandle(reader)
+        finally:
+            stall.unlink()
+        request.result()
+    print(
+        "The bundled reader ran without a console and exited on launcher close.",
+        flush=True,
+    )
+
+
 def seed_running(installation: Installation, owner: str, project: str) -> str:
     identifier, action = uuid.uuid4().hex, uuid.uuid4().hex
     owner, project = uuid.UUID(owner).hex, uuid.UUID(project).hex
@@ -555,6 +776,7 @@ def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) ->
             assert "contains another Inkstage build" in warning, warning
         finally:
             leftover.rmdir()
+        stall, reader_marker = install_reader_probe(runtime, fresh.scratch)
         with offline([current, older], block_outbound):
             originals = {program: files(program) for program in (current, older)}
             primary, instance, elapsed = fresh.start(current)
@@ -578,8 +800,21 @@ def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) ->
             owner, project = fresh.signup(instance)
             assert setup_marker.is_file()
             assert project is not None
+            cookie = fresh.login()
+            word_text = "A brass bell rang beside the river."
+            word = word_sample(word_text)
+            verify_manuscript(fresh, project, cookie, word, word_text)
             identifier = seed_running(fresh, owner, project)
-            fresh.stop(primary, instance["pid"])
+            close_during_word_preview(
+                fresh,
+                project,
+                cookie,
+                word,
+                primary,
+                instance["pid"],
+                stall,
+                reader_marker,
+            )
             assert row(
                 fresh.database,
                 "SELECT status FROM assist_runs WHERE id=?",
