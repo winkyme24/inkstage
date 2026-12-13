@@ -79,8 +79,9 @@ def main() -> None:
             args = parser().parse_args(["create-admin", "--email", email])
             asyncio.run(execute(args, Settings(), password))
             local, domain = email.split("@", 1)
+            adoption_email = f"{local}+adoption@{domain}"
             adoption_args = parser().parse_args(
-                ["create-user", "--email", f"{local}+adoption@{domain}", "--role", "user"]
+                ["create-user", "--email", adoption_email, "--role", "user"]
             )
             asyncio.run(execute(adoption_args, Settings(), password))
         SmokeServer(uvicorn.Config("app.main:app", access_log=False)).run(

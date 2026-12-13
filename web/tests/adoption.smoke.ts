@@ -332,6 +332,7 @@ for (const locale of ["zh-CN", "en"] as const) {
           {
             data: {
               accept_changes: false,
+              fix_anchor: false,
               nodes: [
                 {
                   title,
