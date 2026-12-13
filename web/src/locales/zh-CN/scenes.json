@@ -124,7 +124,7 @@
   "targetLength": "目标字数",
   "projectDefault": "项目默认值",
   "reveals": "这一场揭开了什么",
-  "revealsHelp": "用一句话写下读者或人物在这一场知道了什么秘密。以后接入模型写作时，只有这句话算已经公开，卡片上其余的秘密仍然不写出来。",
+  "revealsHelp": "用一句话写下读者或人物在这一场知道了什么秘密。请模型写后面的场景时，只有这句话算已经公开，卡片上其余的秘密仍然不写出来。",
   "revealOneLine": "揭示这一栏只写一行。",
   "targetLimit": "目标字数最多 8000。",
   "targetInvalid": "请输入 1 到 8000 之间的整数。",
@@ -268,7 +268,7 @@
   "draftRefreshFailed": "未能刷新工作稿。{{message}}",
   "proseControlsCleaned": "粘贴的文字含有控制字符。竖向制表符和换页符已换成换行，其余不支持的控制字符已清除。",
   "unfinished": "没写完",
-  "orderHelp": "导出按这个顺序排列。以后接入模型写作时，也按这个顺序确定前文。",
+  "orderHelp": "导出按这个顺序排列。请模型写正文时，也按这个顺序确定前文。",
   "status": "状态",
   "actions": "操作",
   "moveUp": "上移",
@@ -296,8 +296,8 @@
   "writingDefaults": "写作默认值",
   "context": "发送范围",
   "sceneBudget": "每场预算（美元）",
-  "sceneBudgetHelp": "以后接入模型写作时，预算只计算已知的写作费用。达到预算后，会先询问再开始下一次写作请求。",
+  "sceneBudgetHelp": "预算只计算已知的写作费用。达到预算后，墨台会先询问，再开始下一次写作请求。",
   "revealedBefore": "读者已经知道的",
-  "revealedBeforeHelp": "记下前面章节已经揭开的内容，留待以后接入模型写作。",
+  "revealedBeforeHelp": "记下前面章节已经揭开的内容，让模型知道哪些信息读者已经看过。",
   "latestSettings": "最新的写作设置"
 }

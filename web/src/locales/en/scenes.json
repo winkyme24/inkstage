@@ -125,7 +125,7 @@
   "targetLength": "Target length",
   "projectDefault": "Project default",
   "reveals": "What this scene reveals",
-  "revealsHelp": "Write one line about what becomes known in this scene. When model writing is connected, only this line counts as revealed in later scenes. The rest of the card stays private.",
+  "revealsHelp": "Write one line about what becomes known in this scene. Only this line counts as revealed in later model-assisted scenes. The rest of the card stays private.",
   "revealOneLine": "Write the reveal on one line.",
   "targetLimit": "The target can be up to 8,000 characters.",
   "targetInvalid": "Enter a whole number between 1 and 8,000.",
@@ -282,7 +282,7 @@
   "draftRefreshFailed": "Could not refresh the working draft. {{message}}",
   "proseControlsCleaned": "The pasted text contained control characters. Vertical tabs and form feeds became line breaks, and other unsupported controls were removed.",
   "unfinished": "Not finished",
-  "orderHelp": "Exports follow this order. It will also determine which scenes come before this one when model writing is connected.",
+  "orderHelp": "Exports follow this order. Model-assisted writing uses it to find earlier scenes.",
   "status": "Status",
   "actions": "Actions",
   "moveUp": "Move up",
@@ -310,8 +310,8 @@
   "writingDefaults": "Writing defaults",
   "context": "What to send",
   "sceneBudget": "Budget per scene (USD)",
-  "sceneBudgetHelp": "Once model writing is connected, the budget will count known writing costs and Inkstage will ask before starting another request at the limit.",
+  "sceneBudgetHelp": "The budget counts known writing costs. At the limit, Inkstage asks before starting another writing request.",
   "revealedBefore": "Already known to the reader",
-  "revealedBeforeHelp": "Record what earlier chapters already revealed for future model-assisted writing.",
+  "revealedBeforeHelp": "Record what earlier chapters already revealed so the model knows what readers can already see.",
   "latestSettings": "Latest writing settings"
 }

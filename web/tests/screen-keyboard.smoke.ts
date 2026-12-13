@@ -1,24 +1,9 @@
 import { expect } from "@playwright/test";
-import type { Locator, Page } from "@playwright/test";
 import type { components } from "../src/api/schema";
 import { test } from "./support/smoke";
+import { enter, tabTo } from "./support/smoke-keyboard";
 
 type Schema = components["schemas"];
-
-async function tabTo(page: Page, target: Locator) {
-  await expect(target).toBeVisible();
-  for (let i = 0; i < 90; i += 1) {
-    if (await target.evaluate((element) => element === document.activeElement))
-      return;
-    await page.keyboard.press("Tab");
-  }
-  await expect(target).toBeFocused();
-}
-
-async function enter(page: Page, target: Locator) {
-  await tabTo(page, target);
-  await page.keyboard.press("Enter");
-}
 
 test("reaches the author screens by keyboard and keeps focus through editing", async ({
   page,
@@ -136,6 +121,37 @@ test("reaches the author screens by keyboard and keeps focus through editing", a
   ).toBeVisible();
   await enter(page, page.getByRole("button", { name: /Back to plan/u }));
 
+  const credential = await page.request.post("/api/me/credentials", {
+    data: {
+      provider: "anthropic",
+      label: "Keyboard smoke fixture",
+      key: "invented-key",
+      priority: 100,
+      tier_models: { "text.fast": "sample", "text.strong": "sample" },
+    } satisfies Schema["CredentialCreate"],
+  });
+  await expect(credential).toBeOK();
+  const credentialId = ((await credential.json()) as Schema["CredentialOutput"])
+    .id;
+  try {
+    await page.reload();
+    const approaches = page.getByRole("button", { name: "See approaches" });
+    await enter(page, approaches);
+    await enter(
+      page,
+      page.getByRole("button", { name: "Review what will be sent" }),
+    );
+    const send = page.getByRole("button", { name: "Send and start" });
+    await expect(send).toBeEnabled();
+    await tabTo(page, send);
+    await page.keyboard.press("Escape");
+    await expect(approaches).toBeFocused();
+  } finally {
+    await expect(
+      await page.request.delete(`/api/me/credentials/${credentialId}`),
+    ).toBeOK();
+  }
+
   await enter(
     page,
     link(`${path}/settings/writing`).or(
@@ -178,6 +194,17 @@ test("reaches the author screens by keyboard and keeps focus through editing", a
       .getByRole("button", { name: entry })
       .or(page.getByRole("textbox", { name: entry }));
     await tabTo(page, control.first());
+    if (url.endsWith("/ideas")) {
+      await page.keyboard.type("The bell rings twice.");
+      await page.keyboard.press("Enter");
+      await enter(
+        page,
+        page.getByRole("button", { name: "Discard", exact: true }),
+      );
+      await expect(
+        page.getByRole("region", { name: "Matching ideas" }),
+      ).toBeFocused();
+    }
   }
   await enter(page, link("/me/usage"));
   await tabTo(page, page.getByRole("button", { name: "Previous month" }));

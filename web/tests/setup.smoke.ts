@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { components } from "../src/api/schema";
+import { enter, tabTo } from "./support/smoke-keyboard";
 
 test.use({ locale: "zh-CN", viewport: { width: 1920, height: 1080 } });
 
@@ -72,8 +73,10 @@ test("starts in an empty installation and creates the first outline node", async
       token,
     ),
   ).toBe(false);
-  await page.getByLabel("邮箱").fill(email);
-  await page.getByLabel("显示名称").fill("小岑");
+  await tabTo(page, page.getByLabel("邮箱"));
+  await page.keyboard.type(email);
+  await tabTo(page, page.getByLabel("显示名称"));
+  await page.keyboard.insertText("小岑");
   await capture("zh-account");
   if (output) {
     await page.setViewportSize({ width: 1366, height: 768 });
@@ -88,10 +91,11 @@ test("starts in an empty installation and creates the first outline node", async
     await page.getByLabel("Interface language").selectOption("zh-CN");
     await page.setViewportSize({ width: 1920, height: 1080 });
   }
-  await page.getByLabel("密码", { exact: true }).fill(password);
-  const confirmation = page.getByLabel("确认密码");
-  await confirmation.fill(password);
-  await confirmation.press("Enter");
+  await tabTo(page, page.getByLabel("密码", { exact: true }));
+  await page.keyboard.type(password);
+  await tabTo(page, page.getByLabel("确认密码"));
+  await page.keyboard.type(password);
+  await page.keyboard.press("Enter");
   await expect(
     page.getByRole("heading", { name: "添加模型密钥" }),
   ).toBeVisible();
@@ -161,7 +165,7 @@ test("starts in an empty installation and creates the first outline node", async
     await page.reload();
   }
   await expect(page.getByLabel("服务")).toBeFocused();
-  await page.getByRole("button", { name: "先跳过" }).click();
+  await enter(page, page.getByRole("button", { name: "先跳过" }));
   await expect(page.getByText("已跳过", { exact: true })).toBeVisible();
 
   await expect(
@@ -175,7 +179,10 @@ test("starts in an empty installation and creates the first outline node", async
     await capture("zh-first-project-1366");
     await page.setViewportSize({ width: 1920, height: 1080 });
   }
-  await projectName.fill("纸桥来信");
+  if (!(await projectName.inputValue())) {
+    await tabTo(page, projectName);
+    await page.keyboard.insertText("纸桥来信");
+  }
   await capture("zh-first-project");
   if (output) {
     await page.getByRole("button", { name: "导入项目包" }).click();
@@ -188,7 +195,7 @@ test("starts in an empty installation and creates the first outline node", async
       new URL(response.url()).pathname === "/api/projects" &&
       response.request().method() === "POST",
   );
-  await projectName.press("Enter");
+  await enter(page, projectName);
   const createdResponse = await created;
   expect(createdResponse.status()).toBe(201);
   const project =
@@ -200,11 +207,15 @@ test("starts in an empty installation and creates the first outline node", async
   await expect(
     page.getByRole("link", { name: "模型密钥", exact: true }),
   ).toHaveCount(0);
-  await page.getByRole("button", { name: "添加第一个节点" }).press("Enter");
+  await enter(page, page.getByRole("button", { name: "添加第一个节点" }));
   const newNode = page.getByRole("dialog");
   const title = "桥灯熄灭之前";
-  await newNode.getByLabel("标题").fill(title);
-  await newNode.getByRole("button", { name: "添加节点", exact: true }).click();
+  await tabTo(page, newNode.getByLabel("标题"));
+  await page.keyboard.insertText(title);
+  await enter(
+    page,
+    newNode.getByRole("button", { name: "添加节点", exact: true }),
+  );
   await expect(
     page.getByRole("treeitem", { name: new RegExp(title) }),
   ).toBeVisible();

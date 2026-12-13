@@ -100,6 +100,7 @@ export function SceneRunPreview({
   submitting,
   budgetQuestion,
   close,
+  restoreFocus,
   submit,
 }: {
   sceneId: string;
@@ -108,6 +109,7 @@ export function SceneRunPreview({
   submitting: boolean;
   budgetQuestion?: BudgetQuestion;
   close: () => void;
+  restoreFocus: () => HTMLElement | null;
   submit: (
     request: SceneRunRequest,
     digest: string,
@@ -316,6 +318,7 @@ export function SceneRunPreview({
       scrollBody
       busy={submitting}
       title={t("scenes:runPreview")}
+      restoreFocus={restoreFocus}
       onOpenChange={(open) => {
         if (!open) close();
       }}

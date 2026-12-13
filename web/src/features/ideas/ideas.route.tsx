@@ -264,7 +264,8 @@ function IdeaCollection({
     )
       return;
     setAfterRemoval(undefined);
-    if (data.some(({ id }) => id === afterRemoval.id)) return;
+    if (data.slice(0, pageSize).some(({ id }) => id === afterRemoval.id))
+      return;
     if (
       document.activeElement !== document.body &&
       !region.current?.contains(document.activeElement)

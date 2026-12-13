@@ -15,7 +15,7 @@
 
 ## Review follow-ups on main
 
-The baseline was `b36b2e4d`. The table distinguishes existing behavior, changes in this task, and requests that need work beyond these screen fixes.
+The review baseline was `b36b2e4d`. This branch also includes `4635857f`, which brought scene writing and comparison onto main. The table distinguishes existing behavior, changes in this task, and requests that need work beyond these screen fixes.
 
 | Review | Checked on main | Left and why |
 | --- | --- | --- |
@@ -32,3 +32,11 @@ The baseline was `b36b2e4d`. The table distinguishes existing behavior, changes 
 | [#130](https://github.com/winkyme24/inkstage/pull/130) Book | Ctrl+S saves pending layout edits. The report jump is reachable at both narrow and wide widths. The merged screen already covers stable export ranges, saved focus and current-draft recovery. | Returning the opening mark after moving away and back, naming range exports, and showing other-window-only conflict fields remain the reported follow-ups. |
 
 The [browser backlog](backlog.md) also describes visual density, menu type-ahead, draft-cancellation policy and manual screen-reader testing. Those need broader shared-pattern decisions or actual assistive technology. This task does not infer a screen-reader announcement from a browser accessibility tree.
+
+## Keyboard and reading order
+
+The Chromium smoke walkthrough covers sign-in, Projects, Outline, Help, Project settings, Writing and version history, Writing settings, Book, Cards, the idea pool, Import and export, model keys, Usage and Account. The first-run smoke walkthrough covers creating the account, skipping the optional key, opening the first project and adding its first node. Paid operations use the smoke fixtures.
+
+The browser accessibility tree places the outline before the selected editor, the scene title before the working draft, and Book contents before its labelled review panel. Book's jump link reaches the review panel directly. Help fits a 911 × 512 CSS-pixel viewport, which approximates a 1366 × 768 viewport at 150% zoom. The test expands and collapses the tree there using the keyboard.
+
+Menu type-ahead remains unavailable. Opening More and following its links works with the keyboard. The audit covers the author journeys above. It leaves administration, assistive-technology speech, input method composition and native browser zoom for separate verification.
