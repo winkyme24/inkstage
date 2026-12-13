@@ -1,3 +1,4 @@
+from collections import Counter
 from dataclasses import replace
 from io import BytesIO
 from uuid import UUID
@@ -308,13 +309,7 @@ def test_epub_blank_paragraphs_have_a_break_even_without_its_stylesheet():
                 assert (paragraph.find("h:br", H) is not None) == blank
                 if blank:
                     blank_classes.append(paragraph.get("class"))
-        assert sorted(blank_classes, key=str) == [
-            "center",
-            "empty",
-            "empty",
-            "indent",
-            None,
-        ]
+        assert Counter(blank_classes) == {"center": 1, "empty": 2, "indent": 1, None: 1}
 
 
 def test_epub_identifier_survives_edits_and_language_comes_from_project():

@@ -17,6 +17,7 @@
 | Check | Evidence |
 | --- | --- |
 | Automated read-back and official EPUBCheck | CI |
+| Word package schema | The three review samples pass the ECMA-376 Transitional schemas for the document, styles, settings, content types and relationships. |
 | Word 2021 on Windows | The reviewer opened the samples before the compatibility settings change and checked headings, links, spacing, indents and page breaks. Word opened them without a repair prompt. The reviewer also confirmed that compatibility mode 15 preserved the layout. |
 | WPS on Windows | Pending coordinator review |
 | Word and EPUB in the owner's workflow | Pending owner trial |
