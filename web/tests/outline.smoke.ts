@@ -71,6 +71,8 @@ const chinesePreview = {
     { title: "第三部 · 开闸之前", child: "把灯移到北岸" },
   ],
   parked: "旧闸门的铃声",
+  sibling: "封条上的印泥",
+  clue: "比对船票和潮时簿",
 };
 
 async function shot(page: Page, file: string) {
@@ -188,17 +190,27 @@ for (const [locale, strings] of Object.entries(languages)) {
         },
       }),
     ).toBeOK();
-    await expect(
-      await page.request.post(endpoint, {
-        data: { title: strings.gap, parent_id: child.id, state: "open" },
-      }),
-    ).toBeOK();
+    const gapResponse = await page.request.post(endpoint, {
+      data: { title: strings.gap, parent_id: child.id, state: "open" },
+    });
+    await expect(gapResponse).toBeOK();
     await expect(
       await page.request.post(endpoint, {
         data: { title: strings.parked, unplaced: true },
       }),
     ).toBeOK();
     if (locale === "zh-CN") {
+      const gap = (await gapResponse.json()) as Node;
+      await expect(
+        await page.request.post(endpoint, {
+          data: { title: chinesePreview.sibling, parent_id: node.id },
+        }),
+      ).toBeOK();
+      await expect(
+        await page.request.post(endpoint, {
+          data: { title: chinesePreview.clue, parent_id: gap.id },
+        }),
+      ).toBeOK();
       for (const part of chinesePreview.parts) {
         const response = await page.request.post(endpoint, {
           data: { title: part.title },
@@ -269,6 +281,38 @@ for (const [locale, strings] of Object.entries(languages)) {
     expect(cardName?.x).toBeGreaterThan(stamp?.x ?? 0);
     expect(cardName?.y).toBeLessThan((stamp?.y ?? 0) + (stamp?.height ?? 0));
     if (locale === "zh-CN") {
+      for (const [title, indent] of [
+        [strings.child, 34],
+        [chinesePreview.sibling, 34],
+        [strings.gap, 51],
+        [chinesePreview.clue, 68],
+      ] as const) {
+        const text = page.getByRole("tree").getByText(title, { exact: true });
+        const offset = await text.evaluate(
+          (element) =>
+            element.getBoundingClientRect().left -
+            (element.closest('[role="treeitem"]')?.getBoundingClientRect()
+              .left ?? 0),
+        );
+        expect(offset).toBeCloseTo(indent, 0);
+      }
+      const gapTitle = page
+        .getByRole("tree")
+        .getByText(strings.gap, { exact: true });
+      await gapTitle.hover();
+      await expect(gapTitle).toHaveCSS("color", "rgb(152, 63, 34)");
+      await expect(gapTitle).toHaveCSS("font-weight", "700");
+      await expect(
+        gapTitle.locator('xpath=ancestor::*[@role="treeitem"]'),
+      ).toHaveCSS("background-color", "rgb(251, 235, 218)");
+      await page.mouse.move(0, 0);
+      const [title, star] = await Promise.all([
+        childRow.getByText(strings.child, { exact: true }).boundingBox(),
+        childRow.getByRole("img").boundingBox(),
+      ]);
+      expect(
+        (star?.x ?? 0) - ((title?.x ?? 0) + (title?.width ?? 0)),
+      ).toBeCloseTo(7, 0);
       for (const part of chinesePreview.parts) {
         await expect(
           page.getByRole("treeitem", { name: new RegExp(part.title) }),
