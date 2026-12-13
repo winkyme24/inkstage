@@ -721,6 +721,7 @@ async def test_output_truncation(configured, client):
     assert (await client.get(path, headers=headers)).json() == translated
     del translated["items"]
     del translated["writing"]
+    assert translated.pop("unsettled_calls") == 0
     assert (await client.get(listing, headers=headers)).json() == [
         {**translated, "anchor_title": None}
     ]
