@@ -45,9 +45,9 @@
   content: "";
   display: inline-block;
   inline-size: var(--border-field-marker);
-  block-size: 16px;
+  block-size: var(--space-3);
   background: var(--color-field-marker);
-  margin-inline-end: 9px;
+  margin-inline-end: var(--space-icon);
   vertical-align: middle;
 }
 
@@ -147,7 +147,7 @@
 }
 
 .ruleRow {
-  padding-block: 13px;
+  padding-block: var(--space-card);
   border-block-start: var(--border-width) solid var(--color-border);
 }
 
@@ -159,7 +159,7 @@
   -webkit-text-stroke-width: var(--pattern-settings-rule-stroke);
   white-space: pre-wrap;
   line-break: strict;
-  margin-block: 6px 11px;
+  margin-block: var(--space-form-result) var(--space-result-block);
 }
 
 .ruleText:lang(en) {
@@ -200,7 +200,7 @@
 
 @media (--breakpoint-wide-block) {
   .ruleRow {
-    padding-block: 16px;
+    padding-block: var(--space-3);
   }
 }
 
