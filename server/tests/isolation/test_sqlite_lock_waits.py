@@ -5,7 +5,7 @@ import sqlite3
 from collections import Counter
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from time import perf_counter
+from time import perf_counter, sleep
 from uuid import UUID, uuid4
 
 import pytest
@@ -277,6 +277,62 @@ async def test_queue_time_does_not_spend_the_sqlite_lock_budget(
     assert request.result().status_code == 201
 
 
+async def test_uncontended_writer_survives_a_pause_during_begin(
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if engine.dialect.name != "sqlite":
+        pytest.skip("SQLite write wait")
+    writer = database.make_write_session_factory(engine)
+    async with writer.begin():
+        pass
+    monkeypatch.setattr(database, "SQLITE_BUSY_MS", 250)
+    pauses: list[float] = []
+    driver_errors: list[str] = []
+
+    def pause(_connection, _cursor, statement, *_args) -> None:
+        if statement == "BEGIN IMMEDIATE":
+            started = perf_counter()
+            sleep(0.55)
+            pauses.append(perf_counter() - started)
+
+    def observe_error(context: ExceptionContext) -> None:
+        driver_errors.append(type(context.original_exception).__name__)
+
+    event.listen(engine.sync_engine, "before_cursor_execute", pause)
+    event.listen(engine.sync_engine, "handle_error", observe_error)
+    try:
+        async with writer.begin():
+            pass
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", pause)
+        event.remove(engine.sync_engine, "handle_error", observe_error)
+    assert len(pauses) == 1 and pauses[0] > 0.25
+    assert driver_errors == []
+
+
+async def test_queued_writer_survives_an_event_loop_pause(
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if engine.dialect.name != "sqlite":
+        pytest.skip("SQLite write queue")
+    writer = database.make_write_session_factory(engine)
+    monkeypatch.setattr(database, "SQLITE_REQUEST_SECONDS", 0.25)
+    waiting = asyncio.Event()
+
+    async def write() -> None:
+        waiting.set()
+        async with writer.begin():
+            pass
+
+    async with asyncio.TaskGroup() as tasks:
+        async with writer.begin():
+            queued = tasks.create_task(write())
+            await waiting.wait()
+            asyncio.get_running_loop().call_soon(sleep, 0.55)
+            await asyncio.sleep(0)
+            assert not queued.done()
+
+
 async def test_route_cannot_write_with_the_read_dependency(
     app: FastAPI, client: AsyncClient, configured: Configured, engine: AsyncEngine
 ) -> None:
@@ -457,9 +513,9 @@ async def test_paid_run_is_saved_during_orderly_shutdown(
     begin = ai.meter.write._begin
 
     @asynccontextmanager
-    async def observe_deadline(deadline: float | None):
-        deadlines.append(deadline)
-        async with begin(deadline) as session:
+    async def observe_deadline(budget: database._SQLiteWaitBudget):
+        deadlines.append(budget.deadline)
+        async with begin(budget) as session:
             yield session
 
     monkeypatch.setattr(ai.meter.write, "_begin", observe_deadline)
