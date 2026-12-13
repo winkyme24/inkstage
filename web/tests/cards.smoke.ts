@@ -1,0 +1,219 @@
+import { expect, type Page } from "@playwright/test";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import type { components } from "../src/api/schema";
+import { test } from "./support/smoke";
+
+const artifacts = process.env.INKSTAGE_CARDS_SCREENSHOTS;
+const name = "沈芦生";
+const texts = {
+  en: {
+    history: "Version history",
+    revision: "Revision 3",
+    back: "Back to card",
+    restoreVersion: "Restore this revision",
+    delete: "Delete",
+    trash: "Recently deleted",
+    restore: "Restore",
+    search: "Search cards",
+    summary: "Summary",
+  },
+  "zh-CN": {
+    history: "历史版本",
+    revision: "第 3 版",
+    back: "返回卡片",
+    restoreVersion: "恢复这个版本",
+    delete: "删除",
+    trash: "最近删除",
+    restore: "恢复",
+    search: "搜索卡片",
+    summary: "简介",
+  },
+} as const;
+
+async function screenshot(page: Page, title: string) {
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+  if (artifacts) {
+    await mkdir(artifacts, { recursive: true });
+    await page.screenshot({ path: join(artifacts, title + ".png") });
+  }
+}
+
+test.afterEach(async ({ page }) => {
+  const response = await page.request.patch("/api/me", {
+    data: { locale: "en" },
+  });
+  if (response.status() !== 401) await expect(response).toBeOK();
+});
+
+for (const [locale, labels] of Object.entries(texts)) {
+  test(`edits and recovers cards against SQLite in ${locale}`, async ({
+    page,
+  }) => {
+    test.setTimeout(150_000);
+    await expect(
+      await page.request.post("/api/auth/login", {
+        data: {
+          email: process.env.INKSTAGE_SMOKE_EMAIL,
+          password: process.env.INKSTAGE_SMOKE_PASSWORD,
+        },
+      }),
+    ).toBeOK();
+    await expect(
+      await page.request.patch("/api/me", { data: { locale } }),
+    ).toBeOK();
+    const created = await page.request.post("/api/projects", {
+      data: { name: "潮声旧录", writing_language: "zh-CN" },
+    });
+    await expect(created).toBeOK();
+    const project =
+      (await created.json()) as components["schemas"]["ProjectOutput"];
+    const api = `/api/projects/${project.id}/entities`;
+    async function add(
+      kind: string,
+      title: string,
+      changes: Record<string, unknown> = {},
+    ) {
+      const reply = await page.request.post(api, {
+        data: { kind, name: title, ...changes },
+      });
+      await expect(reply).toBeOK();
+      return (await reply.json()) as components["schemas"]["EntityOutput"];
+    }
+    const missing = await add("faction", "旧河灯社");
+    await add("character", "裴秋槐");
+    const lead = await add("character", name, {
+      aliases: ["芦师傅", "沈二"],
+      summary: "南堤夜渡的船工",
+      data: {
+        persona: {
+          role: "南堤夜渡的船工",
+          temperament: "寡言，遇事总先看水势",
+          goals: "把药箱送过涨水的河口",
+          appearance: "袖口常沾着晒干的盐霜",
+          voice: "报时只说更次",
+          background: "家里三代摆渡，认得南堤每一块石阶。",
+        },
+        true_self: {
+          identity: "替河灯社保管渡口旧账",
+          motive: "护住失火那年的名册",
+          hides: "每逢涨水，他都把空船系在一块无字的碑旁。",
+        },
+        relations: [{ entity_id: missing.id, label: "曾替社里保管旧账" }],
+        extra_fields: { 旧物: "一只没有钟舌的铜铃" },
+      },
+    });
+    await add("character", "纪闻棠");
+    await add("place", "南堤旧埠");
+    await add("place", "清水桥");
+    await add("faction", "修舟行");
+    await expect(await page.request.delete(`${api}/${missing.id}`)).toBeOK();
+    for (const [revision, summary, note] of [
+      [1, "熟悉南堤的渡船人", "补了一句作者说明。"],
+      [2, "为南堤守最后一班船", "给他多留一件需要办成的事。"],
+      [3, "南堤夜渡的船工", "核对说话和身份。"],
+    ] as const) {
+      await expect(
+        await page.request.patch(`${api}/${lead.id}`, {
+          data: { revision, summary, note },
+        }),
+      ).toBeOK();
+    }
+    const cards = `/p/${project.id}/cards`;
+    for (const width of [1366, 1920]) {
+      await page.setViewportSize({
+        width,
+        height: width === 1366 ? 768 : 1080,
+      });
+      await page.goto(cards);
+      const selected = page.getByRole("button", { name, exact: true });
+      await selected.focus();
+      await page.keyboard.press("Enter");
+      await expect(
+        page.getByRole("heading", { name, exact: true }),
+      ).toBeVisible();
+      await expect(selected).toBeFocused();
+      await expect(
+        page.getByLabel(labels.summary, { exact: true }),
+      ).toHaveValue("南堤夜渡的船工");
+      await screenshot(page, `${locale}-${width}-editor`);
+      await page
+        .getByRole("button", { name: labels.history, exact: true })
+        .click();
+      await page
+        .getByRole("button", { name: new RegExp(labels.revision, "u") })
+        .click();
+      const restoreVersion = page.getByRole("button", {
+        name: labels.restoreVersion,
+        exact: true,
+      });
+      await expect(restoreVersion).toBeVisible();
+      await screenshot(page, `${locale}-${width}-history`);
+      await restoreVersion.focus();
+      await page.keyboard.press("Enter");
+      await expect(page.getByRole("dialog")).toBeVisible();
+      await screenshot(page, `${locale}-${width}-restore-version`);
+      await page.keyboard.press("Escape");
+      await page
+        .getByRole("button", { name: labels.back, exact: true })
+        .click();
+      await page
+        .getByRole("button", { name: labels.delete, exact: true })
+        .click();
+      await expect(page.getByRole("dialog")).toBeVisible();
+      await screenshot(page, `${locale}-${width}-delete`);
+      await page.keyboard.press("Escape");
+    }
+    await page
+      .getByRole("button", { name: labels.delete, exact: true })
+      .click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: labels.delete, exact: true })
+      .click();
+    await page.getByRole("button", { name: labels.trash, exact: true }).click();
+    const deletedRow = page.getByRole("listitem").filter({ hasText: name });
+    await expect(deletedRow).toBeVisible();
+    await screenshot(page, `${locale}-1920-trash`);
+    await deletedRow
+      .getByRole("button", { name: labels.restore, exact: true })
+      .click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: labels.restore, exact: true })
+      .click();
+    await expect(deletedRow).toBeHidden();
+    await page.getByRole("button", { name, exact: true }).click();
+    await page
+      .getByRole("button", { name: labels.history, exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: new RegExp(labels.revision, "u") })
+      .click();
+    await page
+      .getByRole("button", { name: labels.restoreVersion, exact: true })
+      .click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: labels.restoreVersion, exact: true })
+      .click();
+    await expect(page.getByLabel(labels.summary, { exact: true })).toHaveValue(
+      "为南堤守最后一班船",
+    );
+    if (artifacts) {
+      for (let i = 0; i < 197; i += 1)
+        await add("character", `渡口访客 ${i + 1}`);
+      await page
+        .getByRole("searchbox", { name: labels.search })
+        .fill("渡口访客 197");
+      await expect(
+        page.getByRole("button", { name: "渡口访客 197", exact: true }),
+      ).toBeVisible({ timeout: 5000 });
+      await screenshot(page, `${locale}-1920-search-200`);
+    }
+  });
+}

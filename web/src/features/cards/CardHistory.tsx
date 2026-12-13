@@ -1,3 +1,4 @@
+import { QuietAction, PrimaryAction } from "../../shared/Actions";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -5,107 +6,239 @@ import { useApi } from "../../shell/api-context";
 import { Pagination } from "../../shared/Collection";
 import { CollapsibleSection } from "../../shared/Fields";
 import { Notice } from "../../shared/Notice";
-import { EmptyState, ErrorState, LoadingState } from "../../shared/RegionStates";
-import { displayValue, failureMessage, fieldValue, pageSize, pathFor } from "./card-data";
+import {
+  EmptyState,
+  ErrorState,
+  LoadingState,
+} from "../../shared/RegionStates";
+import {
+  displayValue,
+  failureMessage,
+  fieldValue,
+  pageSize,
+  pathFor,
+} from "./card-data";
 import type { Card, Snapshot } from "./card-data";
 import { useCardLabels } from "./CardFields";
 import { cardKeys } from "./keys";
 import styles from "./Cards.module.css";
 
-type Props = { project:string; card:Card; revision?:number };
+type Props = { project: string; card: Card; revision?: number };
 
-export function CardHistory(props: Props & (
-  {sidebar:true;select:(revision:number)=>void} |
-  {sidebar?:false;language:string;back:()=>void;restore:(revision:number)=>void}
-)) {
+export function CardHistory(
+  props: Props &
+    (
+      | { sidebar: true; select: (revision: number) => void }
+      | {
+          sidebar?: false;
+          language: string;
+          back: () => void;
+          restore: (revision: number) => void;
+        }
+    ),
+) {
   return props.sidebar ? <Versions {...props} /> : <VersionDetail {...props} />;
 }
 
-function Versions({project,card,revision,select}: Props & {select:(revision:number)=>void}) {
-  const { t,i18n } = useTranslation();
+function Versions({
+  project,
+  card,
+  revision,
+  select,
+}: Props & { select: (revision: number) => void }) {
+  const { t, i18n } = useTranslation();
   const api = useApi();
-  const [page,setPage] = useState(0);
+  const [page, setPage] = useState(0);
   const result = useQuery({
-    queryKey:cardKeys.history(project,card.id,page),
-    queryFn:async ({signal}) => (await api.GET("/api/projects/{project_id}/entities/{entity_id}/revisions",{
-      params:{path:pathFor(project,card.id),query:{limit:pageSize+1,offset:page*pageSize}},
-      signal,
-    })).data ?? [],
+    queryKey: cardKeys.history(project, card.id, page),
+    queryFn: async ({ signal }) =>
+      (
+        await api.GET(
+          "/api/projects/{project_id}/entities/{entity_id}/revisions",
+          {
+            params: {
+              path: pathFor(project, card.id),
+              query: { limit: pageSize + 1, offset: page * pageSize },
+            },
+            signal,
+          },
+        )
+      ).data ?? [],
   });
-  const date = new Intl.DateTimeFormat(i18n.language,{month:"short",day:"numeric"});
+  const date = new Intl.DateTimeFormat(i18n.language, {
+    month: "short",
+    day: "numeric",
+  });
   return (
     <div className={styles.listArea}>
       <h2>{t("cards:history")}</h2>
-      {result.isPending ? <LoadingState /> : result.isError ? (
-        <ErrorState heading="h3" message={failureMessage(result.error,t("cards:requestFailed"))} retry={() => void result.refetch()} />
+      {result.isPending ? (
+        <LoadingState />
+      ) : result.isError ? (
+        <ErrorState
+          heading="h3"
+          message={failureMessage(result.error, t("cards:requestFailed"))}
+          retry={() => void result.refetch()}
+        />
       ) : (
         <>
           <ul className={styles.rows} role="list">
-            {result.data.slice(0,pageSize).map((entry) => <li key={entry.revision}>
-              <button type="button" className={styles.row} aria-current={entry.revision === (revision ?? card.revision) ? "true" : undefined} onClick={() => select(entry.revision)}>
-                <span>{t("cards:revision",{revision:entry.revision})}</span>
-                <span>{entry.revision===card.revision ? t("cards:currentVersion") : date.format(new Date(entry.created_at))}</span>
-              </button>
-            </li>)}
+            {result.data.slice(0, pageSize).map((entry) => (
+              <li key={entry.revision}>
+                <button
+                  type="button"
+                  className={styles.row}
+                  aria-current={
+                    entry.revision === (revision ?? card.revision)
+                      ? "true"
+                      : undefined
+                  }
+                  onClick={() => select(entry.revision)}
+                >
+                  {entry.revision === (revision ?? card.revision) && (
+                    <span aria-hidden="true">›</span>
+                  )}
+                  <span>
+                    {t("cards:revision", { revision: entry.revision })}
+                  </span>
+                  <span className={styles.rowMeta}>
+                    {entry.revision === card.revision
+                      ? t("cards:currentVersion")
+                      : date.format(new Date(entry.created_at))}
+                  </span>
+                </button>
+              </li>
+            ))}
           </ul>
-          {(page>0 || result.data.length>pageSize) && <Pagination page={page+1}
-            onPrevious={page ? () => setPage(page-1) : undefined}
-            onNext={result.data.length>pageSize ? () => setPage(page+1) : undefined} />}
+          {(page > 0 || result.data.length > pageSize) && (
+            <Pagination
+              page={page + 1}
+              onPrevious={page ? () => setPage(page - 1) : undefined}
+              onNext={
+                result.data.length > pageSize
+                  ? () => setPage(page + 1)
+                  : undefined
+              }
+            />
+          )}
         </>
       )}
     </div>
   );
 }
 
-function VersionDetail({project,card,revision:chosen,language,back,restore}: Props & {
-  language:string; back:()=>void; restore:(revision:number)=>void;
+function VersionDetail({
+  project,
+  card,
+  revision: chosen,
+  language,
+  back,
+  restore,
+}: Props & {
+  language: string;
+  back: () => void;
+  restore: (revision: number) => void;
 }) {
-  const { t,i18n } = useTranslation();
+  const { t, i18n } = useTranslation();
   const api = useApi();
   const revision = chosen ?? card.revision;
   const result = useQuery({
-    queryKey:cardKeys.revision(project,card.id,revision),
-    queryFn:({signal}) => api.GET("/api/projects/{project_id}/entities/{entity_id}/revisions/{revision}",{
-      params:{path:{...pathFor(project,card.id),revision}},signal,
-    }).then(({data}) => data),
+    queryKey: cardKeys.revision(project, card.id, revision),
+    queryFn: ({ signal }) =>
+      api
+        .GET(
+          "/api/projects/{project_id}/entities/{entity_id}/revisions/{revision}",
+          {
+            params: { path: { ...pathFor(project, card.id), revision } },
+            signal,
+          },
+        )
+        .then(({ data }) => data),
   });
-  const date = new Intl.DateTimeFormat(i18n.language,{month:"short",day:"numeric"});
+  const date = new Intl.DateTimeFormat(i18n.language, {
+    month: "short",
+    day: "numeric",
+  });
   return (
-    <article className={styles.history} lang={language}>
+    <article className={styles.history}>
       <header className={styles.heading}>
-        <h1>{t("cards:versionTitle",{name:result.data?.snapshot.name ?? card.name,revision})}</h1>
+        <h1>
+          {t("cards:versionTitle", {
+            name: result.data?.snapshot.name ?? card.name,
+            revision,
+          })}
+        </h1>
         <div className={styles.meta}>
-          <button className={styles.quiet} type="button" onClick={back}>{t("cards:backToCard")}</button>
-          {result.data && revision !== card.revision && <button className={styles.primary} type="button" onClick={() => restore(revision)}>{t("cards:restoreVersion")}</button>}
+          <QuietAction type="button" onClick={back}>
+            {t("cards:backToCard")}
+          </QuietAction>
+          {result.data && revision !== card.revision && (
+            <PrimaryAction type="button" onClick={() => restore(revision)}>
+              {t("cards:restoreVersion")}
+            </PrimaryAction>
+          )}
         </div>
       </header>
-      {result.isPending ? <LoadingState /> : result.isError ? (
-        <ErrorState heading="h2" message={failureMessage(result.error,t("cards:requestFailed"))} retry={() => void result.refetch()} />
+      {result.isPending ? (
+        <LoadingState />
+      ) : result.isError ? (
+        <ErrorState
+          heading="h2"
+          message={failureMessage(result.error, t("cards:requestFailed"))}
+          retry={() => void result.refetch()}
+        />
       ) : result.data ? (
         <>
-          <Notice><time dateTime={result.data.created_at}>{date.format(new Date(result.data.created_at))}</time>{"　"}{result.data.note}</Notice>
-          <SnapshotView snapshot={result.data.snapshot} />
+          <Notice>
+            <time dateTime={result.data.created_at}>
+              {date.format(new Date(result.data.created_at))}
+            </time>
+            {"　"}
+            {result.data.note}
+          </Notice>
+          <SnapshotView snapshot={result.data.snapshot} language={language} />
         </>
-      ) : <EmptyState heading="h2" title={t("cards:noVersion")} description={t("cards:selectVersion")} />}
+      ) : (
+        <EmptyState
+          heading="h2"
+          title={t("cards:noVersion")}
+          description={t("cards:selectVersion")}
+        />
+      )}
     </article>
   );
 }
 
-function SnapshotView({snapshot}: {snapshot:Snapshot}) {
+function SnapshotView({
+  snapshot,
+  language,
+}: {
+  snapshot: Snapshot;
+  language: string;
+}) {
   const { t } = useTranslation();
-  const {fields,persona,hidden,byKind} = useCardLabels();
+  const { fields, persona, hidden, byKind } = useCardLabels();
   const character = snapshot.kind === "character";
   const publicFields = [
-    {path:"name",label:character ? fields.name : t("cards:otherName")},
-    {path:"aliases",label:fields.aliases},
-    {path:"summary",label:fields.summary},
-    ...(character ? persona : byKind[snapshot.kind]),
+    { path: "name", label: character ? fields.name : t("cards:otherName") },
+    { path: "aliases", label: fields.aliases },
+    { path: "summary", label: fields.summary },
+    ...(snapshot.kind === "character" ? persona : byKind[snapshot.kind]),
   ];
-  function details(fields: {path:string;label:string}[]) {
-    return <dl className={styles.readFields}>{fields.map(({path,label}) => {
-      const value = displayValue(fieldValue(snapshot,path));
-      return value ? <div key={path}><dt>{label}</dt><dd>{value}</dd></div> : null;
-    })}</dl>;
+  function details(fields: { path: string; label: string }[]) {
+    return (
+      <dl className={styles.readFields}>
+        {fields.map(({ path, label }) => {
+          const value = displayValue(fieldValue(snapshot, path));
+          return value ? (
+            <div key={path}>
+              <dt>{label}</dt>
+              <dd lang={language}>{value}</dd>
+            </div>
+          ) : null;
+        })}
+      </dl>
+    );
   }
   return (
     <>
@@ -113,15 +246,26 @@ function SnapshotView({snapshot}: {snapshot:Snapshot}) {
         <h2>{character ? t("cards:publicSide") : t("cards:details")}</h2>
         {details(publicFields)}
       </section>
-      {character && <section><h2>{t("cards:hiddenSide")}</h2>{details(hidden)}</section>}
+      {character && (
+        <section>
+          <h2>{t("cards:hiddenSide")}</h2>
+          {details(hidden)}
+        </section>
+      )}
       <CollapsibleSection title={t("cards:historyExtras")}>
         {details([
-          {path:"data.relations",label:fields["data.relations"]},
-          {path:"data.parent_place_id",label:fields["data.parent_place_id"]},
-          {path:"data.initial_holder_id",label:fields["data.initial_holder_id"]},
-          {path:"provenance",label:fields.provenance},
-          {path:"sources",label:fields.sources},
-          {path:"data.extra_fields",label:fields["data.extra_fields"]},
+          { path: "data.relations", label: fields["data.relations"] },
+          {
+            path: "data.parent_place_id",
+            label: fields["data.parent_place_id"],
+          },
+          {
+            path: "data.initial_holder_id",
+            label: fields["data.initial_holder_id"],
+          },
+          { path: "provenance", label: fields.provenance },
+          { path: "sources", label: fields.sources },
+          { path: "data.extra_fields", label: fields["data.extra_fields"] },
         ])}
       </CollapsibleSection>
     </>

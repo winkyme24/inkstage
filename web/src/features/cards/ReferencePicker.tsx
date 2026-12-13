@@ -1,3 +1,4 @@
+import { QuietAction } from "../../shared/Actions";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -12,7 +13,13 @@ import styles from "./Cards.module.css";
 const limit = 12;
 
 export function ReferencePicker({
-  project, label, id, missing, kinds, onChange,
+  project,
+  label,
+  id,
+  missing,
+  kinds,
+  onChange,
+  error,
 }: {
   project: string;
   label: string;
@@ -20,6 +27,7 @@ export function ReferencePicker({
   missing?: boolean;
   kinds: readonly Kind[];
   onChange: (id: string | null) => void;
+  error?: string;
 }) {
   const { t } = useTranslation();
   const api = useApi();
@@ -28,17 +36,27 @@ export function ReferencePicker({
   const [page, setPage] = useState(0);
   const target = useQuery({
     queryKey: cardKeys.detail(project, id),
-    queryFn: ({signal}) => loadCard(api, project, id, signal),
+    queryFn: ({ signal }) => loadCard(api, project, id, signal),
     enabled: Boolean(id) && !missing,
   });
   const matches = useQueries({
     queries: kinds.map((kind) => ({
       queryKey: cardKeys.picker(project, [kind], query, page),
-      queryFn: async ({ signal }: {signal: AbortSignal}) =>
-        (await api.GET("/api/projects/{project_id}/entities", {
-          params: { path: {project_id: project}, query: { kind, q: query.trim() || undefined, limit: limit + 1, offset: page * limit } },
-          signal,
-        })).data ?? [],
+      queryFn: async ({ signal }: { signal: AbortSignal }) =>
+        (
+          await api.GET("/api/projects/{project_id}/entities", {
+            params: {
+              path: { project_id: project },
+              query: {
+                kind,
+                q: query.trim() || undefined,
+                limit: limit + 1,
+                offset: page * limit,
+              },
+            },
+            signal,
+          })
+        ).data ?? [],
       enabled: open,
     })),
   });
@@ -46,30 +64,60 @@ export function ReferencePicker({
   return (
     <>
       <div className={styles.inline}>
-        <button className={styles.quiet} type="button" onClick={() => setOpen(true)} aria-label={label}>
-          {id ? missing || target.isError ? t("cards:missing") : target.data?.name ?? t("common:loading") : label}
-        </button>
+        <QuietAction
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-label={label}
+        >
+          {id
+            ? missing || target.isError
+              ? t("cards:missing")
+              : (target.data?.name ?? t("common:loading"))
+            : label}
+        </QuietAction>
         {id && (
-          <button className={styles.quiet} type="button" onClick={() => onChange(null)}>
+          <QuietAction type="button" onClick={() => onChange(null)}>
             {t("cards:clearReference")}
-          </button>
+          </QuietAction>
         )}
       </div>
+      {error && <p role="alert">{error}</p>}
       <Dialog open={open} title={label} onOpenChange={setOpen}>
         <CardPicker
           label={label}
           query={query}
-          onQueryChange={(value) => { setQuery(value); setPage(0); }}
-          results={matches.flatMap((match) => (match.data ?? []).slice(0, limit))}
+          onQueryChange={(value) => {
+            setQuery(value);
+            setPage(0);
+          }}
+          results={matches.flatMap((match) =>
+            (match.data ?? []).slice(0, limit),
+          )}
           selected={[]}
           maxSelections={1}
-          onSelectionChange={([card]) => { if (card) { onChange(card.id); setOpen(false); } }}
+          onSelectionChange={([card]) => {
+            if (card) {
+              onChange(card.id);
+              setOpen(false);
+            }
+          }}
           state={matches.some((match) => match.isPending) ? "loading" : "ready"}
-          error={loadError ? { message: failureMessage(loadError, t("cards:requestFailed")), retry: () => { for (const match of matches) void match.refetch(); } } : undefined}
+          error={
+            loadError
+              ? {
+                  message: failureMessage(loadError, t("cards:requestFailed")),
+                  retry: () => {
+                    for (const match of matches) void match.refetch();
+                  },
+                }
+              : undefined
+          }
           paging={{
             page: page + 1,
             onPrevious: page ? () => setPage(page - 1) : undefined,
-            onNext: matches.some((match) => (match.data?.length ?? 0) > limit) ? () => setPage(page + 1) : undefined,
+            onNext: matches.some((match) => (match.data?.length ?? 0) > limit)
+              ? () => setPage(page + 1)
+              : undefined,
           }}
         />
       </Dialog>

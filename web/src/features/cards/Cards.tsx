@@ -1,3 +1,4 @@
+import { QuietAction } from "../../shared/Actions";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -9,20 +10,40 @@ import { useSignedInUser } from "../../shell/user-context";
 import { Pagination } from "../../shared/Collection";
 import { ConfirmDialog } from "../../shared/Dialog";
 import { Notice } from "../../shared/Notice";
-import { EmptyState, ErrorState, LoadingState } from "../../shared/RegionStates";
+import {
+  EmptyState,
+  ErrorState,
+  LoadingState,
+} from "../../shared/RegionStates";
 import { getDraftStore } from "../../shared/draft-store";
 import { CardEditor } from "./CardEditor";
 import { CardHistory } from "./CardHistory";
-import { blankCard, cardResource, failureMessage, kinds, loadCard, newCard, pageSize, pathFor } from "./card-data";
+import {
+  blankCard,
+  cardResource,
+  failureMessage,
+  kinds,
+  loadCard,
+  newCard,
+  pageSize,
+  pathFor,
+} from "./card-data";
 import type { Card, Kind } from "./card-data";
 import { cardKeys } from "./keys";
 import styles from "./Cards.module.css";
 
 function dates(locale: string) {
-  return new Intl.DateTimeFormat(locale,{month:"short",day:"numeric"});
+  return new Intl.DateTimeFormat(locale, { month: "short", day: "numeric" });
 }
 
-function KindGroup({project,kind,search,selected,choose,initialOpen}: {
+function KindGroup({
+  project,
+  kind,
+  search,
+  selected,
+  choose,
+  initialOpen,
+}: {
   project: string;
   kind: Kind;
   search: string;
@@ -32,100 +53,179 @@ function KindGroup({project,kind,search,selected,choose,initialOpen}: {
 }) {
   const { t } = useTranslation();
   const api = useApi();
-  const [opened,setOpened] = useState(initialOpen);
-  const [paging,setPaging] = useState({search:"",page:0});
-  const open = opened || Boolean(search);
+  const [opened, setOpened] = useState(initialOpen);
+  const [closedSearch, setClosedSearch] = useState<string>();
+  const [paging, setPaging] = useState({ search: "", page: 0 });
+  const open = search ? closedSearch !== search : opened;
   const page = paging.search === search ? paging.page : 0;
   const result = useQuery({
-    queryKey:cardKeys.list(project,kind,search,page),
-    enabled:open,
-    queryFn:async ({signal}) => (await api.GET("/api/projects/{project_id}/entities",{
-      params:{path:{project_id:project},query:{kind,q:search || undefined,limit:pageSize+1,offset:page*pageSize}},
-      signal,
-    })).data ?? [],
+    queryKey: cardKeys.list(project, kind, search, page),
+    enabled: open,
+    queryFn: async ({ signal }) =>
+      (
+        await api.GET("/api/projects/{project_id}/entities", {
+          params: {
+            path: { project_id: project },
+            query: {
+              kind,
+              q: search || undefined,
+              limit: pageSize + 1,
+              offset: page * pageSize,
+            },
+          },
+          signal,
+        })
+      ).data ?? [],
   });
   const title = t(`common:codes.EntityKind.${kind}`);
   return (
     <div>
-      <button className={styles.kindToggle} type="button" aria-expanded={open} onClick={() => { if (!search) setOpened(!opened); }}>
-        <span aria-hidden="true">{open ? "⌄" : "›"}</span>{title}
+      <button
+        className={styles.kindToggle}
+        type="button"
+        aria-expanded={open}
+        onClick={() => {
+          if (search) setClosedSearch(open ? search : undefined);
+          else setOpened(!opened);
+        }}
+      >
+        <span aria-hidden="true">{open ? "⌄" : "›"}</span>
+        {title}
       </button>
-      {open && (result.isPending ? <LoadingState /> : result.isError ? (
-        <ErrorState heading="h3" message={failureMessage(result.error,t("cards:requestFailed"))} retry={() => void result.refetch()} />
-      ) : (
-        <>
-          <ul className={styles.rows} role="list">
-            {result.data.slice(0,pageSize).map((card) => (
-              <li key={card.id}>
-                <button className={styles.row} type="button" aria-current={card.id === selected ? "true" : undefined} onClick={() => choose(card.id)}>
-                  <span>{card.name}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-          {!result.data.length && <p className={styles.muted}>{t("cards:noMatches")}</p>}
-          {(page > 0 || result.data.length > pageSize) && <Pagination page={page+1}
-            onPrevious={page ? () => setPaging({search,page:page-1}) : undefined}
-            onNext={result.data.length > pageSize ? () => setPaging({search,page:page+1}) : undefined} />}
-        </>
-      ))}
+      {open &&
+        (result.isPending ? (
+          <LoadingState />
+        ) : result.isError ? (
+          <ErrorState
+            heading="h3"
+            message={failureMessage(result.error, t("cards:requestFailed"))}
+            retry={() => void result.refetch()}
+          />
+        ) : (
+          <>
+            <ul className={styles.rows} role="list">
+              {result.data.slice(0, pageSize).map((card) => (
+                <li key={card.id}>
+                  <button
+                    className={styles.row}
+                    type="button"
+                    aria-current={card.id === selected ? "true" : undefined}
+                    onClick={() => choose(card.id)}
+                  >
+                    {card.id === selected && <span aria-hidden="true">›</span>}
+                    <span>{card.name}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {!result.data.length && (
+              <p className={styles.muted}>{t("cards:noMatches")}</p>
+            )}
+            {(page > 0 || result.data.length > pageSize) && (
+              <Pagination
+                page={page + 1}
+                onPrevious={
+                  page ? () => setPaging({ search, page: page - 1 }) : undefined
+                }
+                onNext={
+                  result.data.length > pageSize
+                    ? () => setPaging({ search, page: page + 1 })
+                    : undefined
+                }
+              />
+            )}
+          </>
+        ))}
     </div>
   );
 }
 
-type Action = {kind:"delete"|"restore"; card:Card} | {kind:"revision";card:Card; revision:number};
+type Action =
+  | { kind: "delete"; card: Card }
+  | { kind: "restore"; card: Card }
+  | { kind: "revision"; card: Card; revision: number };
 
 export function Cards() {
-  const { t,i18n } = useTranslation();
+  const { t, i18n } = useTranslation();
   const project = useProject();
   const user = useSignedInUser();
   const api = useApi();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const [params,setParams] = useSearchParams();
-  const {card:id} = useParams();
+  const [params, setParams] = useSearchParams();
+  const { card: id } = useParams();
+  const openedCard = useRef(id);
+  openedCard.current = id;
   const view = params.get("view");
   const history = view === "history" && Boolean(id && id !== newCard);
   const trash = view === "trash";
-  const [input,setInput] = useState("");
-  const [search,setSearch] = useState("");
-  const [composing,setComposing] = useState(false);
-  const [trashPage,setTrashPage] = useState(0);
-  const [action,setAction] = useState<Action>();
-  const [actionError,setActionError] = useState("");
-  const [busy,setBusy] = useState(false);
-  const [navigationError,setNavigationError] = useState(false);
+  const [input, setInput] = useState("");
+  const [search, setSearch] = useState("");
+  const [composing, setComposing] = useState(false);
+  const [trashPage, setTrashPage] = useState(0);
+  const [action, setAction] = useState<Action>();
+  const [actionError, setActionError] = useState("");
+  const [actionStale, setActionStale] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [navigationError, setNavigationError] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const restoreScroll = useRef(0);
   const base = `/p/${project.id}/cards`;
-  const store = useQuery({queryKey:["cards-draft-store"],queryFn:getDraftStore,staleTime:Infinity});
+  const store = useQuery({
+    queryKey: ["cards-draft-store"],
+    queryFn: getDraftStore,
+    staleTime: Infinity,
+  });
   const detail = useQuery({
-    queryKey:cardKeys.detail(project.id,id ?? ""),
-    queryFn:({signal}) => loadCard(api,project.id,id ?? "",signal),
-    enabled:Boolean(id && id !== newCard && !trash),
+    queryKey: cardKeys.detail(project.id, id ?? ""),
+    queryFn: ({ signal }) => loadCard(api, project.id, id ?? "", signal),
+    enabled: Boolean(id && id !== newCard && !trash),
   });
   const deleted = useQuery({
-    queryKey:cardKeys.deleted(project.id,trashPage),
-    queryFn:async ({signal}) => (
-      (await api.GET("/api/projects/{project_id}/entities",{
-        params:{path:{project_id:project.id},query:{deleted:true,limit:pageSize+1,offset:trashPage*pageSize}},
-        signal,
-      })).data ?? []
-    ).filter((row) => "deleted_at" in row),
-    enabled:trash,
+    queryKey: cardKeys.deleted(project.id, trashPage),
+    queryFn: async ({ signal }) =>
+      (
+        (
+          await api.GET("/api/projects/{project_id}/entities", {
+            params: {
+              path: { project_id: project.id },
+              query: {
+                deleted: true,
+                limit: pageSize + 1,
+                offset: trashPage * pageSize,
+              },
+            },
+            signal,
+          })
+        ).data ?? []
+      ).filter((row) => "deleted_at" in row),
+    enabled: trash,
   });
 
   useEffect(() => {
     if (composing) return;
-    const timeout = window.setTimeout(() => setSearch(input.trim()),180);
+    const timeout = window.setTimeout(() => setSearch(input.trim()), 180);
     return () => window.clearTimeout(timeout);
-  },[input,composing]);
+  }, [input, composing]);
   useEffect(() => {
-    if (!history && !trash && scroller.current) scroller.current.scrollTop = restoreScroll.current;
-  },[history,trash]);
+    if (!history && !trash && scroller.current)
+      scroller.current.scrollTop = restoreScroll.current;
+  }, [history, trash]);
 
   function safe() {
-    if (store.data?.list(user.id,{accountId:user.id,projectId:project.id,resource:cardResource,resourceId:id ?? ""}).some((draft) => draft.tabId === store.data?.tabId && !store.data.isStored(draft))) {
+    if (
+      store.data
+        ?.list(user.id, {
+          accountId: user.id,
+          projectId: project.id,
+          resource: cardResource,
+          resourceId: id ?? "",
+        })
+        .some(
+          (draft) =>
+            draft.tabId === store.data?.tabId && !store.data.isStored(draft),
+        )
+    ) {
       setNavigationError(true);
       return false;
     }
@@ -138,38 +238,72 @@ export function Cards() {
     void navigate(next ? `${base}/${next}` : base);
   }
 
-  function open(next:Action) {
+  function open(next: Action) {
     setActionError("");
+    setActionStale(false);
     setAction(next);
   }
 
   async function confirm() {
-    if (!action) return false;
+    if (!action || actionStale) return false;
     setBusy(true);
     setActionError("");
     try {
-      const path = pathFor(project.id,action.card.id);
+      const path = pathFor(project.id, action.card.id);
       if (action.kind === "delete") {
-        await api.DELETE("/api/projects/{project_id}/entities/{entity_id}",{params:{path}});
+        await api.DELETE("/api/projects/{project_id}/entities/{entity_id}", {
+          params: { path, query: { revision: action.card.revision } },
+        });
         void navigate(base);
       } else if (action.kind === "restore") {
-        await api.POST("/api/projects/{project_id}/entities/{entity_id}/restore",{params:{path}});
+        await api.POST(
+          "/api/projects/{project_id}/entities/{entity_id}/restore",
+          { params: { path, query: { revision: action.card.revision } } },
+        );
       } else {
-        const {data} = await api.POST("/api/projects/{project_id}/entities/{entity_id}/revisions/{revision}/restore",{
-          params:{path:{...path,revision:action.revision}},body:{revision:action.card.revision},
-        });
-        if (!data || data.id !== action.card.id || !Number.isInteger(data.revision)) throw new Error("Missing restored revision.");
-        queryClient.setQueryData(cardKeys.detail(project.id,action.card.id),data);
+        const { data } = await api.POST(
+          "/api/projects/{project_id}/entities/{entity_id}/revisions/{revision}/restore",
+          {
+            params: { path: { ...path, revision: action.revision } },
+            body: { revision: action.card.revision },
+          },
+        );
+        if (
+          !data ||
+          data.id !== action.card.id ||
+          !Number.isInteger(data.revision)
+        )
+          throw new Error("Missing restored revision.");
+        queryClient.setQueryData(
+          cardKeys.detail(project.id, action.card.id),
+          data,
+        );
         setParams({});
       }
       setAction(undefined);
-      void queryClient.invalidateQueries({queryKey:cardKeys.all(project.id)});
-      void queryClient.invalidateQueries({queryKey:cardKeys.trash(project.id)});
+      void queryClient.invalidateQueries({
+        queryKey: cardKeys.all(project.id),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: cardKeys.trash(project.id),
+      });
     } catch (failure) {
-      setActionError(failureMessage(failure,t("cards:requestFailed")));
-      if ((failure instanceof ApiError && ["revision_conflict","network","unexpected"].includes(failure.code)) || !(failure instanceof ApiError)) {
-        void queryClient.invalidateQueries({queryKey:cardKeys.all(project.id)});
-        void queryClient.invalidateQueries({queryKey:cardKeys.trash(project.id)});
+      setActionError(failureMessage(failure, t("cards:requestFailed")));
+      if (failure instanceof ApiError && failure.code === "revision_conflict")
+        setActionStale(true);
+      if (
+        (failure instanceof ApiError &&
+          ["revision_conflict", "network", "unexpected"].includes(
+            failure.code,
+          )) ||
+        !(failure instanceof ApiError)
+      ) {
+        void queryClient.invalidateQueries({
+          queryKey: cardKeys.all(project.id),
+        });
+        void queryClient.invalidateQueries({
+          queryKey: cardKeys.trash(project.id),
+        });
       }
       return false;
     } finally {
@@ -185,76 +319,232 @@ export function Cards() {
       <aside className={styles.sidebar}>
         <div hidden={history} className={styles.listArea}>
           <h2>{t("cards:navigation")}</h2>
-          <input className={styles.search} type="search" aria-label={t("cards:search")} placeholder={t("cards:search")}
-            value={input} onChange={(event) => setInput(event.target.value)}
-            onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)} />
-          <div className={styles.groups} ref={scroller} onScroll={(event) => { if (!trash) restoreScroll.current = event.currentTarget.scrollTop; }}>
-            {kinds.map((kind,index) => <KindGroup key={kind} project={project.id} kind={kind} search={search} selected={trash ? undefined : id} choose={choose} initialOpen={index<3} />)}
+          <input
+            className={styles.search}
+            type="search"
+            aria-label={t("cards:search")}
+            placeholder={t("cards:search")}
+            value={input}
+            onChange={(event) => setInput(event.target.value)}
+            onCompositionStart={() => setComposing(true)}
+            onCompositionEnd={() => setComposing(false)}
+          />
+          <div
+            className={styles.groups}
+            ref={scroller}
+            onScroll={(event) => {
+              if (!trash && !history)
+                restoreScroll.current = event.currentTarget.scrollTop;
+            }}
+          >
+            {kinds.map((kind, index) => (
+              <KindGroup
+                key={kind}
+                project={project.id}
+                kind={kind}
+                search={search}
+                selected={trash ? undefined : id}
+                choose={choose}
+                initialOpen={index < 3}
+              />
+            ))}
           </div>
           <div className={styles.sideActions}>
-            <button type="button" className={styles.create} onClick={() => choose(newCard)}>{t("cards:addCard")}</button>
-            <button type="button" className={styles.quiet} aria-current={trash ? "page" : undefined}
-              onClick={() => { if (safe()) { setTrashPage(0); setParams(trash ? {} : {view:"trash"}); } }}>{t("cards:trash")}</button>
+            <button
+              type="button"
+              className={styles.create}
+              onClick={() => choose(newCard)}
+            >
+              {t("cards:addCard")}
+            </button>
+            <QuietAction
+              type="button"
+              aria-current={trash ? "page" : undefined}
+              onClick={() => {
+                if (safe()) {
+                  setTrashPage(0);
+                  setParams(trash ? {} : { view: "trash" });
+                }
+              }}
+            >
+              {t("cards:trash")}
+            </QuietAction>
           </div>
         </div>
-        {history && selected && <CardHistory project={project.id} card={selected} revision={revision}
-          select={(value) => setParams({view:"history",revision:String(value)})} sidebar />}
+        {history && selected && (
+          <CardHistory
+            project={project.id}
+            card={selected}
+            revision={revision}
+            select={(value) =>
+              setParams({ view: "history", revision: String(value) })
+            }
+            sidebar
+          />
+        )}
       </aside>
       <div className={styles.workspace}>
-        {navigationError && <Notice tone="warning">{t("cards:draftNotStored")}</Notice>}
+        {navigationError && (
+          <Notice tone="warning">{t("cards:draftNotStored")}</Notice>
+        )}
         {trash ? (
           <>
-            <header className={styles.heading}><h1>{t("cards:trash")}</h1></header>
-            {deleted.isPending ? <LoadingState /> : deleted.isError ? (
-              <ErrorState heading="h2" message={failureMessage(deleted.error,t("cards:requestFailed"))} retry={() => void deleted.refetch()} />
-            ) : !deleted.data.length ? <EmptyState heading="h2" title={t("cards:emptyTrash")} description={t("cards:emptyTrashHelp")} /> : (
+            <header className={styles.heading}>
+              <h1>{t("cards:trash")}</h1>
+            </header>
+            {deleted.isPending ? (
+              <LoadingState />
+            ) : deleted.isError ? (
+              <ErrorState
+                heading="h2"
+                message={failureMessage(
+                  deleted.error,
+                  t("cards:requestFailed"),
+                )}
+                retry={() => void deleted.refetch()}
+              />
+            ) : !deleted.data.length ? (
+              <EmptyState
+                heading="h2"
+                title={t("cards:emptyTrash")}
+                description={t("cards:emptyTrashHelp")}
+              />
+            ) : (
               <ul className={styles.trashRows} role="list">
-                {deleted.data.slice(0,pageSize).map((card) => (
+                {deleted.data.slice(0, pageSize).map((card) => (
                   <li key={card.id}>
                     <strong lang={project.writing_language}>{card.name}</strong>
-                    <time dateTime={card.deleted_at}>{date.format(new Date(card.deleted_at))}</time>
-                    <button className={styles.quiet} type="button" onClick={() => open({kind:"restore",card})}>{t("cards:restore")}</button>
+                    <time dateTime={card.deleted_at}>
+                      {date.format(new Date(card.deleted_at))}
+                    </time>
+                    <QuietAction
+                      type="button"
+                      onClick={() => open({ kind: "restore", card })}
+                    >
+                      {t("cards:restore")}
+                    </QuietAction>
                   </li>
                 ))}
               </ul>
             )}
-            {(trashPage > 0 || (deleted.data?.length ?? 0)>pageSize) && <Pagination page={trashPage+1}
-              onPrevious={trashPage ? () => setTrashPage(trashPage-1) : undefined}
-              onNext={(deleted.data?.length ?? 0)>pageSize ? () => setTrashPage(trashPage+1) : undefined} />}
+            {(trashPage > 0 || (deleted.data?.length ?? 0) > pageSize) && (
+              <Pagination
+                page={trashPage + 1}
+                onPrevious={
+                  trashPage ? () => setTrashPage(trashPage - 1) : undefined
+                }
+                onNext={
+                  (deleted.data?.length ?? 0) > pageSize
+                    ? () => setTrashPage(trashPage + 1)
+                    : undefined
+                }
+              />
+            )}
           </>
         ) : id && (!selected || !store.data) ? (
           detail.isError || store.isError ? (
-            <ErrorState message={failureMessage(detail.error ?? store.error,t("cards:requestFailed"))}
-              retry={() => { if (id !== newCard) void detail.refetch(); if (!store.data) void store.refetch(); }}>
-              <button className={styles.quiet} type="button" onClick={() => choose()}>{t("cards:backToCards")}</button>
+            <ErrorState
+              message={failureMessage(
+                detail.error ?? store.error,
+                t("cards:requestFailed"),
+              )}
+              retry={() => {
+                if (id !== newCard) void detail.refetch();
+                if (!store.data) void store.refetch();
+              }}
+            >
+              <QuietAction type="button" onClick={() => choose()}>
+                {t("cards:backToCards")}
+              </QuietAction>
             </ErrorState>
-          ) : <LoadingState />
-        ) : selected && store.data ? history ? (
-          <CardHistory project={project.id} card={selected} revision={revision} language={project.writing_language}
-            back={() => setParams({})} restore={(version) => open({kind:"revision",card:selected,revision:version})} />
+          ) : (
+            <LoadingState />
+          )
+        ) : selected && store.data ? (
+          history ? (
+            <CardHistory
+              project={project.id}
+              card={selected}
+              revision={revision}
+              language={project.writing_language}
+              back={() => setParams({})}
+              restore={(version) =>
+                open({ kind: "revision", card: selected, revision: version })
+              }
+            />
+          ) : (
+            <CardEditor
+              key={selected.id}
+              card={selected}
+              store={store.data}
+              language={project.writing_language}
+              scope={{
+                accountId: user.id,
+                projectId: project.id,
+                resource: cardResource,
+                resourceId: selected.id,
+              }}
+              onSaved={(saved) => {
+                if (selected.id === newCard && openedCard.current === newCard)
+                  void navigate(`${base}/${saved.id}`, { replace: true });
+              }}
+              onHistory={() => {
+                if (safe()) setParams({ view: "history" });
+              }}
+              onDelete={(card) => open({ kind: "delete", card })}
+            />
+          )
         ) : (
-          <CardEditor key={selected.id} card={selected} store={store.data} language={project.writing_language}
-            scope={{accountId:user.id,projectId:project.id,resource:cardResource,resourceId:selected.id}}
-            onSaved={(saved) => { if (selected.id===newCard) void navigate(`${base}/${saved.id}`,{replace:true}); }}
-            onHistory={() => { if (safe()) setParams({view:"history"}); }}
-            onDelete={(card) => open({kind:"delete",card})} />
-        ) : (
-          <EmptyState title={t("cards:selectCard")} description={t("cards:selectCardHelp")}
-            actions={<button type="button" onClick={() => choose(newCard)}>{t("cards:addCard")}</button>} />
+          <EmptyState
+            title={t("cards:selectCard")}
+            description={t("cards:selectCardHelp")}
+            actions={
+              <button type="button" onClick={() => choose(newCard)}>
+                {t("cards:addCard")}
+              </button>
+            }
+          />
         )}
       </div>
       {action && (
-        <ConfirmDialog open busy={busy}
-          onOpenChange={(value) => { if (!value) setAction(undefined); }}
-          title={action.kind==="delete" ? t("cards:confirmDeleteTitle") : action.kind==="revision"
-            ? t("cards:confirmVersionTitle",{name:action.card.name,revision:action.revision})
-            : t("cards:confirmRestoreTitle",{name:action.card.name})}
-          description={action.kind==="revision" ? t("cards:confirmVersionDetail") : action.kind==="restore" ? t("cards:confirmRestoreDetail") : undefined}
-          confirmLabel={action.kind==="delete" ? t("cards:delete") : action.kind==="revision" ? t("cards:restoreVersion") : t("cards:restore")}
-          destructive={action.kind==="delete"}
-          onConfirm={confirm}>
-          {action.kind==="delete" && <Notice tone="warning">{t("cards:confirmDeleteDetail")}</Notice>}
+        <ConfirmDialog
+          open
+          busy={busy}
+          onOpenChange={(value) => {
+            if (!value) setAction(undefined);
+          }}
+          title={
+            action.kind === "delete"
+              ? t("cards:confirmDeleteTitle")
+              : action.kind === "revision"
+                ? t("cards:confirmVersionTitle", {
+                    name: action.card.name,
+                    revision: action.revision,
+                  })
+                : t("cards:confirmRestoreTitle", { name: action.card.name })
+          }
+          description={
+            action.kind === "revision"
+              ? t("cards:confirmVersionDetail")
+              : action.kind === "restore"
+                ? t("cards:confirmRestoreDetail")
+                : undefined
+          }
+          confirmLabel={
+            action.kind === "delete"
+              ? t("cards:delete")
+              : action.kind === "revision"
+                ? t("cards:restoreVersion")
+                : t("cards:restore")
+          }
+          destructive={action.kind === "delete"}
+          onConfirm={confirm}
+        >
+          {action.kind === "delete" && (
+            <Notice tone="warning">{t("cards:confirmDeleteDetail")}</Notice>
+          )}
           {actionError && <Notice tone="warning">{actionError}</Notice>}
+          {actionStale && <p>{t("cards:confirmAfterReview")}</p>}
         </ConfirmDialog>
       )}
     </div>

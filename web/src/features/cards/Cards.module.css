@@ -1,9 +1,5 @@
 @import "../../styles/breakpoints.css";
 
-:global(main):has(> .layout) {
-  padding: var(--space-0);
-}
-
 .layout {
   display: grid;
   grid-template-columns: var(--pattern-project-columns);
@@ -38,7 +34,6 @@
   max-block-size: max(20rem, calc(100dvh - var(--size-header) - 11rem));
   overflow: auto;
   scrollbar-width: thin;
-  scrollbar-gutter: stable;
   margin-inline: calc(-1 * var(--space-1));
   padding-inline: var(--space-1);
 }
@@ -76,16 +71,12 @@
 
 .row[aria-current] {
   background: var(--color-tree-selected);
-  box-shadow: inset var(--border-tree-current) 0 var(--color-tree-selected-marker);
+  box-shadow: inset var(--border-tree-current) 0
+    var(--color-tree-selected-marker);
   font-weight: var(--weight-strong);
 }
 
-.row[aria-current]::before {
-  content: "›";
-  margin-inline-end: calc(-1 * var(--space-1));
-}
-
-.row > :nth-child(2) {
+.rowMeta {
   margin-inline-start: auto;
 }
 
@@ -159,40 +150,6 @@
   color: var(--color-success-text);
 }
 
-.quiet,
-.dangerLink {
-  padding: calc(var(--space-1) - var(--border-width)) var(--space-form-result);
-  min-block-size: calc(var(--space-button-inline) + var(--space-icon));
-  border: 0;
-  background: transparent;
-  color: var(--color-cover-control);
-  font-size: var(--text-cover-control);
-  font-weight: var(--weight-normal);
-  text-decoration: underline;
-  text-underline-offset: var(--space-1);
-}
-
-.dangerLink {
-  color: var(--pattern-danger);
-}
-
-.quiet:hover,
-.dangerLink:hover {
-  background: var(--pattern-list-hover);
-  color: var(--color-control-hover-border);
-}
-
-.primary {
-  background: var(--color-action);
-  color: var(--color-on-action);
-}
-
-.primary:disabled {
-  color: var(--color-on-action);
-  background: var(--color-action);
-  opacity: 0.8;
-}
-
 .names,
 .sides {
   display: grid;
@@ -231,7 +188,11 @@
 }
 
 .layout .field {
-  grid-template-columns: calc(var(--pattern-field-size) - 2 * var(--space-2) - var(--space-form-field)) minmax(0, 1fr);
+  grid-template-columns:
+    calc(
+      var(--pattern-field-size) - 2 * var(--space-2) - var(--space-form-field)
+    )
+    minmax(0, 1fr);
   margin-block: var(--space-2);
 }
 
@@ -304,7 +265,7 @@
 
 .trashRows li {
   display: grid;
-  grid-template-columns: minmax(0,1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
   gap: var(--space-form-field);
   border-block-end: var(--border-width) solid var(--color-border);
