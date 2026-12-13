@@ -232,6 +232,8 @@ export function DataTable<Row>({
   rowId,
   state = "ready",
   empty,
+  compact,
+  hideCaption,
 }: {
   caption: string;
   captionStyle?: "default" | "section" | "hidden";
@@ -242,6 +244,8 @@ export function DataTable<Row>({
   rowId: (row: Row) => string;
   state?: "loading" | "refreshing" | "ready";
   empty?: ReactNode;
+  compact?: boolean;
+  hideCaption?: boolean;
 }) {
   const { t } = useTranslation();
   return (
@@ -253,11 +257,15 @@ export function DataTable<Row>({
     >
       <table
         className={styles.table}
+        data-compact={compact || undefined}
         data-row-header-weight={rowHeaderWeight}
         data-vertical-align={verticalAlign}
         aria-busy={state === "refreshing" || undefined}
       >
-        <caption data-style={captionStyle}>
+        <caption
+          data-style={captionStyle}
+          data-visually-hidden={hideCaption || undefined}
+        >
           <span>{caption}</span>
         </caption>
         {columns.some((column) => column.widthPercent !== undefined) && (

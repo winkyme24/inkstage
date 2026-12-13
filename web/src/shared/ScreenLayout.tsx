@@ -11,6 +11,7 @@ type PageProps = {
   actions?: ReactNode;
   subNavigation?: ReactNode;
   state?: "loading" | "refreshing" | "ready";
+  compact?: boolean;
 };
 
 type ProjectLayout = "standard" | "outline" | "centered";
@@ -34,6 +35,7 @@ function PageFrame({
   actions,
   subNavigation,
   state = "ready",
+  compact,
 }: PageProps & {
   kind: "project" | "account";
   sidebar?: ReactNode;
@@ -48,6 +50,7 @@ function PageFrame({
       data-kind={kind}
       data-layout={layout}
       data-sidebar={Boolean(sidebar) || undefined}
+      data-compact={compact || undefined}
       aria-busy={state === "refreshing" || undefined}
     >
       {sidebar && (

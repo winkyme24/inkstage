@@ -210,13 +210,18 @@ export function Outline() {
   const didRestoreScroll = useRef(false);
   const tree = useQuery({
     queryKey: outlineKeys.tree(project.id),
-    queryFn: async ({ signal }) =>
-      (
-        await api.GET("/api/projects/{project_id}/outline/nodes", {
+    queryFn: async ({ signal }) => {
+      const { data } = await api.GET(
+        "/api/projects/{project_id}/outline/nodes",
+        {
           params: { path: { project_id: project.id } },
           signal,
-        })
-      ).data,
+        },
+      );
+      if (!data || Array.isArray(data))
+        throw new ApiError(0, "unexpected", t("errors:unexpected"));
+      return data;
+    },
   });
   const first = tree.data?.tree[0]?.id ?? tree.data?.unplaced[0]?.id;
   const selected = params.get("node") ?? view.current.node ?? first;
@@ -233,17 +238,17 @@ export function Outline() {
     if (!store) return;
     function inspect() {
       if (!store) return;
-      setDraftIssues(
-        store
-          .list(account.id)
-          .filter(
-            (draft) =>
-              draft.tabId === store.tabId &&
-              draft.scope.projectId === project.id &&
-              draft.scope.resource === nodeResource &&
-              (draft.failed || draft.retryRequired || !store.isStored(draft)),
-          ),
-      );
+      const unsent = new Map<string, Draft>();
+      for (const draft of store.list(account.id)) {
+        if (
+          draft.tabId === store.tabId &&
+          draft.scope.projectId === project.id &&
+          draft.scope.resource === nodeResource &&
+          !unsent.has(draft.scope.resourceId)
+        )
+          unsent.set(draft.scope.resourceId, draft);
+      }
+      setDraftIssues([...unsent.values()]);
     }
     inspect();
     return store.subscribe(({ draft }) => {

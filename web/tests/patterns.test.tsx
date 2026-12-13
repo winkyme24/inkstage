@@ -155,6 +155,48 @@ async function accessible(root: HTMLElement) {
   ).toEqual([]);
 }
 
+it("applies compact account and table layouts only when requested", async () => {
+  await show(
+    "en",
+    <>
+      <AccountPage title="Normal">
+        <DataTable
+          caption="Normal table"
+          rows={[]}
+          columns={[]}
+          rowId={String}
+        />
+      </AccountPage>
+      <AccountPage compact title="Compact">
+        <DataTable
+          compact
+          hideCaption
+          caption="Compact table"
+          rows={[]}
+          columns={[]}
+          rowId={String}
+        />
+      </AccountPage>
+    </>,
+  );
+  const normal = screen.getByRole("table", { name: "Normal table" });
+  const compact = screen.getByRole("table", { name: "Compact table" });
+  expect(normal).not.toHaveAttribute("data-compact");
+  expect(normal.closest("[data-kind]")).not.toHaveAttribute("data-compact");
+  expect(compact).toHaveAttribute("data-compact", "true");
+  expect(compact.querySelector("caption")).toHaveAttribute(
+    "data-visually-hidden",
+    "true",
+  );
+  expect(normal.querySelector("caption")).not.toHaveAttribute(
+    "data-visually-hidden",
+  );
+  expect(compact.closest("[data-kind]")).toHaveAttribute(
+    "data-compact",
+    "true",
+  );
+});
+
 describe.each(["en", "zh-CN"] as const)("shared patterns in %s", (locale) => {
   const label = (en: string, zh: string) => (locale === "en" ? en : zh);
   const long = "这是一段需要在较窄的窗口自然折行并保留全部内容的中文说明文字";
