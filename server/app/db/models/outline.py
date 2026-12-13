@@ -58,8 +58,17 @@ class OutlineNode(ProjectChildMixin, Base):
     entity_ids: Mapped[list[str]] = mapped_column(JSON(none_as_null=True))
     origin_item_id: Mapped[UUID | None]
     revision: Mapped[int] = mapped_column(server_default="1")
+    same_as_revision: Mapped[int | None]
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
     deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     deletion: Mapped[dict[str, str | None] | None] = mapped_column(
         JSON(none_as_null=True)
     )
+
+    @property
+    def effective_revision(self) -> int:
+        return (
+            self.same_as_revision
+            if self.same_as_revision is not None
+            else self.revision
+        )

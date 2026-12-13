@@ -7,6 +7,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field, ValidationError, model_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import load_only
 
 from app.ai.metering import actions, calls, finish_action
 from app.ai.router import AiRouter
@@ -233,6 +234,22 @@ async def interrupt_stale_runs(session: AsyncSession) -> None:
     for owner in owners:
         repo = runs(session, owner)
         for run in await repo.list(limit=None, extra=(AssistRun.status.in_(ACTIVE),)):
+            await complete(repo, run, "interrupted")
+
+
+async def interrupt_project_runs(
+    session: AsyncSession, owner_id: UUID, project_id: UUID
+) -> None:
+    # The project update blocks new enqueues. Lock each run against finish()
+    # so a result either commits before deletion or leaves the run interrupted.
+    repo = project_runs(session, owner_id, project_id, include_erased=True)
+    for active in await repo.list(
+        limit=None,
+        extra=(AssistRun.status.in_(ACTIVE),),
+        options=(load_only(AssistRun.id, raiseload=True),),
+    ):
+        run = await repo.get(active.id, for_update=True)
+        if run.status in ACTIVE:
             await complete(repo, run, "interrupted")
 
 

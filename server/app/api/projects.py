@@ -1,14 +1,17 @@
+from collections.abc import AsyncIterator
 from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.auth import CurrentUser
 from app.db.base import utc_now
-from app.db.models import ProjectRule
+from app.db.models import Project, ProjectRule
 from app.db.session import SessionDependency
+from app.services.assist.runs import interrupt_project_runs
 from app.services.project_data import (
     ProjectCreate,
     ProjectPatch,
@@ -38,17 +41,38 @@ class ProjectOutput(BaseModel):
     updated_at: datetime
 
 
+class DeletedProjectOutput(ProjectOutput):
+    deleted_at: datetime
+
+
+async def project_write_session(
+    request: Request, session: SessionDependency
+) -> AsyncIterator[AsyncSession]:
+    await session.commit()
+    factory: async_sessionmaker[AsyncSession] = request.app.state.write_session_factory
+    async with factory.begin() as writer:
+        yield writer
+
+
+ProjectWriteSession = Annotated[
+    AsyncSession, Depends(project_write_session, scope="function")
+]
+
+
 @router.get("")
 async def list_projects(
     user: CurrentUser,
     session: SessionDependency,
     offset: Offset = 0,
     limit: Limit = 50,
-) -> list[ProjectOutput]:
+    deleted: bool = False,
+) -> list[DeletedProjectOutput | ProjectOutput]:
+    output = DeletedProjectOutput if deleted else ProjectOutput
+    order = (Project.deleted_at.desc(), Project.id.desc()) if deleted else ()
     return [
-        ProjectOutput.model_validate(row)
-        for row in await project_repository(session, user.id).list(
-            offset=offset, limit=limit
+        output.model_validate(row)
+        for row in await project_repository(session, user.id, deleted=deleted).list(
+            offset=offset, limit=limit, order_by=order
         )
     ]
 
@@ -92,7 +116,7 @@ async def update_project(
 async def delete_project(
     identifier: UUID,
     user: CurrentUser,
-    session: SessionDependency,
+    session: ProjectWriteSession,
 ) -> None:
     now = utc_now()
     await project_repository(session, user.id).soft_delete(
@@ -100,6 +124,17 @@ async def delete_project(
         deleted_at=now,
         updated_at=now,
     )
+    await interrupt_project_runs(session, user.id, identifier)
+
+
+@router.post("/{identifier}/restore")
+async def restore_project(
+    identifier: UUID, user: CurrentUser, session: ProjectWriteSession
+) -> ProjectOutput:
+    row = await project_repository(session, user.id, deleted=True).update(
+        identifier, deleted_at=None, updated_at=utc_now()
+    )
+    return ProjectOutput.model_validate(row)
 
 
 @router.get("/{project_id}/settings")
@@ -133,44 +168,85 @@ class ProjectRuleOutput(BaseModel):
     applies_to: ReviewCheck | None
 
 
-async def project_rules_repository(
-    project_id: UUID, user: CurrentUser, session: SessionDependency
+class DeletedProjectRuleOutput(ProjectRuleOutput):
+    deleted_at: datetime
+
+
+async def write_project_rules(
+    project_id: UUID, user: CurrentUser, session: ProjectWriteSession
 ) -> ProjectChildRepository[ProjectRule]:
     return await project_children(
-        session, user.id, project_id, ProjectRule, ProjectRule.deleted_at.is_(None)
+        session,
+        user.id,
+        project_id,
+        ProjectRule,
+        ProjectRule.deleted_at.is_(None),
+        for_update=True,
     )
 
 
-ProjectRules = Annotated[
-    ProjectChildRepository[ProjectRule], Depends(project_rules_repository)
+WriteProjectRules = Annotated[
+    ProjectChildRepository[ProjectRule], Depends(write_project_rules)
 ]
 
 
 @router.get("/{project_id}/rules")
 async def list_project_rules(
-    rules: ProjectRules, offset: Offset = 0, limit: Limit = 50
-) -> list[ProjectRuleOutput]:
+    project_id: UUID,
+    user: CurrentUser,
+    session: SessionDependency,
+    offset: Offset = 0,
+    limit: Limit = 50,
+    deleted: bool = False,
+) -> list[DeletedProjectRuleOutput | ProjectRuleOutput]:
+    output = DeletedProjectRuleOutput if deleted else ProjectRuleOutput
+    order = (ProjectRule.deleted_at.desc(), ProjectRule.id.desc()) if deleted else ()
+    visible = (
+        ProjectRule.deleted_at.is_not(None)
+        if deleted
+        else ProjectRule.deleted_at.is_(None)
+    )
+    rules = await project_children(session, user.id, project_id, ProjectRule, visible)
     return [
-        ProjectRuleOutput.model_validate(row)
-        for row in await rules.list(offset=offset, limit=limit, newest_first=True)
+        output.model_validate(row)
+        for row in await rules.list(
+            offset=offset, limit=limit, newest_first=True, order_by=order
+        )
     ]
 
 
 @router.post("/{project_id}/rules", status_code=201)
 async def create_project_rule(
-    data: ProjectRuleCreate, rules: ProjectRules
+    data: ProjectRuleCreate, rules: WriteProjectRules
 ) -> ProjectRuleOutput:
     return ProjectRuleOutput.model_validate(await rules.create(**data.model_dump()))
 
 
 @router.patch("/{project_id}/rules/{rule_id}")
 async def update_project_rule(
-    rule_id: UUID, data: ProjectRulePatch, rules: ProjectRules
+    rule_id: UUID, data: ProjectRulePatch, rules: WriteProjectRules
 ) -> ProjectRuleOutput:
     row = await rules.update(rule_id, **data.model_dump(exclude_unset=True))
     return ProjectRuleOutput.model_validate(row)
 
 
 @router.delete("/{project_id}/rules/{rule_id}", status_code=204)
-async def delete_project_rule(rule_id: UUID, rules: ProjectRules) -> None:
+async def delete_project_rule(rule_id: UUID, rules: WriteProjectRules) -> None:
     await rules.soft_delete(rule_id, deleted_at=utc_now())
+
+
+@router.post("/{project_id}/rules/{rule_id}/restore")
+async def restore_project_rule(
+    project_id: UUID, rule_id: UUID, user: CurrentUser, session: ProjectWriteSession
+) -> ProjectRuleOutput:
+    trash = await project_children(
+        session,
+        user.id,
+        project_id,
+        ProjectRule,
+        ProjectRule.deleted_at.is_not(None),
+        for_update=True,
+    )
+    return ProjectRuleOutput.model_validate(
+        await trash.update(rule_id, deleted_at=None)
+    )

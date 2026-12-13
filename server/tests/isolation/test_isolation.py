@@ -73,6 +73,7 @@ REGISTRY: dict[type[OwnedMixin], Resource] = {
         PROJECT_BODY,
         {"name": "Updated project"},
         item_methods=("GET", "PATCH", "DELETE"),
+        item_posts=(("/api/projects/{identifier}/restore", {}),),
     ),
     Credential: Resource(
         "/api/me/credentials",
@@ -86,6 +87,7 @@ REGISTRY: dict[type[OwnedMixin], Resource] = {
         RULE_BODY,
         {"text": "Updated sample rule"},
         parent=create_project,
+        item_posts=(("/api/projects/{project_id}/rules/{rule_id}/restore", {}),),
     ),
     Entity: Resource(
         "/api/projects/{project_id}/entities",
@@ -94,6 +96,7 @@ REGISTRY: dict[type[OwnedMixin], Resource] = {
         {"name": "Updated character", "revision": 1},
         item_methods=("GET", "PATCH", "DELETE"),
         parent=create_project,
+        item_posts=(("/api/projects/{project_id}/entities/{entity_id}/restore", {}),),
     ),
     Idea: Resource(
         "/api/projects/{project_id}/ideas",
@@ -103,6 +106,7 @@ REGISTRY: dict[type[OwnedMixin], Resource] = {
         item_methods=("GET", "PATCH", "DELETE"),
         parent=create_project,
         extra_reads=("/api/projects/{project_id}/ideas/tags",),
+        item_posts=(("/api/projects/{project_id}/ideas/{idea_id}/restore", {}),),
     ),
     OutlineNode: Resource(
         "/api/projects/{project_id}/outline/nodes",
@@ -154,6 +158,7 @@ HISTORY_REGISTRY: dict[type[OwnedMixin], HistoryResource] = {
 ROUTE_ALLOW_LIST = {
     ("GET", "/api/health"): "Platform and database health only.",
     ("GET", "/api/meta"): "Public configuration and account existence only.",
+    ("POST", "/api/setup"): "First account and session creation.",
     ("GET", "/api/model-presets"): "Shared read-only provider suggestions.",
     ("POST", "/api/auth/login"): "Account identity and session creation.",
     ("GET", "/api/auth/me"): "Current account identity only.",

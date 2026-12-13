@@ -68,6 +68,9 @@ class IdeaStore:
         self._ideas = ProjectChildRepository(
             session, Idea, project, Idea.deleted_at.is_(None)
         )
+        self._trash = ProjectChildRepository(
+            session, Idea, project, Idea.deleted_at.is_not(None)
+        )
         self._locked = locked
 
     @classmethod
@@ -109,15 +112,32 @@ class IdeaStore:
         now = utc_now()
         await self._ideas.soft_delete(idea_id, deleted_at=now, updated_at=now)
 
+    async def restore(self, idea_id: UUID) -> Idea:
+        self._require_lock()
+        return await self._trash.update(idea_id, deleted_at=None, updated_at=utc_now())
+
     async def list_ideas(
-        self, status: StatusFilter, tags: list[str], q: str, offset: int, limit: int
+        self,
+        status: StatusFilter,
+        tags: list[str],
+        q: str,
+        offset: int,
+        limit: int,
+        *,
+        deleted: bool = False,
     ) -> list[Idea]:
         filters: tuple[ColumnElement[bool], ...] = (
             () if status == "all" else (Idea.status == status,)
         )
+        repo = self._trash if deleted else self._ideas
+        order = (Idea.deleted_at.desc(), Idea.id.desc()) if deleted else ()
         if not tags and not q:
-            return await self._ideas.list(
-                offset=offset, limit=limit, extra=filters, newest_first=True
+            return await repo.list(
+                offset=offset,
+                limit=limit,
+                extra=filters,
+                newest_first=True,
+                order_by=order,
             )
 
         needle = q.casefold()
@@ -125,8 +145,12 @@ class IdeaStore:
         matches: list[Idea] = []
         start = 0
         while True:
-            rows = await self._ideas.list(
-                offset=start, limit=200, extra=filters, newest_first=True
+            rows = await repo.list(
+                offset=start,
+                limit=200,
+                extra=filters,
+                newest_first=True,
+                order_by=order,
             )
             for row in rows:
                 if needle in row.text.casefold() and required_tags.issubset(

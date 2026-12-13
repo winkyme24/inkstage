@@ -1,27 +1,102 @@
-from collections import defaultdict
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Query
+from pydantic import BaseModel
 
+from app.ai.catalogue import Provider
 from app.ai.metering import (
     CallUsage,
     actions,
     load_usage,
-    monthly_usage,
-    summary_total,
     usd,
+)
+from app.ai.types import Unit
+from app.ai.usage_totals import (
+    CostTotals,
+    action_cost_totals,
+    call_cost_total,
+    monthly_cost_totals,
 )
 from app.core.auth import CurrentUser
 from app.core.errors import AppError
 from app.db.models import Action, ModelCall
 from app.db.session import SessionDependency
+from app.db.types import nusd_to_usd_str
 
 router = APIRouter(prefix="/api/me/usage")
+type ActionStatus = Literal["running", "succeeded", "failed", "interrupted"]
+type CallStatus = Literal["ok", "error", "aborted"]
 
 
-def action_output(action: Action, records: list[CallUsage]) -> dict[str, object]:
+class CostSummary(BaseModel):
+    call_count: int
+    cost_usd: str | None
+    known_cost_usd: str
+    unknown_cost_calls: int
+
+
+class UsageAction(CostSummary):
+    id: UUID
+    project_id: UUID | None
+    type: str
+    status: ActionStatus
+    created_at: datetime
+    finished_at: datetime | None
+
+
+class UsageLine(BaseModel):
+    unit: Unit
+    quantity: int
+    unit_price_per_million: str | None
+    cost_usd: str | None
+
+
+class UsageCall(BaseModel):
+    id: UUID
+    action_id: UUID
+    project_id: UUID | None
+    provider: Provider
+    model: str
+    credential_id: UUID
+    role: str | None
+    streamed: bool
+    attempt: int
+    status: CallStatus
+    error_class: str | None
+    latency_ms: int
+    provider_request_id: str | None
+    created_at: datetime
+    token_reasoning: int | None
+    cost_usd: str | None
+    usage_reported: bool
+    usage: list[UsageLine]
+
+
+class UsageActionDetail(UsageAction):
+    calls: list[UsageCall]
+
+
+class CredentialUsage(CostSummary):
+    credential_id: UUID
+    label: str
+
+
+class ModelUsage(CostSummary):
+    provider: Provider
+    model: str
+
+
+class MonthlyUsage(BaseModel):
+    month: str
+    known_cost_usd: str
+    unknown_cost_calls: int
+    credentials: list[CredentialUsage]
+    models: list[ModelUsage]
+
+
+def action_output(action: Action, cost: CostTotals) -> dict[str, object]:
     return {
         "id": action.id,
         "project_id": action.project_id,
@@ -29,7 +104,8 @@ def action_output(action: Action, records: list[CallUsage]) -> dict[str, object]
         "status": action.status,
         "created_at": action.created_at,
         "finished_at": action.finished_at,
-        **summary_total(records),
+        "call_count": cost.call_count,
+        **cost.fields(),
     }
 
 
@@ -65,7 +141,7 @@ def call_output(record: CallUsage) -> dict[str, object]:
     }
 
 
-@router.get("/actions")
+@router.get("/actions", response_model=list[UsageAction])
 async def list_actions(
     user: CurrentUser,
     session: SessionDependency,
@@ -73,16 +149,11 @@ async def list_actions(
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> list[dict[str, object]]:
     page = await actions(session, user.id).list(offset=offset, limit=limit)
-    groups: dict[UUID, list[CallUsage]] = defaultdict(list)
-    if page:
-        for record in await load_usage(
-            session, user.id, ModelCall.action_id.in_([row.id for row in page])
-        ):
-            groups[record.call.action_id].append(record)
-    return [action_output(row, groups[row.id]) for row in page]
+    totals = await action_cost_totals(session, user.id, [row.id for row in page])
+    return [action_output(row, totals.get(row.id, CostTotals())) for row in page]
 
 
-@router.get("/actions/{identifier}")
+@router.get("/actions/{identifier}", response_model=UsageActionDetail)
 async def action_detail(
     identifier: UUID,
     user: CurrentUser,
@@ -90,13 +161,17 @@ async def action_detail(
 ) -> dict[str, object]:
     row = await actions(session, user.id).get(identifier)
     records = await load_usage(session, user.id, ModelCall.action_id == row.id)
+    records.sort(key=lambda record: (record.call.created_at, record.call.attempt))
+    total = await call_cost_total(
+        session, user.id, [record.call.id for record in records]
+    )
     return {
-        **action_output(row, records),
+        **action_output(row, total),
         "calls": [call_output(record) for record in records],
     }
 
 
-@router.get("/summary")
+@router.get("/summary", response_model=MonthlyUsage)
 async def summary(
     month: Annotated[str, Query(pattern=r"^[0-9]{4}-[0-9]{2}$")],
     user: CurrentUser,
@@ -105,7 +180,7 @@ async def summary(
     try:
         year, number = map(int, month.split("-"))
         when = datetime(year, number, 1, tzinfo=UTC)
-        records = await monthly_usage(session, user.id, when)
+        totals = await monthly_cost_totals(session, user.id, when)
     except (ValueError, OverflowError):
         raise AppError(
             "validation_failed",
@@ -114,20 +189,26 @@ async def summary(
                 "errors": [{"field": "query.month", "type": "invalid_month"}],
             },
         ) from None
-    by_credential: dict[UUID, list[CallUsage]] = defaultdict(list)
-    by_model: dict[tuple[str, str], list[CallUsage]] = defaultdict(list)
-    for record in records:
-        row = record.call
-        by_credential[row.credential_id].append(record)
-        by_model[row.provider, row.model].append(record)
     return {
         "month": month,
+        "known_cost_usd": nusd_to_usd_str(totals.total.known_nusd),
+        "unknown_cost_calls": totals.total.unknown_cost_calls,
         "credentials": [
-            {"credential_id": identifier, **summary_total(group)}
-            for identifier, group in by_credential.items()
+            {
+                "credential_id": identifier,
+                "label": totals.labels[identifier],
+                "call_count": cost.call_count,
+                **cost.fields(),
+            }
+            for identifier, cost in totals.credentials.items()
         ],
         "models": [
-            {"provider": provider, "model": model, **summary_total(group)}
-            for (provider, model), group in by_model.items()
+            {
+                "provider": provider,
+                "model": model,
+                "call_count": cost.call_count,
+                **cost.fields(),
+            }
+            for (provider, model), cost in totals.models.items()
         ],
     }

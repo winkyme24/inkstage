@@ -28,7 +28,6 @@ from app.ai.metering import (
     calls,
     load_usage,
     month_bounds,
-    monthly_usage,
     usage,
 )
 from app.ai.providers.fake import FakeAdapter
@@ -115,30 +114,83 @@ async def test_playground_metering_and_no_content_leaks(
     )
     assert reply.status_code == 200, reply.text
     data = reply.json()
-    assert data["text"] == "invented-response-marker"
-    assert data["usage"] == OBSERVED.model_dump()
-    assert data["cost_usd"] == "0.000000004"
+    assert data == {
+        "text": "invented-response-marker",
+        "stop_reason": "end",
+        "usage": OBSERVED.model_dump(),
+        "cost_usd": "0.000000004",
+        "action_id": data["action_id"],
+        "call_id": data["call_id"],
+    }
+    costs = {
+        "call_count": 1,
+        "cost_usd": "0.000000004",
+        "known_cost_usd": "0.000000004",
+        "unknown_cost_calls": 0,
+    }
     action = (await client.get(f"/api/me/usage/actions/{data['action_id']}")).json()
-    assert action["status"] == "succeeded" and action["call_count"] == 1
-    assert action["cost_usd"] == data["cost_usd"]
-    assert action["calls"][0]["id"] == data["call_id"]
-    lines = {line["unit"]: line for line in action["calls"][0]["usage"]}
+    expected_action = {
+        **costs,
+        "id": data["action_id"],
+        "project_id": None,
+        "type": "playground",
+        "status": "succeeded",
+        "created_at": action["created_at"],
+        "finished_at": action["finished_at"],
+    }
+    assert (await client.get("/api/me/usage/actions")).json() == [expected_action]
+    assert action["created_at"].endswith("Z") and action["finished_at"].endswith("Z")
+    (call,) = action["calls"]
+    assert action == {
+        **expected_action,
+        "calls": [
+            {
+                "id": data["call_id"],
+                "action_id": data["action_id"],
+                "project_id": None,
+                "provider": "anthropic",
+                "model": "sample",
+                "credential_id": str(key),
+                "role": None,
+                "streamed": False,
+                "attempt": 1,
+                "status": "ok",
+                "error_class": None,
+                "latency_ms": call["latency_ms"],
+                "provider_request_id": None,
+                "created_at": call["created_at"],
+                "token_reasoning": 1,
+                "cost_usd": "0.000000004",
+                "usage_reported": True,
+                "usage": call["usage"],
+            }
+        ],
+    }
+    lines = {line["unit"]: line for line in call["usage"]}
     assert lines["token_in"] == {
         "unit": "token_in",
         "quantity": 1,
         "unit_price_per_million": "0.0005",
         "cost_usd": "0.000000001",
     }
-    assert lines["token_out"]["cost_usd"] == "0.000000003"
-    assert "token_reasoning" not in lines
+    assert lines["token_out"] == {
+        "unit": "token_out",
+        "quantity": 2,
+        "unit_price_per_million": "0.00125",
+        "cost_usd": "0.000000003",
+    }
+    assert set(lines) == {"token_in", "token_out"}
+    month = utc_now().strftime("%Y-%m")
     summary = (
-        await client.get(
-            "/api/me/usage/summary", params={"month": utc_now().strftime("%Y-%m")}
-        )
+        await client.get("/api/me/usage/summary", params={"month": month})
     ).json()
-    assert summary["credentials"][0]["credential_id"] == str(key)
-    assert summary["models"][0]["model"] == "sample"
-    assert summary["models"][0]["cost_usd"] == data["cost_usd"]
+    assert summary == {
+        "month": month,
+        "known_cost_usd": "0.000000004",
+        "unknown_cost_calls": 0,
+        "credentials": [{**costs, "credential_id": str(key), "label": "anthropic"}],
+        "models": [{**costs, "provider": "anthropic", "model": "sample"}],
+    }
     async with engine.connect() as connection:
         stored = repr(
             [
@@ -206,13 +258,66 @@ async def test_failover_by_error_class(
     page = (await client.get("/api/me/usage/actions")).json()
     assert page[0]["status"] == ("succeeded" if tries == 2 else "failed")
     detail = (await client.get(f"/api/me/usage/actions/{page[0]['id']}")).json()
-    assert len(detail["calls"]) == tries
-    assert detail["calls"][0]["error_class"] == failure.__name__
-    assert detail["calls"][0]["status"] == "error"
+    attempts = detail["calls"]
+    assert [attempt["attempt"] for attempt in attempts] == list(range(1, tries + 1))
+    assert attempts[0]["error_class"] == failure.__name__
+    assert attempts[0]["status"] == "error"
+    if tries == 2:
+        assert attempts[1]["status"] == "ok"
     async with fake.meter.read() as session:
         assert (await CredentialRepository(session, user.id).get(first)).status == (
             "invalid" if failure is AuthFailed else "active"
         )
+
+
+async def test_usage_detail_orders_tied_attempts(
+    fake: AiRouter, client: AsyncClient, account_factory: AccountFactory
+) -> None:
+    user = await account_factory()
+    await login(client, user.email)
+    credential_id = await add_credential(client)
+    recorded_at = datetime(2026, 1, 1, tzinfo=UTC)
+    later = recorded_at + timedelta(seconds=1)
+    async with fake.meter.write.begin() as session:
+        action = await actions(session, user.id).create(
+            type="playground",
+            status="succeeded",
+            created_at=recorded_at,
+            finished_at=later,
+        )
+        # Reverse UUID order within each timestamp. The later call starts at attempt 1.
+        for at, identifier, number, status, error in (
+            (recorded_at, 2, 1, "error", "RateLimited"),
+            (recorded_at, 1, 2, "ok", None),
+            (later, 4, 1, "error", "RateLimited"),
+            (later, 3, 2, "ok", None),
+        ):
+            await calls(session, user.id).create(
+                id=UUID(int=identifier),
+                action_id=action.id,
+                attempt=number,
+                provider="anthropic",
+                model="sample",
+                credential_id=credential_id,
+                streamed=False,
+                status=status,
+                error_class=error,
+                latency_ms=0,
+                usage_reported=False,
+                usage_complete=False,
+                created_at=at,
+            )
+    detail = await client.get(f"/api/me/usage/actions/{action.id}")
+    assert detail.status_code == 200, detail.text
+    assert [
+        (datetime.fromisoformat(row["created_at"]), row["attempt"], row["status"])
+        for row in detail.json()["calls"]
+    ] == [
+        (recorded_at, 1, "error"),
+        (recorded_at, 2, "ok"),
+        (later, 1, "error"),
+        (later, 2, "ok"),
+    ]
 
 
 @pytest.mark.parametrize("after_delta", [False, True])
@@ -294,22 +399,33 @@ async def test_unknown_usage_and_cap_boundary(
     unknown = await client.post("/api/playground/generate", json=body)
     assert unknown.json()["usage"] is None and unknown.json()["cost_usd"] is None
     fake.adapters = {"anthropic": FakeAdapter(usage=OBSERVED)}
-    fake.meter.prices = {"anthropic": {"sample": {"token_in": "0.0005"}}}
+    # This known line reaches the cap even though the call has an unpriced line.
+    fake.meter.prices = {"anthropic": {"sample": {"token_in": "0.004"}}}
     partial = await client.post("/api/playground/generate", json=body)
     assert partial.json()["usage"] is not None and partial.json()["cost_usd"] is None
     assert (await client.get("/api/me/credentials")).json()[0]["cap_unreliable"] is True
     fake.meter.prices = {
         "anthropic": {"sample": {"token_in": "0.0005", "token_out": "0.00125"}}
     }
-    assert (await client.post("/api/playground/generate", json=body)).status_code == 200
     blocked = await client.post("/api/playground/generate", json=body)
     assert blocked.status_code == 422
     assert blocked.json()["error"]["code"] == "ai.no_usable_credentials"
+    assert blocked.json()["error"]["params"]["over_cap"] == 1
+    assert (await client.get("/api/me/credentials")).json()[0]["cap_unreliable"] is True
+    renamed = await client.patch(
+        f"/api/me/credentials/{key}", json={"label": "Renamed sample credential"}
+    )
+    assert renamed.status_code == 200, renamed.text
+    assert renamed.json()["cap_unreliable"] is True
+    report = await client.get(
+        "/api/me/usage/summary", params={"month": utc_now().strftime("%Y-%m")}
+    )
+    assert report.status_code == 200, report.text
+    assert report.json()["known_cost_usd"] == "0.000000004"
+    assert report.json()["unknown_cost_calls"] == 2
     async with fake.meter.read() as session:
-        records = await monthly_usage(
-            session, user.id, utc_now(), ModelCall.credential_id == key
-        )
-        assert [item.total for item in records] == [None, None, 4]
+        records = await load_usage(session, user.id, ModelCall.credential_id == key)
+        assert [item.total for item in records] == [None, None]
         assert records[0].lines == []
         assert any(line.cost_nusd is None for line in records[1].lines)
 
@@ -385,6 +501,7 @@ async def test_cap_uses_utc_completion_month(
     assert summary.json()["credentials"] == [
         {
             "credential_id": str(credential_id),
+            "label": "anthropic",
             "call_count": 1,
             "cost_usd": "0.000000004",
             "known_cost_usd": "0.000000004",

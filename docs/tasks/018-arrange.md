@@ -24,6 +24,8 @@
 
 ### 0. Explicit order for unplaced nodes (own commit, first)
 
+The allocation and renumbering rule of this part is replaced by `docs/design/adoption-undo.md` section 3 ("A saved slot stays reserved").
+
 - Migration `0011`: `outline_nodes.unplaced_order` — `BIGINT`, nullable, add-column only. CHECK: `unplaced_order IS NULL OR position IS NULL` (only unplaced nodes have it). Backfill existing unplaced nodes per project in their current listing order (newest first), with gaps of 2²⁰.
 - Unplaced nodes are listed by `unplaced_order`, ties by `id`. Creating or unplacing a node appends it at the end (last + 2²⁰); placing a node clears it. Renumber the project's unplaced nodes in one transaction when a gap is exhausted (same rule as `position`). Inserting at a chosen point among unplaced nodes is not needed now.
 - Remove the stopgaps: the microsecond `created_at` offsets in adoption (`_create_unplaced`) — nodes get consecutive `unplaced_order` in the given order instead; and the sorted `uuid4()` ids in bundle import — unplaced nodes are created in file order with `unplaced_order`. The bundle format does not change (file order is the order).

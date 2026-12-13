@@ -19,6 +19,7 @@ class Capability(StrEnum):
 
 type Tier = Literal["fast", "strong"]
 type StopReason = Literal["end", "max_tokens", "stop", "refusal"]
+type MessageRole = Literal["user", "assistant"]
 type Unit = Literal["token_in", "token_cache_write", "token_cache_read", "token_out"]
 UNITS: tuple[Unit, ...] = (
     "token_in",
@@ -43,7 +44,7 @@ class TextBlock(BaseModel):
 
 
 class Message(TextBlock):
-    role: Literal["user", "assistant"]
+    role: MessageRole
 
 
 class TextRequest(BaseModel):
@@ -62,7 +63,9 @@ class TextRequest(BaseModel):
 
 
 class Usage(BaseModel):
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(
+        frozen=True, json_schema_serialization_defaults_required=True
+    )
     token_in: int | None = Field(ge=0, le=2**63 - 1)
     token_cache_write: int | None = Field(default=0, ge=0, le=2**63 - 1)
     token_cache_read: int | None = Field(default=0, ge=0, le=2**63 - 1)

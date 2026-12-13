@@ -75,6 +75,7 @@ class WebStaticFiles(StaticFiles):
                 headers = MutableHeaders(scope=message)
                 headers["Content-Security-Policy"] = _CONTENT_SECURITY_POLICY
                 headers["X-Content-Type-Options"] = "nosniff"
+                headers["Referrer-Policy"] = "no-referrer"
                 headers.setdefault("Cache-Control", "no-store")
             await send(message)
 

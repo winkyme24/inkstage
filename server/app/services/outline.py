@@ -4,14 +4,18 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import true
+from sqlalchemy import select, true
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.orm import load_only
 
 from app.core.errors import AppError
+from app.core.ownership import read_from_visible
 from app.db.base import utc_now
+from app.db.models.assist import AssistAdoption
 from app.db.models.entities import Entity
 from app.db.models.outline import OutlineNode
 from app.db.models.projects import Project
+from app.services.assist.adoption_records import AdoptionEffects, project_adoptions
 from app.services.entity_data import invalid_field
 from app.services.outline_data import (
     MAX_DEPTH,
@@ -22,6 +26,15 @@ from app.services.outline_data import (
     OutlineMove,
     OutlinePatch,
     Placement,
+    State,
+)
+from app.services.outline_order import (
+    POSITION_GAP as POSITION_GAP,
+)
+from app.services.outline_order import (
+    plan_unplaced_append,
+    reserved_orders,
+    unplaced_key,
 )
 from app.services.outline_trash import (
     deletion_group,
@@ -35,7 +48,6 @@ from app.services.projects import (
     project_writer,
 )
 
-POSITION_GAP = 2**20
 MAX_POSITION = 2**63 - 1
 
 
@@ -95,13 +107,8 @@ def outline_tree(
             unplaced.append(branch)
         elif node.parent_id not in branches:
             roots.append(branch)
-    unplaced.sort(key=lambda branch: _unplaced_key(branch.node))
+    unplaced.sort(key=lambda branch: unplaced_key(branch.node))
     return roots, unplaced
-
-
-def _unplaced_key(node: OutlineNode) -> tuple[int, UUID]:
-    order = node.unplaced_order
-    return (order if order is not None else MAX_POSITION + 1, node.id)
 
 
 class OutlineStore:
@@ -117,6 +124,7 @@ class OutlineStore:
         self._including_deleted = ProjectChildRepository(
             session, OutlineNode, project, true()
         )
+        self._adoptions = project_adoptions(session, project.owner_id, project.id)
         self._locked = locked
 
     @classmethod
@@ -132,6 +140,20 @@ class OutlineStore:
 
     async def get(self, node_id: UUID) -> OutlineNode:
         return await self._nodes.get(node_id)
+
+    async def node_titles(self, ids: set[UUID]) -> dict[UUID, str]:
+        if not ids:
+            return {}
+        rows = await read_from_visible(
+            self._nodes.session,
+            lambda nodes: select(nodes.c.id, nodes.c.title),
+            self._nodes.visible_rows(OutlineNode.id.in_(ids)),
+        )
+        titles: dict[UUID, str] = {}
+        for identifier, title in rows:
+            assert isinstance(identifier, UUID) and isinstance(title, str)
+            titles[identifier] = title
+        return titles
 
     async def _for_edit(self, node_id: UUID, revision: int | None) -> OutlineNode:
         self._require_lock()
@@ -271,19 +293,27 @@ class OutlineStore:
     async def _next_unplaced_order(
         self, *, count: int = 1, moving: UUID | None = None
     ) -> int:
+        self._require_lock()
         nodes = await self._nodes.list(
             limit=None, extra=(OutlineNode.position.is_(None),)
         )
-        nodes = sorted((node for node in nodes if node.id != moving), key=_unplaced_key)
-        last = _unplaced_key(nodes[-1])[0] if nodes else 0
-        if last <= MAX_POSITION - count * POSITION_GAP:
-            return last + POSITION_GAP
-
-        for index, node in enumerate(nodes, start=1):
-            order = index * POSITION_GAP
-            if node.unplaced_order != order:
-                await self._nodes.update(node.id, unplaced_order=order)
-        return (len(nodes) + 1) * POSITION_GAP
+        records = await self._adoptions.list(
+            limit=None,
+            extra=(AssistAdoption.undone_at.is_(None),),
+            options=(load_only(AssistAdoption.effects, raiseload=True),),
+        )
+        reserved = reserved_orders(
+            piece
+            for row in records
+            for piece in AdoptionEffects.model_validate(row.effects).pieces_placed
+        )
+        first, assigned = plan_unplaced_append(
+            {node.id: node.unplaced_order for node in nodes if node.id != moving},
+            reserved,
+            count,
+        )
+        await self.assign_unplaced_orders(assigned)
+        return first
 
     async def _create_at(
         self,
@@ -351,7 +381,11 @@ class OutlineStore:
         if not any(getattr(node, field) != value for field, value in changes.items()):
             return node
         return await self._nodes.update(
-            node_id, revision=node.revision + 1, updated_at=utc_now(), **changes
+            node_id,
+            revision=node.revision + 1,
+            same_as_revision=None,
+            updated_at=utc_now(),
+            **changes,
         )
 
     async def _subtree(self, node: OutlineNode) -> OutlineBranch:
@@ -381,6 +415,7 @@ class OutlineStore:
             unplaced_order=unplaced_order,
             updated_at=utc_now(),
             revision=node.revision + 1,
+            same_as_revision=None,
         )
 
     async def delete(
@@ -442,6 +477,7 @@ class OutlineStore:
                 deletion=None,
                 updated_at=now,
                 revision=node.revision + 1,
+                same_as_revision=None,
                 **location,
             )
         return subtree
@@ -455,7 +491,9 @@ class OutlineStore:
                 node_id, deleted_at=now, updated_at=now, deletion={"kind": "assist"}
             )
 
-    async def undo_unplace(self, node_id: UUID, order: int | None) -> None:
+    async def undo_unplace(
+        self, node_id: UUID, order: int | None, effective_revision_before: int | None
+    ) -> None:
         node = await self._for_edit(node_id, None)
         await self._nodes.update(
             node_id,
@@ -464,7 +502,26 @@ class OutlineStore:
             unplaced_order=order,
             updated_at=utc_now(),
             revision=node.revision + 1,
+            same_as_revision=effective_revision_before,
         )
+
+    async def restore_anchor(
+        self, node_id: UUID, state: State, effective_revision_before: int
+    ) -> None:
+        node = await self._for_edit(node_id, None)
+        await self._nodes.update(
+            node_id,
+            state=state,
+            updated_at=utc_now(),
+            revision=node.revision + 1,
+            same_as_revision=effective_revision_before,
+        )
+
+    async def assign_unplaced_orders(self, displaced: dict[UUID, int]) -> None:
+        """Number legacy rows or move only the rows that reused a saved slot."""
+        self._require_lock()
+        for node_id, order in displaced.items():
+            await self._nodes.update(node_id, unplaced_order=order)
 
     async def restore_gap(
         self, gap_id: UUID, placement: Placement | None, *, elsewhere: bool
@@ -488,6 +545,7 @@ class OutlineStore:
             unplaced_order=order,
             updated_at=utc_now(),
             revision=gap.revision + int(elsewhere),
+            same_as_revision=None if elsewhere else gap.same_as_revision,
         )
 
     async def create_bulk(self, data: OutlineBulk) -> list[OutlineBranch]:

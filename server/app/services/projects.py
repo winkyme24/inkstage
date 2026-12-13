@@ -11,9 +11,12 @@ from app.services.project_settings import ProjectSettings
 
 
 def project_repository(
-    session: AsyncSession, owner_id: UUID
+    session: AsyncSession, owner_id: UUID, *, deleted: bool = False
 ) -> OwnedRepository[Project]:
-    return OwnedRepository(session, Project, owner_id, Project.deleted_at.is_(None))
+    visible = (
+        Project.deleted_at.is_not(None) if deleted else Project.deleted_at.is_(None)
+    )
+    return OwnedRepository(session, Project, owner_id, visible)
 
 
 async def load_project_settings(
@@ -52,8 +55,12 @@ async def project_children[Child: ProjectChildMixin](
     project_id: UUID,
     model: type[Child],
     visible: ColumnElement[bool],
+    *,
+    for_update: bool = False,
 ) -> ProjectChildRepository[Child]:
-    project = await project_repository(session, owner_id).get(project_id)
+    project = await project_repository(session, owner_id).get(
+        project_id, for_update=for_update
+    )
     return ProjectChildRepository(session, model, project, visible)
 
 

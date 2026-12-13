@@ -15,7 +15,9 @@ from app.ai.providers.compatible import CompatibleAdapter
 from app.ai.providers.openai_text import OpenAIAdapter
 from app.ai.router import AiRouter
 from app.api.assist import router as assist_router
+from app.api.assist import tools_router
 from app.api.assist_adoptions import router as assist_adoptions_router
+from app.api.assist_content import publish_assist_content
 from app.api.auth import router as auth_router
 from app.api.bundles import router as bundles_router
 from app.api.credentials import router as credentials_router
@@ -28,6 +30,7 @@ from app.api.model_presets import router as model_presets_router
 from app.api.outline import router as outline_router
 from app.api.playground import router as playground_router
 from app.api.projects import router as projects_router
+from app.api.setup import router as setup_router
 from app.api.usage import router as usage_router
 from app.core.auth import enforce_request
 from app.core.config import Settings
@@ -125,8 +128,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     install_error_handlers(application)
     application.include_router(router)
     application.include_router(meta_router)
+    application.include_router(setup_router)
     application.include_router(auth_router)
     application.include_router(assist_router)
+    application.include_router(tools_router)
     application.include_router(assist_adoptions_router)
     application.include_router(projects_router)
     application.include_router(bundles_router)
@@ -137,6 +142,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(usage_router)
     application.include_router(credentials_router)
     application.include_router(model_presets_router)
+
+    base_openapi = application.openapi
+
+    def openapi_schema() -> dict[str, object]:
+        if application.openapi_schema is not None:
+            return application.openapi_schema
+        document = base_openapi()
+        publish_assist_content(document)
+        return document
+
+    application.openapi = openapi_schema  # type: ignore[method-assign]
 
     # FastAPI's built-in docs routes bypass application dependencies.
     @application.get("/openapi.json", include_in_schema=False)

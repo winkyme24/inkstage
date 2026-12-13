@@ -5,15 +5,74 @@ Run these commands from `web/`.
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm dev
 pnpm lint
 pnpm type-check
 pnpm test
 pnpm build
 ```
 
-Vite prints the URL for the bilingual placeholder page. The build is written to
-`dist/`.
+Vite writes the build to `dist/`. Run the built shell through FastAPI with
+web serving enabled so cookies, history routing and the relative API share an
+origin. Develop screens against the built app. `pnpm dev` starts Vite for
+frontend tooling without an API proxy. The shell requires the server's
+`GET /api/meta` endpoint. Component
+tests use MSW and run independently of a local server.
+
+`pnpm test` expects the full suite and fails if a test file is missing or
+unfinished. For a focused run, use `pnpm exec vitest run tests/api.test.ts`.
+
+## Adding a screen
+
+1. Files: one folder `src/features/<name>/`; one `<name>.route.tsx` that registers the route and the navigation entry; one locale file per language, named after the feature; tests in `web/tests/<name>.test.tsx`. No edit to `shell/`, `api/`, `styles/`, `shared/` or another feature. If something shared is missing, stop and say so in the PR.
+2. Calls only through `useApi()`. A failed call throws `ApiError`; never read `.error` from the result. Choose behaviour by `code`, show `message` unchanged. Do nothing for the session codes (401, forced password change, origin): the shell acts.
+3. Errors in place: a failed load shows `ErrorState` with retry in that region; a failed save shows beside the control and the input is kept; field errors through `fieldErrors`. A write answering "outcome unknown" is never repeated automatically: reload the resource, the author decides.
+4. Reads through the query cache with keys from `api/keys.ts`. No retry and no polling outside the run poller (F8). After a write, invalidate the keys it touches; never patch another feature's cached data.
+5. Money: show the server's strings; no arithmetic, no rounding; "unknown" stays a word. The known amount is a lower bound while calls of unknown cost exist.
+6. Forms: copy server data into the form once; a refetch never overwrites typing. Text that matters goes through the draft store once F6 exists; until then the form registers with the reload veto, as the sign-in form does.
+7. Text: every string through `t()` with a literal namespaced key in `en` and `zh-CN`; API codes through `common:codes.<Group>.<code>`; no label table in code.
+8. Styles: a CSS Module beside the component, values only from existing tokens, media queries only by the named breakpoints. A missing token is requested, not invented. No inline style, no `data:` image.
+9. Keyboard and input methods: everything reachable by keyboard; no single-letter shortcut; nothing fires on Enter during composition.
+10. Tests: each main state (loading, empty, loaded, load failed, save failed) with scripted answers typed from the schema, plus the automated accessibility check. Invented sample text only.
+
+Register authenticated routes with `registerShellRoute` and navigation with
+`registerNavigation`. The app and locale suite load route modules automatically.
+Use `useSignedInUser()` for the account and `useProject()` for the project.
+After saving its name, invalidate `keys.project(project.id)` to refresh the
+header and `keys.projects` to refresh the list. Use `keys.projectData(id, ...parts)`
+for reads within a project and `keys.projectScope(id)` to invalidate them as a
+group. Register the list and its
+selected-card view under one pattern if they share an editor.
+
+After deleting a project, call `forgetProject(user.id, project.id)` to clear
+that account's remembered project. Project headers refresh on invalidation
+within the current tab. Reload to see a rename made in another tab.
+
+Use `useNotify().saved()` for a saved notice and `useNotify().adopted(undo)` for
+adoption with undo. `useNotify().couldNotSave(error)` owns the failure message
+when there is no in-place feedback. The API handler leaves unexpected errors
+with the caller so the author sees one message.
+
+For a component stylesheet that uses shared media queries, import
+`styles/breakpoints.css` with the appropriate relative path and use
+`@media (--breakpoint-details)` or one of the other names declared there.
+The build expands these into standard media queries.
+
+## Browser smoke tests
+
+With uv and Python 3.12 available, run `uv sync --locked` from `server/` first.
+Then run these commands from `web/`.
+
+```sh
+pnpm exec playwright install --only-shell chromium
+pnpm smoke
+```
+
+The smoke command builds and serves the app through FastAPI on loopback. It
+uses a temporary SQLite database and a generated test account. The tests cover
+sign-in, sign-out and recovery from a missing asset, and fail on browser CSP
+violations or off-origin requests.
+The server takes a free loopback port, so separate worktrees can run smoke at
+the same time.
 
 ## After changing the backend API
 

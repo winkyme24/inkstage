@@ -6,7 +6,17 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from httpx import AsyncClient
-from sqlalchemy import JSON, Column, MetaData, Table, Uuid, inspect, select, update
+from sqlalchemy import (
+    JSON,
+    Column,
+    Connection,
+    MetaData,
+    Table,
+    Uuid,
+    inspect,
+    select,
+    update,
+)
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -15,9 +25,129 @@ from app.db.models import AssistAdoption, AssistItem, Idea, OutlineNode
 from app.services.outline import POSITION_GAP
 from tests.accounts.conftest import AccountFactory
 from tests.accounts.test_auth import login
-from tests.isolation.test_adoption import make_node, proposal
+from tests.isolation.test_adoption import item_path, make_node, proposal
+from tests.isolation.test_adoption_records import Configured
+from tests.isolation.test_adoption_undo import detail_url, post_adoption, undo
 from tests.isolation.test_assist import configured as configured
 from tests.isolation.test_assist import project
+
+
+async def test_0013_adds_and_drops_equivalence_without_changing_saved_runs(
+    client: AsyncClient, configured: Configured, engine: AsyncEngine
+) -> None:
+    _, project_id, _, ai = configured
+    anchor = await make_node(client, project_id, "Legacy anchor", state="open")
+    path, items = await proposal(client, configured, {"node_id": anchor})
+    endpoint = item_path(path, items[1])
+    body = {"nodes": [{"title": "Beat"}], "fix_anchor": True}
+    table = OutlineNode.__table__
+    config = Config(str(SERVER_DIR / "alembic.ini"))
+
+    def columns(conn: Connection) -> set[str]:
+        return {column["name"] for column in inspect(conn).get_columns("outline_nodes")}
+
+    application_engine: AsyncEngine = ai.meter.read.kw["bind"]
+    await application_engine.dispose()
+    await engine.dispose()
+    try:
+        await asyncio.to_thread(command.downgrade, config, "0012")
+        async with engine.connect() as conn:
+            assert "same_as_revision" not in await conn.run_sync(columns)
+            assert (
+                await conn.scalar(
+                    select(table.c.revision).where(table.c.id == UUID(anchor))
+                )
+                == 1
+            )
+        await engine.dispose()
+        await asyncio.to_thread(command.upgrade, config, "0013")
+        async with engine.connect() as conn:
+            at_0013 = await conn.run_sync(columns)
+            assert "same_as_revision" in at_0013 and "deletion" not in at_0013
+            assert (
+                await conn.execute(
+                    select(table.c.revision, table.c.same_as_revision).where(
+                        table.c.id == UUID(anchor)
+                    )
+                )
+            ).one() == (1, None)
+        await engine.dispose()
+        # The live app selects fields introduced by migrations after 0013.
+        await asyncio.to_thread(command.upgrade, config, "head")
+        adopted = await post_adoption(client, endpoint, **body)
+        first_report = await undo(client, detail_url(project_id, adopted))
+        assert first_report["complete"]
+        readopted = await post_adoption(client, endpoint, **body)
+        second_report = await undo(client, detail_url(project_id, readopted))
+        assert second_report["complete"]
+        await application_engine.dispose()
+        await engine.dispose()
+        await asyncio.to_thread(command.downgrade, config, "0012")
+        async with engine.connect() as conn:
+            assert "same_as_revision" not in await conn.run_sync(columns)
+            assert (
+                await conn.execute(
+                    select(table.c.revision, table.c.state).where(
+                        table.c.id == UUID(anchor)
+                    )
+                )
+            ).one() == (5, "open")
+            history = AssistAdoption.__table__
+            stored = dict(
+                (await conn.execute(select(history.c.id, history.c.undo_report))).all()
+            )
+            assert stored == {
+                UUID(result["adoption"]["id"]): {
+                    key: value
+                    for key, value in report.items()
+                    if key != "unplaced_elsewhere_node_ids"
+                }
+                for result, report in (
+                    (adopted, first_report),
+                    (readopted, second_report),
+                )
+            }
+    finally:
+        await engine.dispose()
+        await asyncio.to_thread(command.upgrade, config, "head")
+    reply = await client.post(endpoint, json=body)
+    assert reply.status_code == 409
+    assert reply.json()["error"]["code"] == "assist.anchor_changed"
+
+
+async def test_0014_restores_a_subtree_deleted_before_trash_metadata(
+    client: AsyncClient, configured: Configured, engine: AsyncEngine
+) -> None:
+    _, project_id, _, ai = configured
+    root = await make_node(client, project_id, "Legacy root")
+    child = await make_node(client, project_id, "Legacy child", parent_id=root)
+    url = f"/api/projects/{project_id}/outline/nodes"
+    table = OutlineNode.__table__
+    config = Config(str(SERVER_DIR / "alembic.ini"))
+    application_engine: AsyncEngine = ai.meter.read.kw["bind"]
+    await application_engine.dispose()
+    await engine.dispose()
+    try:
+        await asyncio.to_thread(command.downgrade, config, "0013")
+        async with engine.begin() as conn:
+            # At 0013 a subtree delete stamps each newly deleted row with one time.
+            deleted_at = datetime(2026, 1, 1, tzinfo=UTC)
+            await conn.execute(
+                update(table)
+                .where(table.c.id.in_((UUID(root), UUID(child))))
+                .values(deleted_at=deleted_at, updated_at=deleted_at)
+            )
+    finally:
+        await engine.dispose()
+        await asyncio.to_thread(command.upgrade, config, "head")
+
+    listing = await client.get(url, params={"deleted": True})
+    assert listing.status_code == 200, listing.text
+    [entry] = listing.json()
+    assert entry["id"] == root and entry["children"][0]["id"] == child
+    restored = await client.post(f"{url}/{root}/restore")
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["children"][0]["revision"] == 2
 
 
 async def test_0010_preserves_existing_nodes_and_idea_verification(

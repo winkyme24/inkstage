@@ -37,12 +37,14 @@ build. With a build, it serves files at the same origin as the API and serves
 `index.html` for client-side routes. Requests for missing assets under
 `/assets/` return 404. Assets under `assets/` with an eight-character Vite hash
 containing an uppercase letter, digit, underscore, or hyphen can be cached for
-one year. The app shell uses `Cache-Control: no-store`.
+one year. The app shell uses `Cache-Control: no-store`. The web mount sends
+`Referrer-Policy: no-referrer`.
 
 `GET /api/meta` is public and remains available during a forced password change.
 It returns the server version, public URL (null if unset), supported locales,
 default locale and `setup_required`. Setup is required while the database has
-zero accounts, counting accounts of every role and status.
+zero accounts, counting accounts of every role and status. The response is
+independent of the launcher token configuration.
 
 The application uses a single process. Each request database dependency owns one
 transaction, committing on success or rolling back on failure. Routes use
@@ -144,6 +146,11 @@ Explicit values in `INKSTAGE_ALLOWED_ORIGINS` (a JSON list of exact origins) and
 public URL or explicit overrides, cookies are Secure and writes with an Origin
 header are rejected. CLI requests without an Origin header are allowed.
 
+`INKSTAGE_SETUP_TOKEN` is reserved for the launcher. For a first run the
+launcher supplies a fresh token of at least 32 characters in the server process
+environment. Leave this setting unset in hand-written configuration and use
+`create-admin` for a server started directly.
+
 Login and health remain public without a valid cookie; account/profile endpoints
 require a live session and active account. Login failures for unknown email,
 wrong password, disabled account, and lockout use the same error envelope.
@@ -238,10 +245,11 @@ defaults to five seconds. Provider timeout defaults to 300 seconds.
 
 Monthly credential caps are a best-effort brake based on known completed costs
 in the current UTC month. A call that crosses the limit or concurrent calls may
-overshoot. Calls of unknown cost do not count toward the cap. The credentials
-list marks such a cap with `cap_unreliable`. Usage and cost are reported as
-unknown when the necessary provider counts or prices are missing. No prompt or
-model output is stored in the metering tables.
+overshoot. Every known cost line counts toward the cap, even for a call with
+unknown cost. The credentials list sets `cap_unreliable` when any call in the
+month has unknown cost, because the known total is a lower bound. Usage and
+cost are reported as unknown when the necessary provider counts or prices are
+missing. No prompt or model output is stored in the metering tables.
 
 ## 试用 / Trial
 

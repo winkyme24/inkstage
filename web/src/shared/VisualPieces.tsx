@@ -1,0 +1,154 @@
+import { useEffect, useId, useRef, useState } from "react";
+import type { ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { WarningMark } from "./WarningMark";
+import styles from "./VisualPieces.module.css";
+
+export function StateMark({ state }: { state: "fixed" | "rough" | "open" }) {
+  const { t } = useTranslation();
+  return (
+    <span className={styles.state} data-state={state}>
+      {state === "open" ? (
+        <svg className={styles.gapMark} viewBox="0 0 13 13" aria-hidden="true">
+          <rect x=".75" y=".75" width="11.5" height="11.5" />
+        </svg>
+      ) : (
+        <span className={styles.mark} aria-hidden="true" />
+      )}
+      {t(`common:codes.State.${state}`)}
+    </span>
+  );
+}
+
+export function PinMark() {
+  const { t } = useTranslation();
+  return (
+    <span className={styles.pin} role="img" aria-label={t("visual:pinned")}>
+      ★
+    </span>
+  );
+}
+
+export function OptionCard({
+  title,
+  summary,
+  count,
+  surprising,
+  selected,
+  onSelect,
+}: {
+  title: string;
+  summary: string;
+  count: number;
+  surprising: boolean;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  const { t } = useTranslation();
+  const id = useId();
+  return (
+    <button
+      className={styles.option}
+      type="button"
+      aria-pressed={selected}
+      aria-labelledby={id + "-title"}
+      aria-describedby={id + "-surprise " + id + "-count " + id + "-summary"}
+      onClick={onSelect}
+    >
+      <span className={styles.optionHead}>
+        <strong className={styles.optionTitle} id={id + "-title"}>
+          {title}
+        </strong>
+        <span
+          className={`${styles.optionMeta} ${surprising ? styles.surprise : ""}`}
+        >
+          <span id={id + "-surprise"}>
+            {surprising && <span aria-hidden="true">✦ </span>}
+            {surprising ? t("visual:surprising") : t("visual:expected")}
+          </span>
+          <span className={styles.optionCount}>
+            <span aria-hidden="true">· </span>
+            <span id={id + "-count"}>{t("visual:nodeCount", { count })}</span>
+          </span>
+        </span>
+      </span>
+      <span className={styles.summary} id={id + "-summary"}>
+        {summary}
+      </span>
+    </button>
+  );
+}
+
+export function ConflictNotice({ children }: { children: ReactNode }) {
+  const { t } = useTranslation();
+  return (
+    <div className={styles.conflict}>
+      <strong>
+        <WarningMark />
+        {t("visual:conflict")}
+      </strong>
+      <div>{children}</div>
+    </div>
+  );
+}
+
+export function FoldingDetails({
+  children,
+  details,
+  context,
+}: {
+  children: ReactNode;
+  details: ReactNode;
+  context?: ReactNode;
+}) {
+  const { t } = useTranslation();
+  const id = useId();
+  const [expanded, setExpanded] = useState(false);
+  const panel = useRef<HTMLElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    const details = panel.current;
+    const button = toggle.current;
+    if (!expanded || !details || !button) return;
+
+    const control = button.getBoundingClientRect();
+    if (control.height === 0) return;
+    const overflow =
+      details.getBoundingClientRect().bottom - window.innerHeight;
+    const focusSpace =
+      parseFloat(getComputedStyle(button).scrollMarginBlockStart) || 0;
+    // Reveal as much of the column as possible while keeping the toggle in view.
+    const distance = Math.min(overflow, control.top - focusSpace);
+    if (distance > 0) window.scrollBy({ top: distance, behavior: "instant" });
+  }, [expanded]);
+  return (
+    <div className={styles.columns}>
+      <div>
+        {children}
+        <div className={styles.detailsActions}>
+          <button
+            ref={toggle}
+            className={styles.toggle}
+            type="button"
+            aria-expanded={expanded}
+            aria-controls={id}
+            onClick={() => setExpanded((previous) => !previous)}
+          >
+            {expanded ? t("visual:collapseDetails") : t("visual:expandDetails")}
+          </button>
+          {context}
+        </div>
+      </div>
+      <aside
+        id={id}
+        ref={panel}
+        className={styles.details}
+        data-expanded={expanded}
+        aria-label={t("visual:details")}
+      >
+        {details}
+      </aside>
+    </div>
+  );
+}

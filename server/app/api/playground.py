@@ -11,7 +11,16 @@ from starlette.types import Send
 
 from app.ai.metering import MeteredResult, usd
 from app.ai.router import AiRouter, ExplicitModel
-from app.ai.types import CallContext, Capability, Message, TextDelta, TextRequest, Tier
+from app.ai.types import (
+    CallContext,
+    Capability,
+    Message,
+    StopReason,
+    TextDelta,
+    TextRequest,
+    Tier,
+    Usage,
+)
 from app.core.auth import CurrentUser
 from app.core.errors import AppError, error_response, internal_error_handler
 from app.core.user_text import UserText
@@ -52,17 +61,24 @@ class PlaygroundInput(BaseModel):
         return TextRequest(messages=messages, max_tokens=self.max_tokens)
 
 
-def output(result: MeteredResult) -> dict[str, object]:
-    return {
-        "text": result.result.text,
-        "stop_reason": result.result.stop_reason,
-        "usage": result.result.usage.model_dump()
-        if result.result.usage is not None
-        else None,
-        "cost_usd": usd(result.cost_nusd),
-        "action_id": str(result.action_id),
-        "call_id": str(result.call_id),
-    }
+class PlaygroundOutput(BaseModel):
+    text: str
+    stop_reason: StopReason
+    usage: Usage | None
+    cost_usd: str | None
+    action_id: UUID
+    call_id: UUID
+
+
+def output(result: MeteredResult) -> PlaygroundOutput:
+    return PlaygroundOutput(
+        text=result.result.text,
+        stop_reason=result.result.stop_reason,
+        usage=result.result.usage,
+        cost_usd=usd(result.cost_nusd),
+        action_id=result.action_id,
+        call_id=result.call_id,
+    )
 
 
 def event(name: str, data: dict[str, object]) -> str:
@@ -110,8 +126,7 @@ async def events_for(
                     if isinstance(item, TextDelta):
                         yield event("delta", {"text": item.text})
                     else:
-                        result = output(item)
-                        result.pop("text")
+                        result = output(item).model_dump(mode="json", exclude={"text"})
         yield event("done", result)
     except AppError as exc:
         response = error_response(request, exc)
@@ -121,13 +136,17 @@ async def events_for(
         yield f"event: error\ndata: {bytes(response.body).decode()}\n\n"
 
 
-@router.post("/generate", response_model=None)
+@router.post(
+    "/generate",
+    response_model=PlaygroundOutput,
+    responses={200: {"content": {"text/event-stream": {"schema": {"type": "string"}}}}},
+)
 async def generate(
     data: PlaygroundInput,
     request: Request,
     user: CurrentUser,
     session: SessionDependency,
-) -> dict[str, object] | StreamingResponse:
+) -> PlaygroundOutput | StreamingResponse:
     api: AiRouter = request.app.state.ai
     explicit = None
     if data.credential_id is not None and data.model is not None:

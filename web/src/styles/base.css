@@ -1,0 +1,111 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: var(--space-0);
+  background: var(--color-background);
+  color: var(--color-text);
+  font-family: var(--font-body);
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
+  overflow-wrap: anywhere;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin-block-start: var(--space-0);
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-heading);
+  font-size: var(--text-heading);
+  font-weight: var(--weight-strong);
+  line-height: var(--leading-heading);
+}
+
+:is(h1, h2, h3):lang(en) {
+  font-family: var(--font-heading-latin);
+}
+
+button,
+input,
+textarea {
+  max-inline-size: 100%;
+  border: var(--border-width) solid var(--color-control-border);
+  background: var(--color-control-surface);
+  color: inherit;
+  font: inherit;
+}
+
+input,
+textarea {
+  padding: var(--space-2) var(--space-form-field);
+  border-radius: var(--radius-control);
+}
+
+button {
+  min-block-size: var(--size-control);
+  padding: var(--space-2) var(--space-button-inline);
+  border-radius: var(--radius-row);
+  background: var(--color-surface);
+  color: var(--color-action);
+  cursor: pointer;
+  font-size: var(--text-control);
+  font-weight: var(--weight-strong);
+}
+
+button:hover {
+  border-color: var(--color-control-hover-border);
+  text-decoration: underline;
+}
+
+button:disabled,
+button[aria-disabled="true"] {
+  cursor: wait;
+}
+
+:is(input, textarea)[aria-invalid="true"] {
+  border-width: var(--border-control-invalid);
+  border-color: var(--color-control-invalid-border);
+}
+
+:is(input, textarea):hover:not([aria-invalid="true"]) {
+  border-color: var(--color-control-hover-border);
+}
+
+:is(input, textarea)[readonly] {
+  background: var(--color-control-readonly);
+}
+
+a {
+  color: var(--color-action);
+}
+
+a,
+button {
+  text-underline-offset: var(--offset-underline);
+}
+
+:focus-visible {
+  outline: var(--width-focus) solid var(--color-focus);
+  outline-offset: var(--offset-focus);
+}
+
+[data-asset-recovery] {
+  padding: var(--space-3) var(--space-header);
+  border-inline-start: var(--border-result-marker) solid
+    var(--color-upgrade-border);
+  background: var(--color-upgrade-surface);
+  color: var(--color-upgrade-text);
+}
+
+[data-asset-recovery] p:last-child {
+  margin-block-end: var(--space-0);
+}

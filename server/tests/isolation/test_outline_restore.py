@@ -8,6 +8,7 @@ from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.db.models import OutlineNode
+from app.services.outline import POSITION_GAP
 from tests.accounts.conftest import AccountFactory
 from tests.accounts.test_auth import login
 
@@ -24,6 +25,7 @@ from .test_assist import project as project
 from .test_isolation import create_project
 from .test_outline import create
 from .test_outline import outline as outline
+from .test_readopt_after_undo import arrange_piece, unplaced_orders
 
 
 async def delete(client: AsyncClient, path: str, node: dict) -> None:
@@ -33,7 +35,7 @@ async def delete(client: AsyncClient, path: str, node: dict) -> None:
     assert response.status_code == 204, response.text
 
 
-async def trash(client: AsyncClient, path: str, **params: object) -> dict:
+async def trash(client: AsyncClient, path: str, **params: object) -> list[dict]:
     response = await client.get(path, params={"deleted": "true", **params})
     assert response.status_code == 200, response.text
     return response.json()
@@ -73,9 +75,7 @@ async def test_restore_only_one_deletion_group(
     if legacy:
         await legacy_deletions(engine, outline)
 
-    listing = await trash(client, outline)
-    assert listing["unplaced"] == []
-    trashed_root, *separate = listing["tree"]
+    trashed_root, *separate = await trash(client, outline)
     assert [row["id"] for row in separate] == [also_earlier["id"], earlier["id"]]
     assert trashed_root["id"] == root["id"] and "body" not in trashed_root
     [trashed_child] = trashed_root["children"]
@@ -85,7 +85,7 @@ async def test_restore_only_one_deletion_group(
     assert trashed_root["deleted_at"] == trashed_grandchild["deleted_at"]
     assert all(row["deleted_at"] < trashed_root["deleted_at"] for row in separate)
     listed_bodies = await trash(client, outline, bodies="true")
-    assert listed_bodies["tree"][0]["body"] == root["body"]
+    assert listed_bodies[0]["body"] == root["body"]
     assert (await client.post(f"{outline}/{child['id']}/restore")).status_code == 404
 
     restored = await restore(client, outline, root)
@@ -96,7 +96,7 @@ async def test_restore_only_one_deletion_group(
     assert restored_child["children"][0]["revision"] == 2
     live = (await client.get(outline)).json()
     assert [row["id"] for row in live["tree"]] == [left["id"], root["id"], right["id"]]
-    assert [row["id"] for row in (await trash(client, outline))["tree"]] == [
+    assert [row["id"] for row in await trash(client, outline)] == [
         also_earlier["id"],
         earlier["id"],
     ]
@@ -120,10 +120,55 @@ async def test_deleted_parent_and_unplaced_order(
         child["id"],
     ]
     await delete(client, outline, restored)
-    [deleted] = (await trash(client, outline))["unplaced"]
+    deleted, _ = await trash(client, outline)
     assert deleted["id"] == child["id"]
     assert (await restore(client, outline, child))["position"] is None
     assert (await restore(client, outline, parent))["children"] == []
+
+
+async def test_trash_pages_placed_and_unplaced_deletions_together(
+    client: AsyncClient, outline: str
+) -> None:
+    root = await create(client, outline, "Root")
+    child = await create(client, outline, "Child", parent_id=root["id"])
+    fragment = await create(client, outline, "Fragment", unplaced=True)
+    await delete(client, outline, fragment)
+    await delete(client, outline, root)
+
+    [first, second] = await trash(client, outline)
+    assert first["id"] == root["id"]
+    assert [row["id"] for row in first["children"]] == [child["id"]]
+    assert second["id"] == fragment["id"] and second["position"] is None
+    assert first["deleted_at"] > second["deleted_at"]
+    assert await trash(client, outline, offset=0, limit=1) == [first]
+    assert await trash(client, outline, offset=1, limit=1) == [second]
+    assert await trash(client, outline, offset=2, limit=1) == []
+    for params in ({"limit": 0}, {"limit": 101}, {"offset": -1}):
+        response = await client.get(outline, params={"deleted": True, **params})
+        assert response.status_code == 422
+
+
+async def test_restore_allocates_unplaced_order_after_live_and_reserved_slots(
+    client: AsyncClient, configured: Configured
+) -> None:
+    project_id = configured[1]
+    outline = outline_url(project_id)
+    live = await create(client, outline, "Live fragment", unplaced=True)
+    deleted = await create(client, outline, "Deleted fragment", unplaced=True)
+    moved = await create(client, outline, "Placed by adoption", unplaced=True)
+    adoption = await arrange_piece(client, configured, moved["id"])
+    await delete(client, outline, deleted)
+    await restore(client, outline, deleted)
+    assert await unplaced_orders(configured) == {
+        live["id"]: POSITION_GAP,
+        deleted["id"]: 4 * POSITION_GAP,
+    }
+    assert (await undo(client, adoption))["complete"]
+    assert await unplaced_orders(configured) == {
+        live["id"]: POSITION_GAP,
+        moved["id"]: 3 * POSITION_GAP,
+        deleted["id"]: 4 * POSITION_GAP,
+    }
 
 
 async def test_restore_subtree_preserves_structure_at_depth_limit(
@@ -195,14 +240,14 @@ async def test_concurrent_restore_with_missing_entity(
         await client.delete(f"{entities}/{card['id']}", params={"revision": 1})
     ).status_code == 204
     missing = [{"id": card["id"], "missing": True}]
-    assert (await trash(client, outline))["tree"][0]["entities"] == missing
+    assert (await trash(client, outline))[0]["entities"] == missing
 
     path = f"{outline}/{root['id']}/restore"
     responses = await asyncio.gather(client.post(path), client.post(path))
     assert sorted(response.status_code for response in responses) == [200, 404]
     restored = next(response.json() for response in responses if response.is_success)
     assert restored["entities"] == missing and restored["revision"] == 2
-    assert (await trash(client, outline))["tree"] == []
+    assert (await trash(client, outline)) == []
 
 
 async def test_trash_is_isolated(
@@ -211,7 +256,7 @@ async def test_trash_is_isolated(
     node = await create(client, outline, "Private fragment")
     await delete(client, outline, node)
     other_project = outline_url(await create_project(client))
-    assert await trash(client, other_project) == {"tree": [], "unplaced": []}
+    assert await trash(client, other_project) == []
     assert (
         await client.post(f"{other_project}/{node['id']}/restore")
     ).status_code == 404
@@ -232,7 +277,7 @@ async def test_adoption_tombstones_stay_with_undo(
     [replacement] = adopted["nodes"]
     if legacy:
         await legacy_deletions(engine, outline)
-    assert (await trash(client, outline))["tree"] == []
+    assert (await trash(client, outline)) == []
     assert (await client.post(f"{outline}/{gap['id']}/restore")).status_code == 404
 
     report = await undo(client, detail_url(project_id, adopted))
@@ -240,14 +285,14 @@ async def test_adoption_tombstones_stay_with_undo(
     assert report["removed_node_ids"] == [replacement["id"]]
     if legacy:
         await legacy_deletions(engine, outline)
-    assert (await trash(client, outline))["tree"] == []
+    assert (await trash(client, outline)) == []
     assert (
         await client.post(f"{outline}/{replacement['id']}/restore")
     ).status_code == 404
     await delete(client, outline, gap)
     if legacy:
         await legacy_deletions(engine, outline)
-    assert [row["id"] for row in (await trash(client, outline))["tree"]] == [gap["id"]]
+    assert [row["id"] for row in (await trash(client, outline))] == [gap["id"]]
     assert (await restore(client, outline, gap))["revision"] == gap["revision"] + 1
 
 
@@ -264,7 +309,7 @@ async def test_manual_restore_protects_adopted_work_from_undo(
     [replacement] = adopted["nodes"]
     await delete(client, outline, replacement)
     listing = await trash(client, outline, origin_item_id=replacement["origin_item_id"])
-    assert [row["id"] for row in listing["tree"]] == [replacement["id"]]
+    assert [row["id"] for row in listing] == [replacement["id"]]
     restored = await restore(client, outline, replacement)
     assert restored["revision"] == replacement["revision"] + 1
 
@@ -274,7 +319,7 @@ async def test_manual_restore_protects_adopted_work_from_undo(
     )
     report = await undo(client, target, keep=True)
     assert report["gap"] == ("kept" if replace_gap else None)
-    assert [row["id"] for row in (await trash(client, outline))["tree"]] == (
+    assert [row["id"] for row in (await trash(client, outline))] == (
         [anchor["id"]] if replace_gap else []
     )
     assert (await client.get(f"{outline}/{replacement['id']}")).status_code == 200
@@ -380,7 +425,7 @@ async def test_random_restore_order_matches_sibling_model(
         assert [row["id"] for row in live["tree"]] == [
             row["id"] for row in originals if row["id"] not in deleted
         ]
-        assert {row["id"] for row in (await trash(client, outline))["tree"]} == deleted
+        assert {row["id"] for row in (await trash(client, outline))} == deleted
 
 
 @pytest.mark.parametrize("legacy", [False, True])
@@ -414,7 +459,7 @@ async def test_restore_retained_gap_without_interfering_with_other_undo(
     assert (await undo(client, later_url, keep=True))["gap"] == "kept"
     if legacy:
         await legacy_deletions(engine, outline)
-    [entry] = (await trash(client, outline, bodies=True))["tree"]
+    [entry] = await trash(client, outline, bodies=True)
     assert entry["id"] == gap["id"] and entry["body"] == "Author revision"
     recovered = await restore(client, outline, gap)
     assert recovered["body"] == entry["body"] and recovered["revision"] == 3

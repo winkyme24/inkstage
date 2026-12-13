@@ -1,6 +1,15 @@
 {
   "components": {
     "schemas": {
+      "ActionStatus": {
+        "enum": [
+          "running",
+          "succeeded",
+          "failed",
+          "interrupted"
+        ],
+        "type": "string"
+      },
       "Adoption": {
         "additionalProperties": false,
         "properties": {
@@ -110,8 +119,7 @@
             "title": "Run Id"
           },
           "tool": {
-            "title": "Tool",
-            "type": "string"
+            "$ref": "#/components/schemas/ToolCode"
           },
           "undone_at": {
             "anyOf": [
@@ -195,8 +203,7 @@
             "title": "Run Id"
           },
           "tool": {
-            "title": "Tool",
-            "type": "string"
+            "$ref": "#/components/schemas/ToolCode"
           },
           "undone_at": {
             "anyOf": [
@@ -414,6 +421,14 @@
         "title": "Anchor",
         "type": "object"
       },
+      "AnchorKind": {
+        "enum": [
+          "outline",
+          "node",
+          "span"
+        ],
+        "type": "string"
+      },
       "AnchorOutcome": {
         "enum": [
           "restored",
@@ -422,6 +437,19 @@
           "gone"
         ],
         "type": "string"
+      },
+      "Answer": {
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "$ref": "#/components/schemas/ExplanatoryText"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "Answer",
+        "type": "object"
       },
       "ArrangeAdoption": {
         "additionalProperties": false,
@@ -502,8 +530,27 @@
         "title": "BulkNode",
         "type": "object"
       },
+      "CallStatus": {
+        "enum": [
+          "ok",
+          "error",
+          "aborted"
+        ],
+        "type": "string"
+      },
       "CardText": {
         "maxLength": 2000,
+        "type": "string"
+      },
+      "CauseKind": {
+        "enum": [
+          "outside_constraint",
+          "own_choice",
+          "false_belief",
+          "changed_identity",
+          "duty",
+          "other"
+        ],
         "type": "string"
       },
       "Citation": {
@@ -539,6 +586,43 @@
           "title"
         ],
         "title": "Citation",
+        "type": "object"
+      },
+      "CitationOutput": {
+        "properties": {
+          "locator": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locator"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "title",
+          "locator",
+          "url"
+        ],
+        "title": "CitationOutput",
         "type": "object"
       },
       "CredentialCreate": {
@@ -677,12 +761,10 @@
             "type": "integer"
           },
           "provider": {
-            "title": "Provider",
-            "type": "string"
+            "$ref": "#/components/schemas/Provider"
           },
           "status": {
-            "title": "Status",
-            "type": "string"
+            "$ref": "#/components/schemas/CredentialStatus"
           },
           "tier_models": {
             "anyOf": [
@@ -779,17 +861,12 @@
           "status": {
             "anyOf": [
               {
-                "enum": [
-                  "active",
-                  "disabled"
-                ],
-                "type": "string"
+                "$ref": "#/components/schemas/CredentialPatchStatus"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Status"
+            ]
           },
           "tier_models": {
             "anyOf": [
@@ -807,6 +884,460 @@
           }
         },
         "title": "CredentialPatch",
+        "type": "object"
+      },
+      "CredentialPatchStatus": {
+        "enum": [
+          "active",
+          "disabled"
+        ],
+        "type": "string"
+      },
+      "CredentialStatus": {
+        "enum": [
+          "active",
+          "disabled",
+          "invalid"
+        ],
+        "type": "string"
+      },
+      "CredentialUsage": {
+        "properties": {
+          "call_count": {
+            "title": "Call Count",
+            "type": "integer"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "credential_id": {
+            "format": "uuid",
+            "title": "Credential Id",
+            "type": "string"
+          },
+          "known_cost_usd": {
+            "title": "Known Cost Usd",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "unknown_cost_calls": {
+            "title": "Unknown Cost Calls",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "call_count",
+          "cost_usd",
+          "known_cost_usd",
+          "unknown_cost_calls",
+          "credential_id",
+          "label"
+        ],
+        "title": "CredentialUsage",
+        "type": "object"
+      },
+      "DeletedEntityOutput": {
+        "properties": {
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Aliases",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          },
+          "deleted_at": {
+            "format": "date-time",
+            "title": "Deleted At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EntityKind"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "provenance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Provenance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "secret": {
+            "title": "Secret",
+            "type": "boolean"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/CitationOutput"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "aliases",
+          "summary",
+          "data",
+          "provenance",
+          "sources",
+          "secret",
+          "id",
+          "project_id",
+          "revision",
+          "created_at",
+          "updated_at",
+          "deleted_at"
+        ],
+        "title": "DeletedEntityOutput",
+        "type": "object"
+      },
+      "DeletedIdeaOutput": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "deleted_at": {
+            "format": "date-time",
+            "title": "Deleted At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/IdeaStatus"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "verification": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verification"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "text",
+          "tags",
+          "status",
+          "verification",
+          "created_at",
+          "updated_at",
+          "deleted_at"
+        ],
+        "title": "DeletedIdeaOutput",
+        "type": "object"
+      },
+      "DeletedProjectOutput": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "deleted_at": {
+            "format": "date-time",
+            "title": "Deleted At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "writing_language": {
+            "title": "Writing Language",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "writing_language",
+          "created_at",
+          "updated_at",
+          "deleted_at"
+        ],
+        "title": "DeletedProjectOutput",
+        "type": "object"
+      },
+      "DeletedProjectRuleOutput": {
+        "properties": {
+          "applies_to": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReviewCheck"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "deleted_at": {
+            "format": "date-time",
+            "title": "Deleted At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "created_at",
+          "text",
+          "applies_to",
+          "deleted_at"
+        ],
+        "title": "DeletedProjectRuleOutput",
+        "type": "object"
+      },
+      "DeletedTreeNode": {
+        "properties": {
+          "body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body"
+          },
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/DeletedTreeNode"
+            },
+            "title": "Children",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "deleted_at": {
+            "format": "date-time",
+            "title": "Deleted At",
+            "type": "string"
+          },
+          "entities": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/ResolvedEntity"
+                },
+                {
+                  "$ref": "#/components/schemas/MissingEntity"
+                }
+              ]
+            },
+            "title": "Entities",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "origin_item_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origin Item Id"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "pinned": {
+            "title": "Pinned",
+            "type": "boolean"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position"
+          },
+          "purpose": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purpose"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/components/schemas/State"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "parent_id",
+          "origin_item_id",
+          "position",
+          "title",
+          "state",
+          "pinned",
+          "revision",
+          "created_at",
+          "updated_at",
+          "deleted_at",
+          "children"
+        ],
+        "title": "DeletedTreeNode",
         "type": "object"
       },
       "DroppedReference": {
@@ -935,13 +1466,7 @@
             "title": "Replacing Adoption Id"
           },
           "status": {
-            "enum": [
-              "untouched",
-              "changed",
-              "gone"
-            ],
-            "title": "Status",
-            "type": "string"
+            "$ref": "#/components/schemas/EffectStatus"
           }
         },
         "required": [
@@ -951,6 +1476,14 @@
         ],
         "title": "EffectPreview",
         "type": "object"
+      },
+      "EffectStatus": {
+        "enum": [
+          "untouched",
+          "changed",
+          "gone"
+        ],
+        "type": "string"
       },
       "EntityContent": {
         "additionalProperties": false,
@@ -1022,6 +1555,102 @@
           "lore"
         ],
         "type": "string"
+      },
+      "EntityOutput": {
+        "properties": {
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Aliases",
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EntityKind"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "provenance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Provenance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "secret": {
+            "title": "Secret",
+            "type": "boolean"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/CitationOutput"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "aliases",
+          "summary",
+          "data",
+          "provenance",
+          "sources",
+          "secret",
+          "id",
+          "project_id",
+          "revision",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "EntityOutput",
+        "type": "object"
       },
       "EntityPatch": {
         "additionalProperties": false,
@@ -1119,6 +1748,456 @@
         "title": "EntityPatch",
         "type": "object"
       },
+      "EntityRevisionDetail": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "snapshot": {
+            "$ref": "#/components/schemas/EntitySnapshot"
+          }
+        },
+        "required": [
+          "revision",
+          "note",
+          "created_at",
+          "snapshot"
+        ],
+        "title": "EntityRevisionDetail",
+        "type": "object"
+      },
+      "EntityRevisionOutput": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "note",
+          "created_at"
+        ],
+        "title": "EntityRevisionOutput",
+        "type": "object"
+      },
+      "EntitySnapshot": {
+        "properties": {
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Aliases",
+            "type": "array"
+          },
+          "data": {
+            "additionalProperties": true,
+            "title": "Data",
+            "type": "object"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EntityKind"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "provenance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Provenance"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "secret": {
+            "title": "Secret",
+            "type": "boolean"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/CitationOutput"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "aliases",
+          "summary",
+          "data",
+          "provenance",
+          "sources",
+          "secret"
+        ],
+        "title": "EntitySnapshot",
+        "type": "object"
+      },
+      "ExplanatoryText": {
+        "maxLength": 4000,
+        "minLength": 1,
+        "type": "string"
+      },
+      "ExportFormat": {
+        "enum": [
+          "markdown",
+          "bundle"
+        ],
+        "type": "string"
+      },
+      "ExportScope": {
+        "enum": [
+          "project",
+          "node",
+          "entities"
+        ],
+        "type": "string"
+      },
+      "FigureContent": {
+        "additionalProperties": false,
+        "properties": {
+          "cards": {
+            "items": {
+              "$ref": "#/components/schemas/EntitySnapshot"
+            },
+            "title": "Cards",
+            "type": "array"
+          },
+          "conflicts_with": {
+            "items": {
+              "$ref": "#/components/schemas/FigureText"
+            },
+            "title": "Conflicts With",
+            "type": "array"
+          },
+          "costs": {
+            "$ref": "#/components/schemas/FigureText"
+          },
+          "does": {
+            "items": {
+              "$ref": "#/components/schemas/FigureText"
+            },
+            "title": "Does",
+            "type": "array"
+          },
+          "draws_on": {
+            "items": {
+              "$ref": "#/components/schemas/FigureText"
+            },
+            "title": "Draws On",
+            "type": "array"
+          },
+          "enters_at": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ShortNote"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "flavour": {
+            "$ref": "#/components/schemas/OptionFlavour"
+          },
+          "holds_because": {
+            "$ref": "#/components/schemas/FigureText"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/FigureKind"
+          },
+          "line": {
+            "$ref": "#/components/schemas/FigureText"
+          },
+          "methods": {
+            "$ref": "#/components/schemas/FigureText"
+          },
+          "name": {
+            "$ref": "#/components/schemas/Title"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/ResolvedFigureProposal"
+            },
+            "maxItems": 4,
+            "minItems": 2,
+            "title": "Nodes",
+            "type": "array"
+          },
+          "not_a_mask": {
+            "$ref": "#/components/schemas/FigureText"
+          },
+          "own_logic": {
+            "$ref": "#/components/schemas/FigureText"
+          },
+          "scale": {
+            "$ref": "#/components/schemas/FigureScale"
+          },
+          "sets_up": {
+            "items": {
+              "$ref": "#/components/schemas/FigureText"
+            },
+            "title": "Sets Up",
+            "type": "array"
+          },
+          "ties": {
+            "items": {
+              "$ref": "#/components/schemas/FigureTie"
+            },
+            "title": "Ties",
+            "type": "array"
+          },
+          "title": {
+            "$ref": "#/components/schemas/Title"
+          },
+          "wants": {
+            "$ref": "#/components/schemas/FigureText"
+          },
+          "who": {
+            "$ref": "#/components/schemas/FigureText"
+          }
+        },
+        "required": [
+          "title",
+          "flavour",
+          "nodes",
+          "holds_because",
+          "draws_on",
+          "does",
+          "sets_up",
+          "costs",
+          "conflicts_with",
+          "name",
+          "kind",
+          "who",
+          "wants",
+          "own_logic",
+          "methods",
+          "line",
+          "not_a_mask",
+          "ties",
+          "enters_at",
+          "scale",
+          "cards"
+        ],
+        "title": "FigureContent",
+        "type": "object"
+      },
+      "FigureKind": {
+        "enum": [
+          "character",
+          "faction"
+        ],
+        "type": "string"
+      },
+      "FigureScale": {
+        "enum": [
+          "one_arc",
+          "recurring"
+        ],
+        "type": "string"
+      },
+      "FigureText": {
+        "maxLength": 2000,
+        "minLength": 1,
+        "type": "string"
+      },
+      "FigureTie": {
+        "additionalProperties": false,
+        "properties": {
+          "how": {
+            "$ref": "#/components/schemas/FigureText"
+          },
+          "name": {
+            "$ref": "#/components/schemas/Title"
+          }
+        },
+        "required": [
+          "name",
+          "how"
+        ],
+        "title": "FigureTie",
+        "type": "object"
+      },
+      "FindingCheck": {
+        "enum": [
+          "logic",
+          "motive",
+          "knowledge",
+          "setting",
+          "providence",
+          "thread",
+          "earned"
+        ],
+        "type": "string"
+      },
+      "FindingContent": {
+        "additionalProperties": false,
+        "properties": {
+          "check": {
+            "$ref": "#/components/schemas/FindingCheck"
+          },
+          "node_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 2,
+            "title": "Node Ids",
+            "type": "array"
+          },
+          "problem": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Problem",
+            "type": "string"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/FindingSeverity"
+          },
+          "suggestion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ShortNote"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "check",
+          "severity",
+          "problem",
+          "node_ids"
+        ],
+        "title": "FindingContent",
+        "type": "object"
+      },
+      "FindingSeverity": {
+        "enum": [
+          "hard",
+          "soft",
+          "minor"
+        ],
+        "type": "string"
+      },
+      "FleshOutContent": {
+        "additionalProperties": false,
+        "properties": {
+          "conflicts_with": {
+            "items": {
+              "$ref": "#/components/schemas/ExplanatoryText"
+            },
+            "title": "Conflicts With",
+            "type": "array"
+          },
+          "costs": {
+            "$ref": "#/components/schemas/ExplanatoryText"
+          },
+          "does": {
+            "items": {
+              "$ref": "#/components/schemas/ExplanatoryText"
+            },
+            "title": "Does",
+            "type": "array"
+          },
+          "draws_on": {
+            "items": {
+              "$ref": "#/components/schemas/ExplanatoryText"
+            },
+            "title": "Draws On",
+            "type": "array"
+          },
+          "flavour": {
+            "$ref": "#/components/schemas/OptionFlavour"
+          },
+          "holds_because": {
+            "$ref": "#/components/schemas/ExplanatoryText"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/ResolvedProposal"
+            },
+            "maxItems": 7,
+            "minItems": 3,
+            "title": "Nodes",
+            "type": "array"
+          },
+          "sets_up": {
+            "items": {
+              "$ref": "#/components/schemas/ExplanatoryText"
+            },
+            "title": "Sets Up",
+            "type": "array"
+          },
+          "title": {
+            "$ref": "#/components/schemas/Title"
+          }
+        },
+        "required": [
+          "title",
+          "flavour",
+          "nodes",
+          "holds_because",
+          "draws_on",
+          "does",
+          "sets_up",
+          "costs",
+          "conflicts_with"
+        ],
+        "title": "FleshOutContent",
+        "type": "object"
+      },
       "GapDestination": {
         "additionalProperties": false,
         "properties": {
@@ -1189,18 +2268,12 @@
           "next_sibling_status": {
             "anyOf": [
               {
-                "enum": [
-                  "untouched",
-                  "changed",
-                  "gone"
-                ],
-                "type": "string"
+                "$ref": "#/components/schemas/EffectStatus"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Next Sibling Status"
+            ]
           },
           "node_id": {
             "format": "uuid",
@@ -1237,18 +2310,12 @@
           "previous_sibling_status": {
             "anyOf": [
               {
-                "enum": [
-                  "untouched",
-                  "changed",
-                  "gone"
-                ],
-                "type": "string"
+                "$ref": "#/components/schemas/EffectStatus"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Previous Sibling Status"
+            ]
           }
         },
         "required": [
@@ -1335,6 +2402,19 @@
         ],
         "type": "string"
       },
+      "GapReading": {
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "$ref": "#/components/schemas/FigureText"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "GapReading",
+        "type": "object"
+      },
       "Genre": {
         "enum": [
           "wuxia",
@@ -1406,6 +2486,36 @@
           "text"
         ],
         "title": "IdeaCreate",
+        "type": "object"
+      },
+      "IdeaNote": {
+        "additionalProperties": false,
+        "properties": {
+          "after_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GapKey"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "idea_id": {
+            "format": "uuid",
+            "title": "Idea Id",
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/Reason"
+          }
+        },
+        "required": [
+          "idea_id",
+          "after_id",
+          "reason"
+        ],
+        "title": "IdeaNote",
         "type": "object"
       },
       "IdeaOutput": {
@@ -1550,6 +2660,93 @@
         "title": "ImportResult",
         "type": "object"
       },
+      "ImportedNode": {
+        "properties": {
+          "body": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Body"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/ImportedNode"
+            },
+            "title": "Children",
+            "type": "array"
+          },
+          "entity_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Entity Ids",
+            "type": "array"
+          },
+          "pinned": {
+            "title": "Pinned",
+            "type": "boolean"
+          },
+          "purpose": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Purpose"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/State"
+          },
+          "title": {
+            "$ref": "#/components/schemas/Title"
+          }
+        },
+        "required": [
+          "title",
+          "body",
+          "purpose",
+          "state",
+          "pinned",
+          "entity_ids",
+          "children"
+        ],
+        "title": "ImportedNode",
+        "type": "object"
+      },
+      "ImportedOutlineContent": {
+        "properties": {
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/ImportedNode"
+            },
+            "title": "Nodes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "nodes"
+        ],
+        "title": "ImportedOutlineContent",
+        "type": "object"
+      },
+      "ItemKind": {
+        "enum": [
+          "answer",
+          "option",
+          "proposal",
+          "finding",
+          "question",
+          "verdict"
+        ],
+        "type": "string"
+      },
       "ItemOutput": {
         "properties": {
           "adoption_id": {
@@ -1577,6 +2774,7 @@
           },
           "content": {
             "additionalProperties": true,
+            "description": "See Answer or OptionContent for free_question, OptionContent for bridge and ground_emotion, JustifyContent for justify, GapReading or FigureContent for enrich_cast, FindingContent for stress_test, FleshOutContent for flesh_out, Ordering for arrange, and ImportedOutlineContent for import_outline. Erased items can contain an empty object.",
             "title": "Content",
             "type": "object"
           },
@@ -1586,8 +2784,7 @@
             "type": "string"
           },
           "kind": {
-            "title": "Kind",
-            "type": "string"
+            "$ref": "#/components/schemas/ItemKind"
           },
           "note": {
             "anyOf": [
@@ -1610,8 +2807,7 @@
             "type": "string"
           },
           "state": {
-            "title": "State",
-            "type": "string"
+            "$ref": "#/components/schemas/ItemState"
           },
           "unanchored": {
             "title": "Unanchored",
@@ -1691,6 +2887,85 @@
         ],
         "type": "string"
       },
+      "JustifyContent": {
+        "additionalProperties": false,
+        "properties": {
+          "cause_kind": {
+            "$ref": "#/components/schemas/CauseKind"
+          },
+          "conflicts_with": {
+            "items": {
+              "$ref": "#/components/schemas/ExplanatoryText"
+            },
+            "title": "Conflicts With",
+            "type": "array"
+          },
+          "costs": {
+            "$ref": "#/components/schemas/ExplanatoryText"
+          },
+          "does": {
+            "items": {
+              "$ref": "#/components/schemas/ExplanatoryText"
+            },
+            "title": "Does",
+            "type": "array"
+          },
+          "draws_on": {
+            "items": {
+              "$ref": "#/components/schemas/ExplanatoryText"
+            },
+            "title": "Draws On",
+            "type": "array"
+          },
+          "flavour": {
+            "$ref": "#/components/schemas/OptionFlavour"
+          },
+          "holds_because": {
+            "$ref": "#/components/schemas/ExplanatoryText"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/ResolvedProposal"
+            },
+            "maxItems": 30,
+            "minItems": 1,
+            "title": "Nodes",
+            "type": "array"
+          },
+          "sets_up": {
+            "items": {
+              "$ref": "#/components/schemas/ExplanatoryText"
+            },
+            "title": "Sets Up",
+            "type": "array"
+          },
+          "title": {
+            "$ref": "#/components/schemas/Title"
+          },
+          "why_it_happens": {
+            "$ref": "#/components/schemas/ExplanatoryText"
+          },
+          "why_it_lasts": {
+            "$ref": "#/components/schemas/ExplanatoryText"
+          }
+        },
+        "required": [
+          "title",
+          "flavour",
+          "nodes",
+          "holds_because",
+          "draws_on",
+          "does",
+          "sets_up",
+          "costs",
+          "conflicts_with",
+          "why_it_happens",
+          "why_it_lasts",
+          "cause_kind"
+        ],
+        "title": "JustifyContent",
+        "type": "object"
+      },
       "KeptEffect": {
         "additionalProperties": false,
         "properties": {
@@ -1726,9 +3001,35 @@
         "title": "KeptEffect",
         "type": "object"
       },
+      "Leftover": {
+        "additionalProperties": false,
+        "properties": {
+          "node_id": {
+            "format": "uuid",
+            "title": "Node Id",
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/Reason"
+          }
+        },
+        "required": [
+          "node_id",
+          "reason"
+        ],
+        "title": "Leftover",
+        "type": "object"
+      },
       "LocalCard": {
         "maxLength": 6,
         "pattern": "^new:(0|[1-9][0-9]*)$",
+        "type": "string"
+      },
+      "Locale": {
+        "enum": [
+          "en",
+          "zh-CN"
+        ],
         "type": "string"
       },
       "LoginInput": {
@@ -1766,12 +3067,7 @@
             "type": "string"
           },
           "role": {
-            "enum": [
-              "user",
-              "assistant"
-            ],
-            "title": "Role",
-            "type": "string"
+            "$ref": "#/components/schemas/MessageRole"
           }
         },
         "required": [
@@ -1781,11 +3077,17 @@
         "title": "Message",
         "type": "object"
       },
+      "MessageRole": {
+        "enum": [
+          "user",
+          "assistant"
+        ],
+        "type": "string"
+      },
       "MetaResponse": {
         "properties": {
           "default_locale": {
-            "title": "Default Locale",
-            "type": "string"
+            "$ref": "#/components/schemas/Locale"
           },
           "public_url": {
             "anyOf": [
@@ -1804,7 +3106,7 @@
           },
           "supported_locales": {
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/Locale"
             },
             "title": "Supported Locales",
             "type": "array"
@@ -1886,6 +3188,89 @@
           "tier_models"
         ],
         "title": "ModelPreset",
+        "type": "object"
+      },
+      "ModelUsage": {
+        "properties": {
+          "call_count": {
+            "title": "Call Count",
+            "type": "integer"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "known_cost_usd": {
+            "title": "Known Cost Usd",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/Provider"
+          },
+          "unknown_cost_calls": {
+            "title": "Unknown Cost Calls",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "call_count",
+          "cost_usd",
+          "known_cost_usd",
+          "unknown_cost_calls",
+          "provider",
+          "model"
+        ],
+        "title": "ModelUsage",
+        "type": "object"
+      },
+      "MonthlyUsage": {
+        "properties": {
+          "credentials": {
+            "items": {
+              "$ref": "#/components/schemas/CredentialUsage"
+            },
+            "title": "Credentials",
+            "type": "array"
+          },
+          "known_cost_usd": {
+            "title": "Known Cost Usd",
+            "type": "string"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/ModelUsage"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "month": {
+            "title": "Month",
+            "type": "string"
+          },
+          "unknown_cost_calls": {
+            "title": "Unknown Cost Calls",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "month",
+          "known_cost_usd",
+          "unknown_cost_calls",
+          "credentials",
+          "models"
+        ],
+        "title": "MonthlyUsage",
         "type": "object"
       },
       "Move": {
@@ -2022,6 +3407,126 @@
       "Note": {
         "maxLength": 500,
         "type": "string"
+      },
+      "OptionContent": {
+        "additionalProperties": false,
+        "properties": {
+          "conflicts_with": {
+            "items": {
+              "$ref": "#/components/schemas/ExplanatoryText"
+            },
+            "title": "Conflicts With",
+            "type": "array"
+          },
+          "costs": {
+            "$ref": "#/components/schemas/ExplanatoryText"
+          },
+          "does": {
+            "items": {
+              "$ref": "#/components/schemas/ExplanatoryText"
+            },
+            "title": "Does",
+            "type": "array"
+          },
+          "draws_on": {
+            "items": {
+              "$ref": "#/components/schemas/ExplanatoryText"
+            },
+            "title": "Draws On",
+            "type": "array"
+          },
+          "flavour": {
+            "$ref": "#/components/schemas/OptionFlavour"
+          },
+          "holds_because": {
+            "$ref": "#/components/schemas/ExplanatoryText"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/ResolvedProposal"
+            },
+            "maxItems": 30,
+            "minItems": 1,
+            "title": "Nodes",
+            "type": "array"
+          },
+          "sets_up": {
+            "items": {
+              "$ref": "#/components/schemas/ExplanatoryText"
+            },
+            "title": "Sets Up",
+            "type": "array"
+          },
+          "title": {
+            "$ref": "#/components/schemas/Title"
+          }
+        },
+        "required": [
+          "title",
+          "flavour",
+          "nodes",
+          "holds_because",
+          "draws_on",
+          "does",
+          "sets_up",
+          "costs",
+          "conflicts_with"
+        ],
+        "title": "OptionContent",
+        "type": "object"
+      },
+      "OptionFlavour": {
+        "enum": [
+          "expected",
+          "surprise"
+        ],
+        "type": "string"
+      },
+      "Ordering": {
+        "additionalProperties": false,
+        "properties": {
+          "costs": {
+            "$ref": "#/components/schemas/Reason"
+          },
+          "holds_because": {
+            "$ref": "#/components/schemas/Reason"
+          },
+          "ideas": {
+            "items": {
+              "$ref": "#/components/schemas/IdeaNote"
+            },
+            "title": "Ideas",
+            "type": "array"
+          },
+          "leftover": {
+            "items": {
+              "$ref": "#/components/schemas/Leftover"
+            },
+            "title": "Leftover",
+            "type": "array"
+          },
+          "moves": {
+            "items": {
+              "$ref": "#/components/schemas/Move"
+            },
+            "maxItems": 500,
+            "title": "Moves",
+            "type": "array"
+          },
+          "title": {
+            "$ref": "#/components/schemas/Title"
+          }
+        },
+        "required": [
+          "title",
+          "moves",
+          "leftover",
+          "ideas",
+          "holds_because",
+          "costs"
+        ],
+        "title": "Ordering",
+        "type": "object"
       },
       "OutlineBulk": {
         "additionalProperties": false,
@@ -2463,6 +3968,58 @@
         "title": "PlaygroundInput",
         "type": "object"
       },
+      "PlaygroundOutput": {
+        "properties": {
+          "action_id": {
+            "format": "uuid",
+            "title": "Action Id",
+            "type": "string"
+          },
+          "call_id": {
+            "format": "uuid",
+            "title": "Call Id",
+            "type": "string"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "stop_reason": {
+            "$ref": "#/components/schemas/StopReason"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Usage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "text",
+          "stop_reason",
+          "usage",
+          "cost_usd",
+          "action_id",
+          "call_id"
+        ],
+        "title": "PlaygroundOutput",
+        "type": "object"
+      },
       "PresetTierModels": {
         "additionalProperties": false,
         "properties": {
@@ -2516,17 +4073,12 @@
           "locale": {
             "anyOf": [
               {
-                "enum": [
-                  "en",
-                  "zh-CN"
-                ],
-                "type": "string"
+                "$ref": "#/components/schemas/Locale"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Locale"
+            ]
           }
         },
         "title": "ProfileInput",
@@ -2840,6 +4392,125 @@
         "title": "ResolvedEntity",
         "type": "object"
       },
+      "ResolvedFigureProposal": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Body"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "entity_ids": {
+            "items": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "$ref": "#/components/schemas/LocalCard"
+                }
+              ]
+            },
+            "title": "Entity Ids",
+            "type": "array"
+          },
+          "entity_names": {
+            "items": {
+              "$ref": "#/components/schemas/Title"
+            },
+            "title": "Entity Names",
+            "type": "array"
+          },
+          "purpose": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Purpose"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/State"
+          },
+          "title": {
+            "$ref": "#/components/schemas/Title"
+          }
+        },
+        "required": [
+          "title",
+          "body",
+          "purpose",
+          "state",
+          "entity_names",
+          "entity_ids"
+        ],
+        "title": "ResolvedFigureProposal",
+        "type": "object"
+      },
+      "ResolvedProposal": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Body"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "entity_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Entity Ids",
+            "type": "array"
+          },
+          "entity_names": {
+            "items": {
+              "$ref": "#/components/schemas/Title"
+            },
+            "title": "Entity Names",
+            "type": "array"
+          },
+          "purpose": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Purpose"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/State"
+          },
+          "title": {
+            "$ref": "#/components/schemas/Title"
+          }
+        },
+        "required": [
+          "title",
+          "body",
+          "purpose",
+          "state",
+          "entity_names",
+          "entity_ids"
+        ],
+        "title": "ResolvedProposal",
+        "type": "object"
+      },
       "ReviewCheck": {
         "enum": [
           "logic",
@@ -2874,6 +4545,16 @@
           "medium",
           "low"
         ],
+        "type": "string"
+      },
+      "Role": {
+        "enum": [
+          "admin",
+          "super_admin",
+          "operator",
+          "user"
+        ],
+        "title": "Role",
         "type": "string"
       },
       "RuleText": {
@@ -2970,6 +4651,17 @@
             ],
             "title": "Error Code"
           },
+          "error_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Message"
+          },
           "finished_at": {
             "anyOf": [
               {
@@ -3060,8 +4752,7 @@
             "title": "Step"
           },
           "tool": {
-            "title": "Tool",
-            "type": "string"
+            "$ref": "#/components/schemas/ToolCode"
           },
           "unknown_cost_calls": {
             "title": "Unknown Cost Calls",
@@ -3086,18 +4777,211 @@
           "manifest",
           "independence",
           "error_code",
+          "error_message",
           "partial",
           "action_id",
           "created_at",
           "updated_at",
           "finished_at",
           "entity_ids",
-          "items",
           "cost_usd",
           "known_cost_usd",
-          "unknown_cost_calls"
+          "unknown_cost_calls",
+          "items"
         ],
         "title": "RunDetail",
+        "type": "object"
+      },
+      "RunListEntry": {
+        "properties": {
+          "action_id": {
+            "format": "uuid",
+            "title": "Action Id",
+            "type": "string"
+          },
+          "anchor": {
+            "additionalProperties": true,
+            "title": "Anchor",
+            "type": "object"
+          },
+          "anchor_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anchor Title"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "entity_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Entity Ids",
+            "type": "array"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "error_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Message"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "independence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Independence"
+          },
+          "input": {
+            "additionalProperties": true,
+            "title": "Input",
+            "type": "object"
+          },
+          "known_cost_usd": {
+            "title": "Known Cost Usd",
+            "type": "string"
+          },
+          "manifest": {
+            "additionalProperties": true,
+            "title": "Manifest",
+            "type": "object"
+          },
+          "options": {
+            "additionalProperties": true,
+            "title": "Options",
+            "type": "object"
+          },
+          "partial": {
+            "title": "Partial",
+            "type": "boolean"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RunStatus"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
+          },
+          "tool": {
+            "$ref": "#/components/schemas/ToolCode"
+          },
+          "unknown_cost_calls": {
+            "title": "Unknown Cost Calls",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "project_id",
+          "tool",
+          "status",
+          "step",
+          "anchor",
+          "session_id",
+          "input",
+          "options",
+          "manifest",
+          "independence",
+          "error_code",
+          "error_message",
+          "partial",
+          "action_id",
+          "created_at",
+          "updated_at",
+          "finished_at",
+          "entity_ids",
+          "cost_usd",
+          "known_cost_usd",
+          "unknown_cost_calls",
+          "anchor_title"
+        ],
+        "title": "RunListEntry",
         "type": "object"
       },
       "RunOptions": {
@@ -3152,6 +5036,17 @@
               }
             ],
             "title": "Error Code"
+          },
+          "error_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Message"
           },
           "finished_at": {
             "anyOf": [
@@ -3232,8 +5127,7 @@
             "title": "Step"
           },
           "tool": {
-            "title": "Tool",
-            "type": "string"
+            "$ref": "#/components/schemas/ToolCode"
           },
           "updated_at": {
             "format": "date-time",
@@ -3254,6 +5148,7 @@
           "manifest",
           "independence",
           "error_code",
+          "error_message",
           "partial",
           "action_id",
           "created_at",
@@ -3275,6 +5170,48 @@
         ],
         "type": "string"
       },
+      "SetupInput": {
+        "properties": {
+          "display_name": {
+            "maxLength": 120,
+            "title": "Display Name",
+            "type": "string"
+          },
+          "email": {
+            "maxLength": 254,
+            "minLength": 3,
+            "title": "Email",
+            "type": "string"
+          },
+          "locale": {
+            "$ref": "#/components/schemas/Locale"
+          },
+          "password": {
+            "maxLength": 1024,
+            "minLength": 10,
+            "title": "Password",
+            "type": "string"
+          },
+          "token": {
+            "minLength": 1,
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "password",
+          "token",
+          "display_name",
+          "locale"
+        ],
+        "title": "SetupInput",
+        "type": "object"
+      },
+      "ShortNote": {
+        "maxLength": 2000,
+        "type": "string"
+      },
       "ShortText": {
         "maxLength": 200,
         "minLength": 1,
@@ -3292,6 +5229,23 @@
           "fixed",
           "rough",
           "open"
+        ],
+        "type": "string"
+      },
+      "StatusFilter": {
+        "enum": [
+          "loose",
+          "discarded",
+          "all"
+        ],
+        "type": "string"
+      },
+      "StopReason": {
+        "enum": [
+          "end",
+          "max_tokens",
+          "stop",
+          "refusal"
         ],
         "type": "string"
       },
@@ -3357,6 +5311,49 @@
         "minLength": 1,
         "type": "string"
       },
+      "ToolCode": {
+        "enum": [
+          "arrange",
+          "import_outline",
+          "free_question",
+          "bridge",
+          "justify",
+          "ground_emotion",
+          "enrich_cast",
+          "stress_test",
+          "flesh_out"
+        ],
+        "type": "string"
+      },
+      "ToolOutput": {
+        "properties": {
+          "anchors": {
+            "items": {
+              "$ref": "#/components/schemas/AnchorKind"
+            },
+            "title": "Anchors",
+            "type": "array"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "tier": {
+            "$ref": "#/components/schemas/Tier"
+          },
+          "tool": {
+            "$ref": "#/components/schemas/ToolCode"
+          }
+        },
+        "required": [
+          "tool",
+          "anchors",
+          "tier",
+          "ready"
+        ],
+        "title": "ToolOutput",
+        "type": "object"
+      },
       "TreeNode": {
         "properties": {
           "body": {
@@ -3381,18 +5378,6 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
-          },
-          "deleted_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Deleted At"
           },
           "entities": {
             "items": {
@@ -3569,6 +5554,14 @@
                 "type": "null"
               }
             ]
+          },
+          "unplaced_elsewhere_node_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Unplaced Elsewhere Node Ids",
+            "type": "array"
           }
         },
         "required": [
@@ -3641,6 +5634,14 @@
             "title": "Removed Node Ids",
             "type": "array"
           },
+          "unplaced_elsewhere_node_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Unplaced Elsewhere Node Ids",
+            "type": "array"
+          },
           "unplaced_node_ids": {
             "items": {
               "format": "uuid",
@@ -3674,6 +5675,455 @@
         "title": "UndoRequest",
         "type": "object"
       },
+      "Unit": {
+        "enum": [
+          "token_in",
+          "token_cache_write",
+          "token_cache_read",
+          "token_out"
+        ],
+        "type": "string"
+      },
+      "Usage": {
+        "properties": {
+          "token_cache_read": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": 0,
+            "title": "Token Cache Read"
+          },
+          "token_cache_write": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": 0,
+            "title": "Token Cache Write"
+          },
+          "token_in": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token In"
+          },
+          "token_out": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token Out"
+          },
+          "token_reasoning": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": 0,
+            "title": "Token Reasoning"
+          }
+        },
+        "required": [
+          "token_in",
+          "token_cache_write",
+          "token_cache_read",
+          "token_out",
+          "token_reasoning"
+        ],
+        "title": "Usage",
+        "type": "object"
+      },
+      "UsageAction": {
+        "properties": {
+          "call_count": {
+            "title": "Call Count",
+            "type": "integer"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "known_cost_usd": {
+            "title": "Known Cost Usd",
+            "type": "string"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ActionStatus"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          },
+          "unknown_cost_calls": {
+            "title": "Unknown Cost Calls",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "call_count",
+          "cost_usd",
+          "known_cost_usd",
+          "unknown_cost_calls",
+          "id",
+          "project_id",
+          "type",
+          "status",
+          "created_at",
+          "finished_at"
+        ],
+        "title": "UsageAction",
+        "type": "object"
+      },
+      "UsageActionDetail": {
+        "properties": {
+          "call_count": {
+            "title": "Call Count",
+            "type": "integer"
+          },
+          "calls": {
+            "items": {
+              "$ref": "#/components/schemas/UsageCall"
+            },
+            "title": "Calls",
+            "type": "array"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "known_cost_usd": {
+            "title": "Known Cost Usd",
+            "type": "string"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ActionStatus"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          },
+          "unknown_cost_calls": {
+            "title": "Unknown Cost Calls",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "call_count",
+          "cost_usd",
+          "known_cost_usd",
+          "unknown_cost_calls",
+          "id",
+          "project_id",
+          "type",
+          "status",
+          "created_at",
+          "finished_at",
+          "calls"
+        ],
+        "title": "UsageActionDetail",
+        "type": "object"
+      },
+      "UsageCall": {
+        "properties": {
+          "action_id": {
+            "format": "uuid",
+            "title": "Action Id",
+            "type": "string"
+          },
+          "attempt": {
+            "title": "Attempt",
+            "type": "integer"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "credential_id": {
+            "format": "uuid",
+            "title": "Credential Id",
+            "type": "string"
+          },
+          "error_class": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Class"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "latency_ms": {
+            "title": "Latency Ms",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/Provider"
+          },
+          "provider_request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider Request Id"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CallStatus"
+          },
+          "streamed": {
+            "title": "Streamed",
+            "type": "boolean"
+          },
+          "token_reasoning": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token Reasoning"
+          },
+          "usage": {
+            "items": {
+              "$ref": "#/components/schemas/UsageLine"
+            },
+            "title": "Usage",
+            "type": "array"
+          },
+          "usage_reported": {
+            "title": "Usage Reported",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "action_id",
+          "project_id",
+          "provider",
+          "model",
+          "credential_id",
+          "role",
+          "streamed",
+          "attempt",
+          "status",
+          "error_class",
+          "latency_ms",
+          "provider_request_id",
+          "created_at",
+          "token_reasoning",
+          "cost_usd",
+          "usage_reported",
+          "usage"
+        ],
+        "title": "UsageCall",
+        "type": "object"
+      },
+      "UsageLine": {
+        "properties": {
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "unit": {
+            "$ref": "#/components/schemas/Unit"
+          },
+          "unit_price_per_million": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Price Per Million"
+          }
+        },
+        "required": [
+          "unit",
+          "quantity",
+          "unit_price_per_million",
+          "cost_usd"
+        ],
+        "title": "UsageLine",
+        "type": "object"
+      },
       "UserOutput": {
         "properties": {
           "display_name": {
@@ -3690,16 +6140,14 @@
             "type": "string"
           },
           "locale": {
-            "title": "Locale",
-            "type": "string"
+            "$ref": "#/components/schemas/Locale"
           },
           "must_change_password": {
             "title": "Must Change Password",
             "type": "boolean"
           },
           "role": {
-            "title": "Role",
-            "type": "string"
+            "$ref": "#/components/schemas/Role"
           }
         },
         "required": [
@@ -3761,6 +6209,28 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/assist/tools": {
+      "get": {
+        "operationId": "list_tools_api_assist_tools_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ToolOutput"
+                  },
+                  "title": "Response List Tools Api Assist Tools Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Tools"
+      }
+    },
     "/api/auth/login": {
       "post": {
         "operationId": "login_api_auth_login_post",
@@ -4129,8 +6599,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "additionalProperties": true,
-                    "type": "object"
+                    "$ref": "#/components/schemas/UsageAction"
                   },
                   "title": "Response List Actions Api Me Usage Actions Get",
                   "type": "array"
@@ -4173,9 +6642,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Action Detail Api Me Usage Actions  Identifier  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/UsageActionDetail"
                 }
               }
             },
@@ -4215,9 +6682,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Summary Api Me Usage Summary Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/MonthlyUsage"
                 }
               }
             },
@@ -4294,7 +6759,14 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/PlaygroundOutput"
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
               }
             },
             "description": "Successful Response"
@@ -4340,6 +6812,16 @@
               "title": "Limit",
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "deleted",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Deleted",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -4348,7 +6830,14 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/ProjectOutput"
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/DeletedProjectOutput"
+                      },
+                      {
+                        "$ref": "#/components/schemas/ProjectOutput"
+                      }
+                    ]
                   },
                   "title": "Response List Projects Api Projects Get",
                   "type": "array"
@@ -4582,6 +7071,46 @@
           }
         },
         "summary": "Update Project"
+      }
+    },
+    "/api/projects/{identifier}/restore": {
+      "post": {
+        "operationId": "restore_project_api_projects__identifier__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "identifier",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Identifier",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectOutput"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Project"
       }
     },
     "/api/projects/{project_id}/assist/adoptions": {
@@ -4822,6 +7351,9 @@
             "schema": {
               "anyOf": [
                 {
+                  "$ref": "#/components/schemas/ToolCode"
+                },
+                {
                   "type": "string"
                 },
                 {
@@ -4894,7 +7426,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/RunOutput"
+                    "$ref": "#/components/schemas/RunListEntry"
                   },
                   "title": "Response List Runs Api Projects  Project Id  Assist Runs Get",
                   "type": "array"
@@ -5324,6 +7856,16 @@
               "title": "Limit",
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "deleted",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Deleted",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -5332,8 +7874,14 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "additionalProperties": true,
-                    "type": "object"
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/DeletedEntityOutput"
+                      },
+                      {
+                        "$ref": "#/components/schemas/EntityOutput"
+                      }
+                    ]
                   },
                   "title": "Response List Entities Api Projects  Project Id  Entities Get",
                   "type": "array"
@@ -5384,9 +7932,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Create Entity Api Projects  Project Id  Entities Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/EntityOutput"
                 }
               }
             },
@@ -5477,9 +8023,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Entity Api Projects  Project Id  Entities  Entity Id  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/EntityOutput"
                 }
               }
             },
@@ -5537,9 +8081,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Change Entity Api Projects  Project Id  Entities  Entity Id  Patch",
-                  "type": "object"
+                  "$ref": "#/components/schemas/EntityOutput"
                 }
               }
             },
@@ -5557,6 +8099,56 @@
           }
         },
         "summary": "Change Entity"
+      }
+    },
+    "/api/projects/{project_id}/entities/{entity_id}/restore": {
+      "post": {
+        "operationId": "restore_entity_api_projects__project_id__entities__entity_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Entity Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntityOutput"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Entity"
       }
     },
     "/api/projects/{project_id}/entities/{entity_id}/revisions": {
@@ -5614,8 +8206,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "additionalProperties": true,
-                    "type": "object"
+                    "$ref": "#/components/schemas/EntityRevisionOutput"
                   },
                   "title": "Response List Revisions Api Projects  Project Id  Entities  Entity Id  Revisions Get",
                   "type": "array"
@@ -5679,9 +8270,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Get Revision Api Projects  Project Id  Entities  Entity Id  Revisions  Revision  Get",
-                  "type": "object"
+                  "$ref": "#/components/schemas/EntityRevisionDetail"
                 }
               }
             },
@@ -5752,9 +8341,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Restore Revision Api Projects  Project Id  Entities  Entity Id  Revisions  Revision  Restore Post",
-                  "type": "object"
+                  "$ref": "#/components/schemas/EntityOutput"
                 }
               }
             },
@@ -5793,12 +8380,7 @@
             "name": "format",
             "required": true,
             "schema": {
-              "enum": [
-                "markdown",
-                "bundle"
-              ],
-              "title": "Format",
-              "type": "string"
+              "$ref": "#/components/schemas/ExportFormat"
             }
           },
           {
@@ -5806,14 +8388,8 @@
             "name": "scope",
             "required": false,
             "schema": {
-              "default": "project",
-              "enum": [
-                "project",
-                "node",
-                "entities"
-              ],
-              "title": "Scope",
-              "type": "string"
+              "$ref": "#/components/schemas/ExportScope",
+              "default": "project"
             }
           },
           {
@@ -5889,6 +8465,7 @@
     },
     "/api/projects/{project_id}/ideas": {
       "get": {
+        "description": "List live ideas, or deleted ideas of all statuses when no status is given.",
         "operationId": "list_ideas_api_projects__project_id__ideas_get",
         "parameters": [
           {
@@ -5906,14 +8483,8 @@
             "name": "status",
             "required": false,
             "schema": {
-              "default": "loose",
-              "enum": [
-                "loose",
-                "discarded",
-                "all"
-              ],
-              "title": "Status",
-              "type": "string"
+              "$ref": "#/components/schemas/StatusFilter",
+              "default": "loose"
             }
           },
           {
@@ -5969,6 +8540,16 @@
               "title": "Limit",
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "deleted",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Deleted",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -5977,7 +8558,14 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/IdeaOutput"
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/DeletedIdeaOutput"
+                      },
+                      {
+                        "$ref": "#/components/schemas/IdeaOutput"
+                      }
+                    ]
                   },
                   "title": "Response List Ideas Api Projects  Project Id  Ideas Get",
                   "type": "array"
@@ -6241,8 +8829,59 @@
         "summary": "Change Idea"
       }
     },
+    "/api/projects/{project_id}/ideas/{idea_id}/restore": {
+      "post": {
+        "operationId": "restore_idea_api_projects__project_id__ideas__idea_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "idea_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Idea Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdeaOutput"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Idea"
+      }
+    },
     "/api/projects/{project_id}/outline/nodes": {
       "get": {
+        "description": "Return the live outline or one page of deletion roots and their subtrees.",
         "operationId": "list_nodes_api_projects__project_id__outline_nodes_get",
         "parameters": [
           {
@@ -6293,6 +8932,30 @@
               "title": "Deleted",
               "type": "boolean"
             }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 2147483647,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -6300,7 +8963,18 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/OutlineTree"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/OutlineTree"
+                    },
+                    {
+                      "items": {
+                        "$ref": "#/components/schemas/DeletedTreeNode"
+                      },
+                      "type": "array"
+                    }
+                  ],
+                  "title": "Response List Nodes Api Projects  Project Id  Outline Nodes Get"
                 }
               }
             },
@@ -6730,6 +9404,16 @@
               "title": "Limit",
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "deleted",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Deleted",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -6738,7 +9422,14 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/ProjectRuleOutput"
+                    "anyOf": [
+                      {
+                        "$ref": "#/components/schemas/DeletedProjectRuleOutput"
+                      },
+                      {
+                        "$ref": "#/components/schemas/ProjectRuleOutput"
+                      }
+                    ]
                   },
                   "title": "Response List Project Rules Api Projects  Project Id  Rules Get",
                   "type": "array"
@@ -6910,6 +9601,56 @@
         "summary": "Update Project Rule"
       }
     },
+    "/api/projects/{project_id}/rules/{rule_id}/restore": {
+      "post": {
+        "operationId": "restore_project_rule_api_projects__project_id__rules__rule_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Rule Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectRuleOutput"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Project Rule"
+      }
+    },
     "/api/projects/{project_id}/settings": {
       "get": {
         "operationId": "get_project_settings_api_projects__project_id__settings_get",
@@ -6996,6 +9737,44 @@
           }
         },
         "summary": "Replace Project Settings"
+      }
+    },
+    "/api/setup": {
+      "post": {
+        "operationId": "setup_api_setup_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserOutput"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Setup"
       }
     }
   }
