@@ -187,15 +187,18 @@ export function Outline() {
   const [adding, setAdding] = useState(false);
   const sidebar = useRef<HTMLDivElement>(null);
   const didRestoreScroll = useRef(false);
+  async function loadTree(signal: AbortSignal, bodies = false) {
+    const { data } = await api.GET("/api/projects/{project_id}/outline/nodes", {
+      params: { path: { project_id: project.id }, query: { bodies } },
+      signal,
+    });
+    if (!data || Array.isArray(data))
+      throw new ApiError(0, "unexpected", t("errors:unexpected"));
+    return data;
+  }
   const tree = useQuery({
     queryKey: outlineKeys.tree(project.id),
-    queryFn: async ({ signal }) =>
-      (
-        await api.GET("/api/projects/{project_id}/outline/nodes", {
-          params: { path: { project_id: project.id } },
-          signal,
-        })
-      ).data,
+    queryFn: ({ signal }) => loadTree(signal),
   });
   const first = tree.data?.tree[0]?.id ?? tree.data?.unplaced[0]?.id;
   const selected = params.get("node") ?? view.current.node ?? first;
