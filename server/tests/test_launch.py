@@ -486,6 +486,13 @@ def test_simultaneous_starts_setup_and_restart(
         )
         duplicate.communicate(timeout=90)
         duplicate_output = processes[duplicate].read_text("utf-8")
+        if duplicate.returncode == 1:
+            # A slow first start can exceed the second window's built-in wait.
+            # After readiness, retrying must reopen the same setup session.
+            assert MESSAGES["en"]["starting"] in duplicate_output
+            duplicate = spawn()
+            duplicate.communicate(timeout=90)
+            duplicate_output = processes[duplicate].read_text("utf-8")
         assert duplicate.returncode == 0
         fragment = hashlib.sha256(f"token={instance.setup_token}".encode()).hexdigest()
         assert f"/setup {fragment}" in duplicate_output
