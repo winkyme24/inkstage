@@ -542,17 +542,15 @@ def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) ->
         kept = index.rename(index.with_suffix(".held"))
         try:
             warning = fresh.verify_error_pause(current, START, "")
-            assert (
-                "This Inkstage folder is incomplete" in warning
-                and str(current) in warning
-            )
+            assert "This Inkstage folder is incomplete" in warning, warning
+            assert str(current.resolve()).casefold() in warning.casefold(), warning
         finally:
             kept.rename(index)
         leftover = current / "server"
         leftover.mkdir()
         try:
             warning = fresh.verify_error_pause(current, START, "")
-            assert "contains another Inkstage build" in warning
+            assert "contains another Inkstage build" in warning, warning
         finally:
             leftover.rmdir()
         with offline([current, older], block_outbound):

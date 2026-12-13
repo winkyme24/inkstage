@@ -122,7 +122,7 @@ MESSAGES = {
         "migration_copy": "The data upgrade failed. Keep the verified copy at {path}.",
         "backup_ok": "A verified database backup was written to {path}.",
         "backup_picker": "Choose a folder for the backup.",
-        "backup_cancelled": "Nothing was saved. Open {backup} to try again.",
+        "backup_cancelled": "Nothing was saved, so open {backup} to try again.",
         "backup_failed": (
             "Could not verify a copy in {path}. "
             "Check free space, folder access and the source."
@@ -261,7 +261,7 @@ MESSAGES = {
         "migration_copy": "升级数据时出错，请保留校验通过的副本 {path}。",
         "backup_ok": "备份已保存至 {path}，并已验证可以读取。",
         "backup_picker": "选择保存备份的文件夹",
-        "backup_cancelled": "没有保存备份。要重试，请重新打开「{backup}」。",
+        "backup_cancelled": "没有保存备份，要重试请重新打开「{backup}」。",
         "backup_failed": (
             "无法在 {path} 保存校验通过的副本，请检查空间、文件夹和源文件。"
         ),
