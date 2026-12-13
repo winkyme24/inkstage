@@ -84,6 +84,8 @@
   --pattern-table-block: 12px;
   --pattern-table-inline: 14px;
   --pattern-disclosure-text: #513753;
+  --pattern-disclosure-mark-width: 24px;
+  --pattern-disclosure-row-height: 42px;
   --pattern-menu-size: 18rem;
   --pattern-menu-height: min(70dvh, 24rem);
   --pattern-menu-start-area: block-end span-inline-end;
@@ -117,6 +119,10 @@
   --pattern-notice-marker: #917e89;
   --pattern-notice-text: #594751;
   --pattern-notice-leading: 1.8;
+  --pattern-notice-compact-block: 11px;
+  --pattern-notice-compact-inline: 12px;
+  --pattern-notice-compact-gap: 6px;
+  --pattern-notice-compact-leading: 1.6;
 }
 
 @media (--breakpoint-wide-inline) and (--breakpoint-wide-block) {
