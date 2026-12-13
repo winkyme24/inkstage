@@ -21,7 +21,7 @@ const sample = {
     history: "Run history",
     tools: "Tools",
     start: "Start",
-    note: "What should the tool pay attention to?",
+    note: "Notes for the tool",
     instruction:
       "Keep the crossing short. Let the crew hear the bell before they see the keeper.",
     running: "Running",
@@ -41,7 +41,7 @@ const sample = {
     history: "求助记录",
     tools: "求助工具",
     start: "开始求助",
-    note: "有什么要特别留意的？",
+    note: "补充说明",
     instruction: "过渡不要太长。先让船上的人听见钟，再见到守灯人。",
     running: "进行中",
     proposals: "拟议节点",

@@ -40,7 +40,7 @@
   "wantOptions": "Also suggest options",
   "need": "What must be true?",
   "purpose": "What is it for?",
-  "instructions": "What should the tool pay attention to?",
+  "instructions": "Notes for the tool",
   "autoContext": "Also send relevant cards found in the outline",
   "costAfter": "See the actual cost in the run.",
   "storageFailed": "This draft could not be saved on this device. Keep this page open until you can save or copy the text.",

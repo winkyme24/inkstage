@@ -5,6 +5,15 @@
   gap: var(--space-3);
 }
 
+.visuallyHidden {
+  position: absolute;
+  inline-size: var(--size-hidden);
+  block-size: var(--size-hidden);
+  clip-path: inset(var(--clip-hidden));
+  overflow: hidden;
+  white-space: nowrap;
+}
+
 .header,
 .links,
 .actions,
@@ -65,6 +74,7 @@
 
 .compare[data-results="true"] {
   grid-template-columns: minmax(0, 41fr) minmax(0, 59fr);
+  margin-block-start: var(--space-4);
 }
 
 .columns > *,
@@ -184,6 +194,14 @@
 
 .proposals p {
   margin: var(--space-0);
+}
+
+.proposals h4 {
+  margin-block: var(--space-0) var(--space-2);
+}
+
+.proposals .manuscript {
+  font-size: var(--text-control);
 }
 
 .reasons {

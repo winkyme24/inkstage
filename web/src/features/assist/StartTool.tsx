@@ -255,7 +255,7 @@ export function StartTool({
           <textarea
             {...props}
             required={required}
-            rows={5}
+            rows={name === "question" ? 5 : 2}
             maxLength={length}
             value={draft.fields[name] ?? ""}
             onChange={(event) => {

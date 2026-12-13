@@ -465,7 +465,7 @@ export function RunResults({
       )}
       {options.length > 0 && (
         <section aria-label={t("assist:options")}>
-          <h2 className={styles.section}>{t("assist:options")}</h2>
+          <h2 className={styles.visuallyHidden}>{t("assist:options")}</h2>
           <div className={styles.options}>
             {options.map((item) => {
               const option = item.content as Partial<Option>;

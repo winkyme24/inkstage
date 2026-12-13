@@ -77,9 +77,12 @@ export function useHelpDraft<Fields extends DraftFields>(
     }
   }
 
-  const other = store
-    ?.list(accountId, scope)
-    .find((entry) => entry.tabId !== store.tabId) as Draft<Fields> | undefined;
+  const other = !draft
+    ? (store
+        ?.list(accountId, scope)
+        .find((entry) => entry.tabId !== store.tabId) as
+        Draft<Fields> | undefined)
+    : undefined;
   function recover() {
     if (other) change(other.fields);
   }
@@ -90,7 +93,7 @@ export function useHelpDraft<Fields extends DraftFields>(
     changed: !!draft,
     stored: !draft || !!store?.isStored(draft),
     retryRequired: !!draft?.retryRequired,
-    other: !draft && other,
+    other,
     recover,
     change,
     discard,

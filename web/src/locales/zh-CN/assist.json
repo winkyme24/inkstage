@@ -40,7 +40,7 @@
   "wantOptions": "同时给出备选",
   "need": "哪件事必须成立？",
   "purpose": "这是为了什么？",
-  "instructions": "有什么要特别留意的？",
+  "instructions": "补充说明",
   "autoContext": "同时附上在大纲中找到的相关卡片",
   "costAfter": "实际费用见求助记录。",
   "storageFailed": "草稿未能存到这台设备。保存或复制文字前，请保持此页打开。",
