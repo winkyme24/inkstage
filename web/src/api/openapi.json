@@ -7303,6 +7303,17 @@
             "title": "Cast",
             "type": "array"
           },
+          "chosen_char_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chosen Char Count"
+          },
           "chosen_unfinished": {
             "default": false,
             "title": "Chosen Unfinished",
@@ -7801,6 +7812,17 @@
       },
       "SceneSummary": {
         "properties": {
+          "chosen_char_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chosen Char Count"
+          },
           "chosen_unfinished": {
             "default": false,
             "title": "Chosen Unfinished",
@@ -9668,11 +9690,16 @@
               }
             ],
             "title": "Unknown Cost Calls"
+          },
+          "version_number": {
+            "title": "Version Number",
+            "type": "integer"
           }
         },
         "required": [
           "id",
           "scene_id",
+          "version_number",
           "format",
           "source_version_id",
           "origin",
@@ -9834,11 +9861,16 @@
               }
             ],
             "title": "Unknown Cost Calls"
+          },
+          "version_number": {
+            "title": "Version Number",
+            "type": "integer"
           }
         },
         "required": [
           "id",
           "scene_id",
+          "version_number",
           "format",
           "source_version_id",
           "origin",

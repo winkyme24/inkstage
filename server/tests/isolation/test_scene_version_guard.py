@@ -30,6 +30,7 @@ def test_scene_version_writes_are_limited_to_the_store():
         "db/models/scenes.py",
         "db/migrations/versions/0015_scene_workbench_tables.py",
         "db/migrations/versions/0016_output_tables.py",
+        "db/migrations/versions/0018_scene_version_numbers.py",
         "services/bundle_scenes.py",
         "services/scene_adaptations.py",
         "services/scene_assembly.py",
@@ -62,6 +63,7 @@ def test_scene_version_writes_are_limited_to_the_store():
                     "parent_ids",
                     "manifest",
                     "text_hash",
+                    "version_number",
                 }
 
     tree = ast.parse(inspect.getsource(SceneVersions))
@@ -102,6 +104,7 @@ def test_scene_version_writes_are_limited_to_the_store():
         ("_insert_version", "create"): {
             "scene_id",
             "format",
+            "version_number",
             "source_version_id",
             "import_id",
             "origin",
