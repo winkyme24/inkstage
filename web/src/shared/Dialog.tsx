@@ -104,12 +104,14 @@ export function ConfirmDialog({
   confirmLabel,
   destructive,
   beforeConfirm,
+  confirmDisabled,
   onConfirm,
   ...dialog
 }: Omit<DialogProps, "actions"> & {
   confirmLabel: string;
   destructive?: boolean;
   beforeConfirm?: ReactNode;
+  confirmDisabled?: boolean;
   onConfirm: () => void | false | Promise<void | false>;
 }) {
   const { t } = useTranslation();
@@ -130,7 +132,7 @@ export function ConfirmDialog({
   }, [dialog.open, dialog.busy]);
 
   async function confirm() {
-    if (locked.current || dialog.busy) return;
+    if (locked.current || dialog.busy || confirmDisabled) return;
     const attempt = Symbol();
     locked.current = attempt;
     setConfirming(true);
@@ -159,6 +161,7 @@ export function ConfirmDialog({
           <PrimaryAction
             destructive={destructive}
             aria-disabled={busy || undefined}
+            disabled={confirmDisabled}
             onClick={(event) => {
               if (event.detail <= 1) void confirm();
             }}
