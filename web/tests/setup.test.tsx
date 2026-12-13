@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
 import { screen, within } from "@testing-library/react";
+import { File as NodeFile } from "node:buffer";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { expect, it, vi } from "vitest";
@@ -225,7 +226,9 @@ it("lets an existing account dismiss the offer and resume project setup without 
   server.use(http.post(url("/api/projects/import"), importRequest));
   await author.upload(
     dialog.getByLabelText("Project file"),
-    new File(['{"example":true}'], "sample.json", { type: "application/json" }),
+    new NodeFile(['{"example":true}'], "sample.json", {
+      type: "application/json",
+    }) as unknown as File,
   );
   await author.click(
     dialog.getByRole("button", { name: "Import project file" }),
