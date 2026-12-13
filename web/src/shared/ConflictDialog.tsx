@@ -1,3 +1,4 @@
+import { copyText } from "./browser";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../api/errors";
@@ -71,7 +72,7 @@ export function ConflictDialog({
   function copy() {
     return act(async () => {
       try {
-        await navigator.clipboard.writeText(
+        await copyText(
           fields.map(({ label, mine }) => `${label}\n${mine}`).join("\n\n"),
         );
       } catch {

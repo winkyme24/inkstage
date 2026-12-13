@@ -162,6 +162,7 @@ async def export_scenes(
         scene = output[adaptation.scene_id]
         scene.adaptation = BundleAdaptation(
             chosen_version_id=adaptation.chosen_version_id,
+            checked_explicitly=adaptation.checked_explicitly,
             checked_version_id=source_ref(
                 scene, adaptation.checked_version_id, "adaptation.checked_version_id"
             ),
@@ -451,6 +452,7 @@ async def import_scenes(
                     "form": "screenplay",
                     "chosen_version_id": choice,
                     "checked_version_id": checked,
+                    "checked_explicitly": record.adaptation.checked_explicitly,
                 }
             )
         for format in VERSION_FORMATS:

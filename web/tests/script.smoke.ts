@@ -17,7 +17,7 @@ async function capture(page: Page, name: string) {
 test("adapts a screenplay once, protects prose, checks changes and exports", async ({
   page,
 }) => {
-  test.setTimeout(100_000);
+  test.setTimeout(180_000);
   page.setDefaultTimeout(15_000);
   const email = process.env.INKSTAGE_SMOKE_EMAIL;
   const password = process.env.INKSTAGE_SMOKE_PASSWORD;
@@ -79,6 +79,11 @@ test("adapts a screenplay once, protects prose, checks changes and exports", asy
     const { scene, sceneApi } = await addScene("站台等候", original);
     await addScene("无人上船");
     const excluded = await addScene("岸边独坐", "垂钓者收起了线。");
+    for (let index = 4; index <= 10; index++)
+      await addScene(
+        `灯塔第 ${index} 场`,
+        index === 5 ? "The wind cannot be filmed." : "风吹过空地。",
+      );
     const layoutUrl = `${api}/outputs/screenplay/layout`;
     const layout = (await (
       await page.request.get(layoutUrl)
@@ -103,6 +108,11 @@ test("adapts a screenplay once, protects prose, checks changes and exports", asy
       }),
     ).toBeOK();
     await page.setViewportSize({ width: 1366, height: 768 });
+    await page.addInitScript(() => {
+      Object.defineProperty(Crypto.prototype, "randomUUID", {
+        value: undefined,
+      });
+    });
     await page.goto(`/p/${id}/script?scene=${scene.id}`);
     await expect(page.getByRole("region", { name: "选定正文" })).toContainText(
       "旗绳绷紧了。",
@@ -115,8 +125,11 @@ test("adapts a screenplay once, protects prose, checks changes and exports", asy
     await dialog
       .getByRole("combobox", { name: "模型档位" })
       .selectOption("fast");
-    await expect(dialog.getByText("预计调用 1 次")).toBeVisible();
-    await capture(page, "02-batch-preview-1366");
+    await expect(dialog.getByText("预计调用 8 次")).toBeVisible();
+    await capture(page, "10-ten-before-1366");
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await capture(page, "10-ten-before-1920");
+    await page.setViewportSize({ width: 1366, height: 768 });
     await dialog.getByRole("button", { name: "开始改编", exact: true }).click();
     await expect(
       dialog.getByRole("button", { name: "已到预算的场也改编" }),
@@ -131,9 +144,25 @@ test("adapts a screenplay once, protects prose, checks changes and exports", asy
       return route.abort("failed");
     });
     await dialog.getByRole("button", { name: "已到预算的场也改编" }).click();
+    await expect(
+      page.getByRole("region", { name: "正在改编 · 尚未选定" }),
+    ).toBeVisible();
+    await capture(page, "12-ten-running-1366");
     const result = page.getByRole("region", { name: "改编结果" });
-    await expect(result).toBeVisible();
-    await capture(page, "04-run-1366");
+    await expect(result).toBeVisible({ timeout: 40_000 });
+    await expect(result.getByRole("listitem")).toHaveCount(10);
+    await expect(result.getByRole("listitem").nth(1)).toContainText("无人上船");
+    await expect(result.getByRole("listitem").nth(2)).toContainText("岸边独坐");
+    await expect(result.getByRole("listitem").nth(4)).toContainText(
+      "The voice needs a visible action.",
+    );
+    await expect(result.getByRole("listitem").first()).toContainText("0.00044");
+    await result.scrollIntoViewIfNeeded();
+    await capture(page, "11-ten-after-1366");
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await result.scrollIntoViewIfNeeded();
+    await capture(page, "11-ten-after-1920");
+    await page.setViewportSize({ width: 1366, height: 768 });
     await expect(result).toContainText("站台等候");
     await expect
       .poll(async () => {
@@ -144,19 +173,41 @@ test("adapts a screenplay once, protects prose, checks changes and exports", asy
       })
       .toEqual(["succeeded"]);
     expect(accepted).toBe(1);
-    await page.getByRole("button", { name: "比稿", exact: true }).click();
-    await page.getByRole("button", { name: "选定这一版", exact: true }).click();
+    const newScript = page.getByRole("region", {
+      name: "新剧本 · 第 1 版 · 尚未选定",
+    });
+    await expect(newScript).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "再改编一版", exact: true }),
+    ).toBeVisible();
+    await page.reload();
+    await expect(newScript).toBeVisible();
+    await page.getByRole("button", { name: "用作工作稿", exact: true }).click();
     await page
       .getByRole("dialog")
-      .getByRole("button", { name: "选定这一版", exact: true })
+      .getByRole("button", { name: "用作工作稿", exact: true })
       .click();
+    await expect(
+      page.getByRole("textbox", { name: "剧本工作稿 · 我写的" }),
+    ).toHaveValue(/旗绳轻碰木杆/u);
+    await page
+      .getByRole("navigation", { name: "剧本视图" })
+      .getByRole("button", { name: "原文与剧本" })
+      .click();
+    await page.getByRole("button", { name: "选定", exact: true }).click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "选定", exact: true })
+      .click();
+    await expect(page.getByRole("region", { name: "选定剧本" })).toBeVisible();
+    await page.getByRole("button", { name: "比稿", exact: true }).click();
     await capture(page, "05-compare-1366");
     await page
       .getByRole("navigation", { name: "剧本视图" })
       .getByRole("button", { name: "改稿", exact: true })
       .click();
     await page
-      .getByRole("textbox", { name: "工作稿" })
+      .getByRole("textbox", { name: "剧本工作稿 · 我写的" })
       .fill("△ 远处的旗被风吹动。");
     await expect
       .poll(
@@ -204,7 +255,7 @@ test("adapts a screenplay once, protects prose, checks changes and exports", asy
       ).toBeLessThanOrEqual(width);
     }
     await page.getByRole("button", { name: "Word", exact: true }).click();
-    await expect(page.getByRole("dialog")).toContainText("1 场没有选定剧本。");
+    await expect(page.getByRole("dialog")).toContainText("8 场没有选定剧本。");
     await capture(page, "09-export-review-660");
     const download = page.waitForEvent("download");
     await page

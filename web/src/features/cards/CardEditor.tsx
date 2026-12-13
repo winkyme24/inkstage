@@ -1,3 +1,4 @@
+import { copyText } from "../../shared/browser";
 import {
   cacheVersionedRecord,
   keepNewestRevision,
@@ -241,7 +242,7 @@ export function CardEditor({
 
   async function copyDraft() {
     try {
-      await navigator.clipboard.writeText(
+      await copyText(
         entries
           .map(
             ([key, value]) =>

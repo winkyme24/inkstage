@@ -164,6 +164,7 @@ async def test_handwritten_screenplay_tracks_prose_from_when_it_was_chosen(
     choice = await send(client, "PUT", f"{route}/chosen", json={"draft_revision": 1})
     assert choice["source_version_id"] is None and choice["status"] == "adapted"
     assert choice["checked_version_id"] == source
+    assert choice["checked_explicitly"] is False
     assert choice["doubtful_lines"] == [3]
     await choose_prose(client, url, "The light went out.")
     assert (await send(client, "GET", route))["status"] == "prose_changed"
@@ -492,6 +493,20 @@ async def test_batch_captures_source_and_public_people_without_overwriting_draft
     assert result["cost_usd"] == "0.000000024"
     [first_version] = await versions(client, first_url)
     [second_version] = await versions(client, second_url)
+    assert [row["cost_usd"] for row in result["scene_outcomes"]] == [
+        "0.000000012",
+        "0.000000012",
+    ]
+    assert (await send(client, "GET", f"{first_url}/adaptations/screenplay"))[
+        "new_version_id"
+    ] == first_version["id"]
+    assert set(
+        (
+            await send(
+                client, "GET", f"/api/projects/{project}/outputs/screenplay/report"
+            )
+        )["unselected_adaptations"]
+    ) == {first, second}
     assert first_version["source_version_id"] == first_source
     assert second_version["source_version_id"] == second_source
     assert first_version["cost_usd"] == second_version["cost_usd"] == "0.000000012"
@@ -551,6 +566,7 @@ async def test_batch_captures_source_and_public_people_without_overwriting_draft
         },
     )
     assert marked["status"] == "adapted" and marked["checked_version_id"] == new_source
+    assert marked["checked_explicitly"] is True
     await choose_prose(client, second_url, "河上亮了一盏灯。")
     assert (await send(client, "GET", adaptation))["status"] == "prose_changed"
     await send(

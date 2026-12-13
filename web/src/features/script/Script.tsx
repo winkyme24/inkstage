@@ -1,10 +1,12 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
 import { ApiError } from "../../api/errors";
-import { QuietAction, QuietLink } from "../../shared/Actions";
+import type { components } from "../../api/schema";
+import { PrimaryAction, QuietAction, QuietLink } from "../../shared/Actions";
 import { ConflictDialog } from "../../shared/ConflictDialog";
+import { ConfirmDialog } from "../../shared/Dialog";
 import { Notice } from "../../shared/Notice";
 import {
   EmptyState,
@@ -18,7 +20,7 @@ import { useDraftedRecord } from "../../shared/useDraftedRecord";
 import { useApi } from "../../shell/api-context";
 import { useProject } from "../../shell/project-context";
 import { useSignedInUser } from "../../shell/user-context";
-import { loadBookReport } from "../book/public";
+import { describeLayoutMark, loadBookReport } from "../book/public";
 import { sceneKeys } from "../scenes/keys";
 import {
   loadScene,
@@ -26,6 +28,7 @@ import {
   loadVersion,
   SceneDraft,
   scenePath,
+  setScreenplayChoice,
 } from "../scenes/public";
 import {
   checkAdaptation,
@@ -161,14 +164,20 @@ function ScriptWorkspace({
     void cache.invalidateQueries({ queryKey: scriptKeys.report(project.id) });
   }, [cache, project.id, outcomes]);
   const missing = new Set(report.data?.not_adapted);
+  const awaitingChoice = new Set(report.data?.unselected_adaptations);
   const changed = new Set(report.data?.prose_changed);
   const unfinished = new Set(report.data?.unfinished);
   const differs = new Set(report.data?.draft_differs);
+  const chosenScenes = new Set(
+    reading.filter(({ id }) => !missing.has(id)).map(({ id }) => id),
+  );
 
-  function select(id: string, nextMode = mode) {
+  function select(id: string, nextMode = mode, draftFrom?: string) {
     const params = new URLSearchParams(search);
     params.set("scene", id);
     params.set("view", nextMode);
+    if (draftFrom) params.set("draftFrom", draftFrom);
+    else params.delete("draftFrom");
     navigate(params);
   }
 
@@ -177,6 +186,40 @@ function ScriptWorkspace({
       `mark:${next.scene_id}`,
       next.start || next.left_out ? JSON.stringify(next) : null,
     );
+  }
+
+  const settingLabels: Record<string, string> = {
+    title: t("script:scriptTitle"),
+    author: t("book:settings.author"),
+    screenplay_kind: t("script:kind"),
+    scene_numbering: t("script:numbering"),
+    adaptation_notes: t("script:adaptationNotes"),
+    allow_voice_over: t("script:allowVoiceOver"),
+    text_encoding: t("book:settings.encoding"),
+    missing_text: t("book:settings.missingText"),
+  };
+  function describeSetting(key: string, layout: Layout) {
+    if (key.startsWith("mark:"))
+      return describeLayoutMark(
+        t,
+        layout.marks.find(({ scene_id }) => scene_id === key.slice(5)),
+        true,
+      );
+    const settings = layout.settings;
+    if (key === "screenplay_kind")
+      return t(`common:codes.ScreenplayKind.${settings.screenplay_kind}`);
+    if (key === "scene_numbering")
+      return t(`common:codes.SceneNumbering.${settings.scene_numbering}`);
+    if (key === "text_encoding")
+      return t(`common:codes.TextEncoding.${settings.text_encoding}`);
+    if (key === "missing_text")
+      return settings.missing_text === "omit"
+        ? t("book:settings.omit")
+        : t("book:settings.placeholder");
+    const value = layoutFields(layout)[key];
+    if (typeof value === "boolean")
+      return value ? t("book:editor.on") : t("book:editor.off");
+    return typeof value === "string" && value ? value : t("book:editor.blank");
   }
 
   return (
@@ -205,6 +248,11 @@ function ScriptWorkspace({
                       t("script:leftOut")
                     ) : report.data ? (
                       <State
+                        awaitingChoice={
+                          awaitingChoice.has(scene.id) ||
+                          (current?.id === scene.id &&
+                            Boolean(adaptation.data?.new_version_id))
+                        }
                         adaptation={{
                           status: changed.has(scene.id)
                             ? "prose_changed"
@@ -253,25 +301,8 @@ function ScriptWorkspace({
                 </QuietAction>
               </nav>
             </header>
-            {adaptation?.error && !adaptation.data ? (
-              <ErrorState
-                message={adaptation.error.message}
-                retry={() => void adaptation.refetch()}
-              />
-            ) : adaptation?.data ? (
-              <SelectedScene
-                key={current.id}
-                scene={current}
-                adaptation={adaptation.data}
-                mode={mode}
-                store={store}
-                onWrite={() => select(current.id, "write")}
-                onRead={() => select(current.id, "read")}
-                live={live}
-                scroll={scroll.current}
-              />
-            ) : (
-              <LoadingState />
+            {search.get("scene") && search.get("scene") !== current.id && (
+              <Notice>{t("script:sceneUnavailable")}</Notice>
             )}
             <ScriptRuns
               project={project.id}
@@ -279,9 +310,39 @@ function ScriptWorkspace({
               rows={reading}
               marks={marks}
               blocked={pending}
-              adapted={Boolean(adaptation.data?.chosen_version_id)}
+              adapted={Boolean(
+                adaptation.data?.chosen_version_id ||
+                adaptation.data?.new_version_id,
+              )}
+              chosen={Boolean(adaptation.data?.chosen_version_id)}
+              chosenScenes={report.data ? chosenScenes : new Set()}
               onProgress={setLive}
-            />
+            >
+              {adaptation?.error && !adaptation.data ? (
+                <ErrorState
+                  message={adaptation.error.message}
+                  retry={() => void adaptation.refetch()}
+                />
+              ) : adaptation?.data ? (
+                <SelectedScene
+                  key={current.id}
+                  scene={current}
+                  adaptation={adaptation.data}
+                  mode={mode}
+                  store={store}
+                  onWrite={() => select(current.id, "write")}
+                  onRead={() => select(current.id, "read")}
+                  onCompare={() => select(current.id, "compare")}
+                  useAsDraft={(id) => select(current.id, "write", id)}
+                  draftFrom={search.get("draftFrom") ?? undefined}
+                  onDraftSourceOpened={() => select(current.id, "write")}
+                  live={live}
+                  scroll={scroll.current}
+                />
+              ) : (
+                <LoadingState />
+              )}
+            </ScriptRuns>
           </>
         ) : (
           <EmptyState
@@ -307,15 +368,14 @@ function ScriptWorkspace({
             variant="settings"
             title={t("book:editor.conflict")}
             note={t("book:editor.conflictHelp")}
-            fields={Object.entries(editor.draft?.fields ?? {}).map(
-              ([key, mine]) => ({
-                label:
-                  reading.find(({ id }) => key === `mark:${id}`)?.title ??
-                  t("book:editor.layoutSetting"),
-                mine: String(mine ?? ""),
-                current: String(layoutFields(conflict)[key] ?? ""),
-              }),
-            )}
+            fields={Object.entries(editor.draft?.fields ?? {}).map(([key]) => ({
+              label: key.startsWith("mark:")
+                ? (reading.find(({ id }) => key === `mark:${id}`)?.title ??
+                  t("book:report.deleted"))
+                : (settingLabels[key] ?? t("book:editor.layoutSetting")),
+              mine: describeSetting(key, draft),
+              current: describeSetting(key, conflict),
+            }))}
             onClose={editor.conflict.close}
             keepMine={async () => {
               if (!(await editor.conflict.resolve()))
@@ -334,17 +394,21 @@ function ScriptWorkspace({
 
 function State({
   adaptation,
+  awaitingChoice,
 }: {
   adaptation: Pick<Adaptation, "status" | "unfinished" | "draft_differs">;
+  awaitingChoice: boolean;
 }) {
   const { t } = useTranslation();
   return (
     <>
-      {adaptation.status === "prose_changed"
-        ? t("script:proseChanged")
-        : adaptation.status === "adapted"
-          ? t("script:adapted")
-          : t("script:notAdapted")}
+      {awaitingChoice
+        ? t("script:awaitingChoice")
+        : adaptation.status === "prose_changed"
+          ? t("script:proseChanged")
+          : adaptation.status === "adapted"
+            ? t("script:adapted")
+            : t("script:notAdapted")}
       {adaptation.unfinished && <> · {t("script:unfinished")}</>}
       {adaptation.draft_differs && <> · {t("script:different")}</>}
     </>
@@ -358,6 +422,10 @@ function SelectedScene({
   store,
   onWrite,
   onRead,
+  onCompare,
+  useAsDraft,
+  draftFrom,
+  onDraftSourceOpened,
   live,
   scroll,
 }: {
@@ -367,6 +435,10 @@ function SelectedScene({
   store: DraftStore;
   onWrite(): void;
   onRead(): void;
+  onCompare(): void;
+  useAsDraft(id: string): void;
+  draftFrom?: string;
+  onDraftSourceOpened(): void;
   live?: Run;
   scroll: Map<string, number>;
 }) {
@@ -376,6 +448,8 @@ function SelectedScene({
   const cache = useQueryClient();
   const [writeError, setWriteError] = useState<string>();
   const [checking, setChecking] = useState(false);
+  const [choosing, setChoosing] = useState<string>();
+  const [choiceError, setChoiceError] = useState<string>();
   const checkingRef = useRef(false);
   const detail = useQuery({
     queryKey: scriptKeys.scene(project.id, scene.id),
@@ -384,9 +458,15 @@ function SelectedScene({
   });
   const proseId = adaptation.prose_version_id;
   const scriptId = adaptation.chosen_version_id;
+  const savedId = live?.scene_outcomes?.find(
+    ({ scene_id }) => scene_id === scene.id,
+  )?.version_id;
+  const newId =
+    adaptation.new_version_id ?? (savedId && !scriptId ? savedId : undefined);
+  const displayId = newId ?? scriptId;
   const prose = useQuery({
     queryKey: scriptKeys.version(project.id, scene.id, proseId ?? ""),
-    enabled: Boolean(proseId) && mode !== "compare",
+    enabled: Boolean(proseId),
     queryFn: ({ signal }) =>
       loadVersion(api, project.id, scene.id, proseId!, signal),
   });
@@ -394,12 +474,12 @@ function SelectedScene({
     queryKey: scriptKeys.version(
       project.id,
       scene.id,
-      scriptId ?? "",
+      displayId ?? "",
       "screenplay",
     ),
-    enabled: Boolean(scriptId) && mode === "read",
+    enabled: Boolean(displayId) && mode === "read",
     queryFn: ({ signal }) =>
-      loadVersion(api, project.id, scene.id, scriptId!, signal, "screenplay"),
+      loadVersion(api, project.id, scene.id, displayId!, signal, "screenplay"),
   });
   const sourceId = adaptation.source_version_id;
   const source = useQuery({
@@ -429,11 +509,25 @@ function SelectedScene({
       setChecking(false);
     }
   }
-  const arriving =
-    live?.writing?.scene_id === scene.id ? live.writing.text : undefined;
+  const runningHere =
+    live?.writing?.scene_id === scene.id ||
+    live?.scene_outcomes?.some(
+      ({ scene_id, outcome }) => scene_id === scene.id && outcome === "running",
+    );
+  const arriving = runningHere ? (live?.writing?.text ?? "") : undefined;
+  const currentLabel =
+    arriving !== undefined
+      ? t("script:writingUnchosen")
+      : newId && script.data
+        ? t("script:newVersion", { number: script.data.version_number })
+        : newId
+          ? t("script:awaitingChoice")
+          : t("script:screenplay");
   const manuscript = (
     <Reading
       label={t("script:prose")}
+      heading={t("script:proseReadOnly")}
+      metadata={prose.data && <VersionCredit version={prose.data} />}
       id={`${scene.id}:prose:${proseId}`}
       scroll={scroll}
     >
@@ -472,6 +566,8 @@ function SelectedScene({
       onFormatSaved={refresh}
       onWrite={onWrite}
       onPlan={onRead}
+      draftFrom={draftFrom}
+      onDraftSourceOpened={onDraftSourceOpened}
     />
   ) : detail.error ? (
     <ErrorState
@@ -484,69 +580,142 @@ function SelectedScene({
   return (
     <>
       {adaptation.status === "prose_changed" && (
-        <Notice
-          tone="warning"
-          action={
-            proseId &&
-            scriptId && (
+        <div className={styles.changed} role="status">
+          <div>
+            <strong>{t("script:proseChanged")}</strong>
+            <p>
+              {source.data &&
+                t("script:sourceVersion", {
+                  version: source.data.version_number,
+                })}
+              {source.error instanceof ApiError &&
+                source.error.status === 404 &&
+                t("script:sourceUnavailable")}
+              {prose.data &&
+                t("script:currentVersion", {
+                  version: prose.data.version_number,
+                })}
+              {!source.data && !prose.data && t("script:changedHelp")}
+            </p>
+            {writeError && <p>{writeError}</p>}
+          </div>
+          <div className={styles.actions}>
+            {mode !== "compare" && (
+              <QuietAction onClick={onCompare}>
+                {t("script:compare")}
+              </QuietAction>
+            )}
+            {proseId && scriptId && (
               <QuietAction
                 disabled={checking}
                 onClick={() => void stillRight()}
               >
                 {t("script:stillRight")}
               </QuietAction>
-            )
-          }
-        >
-          <p>{t("script:changedHelp")}</p>
-          {source.data && (
-            <p>
-              {t("script:sourceVersion", {
-                version: source.data.version_number,
-              })}
-            </p>
-          )}
-          {source.error instanceof ApiError && source.error.status === 404 && (
-            <p>{t("script:sourceUnavailable")}</p>
-          )}
-          {prose.data && (
-            <p>
-              {t("script:currentVersion", {
-                version: prose.data.version_number,
-              })}
-            </p>
-          )}
-          {writeError && <p>{writeError}</p>}
-        </Notice>
+            )}
+          </div>
+        </div>
       )}
-      {adaptation.checked_version_id &&
+      {adaptation.checked_explicitly &&
+        adaptation.checked_version_id &&
         adaptation.checked_version_id === proseId &&
         adaptation.status === "adapted" && (
           <Notice>{t("script:checked")}</Notice>
         )}
+      {mode !== "compare" && <ScreenplayHelp />}
+      {choosing && (
+        <ConfirmDialog
+          open
+          title={t("script:chooseNew")}
+          description={t("script:chooseVersionHelp")}
+          confirmLabel={t("script:chooseNew")}
+          onOpenChange={(open) => {
+            if (!open) setChoosing(undefined);
+          }}
+          onConfirm={async () => {
+            try {
+              const next = await setScreenplayChoice(
+                api,
+                project.id,
+                scene.id,
+                { version_id: choosing },
+              );
+              cache.setQueryData(
+                scriptKeys.adaptation(project.id, scene.id),
+                next,
+              );
+              refresh();
+              setChoosing(undefined);
+            } catch (error) {
+              setChoiceError(
+                error instanceof ApiError
+                  ? error.message
+                  : t("errors:unexpected"),
+              );
+              return false;
+            }
+          }}
+        >
+          {choiceError && <Notice tone="warning">{choiceError}</Notice>}
+        </ConfirmDialog>
+      )}
       {mode === "compare" ? (
         workbench
       ) : (
         <div className={styles.pages}>
-          {manuscript}
+          <div>
+            {mode === "write" ? (
+              <WritingSource>{manuscript}</WritingSource>
+            ) : (
+              manuscript
+            )}
+          </div>
           {mode === "write" ? (
             workbench
           ) : (
             <Reading
-              label={t("script:screenplay")}
-              id={`${scene.id}:script:${scriptId}`}
+              label={currentLabel}
+              id={`${scene.id}:script:${displayId}`}
+              metadata={
+                arriving === undefined &&
+                script.data && (
+                  <VersionCredit version={script.data} showNumber={!newId} />
+                )
+              }
+              actions={
+                arriving === undefined &&
+                newId &&
+                script.data && (
+                  <div className={styles.actions}>
+                    <PrimaryAction
+                      onClick={() => {
+                        setChoiceError(undefined);
+                        setChoosing(newId);
+                      }}
+                    >
+                      {t("script:chooseNew")}
+                    </PrimaryAction>
+                    <QuietAction onClick={() => useAsDraft(newId)}>
+                      {t("script:useAsDraft")}
+                    </QuietAction>
+                  </div>
+                )
+              }
               scroll={scroll}
             >
               {arriving !== undefined ? (
-                <div className={styles.prose} lang={project.writing_language}>
-                  {arriving || t("script:waitingText")}
+                <div
+                  className={styles.screenplay}
+                  lang={project.writing_language}
+                >
+                  {arriving}
                 </div>
               ) : script.error ? (
                 <ErrorState
                   message={script.error.message}
                   retry={() => void script.refetch()}
                 />
-              ) : scriptId && script.isPending ? (
+              ) : displayId && script.isPending ? (
                 <LoadingState />
               ) : script.data ? (
                 <div
@@ -560,6 +729,11 @@ function SelectedScene({
                   ).map((raw, index) => {
                     const line = script.data.screenplay_lines?.[index];
                     const voice = line?.voice_over;
+                    const shown = raw.replace(/[\r\n]+$/u, "");
+                    const labelledVoice =
+                      /画外音|畫外音|旁白|内心独白|內心獨白|V\.O\.|O\.S\./iu.test(
+                        shown,
+                      );
                     const asideStart = line?.aside
                       ? raw.indexOf(line.aside)
                       : -1;
@@ -569,6 +743,14 @@ function SelectedScene({
                         className={styles.line}
                         data-kind={line?.kind}
                         data-voice={voice || undefined}
+                        data-group={
+                          (index > 0 &&
+                            (line?.kind !==
+                              script.data?.screenplay_lines?.[index - 1]
+                                ?.kind ||
+                              line?.kind === "scene")) ||
+                          undefined
+                        }
                       >
                         {line && raw.trim() && (
                           <span className={styles.visuallyHidden}>
@@ -579,14 +761,14 @@ function SelectedScene({
                         )}
                         {line?.aside && asideStart >= 0 ? (
                           <>
-                            {raw.slice(0, asideStart)}
+                            {shown.slice(0, asideStart)}
                             <em>{line.aside}</em>
-                            {raw.slice(asideStart + line.aside.length)}
+                            {shown.slice(asideStart + line.aside.length)}
                           </>
                         ) : (
-                          raw
+                          shown
                         )}
-                        {voice && (
+                        {voice && !labelledVoice && (
                           <span className={styles.lineLabel}>
                             {t("script:voiceOver")}
                           </span>
@@ -613,11 +795,17 @@ function SelectedScene({
 
 function Reading({
   label,
+  heading,
+  metadata,
+  actions,
   id,
   scroll,
   children,
 }: {
   label: string;
+  heading?: string;
+  metadata?: React.ReactNode;
+  actions?: React.ReactNode;
   id: string;
   scroll: Map<string, number>;
   children: React.ReactNode;
@@ -628,7 +816,9 @@ function Reading({
   }, [id, scroll]);
   return (
     <section className={styles.paper}>
-      <h3>{label}</h3>
+      <h3>{heading ?? label}</h3>
+      {metadata && <p className={styles.versionCredit}>{metadata}</p>}
+      {actions}
       <div
         className={styles.reading}
         ref={pane}
@@ -640,5 +830,62 @@ function Reading({
         {children}
       </div>
     </section>
+  );
+}
+
+function VersionCredit({
+  version,
+  showNumber = true,
+}: {
+  version: Pick<
+    components["schemas"]["VersionDetail"],
+    "version_number" | "origin"
+  >;
+  showNumber?: boolean;
+}) {
+  const { t } = useTranslation();
+  return (
+    <>
+      {showNumber && (
+        <>{t("scenes:versionNumber", { number: version.version_number })} ? </>
+      )}
+      {t(`common:codes.Origin.${version.origin}`)}
+    </>
+  );
+}
+
+function ScreenplayHelp() {
+  const { t } = useTranslation();
+  return (
+    <details className={styles.scriptHelp}>
+      <summary>{t("script:howToWrite")}</summary>
+      <p>{t("script:lineHelp")}</p>
+      <pre>{t("script:writingExample")}</pre>
+    </details>
+  );
+}
+
+const narrowScript = "(max-width: 940px)";
+
+function subscribeNarrow(change: () => void) {
+  const query = window.matchMedia?.(narrowScript);
+  query?.addEventListener("change", change);
+  return () => query?.removeEventListener("change", change);
+}
+
+function isNarrow() {
+  return window.matchMedia?.(narrowScript).matches ?? false;
+}
+
+function WritingSource({ children }: { children: React.ReactNode }) {
+  const { t } = useTranslation();
+  const narrow = useSyncExternalStore(subscribeNarrow, isNarrow, () => false);
+  return narrow ? (
+    <details>
+      <summary>{t("script:proseReadOnly")}</summary>
+      {children}
+    </details>
+  ) : (
+    children
   );
 }

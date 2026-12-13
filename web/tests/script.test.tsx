@@ -89,6 +89,7 @@ function setup(
         prose_version_id: scenes.find(({ id }) => id === params.id)
           ?.chosen_version_id,
         status: "not_adapted",
+        checked_explicitly: false,
         unfinished: false,
         draft_differs: false,
       } satisfies Schema["ScreenplayState"]),
@@ -162,15 +163,24 @@ it("previews each scene and waits for the explicit budget choice", async () => {
     http.post(url(runs), async ({ request }) => {
       const received = (await request.json()) as Schema["RunCreate"];
       submissions.push(received);
-      return submissions.length === 1
+      return submissions.length < 3
         ? HttpResponse.json(
             {
               error: {
                 code: "scenes.screenplay_budget_reached",
                 message: "Review the scenes at budget",
                 params: {
-                  confirmation: "1." + "a".repeat(64),
-                  scenes: [{ scene_id: "a" }],
+                  confirmation: submissions.length + "." + "a".repeat(64),
+                  scenes: [
+                    {
+                      scene_id: "a",
+                      known_cost_usd: "0.21",
+                      unknown_cost_calls: 0,
+                      budget_usd: submissions.length === 1 ? "0.2" : "0.3",
+                      new_budget_usd:
+                        submissions.length === 1 ? "0.41" : "0.51",
+                    },
+                  ],
                 },
               },
             },
@@ -204,11 +214,23 @@ it("previews each scene and waits for the explicit budget choice", async () => {
   );
   expect(await dialog.findByText("Review the scenes at budget")).toBeVisible();
   expect(submissions).toHaveLength(1);
-  await userEvent.click(
-    dialog.getByRole("button", { name: "Skip scenes at budget" }),
-  );
+  expect(
+    dialog.getByText("Continuing raises the limit to USD 0.41."),
+  ).toBeVisible();
+  const skip = dialog.getByRole("button", {
+    name: "Skip scenes at budget and adapt the other 1",
+  });
+  await userEvent.click(skip);
+  expect(
+    await dialog.findByText("Continuing raises the limit to USD 0.51."),
+  ).toBeVisible();
+  expect(
+    dialog.queryByText("Continuing raises the limit to USD 0.41."),
+  ).not.toBeInTheDocument();
+  await userEvent.click(skip);
   expect(await dialog.findByText("No run was started.")).toBeVisible();
-  expect(submissions[1]).toMatchObject({
+  expect(submissions[2]).toMatchObject({
+    budget_confirmation: "2." + "a".repeat(64),
     session_id: submissions[0]?.session_id,
     options: { screenplay_tier: "fast" },
     skip_over_budget: true,

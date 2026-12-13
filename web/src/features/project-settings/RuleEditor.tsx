@@ -1,3 +1,4 @@
+import { copyText } from "../../shared/browser";
 import { cacheConfirmedRecord } from "../../shared/record-cache";
 import { useQueryClient } from "@tanstack/react-query";
 import { PrimaryAction, QuietAction, QuietLink } from "../../shared/Actions";
@@ -392,7 +393,7 @@ export function RuleEditor({
                       type="button"
                       onClick={async () => {
                         try {
-                          await navigator.clipboard.writeText(value.text);
+                          await copyText(value.text);
                           setCopied(true);
                           setCopyFailed(false);
                         } catch {

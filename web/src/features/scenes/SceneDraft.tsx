@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { ReactNode, SyntheticEvent } from "react";
 import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
@@ -68,6 +68,8 @@ type Props = {
   onCompare?: () => void;
   readingOrder?: SceneSummary[];
   onCompareScene?: (id: string) => void;
+  draftFrom?: string;
+  onDraftSourceOpened?: () => void;
 };
 
 export function SceneDraft(props: Props) {
@@ -164,6 +166,8 @@ function DraftEditor({
   onCompare,
   readingOrder,
   onCompareScene,
+  draftFrom,
+  onDraftSourceOpened,
 }: Props & { record: ProseDraft; backgroundNotice: ReactNode }) {
   const { t } = useTranslation();
   const api = useApi();
@@ -293,6 +297,15 @@ function DraftEditor({
         ? t("common:codes.Origin.edited")
         : t("common:codes.Origin.mixed")
       : t("common:codes.Origin.author");
+
+  useEffect(() => {
+    if (format !== "screenplay" || !draftFrom || !versions.data) return;
+    const version = versions.data.find(({ id }) => id === draftFrom);
+    setSubmitted(undefined);
+    setFailure(version ? undefined : t("script:versionUnavailable"));
+    if (version) setAction({ kind: "replace", version });
+    onDraftSourceOpened?.();
+  }, [draftFrom, format, onDraftSourceOpened, t, versions.data]);
 
   function open(next: Action) {
     setSubmitted(undefined);
@@ -546,8 +559,18 @@ function DraftEditor({
         ? t("script:clearChoiceHelp")
         : t("scenes:clearChoiceHelp"),
     ],
-    replace: [t("scenes:replaceDraft"), t("scenes:replaceDraftHelp")],
-    restoreChosen: [t("scenes:restoreChosen"), t("scenes:replaceDraftHelp")],
+    replace: [
+      format === "screenplay"
+        ? t("script:useAsDraft")
+        : t("scenes:replaceDraft"),
+      t("scenes:replaceDraftHelp"),
+    ],
+    restoreChosen: [
+      format === "screenplay"
+        ? t("script:restoreChosen")
+        : t("scenes:restoreChosen"),
+      t("scenes:replaceDraftHelp"),
+    ],
     erase: [
       t("scenes:eraseVersionTitle", {
         number: action?.kind === "erase" ? action.version.version_number : 0,
@@ -555,19 +578,33 @@ function DraftEditor({
       t("scenes:eraseVersionHelp"),
     ],
   };
+  const titleOnPaper = format === "screenplay" && !comparing && !history;
   return (
     <section
       className={styles.workspace}
       aria-labelledby={titleId}
       data-prose-focus=""
+      data-format={format}
       data-comparing={comparing || undefined}
       data-mixing={mixing || undefined}
     >
-      <div className={styles.sceneHeader}>
-        <QuietAction onClick={onPlan}>{t("scenes:backToPlan")}</QuietAction>
-        <h1 id={titleId} lang={project.writing_language}>
-          {scene.title}
-        </h1>
+      <div
+        className={styles.sceneHeader}
+        data-screenplay={format === "screenplay" || undefined}
+      >
+        <QuietAction onClick={onPlan}>
+          {format === "screenplay" ? t("script:read") : t("scenes:backToPlan")}
+        </QuietAction>
+        {!titleOnPaper && (
+          <h1
+            id={titleId}
+            lang={
+              format !== "screenplay" ? project.writing_language : undefined
+            }
+          >
+            {format === "screenplay" ? t("script:compareHeading") : scene.title}
+          </h1>
+        )}
         {scene.chosen_version_id && (
           <ChosenMark>
             {chosenNumber
@@ -577,7 +614,11 @@ function DraftEditor({
         )}
         {scene.chosen_unfinished && <span>{t("scenes:unfinished")}</span>}
         {comparing && (
-          <QuietAction onClick={onWrite}>{t("scenes:editDraft")}</QuietAction>
+          <QuietAction onClick={onWrite}>
+            {format === "screenplay"
+              ? t("script:write")
+              : t("scenes:editDraft")}
+          </QuietAction>
         )}
         <QuietAction
           aria-pressed={history}
@@ -691,7 +732,11 @@ function DraftEditor({
                 versions={versions.data}
                 mixing={mixing}
                 live={mixing ? undefined : live}
-                startEdit={mixing || live ? undefined : setEdit}
+                startEdit={
+                  mixing || live || format === "screenplay"
+                    ? undefined
+                    : setEdit
+                }
                 destination={
                   useCursor && cursor.current !== undefined
                     ? t("scenes:runCursor")
@@ -715,7 +760,7 @@ function DraftEditor({
       {!comparing && editFailure && (
         <Notice tone="warning">{editFailure}</Notice>
       )}
-      {!comparing && (
+      {!comparing && format !== "screenplay" && (
         <SceneRuns
           scene={scene}
           edit={edit}
@@ -756,7 +801,7 @@ function DraftEditor({
           secondarySave
           actions={
             <>
-              {!mixing && (
+              {!mixing && format !== "screenplay" && (
                 <>
                   <QuietAction
                     disabled={tooLong || !length || editOpening}
@@ -803,8 +848,12 @@ function DraftEditor({
             <div className={styles.difference}>
               <p>
                 {chosenNumber
-                  ? t("scenes:exportsVersion", { version: chosenNumber })
-                  : t("scenes:draftDiffersHelp")}
+                  ? format === "screenplay"
+                    ? t("script:exportsVersion", { version: chosenNumber })
+                    : t("scenes:exportsVersion", { version: chosenNumber })
+                  : format === "screenplay"
+                    ? t("script:draftDiffers")
+                    : t("scenes:draftDiffersHelp")}
               </p>
               <div className={styles.historyActions}>
                 <QuietAction
@@ -814,7 +863,9 @@ function DraftEditor({
                       open({ kind: "restoreChosen", version: chosen });
                   }}
                 >
-                  {t("scenes:restoreChosen")}
+                  {format === "screenplay"
+                    ? t("script:restoreChosen")
+                    : t("scenes:restoreChosen")}
                 </QuietAction>
                 <PrimaryAction
                   disabled={tooLong || !length}
@@ -828,8 +879,13 @@ function DraftEditor({
           <div className={styles.paperScroll}>
             <div className={styles.paper} {...editor.fieldEvents}>
               <div className={styles.paperHeading}>
-                <label htmlFor={countId + "-draft"}>
-                  {t("scenes:workingDraft")}
+                <label
+                  id={titleOnPaper ? titleId : undefined}
+                  htmlFor={countId + "-draft"}
+                >
+                  {format === "screenplay"
+                    ? t("script:workingDraftHeading")
+                    : t("scenes:workingDraft")}
                 </label>
                 <span id={countId}>
                   {t("patterns:characterCount", { length, limit: proseLimit })}
@@ -941,7 +997,9 @@ function DraftEditor({
               })}
             </p>
           )}
-          {action.kind === "erase" && <ErasureWarning />}
+          {action.kind === "erase" && (
+            <ErasureWarning screenplay={format === "screenplay"} />
+          )}
           {failure && <Notice tone="warning">{failure}</Notice>}
         </ConfirmDialog>
       )}

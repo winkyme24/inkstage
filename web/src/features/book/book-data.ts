@@ -225,6 +225,7 @@ export async function loadBookReport(
     contents: [],
     not_adapted: [],
     prose_changed: [],
+    unselected_adaptations: [],
     doubtful_lines: [],
     layout_revision: null,
     ...data,

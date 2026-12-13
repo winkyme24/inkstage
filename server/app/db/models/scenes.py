@@ -249,3 +249,4 @@ class SceneAdaptation(ProjectChildMixin, Base):
     form: Mapped[str] = mapped_column(String(16))
     chosen_version_id: Mapped[UUID | None]
     checked_version_id: Mapped[UUID | None]
+    checked_explicitly: Mapped[bool] = mapped_column(server_default=false())

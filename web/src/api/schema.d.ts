@@ -3223,6 +3223,8 @@ export interface components {
             unfinished?: string[];
             /** Unplaced */
             unplaced?: string[];
+            /** Unselected Adaptations */
+            unselected_adaptations?: string[];
         };
         /** PasswordInput */
         PasswordInput: {
@@ -3593,7 +3595,7 @@ export interface components {
              */
             project_id: string;
             /** Scene Outcomes */
-            scene_outcomes?: components["schemas"]["ScreenplaySceneOutcome"][];
+            scene_outcomes?: components["schemas"]["ScreenplaySceneResult"][];
             /** Session Id */
             session_id: string | null;
             status: components["schemas"]["RunStatus"];
@@ -4201,17 +4203,6 @@ export interface components {
             /** Skipped Scene Ids */
             skipped_scene_ids: string[];
         };
-        /** ScreenplaySceneOutcome */
-        ScreenplaySceneOutcome: {
-            outcome: components["schemas"]["ScreenplayOutcome"];
-            /**
-             * Scene Id
-             * Format: uuid
-             */
-            scene_id: string;
-            /** Version Id */
-            version_id?: string | null;
-        };
         /** ScreenplayScenePreview */
         ScreenplayScenePreview: {
             /** Active Runs */
@@ -4240,6 +4231,26 @@ export interface components {
             /** Unknown Cost Calls */
             unknown_cost_calls: number;
         };
+        /** ScreenplaySceneResult */
+        ScreenplaySceneResult: {
+            /** Cost Usd */
+            cost_usd?: string | null;
+            /** Known Cost Usd */
+            known_cost_usd?: string | null;
+            outcome: components["schemas"]["ScreenplayOutcome"];
+            /**
+             * Scene Id
+             * Format: uuid
+             */
+            scene_id: string;
+            /**
+             * Unknown Cost Calls
+             * @default 0
+             */
+            unknown_cost_calls: number;
+            /** Version Id */
+            version_id?: string | null;
+        };
         /** ScreenplaySelection */
         ScreenplaySelection: {
             /** Scene Ids */
@@ -4249,6 +4260,11 @@ export interface components {
         };
         /** ScreenplayState */
         ScreenplayState: {
+            /**
+             * Checked Explicitly
+             * @default false
+             */
+            checked_explicitly: boolean;
             /** Checked Version Id */
             checked_version_id?: string | null;
             /** Chosen Version Id */
@@ -4260,6 +4276,8 @@ export interface components {
              * @default false
              */
             draft_differs: boolean;
+            /** New Version Id */
+            new_version_id?: string | null;
             /** Prose Version Id */
             prose_version_id?: string | null;
             /** Source Version Id */

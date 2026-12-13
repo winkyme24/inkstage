@@ -52,7 +52,7 @@ from app.services.scene_context_data import SCENE_RUN_TOOLS
 from app.services.scene_generation import prepare_scene_generation
 from app.services.scenes import SceneStore
 from app.services.screenplay_outcomes import (
-    ScreenplaySceneOutcome,
+    ScreenplaySceneResult,
     screenplay_scene_outcomes,
 )
 from app.services.screenplay_runs import (
@@ -267,7 +267,7 @@ class RunDetail(RunWithCost):
     items: list[ItemOutput]
     writing: SceneWriteProgress | None = None
     unsettled_calls: int = 0
-    scene_outcomes: list[ScreenplaySceneOutcome] = Field(
+    scene_outcomes: list[ScreenplaySceneResult] = Field(
         default_factory=list, exclude_if=lambda value: not value
     )
 

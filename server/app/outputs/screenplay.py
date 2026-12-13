@@ -158,6 +158,7 @@ def screenplay_plan(
     )
     report.not_adapted = list(report.not_chosen)
     report.prose_changed = list(ctx.prose_changed)
+    report.unselected_adaptations = list(ctx.unselected_adaptations)
     marks = {mark.scene_id: mark for mark in ctx.marks}
     live_ids = set(assembly.live_ids)
     report.left_out = [
@@ -322,6 +323,7 @@ def episode_report(
                     "not_adapted",
                     "unfinished",
                     "prose_changed",
+                    "unselected_adaptations",
                     "draft_differs",
                     "empty_chapters",
                 )

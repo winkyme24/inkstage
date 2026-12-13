@@ -577,9 +577,11 @@ ScreenplayPath = Annotated[ScreenplayForm, Path()]
 
 class ScreenplayState(StrictFields):
     chosen_version_id: UUID | None = None
+    new_version_id: UUID | None = None
     prose_version_id: UUID | None = None
     source_version_id: UUID | None = None
     checked_version_id: UUID | None = None
+    checked_explicitly: bool = False
     status: AdaptationStatus = "not_adapted"
     unfinished: bool = False
     draft_differs: bool = False
@@ -595,8 +597,12 @@ async def adaptation_state(store: SceneStore, scene_id: UUID) -> ScreenplayState
     scene = await store.live.get(scene_id)
     adaptations = SceneAdaptations(store.session, store.project)
     choice = await adaptations.get(scene_id)
+    newest = await adaptations.newest_generated(scene_id)
     if choice is None or choice.chosen_version_id is None:
-        return ScreenplayState(prose_version_id=scene.chosen_version_id)
+        return ScreenplayState(
+            prose_version_id=scene.chosen_version_id,
+            new_version_id=newest.id if newest else None,
+        )
     versions = SceneVersions(store, "screenplay")
     version = await versions.get_version(scene_id, choice.chosen_version_id)
     differs, unfinished = await versions.choice_state(scene_id)
@@ -608,9 +614,19 @@ async def adaptation_state(store: SceneStore, scene_id: UUID) -> ScreenplayState
     )
     return ScreenplayState(
         chosen_version_id=version.id,
+        new_version_id=(
+            newest.id
+            if newest and (newest.version_number or 0) > (version.version_number or 0)
+            else None
+        ),
         prose_version_id=scene.chosen_version_id,
         source_version_id=version.source_version_id,
         checked_version_id=choice.checked_version_id,
+        checked_explicitly=choice.checked_explicitly
+        or (
+            version.source_version_id is not None
+            and choice.checked_version_id is not None
+        ),
         status="prose_changed" if changed else "adapted",
         unfinished=unfinished,
         draft_differs=differs,

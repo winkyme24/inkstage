@@ -295,6 +295,15 @@ class WorkbenchSmokeAdapter(AdoptionSmokeAdapter):
                 return
         payload = request.model_dump_json()
         if "SCREEN STYLE" in payload:
+            if "The wind cannot be filmed." in payload:
+                text = "===REMARKS===\nThe voice needs a visible action."
+                yield TextDelta(text=text)
+                yield TextResult(
+                    text=text,
+                    usage=Usage(token_in=100, token_out=60),
+                    stop_reason="end",
+                )
+                return
             opening = "场景：潮站　傍晚　外\n△ 旗绳轻碰木杆。"
             yield TextDelta(text=opening)
             await asyncio.sleep(2)

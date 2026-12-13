@@ -45,12 +45,13 @@ export function ChosenMark({ children }: { children: string }) {
   );
 }
 
-export function ErasureWarning() {
+export function ErasureWarning({ screenplay }: { screenplay?: boolean }) {
   const { t } = useTranslation();
   return (
     <>
       <p className={styles.erasureWarning}>{t("scenes:irreversible")}</p>
       <p>{t("scenes:olderCopies")}</p>
+      {!screenplay && <p>{t("script:sourceErasureHelp")}</p>}
     </>
   );
 }
@@ -198,7 +199,9 @@ export function VersionHistory({
                     }}
                   >
                     {version.id === scene.chosen_version_id
-                      ? t("scenes:readChosen")
+                      ? format === "screenplay"
+                        ? t("script:readChosen")
+                        : t("scenes:readChosen")
                       : t("scenes:readVersion")}
                   </QuietAction>
                   {version.id === scene.chosen_version_id && (

@@ -6269,6 +6269,14 @@
             },
             "title": "Unplaced",
             "type": "array"
+          },
+          "unselected_adaptations": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Unselected Adaptations",
+            "type": "array"
           }
         },
         "title": "OutputReport",
@@ -7446,7 +7454,7 @@
           },
           "scene_outcomes": {
             "items": {
-              "$ref": "#/components/schemas/ScreenplaySceneOutcome"
+              "$ref": "#/components/schemas/ScreenplaySceneResult"
             },
             "title": "Scene Outcomes",
             "type": "array"
@@ -9204,36 +9212,6 @@
         "title": "ScreenplayPreview",
         "type": "object"
       },
-      "ScreenplaySceneOutcome": {
-        "properties": {
-          "outcome": {
-            "$ref": "#/components/schemas/ScreenplayOutcome"
-          },
-          "scene_id": {
-            "format": "uuid",
-            "title": "Scene Id",
-            "type": "string"
-          },
-          "version_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Version Id"
-          }
-        },
-        "required": [
-          "scene_id",
-          "outcome"
-        ],
-        "title": "ScreenplaySceneOutcome",
-        "type": "object"
-      },
       "ScreenplayScenePreview": {
         "additionalProperties": false,
         "properties": {
@@ -9301,6 +9279,63 @@
         "title": "ScreenplayScenePreview",
         "type": "object"
       },
+      "ScreenplaySceneResult": {
+        "properties": {
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
+          "known_cost_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Known Cost Usd"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/ScreenplayOutcome"
+          },
+          "scene_id": {
+            "format": "uuid",
+            "title": "Scene Id",
+            "type": "string"
+          },
+          "unknown_cost_calls": {
+            "default": 0,
+            "title": "Unknown Cost Calls",
+            "type": "integer"
+          },
+          "version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version Id"
+          }
+        },
+        "required": [
+          "scene_id",
+          "outcome"
+        ],
+        "title": "ScreenplaySceneResult",
+        "type": "object"
+      },
       "ScreenplaySelection": {
         "additionalProperties": false,
         "properties": {
@@ -9328,6 +9363,11 @@
       "ScreenplayState": {
         "additionalProperties": false,
         "properties": {
+          "checked_explicitly": {
+            "default": false,
+            "title": "Checked Explicitly",
+            "type": "boolean"
+          },
           "checked_version_id": {
             "anyOf": [
               {
@@ -9363,6 +9403,18 @@
             "default": false,
             "title": "Draft Differs",
             "type": "boolean"
+          },
+          "new_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Version Id"
           },
           "prose_version_id": {
             "anyOf": [
