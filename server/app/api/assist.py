@@ -185,7 +185,7 @@ class RunOutput(BaseModel):
         values["manifest"] = {
             key: value
             for key, value in run.manifest.items()
-            if key != "pending_attempt"
+            if key not in {"pending_attempt", "measurements"}
         }
         values["error_message"] = (
             error_message(request, run.error_code)
@@ -261,6 +261,7 @@ async def enqueue(
                 run,
                 prompts,
                 error_message(request, "scenes.controls_replaced"),
+                data.budget_confirmation,
             )
             if prompts is not None
             else None

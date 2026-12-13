@@ -1342,6 +1342,10 @@ export interface components {
         ContextCutKind: "style_notes" | "style_samples" | "outline" | "cast" | "earlier_text" | "picked_text" | "surroundings" | "next_text" | "reveal_lines";
         /** ContextPreview */
         ContextPreview: {
+            /** Active Runs */
+            active_runs: number;
+            /** Budget Unreliable */
+            budget_unreliable: boolean;
             /** Budget Usd */
             budget_usd: string;
             /** Calls */
@@ -1388,6 +1392,7 @@ export interface components {
             context_size: components["schemas"]["Size"];
             /** Cut Details */
             cut_details: components["schemas"]["ContextCut"][];
+            estimate?: components["schemas"]["SceneCostEstimate"] | null;
             /** Limit */
             limit: number;
             /** Per Call Characters */
@@ -1891,6 +1896,8 @@ export interface components {
             /** Summary */
             summary: string | null;
         };
+        /** @enum {string} */
+        EstimateSource: "scene_calls" | "outline_runs";
         ExplanatoryText: string;
         /** @enum {string} */
         ExportFormat: "markdown" | "bundle";
@@ -2693,6 +2700,8 @@ export interface components {
         /** RunCreate */
         RunCreate: {
             anchor?: components["schemas"]["Anchor"];
+            /** Budget Confirmation */
+            budget_confirmation?: string | null;
             entity_ids?: components["schemas"]["EntityIds"];
             /** Input */
             input?: {
@@ -2988,6 +2997,16 @@ export interface components {
              */
             schema_version: 1;
             target_length?: components["schemas"]["SceneLength"] | null;
+        };
+        /** SceneCostEstimate */
+        SceneCostEstimate: {
+            /** High Usd */
+            high_usd: string;
+            /** Low Usd */
+            low_usd: string;
+            /** Measured Calls */
+            measured_calls: number;
+            source: components["schemas"]["EstimateSource"];
         };
         /** SceneCreate */
         SceneCreate: {

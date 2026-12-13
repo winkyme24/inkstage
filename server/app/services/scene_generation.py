@@ -21,9 +21,16 @@ from app.ai.types import (
 from app.core.errors import AppError
 from app.core.user_text import UserText
 from app.db.models import AssistRun
-from app.services.assist.runs import ACTIVE, AssistService, project_runs
+from app.services.assist.measurements import CallMeasurement, measured_call
+from app.services.assist.runs import (
+    ACTIVE,
+    AssistService,
+    project_runs,
+    record_scene_measurement,
+)
 from app.services.entity_data import StrictFields
 from app.services.projects import project_repository, project_writer
+from app.services.scene_budget import confirm_scene_budget
 from app.services.scene_context import (
     OUTPUT_CAPS,
     PreparedScene,
@@ -39,6 +46,7 @@ from app.services.scene_data import (
     SceneTitle,
     Stop,
     VersionText,
+    hash_text,
 )
 from app.services.scene_versions import SceneVersions
 from app.services.scenes import SceneStore
@@ -156,7 +164,11 @@ class SceneGeneration:
         )
 
     async def stream(
-        self, index: int, pending: DraftingCall, context: CallContext
+        self,
+        index: int,
+        pending: DraftingCall,
+        context: CallContext,
+        request: TextRequest,
     ) -> MeteredResult:
         runner = self.assist.runner
         total = len(self.prepared.calls)
@@ -166,7 +178,7 @@ class SceneGeneration:
                 context,
                 Capability.TEXT,
                 "strong",
-                self.request(index),
+                request,
                 can_start=self.can_start,
                 on_record=pending.recorded,
                 before_attempt=self.before_attempt,
@@ -185,7 +197,13 @@ class SceneGeneration:
                     return chunk
         raise AppError("ai.outcome_unknown", 502)
 
-    async def save(self, index: int, pending: DraftingCall, stop: Stop | None) -> bool:
+    async def save(
+        self,
+        index: int,
+        pending: DraftingCall,
+        stop: Stop | None,
+        measurement: CallMeasurement | None = None,
+    ) -> bool:
         text, cut = unpack_version(pending.text, self.cleanup_remark)
         if pending.call_id is None or not text.text.strip():
             return False
@@ -224,6 +242,7 @@ class SceneGeneration:
                 flavour=block.flavour,
                 stop=stop,
             )
+            await record_scene_measurement(repo, run, measurement)
         return True
 
     async def save_interrupted(
@@ -260,11 +279,12 @@ class SceneGeneration:
             if not self.can_start():
                 raise CancelledError
             if self.tool == "scene_approaches":
+                request = self.request(0)
                 result = await self.assist.ai.generate_text(
                     context,
                     Capability.TEXT,
                     "fast",
-                    self.request(0),
+                    request,
                     can_start=self.can_start,
                     before_attempt=self.before_attempt,
                 )
@@ -276,14 +296,16 @@ class SceneGeneration:
                         self.run_id,
                         "succeeded",
                         items=[(item.kind, item.content) for item in options.items],
+                        measurement=measured_call(request, result),
                     )
                 return
             for index in range(len(self.prepared.calls)):
                 current = DraftingCall()
                 if not self.can_start():
                     raise CancelledError
+                request = self.request(index)
                 try:
-                    result = await self.stream(index, current, context)
+                    result = await self.stream(index, current, context, request)
                 except AppError as exc:
                     if exc.code != "ai.content_refused":
                         raise
@@ -304,6 +326,7 @@ class SceneGeneration:
                         "max_tokens"
                         if result.result.stop_reason == "max_tokens"
                         else None,
+                        measured_call(request, result),
                     ):
                         written += 1
                     else:
@@ -372,13 +395,24 @@ async def prepare_scene_generation(
     run: AssistRun,
     prompts: dict[str, Prompt],
     cleanup_remark: str,
+    budget_confirmation: str | None = None,
 ) -> SceneGeneration:
     project = await project_repository(session, run.owner_id).get(run.project_id)
     request = ContextRequest.model_validate({**run.input, "tool": run.tool})
     assert request.tool in ("scene_approaches", "scene_write")
     scene_id = UUID(str(run.anchor["scene_id"]))
+    store = SceneStore(session, project)
     source, prepared = await prepare_context(
-        SceneStore(session, project), scene_id, request, prompts, save_draft_base=True
+        store, scene_id, request, prompts, save_draft_base=True
+    )
+    context = select_context(source, request, prepared)
+    context_digest = hash_text(
+        ":".join(hash_text(block.content) for block in context.common)
+        + ":"
+        + ":".join(hash_text(call.block.content) for call in context.calls)
+    )
+    await confirm_scene_budget(
+        store, source.scene, source.writing, run, budget_confirmation, context_digest
     )
     return SceneGeneration(
         assist,
@@ -388,6 +422,6 @@ async def prepare_scene_generation(
         scene_id,
         run.action_id,
         request.tool,
-        select_context(source, request, prepared),
+        context,
         cleanup_remark,
     )

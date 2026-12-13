@@ -13,6 +13,24 @@
 3. Count known usage from every scene run, including concurrent and erased runs, and expose unknown costs separately.
 4. Regenerate the API contract and test with the fake adapter.
 
+## API behavior
+
+- Each available size in `context-preview` can return an `estimate` with a
+  range in USD, the measurement source and the number of sampled calls.
+  Measurements are character counts paired with metered token quantities.
+  Runs recorded before these counters were collected still count toward
+  actual spend and provide no estimate samples.
+- If a run reaches the scene limit, `409 scenes.budget_reached` returns the
+  known spend, unknown call count, active run count, limit and a confirmation.
+  Resubmit the same request with `budget_confirmation` after the author
+  agrees. It expires after five minutes and must match the same session,
+  prepared context and spend snapshot. A successful enqueue changes that
+  snapshot. One confirmation admits one run, including when the configured
+  increment is zero.
+- An in-flight call whose receipt has yet to arrive counts as unknown. The
+  preview and budget check count erased runs and use known line costs even
+  when some usage is unknown.
+
 ## Out of scope
 
 Revise, continue and UI.

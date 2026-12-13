@@ -44,6 +44,11 @@ from app.services.assist.context import (
 )
 from app.services.assist.figures import figure_card, match_card
 from app.services.assist.import_outline import import_nodes
+from app.services.assist.measurements import (
+    CallMeasurement,
+    measured_call,
+    with_measurement,
+)
 from app.services.assist.tools import (
     ITEM_STATES,
     TOOLS,
@@ -81,6 +86,9 @@ class RunCreate(Fields):
     entity_ids: EntityIds = Field(default_factory=list)
     session_id: UUID | None = None
     options: RunOptions = Field(default_factory=RunOptions)
+    budget_confirmation: (
+        Annotated[str, Field(pattern=r"^[0-9]{1,12}\.[a-f0-9]{64}$")] | None
+    ) = None
 
 
 class ItemPatch(Fields):
@@ -161,6 +169,8 @@ async def create_run(
     is_scene = data.tool in SCENE_RUN_TOOLS
     if tool is None and not is_scene:
         raise invalid_field("body.tool", "assist_unknown_tool")
+    if not is_scene and data.budget_confirmation is not None:
+        raise invalid_field("body.budget_confirmation", "value_error")
     if data.anchor.kind not in (tool.anchors if tool is not None else {"scene"}):
         raise invalid_field("body.anchor", "assist_anchor_shape")
     if (
@@ -256,6 +266,15 @@ async def complete(
     return await repo.update(
         run.id, status=status, step=None, finished_at=now, updated_at=now, **values
     )
+
+
+async def record_scene_measurement(
+    repo: OwnedRepository[AssistRun],
+    run: AssistRun,
+    measurement: CallMeasurement | None,
+) -> None:
+    if measurement is not None:
+        await repo.update(run.id, manifest=with_measurement(run.manifest, measurement))
 
 
 async def interrupt_stale_runs(session: AsyncSession) -> None:
@@ -481,16 +500,17 @@ class AssistService:
                     manifest=manifest,
                     updated_at=utc_now(),
                 )
+            request = TextRequest(
+                system=TextBlock(content=system, cache=True),
+                messages=messages,
+                max_tokens=tool.max_tokens,
+                json_schema=tool.output_model.model_json_schema(),
+            )
             result = await self.ai.generate_text(
                 CallContext(owner, run.action_id, project_id, tool.role),
                 Capability.TEXT,
                 tool.tier,
-                TextRequest(
-                    system=TextBlock(content=system, cache=True),
-                    messages=messages,
-                    max_tokens=tool.max_tokens,
-                    json_schema=tool.output_model.model_json_schema(),
-                ),
+                request,
                 can_start=lambda: not self.runner.is_stopping(run_id),
             )
             if result.result.stop_reason == "max_tokens":
@@ -506,7 +526,13 @@ class AssistService:
                     tool, result.result.text, run.input, node_map=manifest["nodes"]
                 )
             await self.finish(
-                owner, project_id, run_id, "succeeded", items=parsed, partial=partial
+                owner,
+                project_id,
+                run_id,
+                "succeeded",
+                items=parsed,
+                partial=partial,
+                measurement=measured_call(request, result),
             )
         except CancelledError:
             await self.finish(
@@ -531,13 +557,16 @@ class AssistService:
         items: list[tuple[str, BaseModel]] | None = None,
         partial: bool = False,
         error_code: str | None = None,
+        measurement: CallMeasurement | None = None,
     ) -> None:
         async with self.ai.meter.write.begin() as session:
             repo = project_runs(session, owner, project_id)
             run = await repo.get(run_id, for_update=True)
             if run.status not in ACTIVE:
                 return
-            manifest = await settle_scene_attempt(session, run)
+            manifest = with_measurement(
+                await settle_scene_attempt(session, run), measurement
+            )
             attempts = await calls(session, owner).list(
                 limit=None,
                 extra=(ModelCall.action_id == run.action_id,),

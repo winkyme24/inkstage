@@ -1,18 +1,16 @@
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from decimal import Decimal
 from typing import cast
 from uuid import UUID
 
 from sqlalchemy import true
 from sqlalchemy.orm import load_only
 
-from app.ai.usage_totals import CostTotals, action_cost_totals
+from app.ai.router import AiRouter
 from app.core.errors import AppError
 from app.core.user_text import STORED_TEXT
 from app.db.models import (
     AssistItem,
-    AssistRun,
     Entity,
     OutlineNode,
     ProjectRule,
@@ -37,6 +35,7 @@ from app.services.entity_data import (
 from app.services.outline import OutlineStore, outline_tree
 from app.services.project_settings import ProjectSettings
 from app.services.projects import ProjectChildRepository
+from app.services.scene_budget import budget_limit, scene_spend
 from app.services.scene_context_data import (
     ContextBlock,
     ContextBlockSize,
@@ -70,6 +69,7 @@ from app.services.scene_data import (
     Writing,
     hash_text,
 )
+from app.services.scene_estimate import estimate_cost, rates_for_scene
 from app.services.scene_versions import SceneVersions
 from app.services.scenes import SceneStore, check_revision
 
@@ -842,30 +842,39 @@ async def context_preview(
     scene_id: UUID,
     request: ContextRequest,
     prompts: dict[str, Prompt],
+    ai: AiRouter,
 ) -> ContextPreview:
     source, prepared = await prepare_context(store, scene_id, request, prompts)
     context = select_context(source, request, prepared)
-    runs = await project_runs(
-        store.session, store.project.owner_id, store.project.id, include_erased=True
-    ).list(
-        limit=None, extra=(AssistRun.anchor["scene_id"].as_string() == str(scene_id),)
+    spend = await scene_spend(store, scene_id)
+    rates = await rates_for_scene(ai, store, request.tool, len(context.calls))
+    cap = OUTPUT_CAPS[request.tool]
+    target = (
+        request.target_length
+        or source.brief.target_length
+        or source.writing.scene_length
     )
-    totals = await action_cost_totals(
-        store.session, store.project.owner_id, [row.action_id for row in runs]
-    )
-    spend = sum(totals.values(), CostTotals())
-    budget = (
-        nusd_to_usd_str(source.scene.budget_nusd)
-        if source.scene.budget_nusd is not None
-        else format(Decimal(source.writing.scene_budget_usd), "f")
-    )
+    sizes = [
+        item.preview.model_copy(
+            update={
+                "estimate": estimate_cost(
+                    item.preview, rates, request.tool, target, cap
+                )
+            }
+        )
+        if rates is not None
+        else item.preview
+        for item in prepared.values()
+    ]
     return ContextPreview(
         selected_size=context.preview.context_size,
-        sizes=[item.preview for item in prepared.values()],
+        sizes=sizes,
         calls=len(context.calls),
-        output_cap_tokens=OUTPUT_CAPS[request.tool],
-        known_cost_usd=nusd_to_usd_str(spend.known_nusd),
-        unknown_cost_calls=spend.unknown_cost_calls,
-        budget_usd=budget,
+        output_cap_tokens=cap,
+        known_cost_usd=nusd_to_usd_str(spend.totals.known_nusd),
+        unknown_cost_calls=spend.totals.unknown_cost_calls,
+        active_runs=spend.active_runs,
+        budget_unreliable=bool(spend.totals.unknown_cost_calls),
+        budget_usd=nusd_to_usd_str(budget_limit(source.scene, source.writing)),
         includes_earlier_reveals=source.scene.narrative_pos is not None,
     )
