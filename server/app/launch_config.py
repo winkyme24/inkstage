@@ -4,6 +4,7 @@ import re
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
+from typing import BinaryIO
 
 from pydantic import HttpUrl
 from sqlalchemy.engine import make_url
@@ -11,7 +12,7 @@ from sqlalchemy.engine import make_url
 from app.core.config import SERVER_DIR, Settings
 from app.core.crypto import MasterKeyError, generate_master_key, master_keyring
 from app.launch_backup import sqlite_path
-from app.launch_files import open_private, write_private
+from app.launch_files import open_for_repair, open_private, restrict, write_private
 from app.launch_messages import LaunchError, say
 
 DEFAULT_PORT = 47600
@@ -29,6 +30,9 @@ class LaunchConfig:
     origins_override: bool
     proxy: bool
 
+    def load_keys(self, *, create: bool = True) -> None:
+        _resolve_keys(self.settings, self.directory, self.database, create=create)
+
     def set_port(self, port: int) -> None:
         self.port = port
         if not self.public_url_override:
@@ -40,17 +44,18 @@ class LaunchConfig:
 
     def export(self, setup_token: str | None = None) -> None:
         settings = self.settings
-        assert settings.public_origin and settings.web_dir and settings.master_keys
+        assert settings.public_origin and settings.web_dir
         os.environ.update(
             INKSTAGE_DATA_DIR=str(settings.data_dir),
             INKSTAGE_DATABASE_URL=str(settings.database_url),
-            INKSTAGE_MASTER_KEYS=settings.master_keys,
             INKSTAGE_PUBLIC_URL=settings.public_origin,
             INKSTAGE_ALLOWED_ORIGINS=json.dumps(settings.allowed_origins),
             INKSTAGE_COOKIE_SECURE=str(settings.cookie_secure).lower(),
             INKSTAGE_WEB_DIR=str(settings.web_dir),
             INKSTAGE_DOCS_ENABLED="false",
         )
+        if settings.master_keys is not None:
+            os.environ["INKSTAGE_MASTER_KEYS"] = settings.master_keys
         if setup_token:
             os.environ["INKSTAGE_SETUP_TOKEN"] = setup_token
         else:
@@ -74,15 +79,30 @@ def _layout() -> tuple[Path, Path, Path]:
     return root / "config", root if source else root / "data", web
 
 
-def _read_keys(path: Path) -> str:
-    with open_private(path) as stream:
-        data = stream.read(8193)
+def _validated_key(stream: BinaryIO) -> str:
+    data = stream.read(8193)
     if len(data) > 8192:
         raise ValueError
-    return data.decode("ascii").strip()
+    keys = data.decode("ascii").strip()
+    master_keyring(keys)
+    return keys
 
 
-def _resolve_keys(settings: Settings, directory: Path, database: Path | None) -> None:
+def _read_keys(path: Path) -> str:
+    try:
+        with open_private(path) as stream:
+            return _validated_key(stream)
+    except PermissionError:
+        with open_for_repair(path) as stream:
+            keys = _validated_key(stream)
+            restrict(stream)
+        say("key_repaired", path=path)
+        return keys
+
+
+def _resolve_keys(
+    settings: Settings, directory: Path, database: Path | None, *, create: bool
+) -> None:
     if settings.master_keys is not None:
         try:
             master_keyring(settings.master_keys)
@@ -94,6 +114,8 @@ def _resolve_keys(settings: Settings, directory: Path, database: Path | None) ->
         try:
             keys = _read_keys(path)
         except FileNotFoundError:
+            if not create:
+                raise LaunchError("key_missing", path=path) from None
             keys = generate_master_key()
             try:
                 write_private(path, (keys + "\n").encode("ascii"))
@@ -111,7 +133,7 @@ def _resolve_keys(settings: Settings, directory: Path, database: Path | None) ->
         raise LaunchError("bad_key_file", path=path) from None
 
 
-def configure() -> LaunchConfig:
+def configure(*, load_keys: bool = True) -> LaunchConfig:
     directory, data, web = _layout()
     local_file = directory / "launch.toml"
     try:
@@ -120,7 +142,7 @@ def configure() -> LaunchConfig:
     except FileNotFoundError:
         local = {}
     except (ValueError, OSError):
-        raise LaunchError("config") from None
+        raise LaunchError("config", path=local_file) from None
     try:
         settings = Settings()
         explicit = settings.model_fields_set.copy()
@@ -172,14 +194,13 @@ def configure() -> LaunchConfig:
             if make_url(settings.database_url) != url:
                 raise ValueError
     except (TypeError, ValueError):
-        raise LaunchError("config") from None
+        raise LaunchError("config", path=local_file) from None
     try:
         directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         settings.prepare_data_dir()
     except OSError:
-        raise LaunchError("data") from None
-    _resolve_keys(settings, directory, database)
-    return LaunchConfig(
+        raise LaunchError("data", path=settings.data_dir) from None
+    config = LaunchConfig(
         directory,
         settings,
         database,
@@ -189,6 +210,9 @@ def configure() -> LaunchConfig:
         "allowed_origins" in explicit,
         proxy,
     )
+    if load_keys:
+        config.load_keys()
+    return config
 
 
 def save_port(config: LaunchConfig, port: int) -> None:
@@ -207,5 +231,5 @@ def save_port(config: LaunchConfig, port: int) -> None:
         if tomllib.loads(content).get("port") != port:
             raise ValueError
     except ValueError:
-        raise LaunchError("config") from None
+        raise LaunchError("config", path=path) from None
     write_private(path, content.encode("utf-8"), replace=True)

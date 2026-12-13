@@ -1,0 +1,111 @@
+.header,
+.account,
+.nav,
+.brand {
+  display: flex;
+  align-items: center;
+}
+
+.header,
+.account,
+.nav {
+  flex-wrap: wrap;
+  column-gap: var(--space-nav);
+}
+
+.header {
+  min-block-size: var(--size-header);
+  padding-inline: var(--space-header);
+  background: var(--color-header);
+  color: var(--color-brand);
+}
+
+.header :focus-visible {
+  outline-color: var(--color-focus-on-header);
+  outline-offset: var(--offset-focus-on-header);
+}
+
+.brand {
+  gap: var(--space-icon);
+  color: var(--color-brand);
+  font-family: var(--font-brand);
+  font-size: var(--text-brand);
+  font-weight: var(--weight-strong);
+  letter-spacing: var(--tracking-brand);
+  line-height: var(--leading-brand);
+}
+
+.brand:lang(en) {
+  font-family: var(--font-heading-latin);
+}
+
+.brand svg {
+  flex: none;
+  inline-size: var(--size-brand-mark);
+  block-size: var(--size-brand-mark);
+  fill: var(--fill-none);
+  stroke: var(--color-brand);
+  stroke-width: var(--stroke-brand);
+  stroke-linecap: var(--stroke-rounded);
+  stroke-linejoin: var(--stroke-rounded);
+}
+
+.project {
+  max-inline-size: var(--size-header-project-max);
+  padding-inline-start: var(--space-nav-project);
+  border-inline-start: var(--border-width) solid var(--color-header-divider);
+  color: var(--color-project-title);
+  font-size: var(--text-project-title);
+}
+
+.account {
+  margin-inline-start: auto;
+  font-size: var(--text-account-nav);
+}
+
+.skip:not(:focus) {
+  position: absolute;
+  inline-size: var(--size-hidden);
+  block-size: var(--size-hidden);
+  clip-path: inset(var(--clip-hidden));
+  overflow: hidden;
+}
+
+.nav a,
+.account button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--size-header-row);
+  color: var(--color-nav);
+  text-decoration: none;
+}
+
+.account button {
+  padding: var(--space-0);
+  border: none;
+  background: var(--fill-transparent);
+  font-size: inherit;
+  font-weight: var(--weight-normal);
+}
+
+.nav a:hover,
+.account button:hover {
+  background: var(--color-nav-hover-surface);
+  color: var(--color-nav-hover);
+  text-decoration: underline;
+}
+
+.nav a[aria-current="page"] {
+  color: var(--color-nav-current);
+  font-weight: var(--weight-strong);
+}
+
+.nav a[aria-current="page"]::after {
+  content: "";
+  position: absolute;
+  inset-inline: var(--space-0);
+  inset-block-end: var(--space-0);
+  block-size: var(--border-indicator);
+  background: var(--color-nav-indicator);
+}

@@ -241,36 +241,3 @@ async def load_usage(
             lines[event.call_id].append(event)
         result.extend(CallUsage(row, lines[row.id]) for row in batch)
     return result
-
-
-async def monthly_usage(
-    session: AsyncSession,
-    owner: UUID,
-    when: datetime,
-    *filters: ColumnElement[bool],
-) -> list[CallUsage]:
-    start, end = month_bounds(when)
-    return await load_usage(
-        session,
-        owner,
-        ModelCall.created_at >= start,
-        ModelCall.created_at < end,
-        *filters,
-    )
-
-
-def summary_total(records: list[CallUsage]) -> dict[str, object]:
-    known_cost = 0
-    unknown_calls = 0
-    for record in records:
-        cost = record.total
-        if cost is None:
-            unknown_calls += 1
-        else:
-            known_cost += cost
-    return {
-        "call_count": len(records),
-        "cost_usd": usd(known_cost) if unknown_calls == 0 else None,
-        "known_cost_usd": usd(known_cost),
-        "unknown_cost_calls": unknown_calls,
-    }

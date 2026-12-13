@@ -1,0 +1,11 @@
+{
+  "pinned": "Pinned",
+  "surprising": "Unexpected",
+  "expected": "Expected",
+  "nodeCount_one": "{{count}} node",
+  "nodeCount_other": "{{count}} nodes",
+  "conflict": "Conflict",
+  "details": "Related cards",
+  "expandDetails": "Show related cards",
+  "collapseDetails": "Hide related cards"
+}

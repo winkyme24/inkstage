@@ -121,6 +121,7 @@ def test_refuse_key_with_unverified_access(
         raise PermissionError
 
     monkeypatch.setattr("app.launch_config.open_private", unreadable)
+    monkeypatch.setattr("app.launch_config.open_for_repair", unreadable)
     before = key.stat()
     with pytest.raises(LaunchError, match="bad_key_file"):
         configure()
@@ -341,6 +342,7 @@ def test_foreign_pid_and_unrelated_http_server(home: Path) -> None:
 _START = r"""
 import hashlib
 import os
+import signal
 import sys
 import threading
 import webbrowser
@@ -353,18 +355,27 @@ from app.launch_server import _Server
 Settings.model_config["env_file"] = None
 launch_messages._language = lambda: "en"
 original = _Server.startup
+serving = False
 
 async def startup(self, sockets=None):
+    global serving
+    serving = True
+
     def stop():
         if sys.stdin.readline() == "stop\n":
-            self.should_exit = True
+            signal.raise_signal(signal.SIGINT)
 
     threading.Thread(target=stop, daemon=True).start()
     await original(self, sockets)
 
 def browser(url):
+    assert "INKSTAGE_MASTER_KEYS" not in os.environ
+    assert "INKSTAGE_SETUP_TOKEN" not in os.environ
     prefix, _, fragment = url.partition("#")
     print("BROWSER", prefix, hashlib.sha256(fragment.encode()).hexdigest(), flush=True)
+    if serving:
+        # A browser handler that never returns must not hold up shutdown.
+        threading.Event().wait()
     return True
 
 _Server.startup = startup
@@ -386,7 +397,7 @@ def _wait(check: Any) -> Any:
 def test_simultaneous_starts_setup_and_restart(
     home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    config = configure()
+    config = configure(load_keys=False)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -421,7 +432,7 @@ def test_simultaneous_starts_setup_and_restart(
         return process
 
     def stop(process: subprocess.Popen[str]) -> str:
-        process.communicate("stop\n", timeout=20)
+        process.communicate("stop\n", timeout=6)
         assert process.returncode == 0
         assert not lock.exists()
         return processes[process].read_text("utf-8")

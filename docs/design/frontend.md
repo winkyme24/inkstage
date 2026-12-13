@@ -257,7 +257,7 @@ No global state library: server state lives in the query cache, the rest in the 
 ### 6.4 API client and types
 
 - `server` exports its OpenAPI document with a command (`python -m app.cli openapi`, G5a), written to `web/src/api/openapi.json` and **committed**. `pnpm gen:api` turns it into `web/src/api/schema.d.ts`, also committed.
-- CI fails when either file is stale: the server job regenerates the document and diffs it; the web job regenerates the types and diffs them. A backend PR that changes the API therefore shows the change in a reviewable file, and the frontend build breaks where it is affected.
+- The web CI job regenerates the document and the types, then checks both files for changes. A backend PR that changes the API therefore shows the change in a reviewable file, and the frontend build breaks where it is affected.
 - All calls go through one `api` object built on those types. Screens never call `fetch`.
 - Several routes return untyped objects today (entities, usage, playground, and the `content` of assist items). G5a gives them response models and publishes the per-tool item schemas. Until then the client declares the few missing types by hand in one file, `api/untyped.ts`, which G5a deletes.
 - The client adds `Accept-Language` from the interface language (it matters before sign-in; afterwards the server uses the account's locale).
@@ -268,9 +268,9 @@ No global state library: server state lives in the query cache, the rest in the 
 Every non-2xx answer is parsed into one `ApiError {status, code, message, params}`. A response that is not the envelope (a proxy page, a network failure) becomes `code: "network"` or `"unexpected"` with a local message.
 
 - **Behaviour is chosen by `code`, text by `message`.** The server's message is already in the user's language and is shown as it is. The client holds its own text only for what the server cannot say: network failure; the field-level `type` values in `validation_failed` (`params.errors[{field, type}]`); and the provider causes inside `ai.all_credentials_failed` (`params.errors`), which are class names. These are mapped in `locales/*/errors.json` with a general fallback.
-- Where an error is shown: field errors on the field; a failed save beside the save control, with the draft kept; a failed load in the region that failed, with retry; anything unexpected as a toast plus the error boundary for render failures. A `404` on a project or node shows "not found" in place and a way back; it is also what another user's record answers, and the client treats the two alike.
+- Show field errors on the field, a failed save beside the control with the draft kept, and a failed load in its region with retry. Unexpected errors use the same placement. Use a notice when it is the only feedback and the error boundary for render failures. A `404` on a project or node shows "not found" in place and a way back; it is also what another user's record answers, and the client treats the two alike.
 - Codes with their own handling: the three `auth.*` codes above, `revision_conflict` (6.7), `assist.outline_changed`, `assist.anchor_changed`, `assist.already_adopted`, `assist.not_adoptable`, `assist.adoption_edited`, `assist.too_many_runs` (the start button explains that two runs are already going), `ai.no_credential_for_tier` and `ai.no_usable_credentials` (a link to the keys screen), `ai.all_credentials_failed` (4.5), `import.too_large`, `import.unsupported_version`.
-- For `ai.no_usable_credentials`, `params.unreadable > 0` means a candidate key could not be read. The keys screen identifies the unreadable credentials by their `unreadable` flag.
+- Model calls skip unreadable keys. If no key is usable, `ai.no_usable_credentials` reports their count in `params.unreadable`. The keys screen identifies them by their `unreadable` flag.
 - Nothing the author wrote is put into an error report, a console log or an analytics call. There is no telemetry.
 
 ### 6.6 Locales
@@ -366,10 +366,10 @@ What still needs a terminal or a file, by design: resetting the admin password (
 
 ### 9.1 The launcher
 
-One entry point, `python -m app.launch <command>`, in the server package. It is the only thing the packagings wrap, so they cannot drift apart. Every command — `start`, `backup`, `reset-password`, and `cli …` for any other CLI command — begins with the **same configuration step**, so none of them can open a different database from the one the server uses:
+One entry point, `python -m app.launch <command>`, in the server package. The packages wrap it so they share the same behavior. The `start`, `backup`, `restore`, `reset-password` and `cli …` commands share a configuration step so they open the same database:
 
 1. Resolve the **home folder** (9.2) and create it on first start.
-2. Resolve the master key (9.4).
+2. Resolve the master key for commands that use it (9.4). Database backup and restore can run when the key is unreadable. Including the key in a backup requires a valid key.
 3. Build the settings: data directory, master keys, public URL, and from the public URL the allowed origin and whether cookies are `Secure` (9.5). Values already present in the environment win, so an operator can override anything.
 
 `start` then continues:
@@ -400,7 +400,7 @@ Everything the launcher says to a local user is one plain sentence per event, in
 
 **The web app** is built once (`pnpm build`) and its output is copied into each package; the server serves it (G1). Server and web are always released together under one version, shown in the interface from `meta.version`.
 
-**Windows, first.** A zip built by CI on a Windows runner: an embedded Python with the locked dependencies already installed, the server, the built web app, and three entries — *Start Inkstage*, *Back up*, *Reset password* — each of which calls the launcher. Unpack anywhere, double-click *Start*. No Python, no Docker, no administrator rights, and no network at start. A window stays open while the server runs and says in Chinese: the address, where the data is, "keep this window open", "close it to stop".
+**Windows, first.** A zip built by CI on a Windows runner includes an embedded Python with the locked dependencies, the server, the built web app and four launcher entries: *Start Inkstage*, *Back up*, *Restore Inkstage* and *Reset password*. Unpack anywhere and double-click *Start*. Start works offline without another installation or administrator rights. The window shows the address, where the data is and how to stop the server.
 
 Acceptance tests for the task, on a clean Windows 11 account, offline:
 - from unzip to the setup screen with one double-click;
@@ -425,6 +425,8 @@ Known rough edges, stated in the release notes rather than hidden: Windows may w
 | **Absent** (first start, or lost) | Creates a new one and starts. If a database already existed, it says so in one sentence: "the key file was missing; a new one was created. Your projects are unaffected. Model keys saved earlier can no longer be read — add them again in *Model keys*." |
 | Present but **not usable** (cannot be read, or not a valid key) | Stops, names the file, and changes nothing. It never overwrites or replaces a key file that exists, because the file may be the only copy and the fault may be temporary (permissions, a disk error). The message gives the two ways forward: fix access to the file, or move it aside and start again, which leads to the row above. |
 
+When the author copies a readable, valid key back into a home they control, the launcher restricts the copied file to their account before using it. If it cannot restrict the copy safely, it keeps the file and tells the author to recover the key from a copy they can read.
+
 **A lost key never keeps the author from their work.** Projects, outlines, cards, ideas and usage records are not encrypted with it. What is lost is the stored model keys. After a start with a new key file:
 - the keys screen marks each old key "can no longer be read" and offers replace or delete (4.5, G11);
 - the router skips unreadable keys (G11), so a newly added key works at once, without the old ones having to be removed first;
@@ -447,18 +449,21 @@ Both halves of G11 are required for this section's promise. Until G11 is merged 
 
 **Nothing here blocks hosting.** A hosted server sets `INKSTAGE_PUBLIC_URL=https://…`, runs behind a proxy, uses PostgreSQL through `INKSTAGE_DATABASE_URL`, takes its master key from its secret store instead of a file, and configures no setup token. The web app has no address built in. What hosting still needs is already listed elsewhere and unchanged: the login rate limit and lockout redesign, the admin console API, API tokens.
 
-**Development.** `pnpm dev` runs Vite with `/api` proxied to the server. The browser's origin is then the Vite address, so the developer's `.env` adds it to `INKSTAGE_ALLOWED_ORIGINS`. The web README says so.
+**Development.** Develop screens against the built app served by FastAPI so the API and the frontend share an origin. `pnpm dev` starts Vite for frontend tooling without an API proxy.
 
 ### 9.6 Backup, upgrade, migration
 
 - **Automatic copies.** At start the launcher writes a consistent copy of the SQLite database (the SQLite backup API, not a file copy of a live WAL database) to `<data>\backups\` when a migration is pending **or** the newest copy is more than a day old. Each is named with the time and the schema revision it holds.
-- **Pruning.** The newest seven are kept. Older ones are removed only after the server has started successfully, never before or during a migration, so a start that keeps failing cannot push out the last good copies.
-- If a migration fails the launcher stops and names the copy made before it; nothing is deleted.
+- **Pruning.** An older automatic copy can be removed after successful startup when at least seven newer verified copies each contain at least as many active projects and use at least as much database space. Empty pages do not count toward the comparison. Before an intentional empty start the newest verified automatic copy is marked for permanent retention. Dates in the future do not count toward daily freshness or pruning.
+- A failed pre-upgrade copy stops startup. If the upgrade itself fails, the launcher names the verified copy it made first. A failed daily copy warns the author and startup can continue.
 - ***Back up*** (`python -m app.launch backup --to <folder>`) writes the same kind of copy to a folder the user chooses, while the server is running or stopped. This is the file to keep safe. For PostgreSQL the command refuses and points to `pg_dump`.
 - **What a copy contains.** A copy is the whole database as it was. A model key deleted later is still in earlier copies in encrypted form, and the content of a help run erased later is still in earlier copies. Restoring a copy brings both back. The delete dialogs for keys and runs say this (4.1, 4.5), and the user guide says how to remove old copies by hand for anyone who needs an erasure to be complete.
-- **Restore** is: stop, replace the database file with a copy, start. Documented with pictures in the Chinese user guide; not automated in the first version.
+- **Restore Inkstage** runs `python -m app.launch restore`. Close Inkstage before restoring. The window lists verified copies from the automatic backup folder with their date, size and project count and asks the author to choose a number. Use `restore --folder <folder>` to list manually saved copies or `restore --from <copy>` to select one directly.
+- The launcher checks the chosen copy, then preserves the current database and any SQLite `-wal`, `-shm` and rollback journal files in a safety folder before installing the replacement. It records enough on disk for another restore or start to complete an interrupted installation. The window names the safety folder when it finishes. Keep the master-key file separately.
+- If the database is missing or has no tables and earlier copies or a key exist, the launcher stops, lists backup dates and points to the newest verified copy. The author can restore it or explicitly run `start --empty` to begin again with the earlier copy protected.
+- A database held by another program calls for closing that program and retrying. A database too new for this launcher calls for a newer Inkstage. A damaged file is kept for recovery and the launcher describes the available verified copies.
 - **Upgrade, Windows:** unpack the new version, start it. Data and config are in the home folder and are found again. **Upgrade, Docker:** pull, `compose up`. Both run the steps above.
-- **Downgrade is not supported.** An older program refuses to start on newer data and the message says to restore the copy made before the upgrade.
+- **Downgrade is not supported.** An older program refuses to start on newer data and directs the author to use the newer program.
 - The project file export stays the author's own, content-level way to take work out and bring it back, independent of all of the above.
 
 ## 10. Extension points, step 1
@@ -613,13 +618,15 @@ One line is one PR. **Review** follows `docs/workflow.md` rule 2: "final" means 
 
 **What can start together.** B0, U1, B1, B2, B3, B5, B6 and F1 have no dependency on one another. B4 follows B3; B7 follows B3 and B4. After F2a: F2b, F4, F5, F6, F12, F13, F14 and F15 are independent of one another. The outline chain is the critical path: F6 → F7, and F6 → F8 → F9 → F10 / F11; F7 and F8 run side by side.
 
-**What waits for the owner.** Only F2c, the skin. F1 and F2a use neutral tokens; every screen task builds on the tokens and gets its look when F2c lands, so the visual choice does not hold up structure.
+**Visual direction.** The owner has chosen the skin for F2c. F1 and F2a use neutral tokens, and screen tasks use the approved visual roles as F2c lands.
 
 **First usable point for the owner:** the Windows package (B8) with F2a, F2b, F4, F3, F6, F7 and F8: double-click, create the account, add a key, build an outline by hand, ask every tool and read what it says, send options to the idea pool. **Adoption follows with F9**, as soon as U2 is merged; U1 and U2 start at the same time as everything else so that the interval is short.
 
 Final reviews in total: B2, B3, B4, B5, B6, B7, B8, F1, F2a; then B11; B10 if built; U1 and U2 under their own design.
 
 ## 14. Visual brief
+
+**Chosen on 2026-12-13.** The [visual specification](visual.md) records the approved direction. The brief below records the original design exercise.
 
 This section is written to be handed over on its own. Everything a designer needs is inside it.
 
@@ -784,9 +791,11 @@ The designers should know how their work will be judged; the owner should use th
 4. **No code signing for now;** the Windows warning is accepted and stated in the release notes.
 5. **The Chinese terms of 12.3 are the working default,** aligned with the Markdown export where the two differed.
 
-**Still the owner's:**
+**Decided by the owner** (2026-12-13):
 
-6. **The visual direction,** after the three mockups arrive (section 14). Only task F2c waits for it.
+6. **The visual direction**, recorded in the [visual specification](visual.md).
+
+**Still the owner's:**
 7. **Whether the owner reaches model providers through a proxy.** If yes, B10 is built before F4; if no, it stays in the backlog.
 
 **Amendments this design needs in `AGENTS.md`.** Made in this PR, as their own commit. Three lines:
@@ -814,6 +823,6 @@ Other:
 - Revisions for ideas, rules and the settings document (6.7).
 - Search inside node bodies (11.4).
 - Progress over SSE for runs (6.8).
-- A CLI command to clear a login lock (backlog); an automated restore of a backup (9.6).
+- A CLI command to clear a login lock (backlog).
 - Step 3 of `adoption-undo.md` (adopting again after an undo needs revision handling) is on that design's own order; F9 states what it shows when adopting again is refused.
 - The scene workbench design, which uses sections 4.9 and 6.

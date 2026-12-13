@@ -1,5 +1,7 @@
 """Launch and maintain a local Inkstage installation."""
 
+from __future__ import annotations
+
 import argparse
 import asyncio
 import getpass
@@ -7,25 +9,15 @@ import sys
 import warnings
 from collections.abc import Sequence
 from pathlib import Path
-from typing import Never
+from typing import TYPE_CHECKING, Never
 
-from pydantic import TypeAdapter, ValidationError
-from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
-from app import cli
-from app.api.auth import Password
-from app.core.errors import AppError
-from app.core.permissions import Role
-from app.core.security import Passwords
-from app.db.models.accounts import User
-from app.db.session import make_engine, make_session_factory
-from app.launch_backup import write_backup
-from app.launch_config import LaunchConfig, configure
 from app.launch_files import write_private
 from app.launch_messages import LaunchError, message, say
-from app.launch_server import start
-from app.services.accounts import reset_password
+
+if TYPE_CHECKING:
+    from app.launch_config import LaunchConfig
 
 
 class _Parser(argparse.ArgumentParser):
@@ -40,32 +32,43 @@ def _parse(argv: Sequence[str]) -> argparse.Namespace:
     commands = parser.add_subparsers(dest="command", required=True)
     launch = commands.add_parser("start", add_help=False, allow_abbrev=False)
     launch.add_argument("--no-browser", action="store_true")
+    launch.add_argument("--empty", action="store_true")
     backup = commands.add_parser("backup", add_help=False, allow_abbrev=False)
     backup.add_argument("--to", type=Path, required=True)
     backup.add_argument("--include-key", action="store_true")
+    recovery = commands.add_parser("restore", add_help=False, allow_abbrev=False)
+    source = recovery.add_mutually_exclusive_group()
+    source.add_argument("--from", dest="source", type=Path)
+    source.add_argument("--folder", type=Path)
     commands.add_parser("reset-password", add_help=False, allow_abbrev=False)
     return parser.parse_args(argv)
 
 
 def _backup(config: LaunchConfig, destination: Path, include_key: bool) -> None:
+    from app.launch_backup import write_backup
+
     database = config.database
     if database is None:
         raise LaunchError("backup_postgres")
     if not database.is_file():
         raise LaunchError("backup_missing")
-    if include_key:
-        say("backup_key")
     copy = write_backup(database, destination.resolve(), automatic=False)
     if include_key:
+        config.load_keys(create=False)
+        say("backup_key")
         keys = config.settings.master_keys
         assert keys
         try:
             write_private(copy.with_suffix(".key"), (keys + "\n").encode("ascii"))
         except OSError:
-            raise LaunchError("backup_failed") from None
+            raise LaunchError("backup_failed", path=destination) from None
 
 
 def _prompt_password() -> str:
+    from pydantic import TypeAdapter, ValidationError
+
+    from app.api.auth import Password
+
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", getpass.GetPassWarning)
@@ -79,6 +82,15 @@ def _prompt_password() -> str:
 
 
 async def _reset(config: LaunchConfig) -> None:
+    from sqlalchemy import select
+
+    from app.core.errors import AppError
+    from app.core.permissions import Role
+    from app.core.security import Passwords
+    from app.db.models.accounts import User
+    from app.db.session import make_engine, make_session_factory
+    from app.services.accounts import reset_password
+
     settings = config.settings
     assert settings.database_url is not None
     if config.database is not None and not config.database.is_file():
@@ -87,12 +99,18 @@ async def _reset(config: LaunchConfig) -> None:
     try:
         sessions = make_session_factory(engine)
         async with sessions() as session:
-            admin = await session.scalar(select(User.id).where(User.role == Role.ADMIN))
+            admin = (
+                await session.execute(
+                    select(User.id, User.email).where(User.role == Role.ADMIN)
+                )
+            ).one_or_none()
         if admin is None:
             raise LaunchError("no_admin")
+        admin_id, email = admin
+        say("signin_email", email=email)
         password = await asyncio.to_thread(_prompt_password)
         async with make_session_factory(engine, immediate=True).begin() as session:
-            target = await session.scalar(select(User).where(User.id == admin))
+            target = await session.scalar(select(User).where(User.id == admin_id))
             if target is None:
                 raise LaunchError("no_admin")
             await reset_password(session, Passwords(settings), target, password)
@@ -107,29 +125,45 @@ def main(argv: Sequence[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv in (["--help"], ["-h"]) or (
         len(argv) == 2
-        and argv[0] in {"start", "backup", "reset-password"}
+        and argv[0] in {"start", "backup", "restore", "reset-password"}
         and argv[1] in {"--help", "-h"}
     ):
         say("help")
         return 0
+    config = None
     try:
         passthrough = argv[:1] == ["cli"]
         args = None if passthrough else _parse(argv)
-        config = configure()
         if args is not None and args.command == "start":
-            return start(config, args.no_browser)
+            say("boot")
+        from app.launch_config import configure
+
+        config = configure(load_keys=passthrough)
+        if args is not None and args.command == "start":
+            from app.launch_server import start
+
+            return start(config, args.no_browser, empty=args.empty)
         config.export()
         if args is None:
+            from app import cli
+
             return cli.main(argv[1:])
         if args.command == "backup":
             _backup(config, args.to, args.include_key)
+        elif args.command == "restore":
+            from app.launch_restore import restore
+
+            restore(config, args.source, args.folder)
         else:
             asyncio.run(_reset(config))
     except LaunchError as exc:
         say(exc.key, **exc.values)
         return 1
     except (OSError, KeyError, ValueError, SQLAlchemyError):
-        say("startup")
+        if config is None:
+            say("config_home")
+        else:
+            say("startup", path=config.settings.data_dir)
         return 1
     except KeyboardInterrupt:
         return 130

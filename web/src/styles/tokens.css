@@ -1,20 +1,337 @@
+@import "./breakpoints.css";
+
+/* Keep roles defined for future outline, continuation, and setup screens in
+   this file even before their components consume the tokens. */
 :root {
-  --color-background: #ffffff;
-  --color-surface: #f5f5f5;
-  --color-text: #171717;
-  --color-text-muted: #595959;
-  --color-border: #767676;
-  --color-focus: #171717;
-  --font-body: system-ui, sans-serif;
-  --space-1: 0.25rem;
-  --space-2: 0.5rem;
-  --space-3: 1rem;
-  --space-4: 1.5rem;
+  --color-background: #fcfaf5;
+  --color-surface: #fffdf8;
+  --color-text: #342936;
+  --color-text-muted: #6e6066;
+  --color-border: #dcd4cb;
+  --color-focus: #11659b;
+  --color-focus-on-header: #ffd486;
+  --color-manuscript: #2e2530;
+  --color-header: #38283e;
+  --color-brand: #fff8e8;
+  --color-nav: #eee4eb;
+  --color-nav-current: #ffdea0;
+  --color-nav-indicator: #f3c67d;
+  --color-action: #462f48;
+  --color-action-hover: #624367;
+  --color-on-action: #ffffff;
+  --color-control-border: #94858a;
+  --color-control-hover-border: #50374f;
+  --color-control-invalid-border: #a84427;
+  --color-control-readonly: #f4f0ea;
+  --color-tree-selected: #e0d6e2;
+  --color-tree-status: #645860;
+  --color-tree-line: #c9bfb7;
+  --color-node-pinned: var(--color-node-gap);
+  --color-node-gap: #983f22;
+  --color-node-gap-background: #fbebda;
+  --color-range-line: #99542f;
+  --color-range-end: #f8e6cf;
+  --color-range-middle: #f6d4ae;
+  --color-range-gap-fill: #fff4e2;
+  --color-range-gap-border: #85350e;
+  --color-tree-divider: #d6ccc4;
+  --color-field-marker: #ab5330;
+  --color-manuscript-rule: #e5ded4;
+  --color-run-status: #684262;
+  --color-option-selected: #f1eaf1;
+  --color-option-summary: #554952;
+  --color-option-surprise: #82391d;
+  --color-proposal-text: #524456;
+  --color-proposal-surface: #fffefa;
+  --color-proposal-border: #97878e;
+  --color-edit-surface: #fff5e3;
+  --color-edit-marker: #a34c23;
+  --color-edit-status: #903d20;
+  --color-reason-label: #593d56;
+  --color-adoption-hint: #63545a;
+  --color-error-text: #722612;
+  --color-error-surface: #fbe7d7;
+  --color-error-marker: #a13a1c;
+  --color-success-text: #305943;
+  --color-success-surface: #edf3e9;
+  --color-setup-surface: #fffdf9;
+  --color-setup-note: #eee3d6;
+  --color-setup-note-text: #57464b;
+  --color-card-text: #764327;
+  --color-card-surface: #f4e7d5;
+  --color-card-border: #97785c;
+  --color-cover-control: #61475e;
+  --color-header-divider: #856f83;
+  --color-project-title: var(--color-brand);
+  --color-nav-hover: var(--color-on-action);
+  --color-nav-hover-surface: #ffffff13;
+  --color-control-surface: var(--color-on-action);
+  --color-tree-surface: #f2eee7;
+  --color-tree-hover: #e8e0d9;
+  --color-tree-selected-marker: var(--color-action);
+  --color-state-fixed: var(--color-tree-status);
+  --color-state-rough: var(--color-tree-status);
+  --color-state-open: var(--color-node-gap);
+  --color-manuscript-hover: #f6f0e7;
+  --color-save-status: var(--color-text-muted);
+  --color-option-surface: var(--color-surface);
+  --color-option-hover: #f3eee7;
+  --color-option-border: var(--color-control-border);
+  --color-option-selected-border: var(--color-action);
+  --color-edit-text: var(--color-manuscript);
+  --color-notice-text: var(--color-error-text);
+  --color-notice-surface: var(--color-error-surface);
+  --color-notice-border: var(--color-error-marker);
+  --color-upgrade-text: var(--color-text);
+  --color-upgrade-surface: var(--color-tree-surface);
+  --color-upgrade-border: var(--color-control-border);
+  --color-setup-background: var(--color-tree-surface);
+  --color-setup-step: var(--color-nav);
+  --color-setup-step-current: var(--color-nav-current);
+  --color-setup-step-line: #ae99a8;
+
+  --font-body: "Microsoft YaHei", sans-serif;
+  --font-heading-latin: Georgia, Cambria, serif;
+  --font-story: SimSun, "Songti SC", serif;
+  --font-quotation: KaiTi, SimSun, serif;
+  --weight-normal: 400;
+  --weight-strong: 700;
+  --text-small: 14px;
+  --text-body: 15px;
+  --text-brand: 25px;
+  --text-heading: 21px;
+  --text-node-heading: clamp(34px, 2.5vw, 48px);
+  --text-story: clamp(21px, 1.45vw, 25px);
+  --text-quotation: 18px;
+  --text-control: 15px;
+  --text-option: 16px;
+  --text-reason: 15px;
+  --text-card-mark: 22px;
+  --leading-body: 1.6;
+  --leading-heading: 1.4;
+  --leading-story: 2.05;
+  --leading-quotation: 1.95;
+  --measure-story: 34em;
+  --font-brand: var(--font-story);
+  --font-heading: var(--font-story);
+  --text-project-title: 18px;
+  --text-account-nav: 14px;
+  --text-option-summary: 14px;
+  --text-proposal: 16px;
+  --text-edited-proposal: 18px;
+  --text-reason-label: 14px;
+  --text-tree-section: 16px;
+  --text-tree-node: 15px;
+  --text-tree-status: 13px;
+  --text-edited-status: 13px;
+  --text-adoption-target: 14px;
+  --text-result: var(--text-small);
+  --leading-proposal: 1.7;
+  --leading-edited-proposal: 1.55;
+  --leading-reason: var(--leading-body);
+
+  --space-0: 0;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 16px;
+  --space-4: 24px;
+  --space-5: 32px;
+  --space-icon: 9px;
+  --space-header: 2.3vw;
+  --space-sidebar: 1.15vw;
+  --space-workspace: 3vw;
+  --space-option: 13px;
+  --space-card: 13px;
+  --border-width: 1px;
+  --border-indicator: 4px;
+  --width-focus: 3px;
+  --offset-focus: 2px;
+  --radius-control: 4px;
+  --radius-row: 5px;
+  --radius-option: 6px;
+  --radius-panel: 9px;
+  --radius-card-mark: 45%;
+  --shadow-panel: 0 8px 32px #4129400a;
+  --size-form: 30rem;
+  --size-control: 40px;
+  --size-header: 66px;
+  --size-header-row: var(--size-header);
+  --size-header-project-max: min(24ch, 30vw);
+  --size-icon: 17px;
+  --size-icon-clock: 21px;
+  --size-icon-help-chevron: 15px;
+  --size-tree-toggle: 14px;
+  --size-tree-status: 10px;
+  --size-tree-row: clamp(40px, 5.45vh, 58px);
+  --size-tree-panel: clamp(308px, 23vw, 402px);
+  --size-details-panel: 28%;
+  --size-setup-panel: min(1050px, 86vw);
+  --size-setup-guide: 30%;
+  --size-cover: 21vh;
+  --size-card-mark: 39px;
+  --size-hidden: 1px;
+  --layer-notices: 1;
+  --clip-hidden: 50%;
+  --radius-round-marker: 50%;
+  --duration-motion: 0s;
+  --space-main: var(--space-3);
+  --space-nav: 1.8vw;
+  --space-tree-indent: 34px;
+  --space-tree-heading-inline: 10px;
+  --space-tree-heading-after: 14px;
+  --space-tree-volume-after: 5px;
+  --space-tree-divider-block: 2vh;
+  --space-setup-steps: 24px;
+  --space-column: 3vw;
+  --space-form-field: 12px;
+  --space-form-result: 6px;
+  --space-field-label: 10px;
+  --space-reason: var(--space-2);
+  --border-emphasis: 2px;
+  --border-control-invalid: var(--border-emphasis);
+  --border-tree-line: var(--border-width);
+  --border-range-line: var(--border-emphasis);
+  --border-tree-current: 4px;
+  --border-tree-current-in-range: 3px;
+  --border-field-marker: 4px;
+  --border-option-selected: 3px;
+  --border-edit-marker: 4px;
+  --border-result-marker: 4px;
+  --offset-focus-on-header: -3px;
+  --size-range-endpoint: 8px;
+  --size-tree-panel-min: 308px;
+  --size-tree-panel-max: 402px;
+  --size-workspace-main: 30rem;
+  --size-reason-label: 96px;
+  --size-proposal-editor: 4.5em;
+  --size-form-label: 90px;
+  --size-setup-step-line: 58px;
+  --size-cover-expanded: 238px;
+  --color-hover-surface: #462f4812;
+  --layout-details-columns: minmax(var(--space-0), 1fr)
+    var(--size-details-panel);
+  --space-details-gap: var(--space-column);
+  --display-details-toggle: none;
+  --display-details-closed: block;
+  --space-details-block: 4vh;
+  --space-details-inline: 2vw;
+  --space-setup-outer: 3vh;
+  --space-setup-form-block: 4vh;
+  --space-setup-form-inline: max(3vw, var(--space-3));
+  --space-setup-guide-block: 4vh;
+  --space-setup-guide-inline: 30px;
+  --space-form-row: 1.6vh;
+  --space-button-inline: 19px;
+  --space-result-block: 11px;
+  --space-conflict-block: 10px;
+  --space-nav-project: 1.5vw;
+  --space-status-mark: 5px;
+  --space-option-summary: 6px;
+  --space-option-block: 13px;
+  --space-option-inline: 10px;
+  --offset-underline: 4px;
+  --size-brand-mark: 30px;
+  --radius-auth-guide: var(--radius-panel) var(--space-0) var(--space-0)
+    var(--radius-panel);
+  --radius-auth-art: var(--space-0) var(--space-0) var(--space-0)
+    var(--radius-panel);
+  --size-auth-art: 100%;
+  --size-auth-art-narrow: 210px;
+  --size-auth-adjusted-header: calc(100vh - var(--size-header));
+  --size-loading-mark: 10px;
+  --size-card-mark-block: 43px;
+  --radius-gap: 2px;
+  --radius-range-gap: 1px;
+  --border-gap: 1.5px;
+  --size-gap-mark: calc(var(--size-tree-status) + 2 * var(--border-gap));
+  --radius-gap-stroke: calc(var(--radius-gap) - var(--border-gap) / 2);
+  --dash-gap-mark: 3 1.5;
+  --text-setup-heading: 30px;
+  --text-pin: 17px;
+  --text-option-tag: 13px;
+  --text-cover-control: 13px;
+  --tracking-brand: 3px;
+  --tracking-option: -0.2px;
+  --leading-option-summary: 1.65;
+  --leading-brand: normal;
+  --leading-setup-note: 2;
+  --fill-state-rough: linear-gradient(
+    90deg,
+    var(--color-state-rough) 50%,
+    transparent 50%
+  );
+  --fill-transparent: transparent;
+  --fill-none: none;
+  --stroke-brand: 1.8;
+  --stroke-rounded: round;
+  --layout-auth-columns: var(--size-setup-guide) minmax(var(--space-0), 1fr);
+  --layout-form-columns: minmax(var(--size-form-label), max-content)
+    minmax(var(--space-0), 1fr);
+  --layout-form-message-column: 2;
+  --layout-form-actions-column: 1 / -1;
+  --layout-option-columns: repeat(3, minmax(var(--space-0), 1fr));
+  --border-details-top: var(--space-0);
+  --border-details-side: var(--border-width);
 }
 
-body {
-  margin: var(--space-3);
-  background: var(--color-background);
-  color: var(--color-text);
-  font-family: var(--font-body);
+/* Responsive values use the shared custom media definitions. */
+@media (--breakpoint-wide-inline) {
+  :root {
+    --text-option: 20px;
+    --text-option-tag: 16px;
+  }
+}
+
+@media (--breakpoint-wide-inline) and (--breakpoint-wide-block) {
+  :root {
+    --text-body: 17px;
+    --text-small: 16px;
+    --text-tree-section: 18px;
+    --text-tree-node: 18px;
+    --text-tree-status: 16px;
+    --text-edited-status: 16px;
+    --text-adoption-target: 16px;
+    --text-quotation: 21px;
+    --text-option-summary: 16px;
+    --text-proposal: 18px;
+    --text-edited-proposal: 21px;
+    --text-reason: 18px;
+    --text-reason-label: 16px;
+    --leading-reason: 1.85;
+    --size-reason-label: 119px;
+    --size-cover: 24vh;
+    --space-option-block: 22px;
+  }
+}
+
+@media not (--breakpoint-details) {
+  :root {
+    --size-header-row: 48px;
+    --layout-details-columns: minmax(var(--space-0), 1fr);
+    --space-details-gap: var(--space-0);
+    --display-details-toggle: inline-flex;
+    --display-details-closed: none;
+    --space-details-block: 18px;
+    --space-details-inline: var(--space-0);
+    --border-details-top: var(--border-width);
+    --border-details-side: var(--space-0);
+  }
+}
+
+@media (--breakpoint-stacked) {
+  :root {
+    --layout-auth-columns: minmax(var(--space-0), 1fr);
+    --layout-option-columns: var(--layout-auth-columns);
+    --size-auth-art: min(100%, var(--size-auth-art-narrow));
+    --radius-auth-guide: var(--radius-panel) var(--radius-panel) var(--space-0)
+      var(--space-0);
+    --radius-auth-art: var(--space-0);
+  }
+}
+
+@media (--breakpoint-form-labels) {
+  :root {
+    --layout-form-columns: var(--layout-auth-columns);
+    --layout-form-message-column: 1;
+  }
 }

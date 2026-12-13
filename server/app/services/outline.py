@@ -4,10 +4,11 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import true
+from sqlalchemy import select, true
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.errors import AppError
+from app.core.ownership import read_from_visible
 from app.db.base import utc_now
 from app.db.models.entities import Entity
 from app.db.models.outline import OutlineNode
@@ -108,6 +109,20 @@ class OutlineStore:
 
     async def get(self, node_id: UUID) -> OutlineNode:
         return await self._nodes.get(node_id)
+
+    async def node_titles(self, ids: set[UUID]) -> dict[UUID, str]:
+        if not ids:
+            return {}
+        rows = await read_from_visible(
+            self._nodes.session,
+            lambda nodes: select(nodes.c.id, nodes.c.title),
+            self._nodes.visible_rows(OutlineNode.id.in_(ids)),
+        )
+        titles: dict[UUID, str] = {}
+        for identifier, title in rows:
+            assert isinstance(identifier, UUID) and isinstance(title, str)
+            titles[identifier] = title
+        return titles
 
     async def _for_edit(self, node_id: UUID, revision: int | None) -> OutlineNode:
         self._require_lock()

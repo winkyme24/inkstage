@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Request
@@ -23,6 +23,7 @@ from app.services.assist.adoption_records import (
     project_adoptions,
 )
 from app.services.assist.adoption_undo import (
+    EffectStatus,
     GapParent,
     History,
     UndoPreview,
@@ -33,6 +34,7 @@ from app.services.assist.adoption_undo import (
     undo_adoption,
 )
 from app.services.assist.runs import project_runs
+from app.services.assist.tools import ToolCode
 from app.services.projects import (
     ProjectChildRepository,
     project_repository,
@@ -46,7 +48,7 @@ class AdoptionEntry(BaseModel):
     id: UUID
     item_id: UUID
     run_id: UUID | None
-    tool: str
+    tool: ToolCode
     created_at: datetime
     undone_at: datetime | None
     nodes_created: int
@@ -63,7 +65,7 @@ class AdoptionEntry(BaseModel):
             id=row.id,
             item_id=row.item_id,
             run_id=run_id,
-            tool=row.tool,
+            tool=cast(ToolCode, row.tool),
             created_at=row.created_at,
             undone_at=row.undone_at,
             nodes_created=len(effects.nodes_created),
@@ -81,9 +83,9 @@ class GapDetail(BaseModel):
     parent_id: UUID | None
     parent_status: GapParent
     previous_sibling_id: UUID | None
-    previous_sibling_status: Literal["untouched", "changed", "gone"] | None
+    previous_sibling_status: EffectStatus | None
     next_sibling_id: UUID | None
-    next_sibling_status: Literal["untouched", "changed", "gone"] | None
+    next_sibling_status: EffectStatus | None
 
 
 class EffectIds(BaseModel):
@@ -167,7 +169,7 @@ async def effect_ids(
 
     def sibling_status(
         sibling_id: UUID | None, parent_id: UUID | None
-    ) -> Literal["untouched", "changed", "gone"] | None:
+    ) -> EffectStatus | None:
         if sibling_id not in nodes:
             return None
         sibling = live.get(sibling_id)

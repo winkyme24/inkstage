@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { providerCauseKeys, validationKeys } from "../src/api/errors";
 import openapi from "../src/api/openapi.json";
 import { initializeI18n, resources } from "../src/locales/i18n";
+import { navigationEntries } from "../src/shell/navigation";
+import "../src/shell/ProjectsLanding";
+import "../src/register-features";
 import {
   apiCodeKeys,
   localeKeys,
@@ -14,9 +18,24 @@ const source = import.meta.glob<string>("../src/**/*.{ts,tsx}", {
   query: "?raw",
   import: "default",
 });
-const expected = sortedKeys([...sourceKeys(source, apiKeys), ...apiKeys]);
+const expected = sortedKeys([
+  ...sourceKeys(source, apiKeys),
+  ...apiKeys,
+  ...validationKeys,
+  ...providerCauseKeys,
+  ...navigationEntries().map((entry) => entry.labelKey),
+  "upgrade:notice",
+  "upgrade:reload",
+  "upgrade:reloadBlocked",
+]);
 
 describe("locale coverage", () => {
+  it("leaves registered core navigation ungated", () => {
+    const entries = navigationEntries();
+    expect(entries.length).toBeGreaterThan(0);
+    expect(entries.every((entry) => !("feature" in entry))).toBe(true);
+  });
+
   it("includes every namespace in both locales", () => {
     expect(Object.keys(resources["zh-CN"]).sort()).toEqual(
       Object.keys(resources.en).sort(),
@@ -71,6 +90,21 @@ describe("locale coverage", () => {
 describe("locale coverage rules", () => {
   const appFile = "app.ts";
   const itemKey = "common:items";
+
+  it("rejects an inline query enum instead of deriving its labels from the operation", () => {
+    expect(() =>
+      apiCodeKeys({
+        paths: {
+          "/sample": {
+            get: {
+              operationId: "list_sample",
+              parameters: [{ name: "status", schema: { enum: ["open"] } }],
+            },
+          },
+        },
+      }),
+    ).toThrow(/Expected a named OpenAPI enum/);
+  });
 
   it.each([
     't("nope")',

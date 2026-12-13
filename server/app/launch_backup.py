@@ -3,7 +3,9 @@ import os
 import re
 import sqlite3
 import time
+from collections.abc import Callable
 from contextlib import closing
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
@@ -20,9 +22,11 @@ from app.launch_files import private_temp, sync_directory
 from app.launch_messages import LaunchError, say
 
 _COPY = re.compile(
-    r"inkstage-auto-(?P<time>\d{8}T\d{12}Z)-[a-zA-Z0-9_]+-[0-9a-f]{32}\.db"
+    r"inkstage(?P<kind>-auto|-kept)?-(?P<time>\d{8}T\d{12}Z)"
+    r"-[a-zA-Z0-9_]+-[0-9a-f]{32}\.db"
 )
 _DATE = "%Y%m%dT%H%M%S%fZ"
+_AUTO_TEMP = re.compile(r"\.inkstage-auto-[a-z0-9_]{8}")
 
 
 def sqlite_path(settings: Settings) -> Path | None:
@@ -35,60 +39,87 @@ def sqlite_path(settings: Settings) -> Path | None:
     return Path(url.database).resolve()
 
 
-def _read_database(path: Path) -> sqlite3.Connection:
-    return sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, timeout=5)
+def _read_database(path: Path, *, immutable: bool = False) -> sqlite3.Connection:
+    options = "mode=ro&immutable=1" if immutable else "mode=ro"
+    return sqlite3.connect(f"{path.as_uri()}?{options}", uri=True, timeout=2)
+
+
+def _tables(connection: sqlite3.Connection) -> set[str]:
+    return {
+        row[0]
+        for row in connection.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' "
+            "AND name NOT GLOB 'sqlite_*'"
+        )
+    }
 
 
 def _revisions(connection: sqlite3.Connection) -> tuple[str, ...]:
-    tables = {
-        row[0]
-        for row in connection.execute(
-            "SELECT name FROM sqlite_master "
-            "WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
-        )
-    }
+    tables = _tables(connection)
     if "alembic_version" not in tables:
         if tables:
-            raise LaunchError("newer")
+            raise LaunchError("unknown_schema")
         return ()
     revisions = tuple(
         row[0] for row in connection.execute("SELECT version_num FROM alembic_version")
     )
     if not revisions and tables != {"alembic_version"}:
-        raise LaunchError("newer")
+        raise LaunchError("unknown_schema")
     return revisions
 
 
-def _verify(path: Path) -> tuple[str, ...]:
-    with closing(_read_database(path)) as copy:
+@dataclass(frozen=True)
+class VerifiedCopy:
+    revisions: tuple[str, ...]
+    projects: int
+    used_bytes: int
+
+
+def _verify(path: Path, *, stopping: Callable[[], bool] | None = None) -> VerifiedCopy:
+    with closing(_read_database(path, immutable=True)) as copy:
+        if stopping is not None:
+            copy.set_progress_handler(lambda: int(stopping()), 1000)
         if copy.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
             raise sqlite3.DatabaseError("Backup integrity check failed")
-        return _revisions(copy)
+        projects = 0
+        if "projects" in _tables(copy):
+            projects = copy.execute(
+                "SELECT count(*) FROM projects WHERE deleted_at IS NULL"
+            ).fetchone()[0]
+        pages = copy.execute("PRAGMA page_count").fetchone()[0]
+        unused = copy.execute("PRAGMA freelist_count").fetchone()[0]
+        page_size = copy.execute("PRAGMA page_size").fetchone()[0]
+        return VerifiedCopy(
+            _revisions(copy), int(projects), int((pages - unused) * page_size)
+        )
 
 
 def write_backup(database: Path, folder: Path, *, automatic: bool = True) -> Path:
     try:
         folder.mkdir(parents=True, exist_ok=True)
-        with private_temp(folder) as (temporary, stream):
+        prefix = ".inkstage-auto-" if automatic else ".inkstage-"
+        with private_temp(folder, prefix=prefix) as (temporary, stream):
             stream.close()
             with (
                 closing(_read_database(database)) as source,
                 closing(sqlite3.connect(temporary)) as copy,
             ):
-                deadline = time.monotonic() + 5
+                # An established read snapshot prevents concurrent WAL commits
+                # from restarting the backup from its first page.
+                source.execute("BEGIN")
+                source.execute("SELECT name FROM sqlite_master").fetchone()
+                deadline = time.monotonic() + 20
 
                 def check_progress(status: int, _left: int, _total: int) -> None:
-                    if status in {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED} and (
-                        time.monotonic() >= deadline
-                    ):
+                    if status != sqlite3.SQLITE_DONE and time.monotonic() >= deadline:
                         raise sqlite3.OperationalError("Backup timed out")
 
                 source.backup(copy, pages=128, progress=check_progress)
                 copy.execute("PRAGMA journal_mode=DELETE")
-            revisions = _verify(temporary)
+            revisions = _verify(temporary).revisions
             label = "_".join(sorted(revisions)) or "base"
             if not re.fullmatch(r"[a-zA-Z0-9_]{1,160}", label):
-                raise LaunchError("backup_failed")
+                raise ValueError
             with temporary.open("rb+") as written:
                 os.fsync(written.fileno())
             timestamp = datetime.now(UTC).strftime(_DATE)
@@ -99,24 +130,39 @@ def write_backup(database: Path, folder: Path, *, automatic: bool = True) -> Pat
             else:
                 os.link(temporary, destination)
             sync_directory(folder)
-    except (OSError, sqlite3.Error, LaunchError):
-        raise LaunchError("backup_failed") from None
+    except (OSError, sqlite3.Error, LaunchError, ValueError):
+        raise LaunchError("backup_failed", path=folder) from None
     say("backup_ok", path=destination)
     return destination
 
 
-def _copies(folder: Path) -> list[tuple[datetime, Path]]:
-    entries = []
+@dataclass(frozen=True)
+class Backup:
+    path: Path
+    date: datetime
+    kind: str | None
+
+
+def copies(folder: Path) -> list[Backup]:
+    entries: list[Backup] = []
     if folder.is_dir():
-        for path in folder.iterdir():
+        for path in folder.glob("*.db"):
+            if path.is_symlink() or not path.is_file():
+                continue
             match = _COPY.fullmatch(path.name)
-            if match is not None and path.is_file() and not path.is_symlink():
+            if match is not None:
                 try:
                     date = datetime.strptime(match["time"], _DATE).replace(tzinfo=UTC)
                 except ValueError:
                     continue
-                entries.append((date, path))
-    return sorted(entries, reverse=True)
+                entries.append(Backup(path, date, match["kind"]))
+            else:
+                entries.append(
+                    Backup(
+                        path, datetime.fromtimestamp(path.stat().st_mtime, UTC), None
+                    )
+                )
+    return sorted(entries, key=lambda entry: (entry.date, entry.path), reverse=True)
 
 
 def _is_good(path: Path) -> bool:
@@ -127,16 +173,90 @@ def _is_good(path: Path) -> bool:
     return True
 
 
-def prune(folder: Path) -> None:
+def report_backups(folder: Path) -> None:
+    entries = copies(folder)
+    for entry in entries:
+        say("backup_date", date=entry.date.isoformat(timespec="seconds"))
+    newest = next((entry for entry in entries if _is_good(entry.path)), None)
+    if newest:
+        say("recovery_copy", path=newest.path)
+    else:
+        say("no_recovery_copy", path=folder)
+
+
+def _pin_backup(folder: Path) -> None:
+    newest = next((entry for entry in copies(folder) if _is_good(entry.path)), None)
+    if newest and newest.kind == "-auto":
+        path = newest.path
+        path.rename(path.with_name(path.name.replace("-auto-", "-kept-", 1)))
+        sync_directory(folder)
+
+
+def prune(folder: Path, *, stopping: Callable[[], bool] | None = None) -> None:
     try:
-        retained = 0
-        for _, path in _copies(folder):
-            if retained == 7:
-                path.unlink()
-            elif _is_good(path):
-                retained += 1
+        retained: list[tuple[int, int]] = []
+        for entry in copies(folder):
+            if stopping is not None and stopping():
+                return
+            if entry.kind != "-auto" or entry.date > datetime.now(UTC):
+                continue
+            try:
+                snapshot = _verify(entry.path, stopping=stopping)
+            except (OSError, sqlite3.Error, LaunchError):
+                continue
+            if (
+                sum(
+                    projects >= snapshot.projects and size >= snapshot.used_bytes
+                    for projects, size in retained
+                )
+                >= 7
+            ):
+                entry.path.unlink()
+            else:
+                retained.append((snapshot.projects, snapshot.used_bytes))
     except OSError:
-        say("prune")
+        say("prune", path=folder)
+
+
+def _clean_auto_temps(folder: Path) -> None:
+    if folder.is_dir():
+        for path in folder.glob(".inkstage-auto-*"):
+            if (
+                not _AUTO_TEMP.fullmatch(path.name)
+                or not path.is_dir()
+                or path.is_symlink()
+                or path.is_junction()
+            ):
+                continue
+            files = list(path.iterdir())
+            if all(
+                child.name in {"copy", "copy-wal", "copy-shm", "copy-journal"}
+                and child.is_file()
+                and not child.is_symlink()
+                for child in files
+            ):
+                for child in files:
+                    child.unlink()
+                path.rmdir()
+
+
+def _sqlite_problem(exc: sqlite3.Error) -> str:
+    code = getattr(exc, "sqlite_errorcode", 0) & 0xFF
+    if code in {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED}:
+        return "db_locked"
+    if code in {sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB}:
+        return "db_damaged"
+    return "db_access"
+
+
+def _inspect_current(database: Path) -> tuple[str, ...]:
+    # A write reservation detects external writers even when WAL permits reads.
+    uri = f"{database.as_uri()}?mode=rw"
+    with closing(sqlite3.connect(uri, uri=True, timeout=2)) as connection:
+        connection.execute("BEGIN EXCLUSIVE")
+        if connection.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+            raise LaunchError("db_damaged", path=database)
+        return _revisions(connection)
 
 
 async def _postgres_heads(settings: Settings) -> tuple[str, ...]:
@@ -153,39 +273,88 @@ async def _postgres_heads(settings: Settings) -> tuple[str, ...]:
         await engine.dispose()
 
 
-def prepare_database(settings: Settings, database: Path | None) -> None:
+def migration_scripts(settings: Settings) -> tuple[Config, ScriptDirectory]:
     config = Config()
     config.set_main_option(
         "script_location",
         str(Path(__file__).parent / "db/migrations").replace("%", "%%"),
     )
     config.attributes["settings"] = settings
-    scripts = ScriptDirectory.from_config(config)
+    return config, ScriptDirectory.from_config(config)
+
+
+def prepare_database(
+    settings: Settings,
+    database: Path | None,
+    *,
+    initialize: Callable[[], None] | None = None,
+    archive_empty: Callable[[], None] | None = None,
+    key_file: Path | None = None,
+    start_empty: bool = False,
+) -> None:
+    config, scripts = migration_scripts(settings)
     existing = database is not None and database.exists()
     current: tuple[str, ...] = ()
-    try:
-        if database is None:
-            current = asyncio.run(_postgres_heads(settings))
-        elif existing:
-            with closing(_read_database(database)) as connection:
-                current = _revisions(connection)
-    except sqlite3.Error:
-        raise LaunchError("newer") from None
+    folder = settings.data_dir / "backups"
+    if database is None:
+        current = asyncio.run(_postgres_heads(settings))
+    elif existing and database.stat().st_size:
+        try:
+            current = _inspect_current(database)
+        except (sqlite3.Error, LaunchError) as exc:
+            reason = exc.key if isinstance(exc, LaunchError) else _sqlite_problem(exc)
+            if reason == "db_damaged":
+                say("db_damaged", path=database)
+                report_backups(folder)
+                raise LaunchError("recover_damaged") from None
+            raise LaunchError(reason, path=database) from None
     known = {revision.revision for revision in scripts.walk_revisions()}
     if not set(current) <= known:
-        raise LaunchError("newer")
+        raise LaunchError("newer", path=database)
+    if start_empty and (database is None or current):
+        raise LaunchError("empty_refused")
+    if database is not None and not current and key_file is not None:
+        artifacts = (
+            settings.master_keys is not None
+            or key_file.exists()
+            or key_file.is_symlink()
+            or bool(copies(folder))
+            or any(
+                database.with_name(database.name + suffix).exists()
+                for suffix in ("-wal", "-shm", "-journal")
+            )
+        )
+        if artifacts or start_empty:
+            say("empty_database" if existing else "missing_database", path=database)
+            report_backups(folder)
+            if not start_empty:
+                raise LaunchError("choose_empty")
+            _pin_backup(folder)
+            if archive_empty is not None:
+                archive_empty()
+            say("empty_confirmed")
+    if initialize is not None:
+        initialize()
     pending = set(current) != set(scripts.get_heads())
     copy = None
     if existing:
         assert database is not None
-        folder = settings.data_dir / "backups"
-        fresh = any(
-            _is_good(path)
-            for date, path in _copies(folder)
-            if date >= datetime.now(UTC) - timedelta(days=1)
-        )
-        if pending or not fresh:
+        if pending:
             copy = write_backup(database, folder)
+        else:
+            try:
+                _clean_auto_temps(folder)
+                now = datetime.now(UTC)
+                fresh = any(
+                    _is_good(entry.path)
+                    for entry in copies(folder)
+                    if entry.kind == "-auto"
+                    and now - timedelta(days=1) <= entry.date <= now
+                )
+                if not fresh:
+                    copy = write_backup(database, folder)
+            except (LaunchError, OSError):
+                say("daily_failed", path=folder)
     if pending:
         if database is None:
             raise LaunchError("postgres_migration")
@@ -194,4 +363,4 @@ def prepare_database(settings: Settings, database: Path | None) -> None:
         except Exception:
             if copy is not None:
                 raise LaunchError("migration_copy", path=copy) from None
-            raise LaunchError("migration") from None
+            raise LaunchError("migration", path=database) from None

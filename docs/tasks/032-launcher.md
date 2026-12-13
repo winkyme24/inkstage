@@ -6,6 +6,8 @@
 
 **Review:** Coordinator review, then architect final review.
 
+**Review follow-up:** Display the sign-in email in the local administrator reset window as specified by G9. Provide the Restore Inkstage entry with the Windows package and keep the database recovery choices in section 9.6.
+
 ## Scope
 
 1. Add `python -m app.launch` with a shared configuration step for `start`, `backup`, `reset-password` and `cli`. Resolve the home, data and configuration folders, handle the three master-key cases and restrict key and token files to the current user.

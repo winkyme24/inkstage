@@ -1,9 +1,10 @@
 from collections.abc import AsyncIterator
+from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Path, Query, Request
-from pydantic import Field, ValidationError, field_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.api.projects import Limit, Offset
@@ -33,6 +34,45 @@ from app.services.entity_data import (
 
 router = APIRouter(prefix="/api/projects/{project_id}/entities")
 RevisionPath = Annotated[int, Path(ge=1, le=2**31 - 1)]
+
+
+class CitationOutput(BaseModel):
+    title: str
+    locator: str | None
+    url: str | None
+
+
+class EntitySnapshot(BaseModel):
+    kind: EntityKind
+    name: str
+    aliases: list[str]
+    summary: str | None
+    data: dict[str, object]
+    provenance: Provenance | None
+    sources: list[CitationOutput]
+    secret: bool
+
+
+class EntityOutput(EntitySnapshot):
+    id: UUID
+    project_id: UUID
+    revision: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class DeletedEntityOutput(EntityOutput):
+    deleted_at: datetime
+
+
+class EntityRevisionOutput(BaseModel):
+    revision: int
+    note: str | None
+    created_at: datetime
+
+
+class EntityRevisionDetail(EntityRevisionOutput):
+    snapshot: EntitySnapshot
 
 
 class RevisionRequest(StrictFields):
@@ -76,31 +116,32 @@ ReadStore = Annotated[EntityStore, Depends(read_store)]
 WriteStore = Annotated[EntityStore, Depends(write_store, scope="function")]
 
 
-@router.get("")
+@router.get("", response_model=list[DeletedEntityOutput | EntityOutput])
 async def list_entities(
     store: ReadStore,
     kind: EntityKind | None = None,
     q: Annotated[UserText | None, Query(max_length=200)] = None,
     offset: Offset = 0,
     limit: Limit = 50,
+    deleted: bool = False,
 ) -> list[dict[str, object]]:
     return [
         await store.output(entity)
-        for entity in await store.list_entities(kind, q, offset, limit)
+        for entity in await store.list_entities(kind, q, offset, limit, deleted=deleted)
     ]
 
 
-@router.post("", status_code=201)
+@router.post("", status_code=201, response_model=EntityOutput)
 async def create_entity(data: EntityContent, store: WriteStore) -> dict[str, object]:
     return await store.output(await store.create(data))
 
 
-@router.get("/{entity_id}")
+@router.get("/{entity_id}", response_model=EntityOutput)
 async def get_entity(entity_id: UUID, store: ReadStore) -> dict[str, object]:
     return await store.output(await store.get(entity_id))
 
 
-@router.patch("/{entity_id}")
+@router.patch("/{entity_id}", response_model=EntityOutput)
 async def change_entity(
     entity_id: UUID, data: EntityPatch, store: WriteStore
 ) -> dict[str, object]:
@@ -126,11 +167,16 @@ async def delete_entity(entity_id: UUID, store: WriteStore) -> None:
     await store.delete(entity_id)
 
 
+@router.post("/{entity_id}/restore", response_model=EntityOutput)
+async def restore_entity(entity_id: UUID, store: WriteStore) -> dict[str, object]:
+    return await store.output(await store.restore_deleted(entity_id))
+
+
 def revision_metadata(row: EntityRevision) -> dict[str, object]:
     return {"revision": row.revision, "note": row.note, "created_at": row.created_at}
 
 
-@router.get("/{entity_id}/revisions")
+@router.get("/{entity_id}/revisions", response_model=list[EntityRevisionOutput])
 async def list_revisions(
     entity_id: UUID, store: ReadStore, offset: Offset = 0, limit: Limit = 50
 ) -> list[dict[str, object]]:
@@ -139,7 +185,7 @@ async def list_revisions(
     ]
 
 
-@router.get("/{entity_id}/revisions/{revision}")
+@router.get("/{entity_id}/revisions/{revision}", response_model=EntityRevisionDetail)
 async def get_revision(
     entity_id: UUID, revision: RevisionPath, store: ReadStore
 ) -> dict[str, object]:
@@ -147,7 +193,7 @@ async def get_revision(
     return {**revision_metadata(row), "snapshot": await store.snapshot_output(row)}
 
 
-@router.post("/{entity_id}/revisions/{revision}/restore")
+@router.post("/{entity_id}/revisions/{revision}/restore", response_model=EntityOutput)
 async def restore_revision(
     entity_id: UUID, revision: RevisionPath, data: RevisionRequest, store: WriteStore
 ) -> dict[str, object]:
