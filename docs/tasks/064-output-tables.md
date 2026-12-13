@@ -22,9 +22,10 @@ Output modules, manuscript import, and model calls.
 
 ## Bundle version 3
 
-Layouts carry settings, marks, and the handoffs needed to restore grouping after
-a scene operation. Bundle import remaps those scene references. A missing mark
-or handoff is dropped and reported. Each scene carries its prose choice,
+Layouts carry form-specific settings, marks, and the server's last act record
+per scene. The exact reverse restores each recorded mark if all still match.
+Bundle import remaps the scene references, reports missing marks and discards
+incomplete act records. Each scene carries its prose choice,
 format-tagged versions, both drafts, and its screenplay adaptation. The source
 and checked version references are remapped with the other version references.
 Erased sources travel as identifiers and a report entry. Their text and the
@@ -33,9 +34,10 @@ private import identifier are absent.
 The screenplay layout carries the script kind, whether narration can become
 voice-over, and whether scene numbering restarts in each episode. The defaults
 are series, no voice-over and continuous numbering. Its episode word defaults
-to `集`. The shared `note` field carries the author's screenplay notes with
-the 1,000-character limit. The adaptation tool's SCREEN STYLE block has its
-own 2,000-character cap for the notes and the rendered settings together.
+to `集`. Both forms have a front-matter `note`. The screenplay has separate
+`adaptation_notes`, capped at 1,000 characters. Only the adaptation notes
+go into the adaptation tool's SCREEN STYLE block, which has a total cap of
+2,000 characters for notes and rendered settings together.
 
 Smaller bundles retain the existing protection for versions previously chosen
 or carrying an author note. They also retain current adaptation choices and the

@@ -3602,6 +3602,14 @@
       "LayoutChange": {
         "additionalProperties": false,
         "properties": {
+          "affected_scene_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Affected Scene Ids",
+            "type": "array"
+          },
           "chapter": {
             "anyOf": [
               {
@@ -3674,8 +3682,10 @@
           "volume_transferred",
           "volume_empty",
           "volume_changed",
-          "chapter_restored",
-          "volume_restored",
+          "marks_restored",
+          "start_retained",
+          "volume_closed",
+          "volume_moved",
           "scene_joined",
           "chapter_changed",
           "break_added"

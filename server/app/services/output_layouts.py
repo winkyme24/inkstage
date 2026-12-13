@@ -10,11 +10,14 @@ from app.db.models import OutputLayout, Project, Scene
 from app.services.entity_data import invalid_field
 from app.services.output_data import (
     OUTPUT_FORMS,
+    ActRecord,
     LayoutChange,
     LayoutMark,
     LayoutSettings,
+    NovelLayoutSettings,
     OutputForm,
     ReadingScene,
+    ScreenplayLayoutSettings,
 )
 from app.services.output_grouping import revise_grouping
 from app.services.projects import ProjectChildRepository, project_repository
@@ -46,13 +49,13 @@ class OutputLayouts:
 
     @staticmethod
     def _layout(row: OutputLayout | None, form: OutputForm) -> Layout:
+        settings_type = (
+            NovelLayoutSettings if form == "novel" else ScreenplayLayoutSettings
+        )
         if row is None:
-            return Layout(
-                LayoutSettings(chapter_word="集" if form == "screenplay" else "章"),
-                [],
-            )
+            return Layout(settings_type(), [])
         return Layout(
-            LayoutSettings.model_validate(row.settings, context=STORED_TEXT),
+            settings_type.model_validate(row.settings, context=STORED_TEXT),
             [
                 LayoutMark.model_validate(mark, context=STORED_TEXT)
                 for mark in row.marks
@@ -64,18 +67,20 @@ class OutputLayouts:
         layout = self._layout((await self._rows()).get(form), form)
         known = {row.id for row in await self.scenes.list(limit=None)}
         return Layout(
-            layout.settings.model_copy(
-                update={
-                    "handoffs": [
-                        item
-                        for item in layout.settings.handoffs
-                        if item.scene_ids() <= known
-                    ],
-                }
-            ),
+            layout.settings,
             [mark for mark in layout.marks if mark.scene_id in known],
             layout.revision,
         )
+
+    @staticmethod
+    def _records(row: OutputLayout | None, known: set[UUID]) -> dict[UUID, ActRecord]:
+        if row is None:
+            return {}
+        records = (
+            ActRecord.model_validate(item, context=STORED_TEXT)
+            for item in row.act_records
+        )
+        return {item.scene_id: item for item in records if item.scene_ids() <= known}
 
     async def _order(self) -> list[ReadingScene]:
         return [
@@ -92,11 +97,18 @@ class OutputLayouts:
         return LayoutSnapshot(rows, await self._order() if rows else [])
 
     async def _write(
-        self, form: OutputForm, row: OutputLayout | None, layout: Layout
+        self,
+        form: OutputForm,
+        row: OutputLayout | None,
+        layout: Layout,
+        records: dict[UUID, ActRecord],
     ) -> None:
         values = {
             "settings": layout.settings.model_dump(mode="json"),
             "marks": [mark.model_dump(mode="json") for mark in layout.marks],
+            "act_records": [
+                record.model_dump(mode="json") for record in records.values()
+            ],
             "revision": layout.revision,
             "updated_at": utc_now(),
         }
@@ -116,8 +128,6 @@ class OutputLayouts:
         settings: LayoutSettings,
         marks: list[LayoutMark],
         revision: int,
-        *,
-        importing: bool = False,
     ) -> tuple[Layout, list[LayoutChange]]:
         from app.services.scenes import check_revision
 
@@ -126,37 +136,23 @@ class OutputLayouts:
         old = self._layout(row, form)
         check_revision(old.revision, revision)
         known = {scene.id for scene in await self.scenes.list(limit=None)}
-        if len({mark.scene_id for mark in marks}) != len(marks):
-            raise invalid_field("body.marks", "duplicate_id")
-        if any(mark.scene_id not in known for mark in marks):
-            raise invalid_field("body.marks", "reference_missing")
-        if importing:
-            if any(not item.scene_ids() <= known for item in settings.handoffs):
-                raise invalid_field("body.settings.handoffs", "reference_missing")
-            layout = Layout(settings, marks, revision + 1)
-            await self._write(form, row, layout)
-            return layout, []
-
+        self._validate(form, settings, marks, known)
+        records = self._records(row, known)
         current = {mark.scene_id: mark for mark in old.marks}
         submitted = {mark.scene_id: mark for mark in marks}
-        history = {item.original.scene_id: item for item in old.settings.handoffs}
-        toggled = {
-            identifier: desired.left_out
-            for identifier in current.keys() | submitted.keys()
-            if current.get(identifier, LayoutMark(scene_id=identifier)).left_out
-            != (
-                desired := submitted.get(identifier, LayoutMark(scene_id=identifier))
-            ).left_out
-        }
-        for identifier, left_out in toggled.items():
+        toggled = {}
+        for identifier in current.keys() | submitted.keys():
             baseline = current.get(identifier, LayoutMark(scene_id=identifier))
             desired = submitted.get(identifier, LayoutMark(scene_id=identifier))
-            submitted[identifier] = desired.model_copy(
-                update={"left_out": not left_out}
-            )
-            # Record the previous mark if the same save only toggled exclusion.
-            if desired.model_copy(update={"left_out": not left_out}) == baseline:
-                submitted[identifier] = baseline
+            if baseline.left_out == desired.left_out:
+                continue
+            toggled[identifier] = desired.left_out
+            before_toggle = desired.model_copy(update={"left_out": baseline.left_out})
+            if identifier not in current and before_toggle == baseline:
+                submitted.pop(identifier, None)
+            else:
+                submitted[identifier] = before_toggle
+
         notices: list[LayoutChange] = []
         if toggled:
             order = await self._order()
@@ -169,18 +165,68 @@ class OutputLayouts:
                             order,
                             order,
                             submitted,
-                            history,
+                            records,
                             left_out=toggled.pop(scene.id),
                         )
                     )
             for identifier, left_out in toggled.items():
-                submitted[identifier] = submitted[identifier].model_copy(
-                    update={"left_out": left_out}
-                )
-        final = settings.model_copy(update={"handoffs": list(history.values())})
-        layout = Layout(final, list(submitted.values()), revision + 1)
-        await self._write(form, row, layout)
+                mark = submitted.get(identifier, LayoutMark(scene_id=identifier))
+                submitted[identifier] = mark.model_copy(update={"left_out": left_out})
+                records.pop(identifier, None)
+        layout = Layout(settings, list(submitted.values()), revision + 1)
+        await self._write(form, row, layout, records)
         return layout, notices
+
+    @staticmethod
+    def _validate(
+        form: OutputForm,
+        settings: LayoutSettings,
+        marks: list[LayoutMark],
+        known: set[UUID],
+    ) -> None:
+        if settings.form != form:
+            raise invalid_field("body.settings.form", "layout_form")
+        if len({mark.scene_id for mark in marks}) != len(marks):
+            raise invalid_field("body.marks", "duplicate_id")
+        if any(mark.scene_id not in known for mark in marks):
+            raise invalid_field("body.marks", "reference_missing")
+
+    async def import_layout(
+        self,
+        form: OutputForm,
+        settings: LayoutSettings,
+        marks: list[LayoutMark],
+        records: list[ActRecord],
+    ) -> None:
+        from app.services.scenes import check_revision
+
+        await self._lock()
+        row = (await self._rows()).get(form)
+        check_revision(row.revision if row is not None else 0, 0)
+        known = {scene.id for scene in await self.scenes.list(limit=None)}
+        self._validate(form, settings, marks, known)
+        by_scene = {item.scene_id: item for item in records}
+        if len(records) != len(by_scene):
+            raise invalid_field("body.act_records", "duplicate_id")
+        if any(not item.scene_ids() <= known for item in records):
+            raise invalid_field("body.act_records", "reference_missing")
+        await self._write(form, row, Layout(settings, marks, 1), by_scene)
+
+    async def erase_act_records(self, scene_id: UUID) -> None:
+        for row in (await self._rows()).values():
+            records = [
+                item
+                for item in row.act_records
+                if scene_id
+                not in ActRecord.model_validate(item, context=STORED_TEXT).scene_ids()
+            ]
+            if len(records) != len(row.act_records):
+                await self.rows.update(
+                    row.id,
+                    act_records=records,
+                    revision=row.revision + 1,
+                    updated_at=utc_now(),
+                )
 
     async def scene_changed(
         self, before: LayoutSnapshot, scene_id: UUID
@@ -188,21 +234,21 @@ class OutputLayouts:
         if not before.layouts:
             return []
         order = await self._order()
+        known = {scene.id for scene in await self.scenes.list(limit=None)}
         notices: list[LayoutChange] = []
         for form, row in before.layouts.items():
             layout = self._layout(row, form)
             marks = {mark.scene_id: mark for mark in layout.marks}
-            history = {
-                item.original.scene_id: item for item in layout.settings.handoffs
-            }
+            records = self._records(row, known)
+            prior = records.copy()
             notices.extend(
-                revise_grouping(form, scene_id, before.order, order, marks, history)
+                revise_grouping(form, scene_id, before.order, order, marks, records)
             )
-            settings = layout.settings.model_copy(
-                update={"handoffs": list(history.values())}
-            )
-            if list(marks.values()) != layout.marks or settings != layout.settings:
+            if list(marks.values()) != layout.marks or records != prior:
                 await self._write(
-                    form, row, Layout(settings, list(marks.values()), row.revision + 1)
+                    form,
+                    row,
+                    Layout(layout.settings, list(marks.values()), row.revision + 1),
+                    records,
                 )
         return notices
