@@ -151,7 +151,18 @@ it("fits one card-relation target and lets the editor supply creation", async ()
   const newCard = screen.getByRole("button", { name: "Create a new card" });
   expect(newCard).toBeDisabled();
   const user = userEvent.setup();
-  await user.click(screen.getByRole("button", { name: "Remove old-target" }));
+  expect(
+    screen.getByText("Choosing another card replaces this one."),
+  ).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Sample character" }));
+  expect(screen.queryByText("Missing reference")).toBeNull();
+  expect(onRelationChange).toHaveBeenCalledExactlyOnceWith({
+    label: "Mentor",
+    entity_id: card.id,
+  });
+  await user.click(
+    screen.getByRole("button", { name: "Remove Sample character" }),
+  );
   expect(screen.getByRole("searchbox")).toHaveFocus();
   await user.click(newCard);
   expect(create).toHaveBeenCalledOnce();
@@ -165,6 +176,67 @@ it("fits one card-relation target and lets the editor supply creation", async ()
     (await axe(container, { rules: { "color-contrast": { enabled: false } } }))
       .violations,
   ).toEqual([]);
+});
+
+it("shows caller descriptions and limits a composed Unicode search to 200 characters", async () => {
+  const change = vi.fn();
+  const market: CardPickerCard = {
+    id: "market",
+    kind: "place",
+    name: "Old Station",
+    description: "Near the market",
+  };
+  const docks: CardPickerCard = {
+    id: "docks",
+    kind: "place",
+    name: "Old Station",
+    description: "Also called the Dock Stop",
+  };
+  function Example() {
+    const [query, setQuery] = useState("");
+    const [selected, setSelected] = useState<CardPickerSelection[]>([]);
+    return (
+      <CardPicker
+        label="Places"
+        query={query}
+        onQueryChange={(value) => {
+          setQuery(value);
+          change(value);
+        }}
+        results={[market, docks]}
+        state="refreshing"
+        selected={selected}
+        maxSelections={2}
+        onSelectionChange={setSelected}
+      />
+    );
+  }
+  await show("en", <Example />);
+  expect(screen.getByText("Updating card results…")).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: /Old Station Near the market/u }),
+  ).toBeVisible();
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: /Old Station Also called the Dock Stop/u,
+    }),
+  );
+  expect(
+    screen.getByRole("button", {
+      name: /Remove Old Station · Also called the Dock Stop/u,
+    }),
+  ).toBeVisible();
+  const search = screen.getByRole("searchbox");
+  const characters = "𠮷".repeat(200);
+  fireEvent.compositionStart(search);
+  fireEvent.change(search, { target: { value: characters + "文" } });
+  expect(change).not.toHaveBeenCalled();
+  fireEvent.compositionEnd(search);
+  expect(change).toHaveBeenCalledExactlyOnceWith(characters);
+  expect(search).toHaveValue(characters);
+  expect(search).toHaveAccessibleDescription(
+    "Search uses the first 200 characters.",
+  );
 });
 
 it(

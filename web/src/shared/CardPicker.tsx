@@ -13,12 +13,19 @@ export type CardPickerCard = {
   id: string;
   kind: CardPickerKind;
   name: string;
+  description?: string;
   missing?: false;
 };
 
 export type CardPickerSelection =
   | CardPickerCard
-  | { id: string; kind?: CardPickerKind; name?: string; missing: true };
+  | {
+      id: string;
+      kind?: CardPickerKind;
+      name?: string;
+      description?: string;
+      missing: true;
+    };
 
 type CardPickerProps = {
   label: string;
@@ -41,6 +48,7 @@ const kinds = [
   "item",
   "lore",
 ] as const satisfies readonly CardPickerKind[];
+const searchLimit = 200;
 
 export function CardPicker({
   label,
@@ -62,9 +70,12 @@ export function CardPicker({
   const composing = useRef(false);
   const pendingQuery = useRef(query);
   const [compositionDraft, setCompositionDraft] = useState<string | null>(null);
+  const [clippedSearch, setClippedSearch] = useState(false);
   const [activeId, setActiveId] = useState<string>();
   const limitMessage = useId();
   const atLimit = selected.length >= maxSelections;
+  const canReplace = maxSelections === 1;
+  const blocksAddition = atLimit && !canReplace;
   const selectedIds = new Set(selected.map(({ id }) => id));
   const groups = kinds
     .map((kind) => ({
@@ -88,16 +99,20 @@ export function CardPicker({
   }, [results, state]);
 
   function sendQuery(value: string) {
-    if (value === pendingQuery.current) return;
-    pendingQuery.current = value;
-    onQueryChange(value);
+    const characters = Array.from(value);
+    const clipped = characters.length > searchLimit;
+    const next = clipped ? characters.slice(0, searchLimit).join("") : value;
+    setClippedSearch(clipped);
+    if (next === pendingQuery.current) return;
+    pendingQuery.current = next;
+    onQueryChange(next);
   }
 
   function toggle(card: CardPickerCard) {
     if (selectedIds.has(card.id)) {
       onSelectionChange(selected.filter(({ id }) => id !== card.id));
-    } else if (!atLimit) {
-      onSelectionChange([...selected, card]);
+    } else if (!blocksAddition) {
+      onSelectionChange(canReplace ? [card] : [...selected, card]);
     }
   }
 
@@ -143,6 +158,11 @@ export function CardPicker({
       <legend>{label}</legend>
       <Field
         label={t("picker:search")}
+        hint={
+          clippedSearch
+            ? t("picker:searchClipped", { limit: searchLimit })
+            : undefined
+        }
         className={styles.search}
         control={(props) => (
           <div className={styles.searchControls}>
@@ -198,12 +218,77 @@ export function CardPicker({
         )}
       />
 
+      <div className={styles.selection}>
+        <p role="status">
+          {t("picker:selectionCount", {
+            selected: selected.length,
+            limit: maxSelections,
+          })}
+          {atLimit && (
+            <span id={limitMessage}>
+              {" "}
+              {canReplace
+                ? t("picker:replaceSelection")
+                : t("picker:limitReached")}
+            </span>
+          )}
+        </p>
+        {selected.length > 0 && (
+          <ul
+            aria-label={t("picker:selectedCards")}
+            className={styles.chips}
+            role="list"
+          >
+            {selected.map((card, index) => {
+              const title = card.name || card.id;
+              return (
+                <li key={card.id}>
+                  <span>
+                    {title}
+                    {card.description && (
+                      <span className={styles.description}>
+                        {card.description}
+                      </span>
+                    )}
+                    {card.missing && (
+                      <span className={styles.missing}>
+                        {" "}
+                        {t("picker:missing")}
+                      </span>
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label={t("picker:remove", {
+                      title: card.description
+                        ? `${title} · ${card.description}`
+                        : title,
+                    })}
+                    onClick={(event) => remove(event, index)}
+                  >
+                    <span aria-hidden="true">×</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {onCreate && (
+          <button type="button" disabled={atLimit} onClick={onCreate}>
+            {t("picker:create")}
+          </button>
+        )}
+      </div>
+
       <div
         ref={resultsPanel}
         onKeyDown={resultKeys}
         aria-busy={state === "refreshing" || undefined}
       >
         {state === "loading" && <p role="status">{t("common:loading")}</p>}
+        {state === "refreshing" && (
+          <p role="status">{t("picker:refreshing")}</p>
+        )}
         {error && (
           <Notice
             tone="warning"
@@ -237,10 +322,12 @@ export function CardPicker({
                       tabIndex={active === card.id ? 0 : -1}
                       aria-pressed={selectedIds.has(card.id)}
                       aria-disabled={
-                        atLimit && !selectedIds.has(card.id) ? true : undefined
+                        blocksAddition && !selectedIds.has(card.id)
+                          ? true
+                          : undefined
                       }
                       aria-describedby={
-                        atLimit && !selectedIds.has(card.id)
+                        blocksAddition && !selectedIds.has(card.id)
                           ? limitMessage
                           : undefined
                       }
@@ -254,6 +341,11 @@ export function CardPicker({
                         <span aria-hidden="true">✓ </span>
                       )}
                       {card.name}
+                      {card.description && (
+                        <span className={styles.description}>
+                          {card.description}
+                        </span>
+                      )}
                     </button>
                   </li>
                 ))}
@@ -264,54 +356,6 @@ export function CardPicker({
           <p role="status">{t("picker:noResults")}</p>
         )}
         {paging && <Pagination {...paging} />}
-      </div>
-
-      <div className={styles.selection}>
-        <p role="status">
-          {t("picker:selectionCount", {
-            selected: selected.length,
-            limit: maxSelections,
-          })}
-          {atLimit && (
-            <span id={limitMessage}> {t("picker:limitReached")}</span>
-          )}
-        </p>
-        {selected.length > 0 && (
-          <ul
-            aria-label={t("picker:selectedCards")}
-            className={styles.chips}
-            role="list"
-          >
-            {selected.map((card, index) => {
-              const title = card.name || card.id;
-              return (
-                <li key={card.id}>
-                  <span>
-                    {title}
-                    {card.missing && (
-                      <span className={styles.missing}>
-                        {" "}
-                        {t("picker:missing")}
-                      </span>
-                    )}
-                  </span>
-                  <button
-                    type="button"
-                    aria-label={t("picker:remove", { title })}
-                    onClick={(event) => remove(event, index)}
-                  >
-                    <span aria-hidden="true">×</span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-        {onCreate && (
-          <button type="button" disabled={atLimit} onClick={onCreate}>
-            {t("picker:create")}
-          </button>
-        )}
       </div>
     </fieldset>
   );

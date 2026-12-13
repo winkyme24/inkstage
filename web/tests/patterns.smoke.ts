@@ -477,3 +477,48 @@ test("card picker keeps long names, missing selections and keyboard order under 
   ).toBe(true);
   expect(violations).toEqual([]);
 });
+
+test("keeps card selections and the limit visible while scrolling a 50-result dialog", async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const violations = await openFixture(page, request, "?lang=en&picker-dialog");
+  await page
+    .getByRole("button", { name: "Open the card picker" })
+    .press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Choose cards for a scene" });
+  const search = dialog.getByRole("searchbox");
+  const first = dialog.getByRole("button", {
+    name: "Fixture card 1",
+    exact: true,
+  });
+  const last = dialog.getByRole("button", {
+    name: "Fixture card 50",
+    exact: true,
+  });
+  const selected = dialog.getByRole("list", { name: "Selected cards" });
+  await search.press("ArrowDown");
+  await expect(first).toBeFocused();
+  await first.press("Space");
+  await first.press("End");
+  await expect(last).toBeFocused();
+  await last.press("Space");
+  await expect(last).toBeInViewport();
+  await expect(
+    selected.getByText("Fixture card 1", { exact: true }),
+  ).toBeInViewport();
+  await expect(
+    selected.getByText("Fixture card 50", { exact: true }),
+  ).toBeInViewport();
+  await expect(
+    dialog.getByText("2 of 2 cards selected.", { exact: false }),
+  ).toBeInViewport();
+  await expect(
+    dialog.getByText("Remove a card before adding another."),
+  ).toBeInViewport();
+  await expect(
+    dialog.getByRole("button", { name: "Fixture card 49", exact: true }),
+  ).toHaveAttribute("aria-disabled", "true");
+  expect(violations).toEqual([]);
+});
