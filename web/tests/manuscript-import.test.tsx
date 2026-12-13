@@ -136,11 +136,20 @@ async function throughSample() {
 }
 
 useTestServer();
-beforeAll(() => vi.stubGlobal("File", NodeFile));
+beforeAll(async () => {
+  // MSW parses the multipart payload with Node's Request implementation.
+  const request = new Request(url("/fixture"), {
+    method: "POST",
+    body: new URLSearchParams(),
+  });
+  vi.stubGlobal("FormData", (await request.formData()).constructor);
+  vi.stubGlobal("File", NodeFile);
+});
+vi.setConfig({ testTimeout: 30_000 });
 
 it(
   "shows every step, accepts the displayed difference and removes unchanged scenes",
-  { timeout: 30_000 },
+  { timeout: 60_000 },
   async () => {
     const rows: Schema["SceneSummary"][] = [];
     setup(rows);

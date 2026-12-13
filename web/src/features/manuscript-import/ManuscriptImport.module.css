@@ -202,7 +202,7 @@
   margin: 0;
   font-family: var(--font-heading-latin);
   font-size: var(--pattern-page-title);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: var(--scene-number-variant);
 }
 .sign {
   font-size: var(--text-heading);
