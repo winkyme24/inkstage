@@ -1,7 +1,7 @@
 from uuid import UUID
 
 from cryptography.fernet import InvalidToken, MultiFernet
-from sqlalchemy import select
+from sqlalchemy import case, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
@@ -31,10 +31,14 @@ class CredentialRepository(OwnedRepository[Credential]):
             raise AppError("credentials.duplicate_label", 409) from None
 
     async def change(self, identifier: UUID, **values: object) -> Credential:
-        await self.get(identifier)
         label = values.get("label")
         if isinstance(label, str):
+            await self.get(identifier)
             await self.check_label(label, identifier)
+        if "encrypted_key" in values and "status" not in values:
+            values["status"] = case(
+                (Credential.status == "invalid", "active"), else_=Credential.status
+            )
         try:
             return await self.update(identifier, **values)
         except IntegrityError:
@@ -46,18 +50,13 @@ class CredentialRepository(OwnedRepository[Credential]):
         )
 
 
-async def reveal_for_call(
-    repository: CredentialRepository,
-    identifier: UUID,
-    keyring: MultiFernet,
-) -> str:
-    credential = await repository.get(identifier)
-    if credential.encrypted_key is None or credential.status != "active":
-        raise AppError("not_found", 404)
+def decrypt_key(ciphertext: bytes | None, keyring: MultiFernet) -> str | None:
+    if ciphertext is None:
+        return None
     try:
-        return keyring.decrypt(credential.encrypted_key).decode("utf-8")
+        return keyring.decrypt(ciphertext).decode("utf-8")
     except (InvalidToken, UnicodeError):
-        raise AppError("credentials.unreadable", 500) from None
+        return None
 
 
 async def rotate_master_keys(session: AsyncSession, keyring: MultiFernet) -> int:

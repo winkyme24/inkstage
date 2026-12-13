@@ -1,6 +1,6 @@
 from datetime import datetime
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated, Literal, cast
 from uuid import UUID
 
 from cryptography.fernet import MultiFernet
@@ -15,7 +15,9 @@ from pydantic import (
     model_validator,
 )
 
+from app.ai.catalogue import PriceMap, Provider, TextTier
 from app.ai.metering import monthly_usage
+from app.ai.router import AiRouter
 from app.core.auth import CurrentUser
 from app.core.config import Settings
 from app.core.errors import AppError
@@ -26,16 +28,15 @@ from app.db.models import ModelCall
 from app.db.models.credentials import Credential
 from app.db.session import SessionDependency
 from app.db.types import nusd_to_usd_str, usd_to_nusd
-from app.services.credentials import CredentialRepository
+from app.services.credentials import CredentialRepository, decrypt_key
 
 router = APIRouter(prefix="/api/me/credentials")
-Provider = Literal["anthropic", "openai", "openai_compatible"]
 Label = Annotated[UserText, Field(min_length=1, max_length=120)]
 Priority = Annotated[int, Field(strict=True, ge=-(2**31), le=2**31 - 1)]
 Money = Annotated[
     UserText, Field(strict=True, max_length=128, pattern=r"^[0-9]+(\.[0-9]+)?$")
 ]
-TIERS = frozenset({"text.fast", "text.strong"})
+TIERS: tuple[TextTier, ...] = ("text.fast", "text.strong")
 
 
 class CredentialFields(BaseModel):
@@ -70,7 +71,7 @@ class CredentialFields(BaseModel):
         return value
 
     def storage_values(self) -> dict[str, object]:
-        values = self.model_dump(exclude_unset=True)
+        values = self.model_dump(exclude_unset=True, exclude={"key"})
         if "monthly_cap_usd" in self.model_fields_set:
             values.pop("monthly_cap_usd")
             values["monthly_cap_nusd"] = (
@@ -85,25 +86,37 @@ def strip_pasted_key(value: object) -> object:
     return value.strip() if isinstance(value, str) else value
 
 
+PastedKey = Annotated[
+    SecretStr,
+    Field(min_length=1, max_length=16384),
+    BeforeValidator(strip_pasted_key),
+    BeforeValidator(reject_controls),
+]
+
+
+def encrypt_key(secret: SecretStr, keyring: MultiFernet) -> dict[str, object]:
+    key = secret.get_secret_value()
+    return {
+        "encrypted_key": keyring.encrypt(key.encode("utf-8")),
+        "key_last4": key[-4:] if len(key) >= 12 else "",
+    }
+
+
 class CredentialCreate(CredentialFields):
     provider: Provider
     label: Label
-    key: Annotated[
-        SecretStr,
-        Field(min_length=1, max_length=16384),
-        BeforeValidator(strip_pasted_key),
-        BeforeValidator(reject_controls),
-    ]
+    key: PastedKey
     base_url: Annotated[UserText, Field(max_length=2048)] | None = None
     priority: Priority = 0
 
 
 class CredentialPatch(CredentialFields):
     status: Literal["active", "disabled"] | None = None
+    key: PastedKey | None = None
 
     @model_validator(mode="after")
     def forbid_null_updates(self) -> "CredentialPatch":
-        for field in self.model_fields_set & {"label", "priority", "status"}:
+        for field in self.model_fields_set & {"label", "priority", "status", "key"}:
             if getattr(self, field) is None:
                 raise ValueError("Required credential fields cannot be null")
         return self
@@ -145,13 +158,30 @@ class CredentialOutput(BaseModel):
         )
 
 
+class CredentialListItem(CredentialOutput):
+    unreadable: bool
+    priced: dict[TextTier, bool]
+
+
+def priced_tiers(row: Credential, prices: PriceMap) -> dict[TextTier, bool]:
+    provider_prices = prices.get(cast(Provider, row.provider), {})
+    models = row.tier_models or {}
+    return {
+        tier: {"token_in", "token_out"}.issubset(
+            provider_prices.get(models.get(tier, ""), {})
+        )
+        for tier in TIERS
+    }
+
+
 @router.get("")
 async def list_credentials(
+    request: Request,
     user: CurrentUser,
     session: SessionDependency,
     offset: Annotated[int, Query(ge=0, le=2**31 - 1)] = 0,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
-) -> list[CredentialOutput]:
+) -> list[CredentialListItem]:
     repository = CredentialRepository(session, user.id)
     page = await repository.list(offset=offset, limit=limit)
     capped = [row.id for row in page if row.monthly_cap_nusd is not None]
@@ -164,8 +194,16 @@ async def list_credentials(
             )
             if item.total is None
         }
+    keyring: MultiFernet = request.app.state.keyring
+    ai: AiRouter = request.app.state.ai
     return [
-        CredentialOutput.from_row(row, cap_unreliable=row.id in unreliable)
+        CredentialListItem(
+            **CredentialOutput.from_row(
+                row, cap_unreliable=row.id in unreliable
+            ).model_dump(),
+            unreadable=decrypt_key(row.encrypted_key, keyring) is None,
+            priced=priced_tiers(row, ai.meter.prices),
+        )
         for row in page
     ]
 
@@ -187,16 +225,13 @@ async def create_credential(
             dns_timeout=settings.dns_timeout_seconds,
         )
     keyring: MultiFernet = request.app.state.keyring
-    key = data.key.get_secret_value()
     values = data.storage_values()
-    values.pop("key")
     values.pop("label")
     repository = CredentialRepository(session, user.id)
     row = await repository.add(
         data.label,
         **values,
-        encrypted_key=keyring.encrypt(key.encode("utf-8")),
-        key_last4=key[-4:] if len(key) >= 12 else "",
+        **encrypt_key(data.key, keyring),
     )
     return CredentialOutput.from_row(row)
 
@@ -205,11 +240,16 @@ async def create_credential(
 async def update_credential(
     identifier: UUID,
     data: CredentialPatch,
+    request: Request,
     user: CurrentUser,
     session: SessionDependency,
 ) -> CredentialOutput:
     repository = CredentialRepository(session, user.id)
-    row = await repository.change(identifier, **data.storage_values())
+    values = data.storage_values()
+    if data.key is not None:
+        keyring: MultiFernet = request.app.state.keyring
+        values.update(encrypt_key(data.key, keyring))
+    row = await repository.change(identifier, **values)
     return CredentialOutput.from_row(row)
 
 
