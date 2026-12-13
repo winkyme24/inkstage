@@ -547,9 +547,11 @@ it("labels a section table and its collapsed detail table", async () => {
       { name: "Sample model" },
     ),
   ).toBeVisible();
-  expect(screen.queryByRole("table", { name: "Individual calls" })).toBeNull();
   const summary = screen.getByText("Run details");
+  const disclosure = summary.closest("details");
+  expect(disclosure).not.toHaveAttribute("open");
   await userEvent.click(summary);
+  expect(disclosure).toHaveAttribute("open");
   expect(screen.getByRole("table", { name: "Individual calls" })).toBeVisible();
 });
 
