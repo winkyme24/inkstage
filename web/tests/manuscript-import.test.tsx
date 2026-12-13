@@ -754,6 +754,7 @@ it("asks for the file again after a read failure before confirmation and keeps m
       const heading = options.entries?.[0]?.heading;
       const result = preview({
         fileHash,
+        choices: options,
         entries: [{ ...first, heading: heading ?? first.heading }],
       });
       if (heading)
