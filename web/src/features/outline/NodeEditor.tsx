@@ -160,23 +160,32 @@ export function NodeEditor({
     const pin = (value: boolean) =>
       value ? t("outline:pinned") : t("outline:unpinned");
     return [
-      { label: t("outline:title"), mine: values.title, current: server.title },
       {
+        field: "title",
+        label: t("outline:title"),
+        mine: values.title,
+        current: server.title,
+      },
+      {
+        field: "body",
         label: t("outline:body"),
         mine: values.body ?? "",
         current: server.body ?? "",
       },
       {
+        field: "purpose",
         label: t("outline:purpose"),
         mine: values.purpose ?? "",
         current: server.purpose ?? "",
       },
       {
+        field: "state",
         label: t("outline:state"),
         mine: describeState(values.state),
         current: describeState(server.state),
       },
       {
+        field: "pinned",
         label: t("outline:pin"),
         mine: pin(values.pinned),
         current: pin(server.pinned),
@@ -184,6 +193,7 @@ export function NodeEditor({
       ...(values.entity_ids
         ? [
             {
+              field: "entity_ids",
               label: t("outline:involved"),
               mine: cardSelection(values.entity_ids)
                 .map((card) => card.name ?? card.id)
@@ -194,7 +204,11 @@ export function NodeEditor({
             },
           ]
         : []),
-    ].filter((field) => conflict === "deleted" || field.mine !== field.current);
+    ].filter(
+      ({ field, mine, current }) =>
+        conflict === "deleted" ||
+        (draft && Object.hasOwn(draft.fields, field) && mine !== current),
+    );
   }
 
   function cardSelection(ids: string[]): CardPickerSelection[] {

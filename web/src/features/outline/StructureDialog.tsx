@@ -8,8 +8,8 @@ import { Notice } from "../../shared/Notice";
 import { useApi } from "../../shell/api-context";
 import { outlineKeys } from "./keys";
 import { DeletedBranches } from "./OutlineTrash";
-import { moveNode, pathFor } from "./outline-data";
-import type { TreeNode } from "./outline-data";
+import { pathFor } from "./outline-data";
+import type { NodeDetail, TreeNode } from "./outline-data";
 import {
   canMove,
   descendants,
@@ -38,6 +38,7 @@ export function StructureDialog({
   complete,
   restoreFocus,
   prepare,
+  move,
 }: {
   action: Exclude<Operation, { kind: "create" }>;
   project: string;
@@ -48,6 +49,11 @@ export function StructureDialog({
   complete: (id: string | undefined) => void;
   restoreFocus: () => HTMLElement | null | undefined;
   prepare: (node: TreeNode, includeChildren?: boolean) => Promise<number>;
+  move: (
+    node: TreeNode,
+    placement: Placement,
+    unplace: boolean,
+  ) => Promise<NodeDetail>;
 }) {
   const { t } = useTranslation();
   const api = useApi();
@@ -138,17 +144,12 @@ export function StructureDialog({
                 ? near(candidate, relation)
                 : { parent_id: null }
               : {};
-          const revision = await prepare(action.source.node);
-          const moved = await moveNode(
-            api,
-            project,
-            action.source.node.id,
-            revision,
+          const moved = await move(
+            action.source.node,
             placement,
             action.kind === "unplace",
           );
           id = moved.id;
-          cache.setQueryData(outlineKeys.node(project, id), moved);
           break;
         }
       }
