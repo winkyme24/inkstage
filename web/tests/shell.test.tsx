@@ -63,7 +63,8 @@ vi.mock("../src/shell/routes", async () => {
   };
 });
 
-vi.mock("../src/shell/navigation", () => ({
+vi.mock("../src/shell/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/shell/navigation")>()),
   navigationEntries: () => [...registry.navigation.values()],
   registerNavigation: (entry: Parameters<typeof registerNavigation>[0]) =>
     registry.navigation.set(entry.id, entry),
@@ -240,6 +241,11 @@ describe("shell session and route guards", () => {
       }
       await screen.findByRole("heading", { name: "Sign in" });
       expect(observed.historyState).toBeNull();
+      const message = screen.queryByText(
+        "Your sign-in has ended. Sign in again to continue.",
+      );
+      if (reason === "session expiry") expect(message).toBeVisible();
+      else expect(message).toBeNull();
       await login(otherAccount.email);
       await screen.findByRole("heading", { name: "Projects" });
       expect(observed.path).toBe("/projects");

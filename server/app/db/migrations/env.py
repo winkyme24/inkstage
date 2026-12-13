@@ -8,7 +8,7 @@ from app.db import models  # noqa: F401 -- register all migration metadata
 from app.db.base import Base
 from app.db.session import make_engine
 
-settings = Settings()
+settings: Settings = context.config.attributes.get("settings") or Settings()
 settings.prepare_data_dir()
 assert settings.database_url is not None
 
