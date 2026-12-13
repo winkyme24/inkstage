@@ -8,8 +8,8 @@
 
 ## Screen contract
 
-- Extend the Help region on the existing `/p/:project` outline route. Keep the project navigation entry at order 10 with label `outline:navigation`. Run selection and adoption history stay on that screen.
-- Use the `assist` locale namespace. Define adoption reads in `src/features/assist/keys.ts` under `keys.projectData(id, "adoptions", ...)` for paged history, active records for a result and detail. Reuse the existing `runs` keys. Invalidate outline, cards, adoptions and runs after adoption or undo.
+- Extend the Help region on the existing `/p/:project` outline route. Keep the project navigation entry at order 10 with label `outline:navigation`. Run selection uses `?run=` and adoption history uses `?help=adoptions` with an optional `adoption` query parameter.
+- Use the `assist` locale namespace. In `src/features/assist/keys.ts`, use `keys.projectData(id, "adoptions", ...)` with `history` and the offset, `active` and the item ID, or `detail` and the adoption ID. Reuse `runKeys` in the same file. Card reads for the node editor use `keys.projectData(id, "cards", ...)` with `assist-detail` and the card ID, or `assist-picker`, search and page. Invalidate outline, cards, adoptions and runs after adoption or undo.
 - Reuse the Help option and reason views, shared dialogs, fields, card picker, notices, region states and pagination. Keep the writing and undo actions next to their explanations.
 
 ## Scope

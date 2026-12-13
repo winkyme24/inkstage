@@ -431,11 +431,6 @@ export function RunResults({
               </>
             }
           />
-          <ItemControls
-            item={item}
-            projectId={projectId}
-            title={t("assist:proposals")}
-          />
         </section>
       );
     });
@@ -611,12 +606,14 @@ export function RunResults({
                   language={language}
                 />
               )}
-              <ItemControls
-                key={selectedOption.id}
-                projectId={projectId}
-                item={selectedOption}
-                title={readTitle(selectedOption, t("assist:options"))}
-              />
+              {!supportsAdoption(run.tool) && (
+                <ItemControls
+                  key={selectedOption.id}
+                  projectId={projectId}
+                  item={selectedOption}
+                  title={readTitle(selectedOption, t("assist:options"))}
+                />
+              )}
             </>
           )}
         </section>

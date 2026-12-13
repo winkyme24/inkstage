@@ -264,10 +264,10 @@ function NodeFields({
       <Field
         label={t("assist:draftNodeBody", { title: node.title })}
         variant="compact"
-        className={changed ? styles.changedNode : styles.nodeBody}
         control={(props) => (
           <textarea
             {...props}
+            className={changed ? styles.changedNode : styles.nodeBody}
             lang={language}
             rows={2}
             value={node.body}

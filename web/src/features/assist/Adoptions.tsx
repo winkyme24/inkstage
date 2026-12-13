@@ -123,25 +123,27 @@ export function Adoptions({
               </li>
             ))}
           </ul>
-          <Pagination
-            page={page}
-            onPrevious={
-              page > 1
-                ? () => {
-                    open();
-                    setPage(page - 1);
-                  }
-                : undefined
-            }
-            onNext={
-              history.data.length > pageSize
-                ? () => {
-                    open();
-                    setPage(page + 1);
-                  }
-                : undefined
-            }
-          />
+          {(page > 1 || history.data.length > pageSize) && (
+            <Pagination
+              page={page}
+              onPrevious={
+                page > 1
+                  ? () => {
+                      open();
+                      setPage(page - 1);
+                    }
+                  : undefined
+              }
+              onNext={
+                history.data.length > pageSize
+                  ? () => {
+                      open();
+                      setPage(page + 1);
+                    }
+                  : undefined
+              }
+            />
+          )}
         </>
       ) : (
         <EmptyState

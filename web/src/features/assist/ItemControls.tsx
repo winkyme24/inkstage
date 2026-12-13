@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { Api } from "../../api/client";
 import { ApiError, fieldErrors } from "../../api/errors";
@@ -66,10 +67,12 @@ export function ItemControls({
   item,
   projectId,
   title,
+  trailing,
 }: {
   item: Item;
   projectId: string;
   title: string;
+  trailing?: ReactNode;
 }) {
   const { t } = useTranslation();
   const api = useApi();
@@ -140,6 +143,7 @@ export function ItemControls({
               : stateLabel(t, item.kind, item.state as EditableState)}
           </span>
         )}
+        {trailing}
       </div>
       {error !== undefined && (
         <Notice tone="warning">

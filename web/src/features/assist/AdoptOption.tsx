@@ -20,6 +20,7 @@ import {
 import type { DraftNode } from "./AdoptNodes";
 import { adoptionLanding, refreshAdoption } from "./adoption-data";
 import type { AdoptionNode, Landing, NodeIndex } from "./adoption-data";
+import { ItemControls } from "./ItemControls";
 import { adoptionKeys } from "./keys";
 import { runPath } from "./queries";
 import type { Item, Run } from "./queries";
@@ -81,6 +82,9 @@ export function AdoptOption(props: Options) {
   const { t } = useTranslation();
   const api = useApi();
   const { projectId, item, run, index, readOnly, openAdoption } = props;
+  const controls = (
+    <ItemControls projectId={projectId} item={item} title={props.title} />
+  );
   const [accepted, setAccepted] = useState<{ id: string; at: number }>();
   const [canPrepare] = useState(() =>
     Boolean(props.original.length && adoptionLanding(run, index, false)),
@@ -116,6 +120,7 @@ export function AdoptOption(props: Options) {
         >
           {t("assist:optionAdopted")}
         </Notice>
+        {controls}
       </>
     );
   if (active.isPending)
@@ -123,6 +128,7 @@ export function AdoptOption(props: Options) {
       <>
         {readOnly}
         <LoadingState />
+        {controls}
       </>
     );
   if (active.error && !active.data) {
@@ -133,6 +139,7 @@ export function AdoptOption(props: Options) {
           message={active.error.message}
           retry={() => void active.refetch()}
         />
+        {controls}
       </>
     );
   }
@@ -141,6 +148,7 @@ export function AdoptOption(props: Options) {
       <>
         {readOnly}
         <p>{t("assist:optionNoLanding")}</p>
+        {controls}
       </>
     );
   return (
@@ -302,23 +310,30 @@ function AdoptionEditor({
         </section>
         {reasons}
       </div>
-      <div className={styles.actions}>
-        {draft.changed && (
-          <QuietAction onClick={() => setDiscarding(true)}>
-            {t("assist:discard")}
-          </QuietAction>
-        )}
-        <span>{t("assist:adoptionUndoHelp")}</span>
-        <PrimaryAction
-          disabled={!draft.ready || !valid || !landing}
-          onClick={() => {
-            setError(undefined);
-            setConfirm(true);
-          }}
-        >
-          {t("assist:adopt")}
-        </PrimaryAction>
-      </div>
+      <ItemControls
+        projectId={projectId}
+        item={item}
+        title={title}
+        trailing={
+          <div className={styles.adoptActions}>
+            {draft.changed && (
+              <QuietAction onClick={() => setDiscarding(true)}>
+                {t("assist:discard")}
+              </QuietAction>
+            )}
+            <span>{t("assist:adoptionUndoHelp")}</span>
+            <PrimaryAction
+              disabled={!draft.ready || !valid || !landing}
+              onClick={() => {
+                setError(undefined);
+                setConfirm(true);
+              }}
+            >
+              {t("assist:adopt")}
+            </PrimaryAction>
+          </div>
+        }
+      />
       {confirm && (
         <ConfirmDialog
           open
