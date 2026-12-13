@@ -165,6 +165,7 @@
   --color-header-action-border: #b29bae;
   --size-header-row: var(--size-header);
   --size-header-project-max: min(24ch, 30vw);
+  --size-header-project-tooltip: min(52ch, 55vw);
   --size-icon: 17px;
   --size-icon-clock: 21px;
   --size-icon-help-chevron: 15px;
@@ -185,6 +186,7 @@
   --duration-motion: 0s;
   --space-main: var(--space-3);
   --space-nav: 1.8vw;
+  --space-nav-compact: 14px;
   --space-tree-indent: 34px;
   --space-outline-tree-stem: 17px;
   --space-outline-tree-row-block: 6px;

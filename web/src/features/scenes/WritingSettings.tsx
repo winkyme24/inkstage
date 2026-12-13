@@ -209,6 +209,7 @@ function SettingsForm({
                   {t("scenes:sampleNumber", { number: index + 1 })}
                 </legend>
                 <Field
+                  variant="scene"
                   label={t("scenes:sampleName")}
                   control={(props) => (
                     <input
@@ -222,6 +223,7 @@ function SettingsForm({
                   )}
                 />
                 <Field
+                  variant="scene"
                   label={t("scenes:sampleText")}
                   control={(props) => (
                     <GrowingTextarea
@@ -244,6 +246,12 @@ function SettingsForm({
                 </QuietAction>
               </fieldset>
             ))}
+            <p className={styles.sampleCount}>
+              {t("patterns:characterCount", {
+                length: sampleLength,
+                limit: 4000,
+              })}
+            </p>
             {sampleLength > 4000 ? (
               <Notice tone="warning">{t("scenes:sampleLimit")}</Notice>
             ) : null}
@@ -263,6 +271,7 @@ function SettingsForm({
               </QuietAction>
             )}
             <Field
+              variant="scene"
               label={t("scenes:styleNotes")}
               error={errors.style_notes}
               control={(props) => (
@@ -276,9 +285,10 @@ function SettingsForm({
               )}
             />
           </FormSection>
-          <div>
+          <div className={styles.writingDefaults}>
             <FormSection title={t("scenes:writingDefaults")}>
               <Field
+                variant="scene"
                 label={t("scenes:targetLength")}
                 error={errors.scene_length}
                 control={(props) => (
@@ -301,6 +311,7 @@ function SettingsForm({
                 )}
               />
               <Field
+                variant="scene"
                 label={t("scenes:context")}
                 error={errors.context_size}
                 control={(props) => (
@@ -324,6 +335,7 @@ function SettingsForm({
                 )}
               />
               <Field
+                variant="scene"
                 label={t("scenes:sceneBudget")}
                 hint={t("scenes:sceneBudgetHelp")}
                 error={errors.scene_budget_usd}
@@ -340,7 +352,11 @@ function SettingsForm({
                 )}
               />
             </FormSection>
+            <h2 className={styles.revealedHeading}>
+              {t("scenes:revealedBefore")}
+            </h2>
             <Field
+              variant="compact"
               label={t("scenes:revealedBefore")}
               hint={t("scenes:revealedBeforeHelp")}
               error={errors.revealed_before}

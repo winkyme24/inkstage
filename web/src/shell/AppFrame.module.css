@@ -82,6 +82,7 @@
 }
 
 .project {
+  position: relative;
   display: flex;
   align-items: center;
   align-self: stretch;
@@ -94,12 +95,22 @@
 }
 
 .projectName {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: var(--lines-header-project);
-  line-clamp: var(--lines-header-project);
   overflow: hidden;
-  overflow-wrap: anywhere;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project[title]:focus-visible::after {
+  content: attr(title);
+  position: absolute;
+  inset-block-start: 100%;
+  inset-inline-start: var(--space-0);
+  inline-size: max-content;
+  max-inline-size: var(--size-header-project-tooltip);
+  padding: var(--space-2);
+  background: var(--color-header);
+  color: var(--color-brand);
+  z-index: var(--layer-header);
 }
 
 @media (--breakpoint-details) {
@@ -126,7 +137,7 @@
   }
 
   .projectNav[data-compact] {
-    column-gap: var(--space-2);
+    column-gap: var(--space-nav-compact);
   }
 }
 
@@ -262,6 +273,6 @@ button.navMore {
 
   .narrowGap {
     display: block;
-    inline-size: var(--space-2);
+    inline-size: var(--space-nav-compact);
   }
 }

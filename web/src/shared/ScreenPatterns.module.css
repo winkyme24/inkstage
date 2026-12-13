@@ -1,3 +1,5 @@
+@import "../styles/breakpoints.css";
+
 .page[data-kind="account"],
 .page[data-layout="centered"] {
   inline-size: var(--pattern-page-size);
@@ -31,15 +33,40 @@
   padding: var(--pattern-sidebar-block) var(--space-workspace);
 }
 
-.page[data-layout="outline"] .sidebar {
+.page:is([data-layout="outline"], [data-layout="scenes"]) .sidebar {
   padding-block-start: var(--pattern-outline-sidebar-top);
   padding-inline: var(--pattern-outline-sidebar-inline);
 }
 
-.page[data-layout="outline"] .pageContent {
+.page:is([data-layout="outline"], [data-layout="scenes"]) .pageContent {
   display: flex;
   flex-direction: column;
   padding-block: var(--space-0);
+}
+
+.page[data-layout="scenes"] {
+  grid-template-columns: var(--scene-sidebar) minmax(0, 1fr);
+}
+
+.page[data-kind="project"][data-layout="scenes"] .pageContent {
+  padding: var(--space-0);
+}
+
+.page[data-layout="scenes"] .sidebar {
+  border-inline-end: var(--border-width) solid var(--color-border);
+}
+
+@media (--breakpoint-scene-sidebar) {
+  .page[data-layout="scenes"] {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+  }
+
+  .page[data-layout="scenes"] .sidebar {
+    padding-block: var(--space-2);
+    border-inline-end: none;
+    border-block-end: var(--border-width) solid var(--color-border);
+  }
 }
 
 @media (--breakpoint-form-labels) {
@@ -232,6 +259,36 @@
   font-weight: var(--weight-strong);
 }
 
+.list[data-layout="scene"] .listRow {
+  align-items: baseline;
+  min-block-size: var(--scene-row-height);
+  gap: var(--space-2);
+}
+
+.list[data-layout="scene"] .listContent {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.listNumber {
+  flex: 0 0 var(--scene-number-width);
+  font-size: var(--scene-small-label);
+  font-variant-numeric: var(--scene-number-variant);
+}
+
+.list[data-layout="scene"] .listTitle {
+  inline-size: 100%;
+  font-family: var(--font-body);
+  font-size: var(--pattern-section-title);
+  font-weight: var(--weight-normal);
+}
+
+.list[data-layout="scene"] .listTitle[aria-current="true"] {
+  font-weight: var(--weight-strong);
+}
+
 .listIndent {
   flex: 0 1 calc(var(--space-tree-indent) / 2);
 }
@@ -319,6 +376,10 @@
   gap: var(--space-3) var(--pattern-form-column-gap);
 }
 
+.formBody:has(> .field[data-variant="scene"]) {
+  gap: var(--scene-field-gap);
+}
+
 .saveStatus {
   color: var(--color-text-muted);
   font-size: var(--text-result);
@@ -366,6 +427,12 @@
 
 .field[data-variant="compact"] {
   grid-template-columns: minmax(0, 1fr);
+}
+
+@media not (--breakpoint-form-labels) {
+  .field[data-variant="scene"] {
+    grid-template-columns: var(--scene-label-width) minmax(0, 1fr);
+  }
 }
 
 .field[data-variant="compact"] > label,
@@ -1025,6 +1092,22 @@
   .growingField[data-variant="ruled"][data-rows="4"]
   :is(textarea, .growingMirror) {
   min-block-size: 4lh;
+}
+
+.fieldControl
+  .growingField[data-variant="ruled"][data-rows="5"]
+  :is(textarea, .growingMirror) {
+  min-block-size: 5lh;
+  font-size: var(--scene-notes-font);
+  padding-inline-end: var(--space-0);
+}
+
+@media (--breakpoint-wide-inline) {
+  .fieldControl
+    .growingField[data-variant="ruled"][data-rows="5"]
+    :is(textarea, .growingMirror) {
+    min-block-size: 6lh;
+  }
 }
 
 .fieldControl .growingField[data-variant="title"] {

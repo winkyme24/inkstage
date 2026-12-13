@@ -140,7 +140,12 @@ it("creates a scene by keyboard and shows its plan", async () => {
 });
 
 it("keeps the earlier scene position and preserves the current selection on reorder", async () => {
-  const scenes = [sample, second];
+  const unfinished = {
+    ...second,
+    draft_differs: true,
+    chosen_unfinished: true,
+  };
+  const scenes = [sample, unfinished];
   fixture(scenes);
   const move = vi.fn(async ({ request }: { request: Request }) => {
     expect(await request.json()).toEqual({
@@ -148,7 +153,7 @@ it("keeps the earlier scene position and preserves the current selection on reor
       before_id: sample.id,
       revision: 1,
     });
-    const updated = { ...second, narrative_pos: 0, revision: 2 };
+    const updated = { ...unfinished, narrative_pos: 0, revision: 2 };
     scenes.splice(0, 2, updated, sample);
     return HttpResponse.json(updated);
   });
@@ -167,6 +172,9 @@ it("keeps the earlier scene position and preserves the current selection on reor
       second.title,
     ),
   );
+  const firstRow = within(table).getAllByRole("row")[1]!;
+  expect(firstRow).toHaveTextContent("Draft differs");
+  expect(firstRow).toHaveTextContent("Not finished");
   await user.click(screen.getByRole("button", { name: "Done" }));
   expect(
     await screen.findByRole("heading", { name: second.title }),
