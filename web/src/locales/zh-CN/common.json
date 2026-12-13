@@ -1,0 +1,163 @@
+{
+  "title": "墨台",
+  "codes": {
+    "CredentialPatch": {
+      "status": {
+        "active": "已启用",
+        "disabled": "已停用"
+      }
+    },
+    "EntityKind": {
+      "character": "人物",
+      "faction": "势力",
+      "item": "物品",
+      "lore": "设定",
+      "place": "地点"
+    },
+    "Genre": {
+      "alt_history": "架空历史",
+      "angst": "虐文",
+      "apocalypse": "末世",
+      "biography": "传记",
+      "business": "商战",
+      "children": "儿童",
+      "comedy": "喜剧",
+      "crime": "犯罪",
+      "espionage": "谍战",
+      "esports": "电竞",
+      "family": "家庭",
+      "fantasy": "奇幻",
+      "history": "历史",
+      "horror": "恐怖",
+      "infinite_flow": "无限流",
+      "intrigue": "权谋",
+      "lgbtq": "多元性别与情感",
+      "light_novel": "轻小说",
+      "literary": "文学小说",
+      "military": "军事",
+      "mystery": "推理",
+      "other": "其他",
+      "palace": "宫斗",
+      "rebirth": "重生",
+      "romance": "言情",
+      "scifi": "科幻",
+      "sports": "体育",
+      "supernatural": "灵异",
+      "suspense": "悬疑",
+      "sweet_romance": "甜宠",
+      "system": "系统",
+      "thriller": "惊悚",
+      "time_travel": "穿越",
+      "urban": "都市",
+      "workplace": "职场",
+      "wuxia": "武侠",
+      "xianxia": "仙侠",
+      "xuanhuan": "玄幻",
+      "youth": "青春"
+    },
+    "IdeaStatus": {
+      "discarded": "已丢弃",
+      "loose": "待整理"
+    },
+    "ItemState": {
+      "answered": "已回答",
+      "dismissed": "已排除",
+      "fixed": "已处理",
+      "ignored": "已忽略",
+      "open": "待决定",
+      "picked": "已选"
+    },
+    "Message": {
+      "role": {
+        "assistant": "助手",
+        "user": "用户"
+      }
+    },
+    "ProfileInput": {
+      "locale": {
+        "en": "英语",
+        "zh-CN": "简体中文"
+      }
+    },
+    "Provenance": {
+      "artistic_licence": "艺术加工",
+      "extrapolated": "推演所得",
+      "historical": "有史料依据",
+      "invented": "虚构"
+    },
+    "Provider": {
+      "anthropic": "Anthropic",
+      "openai": "OpenAI",
+      "openai_compatible": "兼容 OpenAI"
+    },
+    "ReviewCheck": {
+      "knowledge": "人物所知",
+      "logic": "逻辑",
+      "motive": "动机",
+      "providence": "巧合救场",
+      "setting": "设定"
+    },
+    "Rigour": {
+      "high": "高",
+      "low": "低",
+      "medium": "中"
+    },
+    "RunStatus": {
+      "cancelled": "已取消",
+      "failed": "失败",
+      "interrupted": "已中断",
+      "queued": "排队中",
+      "running": "进行中",
+      "succeeded": "已完成"
+    },
+    "State": {
+      "fixed": "已定",
+      "open": "空缺",
+      "rough": "草拟"
+    },
+    "TargetForm": {
+      "animation": "动画",
+      "audio_drama": "广播剧",
+      "comic": "漫画",
+      "film": "电影",
+      "novel": "小说",
+      "series": "剧集",
+      "short_drama": "短剧",
+      "web_serial": "网络连载"
+    },
+    "TextTier": {
+      "text": {
+        "fast": "文本快档",
+        "strong": "文本强档"
+      }
+    },
+    "Tier": {
+      "fast": "快档",
+      "strong": "强档"
+    },
+    "operations": {
+      "download_api_projects__project_id__export_get": {
+        "parameters": {
+          "format": {
+            "bundle": "项目包",
+            "markdown": "Markdown"
+          },
+          "scope": {
+            "entities": "卡片",
+            "node": "节点",
+            "project": "项目"
+          }
+        }
+      },
+      "list_ideas_api_projects__project_id__ideas_get": {
+        "parameters": {
+          "status": {
+            "all": "全部",
+            "discarded": "已丢弃",
+            "loose": "待整理"
+          }
+        }
+      }
+    }
+  }
+}

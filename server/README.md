@@ -5,6 +5,8 @@ projects and encrypted model credentials, a model router with usage metering,
 project settings and rules, and characters and world entries with version history.
 The API reference is available at `/docs` of a running server.
 
+After changing the API contract, follow the [API file regeneration instructions](../web/README.md#after-changing-the-backend-api).
+
 ## Setup and run
 
 Install Python 3.12 and uv. Run all commands below from `server/`:
