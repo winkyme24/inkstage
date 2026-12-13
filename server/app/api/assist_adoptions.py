@@ -39,8 +39,8 @@ class AdoptionEntry(BaseModel):
     nodes_created: int
     cards_created: int
     pieces_placed: int
-    anchor_fixed: bool
-    gap_replaced: bool
+    anchor_fixed: int
+    gap_replaced: int
 
     @classmethod
     def from_record(
@@ -56,8 +56,10 @@ class AdoptionEntry(BaseModel):
             nodes_created=len(effects.nodes_created),
             cards_created=len(effects.cards_created),
             pieces_placed=len(effects.pieces_placed),
-            anchor_fixed=effects.anchor_fix is not None and effects.anchor_fix.changed,
-            gap_replaced=effects.gap_replaced is not None,
+            anchor_fixed=int(
+                effects.anchor_fix is not None and effects.anchor_fix.changed
+            ),
+            gap_replaced=int(effects.gap_replaced is not None),
         )
 
 

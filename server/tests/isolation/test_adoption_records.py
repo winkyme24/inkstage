@@ -1,16 +1,21 @@
 import json
+from collections.abc import Iterator
+from typing import Any
 from uuid import UUID
 
 import pytest
+from httpx import AsyncClient
 
+from app.ai.router import AiRouter
 from app.core.permissions import Role
 from app.db.base import utc_now
-from app.db.models import OutlineNode
+from app.db.models import AssistAdoption, OutlineNode
 from app.services.assist.adoption_records import project_adoptions
 from app.services.assist.tools import TOOLS
 from app.services.outline import OutlineStore
 from app.services.outline_data import OutlineMove
 from app.services.projects import ProjectChildRepository, project_writer
+from tests.accounts.conftest import AccountFactory
 from tests.accounts.test_auth import login
 from tests.isolation.test_adoption import (
     conflict,
@@ -20,7 +25,7 @@ from tests.isolation.test_adoption import (
     proposal,
 )
 from tests.isolation.test_arrange import gap, ordering, piece, run_arrange
-from tests.isolation.test_assist import ADOPTIONS, project
+from tests.isolation.test_assist import ADOPTIONS, Script, project
 from tests.isolation.test_assist import configured as configured
 from tests.isolation.test_enrich_cast import GAP, figure
 from tests.isolation.test_enrich_cast import run_tool as run_figure
@@ -38,9 +43,10 @@ ADOPTING_TOOLS = (
     "justify",
 )
 BEAT_TOOLS = ("flesh_out", "ground_emotion", "justify")
+type Configured = tuple[UUID, UUID, Script, AiRouter]
 
 
-def test_record_cases_cover_all_adopting_tools():
+def test_record_cases_cover_all_adopting_tools() -> None:
     assert set(ADOPTING_TOOLS) == {
         name
         for name, tool in TOOLS.items()
@@ -48,26 +54,33 @@ def test_record_cases_cover_all_adopting_tools():
     }
 
 
-def created(nodes):
+def created(nodes: list[dict[str, Any]]) -> Iterator[dict[str, object]]:
     for node in nodes:
         yield {"id": node["id"], "revision": node["revision"]}
         yield from created(node["children"])
 
 
-async def records(configured):
+async def records(configured: Configured) -> list[AssistAdoption]:
     owner, project_id, _, ai = configured
     async with ai.meter.read() as session:
         return await project_adoptions(session, owner, project_id).list(limit=None)
 
 
 @pytest.mark.parametrize("tool", ADOPTING_TOOLS)
-async def test_every_adopting_tool_writes_one_record(client, configured, tool, caplog):
+async def test_every_adopting_tool_writes_one_record(
+    client: AsyncClient,
+    configured: Configured,
+    tool: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     caplog.set_level("DEBUG")
     owner, project_id, _, ai = configured
-    left = await make_node(client, project_id, "Left", state="rough")
+    left = await make_node(
+        client, project_id, "Left", state="rough", purpose="Set up the next beat"
+    )
     right = await make_node(client, project_id, "Right")
     span = {"after_id": left, "before_id": right}
-    expected = {
+    expected: dict[str, Any] = {
         "schema_version": 1,
         "nodes_created": [],
         "cards_created": [],
@@ -77,21 +90,24 @@ async def test_every_adopting_tool_writes_one_record(client, configured, tool, c
     }
     if tool == "arrange":
         moved = await make_node(client, project_id, "Loose piece", unplaced=True)
-        moves = [piece(moved, left), gap(moved)]
+        child = await make_node(client, project_id, "Loose detail", unplaced=True)
+        moves = [piece(moved, left), gap(moved), piece(child, parent_id=moved)]
         path, run = await run_arrange(client, configured, [ordering(moves)])
         endpoint = item_path(path, run["items"][0])
         body = {"moves": moves}
         async with ai.meter.read() as session:
             store = await OutlineStore.for_project(session, owner, project_id)
-            order = (await store.get(UUID(moved))).unplaced_order
-        expected["pieces_placed"] = [
-            {
-                "node_id": moved,
-                "effective_revision_before": 1,
-                "revision_after": 2,
-                "unplaced_order_before": order,
-            }
-        ]
+            expected["pieces_placed"] = [
+                {
+                    "node_id": node_id,
+                    "effective_revision_before": 1,
+                    "revision_after": 2,
+                    "unplaced_order_before": (
+                        await store.get(UUID(node_id))
+                    ).unplaced_order,
+                }
+                for node_id in (moved, child)
+            ]
     elif tool == "import_outline":
         endpoint, _, nodes = await import_result(
             client, configured, "Sample record body", [marker("Beat", "Sample record")]
@@ -156,9 +172,13 @@ async def test_every_adopting_tool_writes_one_record(client, configured, tool, c
 
 
 @pytest.mark.parametrize("tool", BEAT_TOOLS)
-async def test_anchor_requests_with_and_without_changes(client, configured, tool):
+async def test_anchor_requests_with_and_without_changes(
+    client: AsyncClient, configured: Configured, tool: str
+) -> None:
     _, project_id, _, _ = configured
-    anchor = await make_node(client, project_id, "Anchor", state="open")
+    anchor = await make_node(
+        client, project_id, "Anchor", state="open", purpose="Set up the next beat"
+    )
     for requested in (False, True, True):
         path, run = await run_tool(
             client, configured, tool, {"node_id": anchor}, options(tool)
@@ -184,7 +204,9 @@ async def test_anchor_requests_with_and_without_changes(client, configured, tool
     assert shared.effects["anchor_fix"] == {"node_id": anchor, "changed": False}
 
 
-async def test_bridge_records_original_gap_neighbours(client, configured):
+async def test_bridge_records_original_gap_neighbours(
+    client: AsyncClient, configured: Configured
+) -> None:
     _, project_id, _, _ = configured
     parent = await make_node(client, project_id, "Parent")
     left = await make_node(client, project_id, "Left", parent_id=parent)
@@ -217,7 +239,9 @@ async def test_bridge_records_original_gap_neighbours(client, configured):
     assert detail.json()["effects"]["gap_replaced"] == expected
 
 
-async def test_whole_outline_enrichment_records_unplaced_nodes(client, configured):
+async def test_whole_outline_enrichment_records_unplaced_nodes(
+    client: AsyncClient, configured: Configured
+) -> None:
     path, run = await run_figure(
         client,
         configured,
@@ -239,8 +263,8 @@ async def test_whole_outline_enrichment_records_unplaced_nodes(client, configure
 
 
 async def test_arrange_can_adopt_picked_item_and_records_empty_ordering(
-    client, configured
-):
+    client: AsyncClient, configured: Configured
+) -> None:
     _, project_id, _, _ = configured
     await make_node(client, project_id, "Loose piece", unplaced=True)
     path, run = await run_arrange(client, configured, [ordering([])])
@@ -267,18 +291,20 @@ async def test_arrange_can_adopt_picked_item_and_records_empty_ordering(
         assert result.status_code == 409
         assert result.json()["error"]["code"] == "assist.already_adopted"
         assert result.json()["error"]["params"] == {"adoption_id": identifier}
-    note = await client.patch(
-        patch_url, json={"state": "picked", "note": "Sample note"}
-    )
+    note = await client.patch(patch_url, json={"note": "Sample note"})
     assert note.status_code == 200
     assert (
         note.json()["adoption_id"] == identifier
         and note.json()["note"] == "Sample note"
     )
+    unchanged = await client.patch(patch_url, json={"state": "picked"})
+    assert unchanged.status_code == 200
     assert (await client.get(path)).json()["items"][0]["adoption_id"] == identifier
 
 
-async def test_legacy_fallback_applies_only_without_any_record(client, configured):
+async def test_legacy_fallback_applies_only_without_any_record(
+    client: AsyncClient, configured: Configured
+) -> None:
     owner, project_id, _, ai = configured
     anchor = await make_node(client, project_id, "Anchor")
     path, items = await proposal(client, configured, {"node_id": anchor})
@@ -324,15 +350,17 @@ async def test_legacy_fallback_applies_only_without_any_record(client, configure
 
 
 async def test_legacy_arrange_with_no_origin_nodes_fails_stale_context(
-    client, configured
-):
+    client: AsyncClient, configured: Configured
+) -> None:
     owner, project_id, _, ai = configured
     loose = await make_node(client, project_id, "Piece", unplaced=True)
     moves = [piece(loose)]
     path, run = await run_arrange(client, configured, [ordering(moves)])
     endpoint = item_path(path, run["items"][0])
     async with project_writer(ai.meter.write, owner, project_id) as (session, row):
-        await OutlineStore(session, row, locked=True).move(UUID(loose), OutlineMove())
+        await OutlineStore(session, row, locked=True).move(
+            UUID(loose), OutlineMove(parent_id=None)
+        )
     assert (
         await client.patch(endpoint.removesuffix("/adopt"), json={"state": "picked"})
     ).status_code == 200
@@ -344,8 +372,11 @@ async def test_legacy_arrange_with_no_origin_nodes_fails_stale_context(
 
 @pytest.mark.parametrize("role", [Role.USER, Role.ADMIN])
 async def test_adoption_reads_are_scoped_and_erasure_keeps_record(
-    client, configured, account_factory, role
-):
+    client: AsyncClient,
+    configured: Configured,
+    account_factory: AccountFactory,
+    role: Role,
+) -> None:
     _, project_id, _, _ = configured
     anchor = await make_node(client, project_id, "Anchor")
     path, items = await proposal(client, configured, {"node_id": anchor})
@@ -366,8 +397,8 @@ async def test_adoption_reads_are_scoped_and_erasure_keeps_record(
         "nodes_created": 1,
         "cards_created": 0,
         "pieces_placed": 0,
-        "anchor_fixed": False,
-        "gap_replaced": False,
+        "anchor_fixed": 0,
+        "gap_replaced": 0,
     }
     before = (await client.get(detail_url)).json()
     assert before == {
@@ -380,9 +411,13 @@ async def test_adoption_reads_are_scoped_and_erasure_keeps_record(
             "gap_replaced": None,
         },
     }
+    [record_before] = await records(configured)
     assert (await client.delete(path)).status_code == 204
     assert (await client.get(collection)).json() == [{**entry, "run_id": None}]
     assert (await client.get(detail_url)).json() == {**before, "run_id": None}
+    [record_after] = await records(configured)
+    assert record_after.effects == record_before.effects
+    assert record_after.updated_at == record_before.updated_at
     assert (
         await client.get(f"{outline_url(project_id)}/{adopted['nodes'][0]['id']}")
     ).status_code == 200
@@ -399,7 +434,9 @@ async def test_adoption_reads_are_scoped_and_erasure_keeps_record(
         assert (await client.get(url)).status_code == 404
 
 
-async def test_bundle_round_trip_leaves_adoption_history_out(client, configured):
+async def test_bundle_round_trip_leaves_adoption_history_out(
+    client: AsyncClient, configured: Configured
+) -> None:
     _, project_id, _, _ = configured
     anchor = await make_node(client, project_id, "Anchor")
     path, items = await proposal(client, configured, {"node_id": anchor})

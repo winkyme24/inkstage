@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self, cast
 from uuid import UUID
 
 from pydantic import Field, model_validator
@@ -297,7 +297,7 @@ async def adopt_nodes(
             fixed = await store.update(anchored.id, OutlinePatch(state="fixed"))
             effects.anchor_fix = AnchorFixed(
                 node_id=fixed.id,
-                state_before=state_before,
+                state_before=cast(Literal["open", "rough"], state_before),
                 effective_revision_before=revision_before,
                 revision_after=fixed.revision,
             )

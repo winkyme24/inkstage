@@ -9,7 +9,7 @@
 ## Scope
 
 1. Implement design sections 1–3. Add `assist_adoptions` in migration `0012`, with a partial unique index for active items on SQLite and PostgreSQL. Every adopting tool writes a versioned record in its adoption transaction, including orderings with no moves. Read a replaced gap's live siblings before creating any nodes. Record every anchor fix request, including when the anchor is already fixed. The recorded effective revision before a change is the current `revision` in this step.
-2. Implement the `assist.already_adopted` rules and `params.adoption_id` from section 5. The legacy fallback applies only to items with no record, including undone records.
+2. Implement the `assist.already_adopted` rules and `params.adoption_id` from section 5. The legacy fallback applies only when the item has never had an adoption record.
 3. Implement sections 6–7. Preserve records on erasure, omit them from bundles, scope reads by owner and project, expose item `adoption_id`, and protect an actively adopted item's state while allowing note edits.
 4. From section 8, add `adoption` to the adopt response, add paged `GET /adoptions` and `GET /adoptions/{id}` without preview, and apply the item PATCH rule. Correct D1 and the already-fixed anchor example in section 9.
 
