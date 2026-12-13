@@ -77,6 +77,30 @@ function SignOut({ perform }: { perform: () => Promise<void> }) {
   );
 }
 
+function RegisteredScreen() {
+  const { t } = useTranslation();
+  const { pathname } = useLocation();
+  return (
+    <RenderBoundary key={pathname}>
+      <Routes>
+        {shellRoutes().map(({ path, Component }) => (
+          <Route key={path} path={path} element={<Component />} />
+        ))}
+        <Route
+          path="*"
+          element={
+            <EmptyState
+              title={t("shell:notFound")}
+              description={t("shell:notFoundHelp")}
+              actions={<Link to={projectsPath}>{t("shell:projects")}</Link>}
+            />
+          }
+        />
+      </Routes>
+    </RenderBoundary>
+  );
+}
+
 function Main({
   children,
   account = false,
