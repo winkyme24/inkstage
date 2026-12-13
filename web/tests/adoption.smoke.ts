@@ -50,8 +50,6 @@ test.afterEach(async ({ page }) => {
     fixtureCredential = undefined;
     expect((await page.request.delete(path)).ok()).toBe(true);
   }
-  const reset = await page.request.patch("/api/me", { data: { locale: "en" } });
-  if (reset.status() !== 401) expect(reset.ok()).toBe(true);
 });
 
 for (const locale of ["zh-CN", "en"] as const) {
@@ -66,16 +64,22 @@ for (const locale of ["zh-CN", "en"] as const) {
     const password = process.env.INKSTAGE_SMOKE_PASSWORD;
     if (!email || !password)
       throw new Error("Smoke account was not configured");
-    expect(
-      (
-        await page.request.post("/api/auth/login", {
-          data: { email: email.replace("@", "+adoption@"), password },
-        })
-      ).ok(),
-    ).toBe(true);
-    expect(
-      (await page.request.patch("/api/me", { data: { locale } })).ok(),
-    ).toBe(true);
+    const login = await page.request.post("/api/auth/login", {
+      data: {
+        email: email.replace("@", `+adoption-${locale.toLowerCase()}@`),
+        password,
+      },
+    });
+    expect(login.status()).toBe(200);
+    const passwordChange = await page.request.post("/api/auth/password", {
+      data: {
+        current_password: password,
+        new_password: `${password}-adoption`,
+      },
+    });
+    expect(passwordChange.status()).toBe(204);
+    const profile = await page.request.patch("/api/me", { data: { locale } });
+    expect(profile.status()).toBe(200);
     const credential = await page.request.post("/api/me/credentials", {
       data: {
         provider: "anthropic",
