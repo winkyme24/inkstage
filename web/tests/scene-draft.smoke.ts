@@ -223,6 +223,26 @@ test("drops stale draft answers while saving a 30,000-character paste", async ({
   await delivered;
   await page.evaluate(() => new Promise(requestAnimationFrame));
   await expect(prose).toHaveValue(clean);
+
+  const replacement = "Street lamps\nThe rain stopped.";
+  await page.evaluate(
+    (text) => navigator.clipboard.writeText(text),
+    replacement.replace("\n", "\v\x07"),
+  );
+  await prose.press("Control+a");
+  await prose.press("Control+v");
+  await expect(prose).toHaveValue(replacement);
+  const readText = async () =>
+    (await (await page.request.get(api)).json()).text;
+  await prose.press("Control+s");
+  await expect.poll(readText).toBe(replacement);
+  await expect(
+    page.getByRole("status").filter({ hasText: /\bSaved\b/u }),
+  ).toBeVisible();
+  await prose.press("Control+z");
+  await expect(prose).toHaveValue(clean);
+  await prose.press("Control+s");
+  await expect.poll(readText).toBe(clean);
 });
 
 test("measures native typing and IME on a growing 30,000-character sheet", async ({
@@ -521,7 +541,7 @@ for (const locale of ["en", "zh-CN"] as const) {
   );
 }
 
-test("keeps a long manuscript on one sheet at both desktop widths", async ({
+test("aligns the rules and keeps the full manuscript sheet editable", async ({
   page,
 }) => {
   test.setTimeout(120_000);
@@ -533,7 +553,58 @@ test("keeps a long manuscript on one sheet at both desktop widths", async ({
   const scene = (await created.json()) as components["schemas"]["SceneDetail"];
   await page.goto(`/p/${project}/scenes/${scene.id}?view=write`);
   const draft = page.getByRole("textbox", { name: "工作稿" });
-  await draft.fill("钟楼里响了一声，推门的人收住了脚步。");
+  const short = "钟楼里响了一声，推门的人收住了脚步。";
+  const viewports = [
+    [1366, 768, 714],
+    [1920, 1080, 850],
+  ] as const;
+  for (const [name, text] of [
+    ["empty", ""],
+    ["short", short],
+  ] as const) {
+    if (text) await draft.fill(text);
+    for (const [width, height] of viewports) {
+      await page.setViewportSize({ width, height });
+      const sheet = await draft.evaluate((node) => {
+        if (!(node instanceof HTMLTextAreaElement)) throw new Error("No draft");
+        node.blur();
+        const growth = node.parentElement!;
+        const paper = growth.parentElement!;
+        const view = paper.parentElement!.getBoundingClientRect();
+        const box = paper.getBoundingClientRect();
+        const fieldStyle = getComputedStyle(node);
+        const shellStyle = getComputedStyle(growth);
+        const background = fieldStyle.backgroundImage;
+        const stops = Array.from(background.matchAll(/([\d.]+)px/g), (match) =>
+          Number(match[1]),
+        );
+        return {
+          x: box.left + 12,
+          y: view.bottom - 8,
+          backgrounds: [shellStyle.backgroundImage, background],
+          period: stops.at(-1),
+          leading: Number.parseFloat(fieldStyle.lineHeight),
+          shellLeading: Number.parseFloat(shellStyle.lineHeight),
+          fonts: [shellStyle.fontSize, fieldStyle.fontSize],
+        };
+      });
+      expect(sheet.backgrounds[0]).toBe("none");
+      expect(sheet.backgrounds[1]).toMatch(/^repeating-linear-gradient\(/u);
+      expect(sheet.period).toBeCloseTo(sheet.leading, 1);
+      expect(sheet.shellLeading).toBe(sheet.leading);
+      expect(sheet.fonts[0]).toBe(sheet.fonts[1]);
+      await page.mouse.click(sheet.x, sheet.y);
+      await expect(draft).toBeFocused();
+      expect(
+        await draft.evaluate((node: HTMLTextAreaElement) => [
+          node.selectionStart,
+          node.selectionEnd,
+        ]),
+      ).toEqual([text.length, text.length]);
+      await draft.evaluate((node: HTMLTextAreaElement) => node.blur());
+      await capture(page, `zh-CN-11-${name}-draft-${width}`);
+    }
+  }
   await confirm(page, labels["zh-CN"].choose);
   const passages = [
     "钟楼里的光刚好照进小窗，桌上的弹簧便亮了起来。她把两只螺丝按长短排在布上，继续拧那颗被油泥遮住的。楼梯下有人敲了两下铜栏，说门口放了一篮梨。",
@@ -557,10 +628,7 @@ test("keeps a long manuscript on one sheet at both desktop widths", async ({
   await draft.press("Control+s");
   await expect(page.getByText(/工作稿与选定正文不同，导出用第/u)).toBeVisible();
 
-  for (const [width, height, measure] of [
-    [1366, 768, 714],
-    [1920, 1080, 850],
-  ] as const) {
+  for (const [width, height, measure] of viewports) {
     await page.setViewportSize({ width, height });
     await draft.press("Control+Home");
     const dimensions = await draft.evaluate((node) => {
