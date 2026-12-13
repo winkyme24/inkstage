@@ -6,34 +6,54 @@ Nothing here is to be implemented until it becomes a numbered task file. The not
 
 ## Next up
 
-### Story-layer design — proposed
-`docs/design/story-layer.md` is written and awaits owner approval. No task may create story tables before it is approved. Its section 9 gives the build order; its section 8 describes an experiment to run after Task 004 and before any task creates `scenes`, `facts` or `knowledge_events`.
+The order of work is in `docs/workflow.md`, "Current sequence". The working scope of this phase, set by the coordinator from the owner's goal of stopping before text becomes pictures, is finished text: a novel and a screenplay.
 
-### Frontend shell and Docker
-Login, settings (keys, usage), project list, playground. `docker compose up` for self-hosting.
+### Make adoption safe
+- **Task 019**: `arrange` context fixes from the PR #47 review. Coordinator review only.
+- **Adoption record and undo**: `docs/design/adoption-undo.md`. Three steps, each one PR with an architect final review. Step 1 also fixes the `picked` defect described in its section 7. Step 2 (undo) is dispatched directly after step 1.
+- **Task 020** (built, PR #50, in review) covers the two items below. Coordinator review only.
+- **Outline writes check the revision.** `PATCH`, move and delete of an outline node take the `revision` the client last saw and answer 409 when the node has changed since, as entity writes already do. Without it, a second tab or a slow screen silently overwrites a newer edit. Required before the outline screen is built.
+- **Export says when a bundle is too large to import.** Import limits the number of records (Task 015) and the file size; export has no limit, so a large project can be exported into a file that cannot be imported again, and the author learns it only at import. The export must still contain everything; it also reports which import limits the file exceeds. This matters more now that an alternative plot line is made by export and import.
 
-### First writing features (phase 1 of the roadmap)
-Project settings, character cards, world entries, idea pool, single-question help, logic and period review, import/export. Depends on the story-layer design.
+### Frontend shell and one-command start
+Login, settings (keys, usage), project list, then the outline screens. Starting the program with one command: a Windows package that needs no Docker comes first, then `docker compose up` for self-hosting. The design is `docs/design/frontend.md` (PR #49, in review). Visual design is done by three models together (`docs/workflow.md`, Roles).
 
-- Cut so far (design §9 step 1, after Task 003): Task 005 project settings and rules, Task 006 entities, Task 007 idea pool.
-- `docs/design/outline-and-assist.md` is **approved** (PR #22). Tasks are cut from its section 16, in eight steps:
-  - Step 1 → **Task 009** outline nodes. Step 2 → **Task 010** export, import and settings `tags` (after Task 009).
-  - Step 3 → **Task 011** (runner, runs and items, context and manifest, `outline_nodes.revision`, the `origin_item_id` key, the `ideas.check` rename and index, `free_question`) and **Task 012** (adoption with the revision check, `import_outline`). Both carry questions for the architect at the top; dispatch after they are answered.
-  - Step 4 → **Task 013** (`bridge`, `justify`, `ground_emotion`, plus §0 from the Task 012 review) and **Task 014** (`enrich_cast`, roster). Prompts written by the architect into the task files before dispatch. Then the owner's trial (design §15).
-  - **Task 015**: Task 010 hardening from the PR #34 review (record limits, `created_at` range, lighter Markdown escaping). Coordinator review only.
-  - Step 4 done (Tasks 013, 014; `enrich_cast` prompt v2 by the architect in PR #40, which lets side-line nodes name the new figure).
-  - **Owner's trial** (design §15) with **Task 016**, an interactive trial script (Chinese prompts, summary without manuscript text) so the trial needs no code. `stress_test` is tried after step 5.
-  - Step 5 → **Task 017** (`stress_test`, `flesh_out`) and **Task 018** (`arrange`, with the explicit order column for unplaced nodes). Prompts and decisions written in by the architect (2026-12-11); ready to dispatch. Task 017 is coordinator review only; Task 018 gets an architect final review.
-  - Step 5 done (Tasks 017, 018). **Task 019**: `arrange` context fixes from the PR #47 review. Coordinator review only.
-  - Steps 6–8 follow the design's order.
+### Minimal writing workbench
+Scenes, versions, choosing, editing and a finished text per scene, without facts or knowledge. Allowed before the extraction experiment, on the conditions in `docs/design/story-layer.md` section 11. Needs the scene-workbench design first (architect). Its first table task also puts scenes, versions and their links to outline nodes into the bundle. Deferred to its first table task: `ideas.placed_scene_id` and the `placed` status.
+
+### Text outputs
+The novel module, then the screenplay module. Each needs a design first: the output-module registry (`extension-points.md` section 4) and the shared grouping of scenes into chapters and episodes (`story-layer.md` section 10, decision 2).
+
+### Extraction experiment
+`docs/design/story-layer.md` section 8. Needs no code. It now gates `facts`, `scene_refs`, `knowledge_events` and `threads`, and the scene status `final`, not the `scenes` table (section 11 of that document).
+
+## Done so far (for orientation; the task files hold the detail)
+
+- `docs/design/story-layer.md` is **approved** (PR #4). Its build-order step 1 is merged: Task 005 project settings and rules, Task 006 entities, Task 007 idea pool.
+- `docs/design/outline-and-assist.md` is **approved** (PR #22). Its build-order steps 1–5 are merged:
+  - Step 1: Task 009 outline nodes. Step 2: Task 010 export, import and settings `tags`; Task 015 hardening.
+  - Step 3: Task 011 (runner, runs and items, context and manifest, `free_question`) and Task 012 (adoption with the revision check, `import_outline`).
+  - Step 4: Task 013 (`bridge`, `justify`, `ground_emotion`) and Task 014 (`enrich_cast`, roster; prompt v2 in PR #40). Task 016 is the interactive trial script.
+  - Step 5: Task 017 (`stress_test`, `flesh_out`) and Task 018 (`arrange`, with the explicit order column for unplaced nodes).
+- Not done from that design: steps 6–8, postponed (see "Decisions made on 2026-12-13").
 - Merging a bundle into an existing project, and importing cards from free text, are left for later.
-- Deferred to the scenes task: `ideas.placed_scene_id` and the `placed` status (no `scenes` table yet).
 
 ### Extension points
-`docs/design/extension-points.md` is **approved** (2026-12-11). Step 1 (loader, routes, features endpoint, isolation registry) is cut together with the frontend shell; step 2 (`Payer`) when work on the hosted service starts. Both get an architect final review.
+`docs/design/extension-points.md` is **approved** (2026-12-11). Step 1 (loader, routes, features endpoint, isolation registry) comes **later than the frontend shell** (decided 2026-12-13): it is built with the first thing that needs an extension, the hosted service or the first closed module. Nothing in this phase is an extension, so the loader would return empty lists and give the author nothing. The shell builds only the two frontend seams now: the navigation registry and the features hook, which answers "nothing registered" without a request. Step 2 (`Payer`) when work on the hosted service starts. Both steps get an architect final review.
 
 ### Background runner for multi-call actions
-In-process asyncio tasks, status in the database, progress over SSE (`AGENTS.md` tech stack). Build it with the first feature that makes several model calls. Its minimal form (polling, no SSE) is specified in `docs/design/outline-and-assist.md` section 10.
+In-process asyncio tasks, status in the database, progress over SSE (`AGENTS.md` tech stack). The minimal form (polling, no SSE) is built (`docs/design/outline-and-assist.md` section 10, Task 011). Progress over SSE comes with the frontend.
+
+## Postponed by the owner on 2026-12-13
+
+### Design steps 6–8 of `outline-and-assist.md`
+`guide` with the genre decision lists; router `avoid`, `review_logic`, `review_period`, reconcile, `verify_idea`; online verification. The design stays approved and unchanged. They are cut after the minimal workbench has been tried on real work, in an order set then.
+
+### Organisations and team work
+Not built now. No change is made to ownership or to the metering tables in preparation: every owned row keeps one user as its owner. When the owner reopens this, it starts with a design in this repository (`extension-points.md` section 6).
+
+### Storyboard, image, audio, video
+Not started in this phase.
 
 ## Later
 
@@ -66,6 +86,30 @@ Built as a closed extension, outside this repository, attached through the `Paye
 
 ### Other capabilities
 Image, audio, video, 3D adapters and their units (`image`, `second`).
+
+## Decisions made on 2026-12-13
+
+By the owner, after a review of the foundation and the overall architecture by three models. The review's conclusion: keep the foundation as built; put the safety of the author's work first; let real work on a real story decide what is built next.
+
+- **Team collaboration is not built now.** See "Organisations and team work" above.
+- **Steps 6–8 of `outline-and-assist.md` are postponed.** A minimal writing workbench comes first and is tried on real work.
+- **An alternative plot line** is handled, for now, by exporting the project and importing it as a new project. No branching inside a project.
+- **This phase ends before text becomes pictures.** Storyboard, image, audio and video are not started. From this goal the coordinator has set the working scope of the phase: finished text, meaning a novel and a screenplay.
+- **Roles and the merge rule** are in `docs/workflow.md`: the coordinator merges once the required review and CI have passed. Designs merge the same way and the coordinator then tells the owner in plain language. Product direction, money, licensing, promises to users, the visual direction and any weakening of a non-negotiable rule in `AGENTS.md` wait for the owner.
+
+By the architect, in the same round (reasons are in the documents named):
+
+- **Adoption gets its own record and an undo** (`docs/design/adoption-undo.md`). Chosen over a general change log and over undo by per-node revision history.
+- **A minimal workbench may create `scenes` and `scene_versions` before the extraction experiment**, on conditions (`story-layer.md` section 11). The experiment is not required before these two tables: neither outcome of the experiment changes those two tables, and the workbench's use supplies the experiment's material.
+- **Outline nodes and scenes are many-to-many**, stored as a link table (`story-layer.md` section 11).
+- **Extension points step 1 comes later than the frontend shell**, with two frontend seams now (see "Extension points").
+- **The Windows package comes before Docker** in the one-command start work.
+- **Not taken up:** moving every id to UUIDv7 and a global increasing clock. They would widen the ordering question instead of settling it, and touch authentication.
+
+Left open, to be decided when cut:
+
+- **A wording edit to an anchor blocks adoption.** Any edit to the anchored node, even a corrected typo, makes every option of an earlier run answer `assist.anchor_changed`, and the author must pay for a new run. Two remedies were proposed: tell fields apart (a change of wording is not a change of place or state), or let the author confirm and adopt anyway, as is already done for changes around the anchor. The architect leans to the second, limited to edits of content: the server cannot judge whether a rewrite is small, the author can, and once undo exists a wrong adoption is cheap to take back. It needs the manifest to record the anchor's parent and neighbours so that a move still refuses. Decide after adoption undo is merged, from how often the trial runs into it.
+- **Test failures on Windows.** Failing tests were reported on Windows, in differing numbers. Reproduce on a clean checkout and find the cause before deciding whether anything in the suite or the code needs to change. CI (Linux, both databases) is green.
 
 ## Decisions made on 2026-12-06 (constraints for the tasks above)
 
@@ -145,8 +189,8 @@ The plan document is at v0.4 and reflects everything above. Where the plan and t
 
 ## Follow-ups from the Task 006 review
 
-In progress:
-- **`usage_events` insert-or-replace hole** (architect, PR #16 review point 2): on SQLite, `REPLACE` with a new `id` and an existing `(call_id, unit)` overwrites a billing line. A small fix PR is under way (branch `fix/usage-events-replace-guard`): migration `0007` recreates the SQLite trigger with `unique_key=("call_id", "unit")`, plus a completeness test derived from model metadata (`AGENTS.md` rule 5). Coordinator review only.
+Done:
+- **`usage_events` insert-or-replace hole** (architect, PR #16 review point 2): fixed by migration `0007`, which recreates the SQLite trigger with `unique_key=("call_id", "unit")`, and by the completeness test derived from model metadata (`AGENTS.md` rule 5).
 
 Later (architect):
 - **Writes without the project lock are possible by construction.** `EntityStore.for_project(lock=False)` returns an object with `create` / `replace` available. The store should remember whether it holds the project lock and refuse writes when it does not. Do it the next time this file is touched (Task 007 or the trash feature).
@@ -171,7 +215,7 @@ Later (coordinator):
 
 ## Follow-ups from the Task 013 review
 
-- **Undo of an adoption that changed the anchor:** deleting every node of an adoption allows adopting the item again, but an adoption that also fixed the anchor (`fix_anchor`) or removed an open gap leaves that change in place. A future "undo adoption" feature should restore the anchor's earlier state too (the anchor-change check then passes again). In particular, if the first adoption replaced an open gap node, that gap is deleted and adopting again answers `assist.anchor_changed`; the undo must bring the gap back before "undo, then adopt again" is complete.
+- **Undo of an adoption that changed the anchor** — **designed**: `docs/design/adoption-undo.md`. Undo restores a fixed anchor's earlier state and brings a replaced gap back, and its section 5 makes "undo, then adopt again" complete. Note the change it makes to today's behaviour: deleting an adoption's nodes by hand no longer makes the item adoptable again; the undo does.
 
 ## To watch in the owner's trial (design §15)
 
