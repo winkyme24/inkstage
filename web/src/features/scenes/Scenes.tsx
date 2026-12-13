@@ -1,0 +1,369 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Link, useNavigate, useParams } from "react-router";
+import { ApiError } from "../../api/errors";
+import { PrimaryAction, QuietAction } from "../../shared/Actions";
+import { DataTable, SelectionList } from "../../shared/Collection";
+import { Notice } from "../../shared/Notice";
+import {
+  EmptyState,
+  ErrorState,
+  LoadingState,
+} from "../../shared/RegionStates";
+import { ProjectPage } from "../../shared/ScreenLayout";
+import { getDraftStore } from "../../shared/draft-store";
+import type { DraftStore } from "../../shared/draft-store";
+import { useApi } from "../../shell/api-context";
+import { useProject } from "../../shell/project-context";
+import { SceneNameDialog } from "./SceneNameDialog";
+import { ScenePlan } from "./ScenePlan";
+import { sceneKeys } from "./keys";
+import {
+  loadOutline,
+  loadScene,
+  loadScenes,
+  moveScene,
+  scenePath,
+} from "./scene-data";
+import type { Placement, Scene, SceneSummary } from "./scene-data";
+import styles from "./Scenes.module.css";
+
+export function Scenes() {
+  const { t } = useTranslation();
+  const api = useApi();
+  const project = useProject();
+  const navigate = useNavigate();
+  const cache = useQueryClient();
+  const { scene: routeScene } = useParams();
+  const [mode, setMode] = useState<"plan" | "order">("plan");
+  const [dialog, setDialog] = useState<"create" | SceneSummary>();
+  const [store, setStore] = useState<DraftStore>();
+  const [movement, setMovement] = useState<string>();
+  const [failure, setFailure] = useState<ApiError>();
+  const [orderSaved, setOrderSaved] = useState(false);
+  useEffect(() => {
+    void getDraftStore().then(setStore);
+  }, []);
+
+  const list = useQuery({
+    queryKey: sceneKeys.list(project.id),
+    queryFn: ({ signal }) => loadScenes(api, project.id, signal),
+  });
+  const scenes = list.data ?? [];
+  const selected = routeScene ?? scenes[0]?.id;
+  const detail = useQuery({
+    queryKey: sceneKeys.detail(project.id, selected ?? ""),
+    enabled: Boolean(selected) && mode === "plan",
+    queryFn: ({ signal }) => loadScene(api, project.id, selected!, signal),
+  });
+  const outline = useQuery({
+    queryKey: sceneKeys.outline(project.id),
+    enabled: Boolean(selected || dialog),
+    queryFn: ({ signal }) => loadOutline(api, project.id, signal),
+  });
+  const placed = scenes.filter(({ narrative_pos }) => narrative_pos !== null);
+  const unplaced = scenes.filter(({ narrative_pos }) => narrative_pos === null);
+
+  function show(id: string) {
+    setMode("plan");
+    void navigate(scenePath(project.id, id));
+  }
+
+  function update(scene: Scene) {
+    cache.setQueryData(sceneKeys.detail(project.id, scene.id), scene);
+    void cache.invalidateQueries({ queryKey: sceneKeys.list(project.id) });
+  }
+
+  async function move(scene: SceneSummary, placement: Placement) {
+    if (movement) return;
+    setMovement(scene.id);
+    setOrderSaved(false);
+    setFailure(undefined);
+    try {
+      update(await moveScene(api, project.id, scene, placement));
+      await cache.invalidateQueries({ queryKey: sceneKeys.list(project.id) });
+      setOrderSaved(true);
+    } catch (error) {
+      if (
+        error instanceof ApiError &&
+        ![
+          "auth.authentication_required",
+          "auth.password_change_required",
+          "auth.origin_not_allowed",
+        ].includes(error.code)
+      ) {
+        setFailure(error);
+        await cache.invalidateQueries({ queryKey: sceneKeys.list(project.id) });
+        await cache.invalidateQueries({
+          queryKey: sceneKeys.detail(project.id, scene.id),
+        });
+      }
+    } finally {
+      setMovement(undefined);
+    }
+  }
+
+  function status(scene: SceneSummary) {
+    if (scene.chosen_version_id) return t("scenes:chosen");
+    return scene.status === "idea"
+      ? t("scenes:notStarted")
+      : t("scenes:inProgress");
+  }
+
+  function rows(items: SceneSummary[], ordered: boolean) {
+    return items.map((scene, index) => ({
+      id: scene.id,
+      title: scene.title,
+      language: project.writing_language,
+      description: (
+        <span className={styles.rowStatus}>
+          {ordered
+            ? t("scenes:orderNumber", { position: index + 1 })
+            : t("scenes:unplaced")}
+          {" · "}
+          {status(scene)}
+          {scene.draft_differs && <span>{t("scenes:draftDiffers")}</span>}
+          {scene.chosen_unfinished && <span>{t("scenes:unfinished")}</span>}
+        </span>
+      ),
+    }));
+  }
+  return (
+    <ProjectPage
+      layout="outline"
+      sidebar={
+        <section
+          className={styles.sidebar}
+          aria-labelledby="scene-reading-order"
+        >
+          <div className={styles.titleLine}>
+            <h2 id="scene-reading-order">{t("scenes:readingOrder")}</h2>
+            <div className={styles.actions}>
+              {scenes.length > 0 && (
+                <QuietAction
+                  onClick={() => {
+                    setMode("order");
+                    setOrderSaved(false);
+                  }}
+                >
+                  {t("scenes:adjust")}
+                </QuietAction>
+              )}
+              <QuietAction
+                disabled={!store}
+                onClick={() => setDialog("create")}
+              >
+                {t("scenes:add")}
+              </QuietAction>
+            </div>
+          </div>
+          {list.isPending ? (
+            <LoadingState />
+          ) : list.error ? (
+            <ErrorState
+              heading="h3"
+              message={list.error.message}
+              retry={() => void list.refetch()}
+            />
+          ) : (
+            <>
+              <SelectionList
+                label={t("scenes:readingOrder")}
+                rows={rows(placed, true)}
+                selectedId={selected}
+                onSelect={show}
+                keyboardNavigation
+                density="compact"
+                empty={<p>{t("scenes:noPlaced")}</p>}
+              />
+              {unplaced.length > 0 && (
+                <section className={styles.unplaced}>
+                  <h3>{t("scenes:unplaced")}</h3>
+                  <SelectionList
+                    label={t("scenes:unplaced")}
+                    rows={rows(unplaced, false)}
+                    selectedId={selected}
+                    onSelect={show}
+                    keyboardNavigation
+                    density="compact"
+                  />
+                </section>
+              )}
+            </>
+          )}
+        </section>
+      }
+    >
+      <div className={styles.main}>
+        {list.isPending ? (
+          <LoadingState />
+        ) : !list.isError && !scenes.length && !routeScene ? (
+          <EmptyState
+            title={t("scenes:firstTitle")}
+            description={t("scenes:firstHelp")}
+            illustrated
+            actions={
+              <PrimaryAction
+                disabled={!store}
+                onClick={() => setDialog("create")}
+              >
+                {t("scenes:newScene")}
+              </PrimaryAction>
+            }
+          />
+        ) : mode === "order" ? (
+          <section className={styles.order}>
+            <div className={styles.titleLine}>
+              <h1>{t("scenes:adjust")}</h1>
+              <QuietAction onClick={() => setMode("plan")}>
+                {t("scenes:done")}
+              </QuietAction>
+            </div>
+            <p>{t("scenes:orderHelp")}</p>
+            {failure && <Notice tone="warning">{failure.message}</Notice>}
+            {orderSaved && <span role="status">{t("patterns:saved")}</span>}
+            <DataTable
+              caption={t("scenes:readingOrder")}
+              captionStyle="hidden"
+              compact
+              rows={[...placed, ...unplaced]}
+              rowId={(scene) => scene.id}
+              columns={[
+                {
+                  id: "position",
+                  label: t("scenes:position"),
+                  kind: "number",
+                  cell: (scene) =>
+                    scene.narrative_pos === null
+                      ? t("scenes:unplaced")
+                      : placed.indexOf(scene) + 1,
+                },
+                {
+                  id: "scene",
+                  label: t("scenes:sceneName"),
+                  kind: "rowHeader",
+                  cell: (scene) => (
+                    <span lang={project.writing_language}>{scene.title}</span>
+                  ),
+                },
+                { id: "status", label: t("scenes:status"), cell: status },
+                {
+                  id: "actions",
+                  label: t("scenes:actions"),
+                  kind: "actions",
+                  cell: (scene) => {
+                    const index = placed.indexOf(scene);
+                    return (
+                      <div className={styles.actions}>
+                        {index > 0 && (
+                          <QuietAction
+                            onClick={() =>
+                              void move(scene, {
+                                placed: true,
+                                before_id: placed[index - 1]!.id,
+                              })
+                            }
+                            disabled={Boolean(movement)}
+                            aria-label={t("scenes:moveUpNamed", {
+                              title: scene.title,
+                            })}
+                          >
+                            {t("scenes:moveUp")}
+                          </QuietAction>
+                        )}
+                        {index >= 0 && index < placed.length - 1 && (
+                          <QuietAction
+                            onClick={() =>
+                              void move(scene, {
+                                placed: true,
+                                before_id: placed[index + 2]?.id ?? null,
+                              })
+                            }
+                            disabled={Boolean(movement)}
+                            aria-label={t("scenes:moveDownNamed", {
+                              title: scene.title,
+                            })}
+                          >
+                            {t("scenes:moveDown")}
+                          </QuietAction>
+                        )}
+                        <QuietAction
+                          disabled={Boolean(movement)}
+                          onClick={() =>
+                            void move(scene, { placed: index < 0 })
+                          }
+                          aria-label={
+                            index < 0
+                              ? t("scenes:placeNamed", { title: scene.title })
+                              : t("scenes:unplaceNamed", { title: scene.title })
+                          }
+                        >
+                          {index < 0
+                            ? t("scenes:placeInOrder")
+                            : t("scenes:takeOut")}
+                        </QuietAction>
+                      </div>
+                    );
+                  },
+                },
+              ]}
+            />
+          </section>
+        ) : detail.error ? (
+          <ErrorState
+            message={detail.error.message}
+            retry={() => void detail.refetch()}
+          />
+        ) : !detail.data || !store ? (
+          selected ? (
+            <LoadingState />
+          ) : null
+        ) : (
+          <>
+            <div className={styles.planLinks}>
+              <QuietAction onClick={() => setDialog(detail.data!)}>
+                {t("scenes:rename")}
+              </QuietAction>
+            </div>
+            {outline.error && (
+              <ErrorState
+                heading="h3"
+                message={outline.error.message}
+                retry={() => void outline.refetch()}
+              />
+            )}
+            <ScenePlan
+              key={detail.data.id}
+              scene={detail.data}
+              store={store}
+              nodes={outline.data ?? []}
+              onSaved={update}
+            />
+          </>
+        )}
+      </div>
+      {dialog && store && (
+        <SceneNameDialog
+          key={dialog === "create" ? "create" : dialog.id}
+          project={project.id}
+          existing={dialog === "create" ? undefined : dialog}
+          placed={placed}
+          nodes={outline.data ?? []}
+          store={store}
+          close={() => setDialog(undefined)}
+          saved={(scene) => {
+            const created = dialog === "create";
+            update(scene);
+            setDialog(undefined);
+            if (created) show(scene.id);
+          }}
+          inspect={() => void list.refetch()}
+        />
+      )}
+      {routeScene && detail.error && (
+        <Link to={scenePath(project.id)}>{t("scenes:back")}</Link>
+      )}
+    </ProjectPage>
+  );
+}
