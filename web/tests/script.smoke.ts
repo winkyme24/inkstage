@@ -117,6 +117,13 @@ test("adapts a screenplay once, protects prose, checks changes and exports", asy
     await expect(page.getByRole("region", { name: "选定正文" })).toContainText(
       "旗绳绷紧了。",
     );
+    const order = await page
+      .getByRole("navigation", { name: "剧本阅读顺序" })
+      .boundingBox();
+    const source = await page
+      .getByRole("region", { name: "选定正文" })
+      .boundingBox();
+    expect(order && source && order.x + order.width <= source.x).toBe(true);
     await capture(page, "01-unadapted-1366");
     await page.getByRole("button", { name: "改编接下来十场" }).click();
     const dialog = page.getByRole("dialog");
@@ -150,9 +157,9 @@ test("adapts a screenplay once, protects prose, checks changes and exports", asy
       return route.abort("failed");
     });
     await dialog.getByRole("button", { name: "已到预算的场也改编" }).click();
-    await expect(
-      page.getByRole("region", { name: "正在改编 · 尚未选定" }),
-    ).toBeVisible();
+    const arriving = page.getByRole("region", { name: "正在改编 · 尚未选定" });
+    await expect(arriving).toBeVisible();
+    await arriving.scrollIntoViewIfNeeded();
     await capture(page, "12-ten-running-1366");
     const result = page.getByRole("region", { name: "改编结果" });
     await expect(result).toBeVisible({ timeout: 40_000 });
