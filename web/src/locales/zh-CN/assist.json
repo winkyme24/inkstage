@@ -65,6 +65,7 @@
   "undoAnchorGone": "原节点已不在脉络中。",
   "originalGap": "原来的空缺",
   "undoGapKept": "「{{title}}」保持现状。",
+  "undoGapStays": "原来的空缺保持现状。",
   "undoGapGone": "「{{title}}」已无法恢复。",
   "undoGapElsewhere": "将「{{title}}」放回另一个位置。",
   "undoGapRestored": "放回「{{title}}」。",

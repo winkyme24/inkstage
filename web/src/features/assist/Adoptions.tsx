@@ -310,10 +310,7 @@ function AdoptionReview({
               retry={() => void detail.refetch()}
             />
           )}
-          {(conflict || kept) && (
-            <Notice tone="warning">{t("assist:undoKeptHelp")}</Notice>
-          )}
-          {preview ? (
+          {preview && conflict ? (
             <UndoEffects
               result={preview}
               index={index}
@@ -325,12 +322,58 @@ function AdoptionReview({
               }}
               gapId={detail.data?.effects.gap_replaced?.node_id}
             />
+          ) : preview ? (
+            <UndoConfirmation
+              preview={preview}
+              index={index}
+              language={language}
+            />
           ) : (
             <p>{t("assist:undoNoPreview")}</p>
           )}
         </ConfirmDialog>
       )}
     </div>
+  );
+}
+
+function UndoConfirmation({
+  preview,
+  index,
+  language,
+}: {
+  preview: UndoPreview;
+  index: NodeIndex;
+  language: string;
+}) {
+  const { t } = useTranslation();
+  const kept = preview.effects.filter(
+    ({ status, kind }) =>
+      status === "changed" && kind !== "anchor" && kind !== "gap",
+  );
+  const removed = preview.effects.filter(
+    ({ status, kind }) =>
+      status === "untouched" && (kind === "node" || kind === "card"),
+  ).length;
+  return (
+    <>
+      {kept.length ? (
+        <Notice tone="warning">
+          {t("assist:undoKeptHelp")}
+          <ul>
+            {kept.map(({ id, reason }) => (
+              <li key={id} lang={language}>
+                {(id && index.get(id)?.title) || t("assist:unknownEffect")}
+                {" · "}
+                {reason && effectReason(reason, t)}
+              </li>
+            ))}
+          </ul>
+        </Notice>
+      ) : null}
+      <p>{t("assist:undoWillRemove", { count: removed })}</p>
+      {preview.gap === "kept" && <p>{t("assist:undoGapStays")}</p>}
+    </>
   );
 }
 
@@ -389,7 +432,7 @@ function UndoEffects({
     ({ replacing_adoption_id }) => Boolean(replacing_adoption_id),
   )?.replacing_adoption_id;
   const destination = result.gap_destination;
-  const gapLabel = gapId ? name(gapId) : t("assist:originalGap");
+  const gapLabel = (gapId && titles.get(gapId)) || t("assist:originalGap");
   return (
     <div className={styles.effects}>
       <div className={styles.columns}>
