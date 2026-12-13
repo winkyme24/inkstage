@@ -6,6 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import COOKIE_NAME, CurrentUser
 from app.core.config import Locale, Settings
@@ -78,6 +79,13 @@ async def login(
     if user is None or not valid or user.status != Status.ACTIVE:
         raise AppError("auth.invalid_credentials", 401)
     await throttle.clear(data.email, reservation)
+    start_session(session, response, settings, user)
+    return UserOutput.model_validate(user)
+
+
+def start_session(
+    session: AsyncSession, response: Response, settings: Settings, user: User
+) -> None:
     token = secrets.token_urlsafe(32)
     ttl = settings.session_ttl_days * 24 * 60 * 60
     session.add(
@@ -96,7 +104,6 @@ async def login(
         samesite="lax",
         path="/",
     )
-    return UserOutput.model_validate(user)
 
 
 @router.get("/api/auth/me")
