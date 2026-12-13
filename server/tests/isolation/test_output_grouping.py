@@ -254,6 +254,36 @@ def test_moved_continuation_becomes_an_ordinary_join():
     assert changes[1].other_scene_id == two.id
 
 
+def test_opening_scene_hands_both_starts_to_its_chapter():
+    previous, opener, follower, next_chapter = before = reading(4)
+    marks = by_id(
+        mark(opener, "volume", heading="Own chapter", volume_heading="Own volume"),
+        mark(follower, "join"),
+        mark(next_chapter, "chapter"),
+    )
+    history = {}
+    after = [previous, follower, next_chapter]
+    changes = revise_grouping("novel", opener.id, before, after, marks, history)
+    assert codes(changes) == ["chapter_transferred"]
+    assert marks[follower.id].start == "volume"
+    assert marks[follower.id].heading == "Own chapter"
+    assert marks[follower.id].volume_heading == "Own volume"
+    changes = revise_grouping("novel", opener.id, after, before, marks, history)
+    assert codes(changes) == ["chapter_restored", "volume_restored"]
+    assert chapters(before, marks, "novel")[next_chapter.id].volume == opener.id
+
+
+def test_new_scene_joins_between_members_of_a_chapter():
+    first, second, inserted = reading(3)
+    before = [first, second]
+    marks = by_id(mark(first, "chapter", title="Named chapter"), mark(second, "join"))
+    after = [first, inserted, second]
+    changes = revise_grouping("novel", inserted.id, before, after, marks, {})
+    assert codes(changes) == ["scene_joined"]
+    assert changes[0].chapter == "Named chapter"
+    assert chapters(after, marks, "novel")[inserted.id].first == first.id
+
+
 async def test_scene_routes_return_notices_and_update_layout_revision(
     app, client, configured
 ):

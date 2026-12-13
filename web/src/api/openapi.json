@@ -11874,13 +11874,8 @@
             "name": "format",
             "required": false,
             "schema": {
-              "default": "prose",
-              "enum": [
-                "prose",
-                "screenplay"
-              ],
-              "title": "Format",
-              "type": "string"
+              "$ref": "#/components/schemas/VersionFormat",
+              "default": "prose"
             }
           }
         ],
@@ -12125,13 +12120,8 @@
             "name": "format",
             "required": false,
             "schema": {
-              "default": "prose",
-              "enum": [
-                "prose",
-                "screenplay"
-              ],
-              "title": "Format",
-              "type": "string"
+              "$ref": "#/components/schemas/VersionFormat",
+              "default": "prose"
             }
           }
         ],
@@ -12187,13 +12177,8 @@
             "name": "format",
             "required": false,
             "schema": {
-              "default": "prose",
-              "enum": [
-                "prose",
-                "screenplay"
-              ],
-              "title": "Format",
-              "type": "string"
+              "$ref": "#/components/schemas/VersionFormat",
+              "default": "prose"
             }
           }
         ],
@@ -12339,13 +12324,8 @@
             "name": "format",
             "required": false,
             "schema": {
-              "default": "prose",
-              "enum": [
-                "prose",
-                "screenplay"
-              ],
-              "title": "Format",
-              "type": "string"
+              "$ref": "#/components/schemas/VersionFormat",
+              "default": "prose"
             }
           }
         ],
@@ -12401,13 +12381,8 @@
             "name": "format",
             "required": false,
             "schema": {
-              "default": "prose",
-              "enum": [
-                "prose",
-                "screenplay"
-              ],
-              "title": "Format",
-              "type": "string"
+              "$ref": "#/components/schemas/VersionFormat",
+              "default": "prose"
             }
           }
         ],
@@ -12475,13 +12450,8 @@
             "name": "format",
             "required": false,
             "schema": {
-              "default": "prose",
-              "enum": [
-                "prose",
-                "screenplay"
-              ],
-              "title": "Format",
-              "type": "string"
+              "$ref": "#/components/schemas/VersionFormat",
+              "default": "prose"
             }
           }
         ],
@@ -12748,13 +12718,8 @@
             "name": "format",
             "required": false,
             "schema": {
-              "default": "prose",
-              "enum": [
-                "prose",
-                "screenplay"
-              ],
-              "title": "Format",
-              "type": "string"
+              "$ref": "#/components/schemas/VersionFormat",
+              "default": "prose"
             }
           }
         ],
@@ -12814,13 +12779,8 @@
             "name": "format",
             "required": false,
             "schema": {
-              "default": "prose",
-              "enum": [
-                "prose",
-                "screenplay"
-              ],
-              "title": "Format",
-              "type": "string"
+              "$ref": "#/components/schemas/VersionFormat",
+              "default": "prose"
             }
           }
         ],
@@ -12924,13 +12884,8 @@
             "name": "format",
             "required": false,
             "schema": {
-              "default": "prose",
-              "enum": [
-                "prose",
-                "screenplay"
-              ],
-              "title": "Format",
-              "type": "string"
+              "$ref": "#/components/schemas/VersionFormat",
+              "default": "prose"
             }
           }
         ],
@@ -12999,13 +12954,8 @@
             "name": "format",
             "required": false,
             "schema": {
-              "default": "prose",
-              "enum": [
-                "prose",
-                "screenplay"
-              ],
-              "title": "Format",
-              "type": "string"
+              "$ref": "#/components/schemas/VersionFormat",
+              "default": "prose"
             }
           }
         ],
@@ -13071,13 +13021,8 @@
             "name": "format",
             "required": false,
             "schema": {
-              "default": "prose",
-              "enum": [
-                "prose",
-                "screenplay"
-              ],
-              "title": "Format",
-              "type": "string"
+              "$ref": "#/components/schemas/VersionFormat",
+              "default": "prose"
             }
           }
         ],

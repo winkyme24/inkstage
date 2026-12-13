@@ -232,6 +232,14 @@ async def test_bundle_v3_keeps_layouts_formats_and_source(
         assert (await bundle_for(session, project)).scenes[0].erased_source_ids == (
             [fetched_source.id] if erased_source else []
         )
+        await store.delete(scene.id, scene.revision)
+        await prose.erase_deleted_scene(scene.id, revision=scene.revision)
+        assert not await prose.history(scene.id, deleted=True)
+        assert not await screenplay.history(scene.id, deleted=True)
+        assert not (await prose.get_draft(scene.id, deleted=True)).text
+        assert not (await screenplay.get_draft(scene.id, deleted=True)).text
+        cleared = await SceneAdaptations(session, project).get(scene.id)
+        assert cleared.chosen_version_id is cleared.checked_version_id is None
 
 
 @pytest.mark.parametrize("format_version", [1, 2])
@@ -291,3 +299,24 @@ async def test_output_migration_preserves_existing_scene_choices(
             )
             == 1
         )
+
+
+async def test_output_migration_refuses_to_drop_new_layout_data(
+    app, configured, settings
+):
+    async with writer(app, configured) as (session, project):
+        await OutputLayouts(session, project).save(
+            "novel",
+            LayoutSettings(note="Invented note"),
+            [],
+            0,
+        )
+    config = Config(str(SERVER_DIR / "alembic.ini"))
+    with pytest.MonkeyPatch.context() as env:
+        env.setenv("INKSTAGE_DATABASE_URL", settings.database_url)
+        env.setenv("INKSTAGE_DATA_DIR", str(settings.data_dir))
+        with pytest.raises(RuntimeError, match="Downgrade would discard"):
+            await to_thread(command.downgrade, config, "0015")
+    async with writer(app, configured) as (session, project):
+        layout = await OutputLayouts(session, project).get("novel")
+        assert layout.settings.note == "Invented note"

@@ -5788,7 +5788,7 @@ export interface operations {
         parameters: {
             query?: {
                 scene_id?: string[] | null;
-                format?: "prose" | "screenplay";
+                format?: components["schemas"]["VersionFormat"];
             };
             header?: never;
             path: {
@@ -5925,7 +5925,7 @@ export interface operations {
     choose_version_api_projects__project_id__scenes__scene_id__chosen_put: {
         parameters: {
             query?: {
-                format?: "prose" | "screenplay";
+                format?: components["schemas"]["VersionFormat"];
             };
             header?: never;
             path: {
@@ -5964,7 +5964,7 @@ export interface operations {
         parameters: {
             query?: {
                 deleted?: boolean;
-                format?: "prose" | "screenplay";
+                format?: components["schemas"]["VersionFormat"];
             };
             header?: never;
             path: {
@@ -6035,7 +6035,7 @@ export interface operations {
         parameters: {
             query?: {
                 deleted?: boolean;
-                format?: "prose" | "screenplay";
+                format?: components["schemas"]["VersionFormat"];
             };
             header?: never;
             path: {
@@ -6069,7 +6069,7 @@ export interface operations {
     save_draft_api_projects__project_id__scenes__scene_id__draft_put: {
         parameters: {
             query?: {
-                format?: "prose" | "screenplay";
+                format?: components["schemas"]["VersionFormat"];
             };
             header?: never;
             path: {
@@ -6107,7 +6107,7 @@ export interface operations {
     replace_draft_api_projects__project_id__scenes__scene_id__draft_replace_post: {
         parameters: {
             query?: {
-                format?: "prose" | "screenplay";
+                format?: components["schemas"]["VersionFormat"];
             };
             header?: never;
             path: {
@@ -6252,7 +6252,7 @@ export interface operations {
         parameters: {
             query?: {
                 deleted?: boolean;
-                format?: "prose" | "screenplay";
+                format?: components["schemas"]["VersionFormat"];
             };
             header?: never;
             path: {
@@ -6286,7 +6286,7 @@ export interface operations {
     keep_version_api_projects__project_id__scenes__scene_id__versions_post: {
         parameters: {
             query?: {
-                format?: "prose" | "screenplay";
+                format?: components["schemas"]["VersionFormat"];
             };
             header?: never;
             path: {
@@ -6334,7 +6334,7 @@ export interface operations {
         parameters: {
             query?: {
                 deleted?: boolean;
-                format?: "prose" | "screenplay";
+                format?: components["schemas"]["VersionFormat"];
             };
             header?: never;
             path: {
@@ -6369,7 +6369,7 @@ export interface operations {
     erase_version_api_projects__project_id__scenes__scene_id__versions__version_id__delete: {
         parameters: {
             query?: {
-                format?: "prose" | "screenplay";
+                format?: components["schemas"]["VersionFormat"];
             };
             header?: never;
             path: {
@@ -6402,7 +6402,7 @@ export interface operations {
     patch_version_note_api_projects__project_id__scenes__scene_id__versions__version_id__patch: {
         parameters: {
             query?: {
-                format?: "prose" | "screenplay";
+                format?: components["schemas"]["VersionFormat"];
             };
             header?: never;
             path: {

@@ -278,7 +278,7 @@ async def list_scenes(store: ReadStore, deleted: bool = False) -> list[SceneSumm
 async def assembly_report(
     store: ReadStore,
     scene_id: Annotated[list[UUID] | None, Query()] = None,
-    format: VersionFormat = "prose",
+    format: Annotated[VersionFormat, Query()] = "prose",
 ) -> AssemblyReport:
     selected = set(scene_id) if scene_id is not None else None
     return (await assemble_scenes(store, selected=selected, format=format)).report
@@ -359,7 +359,7 @@ async def get_draft(
     scene_id: UUID,
     store: ReadStore,
     deleted: bool = False,
-    format: VersionFormat = "prose",
+    format: Annotated[VersionFormat, Query()] = "prose",
 ) -> DraftResponse:
     return draft_response(
         await SceneVersions(store, format).get_draft(scene_id, deleted=deleted)
@@ -368,7 +368,10 @@ async def get_draft(
 
 @router.put("/{scene_id}/draft")
 async def save_draft(
-    scene_id: UUID, data: SaveDraft, store: WriteStore, format: VersionFormat = "prose"
+    scene_id: UUID,
+    data: SaveDraft,
+    store: WriteStore,
+    format: Annotated[VersionFormat, Query()] = "prose",
 ) -> DraftResponse:
     return draft_response(
         await SceneVersions(store, format).save_draft(scene_id, data.revision, data)
@@ -380,7 +383,7 @@ async def replace_draft(
     scene_id: UUID,
     data: DraftVersionSource | DraftTextSource,
     store: WriteStore,
-    format: VersionFormat = "prose",
+    format: Annotated[VersionFormat, Query()] = "prose",
 ) -> ConflictReplacement | DraftResponse:
     versions = SceneVersions(store, format)
     if isinstance(data, DraftVersionSource):
@@ -407,7 +410,7 @@ async def list_versions(
     scene_id: UUID,
     store: ReadStore,
     deleted: bool = False,
-    format: VersionFormat = "prose",
+    format: Annotated[VersionFormat, Query()] = "prose",
 ) -> list[VersionSummary]:
     rows = await SceneVersions(store, format).history(
         scene_id, deleted=deleted, include_content=False
@@ -425,7 +428,7 @@ async def keep_version(
     data: DraftRevisionRequest | KeepConflictText,
     store: WriteStore,
     response: Response,
-    format: VersionFormat = "prose",
+    format: Annotated[VersionFormat, Query()] = "prose",
 ) -> VersionSummary | EmptyConflictArchive:
     versions = SceneVersions(store, format)
     if isinstance(data, KeepConflictText):
@@ -446,7 +449,7 @@ async def get_version(
     version_id: UUID,
     store: ReadStore,
     deleted: bool = False,
-    format: VersionFormat = "prose",
+    format: Annotated[VersionFormat, Query()] = "prose",
 ) -> VersionDetail:
     return version_detail(
         await SceneVersions(store, format).get_version(
@@ -461,7 +464,7 @@ async def patch_version_note(
     version_id: UUID,
     data: NotePatch,
     store: WriteStore,
-    format: VersionFormat = "prose",
+    format: Annotated[VersionFormat, Query()] = "prose",
 ) -> VersionSummary:
     return VersionSummary.model_validate(
         await SceneVersions(store, format).set_note(
@@ -472,7 +475,10 @@ async def patch_version_note(
 
 @router.delete("/{scene_id}/versions/{version_id}", status_code=204)
 async def erase_version(
-    scene_id: UUID, version_id: UUID, store: WriteStore, format: VersionFormat = "prose"
+    scene_id: UUID,
+    version_id: UUID,
+    store: WriteStore,
+    format: Annotated[VersionFormat, Query()] = "prose",
 ) -> None:
     await SceneVersions(store, format).erase_version(scene_id, version_id)
 
@@ -482,7 +488,7 @@ async def choose_version(
     scene_id: UUID,
     data: VersionChoice | DraftRevisionRequest,
     store: WriteStore,
-    format: VersionFormat = "prose",
+    format: Annotated[VersionFormat, Query()] = "prose",
 ) -> SceneDetail:
     versions = SceneVersions(store, format)
     if isinstance(data, VersionChoice):
@@ -498,7 +504,7 @@ async def clear_choice(
     scene_id: UUID,
     store: WriteStore,
     deleted: bool = False,
-    format: VersionFormat = "prose",
+    format: Annotated[VersionFormat, Query()] = "prose",
 ) -> SceneDetail:
     return await detail(
         store,

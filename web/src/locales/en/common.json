@@ -220,6 +220,7 @@
       "author": "Written by me",
       "edited": "Edited",
       "generated": "Generated",
+      "imported": "Imported",
       "mixed": "Mixed"
     },
     "SavedAs": {
@@ -228,7 +229,27 @@
       "chosen": "Chosen",
       "conflict": "Saved from a conflict",
       "generated": "Generated",
+      "imported": "Saved from an import",
       "kept": "Kept"
+    },
+    "LayoutChangeCode": {
+      "break_added": "A scene break was added",
+      "chapter_changed": "Chapter membership changed",
+      "chapter_restored": "Chapter start restored",
+      "chapter_transferred": "Chapter start moved",
+      "scene_joined": "Scene joined a chapter",
+      "volume_changed": "Volume membership changed",
+      "volume_empty": "Volume has no chapters",
+      "volume_restored": "Volume start restored",
+      "volume_transferred": "Volume start moved"
+    },
+    "OutputForm": {
+      "novel": "Novel",
+      "screenplay": "Screenplay"
+    },
+    "VersionFormat": {
+      "prose": "Prose",
+      "screenplay": "Screenplay"
     },
     "ContextCutKind": {
       "cast": "Cast",
