@@ -55,6 +55,7 @@ jobs:
             -c "ALTER SYSTEM SET log_min_duration_statement = '500ms'" \
             -c 'ALTER SYSTEM SET log_parameter_max_length = 0' \
             -c "ALTER SYSTEM SET session_preload_libraries = 'auto_explain'" \
+            -c "LOAD 'auto_explain'" \
             -c "ALTER SYSTEM SET auto_explain.log_min_duration = '500ms'" \
             -c 'ALTER SYSTEM SET auto_explain.log_parameter_max_length = 0' \
             -c 'ALTER SYSTEM SET auto_explain.log_analyze = on' \
