@@ -64,7 +64,12 @@
     "ExportScope": {
       "entities": "Cards",
       "node": "Outline node",
-      "project": "Project"
+      "project": "Project",
+      "scenes": "Scenes"
+    },
+    "Flavour": {
+      "expected": "Expected",
+      "surprise": "Surprise"
     },
     "FigureKind": {
       "character": "Character",
@@ -211,6 +216,28 @@
       "running": "Running",
       "succeeded": "Succeeded"
     },
+    "Origin": {
+      "author": "Written by me",
+      "edited": "Edited",
+      "generated": "Generated",
+      "mixed": "Mixed"
+    },
+    "SavedAs": {
+      "base": "Saved as the base of a call",
+      "before_replace": "Saved before replacement",
+      "chosen": "Chosen",
+      "conflict": "Saved from a conflict",
+      "generated": "Generated",
+      "kept": "Kept"
+    },
+    "SceneStatus": {
+      "draft": "Draft",
+      "idea": "Idea"
+    },
+    "Size": {
+      "standard": "Standard",
+      "wide": "Wide"
+    },
     "State": {
       "fixed": "Fixed",
       "open": "Open",
@@ -226,6 +253,12 @@
       "max_tokens": "Output limit reached",
       "stop": "Stop sequence reached",
       "refusal": "Refused"
+    },
+    "Stop": {
+      "cancelled": "Cancelled",
+      "failed": "Failed",
+      "interrupted": "Interrupted",
+      "max_tokens": "Output limit reached"
     },
     "TargetForm": {
       "animation": "Animation",

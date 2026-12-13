@@ -64,7 +64,12 @@
     "ExportScope": {
       "entities": "卡片",
       "node": "节点",
-      "project": "项目"
+      "project": "项目",
+      "scenes": "场景"
+    },
+    "Flavour": {
+      "expected": "预期",
+      "surprise": "意外"
     },
     "FigureKind": {
       "character": "人物",
@@ -211,6 +216,28 @@
       "running": "进行中",
       "succeeded": "已完成"
     },
+    "Origin": {
+      "author": "我写的",
+      "edited": "改过的",
+      "generated": "生成的",
+      "mixed": "拼稿"
+    },
+    "SavedAs": {
+      "base": "存为调用底稿",
+      "before_replace": "替换前存档",
+      "chosen": "已选定",
+      "conflict": "冲突时存档",
+      "generated": "生成",
+      "kept": "已留存"
+    },
+    "SceneStatus": {
+      "draft": "草稿",
+      "idea": "构想"
+    },
+    "Size": {
+      "standard": "够用",
+      "wide": "多给一些"
+    },
     "State": {
       "fixed": "已定",
       "open": "空缺",
@@ -226,6 +253,12 @@
       "max_tokens": "已达到输出上限",
       "stop": "已遇到停止标记",
       "refusal": "模型拒绝回答"
+    },
+    "Stop": {
+      "cancelled": "已取消",
+      "failed": "失败",
+      "interrupted": "已中断",
+      "max_tokens": "已达到输出上限"
     },
     "TargetForm": {
       "animation": "动画",
