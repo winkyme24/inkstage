@@ -49,11 +49,6 @@
   font-size: var(--scene-small-label);
 }
 
-.writingAvailability {
-  color: var(--color-text-muted);
-  font-size: var(--scene-small-label);
-}
-
 .reviewField {
   border-block-start: var(--border-width) solid var(--color-border);
   padding-block-start: var(--space-2);

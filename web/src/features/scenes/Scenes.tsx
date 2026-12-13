@@ -48,7 +48,8 @@ export function Scenes() {
   const cache = useQueryClient();
   const { scene: routeScene } = useParams();
   const [search] = useSearchParams();
-  const writing = search.get("view") === "write";
+  const comparing = search.get("view") === "compare";
+  const writing = comparing || search.get("view") === "write";
   const [mode, setMode] = useState<"plan" | "order" | "deleted">(
     search.get("view") === "deleted" ? "deleted" : "plan",
   );
@@ -532,6 +533,16 @@ export function Scenes() {
             store={store}
             onPlan={() => show(detail.data!.id)}
             onSceneSaved={update}
+            comparing={comparing}
+            readingOrder={scenes}
+            onCompareScene={(id) =>
+              void navigate(scenePath(project.id, id) + "?view=compare")
+            }
+            onWrite={() =>
+              void navigate(
+                scenePath(project.id, detail.data!.id) + "?view=write",
+              )
+            }
             sceneRefreshNotice={
               detail.error && (
                 <Notice
@@ -591,6 +602,11 @@ export function Scenes() {
               onWrite={() =>
                 void navigate(
                   scenePath(project.id, detail.data!.id) + "?view=write",
+                )
+              }
+              onCompare={() =>
+                void navigate(
+                  scenePath(project.id, detail.data!.id) + "?view=compare",
                 )
               }
             />

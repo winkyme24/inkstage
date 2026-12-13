@@ -123,6 +123,20 @@ class CallBlock:
     base_text: str | None = field(default=None, repr=False)
 
 
+def scene_context_digest(
+    common: tuple[ContextBlock, ...], calls: tuple[CallBlock, ...]
+) -> str:
+    return hash_text(
+        ":".join(hash_text(block.content) for block in common)
+        + ":"
+        + ":".join(
+            hash_text(block.content)
+            for call in calls
+            for block in call.blocks or (call.block,)
+        )
+    )
+
+
 @dataclass(frozen=True)
 class PreparedScene:
     common: tuple[ContextBlock, ...] = field(repr=False)
@@ -811,6 +825,7 @@ def build_context(
     )
     preview = ContextSizePreview(
         context_size=size,
+        context_digest=scene_context_digest(common, calls),
         limit=limits.total,
         available=available,
         common_characters=sum(len(item.content) for item in common),
