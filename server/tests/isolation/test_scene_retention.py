@@ -105,7 +105,7 @@ async def test_small_bundle_keeps_once_chosen_and_noted_versions(app, configured
         noted, _, _ = await generated(session, project, scene, text="Text with note")
         chosen, _, _ = await generated(session, project, scene, text="Past choice")
         await generated(session, project, scene, text="Untouched generation")
-        await versions.set_note(scene.id, noted.id, "Invented note")
+        await versions.set_note(scene.id, noted.id, "Invented note", expected_note=None)
         await versions.choose(scene.id, chosen.id)
         await versions.choose(scene.id, None)
         await versions.replace_draft(scene.id, 0, from_version=chosen.id)
@@ -317,8 +317,9 @@ async def test_empty_draft_is_not_archived(app, configured):
             await versions.snapshot_draft(scene.id, 1, "kept")
         await versions.replace_draft(scene.id, 1, mixed=DraftText(text="New draft"))
         assert not await versions.history(scene.id)
-        saved = await versions.resolve_conflict(
+        saved, archived = await versions.resolve_conflict(
             scene.id, 2, DraftText(text=""), keep_mine=False
         )
+        assert archived is None
         assert (saved.text, saved.revision) == ("New draft", 2)
         assert not await versions.history(scene.id)

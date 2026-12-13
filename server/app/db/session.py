@@ -74,6 +74,15 @@ async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
 SessionDependency = Annotated[AsyncSession, Depends(get_session, scope="function")]
 
 
+async def begin_read_snapshot(session: AsyncSession) -> None:
+    if session.get_bind().dialect.name == "postgresql":
+        # The authentication read may already have opened a transaction.
+        await session.commit()
+        await session.connection(
+            execution_options={"isolation_level": "REPEATABLE READ"}
+        )
+
+
 @asynccontextmanager
 async def write_session(request: Request) -> AsyncIterator[AsyncSession]:
     factory: async_sessionmaker[AsyncSession] = request.app.state.write_session_factory

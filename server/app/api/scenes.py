@@ -1,0 +1,437 @@
+from collections.abc import AsyncIterator
+from datetime import datetime
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Query, Request, Response
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.core.auth import CurrentUser
+from app.core.user_text import STORED_TEXT
+from app.db.models import Scene, SceneDraft, SceneVersion
+from app.db.session import SessionDependency, begin_read_snapshot
+from app.db.types import nusd_to_usd_str
+from app.services.entity_data import RevisionNumber, StrictFields, invalid_field
+from app.services.projects import project_repository, project_writer
+from app.services.scene_assembly import AssemblyReport, assemble_scenes
+from app.services.scene_data import (
+    CastEntry,
+    DraftRevision,
+    DraftText,
+    Flavour,
+    MissingSceneCards,
+    Origin,
+    SavedAs,
+    SceneBrief,
+    SceneManifest,
+    SceneNote,
+    ScenePlan,
+    ScenePlanPatch,
+    SceneStatus,
+    Stop,
+    VersionText,
+)
+from app.services.scene_versions import SceneVersions
+from app.services.scenes import SceneStore
+
+router = APIRouter(prefix="/api/projects/{project_id}/scenes")
+
+
+class SceneSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    title: str
+    narrative_pos: int | None
+    status: SceneStatus
+    chosen_version_id: UUID | None
+    revision: int
+    created_at: datetime
+    updated_at: datetime
+    deleted_at: datetime | None
+    outline_node_ids: list[UUID] = Field(default_factory=list)
+    draft_differs: bool = False
+    chosen_unfinished: bool = False
+
+
+class SceneDetail(SceneSummary):
+    place_id: UUID | None
+    brief: SceneBrief
+    cast: list[CastEntry]
+    missing_cards: MissingSceneCards
+    budget_usd: str | None
+
+
+class VersionSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    scene_id: UUID
+    origin: Origin
+    saved_as: SavedAs
+    parent_ids: list[UUID]
+    flavour: Flavour | None
+    title: str | None
+    char_count: int
+    stop: Stop | None
+    note: str | None
+    created_at: datetime
+    run_id: UUID | None
+
+
+class VersionDetail(VersionSummary):
+    content: VersionText
+    manifest: SceneManifest | None
+
+
+class DraftResponse(DraftText):
+    model_config = ConfigDict(from_attributes=True)
+
+    revision: DraftRevision
+    updated_at: datetime | None
+
+
+class ConflictReplacement(DraftResponse):
+    archived_version_id: UUID | None
+
+
+class Placement(StrictFields):
+    placed: bool = False
+    before_id: UUID | None = None
+
+
+class SceneCreate(ScenePlan):
+    placement: Placement = Field(default_factory=Placement)
+
+
+class SceneFromNode(StrictFields):
+    node_id: UUID
+
+
+class ScenePatch(ScenePlanPatch):
+    revision: RevisionNumber
+
+
+class SceneRevision(StrictFields):
+    revision: RevisionNumber
+
+
+class SceneMove(Placement, SceneRevision):
+    placed: bool
+
+
+class SaveDraft(DraftText):
+    revision: DraftRevision
+
+
+class DraftRevisionRequest(StrictFields):
+    draft_revision: DraftRevision
+
+
+class DraftVersionSource(StrictFields):
+    revision: DraftRevision
+    version_id: UUID
+
+
+class DraftTextSource(SaveDraft):
+    resolve_conflict: bool = False
+
+
+class KeepConflictText(DraftRevisionRequest, DraftText):
+    pass
+
+
+class VersionChoice(StrictFields):
+    version_id: UUID
+
+
+class NotePatch(StrictFields):
+    note: SceneNote | None
+    expected_note: Annotated[str, Field(max_length=200)] | None
+
+
+class EmptyConflictArchive(StrictFields):
+    archived_version_id: None = None
+
+
+def validate_plan_notes(brief: SceneBrief | None, cast: list[CastEntry] | None) -> None:
+    if brief is not None and len(brief.notes) > 30_000:
+        raise invalid_field("body.brief.notes", "string_too_long")
+    for index, member in enumerate(cast or []):
+        if member.note is not None and len(member.note) > 2_000:
+            raise invalid_field(f"body.cast.{index}.note", "string_too_long")
+
+
+async def read_store(
+    project_id: UUID, user: CurrentUser, session: SessionDependency
+) -> SceneStore:
+    await begin_read_snapshot(session)
+    return SceneStore(
+        session, await project_repository(session, user.id).get(project_id)
+    )
+
+
+async def write_store(
+    project_id: UUID, user: CurrentUser, request: Request, session: SessionDependency
+) -> AsyncIterator[SceneStore]:
+    await session.commit()
+    async with project_writer(
+        request.app.state.write_session_factory, user.id, project_id
+    ) as (
+        writer,
+        project,
+    ):
+        yield SceneStore(writer, project)
+
+
+ReadStore = Annotated[SceneStore, Depends(read_store)]
+WriteStore = Annotated[SceneStore, Depends(write_store, scope="function")]
+
+
+async def detail(store: SceneStore, scene: Scene) -> SceneDetail:
+    deleted = scene.deleted_at is not None
+    plan, missing_cards = await store.plan_with_missing(scene.id, deleted=deleted)
+    report = (await assemble_scenes(store, selected={scene.id}, deleted=deleted)).report
+    return SceneDetail(
+        **SceneSummary.model_validate(scene).model_dump(
+            exclude={"outline_node_ids", "draft_differs", "chosen_unfinished"}
+        ),
+        outline_node_ids=plan.outline_node_ids,
+        draft_differs=bool(report.draft_differs),
+        chosen_unfinished=bool(report.unfinished),
+        place_id=plan.place_id,
+        cast=plan.cast,
+        missing_cards=missing_cards,
+        brief=plan.brief,
+        budget_usd=nusd_to_usd_str(scene.budget_nusd)
+        if scene.budget_nusd is not None
+        else None,
+    )
+
+
+def version_detail(row: SceneVersion) -> VersionDetail:
+    return VersionDetail(
+        **VersionSummary.model_validate(row).model_dump(),
+        content=VersionText.model_validate(row.content, context=STORED_TEXT),
+        manifest=SceneManifest.model_validate(row.manifest) if row.manifest else None,
+    )
+
+
+def draft_response(draft: SceneDraft | None) -> DraftResponse:
+    if draft is None:
+        return DraftResponse(text="", revision=0, updated_at=None)
+    return DraftResponse.model_validate(draft, context=STORED_TEXT)
+
+
+@router.get("")
+async def list_scenes(store: ReadStore, deleted: bool = False) -> list[SceneSummary]:
+    rows = await store.list_scenes(deleted=deleted)
+    identifiers = {row.id for row in rows}
+    if not identifiers:
+        return []
+    links = await store.outline_links(identifiers)
+    report = (await assemble_scenes(store, deleted=deleted)).report
+    differs = set(report.draft_differs)
+    unfinished = set(report.unfinished)
+    return [
+        SceneSummary.model_validate(row).model_copy(
+            update={
+                "outline_node_ids": links.get(row.id, []),
+                "draft_differs": row.id in differs,
+                "chosen_unfinished": row.id in unfinished,
+            }
+        )
+        for row in rows
+    ]
+
+
+@router.get("/assembly")
+async def assembly_report(
+    store: ReadStore, scene_id: Annotated[list[UUID] | None, Query()] = None
+) -> AssemblyReport:
+    selected = set(scene_id) if scene_id is not None else None
+    return (await assemble_scenes(store, selected=selected)).report
+
+
+@router.post("", status_code=201)
+async def create_scene(
+    store: WriteStore, data: SceneCreate | SceneFromNode
+) -> SceneDetail:
+    if isinstance(data, SceneFromNode):
+        return await detail(store, await store.create_from_node(data.node_id))
+    validate_plan_notes(data.brief, data.cast)
+    row = await store.create(
+        data, place=data.placement.placed, before_id=data.placement.before_id
+    )
+    return await detail(store, row)
+
+
+@router.get("/{scene_id}")
+async def get_scene(
+    scene_id: UUID, store: ReadStore, deleted: bool = False
+) -> SceneDetail:
+    return await detail(
+        store, await (store.trash if deleted else store.live).get(scene_id)
+    )
+
+
+@router.patch("/{scene_id}")
+async def patch_scene(
+    scene_id: UUID, data: ScenePatch, store: WriteStore
+) -> SceneDetail:
+    validate_plan_notes(data.brief, data.cast)
+    return await detail(store, await store.patch_plan(scene_id, data.revision, data))
+
+
+@router.post("/{scene_id}/move")
+async def move_scene(scene_id: UUID, data: SceneMove, store: WriteStore) -> SceneDetail:
+    return await detail(
+        store,
+        await store.move(
+            scene_id, data.revision, place=data.placed, before_id=data.before_id
+        ),
+    )
+
+
+@router.delete("/{scene_id}", status_code=204)
+async def delete_scene(
+    scene_id: UUID,
+    revision: Annotated[int, Query(ge=1, le=2**31 - 1)],
+    store: WriteStore,
+) -> None:
+    await store.delete(scene_id, revision)
+
+
+@router.post("/{scene_id}/restore")
+async def restore_scene(
+    scene_id: UUID, data: SceneRevision, store: WriteStore
+) -> SceneDetail:
+    return await detail(store, await store.restore(scene_id, revision=data.revision))
+
+
+@router.post("/{scene_id}/erase", status_code=204)
+async def erase_scene(scene_id: UUID, data: SceneRevision, store: WriteStore) -> None:
+    await SceneVersions(store).erase_deleted_scene(scene_id, revision=data.revision)
+
+
+@router.get("/{scene_id}/draft")
+async def get_draft(
+    scene_id: UUID, store: ReadStore, deleted: bool = False
+) -> DraftResponse:
+    return draft_response(
+        await SceneVersions(store).get_draft(scene_id, deleted=deleted)
+    )
+
+
+@router.put("/{scene_id}/draft")
+async def save_draft(
+    scene_id: UUID, data: SaveDraft, store: WriteStore
+) -> DraftResponse:
+    return draft_response(
+        await SceneVersions(store).save_draft(scene_id, data.revision, data)
+    )
+
+
+@router.post("/{scene_id}/draft/replace")
+async def replace_draft(
+    scene_id: UUID, data: DraftVersionSource | DraftTextSource, store: WriteStore
+) -> ConflictReplacement | DraftResponse:
+    versions = SceneVersions(store)
+    if isinstance(data, DraftVersionSource):
+        return draft_response(
+            await versions.replace_draft(
+                scene_id, data.revision, from_version=data.version_id
+            )
+        )
+    if data.resolve_conflict:
+        draft, archived = await versions.resolve_conflict(
+            scene_id, data.revision, data, keep_mine=True
+        )
+        return ConflictReplacement(
+            **draft_response(draft).model_dump(),
+            archived_version_id=archived.id if archived is not None else None,
+        )
+    return draft_response(
+        await versions.replace_draft(scene_id, data.revision, mixed=data)
+    )
+
+
+@router.get("/{scene_id}/versions")
+async def list_versions(
+    scene_id: UUID, store: ReadStore, deleted: bool = False
+) -> list[VersionSummary]:
+    rows = await SceneVersions(store).history(
+        scene_id, deleted=deleted, include_content=False
+    )
+    return [VersionSummary.model_validate(row) for row in rows]
+
+
+@router.post(
+    "/{scene_id}/versions",
+    status_code=201,
+    responses={200: {"model": EmptyConflictArchive}},
+)
+async def keep_version(
+    scene_id: UUID,
+    data: DraftRevisionRequest | KeepConflictText,
+    store: WriteStore,
+    response: Response,
+) -> VersionSummary | EmptyConflictArchive:
+    versions = SceneVersions(store)
+    if isinstance(data, KeepConflictText):
+        _, row = await versions.resolve_conflict(
+            scene_id, data.draft_revision, data, keep_mine=False
+        )
+        if row is None:
+            response.status_code = 200
+            return EmptyConflictArchive()
+    else:
+        row = await versions.snapshot_draft(scene_id, data.draft_revision, "kept")
+    return VersionSummary.model_validate(row)
+
+
+@router.get("/{scene_id}/versions/{version_id}")
+async def get_version(
+    scene_id: UUID, version_id: UUID, store: ReadStore, deleted: bool = False
+) -> VersionDetail:
+    return version_detail(
+        await SceneVersions(store).get_version(scene_id, version_id, deleted=deleted)
+    )
+
+
+@router.patch("/{scene_id}/versions/{version_id}")
+async def patch_version_note(
+    scene_id: UUID, version_id: UUID, data: NotePatch, store: WriteStore
+) -> VersionSummary:
+    return VersionSummary.model_validate(
+        await SceneVersions(store).set_note(
+            scene_id, version_id, data.note, expected_note=data.expected_note
+        )
+    )
+
+
+@router.delete("/{scene_id}/versions/{version_id}", status_code=204)
+async def erase_version(scene_id: UUID, version_id: UUID, store: WriteStore) -> None:
+    await SceneVersions(store).erase_version(scene_id, version_id)
+
+
+@router.put("/{scene_id}/chosen")
+async def choose_version(
+    scene_id: UUID, data: VersionChoice | DraftRevisionRequest, store: WriteStore
+) -> SceneDetail:
+    versions = SceneVersions(store)
+    if isinstance(data, VersionChoice):
+        scene = await versions.choose(scene_id, data.version_id)
+    else:
+        await versions.choose_draft(scene_id, data.draft_revision)
+        scene = await store.live.get(scene_id)
+    return await detail(store, scene)
+
+
+@router.delete("/{scene_id}/chosen")
+async def clear_choice(
+    scene_id: UUID, store: WriteStore, deleted: bool = False
+) -> SceneDetail:
+    return await detail(
+        store, await SceneVersions(store).choose(scene_id, None, deleted=deleted)
+    )
