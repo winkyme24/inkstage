@@ -2845,6 +2845,8 @@ export interface components {
             call_id: string;
             /** Cost Usd */
             cost_usd: string | null;
+            /** Proxy Reached */
+            proxy_reached?: boolean | null;
             stop_reason: components["schemas"]["StopReason"];
             /** Text */
             text: string;

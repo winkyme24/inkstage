@@ -37,6 +37,7 @@ class Settings(BaseSettings):
         default=None, min_length=32, repr=False, exclude=True
     )
     allow_private_base_urls: bool = False
+    outbound_proxy: HttpUrl | None = Field(default=None, repr=False, exclude=True)
     session_ttl_days: int = Field(default=30, ge=1)
     login_max_failures: int = Field(default=5, ge=1)
     allowed_origins: tuple[str, ...] = ()
@@ -56,6 +57,18 @@ class Settings(BaseSettings):
             or url.fragment is not None
         ):
             raise ValueError("Public URL must be an HTTP or HTTPS origin")
+        return url
+
+    @field_validator("outbound_proxy")
+    @classmethod
+    def validate_outbound_proxy(cls, url: HttpUrl | None) -> HttpUrl | None:
+        if url is not None and (
+            url.path != "/"
+            or url.query is not None
+            or url.fragment is not None
+            or url.port == 0
+        ):
+            raise ValueError("Outbound proxy must be an HTTP or HTTPS proxy origin")
         return url
 
     @property
