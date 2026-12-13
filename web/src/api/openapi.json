@@ -1986,6 +1986,16 @@
               }
             ]
           },
+          "names": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Names",
+            "type": "object"
+          },
           "nodes_created": {
             "items": {
               "format": "uuid",
@@ -2008,7 +2018,8 @@
           "cards_created",
           "pieces_placed",
           "anchor_id",
-          "gap_replaced"
+          "gap_replaced",
+          "names"
         ],
         "title": "EffectIds",
         "type": "object"

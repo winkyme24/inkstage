@@ -4,6 +4,7 @@ import asyncio
 import os
 import socket
 import sys
+from importlib import import_module
 from tempfile import TemporaryDirectory
 
 import uvicorn
@@ -13,12 +14,17 @@ from alembic.config import Config
 from app.cli import execute, parser
 from app.core.config import SERVER_DIR, Settings
 from app.core.crypto import generate_master_key
+from tests.adoption_smoke_fixture import AdoptionSmokeAdapter
 
 
 class SmokeServer(uvicorn.Server):
     async def startup(self, sockets: list[socket.socket] | None = None) -> None:
         await super().startup(sockets)
         if self.started:
+            if "--setup" not in sys.argv:
+                import_module("app.main").app.state.ai.adapters = {
+                    "anthropic": AdoptionSmokeAdapter(),
+                }
             label = (
                 "Inkstage setup smoke" if "--setup" in sys.argv else "Inkstage smoke"
             )
@@ -72,6 +78,13 @@ def main() -> None:
         if not setup:
             args = parser().parse_args(["create-admin", "--email", email])
             asyncio.run(execute(args, Settings(), password))
+            local, domain = email.split("@", 1)
+            for locale in ("en", "zh-cn"):
+                adoption_email = f"{local}+adoption-{locale}@{domain}"
+                adoption_args = parser().parse_args(
+                    ["create-user", "--email", adoption_email, "--role", "user"]
+                )
+                asyncio.run(execute(adoption_args, Settings(), password))
         SmokeServer(uvicorn.Config("app.main:app", access_log=False)).run(
             sockets=[listener]
         )

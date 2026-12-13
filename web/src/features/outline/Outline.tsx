@@ -1007,9 +1007,18 @@ export function Outline() {
           illustrated
           standalone
           actions={
-            <PrimaryAction onClick={() => begin({ kind: "create" })}>
-              {t("outline:addFirst")}
-            </PrimaryAction>
+            <>
+              <PrimaryAction
+                onClick={() =>
+                  setParams({ help: "start", tool: "import_outline" })
+                }
+              >
+                {t("assist:pasteOutline")}
+              </PrimaryAction>
+              <QuietAction onClick={() => begin({ kind: "create" })}>
+                {t("outline:addFirst")}
+              </QuietAction>
+            </>
           }
         />
       );
