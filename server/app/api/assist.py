@@ -1,15 +1,17 @@
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Request
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.ai.metering import load_usage, summary_total
+from app.ai.types import Tier
 from app.api.outline import TreeNode, tree_node
 from app.core.auth import CurrentUser
+from app.core.errors import error_message
 from app.db.models import AssistAdoption, AssistItem, AssistRun, ModelCall
 from app.db.session import SessionDependency
 from app.services.assist.adoption import Adoption, adopt_item
@@ -19,6 +21,7 @@ from app.services.assist.runs import (
     ACTIVE,
     AssistService,
     ItemPatch,
+    ItemState,
     RunCreate,
     RunStatus,
     create_run,
@@ -28,10 +31,41 @@ from app.services.assist.runs import (
     project_runs,
     run_items,
 )
+from app.services.assist.tools import TOOLS, AnchorKind, ItemKind, ToolCode
 from app.services.outline import OutlineStore
 from app.services.projects import project_repository, project_writer
 
 router = APIRouter(prefix="/api/projects/{project_id}/assist/runs")
+tools_router = APIRouter(prefix="/api/assist")
+
+
+class ToolOutput(BaseModel):
+    tool: ToolCode
+    anchors: list[AnchorKind]
+    tier: Tier
+    ready: bool
+
+
+@tools_router.get("/tools")
+async def list_tools(
+    request: Request, user: CurrentUser, session: SessionDependency
+) -> list[ToolOutput]:
+    ai = service(request).ai
+    readiness = {
+        (tier, role): await ai.has_usable_pair(session, user.id, tier, role)
+        for tier, role in dict.fromkeys(
+            (tool.tier, tool.role) for tool in TOOLS.values()
+        )
+    }
+    return [
+        ToolOutput(
+            tool=cast(ToolCode, code),
+            anchors=sorted(tool.anchors),
+            tier=tool.tier,
+            ready=readiness[tool.tier, tool.role],
+        )
+        for code, tool in TOOLS.items()
+    ]
 
 
 class ItemOutput(BaseModel):
@@ -40,9 +74,16 @@ class ItemOutput(BaseModel):
     id: UUID
     run_id: UUID
     position: int
-    kind: str
-    content: dict[str, object]
-    state: str
+    kind: ItemKind
+    content: dict[str, object] = Field(
+        description="See Answer or OptionContent for free_question, OptionContent for "
+        "bridge and ground_emotion, JustifyContent for justify, GapReading or "
+        "FigureContent for enrich_cast, FindingContent for stress_test, "
+        "FleshOutContent for flesh_out, Ordering for arrange, and "
+        "ImportedOutlineContent for import_outline. Erased items can contain "
+        "an empty object."
+    )
+    state: ItemState
     note: str | None
     agreement: str | None
     unanchored: bool
@@ -96,7 +137,7 @@ class RunOutput(BaseModel):
 
     id: UUID
     project_id: UUID
-    tool: str
+    tool: ToolCode
     status: RunStatus
     step: str | None
     anchor: dict[str, object]
@@ -106,6 +147,7 @@ class RunOutput(BaseModel):
     manifest: dict[str, object]
     independence: str | None
     error_code: str | None
+    error_message: str | None
     partial: bool
     action_id: UUID
     created_at: datetime
@@ -114,14 +156,19 @@ class RunOutput(BaseModel):
     entity_ids: list[UUID]
 
     @classmethod
-    def from_run(cls, run: AssistRun) -> "RunOutput":
+    def from_run(cls, run: AssistRun, request: Request) -> "RunOutput":
         values = {
             name: getattr(run, name)
             for name in cls.model_fields
-            if name != "entity_ids"
+            if name not in {"entity_ids", "error_message"}
         }
         payload = dict(run.input)
         values.update(input=payload, entity_ids=payload.pop("entity_ids", []))
+        values["error_message"] = (
+            error_message(request, run.error_code)
+            if run.error_code is not None
+            else None
+        )
         return cls.model_validate(values)
 
 
@@ -156,15 +203,16 @@ async def enqueue(
     async with assist.ai.meter.write.begin() as writer:
         run = await create_run(writer, user.id, project_id, data)
     assist.runner.spawn(run.id, assist.execute(user.id, project_id, run.id))
-    return RunOutput.from_run(run)
+    return RunOutput.from_run(run, request)
 
 
 @router.get("")
 async def list_runs(
     project_id: UUID,
+    request: Request,
     user: CurrentUser,
     session: SessionDependency,
-    tool: str | None = None,
+    tool: Annotated[ToolCode | str | None, Query()] = None,
     status: RunStatus | None = None,
     session_id: UUID | None = None,
     offset: Annotated[int, Query(ge=0)] = 0,
@@ -181,12 +229,16 @@ async def list_runs(
     rows = await project_runs(session, user.id, project_id).list(
         limit=limit, offset=offset, newest_first=True, extra=tuple(filters)
     )
-    return [RunOutput.from_run(row) for row in rows]
+    return [RunOutput.from_run(row, request) for row in rows]
 
 
 @router.get("/{run_id}")
 async def show(
-    project_id: UUID, run_id: UUID, user: CurrentUser, session: SessionDependency
+    project_id: UUID,
+    run_id: UUID,
+    request: Request,
+    user: CurrentUser,
+    session: SessionDependency,
 ) -> RunDetail:
     run = await visible_run(session, user.id, project_id, run_id)
     items = await run_items(session, run).list(
@@ -195,7 +247,7 @@ async def show(
     records = await load_usage(session, user.id, ModelCall.action_id == run.action_id)
     return RunDetail.model_validate(
         {
-            **RunOutput.from_run(run).model_dump(),
+            **RunOutput.from_run(run, request).model_dump(),
             **summary_total(records),
             "items": await item_outputs(session, run, items),
         }
@@ -214,7 +266,7 @@ async def cancel(
     await session.commit()
     if run.status in ACTIVE:
         run = await service(request).cancel(user.id, project_id, run_id)
-    return RunOutput.from_run(run)
+    return RunOutput.from_run(run, request)
 
 
 @router.patch("/{run_id}/items/{item_id}")

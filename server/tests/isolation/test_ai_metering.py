@@ -115,30 +115,81 @@ async def test_playground_metering_and_no_content_leaks(
     )
     assert reply.status_code == 200, reply.text
     data = reply.json()
-    assert data["text"] == "invented-response-marker"
-    assert data["usage"] == OBSERVED.model_dump()
-    assert data["cost_usd"] == "0.000000004"
+    assert data == {
+        "text": "invented-response-marker",
+        "stop_reason": "end",
+        "usage": OBSERVED.model_dump(),
+        "cost_usd": "0.000000004",
+        "action_id": data["action_id"],
+        "call_id": data["call_id"],
+    }
+    costs = {
+        "call_count": 1,
+        "cost_usd": "0.000000004",
+        "known_cost_usd": "0.000000004",
+        "unknown_cost_calls": 0,
+    }
     action = (await client.get(f"/api/me/usage/actions/{data['action_id']}")).json()
-    assert action["status"] == "succeeded" and action["call_count"] == 1
-    assert action["cost_usd"] == data["cost_usd"]
-    assert action["calls"][0]["id"] == data["call_id"]
-    lines = {line["unit"]: line for line in action["calls"][0]["usage"]}
+    expected_action = {
+        **costs,
+        "id": data["action_id"],
+        "project_id": None,
+        "type": "playground",
+        "status": "succeeded",
+        "created_at": action["created_at"],
+        "finished_at": action["finished_at"],
+    }
+    assert (await client.get("/api/me/usage/actions")).json() == [expected_action]
+    assert action["created_at"].endswith("Z") and action["finished_at"].endswith("Z")
+    (call,) = action["calls"]
+    assert action == {
+        **expected_action,
+        "calls": [
+            {
+                "id": data["call_id"],
+                "action_id": data["action_id"],
+                "project_id": None,
+                "provider": "anthropic",
+                "model": "sample",
+                "credential_id": str(key),
+                "role": None,
+                "streamed": False,
+                "attempt": 1,
+                "status": "ok",
+                "error_class": None,
+                "latency_ms": call["latency_ms"],
+                "provider_request_id": None,
+                "created_at": call["created_at"],
+                "token_reasoning": 1,
+                "cost_usd": "0.000000004",
+                "usage_reported": True,
+                "usage": call["usage"],
+            }
+        ],
+    }
+    lines = {line["unit"]: line for line in call["usage"]}
     assert lines["token_in"] == {
         "unit": "token_in",
         "quantity": 1,
         "unit_price_per_million": "0.0005",
         "cost_usd": "0.000000001",
     }
-    assert lines["token_out"]["cost_usd"] == "0.000000003"
-    assert "token_reasoning" not in lines
+    assert lines["token_out"] == {
+        "unit": "token_out",
+        "quantity": 2,
+        "unit_price_per_million": "0.00125",
+        "cost_usd": "0.000000003",
+    }
+    assert set(lines) == {"token_in", "token_out"}
+    month = utc_now().strftime("%Y-%m")
     summary = (
-        await client.get(
-            "/api/me/usage/summary", params={"month": utc_now().strftime("%Y-%m")}
-        )
+        await client.get("/api/me/usage/summary", params={"month": month})
     ).json()
-    assert summary["credentials"][0]["credential_id"] == str(key)
-    assert summary["models"][0]["model"] == "sample"
-    assert summary["models"][0]["cost_usd"] == data["cost_usd"]
+    assert summary == {
+        "month": month,
+        "credentials": [{**costs, "credential_id": str(key)}],
+        "models": [{**costs, "provider": "anthropic", "model": "sample"}],
+    }
     async with engine.connect() as connection:
         stored = repr(
             [

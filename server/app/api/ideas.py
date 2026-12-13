@@ -69,7 +69,7 @@ WriteStore = Annotated[IdeaStore, Depends(write_store, scope="function")]
 async def list_ideas(
     request: Request,
     store: ReadStore,
-    status: StatusFilter = "loose",
+    status: Annotated[StatusFilter, Query()] = "loose",
     tag: Annotated[list[Tag] | None, Query()] = None,
     q: Annotated[UserText, Query(max_length=4000)] = "",
     offset: Offset = 0,

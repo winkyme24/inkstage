@@ -26,6 +26,7 @@ from app.services.outline_data import MAX_DEPTH, OutlinePatch, Placement
 from app.services.projects import ProjectChildRepository
 
 type UndoEffectKind = Literal["node", "card", "piece", "anchor", "gap"]
+type EffectStatus = Literal["untouched", "changed", "gone"]
 type UndoEffectReason = Literal[
     "edited", "moved", "has_children", "referenced", "replaced"
 ]
@@ -48,7 +49,7 @@ class KeptEffect(Effect):
 class EffectPreview(Effect):
     id: UUID | None
     kind: UndoEffectKind
-    status: Literal["untouched", "changed", "gone"]
+    status: EffectStatus
     reason: UndoEffectReason | None = None
     replacing_adoption_id: UUID | None = None
 

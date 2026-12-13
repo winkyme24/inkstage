@@ -110,8 +110,12 @@ class CredentialCreate(CredentialFields):
     priority: Priority = 0
 
 
+type CredentialPatchStatus = Literal["active", "disabled"]
+type CredentialStatus = Literal["active", "disabled", "invalid"]
+
+
 class CredentialPatch(CredentialFields):
-    status: Literal["active", "disabled"] | None = None
+    status: CredentialPatchStatus | None = None
     key: PastedKey | None = None
 
     @model_validator(mode="after")
@@ -124,14 +128,14 @@ class CredentialPatch(CredentialFields):
 
 class CredentialOutput(BaseModel):
     id: UUID
-    provider: str
+    provider: Provider
     label: str
     base_url: str | None
     masked_key: str
     tier_models: dict[str, str] | None
     priority: int
     monthly_cap_usd: str | None
-    status: str
+    status: CredentialStatus
     created_at: datetime
     cap_unreliable: bool = False
     unreadable: bool
@@ -151,13 +155,13 @@ class CredentialOutput(BaseModel):
             unreadable=decrypt_key(row.encrypted_key, keyring) is None,
             priced=priced_tiers(row, prices),
             id=row.id,
-            provider=row.provider,
+            provider=cast(Provider, row.provider),
             label=row.label,
             base_url=row.base_url,
             masked_key="…" + row.key_last4,
             tier_models=row.tier_models,
             priority=row.priority,
-            status=row.status,
+            status=cast(CredentialStatus, row.status),
             created_at=row.created_at,
             monthly_cap_usd=(
                 nusd_to_usd_str(row.monthly_cap_nusd)
