@@ -60,5 +60,7 @@
   "discarded": "Idea discarded.",
   "broughtBack": "Idea brought back.",
   "deleted": "Idea moved to Recently deleted.",
-  "restored": "Idea restored."
+  "restored": "Idea restored.",
+  "createAnyway": "Create anyway",
+  "checkIdeaList": "Check the idea pool"
 }
