@@ -9,8 +9,12 @@ import {
   StateMark,
 } from "../../shared/VisualPieces";
 import type { TreeNode } from "../outline/outline-data";
+import { AdoptOption } from "./AdoptOption";
+import { supportsAdoption } from "./adoption-data";
+import type { AdoptionNode } from "./adoption-data";
 import { ItemControls } from "./ItemControls";
 import type { Item, Run } from "./queries";
+import adoptionStyles from "./Adoption.module.css";
 import styles from "./Help.module.css";
 
 type Schema = components["schemas"];
@@ -35,7 +39,15 @@ function readTitle(item: Item, fallback: string) {
   return typeof item.content.title === "string" ? item.content.title : fallback;
 }
 
-function Reasons({ option, language }: { option: Option; language: string }) {
+function Reasons({
+  option,
+  language,
+  heading = true,
+}: {
+  option: Option;
+  language: string;
+  heading?: boolean;
+}) {
   const { t } = useTranslation();
   const conflicts = option.conflicts_with?.filter((text) => text.trim()) ?? [];
   const labels = [
@@ -47,7 +59,9 @@ function Reasons({ option, language }: { option: Option; language: string }) {
   ] as const;
   return (
     <section>
-      <h3 className={styles.visuallyHidden}>{t("assist:reasoning")}</h3>
+      {heading && (
+        <h3 className={styles.visuallyHidden}>{t("assist:reasoning")}</h3>
+      )}
       <dl className={styles.reasons}>
         {labels.map(([label, values]) => (
           <Reason
@@ -231,9 +245,13 @@ function ProposedNodes({
             <h4 lang={language}>{node.title}</h4>
             <StateMark state={node.state} />
             {node.purpose && <p lang={language}>{node.purpose}</p>}
-            {node.body && (
+            {node.body ? (
               <p className={styles.manuscript} lang={language}>
                 {node.body}
+              </p>
+            ) : (
+              <p className={adoptionStyles.emptyBody}>
+                {t("assist:titleOnly")}
               </p>
             )}
             {node.entity_names?.length > 0 && (
@@ -253,6 +271,7 @@ function ImportedNodes({
   nodes: Schema["ImportedNode"][];
   language: string;
 }) {
+  const { t } = useTranslation();
   return (
     <ol className={styles.proposals}>
       {nodes.map((node, index) => (
@@ -260,10 +279,12 @@ function ImportedNodes({
           <strong lang={language}>{node.title}</strong>{" "}
           <StateMark state={node.state} />
           {node.purpose && <p lang={language}>{node.purpose}</p>}
-          {node.body && (
+          {node.body ? (
             <p className={styles.manuscript} lang={language}>
               {node.body}
             </p>
+          ) : (
+            <p className={adoptionStyles.emptyBody}>{t("assist:titleOnly")}</p>
           )}
           {node.children?.length > 0 && (
             <ImportedNodes nodes={node.children} language={language} />
@@ -379,6 +400,7 @@ type ResultProps = {
   language: string;
   index: NodeIndex;
   selectNode: (id: string) => void;
+  openAdoption: (id: string) => void;
   anchorText?: string;
 };
 
@@ -389,6 +411,7 @@ export function RunResults({
   language,
   index,
   selectNode,
+  openAdoption,
   anchorText,
 }: ResultProps) {
   const { t } = useTranslation();
@@ -407,12 +430,24 @@ export function RunResults({
       const content = item.content as Partial<Schema["ImportedOutlineContent"]>;
       return (
         <section key={item.id}>
-          <h2 className={styles.section}>{t("assist:proposals")}</h2>
-          <ImportedNodes nodes={content.nodes ?? []} language={language} />
-          <ItemControls
-            item={item}
+          <AdoptOption
             projectId={projectId}
+            run={run}
+            item={item}
             title={t("assist:proposals")}
+            original={content.nodes ?? []}
+            index={index}
+            language={language}
+            openAdoption={openAdoption}
+            readOnly={
+              <>
+                <h2 className={styles.section}>{t("assist:proposals")}</h2>
+                <ImportedNodes
+                  nodes={content.nodes ?? []}
+                  language={language}
+                />
+              </>
+            }
           />
         </section>
       );
@@ -559,18 +594,48 @@ export function RunResults({
                   index={index}
                   language={language}
                 />
+              ) : supportsAdoption(run.tool) ? (
+                <AdoptOption
+                  key={"adoption-" + selectedOption.id}
+                  projectId={projectId}
+                  run={run}
+                  item={selectedOption}
+                  title={readTitle(selectedOption, t("assist:options"))}
+                  original={
+                    (selectedOption.content.nodes as
+                      AdoptionNode[] | undefined) ?? []
+                  }
+                  index={index}
+                  language={language}
+                  openAdoption={openAdoption}
+                  reasons={
+                    <Reasons
+                      option={selectedOption.content as Option}
+                      language={language}
+                      heading={false}
+                    />
+                  }
+                  readOnly={
+                    <OptionDetails
+                      option={selectedOption.content as Option}
+                      language={language}
+                    />
+                  }
+                />
               ) : (
                 <OptionDetails
                   option={selectedOption.content as Option}
                   language={language}
                 />
               )}
-              <ItemControls
-                key={selectedOption.id}
-                projectId={projectId}
-                item={selectedOption}
-                title={readTitle(selectedOption, t("assist:options"))}
-              />
+              {!supportsAdoption(run.tool) && (
+                <ItemControls
+                  key={selectedOption.id}
+                  projectId={projectId}
+                  item={selectedOption}
+                  title={readTitle(selectedOption, t("assist:options"))}
+                />
+              )}
             </>
           )}
         </section>

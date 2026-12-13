@@ -51,6 +51,9 @@ function mount() {
     ),
     http.get(outlinePath + "/" + node.id, () => HttpResponse.json(node)),
     http.get(toolsPath, () => HttpResponse.json(tools)),
+    http.get(url("/api/projects/" + project.id + "/assist/adoptions"), () =>
+      HttpResponse.json<Schema["AdoptionEntry"][]>([]),
+    ),
   );
 }
 
@@ -73,6 +76,23 @@ it("shows blocked tools with reasons and starts an explicitly requested tool", a
     return HttpResponse.json(queued, { status: 202 });
   });
   server.use(
+    http.get(toolsPath, () =>
+      HttpResponse.json<Schema["ToolOutput"][]>([
+        ...tools,
+        {
+          tool: "scene_approaches",
+          ready: true,
+          tier: "strong",
+          anchors: ["scene"],
+        },
+        {
+          tool: "scene_write",
+          ready: true,
+          tier: "strong",
+          anchors: ["scene"],
+        },
+      ]),
+    ),
     http.post(runsPath, start),
     http.get(runsPath + "/" + queued.id, () => HttpResponse.json(queued)),
   );
@@ -85,9 +105,15 @@ it("shows blocked tools with reasons and starts an explicitly requested tool", a
   expect(
     within(menu).getByRole("button", {
       name: "Bridge",
-      description: /choose a stretch/i,
+      description: /start a stretch here.*end the stretch here/i,
     }),
   ).toHaveAttribute("aria-disabled", "true");
+  expect(
+    within(menu).queryByRole("button", { name: "Write scene" }),
+  ).toBeNull();
+  expect(
+    within(menu).queryByRole("button", { name: "Plan approaches" }),
+  ).toBeNull();
   expect(
     within(menu).getByRole("button", {
       name: "Ground emotion",
@@ -95,8 +121,8 @@ it("shows blocked tools with reasons and starts an explicitly requested tool", a
     }),
   ).toHaveAttribute("aria-disabled", "true");
   expect(
-    within(menu).queryByRole("button", { name: /paste an outline/i }),
-  ).toBeNull();
+    within(menu).getByRole("button", { name: /paste an outline/i }),
+  ).toHaveAttribute("aria-disabled", "true");
   await accessible(container);
   const first = within(menu).getAllByRole("button")[0]!;
   first.focus();
@@ -246,7 +272,7 @@ it("loads an open run, shows all reasons, and leaves the note when its save fail
   ]) {
     expect(screen.getAllByText(text)[0]).toBeVisible();
   }
-  expect(screen.queryByRole("button", { name: /^adopt/i })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Adopt$/u })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Record" }));
   const dialog = await screen.findByRole("dialog", {
     name: "Record this result",
@@ -593,7 +619,12 @@ it.each(viewCases)(
     });
     server.use(http.get(runsPath + "/" + run.id, () => HttpResponse.json(run)));
     await renderWithProviders({ path: root + "?run=" + run.id });
-    expect(await screen.findByText(text)).toBeVisible();
-    expect(screen.queryByRole("button", { name: /^adopt/i })).toBeNull();
+    if (tool === "import_outline") {
+      expect(await screen.findByDisplayValue(text)).toBeVisible();
+      expect(screen.getByRole("button", { name: /^Adopt$/u })).toBeEnabled();
+    } else {
+      expect(await screen.findByText(text)).toBeVisible();
+      expect(screen.queryByRole("button", { name: /^Adopt$/u })).toBeNull();
+    }
   },
 );
