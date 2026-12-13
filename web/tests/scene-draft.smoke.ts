@@ -137,10 +137,12 @@ test("keeps composing through failed refreshes and reopens on the latest save", 
       async () => (await (await page.request.get(api + "/draft")).json()).text,
     )
     .toBe(second);
-  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("status").filter({ hasText: /\bSaved\b/u }),
+  ).toBeVisible();
 
   await page.getByRole("button", { name: labels.en.back }).click();
-  await page.getByRole("button", { name: labels.en.write }).click();
+  await page.getByRole("button", { name: "Write", exact: true }).click();
   await expect(prose).toHaveValue(second);
   failDraftRead = false;
   const third = second + "河边有人经过。";
@@ -206,11 +208,13 @@ test("drops stale draft answers and measures typing on a 30,000-character sheet"
     page.getByText(/pasted text contained control characters/u),
   ).toBeVisible();
   await prose.press("Control+s");
-  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
-  const delivered = page.waitForResponse(
-    (response) =>
-      new URL(response.url()).pathname === api &&
-      response.request().method() === "GET",
+  await expect(
+    page.getByRole("status").filter({ hasText: /\bSaved\b/u }),
+  ).toBeVisible();
+  const delivered = page.waitForEvent(
+    "requestfinished",
+    (request) =>
+      new URL(request.url()).pathname === api && request.method() === "GET",
   );
   release();
   await delivered;

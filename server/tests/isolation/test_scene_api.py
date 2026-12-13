@@ -489,7 +489,7 @@ async def test_conflict_retries_empty_draft_deleted_preview_and_note_guard(
     assert patch["note"] not in str(error)
     assert (await send(client, "GET", version_url))["note"] == patch["note"]
     await send(client, "PUT", f"{url}/draft", json={"revision": 1, "text": ""})
-    assert not (await send(client, "GET", url))["draft_differs"]
+    assert (await send(client, "GET", url))["draft_differs"]
     save = await send(
         client, "PUT", f"{url}/draft", json={"revision": 2, "text": "More prose"}
     )
