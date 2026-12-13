@@ -2,7 +2,7 @@ import json
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Query, Request, Response
+from fastapi import APIRouter, Path, Query, Request, Response
 from pydantic import Field, StrictInt
 from starlette.concurrency import run_in_threadpool
 
@@ -33,6 +33,7 @@ from app.services.scenes import SceneStore
 
 router = APIRouter(prefix="/api")
 _project_outputs = "/projects/{project_id}/outputs/{form}"
+FormPath = Annotated[OutputForm, Path()]
 
 
 class LayoutRequest(StrictFields):
@@ -63,7 +64,7 @@ async def list_outputs(user: CurrentUser) -> list[OutputInfo]:
 
 @router.get(_project_outputs + "/layout")
 async def read_layout(
-    project_id: UUID, form: OutputForm, user: CurrentUser, session: SessionDependency
+    project_id: UUID, form: FormPath, user: CurrentUser, session: SessionDependency
 ) -> LayoutResponse:
     await begin_read_snapshot(session)
     project = await project_repository(session, user.id).get(project_id)
@@ -73,7 +74,7 @@ async def read_layout(
 @router.put(_project_outputs + "/layout")
 async def save_layout(
     project_id: UUID,
-    form: OutputForm,
+    form: FormPath,
     data: LayoutRequest,
     user: CurrentUser,
     session: WriteSession,
@@ -119,7 +120,7 @@ async def read_context(
 @router.get(_project_outputs + "/report")
 async def output_report(
     project_id: UUID,
-    form: OutputForm,
+    form: FormPath,
     request: Request,
     user: CurrentUser,
     session: SessionDependency,
@@ -151,7 +152,7 @@ async def output_report(
 )
 async def export_output(
     project_id: UUID,
-    form: OutputForm,
+    form: FormPath,
     request: Request,
     user: CurrentUser,
     session: SessionDependency,

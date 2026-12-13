@@ -8,6 +8,13 @@ from app.core.user_text import UserText
 from app.services.entity_data import StrictFields
 
 type OutputForm = Literal["novel", "screenplay"]
+type LayoutStart = Literal["chapter", "volume", "join", "continue"]
+type ChapterWord = Literal["章", "回", "节", "none"]
+type VolumeWord = Literal["卷", "部", "none"]
+type HeadingNumerals = Literal["chinese", "arabic"]
+type SceneBreak = Literal["empty_line", "mark", "none"]
+type MissingText = Literal["placeholder", "omit"]
+type TextEncoding = Literal["utf-8", "gb18030"]
 OUTPUT_FORMS: tuple[OutputForm, ...] = ("novel", "screenplay")
 type LayoutChangeCode = Literal[
     "chapter_transferred",
@@ -34,7 +41,7 @@ class LayoutChange(StrictFields):
 
 class LayoutMark(StrictFields):
     scene_id: UUID
-    start: Literal["chapter", "volume", "join", "continue"] | None = None
+    start: LayoutStart | None = None
     heading: UserText | None = None
     title: UserText | None = None
     numbered: bool | None = None
@@ -73,15 +80,15 @@ class LayoutOptions(StrictFields):
     synopsis: Annotated[UserText, Field(max_length=2000)] = ""
     note: Annotated[UserText, Field(max_length=1000)] = ""
     imported_front_matter: list[UserText] = Field(default_factory=list)
-    chapter_word: Literal["章", "回", "节", "none"] = "章"
-    numerals: Literal["chinese", "arabic"] = "chinese"
+    chapter_word: ChapterWord = "章"
+    numerals: HeadingNumerals = "chinese"
     starting_number: Annotated[StrictInt, Field(ge=1)] = 1
-    volume_word: Literal["卷", "部", "none"] = "卷"
-    scene_break: Literal["empty_line", "mark", "none"] = "empty_line"
+    volume_word: VolumeWord = "卷"
+    scene_break: SceneBreak = "empty_line"
     paragraph_indent: bool = True
     empty_line_between_paragraphs: bool = False
-    missing_text: Literal["placeholder", "omit"] = "placeholder"
-    text_encoding: Literal["utf-8", "gb18030"] = "utf-8"
+    missing_text: MissingText = "placeholder"
+    text_encoding: TextEncoding = "utf-8"
 
 
 class LayoutSettings(LayoutOptions):

@@ -8,13 +8,16 @@ from app.services.output_data import LayoutMark, LayoutSettings, OutputForm
 from app.services.scene_assembly import Assembly, AssemblyReport
 
 type FileFormat = Literal["txt", "markdown"]
+type OutputCapability = Literal["text"]
+type HeadingKind = Literal["chapter", "volume"]
+type HeadingNumberIssue = Literal["repeated", "skipped"]
 
 
 class OutputInfo(BaseModel):
     id: OutputForm
     feature: str | None = None
     inputs: tuple[str, ...] = ("scenes", "layout")
-    capabilities: tuple[Literal["text"], ...] = ("text",)
+    capabilities: tuple[OutputCapability, ...] = ("text",)
     formats: tuple[FileFormat, ...] = ()
 
 
@@ -41,8 +44,8 @@ class ExportOptions:
 
 class NumberNotice(BaseModel):
     scene_id: UUID
-    kind: Literal["chapter", "volume"]
-    reason: Literal["repeated", "skipped"]
+    kind: HeadingKind
+    reason: HeadingNumberIssue
     expected: int
     actual: int
 

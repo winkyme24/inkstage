@@ -649,6 +649,15 @@
         "title": "ChapterLength",
         "type": "object"
       },
+      "ChapterWord": {
+        "enum": [
+          "\u7ae0",
+          "\u56de",
+          "\u8282",
+          "none"
+        ],
+        "type": "string"
+      },
       "Citation": {
         "additionalProperties": false,
         "properties": {
@@ -3071,6 +3080,27 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "HeadingKind": {
+        "enum": [
+          "chapter",
+          "volume"
+        ],
+        "type": "string"
+      },
+      "HeadingNumberIssue": {
+        "enum": [
+          "repeated",
+          "skipped"
+        ],
+        "type": "string"
+      },
+      "HeadingNumerals": {
+        "enum": [
+          "chinese",
+          "arabic"
+        ],
+        "type": "string"
+      },
       "IdeaCreate": {
         "additionalProperties": false,
         "properties": {
@@ -3760,19 +3790,12 @@
           "start": {
             "anyOf": [
               {
-                "enum": [
-                  "chapter",
-                  "volume",
-                  "join",
-                  "continue"
-                ],
-                "type": "string"
+                "$ref": "#/components/schemas/LayoutStart"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Start"
+            ]
           },
           "title": {
             "anyOf": [
@@ -3834,15 +3857,8 @@
             "type": "string"
           },
           "chapter_word": {
-            "default": "\u7ae0",
-            "enum": [
-              "\u7ae0",
-              "\u56de",
-              "\u8282",
-              "none"
-            ],
-            "title": "Chapter Word",
-            "type": "string"
+            "$ref": "#/components/schemas/ChapterWord",
+            "default": "\u7ae0"
           },
           "empty_line_between_paragraphs": {
             "default": false,
@@ -3857,13 +3873,8 @@
             "type": "array"
           },
           "missing_text": {
-            "default": "placeholder",
-            "enum": [
-              "placeholder",
-              "omit"
-            ],
-            "title": "Missing Text",
-            "type": "string"
+            "$ref": "#/components/schemas/MissingText",
+            "default": "placeholder"
           },
           "note": {
             "default": "",
@@ -3872,13 +3883,8 @@
             "type": "string"
           },
           "numerals": {
-            "default": "chinese",
-            "enum": [
-              "chinese",
-              "arabic"
-            ],
-            "title": "Numerals",
-            "type": "string"
+            "$ref": "#/components/schemas/HeadingNumerals",
+            "default": "chinese"
           },
           "paragraph_indent": {
             "default": true,
@@ -3886,14 +3892,8 @@
             "type": "boolean"
           },
           "scene_break": {
-            "default": "empty_line",
-            "enum": [
-              "empty_line",
-              "mark",
-              "none"
-            ],
-            "title": "Scene Break",
-            "type": "string"
+            "$ref": "#/components/schemas/SceneBreak",
+            "default": "empty_line"
           },
           "schema_version": {
             "const": 1,
@@ -3914,13 +3914,8 @@
             "type": "string"
           },
           "text_encoding": {
-            "default": "utf-8",
-            "enum": [
-              "utf-8",
-              "gb18030"
-            ],
-            "title": "Text Encoding",
-            "type": "string"
+            "$ref": "#/components/schemas/TextEncoding",
+            "default": "utf-8"
           },
           "title": {
             "anyOf": [
@@ -3934,14 +3929,8 @@
             "title": "Title"
           },
           "volume_word": {
-            "default": "\u5377",
-            "enum": [
-              "\u5377",
-              "\u90e8",
-              "none"
-            ],
-            "title": "Volume Word",
-            "type": "string"
+            "$ref": "#/components/schemas/VolumeWord",
+            "default": "\u5377"
           }
         },
         "title": "LayoutOptions",
@@ -4010,6 +3999,15 @@
         ],
         "title": "LayoutResponse",
         "type": "object"
+      },
+      "LayoutStart": {
+        "enum": [
+          "chapter",
+          "volume",
+          "join",
+          "continue"
+        ],
+        "type": "string"
       },
       "Leftover": {
         "additionalProperties": false,
@@ -4208,6 +4206,13 @@
         ],
         "title": "MissingSceneCards",
         "type": "object"
+      },
+      "MissingText": {
+        "enum": [
+          "placeholder",
+          "omit"
+        ],
+        "type": "string"
       },
       "ModelPreset": {
         "additionalProperties": false,
@@ -4523,20 +4528,10 @@
             "type": "integer"
           },
           "kind": {
-            "enum": [
-              "chapter",
-              "volume"
-            ],
-            "title": "Kind",
-            "type": "string"
+            "$ref": "#/components/schemas/HeadingKind"
           },
           "reason": {
-            "enum": [
-              "repeated",
-              "skipped"
-            ],
-            "title": "Reason",
-            "type": "string"
+            "$ref": "#/components/schemas/HeadingNumberIssue"
           },
           "scene_id": {
             "format": "uuid",
@@ -4977,6 +4972,10 @@
         "title": "OutlineTree",
         "type": "object"
       },
+      "OutputCapability": {
+        "const": "text",
+        "type": "string"
+      },
       "OutputForm": {
         "enum": [
           "novel",
@@ -4991,8 +4990,7 @@
               "text"
             ],
             "items": {
-              "const": "text",
-              "type": "string"
+              "$ref": "#/components/schemas/OutputCapability"
             },
             "title": "Capabilities",
             "type": "array"
@@ -6665,6 +6663,14 @@
         "title": "SceneApproach",
         "type": "object"
       },
+      "SceneBreak": {
+        "enum": [
+          "empty_line",
+          "mark",
+          "none"
+        ],
+        "type": "string"
+      },
       "SceneBrief-Input": {
         "additionalProperties": false,
         "properties": {
@@ -7625,6 +7631,13 @@
           "animation",
           "comic",
           "audio_drama"
+        ],
+        "type": "string"
+      },
+      "TextEncoding": {
+        "enum": [
+          "utf-8",
+          "gb18030"
         ],
         "type": "string"
       },
@@ -8926,6 +8939,14 @@
         ],
         "title": "VersionText",
         "type": "object"
+      },
+      "VolumeWord": {
+        "enum": [
+          "\u5377",
+          "\u90e8",
+          "none"
+        ],
+        "type": "string"
       },
       "Writing": {
         "additionalProperties": false,
@@ -12221,12 +12242,7 @@
             "name": "form",
             "required": true,
             "schema": {
-              "enum": [
-                "novel",
-                "screenplay"
-              ],
-              "title": "Form",
-              "type": "string"
+              "$ref": "#/components/schemas/OutputForm"
             }
           },
           {
@@ -12352,12 +12368,7 @@
             "name": "form",
             "required": true,
             "schema": {
-              "enum": [
-                "novel",
-                "screenplay"
-              ],
-              "title": "Form",
-              "type": "string"
+              "$ref": "#/components/schemas/OutputForm"
             }
           }
         ],
@@ -12403,12 +12414,7 @@
             "name": "form",
             "required": true,
             "schema": {
-              "enum": [
-                "novel",
-                "screenplay"
-              ],
-              "title": "Form",
-              "type": "string"
+              "$ref": "#/components/schemas/OutputForm"
             }
           }
         ],
@@ -12466,12 +12472,7 @@
             "name": "form",
             "required": true,
             "schema": {
-              "enum": [
-                "novel",
-                "screenplay"
-              ],
-              "title": "Form",
-              "type": "string"
+              "$ref": "#/components/schemas/OutputForm"
             }
           }
         ],

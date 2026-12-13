@@ -1365,6 +1365,8 @@ export interface components {
              */
             scene_id: string;
         };
+        /** @enum {string} */
+        ChapterWord: "章" | "回" | "节" | "none";
         /** Citation */
         Citation: {
             locator?: components["schemas"]["CardText"] | null;
@@ -2106,6 +2108,12 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** @enum {string} */
+        HeadingKind: "chapter" | "volume";
+        /** @enum {string} */
+        HeadingNumberIssue: "repeated" | "skipped";
+        /** @enum {string} */
+        HeadingNumerals: "chinese" | "arabic";
         /** IdeaCreate */
         IdeaCreate: {
             tags?: components["schemas"]["TagList"];
@@ -2325,8 +2333,7 @@ export interface components {
              * Format: uuid
              */
             scene_id: string;
-            /** Start */
-            start?: ("chapter" | "volume" | "join" | "continue") | null;
+            start?: components["schemas"]["LayoutStart"] | null;
             /** Title */
             title?: string | null;
             /** Volume Heading */
@@ -2343,12 +2350,8 @@ export interface components {
              * @default
              */
             author: string;
-            /**
-             * Chapter Word
-             * @default 章
-             * @enum {string}
-             */
-            chapter_word: "章" | "回" | "节" | "none";
+            /** @default 章 */
+            chapter_word: components["schemas"]["ChapterWord"];
             /**
              * Empty Line Between Paragraphs
              * @default false
@@ -2356,34 +2359,22 @@ export interface components {
             empty_line_between_paragraphs: boolean;
             /** Imported Front Matter */
             imported_front_matter?: string[];
-            /**
-             * Missing Text
-             * @default placeholder
-             * @enum {string}
-             */
-            missing_text: "placeholder" | "omit";
+            /** @default placeholder */
+            missing_text: components["schemas"]["MissingText"];
             /**
              * Note
              * @default
              */
             note: string;
-            /**
-             * Numerals
-             * @default chinese
-             * @enum {string}
-             */
-            numerals: "chinese" | "arabic";
+            /** @default chinese */
+            numerals: components["schemas"]["HeadingNumerals"];
             /**
              * Paragraph Indent
              * @default true
              */
             paragraph_indent: boolean;
-            /**
-             * Scene Break
-             * @default empty_line
-             * @enum {string}
-             */
-            scene_break: "empty_line" | "mark" | "none";
+            /** @default empty_line */
+            scene_break: components["schemas"]["SceneBreak"];
             /**
              * Schema Version
              * @default 1
@@ -2400,20 +2391,12 @@ export interface components {
              * @default
              */
             synopsis: string;
-            /**
-             * Text Encoding
-             * @default utf-8
-             * @enum {string}
-             */
-            text_encoding: "utf-8" | "gb18030";
+            /** @default utf-8 */
+            text_encoding: components["schemas"]["TextEncoding"];
             /** Title */
             title?: string | null;
-            /**
-             * Volume Word
-             * @default 卷
-             * @enum {string}
-             */
-            volume_word: "卷" | "部" | "none";
+            /** @default 卷 */
+            volume_word: components["schemas"]["VolumeWord"];
         };
         /** LayoutRequest */
         LayoutRequest: {
@@ -2433,6 +2416,8 @@ export interface components {
             revision: number;
             settings: components["schemas"]["LayoutOptions"];
         };
+        /** @enum {string} */
+        LayoutStart: "chapter" | "volume" | "join" | "continue";
         /** Leftover */
         Leftover: {
             /**
@@ -2502,6 +2487,8 @@ export interface components {
             /** Pov Id */
             pov_id: string | null;
         };
+        /** @enum {string} */
+        MissingText: "placeholder" | "omit";
         /** ModelPreset */
         ModelPreset: {
             /** Base Url */
@@ -2596,16 +2583,8 @@ export interface components {
             actual: number;
             /** Expected */
             expected: number;
-            /**
-             * Kind
-             * @enum {string}
-             */
-            kind: "chapter" | "volume";
-            /**
-             * Reason
-             * @enum {string}
-             */
-            reason: "repeated" | "skipped";
+            kind: components["schemas"]["HeadingKind"];
+            reason: components["schemas"]["HeadingNumberIssue"];
             /**
              * Scene Id
              * Format: uuid
@@ -2714,6 +2693,8 @@ export interface components {
             /** Unplaced */
             unplaced: components["schemas"]["TreeNode"][];
         };
+        /** @constant */
+        OutputCapability: "text";
         /** @enum {string} */
         OutputForm: "novel" | "screenplay";
         /** OutputInfo */
@@ -2724,7 +2705,7 @@ export interface components {
              *       "text"
              *     ]
              */
-            capabilities: "text"[];
+            capabilities: components["schemas"]["OutputCapability"][];
             /** Feature */
             feature?: string | null;
             /**
@@ -3278,6 +3259,8 @@ export interface components {
             risk: components["schemas"]["Sentence"];
             title: components["schemas"]["SceneTitle"];
         };
+        /** @enum {string} */
+        SceneBreak: "empty_line" | "mark" | "none";
         /** SceneBrief */
         "SceneBrief-Input": {
             /** Extra Card Ids */
@@ -3586,6 +3569,8 @@ export interface components {
         TagList: components["schemas"]["Tag"][];
         /** @enum {string} */
         TargetForm: "web_serial" | "novel" | "short_drama" | "film" | "series" | "animation" | "comic" | "audio_drama";
+        /** @enum {string} */
+        TextEncoding: "utf-8" | "gb18030";
         /** @enum {string} */
         TextTier: "text.fast" | "text.strong";
         /** @enum {string} */
@@ -3958,6 +3943,8 @@ export interface components {
             remarks?: string | null;
             text: components["schemas"]["ProseText"];
         };
+        /** @enum {string} */
+        VolumeWord: "卷" | "部" | "none";
         /** Writing */
         Writing: {
             /** @default standard */
@@ -5929,7 +5916,7 @@ export interface operations {
             header?: never;
             path: {
                 project_id: string;
-                form: "novel" | "screenplay";
+                form: components["schemas"]["OutputForm"];
             };
             cookie?: never;
         };
@@ -5966,7 +5953,7 @@ export interface operations {
             header?: never;
             path: {
                 project_id: string;
-                form: "novel" | "screenplay";
+                form: components["schemas"]["OutputForm"];
             };
             cookie?: never;
         };
@@ -5998,7 +5985,7 @@ export interface operations {
             header?: never;
             path: {
                 project_id: string;
-                form: "novel" | "screenplay";
+                form: components["schemas"]["OutputForm"];
             };
             cookie?: never;
         };
@@ -6034,7 +6021,7 @@ export interface operations {
             header?: never;
             path: {
                 project_id: string;
-                form: "novel" | "screenplay";
+                form: components["schemas"]["OutputForm"];
             };
             cookie?: never;
         };
