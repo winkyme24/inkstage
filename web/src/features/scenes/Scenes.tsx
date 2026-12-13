@@ -30,7 +30,7 @@ import type { Placement, Scene, SceneSummary } from "./scene-data";
 import styles from "./Scenes.module.css";
 
 export function Scenes() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const api = useApi();
   const project = useProject();
   const navigate = useNavigate();
@@ -110,16 +110,21 @@ export function Scenes() {
   }
 
   function rows(items: SceneSummary[], ordered: boolean) {
+    const position = new Intl.NumberFormat(i18n.language, {
+      minimumIntegerDigits: 2,
+      useGrouping: false,
+    });
     return items.map((scene, index) => ({
       id: scene.id,
-      title: scene.title,
+      title: ordered
+        ? t("scenes:orderedTitle", {
+            position: position.format(index + 1),
+            title: scene.title,
+          })
+        : t("scenes:unplacedTitle", { title: scene.title }),
       language: project.writing_language,
-      description: (
+      meta: (
         <span className={styles.rowStatus}>
-          {ordered
-            ? t("scenes:orderNumber", { position: index + 1 })
-            : t("scenes:unplaced")}
-          {" · "}
           {status(scene)}
           {scene.draft_differs && <span>{t("scenes:draftDiffers")}</span>}
           {scene.chosen_unfinished && <span>{t("scenes:unfinished")}</span>}

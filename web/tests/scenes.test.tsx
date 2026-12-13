@@ -117,9 +117,7 @@ it("creates a scene by keyboard and shows its plan", async () => {
   );
   const user = userEvent.setup();
   await renderWithProviders({ path: route });
-  await user.click(
-    await screen.findByRole("button", { name: "New scene", exact: true }),
-  );
+  await user.click(await screen.findByRole("button", { name: "New scene" }));
   const dialog = screen.getByRole("dialog");
   const title = within(dialog).getByRole("textbox", { name: "Scene title" });
   expect(title).toHaveFocus();
@@ -193,14 +191,12 @@ it("keeps new input during a slow save and asks before discarding it", async () 
     name: "Notes for this scene",
   });
   fireEvent.change(notes, { target: { value: "The gate opens." } });
-  await user.click(screen.getByRole("button", { name: "Save", exact: true }));
+  await user.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(update).toHaveBeenCalledOnce());
   fireEvent.change(notes, { target: { value: "The gate opens at noon." } });
   release();
   await waitFor(() =>
-    expect(
-      screen.getByRole("button", { name: "Save", exact: true }),
-    ).toBeEnabled(),
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled(),
   );
   expect(notes).toHaveValue("The gate opens at noon.");
   await user.click(screen.getByRole("button", { name: "Discard changes" }));
@@ -222,7 +218,7 @@ it("retains the plan and explains a failed save beside the editor", async () => 
     name: "Notes for this scene",
   });
   fireEvent.change(notes, { target: { value: "Keep these notes." } });
-  await user.click(screen.getByRole("button", { name: "Save", exact: true }));
+  await user.click(screen.getByRole("button", { name: "Save" }));
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "This plan could not be saved",
   );
@@ -258,7 +254,7 @@ it("reviews the latest revision without losing a locally edited field", async ()
     revision: 2,
     brief: { ...sample.brief, reveals: "The clock stopped." },
   };
-  await user.click(screen.getByRole("button", { name: "Save", exact: true }));
+  await user.click(screen.getByRole("button", { name: "Save" }));
   expect(await screen.findByText("The scene changed elsewhere.")).toBeVisible();
   await user.click(
     screen.getByRole("button", { name: "See the latest saved version" }),
@@ -271,7 +267,7 @@ it("reviews the latest revision without losing a locally edited field", async ()
     within(dialog).getByRole("button", { name: "Keep my edits" }),
   );
   expect(notes).toHaveValue("My local notes.");
-  await user.click(screen.getByRole("button", { name: "Save", exact: true }));
+  await user.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(serverScene.brief.notes).toBe("My local notes."));
 });
 

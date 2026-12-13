@@ -438,9 +438,7 @@ export function ScenePlan({
           }
           close={() => setPicker(undefined)}
           change={(selection) => {
-            const ids = selection
-              .filter(({ missing }) => !missing)
-              .map(({ id }) => id);
+            const ids = selection.map(({ id }) => id);
             if (picker === "place") form.change("place_id", ids[0] ?? null);
             else if (picker === "pov") form.change("pov_id", ids[0] ?? null);
             else if (picker === "extra") form.change("extra_card_ids", ids);

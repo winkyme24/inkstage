@@ -128,7 +128,7 @@ for (const locale of ["en", "zh-CN"] as const) {
           `${projectApi}/scenes/${planned.id}`,
     );
     await page.getByRole("button", { name: words.save, exact: true }).click();
-    await expect(await patch).toBeOK();
+    expect((await patch).ok()).toBe(true);
     await screenshot(page, `${locale}-02-details`);
 
     await page.getByRole("button", { name: words.add, exact: true }).click();
@@ -173,7 +173,7 @@ for (const locale of ["en", "zh-CN"] as const) {
         new URL(response.url()).pathname === `${projectApi}/writing`,
     );
     await page.getByRole("button", { name: words.saveSettings }).click();
-    await expect(await put).toBeOK();
+    expect((await put).ok()).toBe(true);
     await page.reload();
     await expect(
       page.getByRole("textbox", { name: words.sampleName, exact: true }),
