@@ -298,7 +298,11 @@ test("chooses a named path from hundreds of nodes without leaving the first view
           nodes: [
             {
               title: `第 ${volume} 卷`,
+              state: "rough",
+              pinned: false,
               children: Array.from({ length: 100 }, (_, index) => ({
+                state: "rough",
+                pinned: false,
                 title: index === 99 ? "雨夜渡口" : `第 ${index + 1} 章`,
               })),
             },
