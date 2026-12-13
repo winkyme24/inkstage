@@ -1,5 +1,6 @@
-import { expect, test as base } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { validationKeys } from "../src/api/errors";
+import { test as base } from "./support/smoke";
 
 const test = base.extend<{ browserContract: void }>({
   browserContract: [

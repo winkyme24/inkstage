@@ -2,8 +2,8 @@
 
 import asyncio
 import os
+import socket
 from tempfile import TemporaryDirectory
-from urllib.parse import urlsplit
 
 import uvicorn
 from alembic import command
@@ -14,13 +14,19 @@ from app.core.config import SERVER_DIR, Settings
 from app.core.crypto import generate_master_key
 
 
+class SmokeServer(uvicorn.Server):
+    async def startup(self, sockets: list[socket.socket] | None = None) -> None:
+        await super().startup(sockets)
+        if self.started:
+            print(
+                f"Inkstage smoke ready at {os.environ['INKSTAGE_PUBLIC_URL']}",
+                flush=True,
+            )
+
+
 def main() -> None:
-    origin = os.environ["INKSTAGE_SMOKE_ORIGIN"]
     email = os.environ["INKSTAGE_SMOKE_EMAIL"]
     password = os.environ["INKSTAGE_SMOKE_PASSWORD"]
-    address = urlsplit(origin)
-    assert address.hostname == "127.0.0.1"
-    assert address.port is not None
 
     # Prevent both the application and Alembic from loading deployment settings.
     Settings.model_config["env_file"] = None
@@ -28,7 +34,13 @@ def main() -> None:
         if name.startswith("INKSTAGE_"):
             del os.environ[name]
 
-    with TemporaryDirectory(prefix="inkstage-web-smoke-") as data_dir:
+    with (
+        TemporaryDirectory(prefix="inkstage-web-smoke-") as data_dir,
+        socket.socket() as listener,
+    ):
+        # Keep the OS-assigned port reserved until Uvicorn takes the socket.
+        listener.bind(("127.0.0.1", 0))
+        host, port = listener.getsockname()
         web_dir = SERVER_DIR.parent / "web" / "dist"
         if not (web_dir / "index.html").is_file():
             raise RuntimeError(
@@ -38,7 +50,7 @@ def main() -> None:
         os.environ.update(
             INKSTAGE_DATA_DIR=data_dir,
             INKSTAGE_WEB_DIR=str(web_dir),
-            INKSTAGE_PUBLIC_URL=origin,
+            INKSTAGE_PUBLIC_URL=f"http://{host}:{port}",
             INKSTAGE_MASTER_KEYS=generate_master_key(),
             INKSTAGE_ARGON2_TIME_COST="1",
             INKSTAGE_ARGON2_MEMORY_COST="8",
@@ -47,8 +59,8 @@ def main() -> None:
         command.upgrade(Config(str(SERVER_DIR / "alembic.ini")), "head")
         args = parser().parse_args(["create-admin", "--email", email])
         asyncio.run(execute(args, Settings(), password))
-        uvicorn.run(
-            "app.main:app", host=address.hostname, port=address.port, access_log=False
+        SmokeServer(uvicorn.Config("app.main:app", access_log=False)).run(
+            sockets=[listener]
         )
 
 

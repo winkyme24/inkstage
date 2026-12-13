@@ -1052,6 +1052,8 @@ export interface components {
             credential_id: string;
             /** Known Cost Usd */
             known_cost_usd: string;
+            /** Label */
+            label: string;
             /** Unknown Cost Calls */
             unknown_cost_calls: number;
         };
@@ -1609,10 +1611,14 @@ export interface components {
         MonthlyUsage: {
             /** Credentials */
             credentials: components["schemas"]["CredentialUsage"][];
+            /** Known Cost Usd */
+            known_cost_usd: string;
             /** Models */
             models: components["schemas"]["ModelUsage"][];
             /** Month */
             month: string;
+            /** Unknown Cost Calls */
+            unknown_cost_calls: number;
         };
         Move: components["schemas"]["PieceMove"] | components["schemas"]["GapMove"];
         /** NodeDetail */
@@ -2023,6 +2029,76 @@ export interface components {
             };
             /** Items */
             items: components["schemas"]["ItemOutput"][];
+            /** Known Cost Usd */
+            known_cost_usd: string;
+            /** Manifest */
+            manifest: {
+                [key: string]: unknown;
+            };
+            /** Options */
+            options: {
+                [key: string]: unknown;
+            };
+            /** Partial */
+            partial: boolean;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Session Id */
+            session_id: string | null;
+            status: components["schemas"]["RunStatus"];
+            /** Step */
+            step: string | null;
+            tool: components["schemas"]["ToolCode"];
+            /** Unknown Cost Calls */
+            unknown_cost_calls: number;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** RunListEntry */
+        RunListEntry: {
+            /**
+             * Action Id
+             * Format: uuid
+             */
+            action_id: string;
+            /** Anchor */
+            anchor: {
+                [key: string]: unknown;
+            };
+            /** Anchor Title */
+            anchor_title: string | null;
+            /** Cost Usd */
+            cost_usd: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Entity Ids */
+            entity_ids: string[];
+            /** Error Code */
+            error_code: string | null;
+            /** Error Message */
+            error_message: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Independence */
+            independence: string | null;
+            /** Input */
+            input: {
+                [key: string]: unknown;
+            };
             /** Known Cost Usd */
             known_cost_usd: string;
             /** Manifest */
@@ -3232,7 +3308,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RunOutput"][];
+                    "application/json": components["schemas"]["RunListEntry"][];
                 };
             };
             /** @description Validation Error */

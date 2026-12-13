@@ -18,7 +18,7 @@ from app.ai.errors import (
     OutcomeUnknown,
     ProviderError,
 )
-from app.ai.metering import Attempt, MeteredResult, Metering, actions, monthly_usage
+from app.ai.metering import Attempt, MeteredResult, Metering, actions
 from app.ai.types import (
     CallContext,
     Capability,
@@ -29,9 +29,10 @@ from app.ai.types import (
     TextResult,
     Tier,
 )
+from app.ai.usage_totals import CostTotals, monthly_credential_totals
 from app.core.errors import AppError
 from app.db.base import utc_now
-from app.db.models import Credential, ModelCall
+from app.db.models import Credential
 from app.services.credentials import CredentialRepository, decrypt_key
 
 logger = logging.getLogger(__name__)
@@ -171,10 +172,10 @@ class AiRouter:
             return cast(Unavailable, row.status)
         cap = row.monthly_cap_nusd
         if cap is not None:
-            records = await monthly_usage(
-                session, owner, utc_now(), ModelCall.credential_id == row.id
+            totals = await monthly_credential_totals(
+                session, owner, utc_now(), [row.id]
             )
-            if sum(record.total or 0 for record in records) >= cap:
+            if totals.get(row.id, CostTotals()).known_nusd >= cap:
                 return "over_cap"
         ciphertext = row.encrypted_key
         key = decrypt_key(ciphertext, self.keyring)
