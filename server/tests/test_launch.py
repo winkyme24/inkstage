@@ -11,7 +11,7 @@ import sys
 import time
 import tomllib
 from collections.abc import Callable, Iterator
-from contextlib import closing, suppress
+from contextlib import closing, nullcontext, suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -361,13 +361,14 @@ import threading
 import webbrowser
 
 from app.core.config import Settings
-from app import launch_messages
+from app import launch_messages, launch_server
 from app.launch import main
 from app.launch_server import _Server
 
 Settings.model_config["env_file"] = None
 launch_messages._language = lambda: "en"
 original = _Server.startup
+original_record = launch_server._record
 serving = False
 
 async def startup(self, sockets=None):
@@ -391,7 +392,15 @@ def browser(url):
         threading.Event().wait()
     return True
 
+def record(path, instance):
+    try:
+        original_record(path, instance)
+    except PermissionError:
+        path.with_name("record-blocked").touch()
+        raise
+
 _Server.startup = startup
+launch_server._record = record
 webbrowser.open = browser
 sys.exit(main(["start"]))
 """
@@ -516,7 +525,12 @@ def test_simultaneous_starts_setup_and_restart(
             next_instance.setup_token
             and next_instance.setup_token != instance.setup_token
         )
-        with httpx.Client(base_url=public, trust_env=False) as client:
+        windows = sys.platform == "win32"
+        # A second launcher may be reading the old lock as setup finishes.
+        with (
+            open_private(lock) if windows else nullcontext(),
+            httpx.Client(base_url=public, trust_env=False) as client,
+        ):
             signup = client.post(
                 "/api/setup",
                 json={
@@ -529,6 +543,13 @@ def test_simultaneous_starts_setup_and_restart(
             )
             assert signup.status_code in {200, 201}
             assert client.get("/api/meta").json()["setup_required"] is False
+            if windows:
+                blocked = lock.with_name("record-blocked")
+                _wait(
+                    "a blocked lock update",
+                    lambda: True if blocked.is_file() else None,
+                    restarted,
+                )
 
         def token_cleared() -> Instance | None:
             state = launch_server._read_instance(lock)
