@@ -102,7 +102,9 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
           state: "failed",
           reason: draft.retryRequired
             ? t("drafts:checkUnknown")
-            : t(automatic ? "drafts:autosavePaused" : "drafts:actionFailed"),
+            : automatic
+              ? t("drafts:autosavePaused")
+              : t("drafts:actionFailed"),
         }
       : draft
         ? { state: "unsaved" }
@@ -215,7 +217,9 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
             state: "failed",
             reason: failed.retryRequired
               ? t("drafts:checkUnknown")
-              : t(automatic ? "drafts:autosavePaused" : "drafts:actionFailed"),
+              : automatic
+                ? t("drafts:autosavePaused")
+                : t("drafts:actionFailed"),
           });
           autoBlocked.current = true;
           resumeOnEdit.current = !failed.retryRequired;

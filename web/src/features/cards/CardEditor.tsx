@@ -212,7 +212,7 @@ export function CardEditor({
     referenceIds.map((id, index) => [
       id,
       references[index]?.data?.name ??
-        t(references[index]?.isError ? "cards:missing" : "common:loading"),
+        (references[index]?.isError ? t("cards:missing") : t("common:loading")),
     ]),
   );
   const name = (id: unknown, missing?: unknown) =>
