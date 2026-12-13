@@ -343,6 +343,25 @@ async def test_enqueue_refuses_long_notes_without_dispatching_or_leaving_a_run(
     assert not adapter.requests
 
 
+async def test_generated_controls_are_replaced_and_explained_in_remarks(
+    app,
+    client,
+    configured,
+):
+    project = configured[1]
+    setup(app, configured, [Shot("The bell rang.\fThe cart stopped.")])
+    scene = await make_scene(client, project)
+    run = await enqueue_scene(client, project, scene["id"], {"direction": "Begin."})
+    assert (await terminal(client, run))["status"] == "succeeded"
+    url = f"{path(project)}/{scene['id']}/versions"
+    [row] = await send(client, "GET", url)
+    version = await send(client, "GET", f"{url}/{row['id']}")
+    assert version["content"] == {
+        "text": "The bell rang.\ufffdThe cart stopped.",
+        "remarks": app.state.messages["en"]["scenes.controls_replaced"],
+    }
+
+
 @pytest.mark.parametrize("ending", ["cancelled", "interrupted", "broken", "short"])
 async def test_incomplete_stream_stops_and_records_partial(
     app, client, configured, ending

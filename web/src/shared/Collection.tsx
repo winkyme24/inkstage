@@ -1,18 +1,22 @@
-import { useLayoutEffect, useRef } from "react";
-import type { MouseEvent, ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
+import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { QuietAction } from "./Actions";
+import { CardStamp } from "./VisualPieces";
 import styles from "./ScreenPatterns.module.css";
 
 type Paging = {
   page: number;
   onPrevious?: () => void;
   onNext?: () => void;
+  quiet?: boolean;
 };
 
-export function Pagination({ page, onPrevious, onNext }: Paging) {
+export function Pagination({ page, onPrevious, onNext, quiet }: Paging) {
   const { t } = useTranslation();
   const number = useRef<HTMLSpanElement>(null);
   const lastControl = useRef<HTMLButtonElement>(null);
+  const Action = quiet ? QuietAction : "button";
   useLayoutEffect(() => {
     if (lastControl.current && !lastControl.current.isConnected) {
       if (document.activeElement === document.body) number.current?.focus();
@@ -26,19 +30,23 @@ export function Pagination({ page, onPrevious, onNext }: Paging) {
     callback();
   }
   return (
-    <nav className={styles.paging} aria-label={t("patterns:pagination")}>
+    <nav
+      className={styles.paging}
+      aria-label={t("patterns:pagination")}
+      data-quiet={quiet || undefined}
+    >
       {onPrevious && (
-        <button type="button" onClick={(event) => turn(event, onPrevious)}>
+        <Action type="button" onClick={(event) => turn(event, onPrevious)}>
           {t("patterns:previous")}
-        </button>
+        </Action>
       )}
       <span aria-current="page" ref={number} tabIndex={-1}>
         {t("patterns:page", { page })}
       </span>
       {onNext && (
-        <button type="button" onClick={(event) => turn(event, onNext)}>
+        <Action type="button" onClick={(event) => turn(event, onNext)}>
           {t("patterns:next")}
-        </button>
+        </Action>
       )}
     </nav>
   );
@@ -47,9 +55,12 @@ export function Pagination({ page, onPrevious, onNext }: Paging) {
 type ListRow = {
   id: string;
   title: string;
+  language?: string;
+  depth?: number;
   stamp?: string;
   description?: ReactNode;
   meta?: ReactNode;
+  time?: ReactNode;
   actions?: ReactNode;
 };
 
@@ -61,6 +72,9 @@ export function SelectionList({
   paging,
   state = "ready",
   empty,
+  layout = "standard",
+  density = "regular",
+  keyboardNavigation = false,
 }: {
   label: string;
   rows: readonly ListRow[];
@@ -69,8 +83,35 @@ export function SelectionList({
   paging?: Paging;
   state?: "loading" | "refreshing" | "ready";
   empty?: ReactNode;
+  layout?: "standard" | "project" | "outline";
+  density?: "regular" | "compact";
+  keyboardNavigation?: boolean;
 }) {
   const { t } = useTranslation();
+  const descriptionId = useId();
+  const [focused, setFocused] = useState<string>();
+  const entry = rows.some(({ id }) => id === focused)
+    ? focused
+    : (rows.find(({ id }) => id === selectedId) ?? rows[0])?.id;
+  function handleKeys(event: KeyboardEvent<HTMLUListElement>) {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+    const choices = Array.from(
+      event.currentTarget.querySelectorAll<HTMLButtonElement>(
+        "button[data-list-choice]",
+      ),
+    );
+    const index = choices.findIndex((choice) => choice === event.target);
+    if (index === -1) return;
+    event.preventDefault();
+    const next =
+      event.key === "Home"
+        ? 0
+        : event.key === "End"
+          ? choices.length - 1
+          : index + (event.key === "ArrowUp" ? -1 : 1);
+    choices[next]?.focus();
+  }
   return (
     <section aria-label={label} aria-busy={state === "refreshing" || undefined}>
       {state === "loading" ? (
@@ -85,37 +126,89 @@ export function SelectionList({
         </div>
       ) : rows.length ? (
         <>
-          <ul className={styles.list} role="list">
-            {rows.map((row) => (
+          <ul
+            className={styles.list}
+            role="list"
+            data-layout={layout}
+            data-density={density}
+            onKeyDown={keyboardNavigation ? handleKeys : undefined}
+          >
+            {rows.map((row, index) => (
               <li
                 className={styles.listRow}
                 key={row.id}
                 data-selected={row.id === selectedId || undefined}
               >
                 {row.stamp && (
-                  <span className={styles.stamp} aria-hidden="true">
+                  <CardStamp compact={density === "compact"}>
                     {row.stamp}
-                  </span>
+                  </CardStamp>
                 )}
                 <div className={styles.listContent}>
                   {onSelect ? (
                     <button
                       type="button"
                       className={styles.listTitle}
+                      lang={row.language}
                       aria-current={row.id === selectedId || undefined}
+                      aria-describedby={
+                        keyboardNavigation && row.description
+                          ? descriptionId + "-" + index
+                          : undefined
+                      }
+                      data-list-choice={keyboardNavigation || undefined}
+                      tabIndex={
+                        keyboardNavigation
+                          ? row.id === entry
+                            ? 0
+                            : -1
+                          : undefined
+                      }
+                      onFocus={
+                        keyboardNavigation
+                          ? () => setFocused(row.id)
+                          : undefined
+                      }
                       onClick={() => onSelect(row.id)}
                     >
-                      {row.title}
+                      {layout === "outline" && row.depth ? (
+                        <>
+                          {Array.from({ length: row.depth }, (_, level) => (
+                            <span
+                              key={level}
+                              className={styles.listIndent}
+                              aria-hidden="true"
+                            />
+                          ))}
+                          <span>{row.title}</span>
+                        </>
+                      ) : (
+                        row.title
+                      )}
                     </button>
                   ) : (
-                    <p className={styles.listTitle}>{row.title}</p>
+                    <p className={styles.listTitle} lang={row.language}>
+                      {row.title}
+                    </p>
                   )}
                   {row.description && (
-                    <div className={styles.listMeta}>{row.description}</div>
+                    <div
+                      className={styles.listMeta}
+                      id={
+                        keyboardNavigation
+                          ? descriptionId + "-" + index
+                          : undefined
+                      }
+                    >
+                      {row.description}
+                    </div>
                   )}
                 </div>
-                {(row.meta || row.actions) && (
+                {(row.time || row.meta || row.actions) && (
                   <div className={styles.listEnd}>
+                    {row.time && (
+                      <span className={styles.rowTime}>{row.time}</span>
+                    )}
                     {row.meta}
                     {row.actions}
                   </div>
@@ -142,18 +235,28 @@ type Column<Row> = {
 
 export function DataTable<Row>({
   caption,
+  captionStyle = "default",
+  rowHeaderWeight = "bold",
+  verticalAlign = "top",
   columns,
   rows,
   rowId,
   state = "ready",
   empty,
+  compact,
+  hideCaption,
 }: {
   caption: string;
+  captionStyle?: "default" | "section" | "hidden";
+  rowHeaderWeight?: "bold" | "normal";
+  verticalAlign?: "top" | "middle";
   columns: readonly Column<Row>[];
   rows: readonly Row[];
   rowId: (row: Row) => string;
   state?: "loading" | "refreshing" | "ready";
   empty?: ReactNode;
+  compact?: boolean;
+  hideCaption?: boolean;
 }) {
   const { t } = useTranslation();
   return (
@@ -165,9 +268,17 @@ export function DataTable<Row>({
     >
       <table
         className={styles.table}
+        data-compact={compact || undefined}
+        data-row-header-weight={rowHeaderWeight}
+        data-vertical-align={verticalAlign}
         aria-busy={state === "refreshing" || undefined}
       >
-        <caption>{caption}</caption>
+        <caption
+          data-style={captionStyle}
+          data-visually-hidden={hideCaption || undefined}
+        >
+          <span>{caption}</span>
+        </caption>
         {columns.some((column) => column.widthPercent !== undefined) && (
           <colgroup>
             {columns.map((column) => (

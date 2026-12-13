@@ -97,6 +97,10 @@ function Settings() {
       <button type="button" onClick={() => notify.saved()}>
         Save draft
       </button>
+      <label>
+        Draft title
+        <input />
+      </label>
       <Link to={`${root}/cards`}>Return to cards</Link>
     </>
   );
@@ -107,6 +111,7 @@ function BrokenCard(): never {
 }
 
 registerShellRoute({ path: "/p/:project", Component: Cards });
+registerShellRoute({ path: "/projects", Component: () => <h1>Projects</h1> });
 registerShellRoute({ path: "/p/:project/cards/:card?", Component: Cards });
 registerShellRoute({ path: "/p/:project/settings", Component: Settings });
 registerShellRoute({ path: "/p/:project/broken/:card", Component: BrokenCard });
@@ -271,14 +276,18 @@ it("refreshes the heading label from the project query and announces the save", 
   );
   await renderWithProviders({ path: `${root}/settings` });
   await userEvent.click(await screen.findByRole("button", { name: "Rename" }));
-  const notice = await screen.findByRole("complementary", {
-    name: "Notification",
-  });
-  expect(notice).toHaveTextContent("Saved");
-  expect(screen.getByRole("banner")).toHaveTextContent(renamed.name);
-  await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
-  expect(notice).not.toBeInTheDocument();
-  expect(screen.getByRole("main")).toHaveFocus();
+  const header = screen.getByRole("banner");
+  const receipt = await within(header).findByText("Saved", { exact: false });
+  expect(receipt).toBeVisible();
+  expect(header).toHaveTextContent(renamed.name);
+  expect(
+    screen.queryByRole("complementary", { name: "Notification" }),
+  ).toBeNull();
+  await userEvent.type(
+    screen.getByRole("textbox", { name: "Draft title" }),
+    "A",
+  );
+  expect(receipt).not.toBeInTheDocument();
 });
 
 it("allows undo once and reports failed undo without a second notification", async () => {
@@ -304,7 +313,8 @@ it("allows undo once and reports failed undo without a second notification", asy
 it("announces identical saves again in the live region while preserving the undo action", async () => {
   mockProject();
   const { container } = await renderWithProviders({ path: `${root}/settings` });
-  const polite = container.querySelector('[aria-live="polite"]');
+  const header = await screen.findByRole("banner");
+  const polite = within(header).getByRole("status");
   const assertive = container.querySelector('[aria-live="assertive"]');
   expect(polite).toBeEmptyDOMElement();
   expect(assertive).toBeEmptyDOMElement();
@@ -320,7 +330,7 @@ it("announces identical saves again in the live region while preserving the undo
   const first = polite?.firstChild;
   expect(first).toHaveTextContent("Saved");
   await userEvent.click(save);
-  expect(container.querySelector('[aria-live="polite"]')).toBe(polite);
+  expect(within(header).getByRole("status")).toBe(polite);
   expect(polite?.firstChild).toHaveTextContent("Saved");
   expect(polite?.firstChild).not.toBe(first);
   expect(undoButton).toBeVisible();
@@ -329,6 +339,7 @@ it("announces identical saves again in the live region while preserving the undo
   await screen.findByRole("heading", { name: "Cards" });
   const notice = screen.getByRole("complementary", { name: "Notification" });
   expect(notice).not.toHaveTextContent("Saved");
+  expect(polite).toBeEmptyDOMElement();
   expect(undoButton).toBeVisible();
   undo.mockClear();
   await userEvent.click(undoButton);

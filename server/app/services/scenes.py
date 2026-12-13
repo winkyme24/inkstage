@@ -17,6 +17,7 @@ from app.services.outline_order import POSITION_GAP
 from app.services.projects import ProjectChildRepository, project_repository
 from app.services.scene_data import (
     CastEntry,
+    MissingSceneCards,
     SceneBrief,
     ScenePlan,
     ScenePlanPatch,
@@ -125,6 +126,12 @@ class SceneStore:
         return result
 
     async def plan(self, scene_id: UUID, *, deleted: bool = False) -> ScenePlan:
+        plan, _ = await self.plan_with_missing(scene_id, deleted=deleted)
+        return plan
+
+    async def plan_with_missing(
+        self, scene_id: UUID, *, deleted: bool = False
+    ) -> tuple[ScenePlan, MissingSceneCards]:
         scene = await (self.trash if deleted else self.live).get(scene_id)
         brief = SceneBrief.model_validate(scene.brief, context=STORED_TEXT)
         cast = await self._cast.list(
@@ -140,7 +147,7 @@ class SceneStore:
                 limit=None, extra=(Entity.id.in_(card_ids),)
             )
         }
-        return ScenePlan.model_validate(
+        plan = ScenePlan.model_validate(
             {
                 "title": scene.title,
                 "place_id": scene.place_id
@@ -166,6 +173,20 @@ class SceneStore:
                 ),
             },
             context=STORED_TEXT,
+        )
+        return plan, MissingSceneCards(
+            place_id=scene.place_id if plan.place_id is None else None,
+            pov_id=brief.pov_id if plan.brief.pov_id is None else None,
+            cast=[
+                member.character_id
+                for member in cast
+                if kinds.get(member.character_id) != "character"
+            ],
+            extra_card_ids=[
+                identifier
+                for identifier in brief.extra_card_ids
+                if identifier not in kinds
+            ],
         )
 
     async def _outline_order(self) -> list[OutlineNode]:

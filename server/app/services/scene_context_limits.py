@@ -1,5 +1,6 @@
 import json
 import re
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from uuid import UUID
@@ -59,35 +60,57 @@ class Packed:
     earlier: tuple[EarlierText, ...] = ()
     fits: bool = True
     outline_map: SceneOutlineMap | None = None
+    pov_shortened: bool = False
 
 
 def map_block(tree: list[tuple[OutlineNode, int]], limit: int) -> Packed:
     entries = [
         (
+            node,
             depth,
-            wire(
-                {
-                    "depth": depth,
-                    "title": node.title,
-                    "state": node.state,
-                    "pinned": node.pinned,
-                }
-            ),
+            wire([depth, node.title, node.state, node.pinned, node.position is None]),
         )
         for node, depth in tree
     ]
 
-    def content(kept: int) -> str:
-        titles = ",".join(text for depth, text in entries if depth <= kept)
-        omitted = sum(depth > kept for depth, _ in entries)
-        return f'OUTLINE\n{{"nodes":[{titles}],"omitted":{omitted}}}'
+    head = 'OUTLINE\n{"fields":["depth","title","state","pinned","unplaced"],"nodes":['
 
-    depth = max((depth for depth, _ in entries), default=-1)
-    rendered = content(depth)
-    while depth >= 0 and len(rendered) > limit:
+    def tail(count: int, states: Counter[str] | None = None) -> str:
+        omitted = len(entries) - count
+        by_state = "" if states is None else f',"omitted_by_state":{wire(dict(states))}'
+        return f'],"omitted":{omitted}{by_state}}}'
+
+    depth = max((depth for _, depth, _ in entries), default=-1)
+    retained = [text for _, _, text in entries]
+    rendered = head + ",".join(retained) + tail(len(retained))
+    while depth > 0 and len(rendered) > limit:
         depth -= 1
-        rendered = content(depth)
-    omitted = sum(level > depth for _, level in tree)
+        retained = [text for _, level, text in entries if level <= depth]
+        rendered = head + ",".join(retained) + tail(len(retained))
+    if retained and len(rendered) > limit:
+        # Select by priority, then emit the survivors in original outline order.
+        states = Counter(node.state for node, _, _ in entries)
+        priorities = {"fixed": 0, "rough": 1, "open": 2}
+        candidates = sorted(
+            (i for i, (_, level, _) in enumerate(entries) if level == depth),
+            key=lambda i: (
+                -1 if entries[i][0].pinned else priorities.get(entries[i][0].state, 3)
+            ),
+        )
+        chosen: set[int] = set()
+        used = len(head)
+        for index in candidates:
+            node, _, text = entries[index]
+            states[node.state] -= 1
+            extra = len(text) + bool(chosen)
+            if used + extra + len(tail(len(chosen) + 1, states)) > limit:
+                states[node.state] += 1
+                break
+            used += extra
+            chosen.add(index)
+        retained = [text for i, (_, _, text) in enumerate(entries) if i in chosen]
+        rendered = head + ",".join(retained) + tail(len(retained), states)
+    omitted = len(entries) - len(retained)
     cuts = (ContextCut(kind="outline", omitted=omitted),) if omitted else ()
     return Packed(
         rendered,
@@ -95,8 +118,8 @@ def map_block(tree: list[tuple[OutlineNode, int]], limit: int) -> Packed:
         fits=len(rendered) <= limit,
         outline_map=SceneOutlineMap(
             hash=hash_text(rendered),
-            depth=depth if depth >= 0 else None,
-            count=len(tree) - omitted,
+            depth=depth if retained else None,
+            count=len(retained),
         ),
     )
 
@@ -106,25 +129,82 @@ class RenderedCard:
     identifier: UUID
     revision: int
     data: dict[str, object] = field(repr=False)
+    pov: bool = False
+
+
+def shorten_pov(data: dict[str, object], limit: int) -> str:
+    identity = {key: data[key] for key in ("name", "kind", "secret") if key in data}
+
+    def trim(value: object, length: int) -> object:
+        if isinstance(value, str):
+            return value[:length]
+        if isinstance(value, dict):
+            return {
+                key: clipped
+                for key, item in value.items()
+                if (clipped := trim(item, length)) not in (None, "", [], {})
+            }
+        if isinstance(value, list):
+            return [
+                clipped
+                for item in value
+                if (clipped := trim(item, length)) not in (None, "", [], {})
+            ]
+        return value
+
+    material = {key: value for key, value in data.items() if key not in identity}
+
+    def render(length: int) -> str:
+        clipped = trim(material, length)
+        assert isinstance(clipped, dict)
+        return wire({**identity, **clipped})
+
+    low, high = 0, len(wire(data))
+    while low < high:
+        middle = (low + high + 1) // 2
+        if len(render(middle)) <= limit:
+            low = middle
+        else:
+            high = middle - 1
+    return render(low)
 
 
 def cast_block(cards: list[RenderedCard], limit: int) -> Packed:
     entries: list[str] = []
+    kept: list[tuple[UUID, int]] = []
+    omitted: list[UUID] = []
+    shortened: list[UUID] = []
     used = len("CAST\n[]")
-    for card in cards[:20]:
+    for card in cards:
         line = wire(card.data)
+        if card.pov and len(line) > limit // 2:
+            line = shorten_pov(card.data, limit // 2)
+            shortened.append(card.identifier)
         size = len(line) + bool(entries)
-        if used + size > limit:
-            break
+        if not card.pov and (len(entries) >= 20 or used + size > limit):
+            omitted.append(card.identifier)
+            continue
         entries.append(line)
+        kept.append((card.identifier, card.revision))
         used += size
-    omitted = [card.identifier for card in cards[len(entries) :]]
     cuts = (
-        (ContextCut(kind="cast", ids=omitted, omitted=len(omitted)),) if omitted else ()
+        (
+            ContextCut(
+                kind="cast",
+                ids=[*shortened, *omitted],
+                omitted=len(omitted),
+                shortened=len(shortened),
+            ),
+        )
+        if omitted or shortened
+        else ()
     )
-    kept = tuple((card.identifier, card.revision) for card in cards[: len(entries)])
     return Packed(
-        f"CAST\n[{','.join(entries)}]", cuts, entity_revisions=kept, fits=used <= limit
+        f"CAST\n[{','.join(entries)}]",
+        cuts,
+        entity_revisions=tuple(kept),
+        fits=used <= limit,
+        pov_shortened=bool(shortened),
     )
 
 
@@ -220,21 +300,41 @@ class Neighbours:
     pinned: tuple[OutlineNode, ...]
     fixed: tuple[OutlineNode, ...]
     ancestors: tuple[OutlineNode, ...]
+    between: tuple[OutlineNode, ...] = ()
 
 
-def node_entry(node: OutlineNode, group: str, *, short: bool = False) -> str:
-    data = {"group": group, "title": node.title, "purpose": node.purpose}
+GROUP_LABELS = {
+    "own": "this_scene",
+    "children": "this_scene_child",
+    "upstream": "upstream",
+    "between": "between",
+    "pinned": "downstream_pinned",
+    "fixed": "downstream_fixed",
+    "ancestors": "ancestor",
+}
+
+
+def node_entry(
+    node: OutlineNode, group: str, *, body: bool = True, short: bool = False
+) -> str:
+    data: dict[str, object] = {
+        "group": GROUP_LABELS[group],
+        "title": node.title,
+        "purpose": node.purpose,
+    }
     if not short:
-        return wire(
-            {**data, "body": node.body, "state": node.state, "pinned": node.pinned}
-        )
+        data = {**data, "state": node.state, "pinned": node.pinned}
+        if body:
+            data["body"] = node.body
+    elif group == "between":
+        data = {**data, "pinned": True}
     return wire(data)
 
 
 def surroundings_block(nearby: Neighbours, limit: int) -> Packed:
     entries = {
         group: [node_entry(node, group) for node in getattr(nearby, group)]
-        for group in ("own", "children", "upstream", "pinned", "fixed", "ancestors")
+        for group in GROUP_LABELS
     }
     omitted: list[UUID] = []
     shortened: list[UUID] = []
@@ -244,29 +344,32 @@ def surroundings_block(nearby: Neighbours, limit: int) -> Packed:
         + max(number - 1, 0)
         + sum(len(text) for items in entries.values() for text in items)
     )
-    for group in ("ancestors", "fixed", "upstream", "children", "pinned"):
+    for stage in (
+        "ancestors",
+        "fixed",
+        "upstream",
+        "between",
+        "children",
+        "pinned",
+        "pinned_between",
+    ):
+        group = "between" if stage == "pinned_between" else stage
         items = entries[group]
         nodes = getattr(nearby, group)
         for index in range(len(items) - 1, -1, -1):
             if used <= limit:
                 break
             node = nodes[index]
+            if group == "between" and node.pinned != (stage == "pinned_between"):
+                continue
             old = items[index]
             if group == "ancestors":
                 if node.body is None:
                     continue
-                items[index] = wire(
-                    {
-                        "group": group,
-                        "title": node.title,
-                        "purpose": node.purpose,
-                        "state": node.state,
-                        "pinned": node.pinned,
-                    }
-                )
+                items[index] = node_entry(node, group, body=False)
                 shortened.append(node.id)
                 used += len(items[index]) - len(old)
-            elif group == "pinned":
+            elif stage in ("pinned", "pinned_between"):
                 items[index] = node_entry(node, group, short=True)
                 shortened.append(node.id)
                 used += len(items[index]) - len(old)

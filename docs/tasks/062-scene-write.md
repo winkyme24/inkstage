@@ -19,7 +19,7 @@ Cost estimates and the scene budget confirmation (S3b), revise and continue (S4)
 
 ## Fake-adapter measurement
 
-The invented scene includes a chosen earlier scene, one style sample and a scene note. The captured planning request contains 2,034 characters. For either context size, each of the two writer variants has 5,420 shared characters and 496 call-specific characters, for 5,916 total. The four cache marks and shared text match across both variants, even when the author edits the scene during the first call. These are measured characters from the test request. Token counts and prices in the fixture are synthetic.
+The invented scene includes a chosen earlier scene, one style sample and a scene note. The captured planning request contains 2,579 characters. For either context size, each of the two writer variants has 6,220 shared characters and 496 call-specific characters, for 6,716 total. The four cache marks and shared text match across both variants, even when the author edits the scene during the first call. These are measured characters from the test request. Token counts and prices in the fixture are synthetic.
 
 ## Restart
 

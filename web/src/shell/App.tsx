@@ -15,13 +15,21 @@ import {
 import { createApi } from "../api/client";
 import { ApiError } from "../api/errors";
 import type { components } from "../api/schema";
-import { EmptyState, ErrorState, LoadingState } from "../shared/RegionStates";
+import { Dialog } from "../shared/Dialog";
+import { getDraftStore } from "../shared/draft-store";
+import type { Draft } from "../shared/draft-store";
+import { Notice as InlineNotice } from "../shared/Notice";
+import {
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  StatusFrame,
+} from "../shared/RegionStates";
 import { WarningMark } from "../shared/WarningMark";
 import { AccountHeader, AppFrame } from "./AppFrame";
 import { AuthScreen } from "./AuthScreen";
 import { Notices } from "./Notices";
 import { ProjectScope } from "./ProjectScope";
-import "./ProjectsLanding";
 import { RenderBoundary } from "./RenderBoundary";
 import { ApiContext } from "./api-context";
 import { lastOpenedProject, projectPath } from "./last-project";
@@ -39,9 +47,14 @@ function routePath(pathname: string) {
   return pathname.replace(/\/+$/u, "") || "/";
 }
 
-function noticeScreen(pathname: string) {
-  const project = matchPath("/p/:project/*", pathname)?.params.project;
-  return `${project ?? ""}:${screenPattern(pathname)}`;
+function noticeScreen({
+  pathname,
+  search,
+}: {
+  pathname: string;
+  search: string;
+}) {
+  return routePath(pathname) + search;
 }
 
 function focusMain() {
@@ -101,11 +114,13 @@ function RegisteredScreen({ pattern }: { pattern: string }) {
         <Route
           path="*"
           element={
-            <EmptyState
-              title={t("shell:notFound")}
-              description={t("shell:notFoundHelp")}
-              actions={<Link to={projectsPath}>{t("shell:projects")}</Link>}
-            />
+            <StatusFrame>
+              <EmptyState
+                title={t("shell:notFound")}
+                description={t("shell:notFoundHelp")}
+                actions={<Link to={projectsPath}>{t("shell:projects")}</Link>}
+              />
+            </StatusFrame>
           }
         />
       </Routes>
@@ -116,11 +131,11 @@ function RegisteredScreen({ pattern }: { pattern: string }) {
 function Main({
   children,
   pattern,
-  account = false,
+  flush = false,
 }: {
   children: ReactNode;
   pattern?: string;
-  account?: boolean;
+  flush?: boolean;
 }) {
   const main = useRef<HTMLElement>(null);
   const { pathname } = useLocation();
@@ -133,7 +148,7 @@ function Main({
       ref={main}
       id="main"
       tabIndex={-1}
-      className={account ? styles.accountMain : styles.main}
+      className={flush ? styles.flushMain : styles.main}
     >
       {children}
     </main>
@@ -180,6 +195,11 @@ function Shell({
   const location = useLocation();
   const navigate = useNavigate();
   const [user, setUser] = useState<User | null>(null);
+  const [signOutDrafts, setSignOutDrafts] = useState<Draft[]>();
+  const [signOutUnsafe, setSignOutUnsafe] = useState(false);
+  const [signOutBusy, setSignOutBusy] = useState(false);
+  const [signOutError, setSignOutError] = useState<string>();
+  const backToDrafts = useRef<HTMLButtonElement>(null);
   const identity = useRef<User | null>(null);
   const session = useRef<AbortController | null>(null);
   session.current ??= new AbortController();
@@ -201,7 +221,7 @@ function Shell({
       saved: () =>
         publish({
           message: t("shell:saved"),
-          savedOn: noticeScreen(currentLocation.current.pathname),
+          savedOn: noticeScreen(currentLocation.current),
         }),
       adopted: (undo) => publish({ message: t("shell:adopted"), undo }),
       // Calls throw to their caller. A notice is opt-in when it owns the error.
@@ -236,6 +256,7 @@ function Shell({
     cache.clear();
     identity.current = nextUser;
     setUser(nextUser);
+    setSignOutDrafts(undefined);
     setNotices([]);
   }
 
@@ -358,12 +379,42 @@ function Shell({
     void navigate(destination, { replace: true });
   }
 
-  async function signOut() {
+  async function completeSignOut() {
     await api.POST("/api/auth/logout");
     address.current = undefined;
     changeSession(null);
     void language.changeLanguage(initialLocale);
     void navigate("/login", { replace: true });
+  }
+
+  async function signOut() {
+    const current = identity.current;
+    if (!current) return;
+    const store = await getDraftStore();
+    const remaining = await store.flush(current.id, api);
+    if (identity.current?.id !== current.id) return;
+    if (remaining.length) {
+      setSignOutError(undefined);
+      setSignOutUnsafe(store.isUnsafe());
+      setSignOutDrafts(remaining);
+      return;
+    }
+    await completeSignOut();
+  }
+
+  async function confirmSignOut() {
+    if (signOutBusy) return;
+    setSignOutBusy(true);
+    setSignOutError(undefined);
+    try {
+      await completeSignOut();
+    } catch (error) {
+      if (error instanceof ApiError) setSignOutError(error.message);
+      else if (!(error instanceof DOMException && error.name === "AbortError"))
+        throw error;
+    } finally {
+      setSignOutBusy(false);
+    }
   }
 
   function screen() {
@@ -400,7 +451,7 @@ function Shell({
       return pathname === "/password" ? (
         <>
           <AccountHeader />
-          <Main account>
+          <Main flush>
             <AuthScreen
               key="forced"
               mode="password"
@@ -431,8 +482,12 @@ function Shell({
       return pathname === "/login" ? (
         <>
           <AccountHeader />
-          <Main account>
-            <AuthScreen mode="login" submit={signIn} />
+          <Main flush>
+            <AuthScreen
+              mode="login"
+              submit={signIn}
+              sessionEnded={Boolean(address.current?.userId)}
+            />
           </Main>
         </>
       ) : (
@@ -467,8 +522,19 @@ function Shell({
           projectLabel={title}
           projectMissing={projectMissing}
           signOut={<SignOut perform={signOut} />}
+          savedRevision={
+            notices.find((notice) => notice.savedOn === noticeScreen(location))
+              ?.id
+          }
+          clearReceipt={() =>
+            setNotices((current) =>
+              current.some((notice) => notice.savedOn)
+                ? current.filter((notice) => !notice.savedOn)
+                : current,
+            )
+          }
         >
-          <Main pattern={pattern} account={pathname === "/password"}>
+          <Main pattern={pattern} flush={pathname === "/password"}>
             {region}
           </Main>
         </AppFrame>
@@ -488,7 +554,7 @@ function Shell({
     );
   }
 
-  const activeNoticeScreen = noticeScreen(location.pathname);
+  const activeNoticeScreen = noticeScreen(location);
   useEffect(() => {
     setNotices((current) =>
       current.some(
@@ -525,6 +591,55 @@ function Shell({
   return (
     <ApiContext.Provider value={api}>
       <NotifyContext.Provider value={notify}>{screen()}</NotifyContext.Provider>
+      {signOutDrafts && (
+        <Dialog
+          open
+          busy={signOutBusy}
+          initialFocus={backToDrafts}
+          title={t("drafts:signOutTitle")}
+          description={
+            signOutUnsafe
+              ? t("drafts:signOutUnsafeHelp")
+              : t("drafts:signOutHelp")
+          }
+          onOpenChange={(open) => {
+            if (!open) setSignOutDrafts(undefined);
+          }}
+          actions={
+            <>
+              <button
+                ref={backToDrafts}
+                type="button"
+                disabled={signOutBusy}
+                onClick={() => setSignOutDrafts(undefined)}
+              >
+                {t("drafts:goBack")}
+              </button>
+              <button
+                type="button"
+                disabled={signOutBusy}
+                onClick={() => void confirmSignOut()}
+              >
+                {t("drafts:keepAndSignOut")}
+              </button>
+            </>
+          }
+        >
+          <ul>
+            {signOutDrafts.map((draft) => (
+              <li key={draft.version}>{draft.title}</li>
+            ))}
+          </ul>
+          {signOutUnsafe && (
+            <InlineNotice tone="warning">
+              {t("drafts:signOutVolatile")}
+            </InlineNotice>
+          )}
+          {signOutError && (
+            <InlineNotice tone="warning">{signOutError}</InlineNotice>
+          )}
+        </Dialog>
+      )}
       <Notices
         notices={
           user && !user.must_change_password && !originMismatch ? notices : []

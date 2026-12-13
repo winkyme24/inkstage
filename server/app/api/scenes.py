@@ -3,16 +3,17 @@ from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
 from app.ai.usage_totals import CostTotals, call_cost_totals
 from app.core.auth import CurrentUser
+from app.core.user_text import STORED_TEXT
 from app.db.models import Scene, SceneDraft, SceneVersion
-from app.db.session import SessionDependency
+from app.db.session import SessionDependency, begin_read_snapshot
 from app.db.types import nusd_to_usd_str
-from app.services.entity_data import RevisionNumber, StrictFields
+from app.services.entity_data import RevisionNumber, StrictFields, invalid_field
 from app.services.projects import project_repository, project_writer
 from app.services.scene_assembly import AssemblyReport, assemble_scenes
 from app.services.scene_context import context_preview, load_scene_prompts
@@ -22,6 +23,7 @@ from app.services.scene_data import (
     DraftRevision,
     DraftText,
     Flavour,
+    MissingSceneCards,
     Origin,
     SavedAs,
     SceneBrief,
@@ -60,6 +62,7 @@ class SceneDetail(SceneSummary):
     place_id: UUID | None
     brief: SceneBrief
     cast: list[CastEntry]
+    missing_cards: MissingSceneCards
     budget_usd: str | None
 
 
@@ -151,15 +154,27 @@ class VersionChoice(StrictFields):
 
 class NotePatch(StrictFields):
     note: SceneNote | None
+    expected_note: Annotated[str, Field(max_length=200)] | None
+
+
+class EmptyConflictArchive(StrictFields):
+    archived_version_id: None = None
+
+
+def validate_plan_notes(brief: SceneBrief | None, cast: list[CastEntry] | None) -> None:
+    if brief is not None and len(brief.notes) > 30_000:
+        raise invalid_field("body.brief.notes", "string_too_long")
+    for index, member in enumerate(cast or []):
+        if member.note is not None and len(member.note) > 2_000:
+            raise invalid_field(f"body.cast.{index}.note", "string_too_long")
 
 
 async def read_store(
     project_id: UUID, user: CurrentUser, session: SessionDependency
 ) -> SceneStore:
-    # Scene metadata and its choice flags describe one project snapshot.
+    await begin_read_snapshot(session)
     return SceneStore(
-        session,
-        await project_repository(session, user.id).get(project_id, for_update=True),
+        session, await project_repository(session, user.id).get(project_id)
     )
 
 
@@ -182,7 +197,7 @@ WriteStore = Annotated[SceneStore, Depends(write_store, scope="function")]
 
 async def detail(store: SceneStore, scene: Scene) -> SceneDetail:
     deleted = scene.deleted_at is not None
-    plan = await store.plan(scene.id, deleted=deleted)
+    plan, missing_cards = await store.plan_with_missing(scene.id, deleted=deleted)
     report = (await assemble_scenes(store, selected={scene.id}, deleted=deleted)).report
     return SceneDetail(
         **SceneSummary.model_validate(scene).model_dump(
@@ -193,6 +208,7 @@ async def detail(store: SceneStore, scene: Scene) -> SceneDetail:
         chosen_unfinished=bool(report.unfinished),
         place_id=plan.place_id,
         cast=plan.cast,
+        missing_cards=missing_cards,
         brief=plan.brief,
         budget_usd=nusd_to_usd_str(scene.budget_nusd)
         if scene.budget_nusd is not None
@@ -221,7 +237,7 @@ async def version_costs(
 def version_detail(row: SceneVersion, costs: dict[UUID, CostTotals]) -> VersionDetail:
     return VersionDetail(
         **version_summary(row, costs).model_dump(),
-        content=VersionText.model_validate(row.content),
+        content=VersionText.model_validate(row.content, context=STORED_TEXT),
         manifest=SceneManifest.from_storage(row.manifest) if row.manifest else None,
     )
 
@@ -229,7 +245,7 @@ def version_detail(row: SceneVersion, costs: dict[UUID, CostTotals]) -> VersionD
 def draft_response(draft: SceneDraft | None) -> DraftResponse:
     if draft is None:
         return DraftResponse(text="", revision=0, updated_at=None)
-    return DraftResponse.model_validate(draft)
+    return DraftResponse.model_validate(draft, context=STORED_TEXT)
 
 
 @router.get("")
@@ -268,6 +284,7 @@ async def create_scene(
 ) -> SceneDetail:
     if isinstance(data, SceneFromNode):
         return await detail(store, await store.create_from_node(data.node_id))
+    validate_plan_notes(data.brief, data.cast)
     row = await store.create(
         data, place=data.placement.placed, before_id=data.placement.before_id
     )
@@ -295,6 +312,7 @@ async def preview_scene_context(
 async def patch_scene(
     scene_id: UUID, data: ScenePatch, store: WriteStore
 ) -> SceneDetail:
+    validate_plan_notes(data.brief, data.cast)
     return await detail(store, await store.patch_plan(scene_id, data.revision, data))
 
 
@@ -330,8 +348,12 @@ async def erase_scene(scene_id: UUID, data: SceneRevision, store: WriteStore) ->
 
 
 @router.get("/{scene_id}/draft")
-async def get_draft(scene_id: UUID, store: ReadStore) -> DraftResponse:
-    return draft_response(await SceneVersions(store).get_draft(scene_id))
+async def get_draft(
+    scene_id: UUID, store: ReadStore, deleted: bool = False
+) -> DraftResponse:
+    return draft_response(
+        await SceneVersions(store).get_draft(scene_id, deleted=deleted)
+    )
 
 
 @router.put("/{scene_id}/draft")
@@ -378,16 +400,25 @@ async def list_versions(
     return [version_summary(row, costs) for row in rows]
 
 
-@router.post("/{scene_id}/versions", status_code=201)
+@router.post(
+    "/{scene_id}/versions",
+    status_code=201,
+    responses={200: {"model": EmptyConflictArchive}},
+)
 async def keep_version(
-    scene_id: UUID, data: DraftRevisionRequest | KeepConflictText, store: WriteStore
-) -> VersionSummary:
+    scene_id: UUID,
+    data: DraftRevisionRequest | KeepConflictText,
+    store: WriteStore,
+    response: Response,
+) -> VersionSummary | EmptyConflictArchive:
     versions = SceneVersions(store)
     if isinstance(data, KeepConflictText):
         _, row = await versions.resolve_conflict(
             scene_id, data.draft_revision, data, keep_mine=False
         )
-        assert row is not None
+        if row is None:
+            response.status_code = 200
+            return EmptyConflictArchive()
     else:
         row = await versions.snapshot_draft(scene_id, data.draft_revision, "kept")
     return VersionSummary.model_validate(row)
@@ -405,7 +436,9 @@ async def get_version(
 async def patch_version_note(
     scene_id: UUID, version_id: UUID, data: NotePatch, store: WriteStore
 ) -> VersionSummary:
-    row = await SceneVersions(store).set_note(scene_id, version_id, data.note)
+    row = await SceneVersions(store).set_note(
+        scene_id, version_id, data.note, expected_note=data.expected_note
+    )
     return version_summary(row, await version_costs(store, [row]))
 
 

@@ -255,7 +255,13 @@ async def enqueue(
     async with assist.ai.meter.write.begin() as writer:
         run = await create_run(writer, user.id, project_id, data)
         scene = (
-            await prepare_scene_generation(assist, writer, run, prompts)
+            await prepare_scene_generation(
+                assist,
+                writer,
+                run,
+                prompts,
+                error_message(request, "scenes.controls_replaced"),
+            )
             if prompts is not None
             else None
         )

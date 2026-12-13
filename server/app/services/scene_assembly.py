@@ -63,7 +63,9 @@ async def assemble_scenes(
                 scenes.c.narrative_pos,
                 version.c.id.label("version_id"),
                 version.c.stop,
-                (draft.c.text_hash != version.c.text_hash).label("draft_differs"),
+                (
+                    (draft.c.text_hash != version.c.text_hash) & (draft.c.text != "")
+                ).label("draft_differs"),
                 *(
                     [version.c.content["text"].as_string().label("text")]
                     if include_text

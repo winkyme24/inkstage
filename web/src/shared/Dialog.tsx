@@ -2,6 +2,7 @@ import * as RadixDialog from "@radix-ui/react-dialog";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement, ReactNode, RefObject } from "react";
 import { useTranslation } from "react-i18next";
+import { PrimaryAction, QuietAction } from "./Actions";
 import styles from "./ScreenPatterns.module.css";
 
 type DialogProps = {
@@ -14,6 +15,7 @@ type DialogProps = {
   actions?: ReactNode;
   wide?: boolean;
   busy?: boolean;
+  restoreFocus?: () => HTMLElement | null | undefined;
 };
 
 export function Dialog({
@@ -27,6 +29,7 @@ export function Dialog({
   wide,
   busy,
   initialFocus,
+  restoreFocus,
 }: DialogProps & { initialFocus?: RefObject<HTMLElement | null> }) {
   const { t } = useTranslation();
   const opener = useRef<HTMLElement | null>(null);
@@ -69,9 +72,10 @@ export function Dialog({
               }
             }}
             onCloseAutoFocus={(event) => {
-              if (opener.current?.isConnected) {
+              const destination = restoreFocus?.() ?? opener.current;
+              if (destination?.isConnected) {
                 event.preventDefault();
-                opener.current.focus();
+                destination.focus();
               }
               opener.current = null;
             }}
@@ -102,11 +106,15 @@ export function Dialog({
 export function ConfirmDialog({
   confirmLabel,
   destructive,
+  beforeConfirm,
+  confirmDisabled,
   onConfirm,
   ...dialog
 }: Omit<DialogProps, "actions"> & {
   confirmLabel: string;
   destructive?: boolean;
+  beforeConfirm?: ReactNode;
+  confirmDisabled?: boolean;
   onConfirm: () => void | false | Promise<void | false>;
 }) {
   const { t } = useTranslation();
@@ -127,7 +135,7 @@ export function ConfirmDialog({
   }, [dialog.open, dialog.busy]);
 
   async function confirm() {
-    if (locked.current || dialog.busy) return;
+    if (locked.current || dialog.busy || confirmDisabled) return;
     const attempt = Symbol();
     locked.current = attempt;
     setConfirming(true);
@@ -145,24 +153,24 @@ export function ConfirmDialog({
       initialFocus={cancel}
       actions={
         <>
-          <button
-            type="button"
+          <QuietAction
             ref={cancel}
             disabled={busy}
             onClick={() => dialog.onOpenChange(false)}
           >
             {t("patterns:cancel")}
-          </button>
-          <button
-            type="button"
-            className={destructive ? styles.danger : styles.primary}
+          </QuietAction>
+          {beforeConfirm}
+          <PrimaryAction
+            destructive={destructive}
             aria-disabled={busy || undefined}
+            disabled={confirmDisabled}
             onClick={(event) => {
               if (event.detail <= 1) void confirm();
             }}
           >
             {confirmLabel}
-          </button>
+          </PrimaryAction>
         </>
       }
     />

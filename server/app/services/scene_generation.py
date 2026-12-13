@@ -103,8 +103,8 @@ class DraftingCall:
         self.text += text[: limit - len(self.text)]
 
 
-def unpack_version(raw: str) -> tuple[VersionText, bool]:
-    raw = MODEL_CONTROL.sub("\ufffd", raw)
+def unpack_version(raw: str, cleanup_remark: str) -> tuple[VersionText, bool]:
+    raw, replacements = MODEL_CONTROL.subn("\ufffd", raw)
     parts = REMARKS.split(raw, maxsplit=1)
     prose = parts[0].rstrip("\r\n") if len(parts) > 1 else parts[0]
     remarks = (
@@ -112,6 +112,8 @@ def unpack_version(raw: str) -> tuple[VersionText, bool]:
         if len(parts) > 1
         else ""
     )
+    if replacements:
+        remarks = "\n".join(filter(None, (remarks, cleanup_remark)))
     return VersionText(text=prose[:PROSE_LIMIT], remarks=remarks or None), (
         len(prose) > PROSE_LIMIT
     )
@@ -127,6 +129,7 @@ class SceneGeneration:
     action_id: UUID
     tool: Literal["scene_approaches", "scene_write"]
     prepared: PreparedScene = field(repr=False)
+    cleanup_remark: str = field(repr=False)
 
     def request(self, index: int) -> TextRequest:
         system, *blocks = self.prepared.blocks_for_call(index)
@@ -183,7 +186,7 @@ class SceneGeneration:
         raise AppError("ai.outcome_unknown", 502)
 
     async def save(self, index: int, pending: DraftingCall, stop: Stop | None) -> bool:
-        text, cut = unpack_version(pending.text)
+        text, cut = unpack_version(pending.text, self.cleanup_remark)
         if pending.call_id is None or not text.text.strip():
             return False
         if (
@@ -368,6 +371,7 @@ async def prepare_scene_generation(
     session: AsyncSession,
     run: AssistRun,
     prompts: dict[str, Prompt],
+    cleanup_remark: str,
 ) -> SceneGeneration:
     project = await project_repository(session, run.owner_id).get(run.project_id)
     request = ContextRequest.model_validate({**run.input, "tool": run.tool})
@@ -385,4 +389,5 @@ async def prepare_scene_generation(
         run.action_id,
         request.tool,
         select_context(source, request, prepared),
+        cleanup_remark,
     )
