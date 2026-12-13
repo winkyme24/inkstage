@@ -403,6 +403,12 @@ export function SceneRunPreview({
             <Notice tone="warning">{t("scenes:runNoPrice")}</Notice>
           )}
           <Estimate size={selected} />
+          {request.instruction && (
+            <p className={styles.previewInstruction}>
+              {t("scenes:editInstruction")}{" "}
+              <span lang={project.writing_language}>{request.instruction}</span>
+            </p>
+          )}
           <fieldset disabled={submitting}>
             <legend>{t("scenes:runContextSize")}</legend>
             {preview.sizes.map((entry) => (
@@ -525,11 +531,6 @@ export function SceneRunPreview({
           {request.author_note && (
             <p>
               {t("scenes:runApproachNote")} {request.author_note}
-            </p>
-          )}
-          {request.instruction && (
-            <p lang={project.writing_language}>
-              {t("scenes:editInstruction")} {request.instruction}
             </p>
           )}
         </>

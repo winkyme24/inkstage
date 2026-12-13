@@ -108,6 +108,9 @@ test("revises and continues against exact bases while preserving the draft", asy
   await expect(
     dialog.getByRole("region", { name: "原文 · 工作稿" }),
   ).toContainText(kept);
+  await expect(
+    dialog.getByText("说明 校样改写", { exact: true }),
+  ).toBeInViewport();
   await capture(page, "01-revise-preview-1366");
   await cancel.click();
   await expect(instructions).toHaveValue("校样改写");

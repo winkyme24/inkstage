@@ -350,6 +350,11 @@
   border: 1px solid var(--color-border);
 }
 
+.previewInstruction span {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .editActions {
   display: flex;
   flex: 0 0 100%;
