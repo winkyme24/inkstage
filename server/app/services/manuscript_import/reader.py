@@ -1,16 +1,21 @@
 import codecs
 import re
+from dataclasses import replace
 from pathlib import PurePath
 
-from app.core.errors import AppError
-from app.services.manuscript_import.data import (
+from app.core.app_error import AppError
+from app.services.manuscript_import.chapters import plan_chapters
+from app.services.manuscript_import.reader_data import (
     MAX_FINDINGS,
     MAX_LINES,
     MAX_UPLOAD,
     Block,
     Decoded,
     Finding,
+    ImportChoices,
     ManuscriptEncoding,
+    ManuscriptKind,
+    ReaderPlan,
     SourcePlace,
 )
 from app.services.manuscript_import.word_reader import read_word
@@ -139,11 +144,7 @@ def clean(block: Block) -> Block:
     return block
 
 
-def read_manuscript(
-    data: bytes,
-    filename: str,
-    encoding: ManuscriptEncoding | None,
-) -> Decoded:
+def manuscript_kind(data: bytes, filename: str) -> ManuscriptKind:
     if not data:
         raise AppError("import.empty_manuscript", 422)
     if len(data) > MAX_UPLOAD:
@@ -156,11 +157,20 @@ def read_manuscript(
     if data.startswith(b"\xffWPC") or extension in {".doc", ".wps", ".docm"}:
         raise AppError("import.legacy_word", 422)
     if data.startswith((b"PK\x03\x04", b"PK\x05\x06")) or extension == ".docx":
+        return "word"
+    if extension not in {".txt", ".md", ".markdown"}:
+        raise AppError("import.unsupported_manuscript", 422)
+    return "markdown" if extension != ".txt" else "text"
+
+
+def read_manuscript(
+    data: bytes, filename: str, encoding: ManuscriptEncoding | None
+) -> Decoded:
+    kind = manuscript_kind(data, filename)
+    if kind == "word":
         decoded = read_word(data)
         decoded.blocks = [clean(block) for block in decoded.blocks]
         return decoded
-    if extension not in {".txt", ".md", ".markdown"}:
-        raise AppError("import.unsupported_manuscript", 422)
     value, chosen = decode_text(data, encoding)
     normalized = value.replace("\r\n", "\n").replace("\r", "\n")
     if not normalized.removeprefix("\ufeff").strip():
@@ -192,8 +202,60 @@ def read_manuscript(
             raise AppError("import.finding_limit", 422, {"count": MAX_FINDINGS})
         blocks.append(block)
     return Decoded(
-        "markdown" if extension in {".md", ".markdown"} else "text",
+        kind,
         chosen,
         blocks,
         sum(block.source for block in blocks),
     )
+
+
+def read_plan(
+    data: bytes,
+    filename: str,
+    encoding: ManuscriptEncoding | None,
+    choices: ImportChoices,
+    *,
+    confirming: bool,
+) -> ReaderPlan:
+    decoded = read_manuscript(data, filename, encoding)
+    visible = [block.text for block in decoded.blocks if block.structural]
+    sample = [_sample(visible, 0), _sample(visible, sum(map(len, visible)) // 2)]
+    entries, report, chapters, front = plan_chapters(decoded, choices)
+    if len(front) > 20 or any(len(entry) > 30_000 for entry in front):
+        raise AppError("import.front_matter_limit", 422)
+    if any(
+        len(heading) > 500
+        for chapter in chapters
+        for heading in (chapter.heading, chapter.volume_heading)
+        if heading is not None
+    ):
+        raise AppError("import.heading_limit", 422)
+    return ReaderPlan(
+        decoded.kind,
+        decoded.encoding,
+        sample,
+        entries,
+        report,
+        [
+            replace(chapter, text=chapter.text if confirming else "", source_blocks=())
+            for chapter in chapters
+        ],
+        front,
+        decoded.heading_candidates,
+    )
+
+
+def _sample(blocks: list[str], offset: int) -> str:
+    remaining = 360
+    result: list[str] = []
+    for block in blocks:
+        if offset > len(block):
+            offset -= len(block) + 1
+            continue
+        excerpt = block[offset : offset + remaining]
+        result.append(excerpt)
+        remaining -= len(excerpt) + 1
+        offset = 0
+        if remaining <= 0 or len(result) == 4:
+            break
+    return "\n".join(result)

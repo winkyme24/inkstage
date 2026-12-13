@@ -5,6 +5,7 @@ from fastapi import APIRouter, Request
 
 from app.core.auth import CurrentUser
 from app.core.errors import AppError
+from app.core.i18n import translate
 from app.db.session import SessionDependency
 from app.services.manuscript_import.data import (
     ImportedManuscript,
@@ -13,6 +14,7 @@ from app.services.manuscript_import.data import (
     Prepared,
     RemovedManuscript,
 )
+from app.services.manuscript_import.reader_data import ManuscriptEntryKind
 from app.services.manuscript_import.store import (
     confirm_manuscript,
     list_manuscripts,
@@ -20,7 +22,7 @@ from app.services.manuscript_import.store import (
     remove_manuscript,
 )
 from app.services.manuscript_import.upload import MAX_REQUEST
-from app.services.manuscript_import.worker import ReaderInput, run_reader
+from app.services.manuscript_import.worker import run_reader
 from app.services.projects import project_repository, project_writer
 from app.services.scenes import SceneStore
 
@@ -90,19 +92,29 @@ async def _prepare(
     slots: Semaphore = request.app.state.manuscript_slots
     clock = get_running_loop()
     deadline = clock.time() + READER_TIMEOUT
+
+    def fallback_title(kind: ManuscriptEntryKind, number: int) -> str:
+        return translate(
+            request.app.state.messages,
+            f"import.title_{kind}",
+            user.locale,
+            {"number": number},
+        )
+
     try:
         async with timeout_at(deadline), uploads:
             data = await _body(request)
-            reader_input = ReaderInput(
-                content_type=request.headers.get("content-type", ""),
-                key=request.app.state.manuscript_key.hex(),
-                owner=user.id,
-                project=project_id,
-                locale=user.locale,
-                confirming=confirming,
-            )
             async with slots:
-                prepared = await run_reader(reader_input, data)
+                prepared = await run_reader(
+                    request.app.state.word_processes,
+                    data,
+                    request.headers.get("content-type", ""),
+                    request.app.state.manuscript_key,
+                    user.id,
+                    project_id,
+                    fallback_title=fallback_title,
+                    confirming=confirming,
+                )
                 if clock.time() >= deadline:
                     raise TimeoutError
                 return prepared

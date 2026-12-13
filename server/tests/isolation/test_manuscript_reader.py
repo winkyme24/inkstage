@@ -10,8 +10,8 @@ import pytest
 from app.core.errors import AppError
 from app.services.manuscript_import import word_archive
 from app.services.manuscript_import.chapters import plan_chapters
-from app.services.manuscript_import.data import ImportChoices, characters
 from app.services.manuscript_import.reader import COMPOUND, read_manuscript
+from app.services.manuscript_import.reader_data import ImportChoices, characters
 
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"

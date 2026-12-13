@@ -1,0 +1,225 @@
+from dataclasses import dataclass, field
+from typing import Annotated, Literal, Self
+from uuid import UUID
+
+from pydantic import Field, StrictInt, model_validator
+
+from app.core.schema import StrictFields
+from app.core.user_text import UserText
+
+MAX_UPLOAD = 20 * 1024 * 1024
+MAX_LINES = 250_000
+MAX_FINDINGS = 50_000
+
+type ManuscriptKind = Literal["text", "markdown", "word"]
+type ManuscriptEncoding = Literal[
+    "utf-8", "utf-16", "utf-16-le", "utf-16-be", "gb18030", "big5"
+]
+type ManuscriptFinding = Literal[
+    "chapter_number_gap",
+    "chapter_number_repeated",
+    "chapter_number_out_of_order",
+    "contents",
+    "encoding_mark",
+    "encoding_unreadable",
+    "encoding_replacement",
+    "markdown_marker",
+    "doubtful_heading",
+    "heading_break",
+    "heading_separator",
+    "undefined_symbol",
+    "undefined_number",
+    "added_number",
+    "emphasis",
+    "footnote",
+    "endnote",
+    "comment",
+    "table",
+    "object",
+    "text_box",
+    "ruby",
+    "tracked_change",
+    "deleted_text",
+    "hidden_text",
+    "manual_break",
+    "link",
+    "field_instruction",
+    "empty_field",
+    "header_footer",
+    "control_break",
+    "control_removed",
+    "unknown_element",
+    "alternate_content",
+    "paragraph_cut",
+    "corrected_heading",
+    "excluded",
+    "sections",
+]
+type HeadingCandidateStatus = Literal["heading", "doubtful", "text"]
+
+
+class SourcePlace(StrictFields):
+    part: str
+    line: int | None = None
+    paragraph: int | None = None
+    end: int | None = None
+    column: int | None = None
+
+
+class Finding(StrictFields):
+    kind: ManuscriptFinding
+    place: SourcePlace
+    entry_id: int | None = None
+    text: str | None = None
+    detail: str | None = None
+    occurrences: int = 1
+    characters: int = 0
+
+
+class HeadingCandidate(StrictFields):
+    place: SourcePlace
+    text: str
+    status: HeadingCandidateStatus
+
+
+@dataclass
+class Block:
+    text: str
+    place: SourcePlace
+    source: int
+    added: int = 0
+    style_level: int | None = None
+    contents: bool = False
+    findings: list[Finding] = field(default_factory=list)
+    structural: bool = True
+
+
+@dataclass
+class Decoded:
+    kind: ManuscriptKind
+    encoding: ManuscriptEncoding | None
+    blocks: list[Block]
+    source: int
+    findings: list[Finding] = field(default_factory=list)
+    heading_candidates: list[HeadingCandidate] = field(default_factory=list)
+
+
+def characters(text: str) -> int:
+    return len(text) - text.count("\n") - text.count("\r")
+
+
+MAX_ENTRIES = 2000
+MAX_VERSION = 30_000
+
+type ManuscriptEntryKind = Literal["chapter", "front", "volume_head"]
+type EntryPlacement = Literal["scene", "front_matter", "prepend", "omit"]
+type DoubtfulHeadings = Literal["auto", "heading", "text"]
+type HeadingSourcePart = Literal["text", "word/document.xml"]
+
+
+class EntryChoice(StrictFields):
+    id: Annotated[StrictInt, Field(ge=1, le=MAX_ENTRIES)]
+    heading: (
+        Annotated[UserText, Field(max_length=500, pattern=r"^[^\r\n]*$")] | None
+    ) = None
+    volume_heading: (
+        Annotated[UserText, Field(max_length=500, pattern=r"^[^\r\n]*$")] | None
+    ) = None
+    placement: EntryPlacement = "scene"
+    merge: bool = False
+
+    @model_validator(mode="after")
+    def valid_combination(self) -> Self:
+        if self.merge and self.placement != "scene":
+            raise ValueError("A merged entry must be placed in a scene")
+        return self
+
+
+class HeadingChoice(StrictFields):
+    part: HeadingSourcePart
+    line: Annotated[StrictInt, Field(ge=1)] | None = None
+    paragraph: Annotated[StrictInt, Field(ge=1)] | None = None
+    heading: bool
+
+    def location(self) -> tuple[str, int | None, int | None]:
+        return self.part, self.line, self.paragraph
+
+    @model_validator(mode="after")
+    def valid_location(self) -> Self:
+        if (self.line is not None, self.paragraph is not None) != (
+            self.part == "text",
+            self.part != "text",
+        ):
+            raise ValueError("A heading choice needs a text line or a Word paragraph")
+        return self
+
+
+class ImportChoices(StrictFields):
+    marker: Annotated[UserText, Field(min_length=1, max_length=200)] | None = None
+    one_chapter: bool = False
+    sections_as_chapters: bool = False
+    after_scene_id: UUID | None = None
+    entries: list[EntryChoice] = Field(default_factory=list, max_length=MAX_ENTRIES)
+    headings: list[HeadingChoice] = Field(default_factory=list, max_length=MAX_ENTRIES)
+    doubtful_headings: DoubtfulHeadings = "auto"
+
+    @model_validator(mode="after")
+    def unique_choices(self) -> Self:
+        if len({entry.id for entry in self.entries}) != len(self.entries):
+            raise ValueError("An entry can only have one choice")
+        if len({item.location() for item in self.headings}) != len(self.headings):
+            raise ValueError("A line can only have one heading choice")
+        return self
+
+
+class Figures(StrictFields):
+    kept: int = 0
+    reported: int = 0
+    source: int = 0
+    added: int = 0
+    difference: int = 0
+
+
+class EntryPreview(StrictFields):
+    id: int
+    kind: ManuscriptEntryKind
+    heading: str | None
+    volume_heading: str | None
+    first_line: str
+    place: SourcePlace
+    figures: Figures
+
+
+class ImportReport(StrictFields):
+    figures: Figures
+    entries_with_difference: list[int]
+    difference_outside_entries: int
+    findings: list[Finding]
+    sections_inside_chapters: int
+    entries: list[EntryPreview]
+
+
+@dataclass(frozen=True)
+class Chapter:
+    title: str | None
+    text: str
+    heading: str | None
+    volume_heading: str | None
+    numbered: bool
+    place: SourcePlace
+    continuation: bool = False
+    kind: ManuscriptEntryKind = "chapter"
+    entry_id: int = 1
+    source_blocks: tuple[Block, ...] = ()
+
+
+@dataclass
+class ReaderPlan:
+    kind: ManuscriptKind
+    encoding: ManuscriptEncoding | None
+    sample: list[str]
+    entries: list[EntryPreview]
+    report: ImportReport
+    chapters: list[Chapter]
+    front_matter: list[str]
+    heading_candidates: list[HeadingCandidate]

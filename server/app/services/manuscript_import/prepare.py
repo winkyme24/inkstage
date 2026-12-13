@@ -7,23 +7,24 @@ from uuid import NAMESPACE_OID, UUID, uuid5
 
 from app.core.errors import AppError
 from app.core.user_text import STORED_TEXT
-from app.services.manuscript_import.chapters import plan_chapters
 from app.services.manuscript_import.data import (
-    ImportReport,
-    ManuscriptEntryKind,
     ManuscriptPreview,
     PlannedScene,
     Prepared,
 )
-from app.services.manuscript_import.reader import read_manuscript
-from app.services.manuscript_import.upload import parse_upload
+from app.services.manuscript_import.reader_data import (
+    ImportReport,
+    ManuscriptEntryKind,
+    ReaderPlan,
+)
+from app.services.manuscript_import.upload import Upload
 from app.services.output_data import LayoutMark
 from app.services.scene_data import VersionText, hash_text
 
 
 def prepare(
-    payload: bytearray,
-    content_type: str,
+    upload: Upload,
+    manuscript: ReaderPlan,
     key: bytes,
     owner: UUID,
     project: UUID,
@@ -31,14 +32,12 @@ def prepare(
     fallback_title: Callable[[ManuscriptEntryKind, int], str] | None = None,
     confirming: bool = False,
 ) -> Prepared:
-    upload = parse_upload(payload, content_type)
-    decoded = read_manuscript(upload.file, upload.filename, upload.encoding)
-    visible = [block.text for block in decoded.blocks if block.structural]
-    # Excerpt the decoded text before heading and layout choices change it.
-    sample = [_sample(visible, 0), _sample(visible, sum(map(len, visible)) // 2)]
-    entries, report, chapters, front = plan_chapters(decoded, upload.choices)
-    if len(front) > 20 or any(len(entry) > 30_000 for entry in front):
-        raise AppError("import.front_matter_limit", 422)
+    entries, report, chapters, front = (
+        manuscript.entries,
+        manuscript.report,
+        manuscript.chapters,
+        manuscript.front_matter,
+    )
     checksum = hashlib.sha256(upload.file).hexdigest()
     choices = upload.choices.model_dump(mode="json")
     if not upload.choices.headings:
@@ -51,8 +50,8 @@ def prepare(
             "file": checksum,
             "owner": owner.hex,
             "project": project.hex,
-            "kind": decoded.kind,
-            "encoding": decoded.encoding,
+            "kind": manuscript.kind,
+            "encoding": manuscript.encoding,
             "requested_encoding": upload.encoding,
             "choices": choices,
             "difference": report.figures.difference,
@@ -96,25 +95,19 @@ def prepare(
     preview = ManuscriptPreview(
         import_id=uuid5(NAMESPACE_OID, token),
         scenes=scenes,
-        kind=decoded.kind,
-        encoding=decoded.encoding,
-        sample=sample,
+        kind=manuscript.kind,
+        encoding=manuscript.encoding,
+        sample=manuscript.sample,
         file_hash=checksum,
         token=token,
         entries=entries,
-        heading_candidates=decoded.heading_candidates,
+        heading_candidates=manuscript.heading_candidates,
         report=report,
         choices=upload.choices,
     )
     marks: list[LayoutMark] = []
     versions: list[dict[str, object]] = []
     for plan, chapter in zip(scenes, chapters, strict=True):
-        if any(
-            len(value) > 500
-            for value in (chapter.heading, chapter.volume_heading)
-            if value is not None
-        ):
-            raise AppError("import.heading_limit", 422)
         mark = LayoutMark(
             scene_id=uuid5(preview.import_id, str(plan.position)),
             start="continue"
@@ -170,19 +163,3 @@ def check_acceptance(report: ImportReport, accepted_difference: int | None) -> N
         or accepted_difference is not None
     ) and accepted_difference != difference:
         raise AppError("import.difference_unaccepted", 422, {"difference": difference})
-
-
-def _sample(blocks: list[str], offset: int) -> str:
-    remaining = 360
-    result: list[str] = []
-    for block in blocks:
-        if offset > len(block):
-            offset -= len(block) + 1
-            continue
-        excerpt = block[offset : offset + remaining]
-        result.append(excerpt)
-        remaining -= len(excerpt) + 1
-        offset = 0
-        if remaining <= 0 or len(result) == 4:
-            break
-    return "\n".join(result)

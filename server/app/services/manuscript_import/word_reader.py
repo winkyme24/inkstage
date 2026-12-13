@@ -1,8 +1,8 @@
 from dataclasses import dataclass, field
 from xml.etree.ElementTree import Element
 
-from app.core.errors import AppError
-from app.services.manuscript_import.data import (
+from app.core.app_error import AppError
+from app.services.manuscript_import.reader_data import (
     MAX_FINDINGS,
     Block,
     Decoded,

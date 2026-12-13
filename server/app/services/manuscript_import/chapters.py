@@ -7,10 +7,9 @@ from dataclasses import dataclass, field, replace
 from itertools import pairwise
 from typing import Literal
 
-from app.core.errors import AppError
+from app.core.app_error import AppError, invalid_field
 from app.outputs.headings import authored_number
-from app.services.entity_data import invalid_field
-from app.services.manuscript_import.data import (
+from app.services.manuscript_import.reader_data import (
     MAX_ENTRIES,
     MAX_FINDINGS,
     MAX_VERSION,

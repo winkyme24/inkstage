@@ -14,7 +14,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 
 from app.api import manuscript_import
-from app.services.manuscript_import import prepare, word_archive, worker
+from app.services.manuscript_import import prepare, reader, word_archive, worker
 from app.services.manuscript_import.word_reader import MC
 from app.services.output_layouts import OutputLayouts
 from app.services.projects import project_writer
@@ -25,8 +25,26 @@ from tests.isolation.test_manuscript_reader import document, paragraph
 
 @pytest.fixture
 def inline_manuscript_reader(monkeypatch):
-    async def read(fields, data):
-        prepared = worker.prepare_input(fields, data)
+    async def read(
+        word, data, content_type, key, owner, project, *, fallback_title, confirming
+    ):
+        upload = worker.parse_upload(data, content_type)
+        plan = reader.read_plan(
+            upload.file,
+            upload.filename,
+            upload.encoding,
+            upload.choices,
+            confirming=confirming,
+        )
+        prepared = prepare.prepare(
+            upload,
+            plan,
+            key,
+            owner,
+            project,
+            fallback_title=fallback_title,
+            confirming=confirming,
+        )
         worker.warn_difference(prepared)
         return prepared
 
@@ -126,7 +144,8 @@ async def test_reader_deadline_kills_process_before_the_refusal(
             worker, "COMMAND", (sys.executable, "-c", "import time; time.sleep(30)")
         )
         response = await client.post(
-            f"{path}/preview", files=files("Sample", token=None)
+            f"{path}/preview",
+            files=files(document(paragraph("Sample")), name="sample.docx"),
         )
     assert response.status_code == 408, response.text
     assert response.json()["error"]["code"] == "import.reader_timeout"
@@ -136,6 +155,47 @@ async def test_reader_deadline_kills_process_before_the_refusal(
     assert not app.state.manuscript_slots.locked()
     monkeypatch.setattr(manuscript_import, "READER_TIMEOUT", 60)
     await post_preview(client, path, "Sample")
+    assert len(children) == 1
+
+
+async def test_word_process_is_reused_then_reaped(
+    app, client, manuscript_project, monkeypatch
+):
+    children = []
+    create = asyncio.create_subprocess_exec
+
+    async def observe(*args, **kwargs):
+        child = await create(*args, **kwargs)
+        children.append(child)
+        return child
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", observe)
+    path = f"{manuscript_project[2]}/manuscript-import"
+    await post_preview(client, path, "First sample")
+    await post_preview(client, path, "# Sample\nSecond sample", name="sample.md")
+    assert not children
+
+    first = await post_preview(
+        client, path, document(paragraph("First sample")), name="sample.docx"
+    )
+    monkeypatch.setattr(worker, "IDLE_SECONDS", 0)
+    # The reader also isolates ZIP input when the filename has a text suffix.
+    second = await post_preview(
+        client, path, document(paragraph("Second sample")), name="sample.txt"
+    )
+    assert first["sample"][0] == "First sample"
+    assert second["sample"][0] == "Second sample"
+    assert len(children) == 1
+    await asyncio.wait_for(children[0].wait(), timeout=10)
+
+    monkeypatch.setattr(worker, "IDLE_SECONDS", 60)
+    await post_preview(
+        client, path, document(paragraph("Fresh sample")), name="sample.docx"
+    )
+    assert len(children) == 2
+    assert children[1].returncode is None
+    await app.state.word_processes.close()
+    assert children[1].returncode is not None
 
 
 async def test_imported_version_is_first_in_numbered_history(
@@ -275,14 +335,14 @@ async def test_preview_reports_exact_difference_and_confirm_requires_it(
 ):
     path = f"{manuscript_project[2]}/manuscript-import"
     source = "Chapter 1 Sample\nInvented removed words\nChapter 2 End\nBody"
-    read = prepare.read_manuscript
+    read = reader.read_manuscript
 
     def lose_words(*args):
         parsed = read(*args)
         parsed.blocks[1].text = parsed.blocks[1].text.removesuffix(" words")
         return parsed
 
-    monkeypatch.setattr(prepare, "read_manuscript", lose_words)
+    monkeypatch.setattr(reader, "read_manuscript", lose_words)
     preview = await post_preview(client, path, source)
     report = preview["report"]
     assert report["figures"]["difference"] == len(" words")

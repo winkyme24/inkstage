@@ -1,8 +1,11 @@
+from __future__ import annotations
+
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 from uuid import UUID
 
-from app.outputs.contracts import NumberNotice
+if TYPE_CHECKING:
+    from app.outputs.contracts import NumberNotice
 
 _DIGITS = "零一二三四五六七八九"
 _SMALL = {"十": 10, "百": 100, "千": 1000}
@@ -142,6 +145,8 @@ class HeadingCounter:
         numbered: bool | None,
         notices: list[NumberNotice],
     ) -> tuple[str, int | None]:
+        from app.outputs.contracts import NumberNotice
+
         if own_heading is not None:
             token = _number_token(own_heading, self.kind)
             number = _parse_number(token) if token is not None else None
@@ -180,6 +185,8 @@ class HeadingCounter:
         *,
         check_skip: bool = False,
     ) -> None:
+        from app.outputs.contracts import NumberNotice
+
         if number in self.used or (check_skip and number != self.next_number):
             notices.append(
                 NumberNotice(

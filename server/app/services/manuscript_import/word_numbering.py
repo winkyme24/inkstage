@@ -2,7 +2,7 @@ import re
 from dataclasses import dataclass, replace
 from xml.etree.ElementTree import Element
 
-from app.core.errors import AppError
+from app.core.app_error import AppError
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 
