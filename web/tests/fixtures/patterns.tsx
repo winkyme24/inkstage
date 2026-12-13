@@ -33,6 +33,7 @@ import {
 } from "../../src/shared/ScreenLayout";
 import "../../src/styles/tokens.css";
 import "../../src/styles/base.css";
+import { CardPickerExample } from "./CardPickerExample";
 import "./patterns.css";
 
 const params = new URL(location.href).searchParams;
@@ -447,6 +448,8 @@ createRoot(document.getElementById("root")!).render(
   <I18nextProvider i18n={language}>
     {params.has("password") ? (
       <PasswordExample />
+    ) : params.has("picker") ? (
+      <CardPickerExample />
     ) : (
       <BrowserRouter>
         <Gallery />
