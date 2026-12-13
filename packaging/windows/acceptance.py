@@ -506,6 +506,7 @@ def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) ->
     with zipfile.ZipFile(runtime / "python/Lib/site-packages/packages.zip") as wheels:
         assert "anthropic/__init__.pyc" in wheels.namelist()
         assert "openai/__init__.pyc" in wheels.namelist()
+        assert any(name.endswith(".dist-info/METADATA") for name in wheels.namelist())
     licences = runtime / "Licenses"
     inventory = dict(
         line.split(": ", 1)

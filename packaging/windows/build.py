@@ -327,7 +327,11 @@ def archive_modules(source: Path, output: Path, on_disk: set[str]) -> None:
         for item in sorted(source.iterdir()):
             if item.name in on_disk:
                 continue
-            if item.is_dir() and (item / "__init__.py").is_file():
+            if item.is_dir() and (
+                item.name.endswith(".dist-info") or (item / "__init__.py").is_file()
+            ):
+                if not item.resolve().is_relative_to(source.resolve()):
+                    raise SystemExit(f"Cannot pack outside the package: {item.name}")
                 for file in sorted(item.rglob("*")):
                     if "__pycache__" in file.parts:
                         continue
@@ -340,8 +344,6 @@ def archive_modules(source: Path, output: Path, on_disk: set[str]) -> None:
                         bundle.write(
                             cache, str(Path(relative).with_suffix(".pyc").as_posix())
                         )
-                if not item.resolve().is_relative_to(source.resolve()):
-                    raise SystemExit(f"Cannot pack outside the package: {item.name}")
                 shutil.rmtree(item)
             elif item.is_file() and item.suffix == ".py":
                 cache = source / "__pycache__" / f"{item.stem}.cpython-312.pyc"

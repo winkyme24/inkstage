@@ -1,15 +1,16 @@
 """Only the Windows console and folder picker live in this package entry point."""
 
-import ctypes
 import json
-import msvcrt
 import re
 import sys
-from ctypes import wintypes
 from pathlib import Path
 
 
 def disable_quick_edit() -> None:
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel.GetConsoleMode.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
     kernel.GetConsoleMode.restype = wintypes.BOOL
@@ -79,7 +80,6 @@ def main() -> int:
         )
         return 1
 
-    from app.launch import main as launch
     from app.launch_messages import EntryNames, message, say, use_entry_names
 
     entries = EntryNames(**package["entries"])
@@ -94,6 +94,8 @@ def main() -> int:
                 say("backup_cancelled")
                 return 0
         args.extend(("--to", folder))
+    from app.launch import main as launch
+
     return launch(args, build_id=build_id, entries=entries)
 
 
