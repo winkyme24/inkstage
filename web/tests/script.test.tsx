@@ -236,7 +236,7 @@ it("previews each scene and waits for the explicit budget choice", async () => {
     dialog.getByText("Continuing raises the limit to USD 0.41."),
   ).toBeVisible();
   const skip = dialog.getByRole("button", {
-    name: "Skip scenes at budget and 1 that do not fit; adapt the other 1",
+    name: "Skip scenes at budget and 1 that do not fit. Adapt the other 1",
   });
   await userEvent.click(skip);
   expect(

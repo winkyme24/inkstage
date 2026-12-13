@@ -55,6 +55,7 @@
   "runRemarks": "改编批注",
   "budgetPreview": "预算待确认",
   "previousRuns": "以前的改编",
+  "olderRuns": "查看更多改编",
   "mostRecentRun": "最近一次改编",
   "historyRun": "{{date}} · {{status}}",
   "unavailableScene": "无法打开的场",

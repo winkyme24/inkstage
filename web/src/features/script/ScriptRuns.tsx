@@ -1,4 +1,8 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -205,10 +209,14 @@ export function ScriptRuns({
   });
   const summary = progress.data;
   const active = isActiveRun(summary ?? latest.data ?? undefined);
-  const history = useQuery({
+  const history = useInfiniteQuery({
     queryKey: scriptKeys.history(project),
     enabled: historyOpen && !active,
-    queryFn: ({ signal }) => listScriptRuns(api, project, {}, signal),
+    initialPageParam: 0,
+    queryFn: ({ pageParam, signal }) =>
+      listScriptRuns(api, project, { offset: pageParam, limit: 20 }, signal),
+    getNextPageParam: (page, _pages, offset) =>
+      page.length === 20 ? offset + page.length : undefined,
   });
   const past = useQuery({
     queryKey: scriptKeys.run(project, pastRun ?? ""),
@@ -578,8 +586,9 @@ export function ScriptRuns({
                     }
                   >
                     <option value="">{t("script:mostRecentRun")}</option>
-                    {history.data
-                      ?.filter(({ id }) => id !== summary?.id)
+                    {history.data?.pages
+                      .flat()
+                      .filter(({ id }) => id !== summary?.id)
                       .map(({ id, created_at, status }) => (
                         <option key={id} value={id}>
                           {t("script:historyRun", {
@@ -594,6 +603,14 @@ export function ScriptRuns({
                   </select>
                 )}
               />
+            )}
+            {history.hasNextPage && (
+              <QuietAction
+                disabled={history.isFetchingNextPage}
+                onClick={() => void history.fetchNextPage()}
+              >
+                {t("script:olderRuns")}
+              </QuietAction>
             )}
           </details>
           {pastRun && past.isPending && <LoadingState />}

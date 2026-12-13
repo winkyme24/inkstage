@@ -127,7 +127,10 @@ test("adapts a screenplay once, protects prose, checks changes and exports", asy
       .selectOption("fast");
     await expect(dialog.getByText("预计调用 8 次")).toBeVisible();
     await capture(page, "10-ten-before-1366");
-    await dialog.getByText(/灯塔第 10 场/u).scrollIntoViewIfNeeded();
+    await dialog
+      .getByRole("listitem")
+      .filter({ hasText: "灯塔第 10 场" })
+      .scrollIntoViewIfNeeded();
     await capture(page, "10-ten-before-1366-tail");
     await page.setViewportSize({ width: 1920, height: 1080 });
     await dialog.getByRole("listitem").first().scrollIntoViewIfNeeded();

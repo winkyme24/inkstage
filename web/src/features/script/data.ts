@@ -196,13 +196,17 @@ export async function latestRun(
 export async function listScriptRuns(
   api: Api,
   project_id: string,
-  { session_id, limit = 20 }: { session_id?: string; limit?: number },
+  {
+    session_id,
+    limit = 20,
+    offset,
+  }: { session_id?: string; limit?: number; offset?: number },
   signal?: AbortSignal,
 ) {
   const { data } = await api.GET(runsUrl, {
     params: {
       path: { project_id },
-      query: { tool: "screenplay_adapt", session_id, limit },
+      query: { tool: "screenplay_adapt", session_id, limit, offset },
     },
     signal,
   });
