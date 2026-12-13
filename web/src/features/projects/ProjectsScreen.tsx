@@ -51,7 +51,6 @@ function ProjectList({
       withHeading: boolean;
       pending: boolean;
       paging?: ReactNode;
-      compact: boolean;
     },
   ) => ReactNode;
 }) {
@@ -176,7 +175,6 @@ function ProjectList({
     ? frame(withHeading ? content : null, {
         withHeading,
         pending: list.isPending,
-        compact,
         paging: paging && <Pagination {...paging} />,
       })
     : content;
@@ -347,35 +345,33 @@ export function ProjectsScreen() {
         onOpen={open}
         focusWhenEmpty={() => focusTarget.current}
         empty={null}
-        frame={(list, { withHeading, pending, paging, compact }) => (
-          <div className={compact ? styles.compact : undefined}>
-            <AccountPage
-              title={withHeading ? t("projects:title") : undefined}
-              actions={withHeading && !pending ? starts : undefined}
-            >
-              {withHeading ? (
-                <>
-                  {list}
-                  {saved}
-                  {deletedProjects(paging)}
-                </>
-              ) : (
-                <EmptyState
-                  illustrated
-                  standalone
-                  title={t("projects:title")}
-                  description={t("projects:empty.description")}
-                  actions={starts}
-                  afterActions={
-                    <>
-                      {saved}
-                      {deletedProjects()}
-                    </>
-                  }
-                />
-              )}
-            </AccountPage>
-          </div>
+        frame={(list, { withHeading, pending, paging }) => (
+          <AccountPage
+            title={withHeading ? t("projects:title") : undefined}
+            actions={withHeading && !pending ? starts : undefined}
+          >
+            {withHeading ? (
+              <>
+                {list}
+                {saved}
+                {deletedProjects(paging)}
+              </>
+            ) : (
+              <EmptyState
+                illustrated
+                standalone
+                title={t("projects:title")}
+                description={t("projects:empty.description")}
+                actions={starts}
+                afterActions={
+                  <>
+                    {saved}
+                    {deletedProjects()}
+                  </>
+                }
+              />
+            )}
+          </AccountPage>
         )}
         actions={(project) => (
           <div className={styles.rowActions}>

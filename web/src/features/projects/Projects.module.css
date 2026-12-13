@@ -58,7 +58,3 @@
   color: var(--color-success-text);
   border-inline-start: var(--border-gap) solid currentColor;
 }
-
-.compact {
-  --pattern-list-compact-block: var(--space-1);
-}

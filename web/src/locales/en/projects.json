@@ -37,14 +37,12 @@
     "revisions": "Card revisions"
   },
   "empty": {
-    "title": "No projects yet",
     "description": "Create a project to start writing, or bring in a project file."
   },
   "account": {
     "title": "Account",
     "displayName": "Signed in as {{name}}",
     "language": "Interface language",
-    "locale": "Language",
     "security": "Password",
     "noDisplayName": "No display name has been set."
   },
