@@ -23,3 +23,21 @@ One HTTP request per operation on Windows against a temporary migrated SQLite da
 - Batch outline writes while preserving owner and project scope, subtree order, tombstone grouping, locked transactions and undo behavior.
 - Keep the revision increment and equivalence reset in the same update where required. Preserve the established revision rules for visibility changes and undo.
 - Add statement-count tests. Use the existing schemas and migrations.
+
+## Results on SQLite
+
+Repeated the same HTTP measurements with the batched implementation. These are single observations on a shared Windows host. The list still sends the full outline and used four SQL executions in both runs.
+
+| Operation | 2,000 nodes | SQL | 5,000 nodes | SQL |
+| --- | ---: | ---: | ---: | ---: |
+| List | 1.132 s | 4 | 1.884 s | 4 |
+| Delete subtree | 0.169 s | 10 | 0.157 s | 10 |
+| Restore subtree | 0.467 s | 8 | 1.325 s | 8 |
+| Move subtree | 0.131 s | 10 | 0.194 s | 10 |
+| Adopt nodes | 0.693 s | 14 | 1.652 s | 14 |
+| Undo adoption | 0.413 s | 10 | 1.416 s | 10 |
+| Import outline bundle | 2.182 s | 6 | 5.203 s | 9 |
+
+Deletion reads descendants in levels and only looks up siblings of the deletion root. Restore and undo use scoped multi-row updates. Bulk adoption allocates a sibling range in one pass. Arrange applies its validated sequence to an in-memory sibling order and writes the final placements in batches. Bundle import writes parent-first nodes and batches its other records, including append-only card revision inserts. The serializer validates each node once before building the response.
+
+The default tests check SQL budgets for the public operations, including a mixed bundle and an Arrange adoption that fills a tight sibling interval, plus transaction rollback for both owner and project scope. Set `INKSTAGE_OUTLINE_BENCHMARK=1` and run `uv run pytest -s tests/isolation/test_outline_bulk_speed.py` from `server/` to include the full-size cases.
