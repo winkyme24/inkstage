@@ -198,7 +198,16 @@ test("keeps the receipt in view without moving header shortcuts", async ({
   const shortcut = header.getByRole("button", { name: "Add idea" });
   const label = header.getByText(/^A very long name/u);
   await expect(label).toHaveAttribute("title", /^A very long name/u);
-  await expect(label).toHaveCSS("-webkit-line-clamp", "2");
+  await expect(label).toHaveCSS("text-overflow", "ellipsis");
+  await expect(label).toHaveCSS("white-space", "nowrap");
+  const projectTitle = label.locator("..");
+  await projectTitle.focus();
+  await expect(projectTitle).toBeFocused();
+  expect(
+    await projectTitle.evaluate(
+      (item) => getComputedStyle(item, "::after").content,
+    ),
+  ).toContain("the furthest edge of the river");
   await expect(header).toHaveCSS("height", "66px");
   await expect(main).toHaveCSS("display", "block");
   expect(
@@ -220,6 +229,130 @@ test("keeps the receipt in view without moving header shortcuts", async ({
   expect((await header.boundingBox())?.y).toBe(0);
   expect(violations).toEqual([]);
 });
+
+for (const language of ["en", "zh-CN"]) {
+  test(
+    "keeps crowded project navigation on one row in " + language,
+    async ({ page, request }) => {
+      const label = (zh: string, en: string) => (language === "en" ? en : zh);
+      const screenshotDir = process.env.INKSTAGE_SCENES_SCREENSHOTS;
+      await page.setViewportSize({ width: 1366, height: 768 });
+      const violations = await openFixture(
+        page,
+        request,
+        "?look-shell&crowded&lang=" + language,
+      );
+      const header = page.getByRole("banner");
+      const nav = header.getByRole("navigation", {
+        name: label("项目导航", "Project navigation"),
+      });
+      const title = header.getByText(/^A very long name/u);
+      const outline = nav.getByRole("link", { name: label("脉络", "Outline") });
+      const writing = nav.getByRole("link", { name: label("正文", "Writing") });
+      const more = nav.getByRole("button", { name: /^(More|更多)/u });
+      const transfer = nav.getByRole("link", {
+        name: label("导入导出", "Import and export"),
+      });
+      const settings = nav.getByRole("link", {
+        name: label("项目设置", "Project settings"),
+      });
+
+      await expect(title).toHaveAttribute("title", /^A very long name/u);
+      await expect(header).toHaveCSS("height", "66px");
+      await expect(outline).toBeVisible();
+      await expect(writing).toBeVisible();
+      const overflowWidth = (await more.isVisible()) ? 1366 : 1300;
+      await page.setViewportSize({ width: overflowWidth, height: 768 });
+      await expect(transfer).toHaveCount(0);
+      await expect(more).toHaveAttribute("data-current", "true");
+      await expect(more).toHaveAccessibleName(
+        /contains the current page|包含当前页面/u,
+      );
+      if (screenshotDir) {
+        await mkdir(screenshotDir, { recursive: true });
+        await page.screenshot({
+          path: join(screenshotDir, language + "-06-header.png"),
+        });
+      }
+
+      await more.focus();
+      await more.press("ArrowDown");
+      await expect(more).toHaveAttribute("aria-expanded", "true");
+      await expect(transfer).toHaveAttribute("aria-current", "page");
+      const list = nav.locator("[id]").getByRole("link");
+      await expect(list.first()).toBeFocused();
+      const order = await list.evaluateAll((links) =>
+        links.map((link) =>
+          new URL((link as HTMLAnchorElement).href).pathname.split("/").at(-1),
+        ),
+      );
+      const registered = [
+        "outline",
+        "scenes",
+        "cards",
+        "ideas",
+        "help",
+        "adoptions",
+        "settings",
+        "transfer",
+        "books",
+        "screenplays",
+      ];
+      expect(order).toEqual(registered.filter((id) => order.includes(id)));
+      if (language === "en") await expect(settings).toBeVisible();
+      if (screenshotDir)
+        await page.screenshot({
+          path: join(screenshotDir, language + "-07-header-more.png"),
+        });
+
+      await list.first().press("End");
+      await expect(list.last()).toBeFocused();
+      await list.last().press("Escape");
+      await expect(more).toBeFocused();
+      await expect(more).toHaveAttribute("aria-expanded", "false");
+      await more.press("Enter");
+      await transfer.press("Enter");
+      await expect(more).toBeFocused();
+      await expect(more).toHaveAttribute("aria-expanded", "false");
+
+      for (const width of [1366, 1300]) {
+        await page.setViewportSize({ width, height: 768 });
+        await expect(header).toHaveCSS("height", "66px");
+        await expect(outline).toBeVisible();
+        await expect(writing).toBeVisible();
+        await expect
+          .poll(() =>
+            header.getByRole("link").evaluateAll(
+              (links, width) =>
+                links.every((link) => {
+                  const { left, right } = link.getBoundingClientRect();
+                  return left >= 0 && right <= width;
+                }),
+              width,
+            ),
+          )
+          .toBe(true);
+      }
+
+      await more.focus();
+      await more.press("Enter");
+      await transfer.focus();
+      await page.setViewportSize({ width: 1299, height: 768 });
+      await expect(more).toHaveCount(0);
+      await expect(nav.getByRole("link")).toHaveCount(10);
+      await expect(transfer).toHaveAttribute("aria-current", "page");
+      await expect(transfer).toBeFocused();
+
+      await page.setViewportSize({ width: overflowWidth, height: 768 });
+      await expect(more).toBeFocused();
+      await expect(more).toHaveAttribute("aria-expanded", "false");
+      await writing.click();
+      await expect(writing).toHaveAttribute("aria-current", "page");
+      await expect(more).not.toHaveAttribute("data-current");
+      expect(violations).toEqual([]);
+    },
+  );
+}
 
 async function checkContrast(page: Page) {
   const pairs = await page.evaluate(() => {

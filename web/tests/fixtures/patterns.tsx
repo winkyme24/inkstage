@@ -478,7 +478,7 @@ createRoot(document.getElementById("root")!).render(
     ) : params.has("look-account") ? (
       <LookAccountExample empty={params.has("empty")} />
     ) : params.has("look-shell") ? (
-      <LookShellExample />
+      <LookShellExample crowded={params.has("crowded")} />
     ) : params.has("picker-dialog") ? (
       <CardPickerDialogExample many={params.has("picker-many")} />
     ) : params.has("picker") ? (
