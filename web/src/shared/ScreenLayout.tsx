@@ -17,7 +17,9 @@ export function AccountPage(props: PageProps) {
   return <PageFrame {...props} kind="account" />;
 }
 
-export function ProjectPage(props: PageProps & { sidebar?: ReactNode }) {
+export function ProjectPage(
+  props: PageProps & { sidebar?: ReactNode; workspace?: boolean },
+) {
   return <PageFrame {...props} kind="project" />;
 }
 
@@ -29,9 +31,11 @@ function PageFrame({
   actions,
   subNavigation,
   state = "ready",
+  workspace = false,
 }: PageProps & {
   kind: "project" | "account";
   sidebar?: ReactNode;
+  workspace?: boolean;
 }) {
   const { t } = useTranslation();
   const loading = state === "loading";
@@ -40,6 +44,7 @@ function PageFrame({
       className={styles.page}
       data-kind={kind}
       data-sidebar={Boolean(sidebar) || undefined}
+      data-workspace={workspace || undefined}
       aria-busy={state === "refreshing" || undefined}
     >
       {sidebar && (
@@ -56,12 +61,14 @@ function PageFrame({
         </aside>
       )}
       <div className={styles.pageContent}>
-        <div className={styles.pageHeading}>
-          <h1>{title}</h1>
-          {!loading && actions && (
-            <div className={styles.headerActions}>{actions}</div>
-          )}
-        </div>
+        {(!workspace || loading) && (
+          <div className={styles.pageHeading}>
+            <h1>{title}</h1>
+            {!loading && actions && (
+              <div className={styles.headerActions}>{actions}</div>
+            )}
+          </div>
+        )}
         {subNavigation}
         {loading ? (
           <div

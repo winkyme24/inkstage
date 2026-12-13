@@ -10,6 +10,11 @@
   grid-template-columns: var(--pattern-project-columns);
 }
 
+.page[data-workspace="true"] {
+  min-block-size: calc(100dvh - var(--size-header));
+  margin: calc(-1 * var(--space-main));
+}
+
 .sidebar {
   min-inline-size: var(--space-0);
   padding: var(--pattern-sidebar-block) var(--pattern-sidebar-inline);
