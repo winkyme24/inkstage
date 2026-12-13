@@ -87,12 +87,13 @@ def main() -> None:
             args = parser().parse_args(["create-admin", "--email", email])
             asyncio.run(execute(args, Settings(), password))
             local, domain = email.split("@", 1)
-            for locale in ("en", "zh-cn"):
-                adoption_email = f"{local}+adoption-{locale}@{domain}"
-                adoption_args = parser().parse_args(
-                    ["create-user", "--email", adoption_email, "--role", "user"]
-                )
-                asyncio.run(execute(adoption_args, Settings(), password))
+            for fixture in ("adoption", "scene-runs"):
+                for locale in ("en", "zh-cn"):
+                    fixture_email = f"{local}+{fixture}-{locale}@{domain}"
+                    fixture_args = parser().parse_args(
+                        ["create-user", "--email", fixture_email, "--role", "user"]
+                    )
+                    asyncio.run(execute(fixture_args, Settings(), password))
         SmokeServer(uvicorn.Config("app.main:app", access_log=False)).run(
             sockets=[listener]
         )

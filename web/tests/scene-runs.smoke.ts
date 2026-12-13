@@ -55,11 +55,23 @@ for (const locale of ["en", "zh-CN"] as const) {
     test.setTimeout(120_000);
     const copy = words[locale];
     await page.setViewportSize({ width: 1366, height: 768 });
+    const email = process.env.INKSTAGE_SMOKE_EMAIL;
+    const password = process.env.INKSTAGE_SMOKE_PASSWORD;
+    if (!email || !password)
+      throw new Error("Smoke account was not configured.");
     await expect(
       await page.request.post("/api/auth/login", {
         data: {
-          email: process.env.INKSTAGE_SMOKE_EMAIL,
-          password: process.env.INKSTAGE_SMOKE_PASSWORD,
+          email: email.replace("@", `+scene-runs-${locale.toLowerCase()}@`),
+          password,
+        },
+      }),
+    ).toBeOK();
+    await expect(
+      await page.request.post("/api/auth/password", {
+        data: {
+          current_password: password,
+          new_password: `${password}-scene-runs`,
         },
       }),
     ).toBeOK();
@@ -223,7 +235,6 @@ for (const locale of ["en", "zh-CN"] as const) {
         .toBe(original);
     } finally {
       await page.request.delete(`/api/me/credentials/${credentialId}`);
-      await page.request.patch("/api/me", { data: { locale: "en" } });
     }
   });
 }

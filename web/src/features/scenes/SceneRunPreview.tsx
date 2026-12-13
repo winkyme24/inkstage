@@ -178,7 +178,7 @@ export function SceneRunPreview({
       actions={
         <>
           <QuietAction disabled={submitting} onClick={close}>
-            {t("common:cancel")}
+            {t("patterns:cancel")}
           </QuietAction>
           <PrimaryAction
             disabled={submitting || query.isError || !selected?.available}

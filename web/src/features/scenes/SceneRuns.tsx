@@ -418,7 +418,7 @@ export function SceneRuns({
           actions={
             <>
               <QuietAction onClick={() => setIntent(undefined)}>
-                {t("common:cancel")}
+                {t("patterns:cancel")}
               </QuietAction>
               <PrimaryAction
                 disabled={
