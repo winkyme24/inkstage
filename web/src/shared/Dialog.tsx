@@ -155,7 +155,9 @@ export function ConfirmDialog({
             type="button"
             className={destructive ? styles.danger : styles.primary}
             aria-disabled={busy || undefined}
-            onClick={() => void confirm()}
+            onClick={(event) => {
+              if (event.detail <= 1) void confirm();
+            }}
           >
             {confirmLabel}
           </button>

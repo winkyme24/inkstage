@@ -1,13 +1,9 @@
-import {
-  expect,
-  test,
-  type Page,
-  type APIRequestContext,
-} from "@playwright/test";
+import { expect, type Page, type APIRequestContext } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "vite";
+import { test } from "./support/smoke";
 
 const fixturePath = "/tests/fixtures/patterns.html";
 const web = fileURLToPath(new URL("../", import.meta.url));
