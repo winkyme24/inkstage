@@ -85,6 +85,7 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
   const { t } = useTranslation();
   const [base, setBase] = useState(record);
   const confirmedRecord = useRef(record);
+  const confirmedFromResponse = useRef(true);
   const [candidates, setCandidates] = useState(
     () => store.list(scope.accountId, scope) as Draft<Fields>[],
   );
@@ -172,6 +173,7 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
         revisionOf(record) > revisionOf(confirmedRecord.current))
     ) {
       confirmedRecord.current = record;
+      confirmedFromResponse.current = true;
       setBase(record);
     }
   }, [record, versioned]);
@@ -234,6 +236,7 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
             event.draft.fields as Partial<Fields>,
             event.revision,
           );
+        confirmedFromResponse.current = confirmed !== undefined;
         setBase(confirmedRecord.current);
         current.current = next;
         setDraft(next);
@@ -319,6 +322,7 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
 
   function reset(next: RecordType) {
     confirmedRecord.current = next;
+    confirmedFromResponse.current = true;
     setBase(next);
     publish(undefined);
     setStored(true);
@@ -332,6 +336,7 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
     mergeWritten.current = confirmed;
     if (store.acknowledge(snapshot, revision(confirmed))) {
       confirmedRecord.current = confirmed;
+      confirmedFromResponse.current = true;
       return true;
     }
     mergeWritten.current = undefined;
@@ -424,6 +429,7 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
         if (next === undefined) return;
         mergeWritten.current = next;
         confirmedRecord.current = next;
+        confirmedFromResponse.current = true;
         return versioned ? revision(next) : 0;
       });
       if (closed.current) {
@@ -556,17 +562,32 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
         status: "unsaved",
         reason: conflict === "deleted" ? "deleted" : "conflict",
       };
-    while (pending.current || current.current) {
+    for (;;) {
       const version = pending.current
         ? pendingVersion.current
         : current.current?.version;
-      const result = await (pending.current ?? saveLatest.current()).catch(
-        () => ({ status: "unsaved", reason: "failed" }) as const,
-      );
-      if (result.status === "unsaved") return result;
-      if (current.current?.version === version) return result;
+      if (pending.current || current.current) {
+        const result = await (pending.current ?? saveLatest.current()).catch(
+          () => ({ status: "unsaved", reason: "failed" }) as const,
+        );
+        if (result.status === "unsaved") return result;
+        if (current.current && current.current.version !== version) continue;
+      }
+      if (!confirmedFromResponse.current) {
+        // A different writer may only have reported the revision through the store.
+        const waiting = current.current?.version;
+        const latest = await loadLatest.current().catch(() => undefined);
+        if (waiting !== current.current?.version) continue;
+        if (
+          latest === undefined ||
+          (versioned && revision(latest) < revision(confirmedRecord.current))
+        )
+          return { status: "unsaved", reason: "failed" };
+        confirmedRecord.current = latest;
+        confirmedFromResponse.current = true;
+      }
+      return { status: "confirmed", record: confirmedRecord.current };
     }
-    return { status: "confirmed", record: confirmedRecord.current };
   }
 
   async function save() {

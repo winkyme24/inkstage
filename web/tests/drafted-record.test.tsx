@@ -420,6 +420,25 @@ it("waits for the active save and confirms the newer text before returning", asy
   view.unmount();
 });
 
+it("reads the confirmed record when a different writer reports only its revision", async () => {
+  await initializeI18n("en");
+  const store = new DraftStore("current", backingStorage()().storage);
+  const server = { body: "Normalized server text", revision: 2 };
+  const load = vi.fn(async () => server);
+  const write = vi.fn();
+  const view = editor(store, load, write);
+  act(() => view.result.current.update("body", "Unnormalized text"));
+  await act(async () => {
+    const saved = store.save(own(store)!, async () => server.revision);
+    const result = view.result.current.flushDraft();
+    await saved;
+    expect(await result).toEqual({ status: "confirmed", record: server });
+  });
+  expect(write).not.toHaveBeenCalled();
+  expect(load).toHaveBeenCalledTimes(1);
+  view.unmount();
+});
+
 it("resumes autosave after an open dialog closes without another edit", async () => {
   await initializeI18n("en");
   vi.useFakeTimers();
