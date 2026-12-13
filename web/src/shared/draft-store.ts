@@ -33,7 +33,20 @@ export type Draft<Fields extends DraftFields = DraftFields> = {
   version: string;
   retryRequired: boolean;
   failed?: true;
+  lockedOwner?: true;
+  manualOnly?: true;
+  source?: DraftSource;
 };
+
+type DraftSource = Pick<
+  Draft,
+  "tabId" | "revision" | "version" | "lockedOwner"
+>;
+
+type ClosedOwner = <Result>(
+  tabId: string,
+  action: () => Result,
+) => Promise<Result | undefined>;
 
 type DraftWriter = (api: Api, draft: Draft) => Promise<void | number>;
 const writers = new Map<string, DraftWriter>();
@@ -109,7 +122,7 @@ export class DraftStore {
   private readonly volatile = new Map<string, Draft>();
   private readonly status = new Map<
     string,
-    Pick<Draft, "retryRequired" | "failed">
+    Pick<Draft, "retryRequired" | "failed" | "source" | "manualOnly">
   >();
   private readonly listeners = new Set<(event: DraftEvent) => void>();
   private flushing = 0;
@@ -123,6 +136,7 @@ export class DraftStore {
     readonly tabId: string,
     private readonly storage?: Storage,
     private readonly publishReceipt?: (receipt: DraftReceipt) => void,
+    private readonly withClosedOwner?: ClosedOwner,
   ) {}
 
   subscribe(listener: (event: DraftEvent) => void, scope?: DraftScope) {
@@ -175,10 +189,13 @@ export class DraftStore {
     title: string,
     fields: Partial<Fields>,
     requireRetry = false,
+    source?: DraftSource,
+    manualOnly = false,
   ): { draft: Draft<Fields>; stored: boolean } {
     const key = draftKey({ scope, tabId: this.tabId });
     const previous = this.status.get(key) ?? this.read(key);
-    const draft = {
+    const origin = source ?? previous?.source;
+    const draft: Draft<Fields> = {
       scope,
       tabId: this.tabId,
       revision,
@@ -187,6 +204,18 @@ export class DraftStore {
       version: randomId(),
       retryRequired: requireRetry || (previous?.retryRequired ?? false),
       ...(previous?.failed ? { failed: previous.failed } : {}),
+      ...(this.withClosedOwner ? { lockedOwner: true as const } : {}),
+      ...(manualOnly || previous?.manualOnly ? { manualOnly: true } : {}),
+      ...(origin
+        ? {
+            source: {
+              tabId: origin.tabId,
+              version: origin.version,
+              revision: origin.revision,
+              lockedOwner: origin.lockedOwner,
+            },
+          }
+        : {}),
     };
     const wasVolatile = this.volatile.has(key);
     const stored = this.persist(key, draft);
@@ -195,8 +224,46 @@ export class DraftStore {
     return { draft, stored };
   }
 
+  async owner(draft: Draft): Promise<"open" | "closed" | "unknown"> {
+    if (draft.tabId === this.tabId) return "open";
+    if (!this.withClosedOwner || !draft.lockedOwner) return "unknown";
+    return (
+      (await this.withClosedOwner(draft.tabId, () => "closed" as const)) ??
+      "open"
+    );
+  }
+
+  async discardClosed(
+    scope: DraftScope,
+    source: DraftSource,
+  ): Promise<boolean> {
+    if (
+      source.tabId === this.tabId ||
+      !source.lockedOwner ||
+      !this.withClosedOwner
+    )
+      return false;
+    return (
+      (await this.withClosedOwner(source.tabId, () => {
+        const version = { ...source, scope };
+        for (const key of [draftKey(version), legacyKey(version)]) {
+          const draft = this.read(key);
+          if (draft?.version !== source.version) continue;
+          if (!this.remove(key)) return false;
+          this.emit({ kind: "discarded", draft });
+          return true;
+        }
+        return false;
+      })) ?? false
+    );
+  }
+
   isStored(draft: Draft): boolean {
     return !this.volatile.has(draftKey(draft));
+  }
+
+  has(draft: Draft): boolean {
+    return Boolean(this.findKey(draft));
   }
 
   discard(draft: Draft): boolean {
@@ -232,7 +299,10 @@ export class DraftStore {
     const key = this.findKey(draft);
     if (!key) return false;
     this.complete(draft, key, revision);
-    return !this.findKey(draft);
+    const cleared = !this.findKey(draft);
+    if (cleared && draft.source)
+      void this.discardClosed(draft.scope, draft.source);
+    return cleared;
   }
 
   receiveReceipt(receipt: DraftReceipt) {
@@ -298,9 +368,10 @@ export class DraftStore {
     this.persist(key, { ...draft, retryRequired: true });
     const work = Promise.resolve()
       .then(write)
-      .then((revision) => {
+      .then(async (revision) => {
         const confirmed = typeof revision === "number" ? revision : undefined;
         this.complete(draft, key, confirmed);
+        if (draft.source) await this.discardClosed(draft.scope, draft.source);
         if (confirmed !== undefined && confirmed > 0) {
           try {
             this.publishReceipt?.({
@@ -398,7 +469,13 @@ export class DraftStore {
           if (change) await change;
           const latest = change ? this.read(draftKey(draft)) : draft;
           const writer = writers.get(draft.scope.resource);
-          if (writer && latest && !latest.retryRequired && !latest.failed) {
+          if (
+            writer &&
+            latest &&
+            !latest.manualOnly &&
+            !latest.retryRequired &&
+            !latest.failed
+          ) {
             await this.save(latest, () => writer(api, latest));
           }
         }),
@@ -443,6 +520,8 @@ export class DraftStore {
     this.status.set(key, {
       retryRequired: draft.retryRequired,
       failed: draft.failed,
+      source: draft.source,
+      manualOnly: draft.manualOnly,
     });
     try {
       if (this.storage) {
@@ -496,13 +575,25 @@ async function claimTabId() {
   } catch {
     // The identity remains valid in this document.
   }
-  return id;
+  return { id, locked };
 }
+
+const withClosedOwner: ClosedOwner = async (id, action) => {
+  try {
+    return await navigator.locks.request(
+      `inkstage:draft-tab:${id}`,
+      { ifAvailable: true },
+      (lock) => (lock ? action() : undefined),
+    );
+  } catch {
+    return undefined;
+  }
+};
 
 let opening: Promise<DraftStore> | undefined;
 
 export function getDraftStore() {
-  opening ??= claimTabId().then((id) => {
+  opening ??= claimTabId().then(({ id, locked }) => {
     const channel =
       typeof window.BroadcastChannel === "function"
         ? new window.BroadcastChannel("inkstage:draft-receipts")
@@ -511,6 +602,7 @@ export function getDraftStore() {
       id,
       browserStorage("localStorage"),
       (receipt) => channel?.postMessage(receipt),
+      locked ? withClosedOwner : undefined,
     );
     channel?.addEventListener(
       "message",
