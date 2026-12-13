@@ -3,6 +3,7 @@
 import asyncio
 import os
 import socket
+import sys
 from importlib import import_module
 from tempfile import TemporaryDirectory
 
@@ -20,19 +21,26 @@ class SmokeServer(uvicorn.Server):
     async def startup(self, sockets: list[socket.socket] | None = None) -> None:
         await super().startup(sockets)
         if self.started:
-            # Browser tests never reach any provider, even if they start a real run.
-            import_module("app.main").app.state.ai.adapters = {
-                "anthropic": AdoptionSmokeAdapter(),
-            }
+            if "--setup" not in sys.argv:
+                import_module("app.main").app.state.ai.adapters = {
+                    "anthropic": AdoptionSmokeAdapter(),
+                }
+            label = (
+                "Inkstage setup smoke" if "--setup" in sys.argv else "Inkstage smoke"
+            )
             print(
-                f"Inkstage smoke ready at {os.environ['INKSTAGE_PUBLIC_URL']}",
+                f"{label} ready at {os.environ['INKSTAGE_PUBLIC_URL']}",
                 flush=True,
             )
 
 
 def main() -> None:
-    email = os.environ["INKSTAGE_SMOKE_EMAIL"]
-    password = os.environ["INKSTAGE_SMOKE_PASSWORD"]
+    setup = "--setup" in sys.argv
+    if setup:
+        token = os.environ["INKSTAGE_SETUP_SMOKE_TOKEN"]
+    else:
+        email = os.environ["INKSTAGE_SMOKE_EMAIL"]
+        password = os.environ["INKSTAGE_SMOKE_PASSWORD"]
 
     # Prevent both the application and Alembic from loading deployment settings.
     Settings.model_config["env_file"] = None
@@ -62,9 +70,14 @@ def main() -> None:
             INKSTAGE_ARGON2_MEMORY_COST="8",
             INKSTAGE_ARGON2_PARALLELISM="1",
         )
+        if setup:
+            os.environ["INKSTAGE_SETUP_TOKEN"] = token
+            # Chromium mocks the compatible service at a loopback address.
+            os.environ["INKSTAGE_ALLOW_PRIVATE_BASE_URLS"] = "true"
         command.upgrade(Config(str(SERVER_DIR / "alembic.ini")), "head")
-        args = parser().parse_args(["create-admin", "--email", email])
-        asyncio.run(execute(args, Settings(), password))
+        if not setup:
+            args = parser().parse_args(["create-admin", "--email", email])
+            asyncio.run(execute(args, Settings(), password))
         SmokeServer(uvicorn.Config("app.main:app", access_log=False)).run(
             sockets=[listener]
         )

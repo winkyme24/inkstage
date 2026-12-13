@@ -25,6 +25,7 @@ import { useSignedInUser } from "../../shell/user-context";
 import { HelpWorkspace } from "../assist/HelpWorkspace";
 import { useRun } from "../assist/queries";
 import { selectionFromRun } from "../assist/selectionContext";
+import { ImportedProjectNotice } from "../projects/public";
 import { CreateNodeDialog } from "./CreateNodeDialog";
 import { NodeEditor } from "./NodeEditor";
 import { OutlineTree, rowId } from "./OutlineTree";
@@ -1152,6 +1153,7 @@ export function Outline() {
       state={tree.isFetching && tree.data ? "refreshing" : "ready"}
     >
       <div className={styles.work}>
+        <ImportedProjectNotice key={project.id} projectId={project.id} />
         {!trash && receipt}
         {helpError && <Notice tone="warning">{helpError}</Notice>}
         {trash ? (

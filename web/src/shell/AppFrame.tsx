@@ -1,5 +1,5 @@
 import { useContext } from "react";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps, ComponentType, ReactNode } from "react";
 import { NavLink, generatePath, useMatch } from "react-router";
 import { useTranslation } from "react-i18next";
 import { SavedReceipt } from "../shared/SavedReceipt";
@@ -23,10 +23,11 @@ function Brand() {
   );
 }
 
-export function AccountHeader() {
+export function AccountHeader({ children }: { children?: ReactNode } = {}) {
   return (
     <header className={styles.header}>
       <Brand />
+      {children}
     </header>
   );
 }
@@ -52,6 +53,7 @@ export function AppFrame({
   projectMissing,
   showStatus = true,
   signOut,
+  accountHint,
   savedRevision,
   clearReceipt,
 }: {
@@ -60,6 +62,7 @@ export function AppFrame({
   projectMissing?: boolean;
   showStatus?: boolean;
   signOut: ReactNode;
+  accountHint?: ComponentType<{ fallback: string }>;
   savedRevision?: number;
   clearReceipt?: () => void;
 }) {
@@ -68,6 +71,7 @@ export function AppFrame({
   const loadedProject = useContext(ProjectContext);
   const features = useFeatures();
   const entries = navigationEntries();
+  const AccountHint = accountHint;
 
   function links(area: NavigationEntry["area"]) {
     return entries
@@ -82,7 +86,13 @@ export function AppFrame({
           to={generatePath(entry.route, { project: project ?? null })}
           end={entry.route === "/p/:project"}
         >
-          {i18n.getFixedT(i18n.language)(entry.labelKey)}
+          {entry.route === "/me/keys" && AccountHint ? (
+            <AccountHint
+              fallback={i18n.getFixedT(i18n.language)(entry.labelKey)}
+            />
+          ) : (
+            i18n.getFixedT(i18n.language)(entry.labelKey)
+          )}
         </NavLink>
       ));
   }
