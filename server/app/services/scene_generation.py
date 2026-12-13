@@ -17,6 +17,7 @@ from app.ai.types import (
     TextBlock,
     TextDelta,
     TextRequest,
+    Tier,
 )
 from app.core.errors import AppError
 from app.core.user_text import UserText
@@ -219,6 +220,7 @@ class SceneGeneration:
         pending: DraftingCall,
         context: CallContext,
         request: TextRequest,
+        tier: Tier,
     ) -> MeteredResult:
         runner = self.assist.runner
         total = len(self.prepared.calls)
@@ -227,7 +229,7 @@ class SceneGeneration:
             self.assist.ai.stream_text(
                 context,
                 Capability.TEXT,
-                "strong",
+                tier,
                 request,
                 can_start=self.can_start,
                 on_record=pending.recorded,
@@ -335,7 +337,7 @@ class SceneGeneration:
 
     async def execute(self) -> None:
         runner = self.assist.runner
-        role = SCENE_RUN_TOOLS[self.tool][1]
+        tier, role = SCENE_RUN_TOOLS[self.tool]
         context = CallContext(self.owner, self.action_id, self.project, role)
         written = 0
         skipped = 0
@@ -359,7 +361,7 @@ class SceneGeneration:
                 result = await self.assist.ai.generate_text(
                     context,
                     Capability.TEXT,
-                    "fast",
+                    tier,
                     request,
                     can_start=self.can_start,
                     before_attempt=self.before_attempt,
@@ -384,7 +386,7 @@ class SceneGeneration:
                     raise CancelledError
                 request = self.request(index)
                 try:
-                    result = await self.stream(index, current, context, request)
+                    result = await self.stream(index, current, context, request, tier)
                 except AppError as exc:
                     if exc.code != "ai.content_refused":
                         raise
