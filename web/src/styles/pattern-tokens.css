@@ -168,6 +168,8 @@
   --scene-reading-target: 36px;
   --scene-reading-gap: 10px;
   --scene-reading-top: 5px;
+  --scene-compare-reading-reserve: 25rem;
+  --scene-compare-header-max: 13rem;
   --scene-approach-title: 17px;
   --scene-approach-radius: 6px;
   --scene-table-pad: 6px;

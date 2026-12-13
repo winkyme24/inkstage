@@ -237,6 +237,9 @@ for (const locale of ["en", "zh-CN"] as const) {
       ).toBeHidden();
       await expect(page.getByText(/细雨落在院里/u)).toBeVisible();
       await expect(page.getByText(/屋角的灯还亮着/u)).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: copy.choose, exact: true }),
+      ).toBeInViewport({ ratio: 1 });
       await capture(page, locale + "-04-second-version-arriving");
       await page.unrouteAll({ behavior: "wait" });
       await page.reload();
@@ -272,8 +275,8 @@ for (const locale of ["en", "zh-CN"] as const) {
         (await (await page.request.get(sceneApi + "/draft")).json()).text,
       ).toBe(original);
       await expect(
-        page.getByRole("combobox", { name: copy.version }).first(),
-      ).toBeVisible();
+        page.getByRole("combobox", { name: copy.version }),
+      ).toHaveCount(2);
       await expect(
         page.getByText("纽扣的来历由写手补出。").first(),
       ).toBeVisible();
@@ -286,9 +289,7 @@ for (const locale of ["en", "zh-CN"] as const) {
         const action = page
           .getByRole("button", { name: copy.choose, exact: true })
           .first();
-        await expect(action).toBeVisible();
-        const box = await action.boundingBox();
-        expect(box!.y + box!.height).toBeLessThanOrEqual(height + 1);
+        await expect(action).toBeInViewport({ ratio: 1 });
         await capture(page, locale + "-05-compare-" + width);
       }
       await page.setViewportSize({ width: 1366, height: 768 });

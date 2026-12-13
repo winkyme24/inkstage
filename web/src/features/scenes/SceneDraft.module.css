@@ -248,7 +248,10 @@
 }
 
 .runShelf {
-  max-block-size: 48dvh;
+  max-block-size: min(
+    48dvh,
+    max(var(--space-5), calc(100% - var(--scene-compare-reading-reserve)))
+  );
   overflow: auto;
   flex: 0 0 auto;
 }
