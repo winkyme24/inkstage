@@ -135,3 +135,9 @@ published labels for the group. For plurals, use the base key with i18next's
 - Choose `FoldingDetails layout="outline"` for the flush dividing rule and
   manuscript inset. Use `CoverSwitch` and `CardStamp` for the cover control
   and involved-card marks.
+- For usage tables choose `DataTable captionStyle="section"`; choose
+  `"hidden"` for a detail table with a screen-reader-only caption.
+  `rowHeaderWeight="normal"` and `verticalAlign="middle"` preserve table
+  semantics. Reserve number columns for values that should never wrap.
+- Use `CollapsibleSection emphasis` for a whole-row summary and
+  `Notice density="compact"` for consecutive test results.

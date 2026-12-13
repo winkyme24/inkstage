@@ -510,6 +510,49 @@ describe.each(["en", "zh-CN"] as const)("shared patterns in %s", (locale) => {
   });
 });
 
+it("labels a section table and its collapsed detail table", async () => {
+  const columns = [
+    {
+      id: "name",
+      label: "Name",
+      kind: "rowHeader" as const,
+      cell: (name: string) => name,
+    },
+  ];
+  await show(
+    "en",
+    <>
+      <DataTable
+        caption="By model"
+        captionStyle="section"
+        columns={columns}
+        rows={["Sample model"]}
+        rowId={(name) => name}
+        rowHeaderWeight="normal"
+      />
+      <CollapsibleSection title="Run details" emphasis>
+        <DataTable
+          caption="Individual calls"
+          captionStyle="hidden"
+          columns={columns}
+          rows={["First call"]}
+          rowId={(name) => name}
+        />
+      </CollapsibleSection>
+    </>,
+  );
+  expect(
+    within(screen.getByRole("table", { name: "By model" })).getByRole(
+      "rowheader",
+      { name: "Sample model" },
+    ),
+  ).toBeVisible();
+  expect(screen.queryByRole("table", { name: "Individual calls" })).toBeNull();
+  const summary = screen.getByText("Run details");
+  await userEvent.click(summary);
+  expect(screen.getByRole("table", { name: "Individual calls" })).toBeVisible();
+});
+
 it("unlocks confirmation after a void handler's request fails", async () => {
   let failRequest = () => {};
   const attempt = vi.fn();

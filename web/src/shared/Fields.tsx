@@ -223,10 +223,12 @@ export function CollapsibleSection({
   defaultOpen,
   open,
   onOpenChange,
+  emphasis = false,
 }: {
   title: string;
   summary?: ReactNode;
   children: ReactNode;
+  emphasis?: boolean;
 } & (
   | { defaultOpen?: boolean; open?: never; onOpenChange?: never }
   | {
@@ -236,7 +238,11 @@ export function CollapsibleSection({
     }
 )) {
   return (
-    <details className={styles.disclosure} open={open ?? defaultOpen}>
+    <details
+      className={styles.disclosure}
+      open={open ?? defaultOpen}
+      data-emphasis={emphasis || undefined}
+    >
       <summary
         onClick={
           onOpenChange &&
