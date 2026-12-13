@@ -99,7 +99,7 @@ async def test_all_check_categories_and_severities(client, configured, caplog):
     assert all(
         identifier in fake.request.messages[1].content for identifier in rule_ids
     )
-    async with ai.meter.write() as session:
+    async with ai.meter.read() as session:
         attempts = await calls(session, owner).list(
             extra=(ModelCall.id == UUID(run["manifest"]["steps"][0]["call_id"]),)
         )
