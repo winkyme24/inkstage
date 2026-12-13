@@ -673,7 +673,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Nodes */
+        /**
+         * List Nodes
+         * @description Return the live outline or one page of deletion roots and their subtrees.
+         */
         get: operations["list_nodes_api_projects__project_id__outline_nodes_get"];
         put?: never;
         /** Create Node */
@@ -731,6 +734,26 @@ export interface paths {
         put?: never;
         /** Move Node */
         post: operations["move_node_api_projects__project_id__outline_nodes__node_id__move_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{project_id}/outline/nodes/{node_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore Node
+         * @description Restore a deletion by its root and return the subtree in its new location.
+         */
+        post: operations["restore_node_api_projects__project_id__outline_nodes__node_id__restore_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1263,6 +1286,50 @@ export interface components {
             project_id: string;
             /** Text */
             text: string;
+        };
+        /** DeletedTreeNode */
+        DeletedTreeNode: {
+            /** Body */
+            body?: string | null;
+            /** Children */
+            children: components["schemas"]["DeletedTreeNode"][];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Deleted At
+             * Format: date-time
+             */
+            deleted_at: string;
+            /** Entities */
+            entities?: (components["schemas"]["ResolvedEntity"] | components["schemas"]["MissingEntity"])[];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Origin Item Id */
+            origin_item_id: string | null;
+            /** Parent Id */
+            parent_id: string | null;
+            /** Pinned */
+            pinned: boolean;
+            /** Position */
+            position: number | null;
+            /** Purpose */
+            purpose?: string | null;
+            /** Revision */
+            revision: number;
+            state: components["schemas"]["State"];
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
         };
         /** DroppedReference */
         DroppedReference: {
@@ -4351,6 +4418,10 @@ export interface operations {
             query?: {
                 bodies?: boolean;
                 origin_item_id?: string | null;
+                /** @description Return only restorable outline deletions. */
+                deleted?: boolean;
+                offset?: number;
+                limit?: number;
             };
             header?: never;
             path: {
@@ -4366,7 +4437,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["OutlineTree"];
+                    "application/json": components["schemas"]["OutlineTree"] | components["schemas"]["DeletedTreeNode"][];
                 };
             };
             /** @description Validation Error */
@@ -4573,6 +4644,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["NodeDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_node_api_projects__project_id__outline_nodes__node_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                node_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TreeNode"];
                 };
             };
             /** @description Validation Error */

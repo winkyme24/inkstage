@@ -1,4 +1,5 @@
 import asyncio
+import json
 from datetime import timedelta
 
 import pytest
@@ -25,6 +26,76 @@ async def login(
         "/api/auth/login", json={"email": email, "password": password}
     )
     assert response.status_code == 200, response.text
+
+
+async def test_auth_rejects_unpaired_surrogates(
+    client: AsyncClient, account_factory: AccountFactory
+) -> None:
+    user = await account_factory()
+    await login(client, user.email)
+    malformed = "Invented\ud800sample"
+    for path, body in (
+        ("/api/auth/login", {"email": user.email, "password": malformed}),
+        (
+            "/api/auth/password",
+            {"current_password": malformed, "new_password": SAMPLE_PASSWORD},
+        ),
+        (
+            "/api/auth/password",
+            {"current_password": SAMPLE_PASSWORD, "new_password": malformed},
+        ),
+    ):
+        response = await client.post(
+            path, content=json.dumps(body), headers={"Content-Type": "application/json"}
+        )
+        assert response.status_code == 422
+        assert response.json()["error"]["code"] == "validation_failed"
+
+
+@pytest.mark.parametrize("change", [False, True])
+async def test_auth_refuses_password_changed_during_verification(
+    app: FastAPI,
+    client: AsyncClient,
+    account_factory: AccountFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    change: bool,
+) -> None:
+    user = await account_factory()
+    if change:
+        await login(client, user.email)
+    passwords = app.state.passwords
+    verify = passwords.verify
+    replacement = await passwords.hash("Invented replacement password")
+
+    async def verify_then_replace(hashed: str, password: str) -> bool:
+        valid = await verify(hashed, password)
+        assert valid
+        async with app.state.write_session_factory.begin() as writer:
+            current = await writer.get(User, user.id)
+            assert current is not None
+            current.password_hash = replacement
+        return valid
+
+    monkeypatch.setattr(passwords, "verify", verify_then_replace)
+    if change:
+        response = await client.post(
+            "/api/auth/password",
+            json={
+                "current_password": SAMPLE_PASSWORD,
+                "new_password": "Invented changed password",
+            },
+        )
+        assert response.status_code == 403, response.text
+        assert response.json()["error"]["code"] == "auth.current_password_incorrect"
+    else:
+        response = await client.post(
+            "/api/auth/login", json={"email": user.email, "password": SAMPLE_PASSWORD}
+        )
+        assert response.status_code == 401, response.text
+        assert response.json()["error"]["code"] == "auth.invalid_credentials"
+    async with app.state.session_factory() as session:
+        current = await session.get(User, user.id)
+        assert current is not None and current.password_hash == replacement
 
 
 async def test_login_cookie_me_and_profile(
@@ -376,6 +447,46 @@ async def test_different_emails_verify_concurrently(
             )
         )
     assert hashes == {first.password_hash, second.password_hash}
+
+
+async def test_simultaneous_sign_ins_create_independent_sessions(
+    app: FastAPI,
+    client: AsyncClient,
+    account_factory: AccountFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = await account_factory()
+    verify = app.state.passwords.verify
+    both_verifying = asyncio.Barrier(2)
+
+    async def verify_together(hashed: str, password: str) -> bool:
+        valid = await verify(hashed, password)
+        # Both requests must have read the account before either can write.
+        await both_verifying.wait()
+        return valid
+
+    monkeypatch.setattr(app.state.passwords, "verify", verify_together)
+    data = {"email": user.email, "password": SAMPLE_PASSWORD}
+    async with asyncio.timeout(15):
+        first, second = await asyncio.gather(
+            client.post("/api/auth/login", json=data),
+            client.post("/api/auth/login", json=data),
+        )
+
+    assert [first.status_code, second.status_code] == [200, 200]
+    first_token = first.cookies[COOKIE_NAME]
+    second_token = second.cookies[COOKIE_NAME]
+    assert first_token != second_token
+    first_cookie = {"Cookie": f"{COOKIE_NAME}={first_token}"}
+    second_cookie = {"Cookie": f"{COOKIE_NAME}={second_token}"}
+    path = "/api/auth/me"
+    assert (await client.get(path, headers=first_cookie)).json()["id"] == str(user.id)
+    assert (await client.get(path, headers=second_cookie)).json()["id"] == str(user.id)
+    assert (
+        await client.post("/api/auth/logout", headers=first_cookie)
+    ).status_code == 204
+    assert (await client.get(path, headers=first_cookie)).status_code == 401
+    assert (await client.get(path, headers=second_cookie)).status_code == 200
 
 
 async def test_same_email_concurrent_attempts_stop_at_cap(
