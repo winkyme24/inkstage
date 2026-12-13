@@ -139,7 +139,7 @@ Sign-in and password change reuse the setup paper, 30% illustration column and f
 
 ### 后续页面
 
-卡片页的列表、搜索、编辑与历史，模型密钥列表的多密钥、不可读密钥和上限提示，以及对话框、菜单和其他待定页面，随设计扩展在后续 PR 确定。本规范已定义的基础排版、控件和状态也适用于这些页面。
+卡片、模型密钥等页面，以及对话框、菜单和其他共用模式，见[页面外观补充](visual-screens.md)。
 
 ## 四、对比度与验收
 
