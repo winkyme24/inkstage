@@ -28,6 +28,7 @@ type ManuscriptFinding = Literal[
     "markdown_marker",
     "doubtful_heading",
     "heading_break",
+    "heading_separator",
     "undefined_symbol",
     "undefined_number",
     "added_number",
@@ -177,6 +178,7 @@ class PlannedScene(StrictFields):
 
 class ManuscriptImportSummary(StrictFields):
     import_id: UUID
+    removed: bool
     created_at: datetime
     chapter_count: int
     remaining_chapter_count: int
@@ -201,6 +203,7 @@ class ManuscriptPreview(StrictFields):
 class ImportedManuscript(StrictFields):
     import_id: UUID
     scene_ids: list[UUID]
+    remaining_scene_ids: list[UUID]
     report: ImportReport
     layout_changes: list[LayoutChange]
 

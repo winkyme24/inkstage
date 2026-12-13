@@ -524,18 +524,23 @@ def _entries(decoded: Decoded, choices: ImportChoices) -> tuple[list[Entry], lis
         return [Entry("chapter", body=decoded.blocks)], sections
     entries: list[Entry] = []
     current = Entry("front")
+    after_heading = False
     for index, block in enumerate(decoded.blocks):
         kind = headings.get(index)
         if kind is not None:
             _normalize_heading(block, decoded.kind == "markdown")
+            after_heading = True
         if kind == "volume":
             if current.blocks():
                 entries.append(current)
             current = Entry("volume_head", volume=block)
         elif kind == "chapter":
             if current.kind == "volume_head" and not any(
-                item.structural for item in current.body
+                item.structural and item.text.strip() for item in current.body
             ):
+                for item in current.body:
+                    if item.structural:
+                        _report_separator(item)
                 current.kind = "chapter"
                 current.heading = block
             else:
@@ -543,12 +548,30 @@ def _entries(decoded: Decoded, choices: ImportChoices) -> tuple[list[Entry], lis
                     entries.append(current)
                 current = Entry("chapter", heading=block)
         else:
+            if after_heading and block.structural:
+                after_heading = False
+                if not block.text.strip():
+                    _report_separator(block)
             current.body.append(block)
     if current.blocks():
         entries.append(current)
     if len(entries) > MAX_ENTRIES:
         raise AppError("import.chapter_limit", 422, {"count": len(entries)})
     return entries, sections
+
+
+def _report_separator(block: Block) -> None:
+    block.findings.append(
+        Finding(
+            kind="heading_separator",
+            place=block.place,
+            text=block.text or None,
+            characters=_credited(block),
+        )
+    )
+    block.text = ""
+    block.added = 0
+    block.structural = False
 
 
 def _credited(block: Block) -> int:
@@ -803,7 +826,15 @@ def plan_chapters(
                 kind=entry.kind,
                 heading=heading,
                 volume_heading=volume,
-                first_line=(body or "").partition("\n")[0][:240],
+                first_line=next(
+                    (
+                        line[:240]
+                        for block in body_blocks
+                        for line in block.text.split("\n")
+                        if line.strip()
+                    ),
+                    "",
+                ),
                 place=place,
                 figures=figures,
             )

@@ -3864,6 +3864,14 @@
             "title": "Layout Changes",
             "type": "array"
           },
+          "remaining_scene_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Remaining Scene Ids",
+            "type": "array"
+          },
           "report": {
             "$ref": "#/components/schemas/ImportReport"
           },
@@ -3879,6 +3887,7 @@
         "required": [
           "import_id",
           "scene_ids",
+          "remaining_scene_ids",
           "report",
           "layout_changes"
         ],
@@ -4658,6 +4667,7 @@
           "markdown_marker",
           "doubtful_heading",
           "heading_break",
+          "heading_separator",
           "undefined_symbol",
           "undefined_number",
           "added_number",
@@ -4713,6 +4723,10 @@
             "title": "Remaining Scene Count",
             "type": "integer"
           },
+          "removed": {
+            "title": "Removed",
+            "type": "boolean"
+          },
           "scene_count": {
             "title": "Scene Count",
             "type": "integer"
@@ -4720,6 +4734,7 @@
         },
         "required": [
           "import_id",
+          "removed",
           "created_at",
           "chapter_count",
           "remaining_chapter_count",

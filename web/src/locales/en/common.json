@@ -284,6 +284,7 @@
       "doubtful_heading": "Possible heading",
       "alternate_content": "Additional text from a Word alternative",
       "heading_break": "Break in heading",
+      "heading_separator": "Blank line after a heading",
       "undefined_symbol": "Unmapped Word symbol",
       "contents": "Possible contents list",
       "undefined_number": "Unsupported automatic number",

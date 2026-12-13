@@ -119,11 +119,19 @@ def _front_start(receipt: Receipt, front: list[str]) -> int | None:
 
 
 def _receipt(
-    import_id: UUID, data: Receipt, records: list[SceneVersion], prepared: Prepared
+    import_id: UUID,
+    data: Receipt,
+    records: list[SceneVersion],
+    live_ids: set[UUID],
+    prepared: Prepared,
 ) -> ImportedManuscript:
+    scene_ids = [record.scene_id for record in records]
     return ImportedManuscript(
         import_id=import_id,
-        scene_ids=[record.scene_id for record in records],
+        scene_ids=scene_ids,
+        remaining_scene_ids=[
+            scene_id for scene_id in scene_ids if scene_id in live_ids
+        ],
         report=prepared.preview.report,
         layout_changes=data.changes,
     )
@@ -164,6 +172,7 @@ async def list_manuscripts(store: SceneStore) -> list[ManuscriptImportSummary]:
         result.append(
             ManuscriptImportSummary(
                 import_id=import_id,
+                removed=receipt.removed,
                 created_at=receipt.created_at,
                 chapter_count=receipt.chapter_count,
                 remaining_chapter_count=len(remaining_chapters),
@@ -194,6 +203,7 @@ async def confirm_manuscript(
             import_id,
             Receipt.model_validate(previous_receipt),
             await versions.manuscript_records(import_id),
+            {scene.id for scene in await store.list_scenes()},
             prepared,
         )
     if not prepared.chapters and not prepared.front_matter:
@@ -274,9 +284,11 @@ async def confirm_manuscript(
     await layouts.save(
         "novel", settings, marks, previous.revision, manuscript_receipts=receipts
     )
+    scene_ids = [mark.scene_id for mark in prepared.marks]
     return ImportedManuscript(
         import_id=import_id,
-        scene_ids=[mark.scene_id for mark in prepared.marks],
+        scene_ids=scene_ids,
+        remaining_scene_ids=scene_ids,
         report=prepared.preview.report,
         layout_changes=changes,
     )

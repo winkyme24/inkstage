@@ -2433,6 +2433,8 @@ export interface components {
             import_id: string;
             /** Layout Changes */
             layout_changes: components["schemas"]["LayoutChange"][];
+            /** Remaining Scene Ids */
+            remaining_scene_ids: string[];
             report: components["schemas"]["ImportReport"];
             /** Scene Ids */
             scene_ids: string[];
@@ -2655,7 +2657,7 @@ export interface components {
         /** @enum {string} */
         ManuscriptEntryKind: "chapter" | "front" | "volume_head";
         /** @enum {string} */
-        ManuscriptFinding: "contents" | "encoding_mark" | "encoding_unreadable" | "encoding_replacement" | "markdown_marker" | "doubtful_heading" | "heading_break" | "undefined_symbol" | "undefined_number" | "added_number" | "emphasis" | "footnote" | "endnote" | "comment" | "table" | "object" | "text_box" | "ruby" | "tracked_change" | "deleted_text" | "hidden_text" | "manual_break" | "link" | "field_instruction" | "empty_field" | "header_footer" | "control_break" | "control_removed" | "unknown_element" | "alternate_content" | "paragraph_cut" | "corrected_heading" | "excluded" | "sections";
+        ManuscriptFinding: "contents" | "encoding_mark" | "encoding_unreadable" | "encoding_replacement" | "markdown_marker" | "doubtful_heading" | "heading_break" | "heading_separator" | "undefined_symbol" | "undefined_number" | "added_number" | "emphasis" | "footnote" | "endnote" | "comment" | "table" | "object" | "text_box" | "ruby" | "tracked_change" | "deleted_text" | "hidden_text" | "manual_break" | "link" | "field_instruction" | "empty_field" | "header_footer" | "control_break" | "control_removed" | "unknown_element" | "alternate_content" | "paragraph_cut" | "corrected_heading" | "excluded" | "sections";
         /** ManuscriptImportSummary */
         ManuscriptImportSummary: {
             /** Chapter Count */
@@ -2674,6 +2676,8 @@ export interface components {
             remaining_chapter_count: number;
             /** Remaining Scene Count */
             remaining_scene_count: number;
+            /** Removed */
+            removed: boolean;
             /** Scene Count */
             scene_count: number;
         };

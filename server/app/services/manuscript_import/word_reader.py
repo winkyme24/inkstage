@@ -672,7 +672,7 @@ def read_word(data: bytes) -> Decoded:
     reader = WordReader(WordStyles(styles), WordNumbers(numbers), notes)
     reader.body(body)
     if not (findings or reader.fields or reader.notes) and all(
-        not (block.text or block.findings or block.source) for block in reader.blocks
+        not (block.text.strip() or block.findings) for block in reader.blocks
     ):
         raise AppError("import.empty_manuscript", 422)
     for state in reader.fields:
