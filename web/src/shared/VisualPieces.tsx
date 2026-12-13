@@ -8,7 +8,13 @@ export function StateMark({ state }: { state: "fixed" | "rough" | "open" }) {
   const { t } = useTranslation();
   return (
     <span className={styles.state} data-state={state}>
-      <span className={styles.mark} aria-hidden="true" />
+      {state === "open" ? (
+        <svg className={styles.gapMark} viewBox="0 0 13 13" aria-hidden="true">
+          <rect x=".75" y=".75" width="11.5" height="11.5" />
+        </svg>
+      ) : (
+        <span className={styles.mark} aria-hidden="true" />
+      )}
       {t(`common:codes.State.${state}`)}
     </span>
   );

@@ -242,6 +242,9 @@
   --radius-gap: 2px;
   --radius-range-gap: 1px;
   --border-gap: 1.5px;
+  --size-gap-mark: calc(var(--size-tree-status) + 2 * var(--border-gap));
+  --radius-gap-stroke: calc(var(--radius-gap) - var(--border-gap) / 2);
+  --dash-gap-mark: 3 1.5;
   --text-setup-heading: 30px;
   --text-pin: 17px;
   --text-option-tag: 13px;

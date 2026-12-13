@@ -30,10 +30,18 @@
   color: var(--color-state-open);
 }
 
-.state[data-state="open"] .mark {
-  border: var(--border-gap) dashed var(--color-state-open);
-  border-radius: var(--radius-gap);
-  background: var(--fill-none);
+.gapMark {
+  flex: none;
+  inline-size: var(--size-gap-mark);
+  block-size: var(--size-gap-mark);
+  fill: var(--fill-none);
+  stroke: var(--color-state-open);
+  stroke-width: var(--border-gap);
+  stroke-dasharray: var(--dash-gap-mark);
+}
+
+.gapMark rect {
+  rx: var(--radius-gap-stroke);
 }
 
 .pin {
