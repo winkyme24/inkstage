@@ -4,6 +4,7 @@ from uuid import UUID
 import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
+from pydantic import HttpUrl
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -94,6 +95,44 @@ async def test_credential_lifecycle(
     assert replacement.status_code == 201
     assert replacement.json()["masked_key"] == "…"
     assert "short" not in replacement.text
+
+
+async def test_proxy_credential_url_validation_without_local_dns(
+    client: AsyncClient,
+    settings: Settings,
+    account_factory: AccountFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = await account_factory()
+    await login(client, user.email)
+    monkeypatch.setattr(settings, "outbound_proxy", HttpUrl("http://127.0.0.1:7890"))
+    monkeypatch.setattr(settings, "allow_private_base_urls", True)
+
+    loop = asyncio.get_running_loop()
+    resolve = loop.getaddrinfo
+
+    async def reserved_dns(host, port, **options):
+        if host == "sample.example.test":
+            return [(2, 1, 6, "", ("192.0.2.1", 443))]
+        return await resolve(host, port, **options)
+
+    monkeypatch.setattr(loop, "getaddrinfo", reserved_dns)
+    collection = "/api/me/credentials"
+    data = {"provider": "openai_compatible", "label": "Sample", "key": "invented"}
+    for url in (
+        "http://sample.example.test/v1",
+        "https://127.1/v1",
+        "https://localhost/v1",
+        "https://127\u30020\u30020\u30021/v1",
+        "https://localhost\u3002/v1",
+    ):
+        invalid = await client.post(collection, json={**data, "base_url": url})
+        assert invalid.status_code == 422
+        assert invalid.json()["error"]["code"] == "credentials.invalid_base_url"
+    created = await client.post(
+        collection, json={**data, "base_url": "https://sample.example.test/v1"}
+    )
+    assert created.status_code == 201, created.text
 
 
 async def test_replace_key(

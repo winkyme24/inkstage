@@ -99,6 +99,7 @@ class ProviderCredential:
     response_started: bool = False
     response_has_content: bool = False
     response_completed: bool = False
+    proxy_reached: bool | None = None
 
 
 class TextAdapter(Protocol):

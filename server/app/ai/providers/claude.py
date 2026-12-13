@@ -93,6 +93,9 @@ class ClaudeAdapter:
     def http(self) -> httpx2.AsyncClient:
         return httpx2.AsyncClient(
             transport=self.transport,
+            proxy=str(self.settings.outbound_proxy)
+            if self.settings.outbound_proxy is not None and self.transport is None
+            else None,
             timeout=self.settings.ai_timeout_seconds,
             follow_redirects=False,
             trust_env=False,
@@ -101,7 +104,9 @@ class ClaudeAdapter:
     async def generate_text(
         self, request: TextRequest, credential: ProviderCredential
     ) -> TextResult:
-        with map_sdk_failures(credential):
+        with map_sdk_failures(
+            credential, through_proxy=self.settings.outbound_proxy is not None
+        ):
             async with self.http() as http:
                 client = AsyncAnthropic(
                     api_key=credential.key,
@@ -136,7 +141,9 @@ class ClaudeAdapter:
     async def stream_text(
         self, request: TextRequest, credential: ProviderCredential
     ) -> AsyncGenerator[TextDelta | TextResult, None]:
-        with map_sdk_failures(credential):
+        with map_sdk_failures(
+            credential, through_proxy=self.settings.outbound_proxy is not None
+        ):
             async with self.http() as http:
                 client = AsyncAnthropic(
                     api_key=credential.key,
