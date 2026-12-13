@@ -394,6 +394,22 @@ test("reviews doubtful splits in a 500-chapter manuscript at both design sizes",
       await expect(excluded).not.toBeChecked();
       await capture(page, "zh-CN", `review-${width}-excluded`, false);
     }
+    await pager.selectOption({ value: "19" });
+    const lastDoubt = page.getByRole("listitem").filter({
+      has: page.getByRole("checkbox", { name: `收录 ${title(499)}` }),
+    });
+    const lineChoice = lastDoubt.getByRole("combobox");
+    await lineChoice.scrollIntoViewIfNeeded();
+    const beforeDecision = (await lineChoice.boundingBox())!.y;
+    await lineChoice.selectOption("text");
+    await expect(
+      page.getByText("共 500 项 · 待核对 2 处 · 这次不收 1 项"),
+    ).toBeVisible();
+    await expect(lineChoice).toBeFocused();
+    await expect(lineChoice).toBeInViewport();
+    expect(
+      Math.abs((await lineChoice.boundingBox())!.y - beforeDecision),
+    ).toBeLessThan(32);
     await page.getByRole("button", { name: words.report }).click();
     await page.getByText("选择不导入", { exact: false }).click();
     await expect(page.getByText(/第250章 灯标250 · 第 .* 行/u)).toBeVisible();

@@ -18,6 +18,7 @@ import {
 } from "./api";
 import type {
   Entry,
+  EntryChoice,
   HeadingCandidate,
   Preview,
   Receipt,
@@ -52,13 +53,24 @@ function originalEntries({ selection, preview }: Checked) {
   );
 }
 
-function matchingEntries(old: Replacement, fresh: readonly Entry[]) {
+type EntrySnapshot = Pick<Replacement, "selection" | "entries">;
+type UnmatchedChoice = { entry: Entry; choice: EntryChoice };
+
+function matchingEntries(
+  old: EntrySnapshot,
+  fresh: readonly Entry[],
+  sameFile = false,
+) {
   const identity = (entry: Entry) =>
     JSON.stringify([
       entry.kind,
       entry.heading,
       entry.volume_heading,
-      entry.heading || entry.volume_heading ? null : entry.first_line,
+      sameFile
+        ? headingLocation(entry.place)
+        : entry.heading || entry.volume_heading
+          ? null
+          : entry.first_line,
     ]);
   function unique(entries: readonly Entry[]) {
     const matches = new Map<string, number | undefined>();
@@ -73,14 +85,64 @@ function matchingEntries(old: Replacement, fresh: readonly Entry[]) {
   const choices = new Map(
     entryChoices(old.selection).map((choice) => [choice.id, choice]),
   );
-  const restored = [];
-  for (const [key, id] of before) {
-    const nextId = after.get(key);
-    const choice = id === undefined ? undefined : choices.get(id);
-    if (nextId !== undefined && choice)
-      restored.push({ ...choice, id: nextId });
+  const matches = new Map<number, number>();
+  const restored = new Map<number, EntryChoice>();
+  const unmatched: UnmatchedChoice[] = [];
+  for (const entry of old.entries) {
+    const key = identity(entry);
+    const nextId = before.get(key) === entry.id ? after.get(key) : undefined;
+    const choice = choices.get(entry.id);
+    if (nextId !== undefined) matches.set(entry.id, nextId);
+    if (!choice) continue;
+    if (nextId === undefined) unmatched.push({ entry, choice });
+    else restored.set(nextId, { ...choice, id: nextId });
   }
-  return restored.sort((a, b) => a.id - b.id);
+  function precedingScenes(
+    entries: readonly Entry[],
+    edits: ReadonlyMap<number, EntryChoice>,
+  ) {
+    let preceding: number | undefined;
+    return new Map(
+      entries.map(({ id }) => {
+        const previous = preceding;
+        const edit = edits.get(id);
+        if (!edit?.merge && (!edit?.placement || edit.placement === "scene"))
+          preceding = id;
+        return [id, previous];
+      }),
+    );
+  }
+  const beforeScenes = precedingScenes(old.entries, choices);
+  const sources = new Map(
+    old.entries.flatMap((entry) => {
+      const id = matches.get(entry.id);
+      return id === undefined ? [] : [[id, entry] as const];
+    }),
+  );
+  let preceding: number | undefined;
+  for (const { id } of fresh) {
+    const choice = restored.get(id);
+    const source = sources.get(id);
+    if (choice?.merge && source) {
+      const previous = beforeScenes.get(source.id);
+      if (
+        preceding !== undefined &&
+        (!sameFile ||
+          (previous !== undefined && matches.get(previous) === preceding))
+      )
+        continue;
+      restored.set(id, { ...choice, merge: false });
+      unmatched.push({
+        entry: source,
+        choice: { id: source.id, merge: true, placement: "scene" },
+      });
+    }
+    if (!choice?.placement || choice.placement === "scene") preceding = id;
+  }
+  return {
+    restored: [...restored.values()].sort((a, b) => a.id - b.id),
+    unmatched,
+  };
 }
 
 export function useManuscriptImport(
@@ -103,6 +165,12 @@ export function useManuscriptImport(
   const lastChecked = useRef<Checked>(undefined);
   const replacement = useRef<Replacement>(undefined);
   const replacementFile = useRef<File>(undefined);
+  const reclassification = useRef<{ next: Selection; from: EntrySnapshot }>(
+    undefined,
+  );
+  const [unmatchedChoices, setUnmatchedChoices] = useState<UnmatchedChoice[]>(
+    [],
+  );
   const [fileChanged, setFileChanged] = useState(false);
   const [checking, setChecking] = useState(false);
   const [checkError, setCheckError] = useState<ApiError>();
@@ -143,19 +211,25 @@ export function useManuscriptImport(
 
   const rejectChangedFile = useCallback((failed: Selection) => {
     const before = lastChecked.current;
+    const original =
+      reclassification.current?.next === failed
+        ? reclassification.current.from
+        : undefined;
+    reclassification.current = undefined;
     replacement.current = {
-      selection: failed,
+      selection: original?.selection ?? failed,
       candidates:
         before?.selection.file === failed.file &&
         before.selection.encoding === failed.encoding
           ? before.preview.heading_candidates
           : [],
       entries:
-        before?.selection.file === failed.file &&
+        original?.entries ??
+        (before?.selection.file === failed.file &&
         before.selection.encoding === failed.encoding &&
         before.selection.rules === failed.rules
           ? originalEntries(before)
-          : [],
+          : []),
     };
     replacementFile.current = undefined;
     setSelection(undefined);
@@ -249,7 +323,7 @@ export function useManuscriptImport(
               return;
             }
           }
-          const restored = matchingEntries(
+          const { restored } = matchingEntries(
             replacement.current,
             preview.entries,
           );
@@ -263,6 +337,22 @@ export function useManuscriptImport(
               preview.file_hash,
             );
             setOptionsStored(keepImportOptions(key, next));
+            setSelection(next);
+            return;
+          }
+        }
+        if (reclassification.current?.next === selection) {
+          const { restored, unmatched } = matchingEntries(
+            reclassification.current.from,
+            preview.entries,
+            true,
+          );
+          reclassification.current = undefined;
+          setUnmatchedChoices(unmatched);
+          const next = changeEntries(selection, restored);
+          const key = importOptionsKey(accountId, projectId, preview.file_hash);
+          setOptionsStored(keepImportOptions(key, next));
+          if (restored.length) {
             setSelection(next);
             return;
           }
@@ -317,6 +407,8 @@ export function useManuscriptImport(
     if (activeWrite.current || uncertain === "remove") return;
     setUncertain(undefined);
     if (changedFile) {
+      reclassification.current = undefined;
+      setUnmatchedChoices([]);
       const before = replacement.current?.selection;
       if (next && before && next.file.name === before.file.name) {
         replacementFile.current = next.file;
@@ -357,6 +449,21 @@ export function useManuscriptImport(
       setChecked(undefined);
       setChecking(false);
     }
+  }
+
+  function decideHeadings(next: Selection) {
+    if (!checked || !selection || activeWrite.current || uncertain === "remove")
+      return;
+    const unedited = changeEntries(next, []);
+    reclassification.current = {
+      next: unedited,
+      from: { selection, entries: originalEntries(checked) },
+    };
+    // Keep the last verified options in the tab until the new entries have been matched.
+    setSelection(unedited);
+    setUncertain(undefined);
+    setCheckError(undefined);
+    setWriteError(undefined);
   }
 
   async function write<T>(
@@ -522,6 +629,8 @@ export function useManuscriptImport(
     fileChanged,
     reviewPending: () => setUncertain(undefined),
     choose,
+    decideHeadings,
+    unmatchedChoices,
     preview: checked?.preview,
     previewSelection: checked?.selection,
     current: current?.preview,

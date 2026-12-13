@@ -2,6 +2,7 @@
 import { useTranslation } from "react-i18next";
 import { QuietAction } from "../../shared/Actions";
 import { Field } from "../../shared/Fields";
+import { Notice } from "../../shared/Notice";
 import {
   changeEntries,
   changeHeadings,
@@ -130,6 +131,9 @@ export function Chapters({
   preview,
   selection,
   change,
+  decideHeadings,
+  previewSelection,
+  unmatchedChoices,
   refreshingSplit,
   page,
   setPage,
@@ -137,6 +141,9 @@ export function Chapters({
   preview: Preview;
   selection: Selection;
   change(selection: Selection): void;
+  decideHeadings(selection: Selection): void;
+  previewSelection: Selection;
+  unmatchedChoices: readonly { entry: Entry; choice: EntryChoice }[];
   refreshingSplit: boolean;
   page: number;
   setPage(page: number): void;
@@ -144,7 +151,11 @@ export function Chapters({
   const { t } = useTranslation();
   const { heading, place, number } = useImportLabels();
   const [target, setTarget] = useState<number>();
+  const [lineAnchor, setLineAnchor] = useState<number>();
   const targetRow = useRef<HTMLLIElement>(null);
+  const toolbar = useRef<HTMLDivElement>(null);
+  const decidedLine = useRef<{ key: string; top: number }>(undefined);
+  const lineControl = useRef<HTMLSelectElement>(null);
   useLayoutEffect(() => {
     if (target === undefined || refreshingSplit) return;
     targetRow.current?.focus({ preventScroll: true });
@@ -158,8 +169,19 @@ export function Chapters({
   const [expanded, setExpanded] = useState<number>();
   const count = Math.ceil(preview.entries.length / pageSize);
   const currentPage = Math.min(page, Math.max(0, count - 1));
+  const retainingRows =
+    refreshingSplit &&
+    previewSelection.file === selection.file &&
+    previewSelection.encoding === selection.encoding &&
+    previewSelection.rules.marker === selection.rules.marker &&
+    previewSelection.rules.one_chapter === selection.rules.one_chapter &&
+    previewSelection.rules.sections_as_chapters ===
+      selection.rules.sections_as_chapters;
   const choices = new Map(
-    entryChoices(selection).map((choice) => [choice.id, choice]),
+    entryChoices(retainingRows ? previewSelection : selection).map((choice) => [
+      choice.id,
+      choice,
+    ]),
   );
   const max = Math.max(
     1,
@@ -171,8 +193,6 @@ export function Chapters({
   for (const finding of preview.report.findings) {
     if (finding.entry_id == null) continue;
     if (finding.kind === "contents") contents.add(finding.entry_id);
-    if (finding.kind === "doubtful_heading" && !doubtful.has(finding.entry_id))
-      doubtful.set(finding.entry_id, finding.place);
     if (finding.kind === "doubtful_heading")
       findingEntries.set(headingLocation(finding.place), finding.entry_id);
   }
@@ -181,12 +201,14 @@ export function Chapters({
     lineChoices.map((choice) => [headingLocation(choice), choice.heading]),
   );
   const candidates = new Map<number, HeadingCandidate[]>();
+  let undecided = 0;
   for (const candidate of preview.heading_candidates) {
     const key = headingLocation(candidate.place);
     if (
       candidate.status !== "doubtful" &&
       !overrides.has(key) &&
-      !findingEntries.has(key)
+      !findingEntries.has(key) &&
+      decidedLine.current?.key !== key
     )
       continue;
     const position = candidate.place.line ?? candidate.place.paragraph ?? 0;
@@ -200,19 +222,59 @@ export function Chapters({
         )
         .at(-1)?.id;
     if (entryId === undefined) continue;
+    if (
+      candidate.status === "doubtful" &&
+      !overrides.has(key) &&
+      (selection.rules.doubtful_headings ?? "auto") === "auto"
+    ) {
+      undecided++;
+      if (!doubtful.has(entryId)) doubtful.set(entryId, candidate.place);
+    }
     const items = candidates.get(entryId) ?? [];
     items.push(candidate);
     candidates.set(entryId, items);
   }
+  const lineEntry =
+    decidedLine.current &&
+    [...candidates].find(([, items]) =>
+      items.some(
+        (candidate) =>
+          headingLocation(candidate.place) === decidedLine.current?.key,
+      ),
+    )?.[0];
+  const lineIndex =
+    lineEntry === undefined
+      ? -1
+      : preview.entries.findIndex(({ id }) => id === lineEntry);
+  const linePage = lineIndex < 0 ? undefined : Math.floor(lineIndex / pageSize);
+  useLayoutEffect(() => {
+    const saved = decidedLine.current;
+    if (!saved || refreshingSplit) return;
+    if (linePage !== undefined && linePage !== currentPage) {
+      setPage(linePage);
+      return;
+    }
+    const control = lineControl.current;
+    decidedLine.current = undefined;
+    if (!control) return;
+    setLineAnchor(lineIndex);
+    control.focus({ preventScroll: true });
+    if (!control.getClientRects().length) return;
+    const toolbarBottom = toolbar.current?.getBoundingClientRect().bottom ?? 0;
+    const top = Math.max(saved.top, toolbarBottom + 8);
+    const delta = control.getBoundingClientRect().top - top;
+    if (Math.abs(delta) > 1) window.scrollBy(0, delta);
+  }, [refreshingSplit, lineIndex, linePage, currentPage, setPage]);
   const review = preview.entries.flatMap(({ id }, index) =>
     doubtful.has(id) || contents.has(id) ? [index] : [],
   );
   const total = preview.entries.length;
   const start = currentPage * pageSize;
   const end = Math.min(start + pageSize, total);
-  const previous = review.filter((index) => index < (target ?? start)).at(-1);
+  const anchor = target ?? lineAnchor;
+  const previous = review.filter((index) => index < (anchor ?? start)).at(-1);
   const next = review.find(
-    (index) => index >= (target === undefined ? start : target + 1),
+    (index) => index >= (anchor === undefined ? start : anchor + 1),
   );
   const omittedCount = preview.entries.filter(
     ({ id }) => choices.get(id)?.placement === "omit",
@@ -227,6 +289,8 @@ export function Chapters({
 
   function choosePage(value: number) {
     setTarget(undefined);
+    setLineAnchor(undefined);
+    decidedLine.current = undefined;
     setPage(value);
   }
 
@@ -241,7 +305,9 @@ export function Chapters({
     choosePage(0);
     setExpanded(undefined);
   }
-  function setHeading(candidate: HeadingCandidate, value: DoubtfulHeadings) {
+  function setHeading(candidate: HeadingCandidate, control: HTMLSelectElement) {
+    if (refreshingSplit) return;
+    const value = control.value as DoubtfulHeadings;
     const { part, line, paragraph } = candidate.place;
     if (part !== "text" && part !== "word/document.xml") return;
     const key = headingLocation(candidate.place);
@@ -250,10 +316,13 @@ export function Chapters({
     );
     if (value !== "auto")
       next.push({ part, line, paragraph, heading: value === "heading" });
-    change(changeHeadings(selection, next));
     setTarget(undefined);
+    setExpanded(undefined);
+    decidedLine.current = { key, top: control.getBoundingClientRect().top };
+    decideHeadings(changeHeadings(selection, next));
   }
   function edit(id: number, changes: Partial<EntryChoice>) {
+    if (refreshingSplit) return;
     const entry = preview.entries.find((item) => item.id === id);
     if (!entry) return;
     const original = originalEntry(
@@ -295,12 +364,12 @@ export function Chapters({
   })?.id;
   return (
     <>
-      <div className={styles.reviewToolbar}>
+      <div className={styles.reviewToolbar} ref={toolbar}>
         <div className={styles.titleRow}>
           <p aria-live="polite">
             {t("manuscript-import:chapterOverview", {
               total: number(total),
-              review: number(review.length),
+              review: number(undecided + contents.size),
               omitted: number(omittedCount),
             })}
           </p>
@@ -325,8 +394,37 @@ export function Chapters({
             {t("manuscript-import:nextFinding")}
           </QuietAction>
         </div>
+        {unmatchedChoices.length > 0 && (
+          <Notice tone="warning" density="compact">
+            <details>
+              <summary>{t("manuscript-import:entryChoicesLost")}</summary>
+              <ul className={styles.unmatchedChoices}>
+                {unmatchedChoices.map(({ entry, choice }) => (
+                  <li key={entry.id}>
+                    {heading(entry)} · {place(entry.place)} ·{" "}
+                    {[
+                      choice.heading != null &&
+                        t("manuscript-import:editHeading"),
+                      choice.volume_heading != null &&
+                        t("manuscript-import:volumeHeading"),
+                      choice.merge && t("manuscript-import:merge"),
+                      choice.placement === "omit" &&
+                        t("manuscript-import:omitted"),
+                      choice.placement === "front_matter" &&
+                        t("manuscript-import:frontMatter"),
+                      choice.placement === "prepend" &&
+                        t("manuscript-import:prepend"),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          </Notice>
+        )}
       </div>
-      {(doubtful.size > 0 ||
+      {(candidates.size > 0 ||
         (selection.rules.doubtful_headings ?? "auto") !== "auto") && (
         <Field
           label={t("manuscript-import:allDoubtfulHeadings")}
@@ -334,12 +432,19 @@ export function Chapters({
             <select
               {...props}
               value={selection.rules.doubtful_headings ?? "auto"}
-              disabled={refreshingSplit}
-              onChange={(event) =>
-                changeRules({
-                  doubtful_headings: event.target.value as DoubtfulHeadings,
-                })
-              }
+              aria-disabled={refreshingSplit || undefined}
+              onChange={(event) => {
+                if (refreshingSplit) return;
+                setExpanded(undefined);
+                setTarget(undefined);
+                decideHeadings({
+                  ...selection,
+                  rules: {
+                    ...selection.rules,
+                    doubtful_headings: event.target.value as DoubtfulHeadings,
+                  },
+                });
+              }}
             >
               <option value="auto">
                 {t("manuscript-import:headingAutomatic")}
@@ -433,7 +538,7 @@ export function Chapters({
           )}
         </div>
       )}
-      {!refreshingSplit && (
+      {(!refreshingSplit || retainingRows) && (
         <>
           {preview.entries.length === 0 && (
             <p>{t("manuscript-import:noChapters")}</p>
@@ -475,6 +580,7 @@ export function Chapters({
                     <div className={styles.chapter}>
                       <input
                         type="checkbox"
+                        disabled={refreshingSplit}
                         checked={!omitted}
                         aria-label={t("manuscript-import:includeChapter", {
                           title,
@@ -538,6 +644,7 @@ export function Chapters({
                       </div>
                       <div className={styles.chapterActions}>
                         <QuietAction
+                          disabled={refreshingSplit}
                           aria-expanded={expanded === entry.id}
                           onClick={() =>
                             setExpanded(
@@ -552,7 +659,7 @@ export function Chapters({
                         {mergeAllowed && entry.kind === "chapter" && (
                           <QuietAction
                             aria-pressed={Boolean(choice?.merge)}
-                            disabled={omitted}
+                            disabled={omitted || refreshingSplit}
                             onClick={() =>
                               edit(entry.id, {
                                 merge: !choice?.merge,
@@ -580,6 +687,12 @@ export function Chapters({
                             control={(props) => (
                               <select
                                 {...props}
+                                ref={
+                                  decidedLine.current?.key === key
+                                    ? lineControl
+                                    : undefined
+                                }
+                                aria-disabled={refreshingSplit || undefined}
                                 value={
                                   explicit === undefined
                                     ? "auto"
@@ -588,10 +701,7 @@ export function Chapters({
                                       : "text"
                                 }
                                 onChange={(event) =>
-                                  setHeading(
-                                    candidate,
-                                    event.target.value as DoubtfulHeadings,
-                                  )
+                                  setHeading(candidate, event.currentTarget)
                                 }
                               >
                                 <option value="auto">

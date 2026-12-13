@@ -32,10 +32,11 @@ export function ImportReport({
     const notes = new Map<Finding["kind"], Finding[]>();
     for (const finding of report.findings) {
       const grouped =
-        finding.characters > 0 ||
-        finding.kind === "excluded" ||
-        finding.kind === "undefined_number" ||
-        finding.kind === "undefined_symbol"
+        finding.kind !== "heading_separator" &&
+        (finding.characters > 0 ||
+          finding.kind === "excluded" ||
+          finding.kind === "undefined_number" ||
+          finding.kind === "undefined_symbol")
           ? text
           : notes;
       const group = grouped.get(finding.kind);
@@ -44,6 +45,12 @@ export function ImportReport({
     }
     return { text, notes };
   }, [report.findings]);
+  const separators = t("manuscript-import:headingSeparators", {
+    count:
+      groups.notes
+        .get("heading_separator")
+        ?.reduce((sum, item) => sum + item.occurrences, 0) ?? 0,
+  });
   const sections = [
     { heading: t("manuscript-import:textFindings"), findings: groups.text },
     { heading: t("manuscript-import:otherFindings"), findings: groups.notes },
@@ -144,6 +151,10 @@ export function ImportReport({
       if (!group.findings.size) continue;
       lines.push("", group.heading);
       for (const [kind, findings] of group.findings) {
+        if (kind === "heading_separator") {
+          lines.push(separators);
+          continue;
+        }
         lines.push("", t(`common:codes.ManuscriptFinding.${kind}`));
         for (const item of findings) {
           lines.push(
@@ -262,15 +273,19 @@ export function ImportReport({
               {group.findings === groups.notes && (
                 <p>{t("manuscript-import:formattingNotes")}</p>
               )}
-              {[...group.findings].map(([kind, items]) => (
-                <FindingGroup
-                  key={kind}
-                  title={t(`common:codes.ManuscriptFinding.${kind}`)}
-                  findings={items}
-                  location={findingLocation}
-                  detailOf={findingDetail}
-                />
-              ))}
+              {[...group.findings].map(([kind, items]) =>
+                kind === "heading_separator" ? (
+                  <p key={kind}>{separators}</p>
+                ) : (
+                  <FindingGroup
+                    key={kind}
+                    title={t(`common:codes.ManuscriptFinding.${kind}`)}
+                    findings={items}
+                    location={findingLocation}
+                    detailOf={findingDetail}
+                  />
+                ),
+              )}
             </section>
           ),
       )}

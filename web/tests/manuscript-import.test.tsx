@@ -485,10 +485,16 @@ it("keeps five hundred chapter entries paginated and retries a failed preview", 
     .mockImplementation(() => {
       const result = preview({ entries });
       for (const id of [25, 26, 499]) {
+        const place = entries[id - 1]!.place;
+        result.heading_candidates.push({
+          place,
+          status: "doubtful",
+          text: `Possible heading near chapter ${id}`,
+        });
         result.report.findings.push({
           kind: "doubtful_heading",
           entry_id: id,
-          place: entries[id - 1]!.place,
+          place,
           characters: 0,
           occurrences: 1,
         });
@@ -853,6 +859,223 @@ it("sends per-line and global heading choices for doubtful splits", async () => 
   await waitFor(() => expect(received.at(-1)?.doubtful_headings).toBe("text"), {
     timeout: 8_000,
   });
+});
+
+it("carries each chapter choice across individual and bulk heading decisions", async () => {
+  setup();
+  const entry = (
+    line: number,
+    kind: Schema["EntryPreview"]["kind"],
+    heading: string | null,
+    volume_heading: string | null = null,
+  ) => ({
+    ...first,
+    id: line,
+    kind,
+    heading,
+    volume_heading,
+    place: { part: "text", line },
+  });
+  const entries = [
+    entry(1, "front", null),
+    entry(10, "volume_head", null, "Volume One"),
+    entry(30, "chapter", "Chapter One", "Volume Two"),
+    entry(40, "chapter", "Chapter Two"),
+    entry(50, "chapter", "Chapter Three"),
+  ];
+  let received: Schema["ImportChoices"] = baseChoices;
+  server.use(
+    http.post(`${endpoint}/preview`, async ({ request }) => {
+      received = JSON.parse(
+        String((await request.formData()).get("choices")),
+      ) as Schema["ImportChoices"];
+      const candidates = [20, 25].map((line) => {
+        const explicit = received.headings?.find(
+          (choice) => choice.line === line,
+        );
+        const status = explicit
+          ? explicit.heading
+            ? "heading"
+            : "text"
+          : received.doubtful_headings === "auto"
+            ? "doubtful"
+            : received.doubtful_headings;
+        return {
+          place: { part: "text", line },
+          text: `Possible heading at ${line}`,
+          status,
+        } satisfies Schema["HeadingCandidate"];
+      });
+      const originals = [
+        ...entries,
+        ...candidates
+          .filter(({ status }) => status === "heading")
+          .map(({ place, text }) => entry(place.line, "chapter", text)),
+      ]
+        .sort((a, b) => a.place.line - b.place.line)
+        .map((item, index) => ({ ...item, id: index + 1 }));
+      const result = preview({
+        choices: received,
+        entries: originals.map((item) => {
+          const choice = received.entries?.find(({ id }) => id === item.id);
+          return {
+            ...item,
+            heading: choice?.heading ?? item.heading,
+            volume_heading: choice?.volume_heading ?? item.volume_heading,
+          };
+        }),
+      });
+      result.heading_candidates = candidates;
+      for (const item of originals) {
+        const choice = received.entries?.find(({ id }) => id === item.id);
+        if (choice?.heading != null)
+          result.report.findings.push({
+            kind: "corrected_heading",
+            place: { ...item.place, line: item.place.line + 1 },
+            entry_id: item.id,
+            text: item.heading,
+            characters: 0,
+            occurrences: 1,
+          });
+        if (choice?.volume_heading != null)
+          result.report.findings.push({
+            kind: "corrected_heading",
+            place: item.place,
+            entry_id: item.id,
+            text: item.volume_heading,
+            characters: 0,
+            occurrences: 1,
+          });
+      }
+      result.report.findings.push(
+        ...[31, 41, 51].map(
+          (line) =>
+            ({
+              kind: "heading_separator",
+              place: { part: "text", line },
+              characters: 0,
+              occurrences: 1,
+            }) satisfies Schema["Finding"],
+        ),
+      );
+      return HttpResponse.json(result);
+    }),
+  );
+  await renderWithProviders({ path });
+  await click("Import finished chapters");
+  await throughSample();
+  const row = (title: string) =>
+    within(
+      screen.getByRole("checkbox", { name: `Include ${title}` }).closest("li")!,
+    );
+  async function placement(title: string, value: string) {
+    await userEvent.click(
+      row(title).getByRole("button", { name: "Check placement" }),
+    );
+    await userEvent.selectOptions(
+      row(title).getByRole("combobox", { name: "Where this text goes" }),
+      value,
+    );
+  }
+  await placement("Before the first chapter", "front_matter");
+  await placement("Volume One", "prepend");
+  await userEvent.click(
+    row("Chapter One").getByRole("button", { name: "Edit heading" }),
+  );
+  fireEvent.change(
+    row("Chapter One").getByRole("textbox", {
+      name: "Chapter heading",
+    }),
+    { target: { value: "Chapter One, revised" } },
+  );
+  fireEvent.change(
+    row("Chapter One, revised").getByRole("textbox", {
+      name: "Volume heading",
+    }),
+    { target: { value: "Volume Two, revised" } },
+  );
+  await userEvent.click(row("Chapter Two").getByRole("checkbox"));
+  await userEvent.click(
+    row("Chapter Three").getByRole("button", { name: "Join previous" }),
+  );
+  const line = screen.getByRole("combobox", { name: "How to read Line 20" });
+  await userEvent.selectOptions(line, "heading");
+  const edits = [
+    { id: 1, placement: "front_matter" },
+    { id: 2, placement: "prepend" },
+    {
+      id: 4,
+      heading: "Chapter One, revised",
+      volume_heading: "Volume Two, revised",
+    },
+    { id: 5, placement: "omit" },
+    { id: 6, merge: true },
+  ];
+  await waitFor(() => {
+    expect(received.entries).toMatchObject(edits);
+    expect(
+      screen.getByRole("combobox", { name: "How to read Line 20" }),
+    ).toHaveFocus();
+    expect(
+      screen.getByText("6 entries · 1 to review · 1 left out"),
+    ).toBeVisible();
+  });
+  await userEvent.selectOptions(
+    screen.getByRole("combobox", { name: "All doubtful headings" }),
+    "heading",
+  );
+  await waitFor(() => {
+    expect(received.doubtful_headings).toBe("heading");
+    expect(received.entries).toMatchObject(
+      edits.map((edit) => ({
+        ...edit,
+        id: edit.id < 4 ? edit.id : edit.id + 1,
+      })),
+    );
+    expect(
+      screen.getByText("7 entries · 0 to review · 1 left out"),
+    ).toBeVisible();
+  });
+  await userEvent.selectOptions(
+    screen.getByRole("combobox", { name: "All doubtful headings" }),
+    "text",
+  );
+  await waitFor(() => {
+    expect(received.doubtful_headings).toBe("text");
+    expect(received.entries).toMatchObject(edits);
+    expect(
+      screen.getByText("6 entries · 0 to review · 1 left out"),
+    ).toBeVisible();
+  });
+  await userEvent.click(
+    row("Possible heading at 20").getByRole("button", { name: "Edit heading" }),
+  );
+  fireEvent.change(
+    row("Possible heading at 20").getByRole("textbox", {
+      name: "Chapter heading",
+    }),
+    { target: { value: "Revised possible heading" } },
+  );
+  await userEvent.selectOptions(
+    screen.getByRole("combobox", { name: "How to read Line 20" }),
+    "text",
+  );
+  const warning = await screen.findByText(/These choices no longer fit/u);
+  await userEvent.click(warning);
+  expect(
+    within(warning.parentElement!).getByText(
+      "Possible heading at 20 · Line 20 · Edit heading",
+    ),
+  ).toBeVisible();
+  expect(row("Chapter One, revised").getByRole("checkbox")).toBeChecked();
+  expect(row("Chapter Two").getByRole("checkbox")).not.toBeChecked();
+  expect(
+    row("Chapter Three").getByRole("button", { name: "Keep separate" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await click("Read the import report");
+  expect(
+    screen.getAllByText("3 blank lines after headings were left out."),
+  ).toHaveLength(1);
 });
 
 it("counts only live receipt scenes and offers the deleted scenes from that receipt", async () => {

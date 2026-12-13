@@ -170,6 +170,8 @@
   "remainingResult_other": "这次导入现存 {{count}} 场",
   "missingReceipts_other": "这次导入有 {{count}} 场已不在项目里，可到最近删除查看。",
   "recoverHelp": "这份预览与此前的确认一致。可以取回结果，查看当时建了哪些场。",
+  "entryChoicesLost": "分章变化后，以下选择无法保留。继续前请核对这些位置。",
+  "headingSeparators": "标题后的分隔空行共 {{count, number}} 行，已略去。",
   "pendingChanged": "这份预览已变化。确认时会先核查此前的导入是否已保存。",
   "pendingAlreadySaved": "上一次导入已保存，可在下方查看。若要按现在的选择导入，请先移除上一次导入。",
   "mainDocument": "文档正文",

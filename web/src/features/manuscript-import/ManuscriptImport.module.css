@@ -68,6 +68,11 @@
   background: var(--color-background);
   padding-block: var(--space-1);
 }
+
+.unmatchedChoices {
+  max-block-size: 25vh;
+  overflow-y: auto;
+}
 .titleRow h1 {
   margin: 0;
   font-size: var(--pattern-page-title);

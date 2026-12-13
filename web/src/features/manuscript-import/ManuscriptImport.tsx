@@ -423,11 +423,14 @@ export function ManuscriptImport({
                 </div>
               </div>
             )}
-          {importStep === 2 && preview && selection && (
+          {importStep === 2 && preview && selection && previewSelection && (
             <Chapters
               preview={preview}
               selection={selection}
               change={choose}
+              decideHeadings={flow.decideHeadings}
+              previewSelection={previewSelection}
+              unmatchedChoices={flow.unmatchedChoices}
               refreshingSplit={changeStructure}
               page={chapterPage}
               setPage={setChapterPage}
