@@ -490,6 +490,23 @@ it("waits for a structural revision change before flushing the edited record", a
   view.unmount();
 });
 
+it("hides only exact saved text from recovery while retaining the stored draft", async () => {
+  await initializeI18n("en");
+  const storage = backingStorage()().storage;
+  const origin = new DraftStore("origin", storage);
+  const same = origin.write(scope, 1, "Node", { body: snapshot.body }).draft;
+  const extra = new DraftStore("another", storage).write(scope, 1, "Node", {
+    body: snapshot.body + " ",
+  }).draft;
+  const current = new DraftStore("current", storage);
+  const view = editor(current, async () => snapshot, vi.fn());
+  expect(
+    view.result.current.recovery.candidates.map(({ version }) => version),
+  ).toEqual([extra.version]);
+  expect(origin.has(same)).toBe(true);
+  view.unmount();
+});
+
 it("keeps live or changed source drafts and removes an unchanged closed source after confirmation", async () => {
   await initializeI18n("en");
   const storage = backingStorage()().storage;

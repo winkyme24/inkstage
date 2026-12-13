@@ -691,6 +691,24 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
     return false;
   }
 
+  // A placeholder or a locally reconstructed record alone cannot prove that a
+  // draft is already on the server. Only hide exact matches to saved fields.
+  const saved =
+    confirmedFromResponse.current &&
+    revision(confirmedRecord.current) >= revision(record)
+      ? confirmedRecord.current
+      : record;
+  const savedFields =
+    !deleted && revision(saved) > 0 ? fields(saved) : undefined;
+  const offeredDrafts = savedFields
+    ? candidates.filter(
+        (entry) =>
+          entry.tabId === store.tabId ||
+          Object.keys(entry.fields).length === 0 ||
+          !matches(entry.fields, savedFields),
+      )
+    : candidates;
+
   return {
     base,
     values,
@@ -721,7 +739,7 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
     flushDraft,
     discard,
     recovery: {
-      candidates,
+      candidates: offeredDrafts,
       currentTab: store.tabId,
       openDraft,
       discardSource,
