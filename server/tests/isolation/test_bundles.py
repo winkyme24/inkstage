@@ -77,6 +77,45 @@ def normalize(bundle):
     return rewrite(bundle), set(local_ids)
 
 
+async def test_bundle_export_reports_import_limits(
+    client, account_factory, monkeypatch
+):
+    owner = await account_factory()
+    await login(client, owner.email)
+    project = await create_project(client)
+    path = project_path(project)
+    await add(client, f"{path}/rules", text="Sample rule", applies_to="logic")
+    await add(client, f"{path}/entities", kind="character", name="Sample card")
+    await add(client, f"{path}/outline/nodes", title="示例节点")
+    await add(client, f"{path}/ideas", text="Sample idea")
+
+    exported_at = datetime.now(UTC)
+    monkeypatch.setattr("app.services.bundle_export.utc_now", lambda: exported_at)
+    original = await download(client, project, history=True)
+    groups = ("rules", "entities", "entity_revisions", "outline_nodes", "ideas")
+    assert all(len(original.json()[field]) == 1 for field in groups)
+    assert len(original.text) < len(original.content)
+    limits = dict.fromkeys(groups, 1)
+    monkeypatch.setattr("app.api.bundles.BUNDLE_LIST_LIMITS", limits)
+    monkeypatch.setattr("app.api.bundles.MAX_BUNDLE_BYTES", len(original.content))
+
+    at_limit = await download(client, project, history=True)
+    assert "Inkstage-Import-Exceeds" not in at_limit.headers
+    assert at_limit.content == original.content
+
+    monkeypatch.setattr("app.api.bundles.MAX_BUNDLE_BYTES", len(original.content) - 1)
+    oversized = await download(client, project, history=True)
+    assert oversized.headers["Inkstage-Import-Exceeds"] == "bytes"
+    assert oversized.content == original.content
+
+    limits.update(dict.fromkeys(groups, 0))
+    oversized = await download(client, project, history=True)
+    assert oversized.headers["Inkstage-Import-Exceeds"] == ",".join(("bytes", *groups))
+    assert oversized.content == original.content
+    markdown_export = await download(client, project, format="markdown")
+    assert "Inkstage-Import-Exceeds" not in markdown_export.headers
+
+
 async def test_round_trip_with_history_across_owners(
     client,
     account_factory,

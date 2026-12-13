@@ -15,6 +15,13 @@ from app.services.project_settings import ProjectSettings
 FORMAT: Literal["inkstage.bundle"] = "inkstage.bundle"
 FORMAT_VERSION = 1
 MAX_BUNDLE_BYTES = 20 * 1024 * 1024
+BUNDLE_LIST_LIMITS = {
+    "rules": 200,
+    "entities": 5_000,
+    "entity_revisions": 20_000,
+    "outline_nodes": 5_000,
+    "ideas": 5_000,
+}
 EARLIEST_CREATED_AT = datetime(1970, 1, 1, tzinfo=UTC)
 type ExportScope = Literal["project", "node", "entities"]
 
@@ -70,13 +77,25 @@ class Bundle(StrictFields):
     scope: ExportScope = "project"
     project: ProjectCreate
     settings: ProjectSettings | None = None
-    rules: list[BundleRule] = Field(default_factory=list, max_length=200)
-    entities: list[BundleEntity] = Field(default_factory=list, max_length=5_000)
+    rules: list[BundleRule] = Field(
+        default_factory=list, max_length=BUNDLE_LIST_LIMITS["rules"]
+    )
+    entities: list[BundleEntity] = Field(
+        default_factory=list, max_length=BUNDLE_LIST_LIMITS["entities"]
+    )
     entity_revisions: (
-        Annotated[list[BundleRevision], Field(max_length=20_000)] | None
+        Annotated[
+            list[BundleRevision],
+            Field(max_length=BUNDLE_LIST_LIMITS["entity_revisions"]),
+        ]
+        | None
     ) = None
-    outline_nodes: list[BundleNode] = Field(default_factory=list, max_length=5_000)
-    ideas: list[BundleIdea] = Field(default_factory=list, max_length=5_000)
+    outline_nodes: list[BundleNode] = Field(
+        default_factory=list, max_length=BUNDLE_LIST_LIMITS["outline_nodes"]
+    )
+    ideas: list[BundleIdea] = Field(
+        default_factory=list, max_length=BUNDLE_LIST_LIMITS["ideas"]
+    )
 
 
 class DroppedReference(StrictFields):
