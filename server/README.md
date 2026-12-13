@@ -147,9 +147,9 @@ public URL or explicit overrides, cookies are Secure and writes with an Origin
 header are rejected. CLI requests without an Origin header are allowed.
 
 `INKSTAGE_SETUP_TOKEN` is reserved for the launcher. For a first run the
-launcher supplies a fresh token in the server process environment. Leave this
-setting unset in hand-written configuration and use `create-admin` for a server
-started directly.
+launcher supplies a fresh token of at least 32 characters in the server process
+environment. Leave this setting unset in hand-written configuration and use
+`create-admin` for a server started directly.
 
 Login and health remain public without a valid cookie; account/profile endpoints
 require a live session and active account. Login failures for unknown email,

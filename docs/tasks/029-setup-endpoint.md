@@ -9,7 +9,7 @@
 ## Scope
 
 1. Add `POST /api/setup` with `token`, `email`, `password`, `display_name` and `locale`. Apply the same origin rules as other writes. Return 404 if any account exists or the launcher supplied no token for this start.
-2. Compare the setup token in constant time before hashing a password. Give a token from an earlier start a dedicated error code. Keep the token out of settings representations, logs, audit entries and errors.
+2. Require at least 32 characters for a configured setup token. Compare the request token in constant time before taking a write lock or hashing a password. Give a token from an earlier start a dedicated error code. Keep the token out of settings representations, logs, audit entries and errors.
 3. Use the CLI password rules and the `create-admin` account service. Create the admin, write the audit entry and start a session in one transaction. Concurrent requests create only one account. Use one shared account-existence check for both endpoints. `GET /api/meta` reports setup complete after account creation and never reveals whether a setup token is configured.
 4. Document the launcher-provided setting in the environment example and server README. Register the route in the completeness suite and regenerate the web API files.
 5. Serve the web app with `Referrer-Policy: no-referrer`.

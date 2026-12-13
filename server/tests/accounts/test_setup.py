@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from fastapi import FastAPI
@@ -18,7 +18,7 @@ from app.main import create_app
 from tests.accounts.conftest import SAMPLE_PASSWORD, AccountFactory
 from tests.accounts.test_auth import login
 
-SETUP_TOKEN = "invented-current-start"
+SETUP_TOKEN = "invented-current-start-token-for-tests"
 BODY = {
     "token": SETUP_TOKEN,
     "email": "  Sample-Admin@Example.Test ",
@@ -86,11 +86,10 @@ async def test_setup_creates_admin_audits_and_signs_in(
         assert secret not in repr(settings) + settings.model_dump_json()
 
 
-@pytest.mark.parametrize("configured", [None, ""])
 async def test_setup_requires_configured_token(
-    configured: str | None, client: AsyncClient, settings: Settings
+    client: AsyncClient, settings: Settings
 ) -> None:
-    settings.setup_token = configured
+    settings.setup_token = None
     assert (await client.get("/api/meta")).json()["setup_required"] is True
     response = await client.post("/api/setup", json={})
     assert response.status_code == 404
@@ -115,14 +114,19 @@ async def test_setup_unavailable_with_only_a_user(
     enabled_setup: None,
     account_factory: AccountFactory,
     client: AsyncClient,
+    app: FastAPI,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     user = await account_factory(Role.USER, status=status, must_change=True)
     if status == Status.ACTIVE:
         await login(client, user.email)
     assert (await client.get("/api/meta")).json()["setup_required"] is False
+    writer = Mock()
+    monkeypatch.setattr(app.state, "write_session_factory", writer)
     response = await client.post("/api/setup", json=BODY)
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "not_found"
+    writer.begin.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -147,6 +151,8 @@ async def test_rejected_tokens_are_safe_and_never_hash(
     caplog.set_level(logging.DEBUG)
     hash_password = AsyncMock(side_effect=AssertionError("unexpected password hash"))
     monkeypatch.setattr(app.state.passwords, "hash", hash_password)
+    writer = Mock()
+    monkeypatch.setattr(app.state, "write_session_factory", writer)
     body = BODY.copy()
     if token is None:
         body.pop("token")
@@ -156,6 +162,7 @@ async def test_rejected_tokens_are_safe_and_never_hash(
     assert rejected.status_code == status
     assert rejected.json()["error"]["code"] == code
     hash_password.assert_not_awaited()
+    writer.begin.assert_not_called()
     assert (await client.get("/api/meta")).json()["setup_required"] is True
     for secret in (token, SETUP_TOKEN, SAMPLE_PASSWORD):
         if secret:
@@ -165,7 +172,7 @@ async def test_rejected_tokens_are_safe_and_never_hash(
 async def test_setup_refuses_token_from_earlier_start(
     settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    previous_token = "invented-previous-start"
+    previous_token = "invented-previous-start-token-for-tests"
     monkeypatch.setenv("INKSTAGE_SETUP_TOKEN", previous_token)
     previous = create_app(
         settings.model_copy(
@@ -193,7 +200,17 @@ async def test_setup_refuses_token_from_earlier_start(
         )
         assert old.status_code == 403
         assert old.json()["error"]["code"] == "setup.token_expired"
-        assert "程序" in old.json()["error"]["message"]
+        assert "此设置链接对本次启动无效。" in old.json()["error"]["message"]
+        old_in_english = await client.post(
+            "/api/setup",
+            json=BODY | {"token": previous_token},
+            headers={"Accept-Language": "en"},
+        )
+        assert old_in_english.status_code == 403
+        assert (
+            "This setup link does not work for the current start."
+            in (old_in_english.json()["error"]["message"])
+        )
         assert (await client.post("/api/setup", json=BODY)).status_code == 201
 
 
@@ -249,8 +266,23 @@ async def test_setup_checks_origin(
 
 
 async def test_concurrent_setup_creates_one_admin_audit_and_session(
-    enabled_setup: None, client: AsyncClient, engine: AsyncEngine
+    enabled_setup: None,
+    client: AsyncClient,
+    engine: AsyncEngine,
+    app: FastAPI,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    if engine.dialect.name == "postgresql":
+        # Force both writers past the existence checks before either can insert.
+        at_hash = asyncio.Barrier(2)
+        original_hash = app.state.passwords.hash
+
+        async def hash_after_both_checks(password: str) -> str:
+            await asyncio.wait_for(at_hash.wait(), timeout=10)
+            return await original_hash(password)
+
+        monkeypatch.setattr(app.state.passwords, "hash", hash_after_both_checks)
+
     results = await asyncio.gather(
         client.post("/api/setup", json=BODY),
         client.post("/api/setup", json=BODY | {"email": "second@example.test"}),
