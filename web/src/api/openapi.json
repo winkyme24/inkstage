@@ -7442,6 +7442,10 @@
             "title": "Credential Id",
             "type": "string"
           },
+          "credential_label": {
+            "title": "Credential Label",
+            "type": "string"
+          },
           "error_class": {
             "anyOf": [
               {
@@ -7540,6 +7544,7 @@
           "provider",
           "model",
           "credential_id",
+          "credential_label",
           "role",
           "streamed",
           "attempt",

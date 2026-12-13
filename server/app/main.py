@@ -2,7 +2,7 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
 from sqlalchemy import inspect
 from starlette.responses import HTMLResponse, JSONResponse
@@ -177,13 +177,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def openapi() -> JSONResponse:
         return JSONResponse(application.openapi())
 
-    @application.get("/docs", include_in_schema=False)
     async def docs() -> HTMLResponse:
+        if not configured.docs_enabled:
+            raise HTTPException(404)
         return get_swagger_ui_html(openapi_url="/openapi.json", title=application.title)
 
-    @application.get("/redoc", include_in_schema=False)
     async def redoc() -> HTMLResponse:
+        if not configured.docs_enabled:
+            raise HTTPException(404)
         return get_redoc_html(openapi_url="/openapi.json", title=application.title)
+
+    application.add_api_route("/docs", docs, include_in_schema=False)
+    application.add_api_route("/redoc", redoc, include_in_schema=False)
 
     if web_dir is not None and web_build_available:
         application.router.routes.append(

@@ -3401,6 +3401,8 @@ export interface components {
              * Format: uuid
              */
             credential_id: string;
+            /** Credential Label */
+            credential_label: string;
             /** Error Class */
             error_class: string | null;
             /**
