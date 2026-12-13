@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self, cast
 from uuid import UUID
 
 from pydantic import Field, model_validator
@@ -7,7 +7,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
 from app.db.base import utc_now
-from app.db.models import AssistItem, OutlineNode, Project
+from app.db.models import AssistAdoption, AssistItem, AssistRun, OutlineNode, Project
+from app.services.assist.adoption_records import (
+    AdoptionEffects,
+    AnchorAlreadyFixed,
+    AnchorFixed,
+    Created,
+    GapReplaced,
+    already_adopted,
+    project_adoptions,
+)
 from app.services.assist.arrange import ArrangeAdoption, apply_ordering
 from app.services.assist.context import (
     Anchor,
@@ -83,6 +92,7 @@ class AdoptionResult:
     item: AssistItem
     nodes: list[OutlineBranch]
     entity_ids: list[UUID]
+    adoption: AssistAdoption
 
 
 def check_context(
@@ -212,31 +222,87 @@ async def adopt_item(
         raise AppError("assist.not_adoptable", 409)
 
     store = OutlineStore(session, project, locked=True)
-    if await store.has_origin(item.id):
+    repo = project_adoptions(session, project.owner_id, project.id)
+    history = await repo.list(
+        limit=1,
+        extra=(AssistAdoption.item_id == item.id,),
+        order_by=(AssistAdoption.undone_at.is_not(None),),
+    )
+    if history and history[0].undone_at is None:
+        raise already_adopted(history[0])
+    if not history and await store.has_origin(item.id):
         raise AppError("assist.already_adopted", 409)
     if run.tool == "arrange":
         if not isinstance(data, ArrangeAdoption):
             raise invalid_field("body.moves", "missing")
-        if item.state == "picked":
-            raise AppError("assist.already_adopted", 409)
-        arranged = await apply_ordering(store, item.id, run.manifest, data)
-        picked = await items.update(item.id, state="picked", updated_at=utc_now())
-        return AdoptionResult(picked, arranged, [])
-    if not isinstance(data, Adoption):
-        raise invalid_field("body.nodes", "missing")
+        nodes, effects = await apply_ordering(store, item.id, run.manifest, data)
+    else:
+        if not isinstance(data, Adoption):
+            raise invalid_field("body.nodes", "missing")
+        nodes, effects = await adopt_nodes(
+            session, project, store, run, item, anchor, data
+        )
+    adoption = await repo.create(
+        project_id=project.id,
+        item_id=item.id,
+        tool=run.tool,
+        effects=effects.model_dump(mode="json"),
+    )
+    picked = await items.update(item.id, state="picked", updated_at=utc_now())
+    return AdoptionResult(
+        picked, nodes, [card.id for card in effects.cards_created], adoption
+    )
 
+
+def gap_effect(replaced: OutlineNode, nodes: list[OutlineNode]) -> GapReplaced:
+    # The outline store returns nodes in sibling order, before any inserts here.
+    siblings = [
+        node.id
+        for node in nodes
+        if node.position is not None and node.parent_id == replaced.parent_id
+    ]
+    index = siblings.index(replaced.id)
+    return GapReplaced(
+        node_id=replaced.id,
+        parent_id=replaced.parent_id,
+        previous_sibling_id=siblings[index - 1] if index else None,
+        next_sibling_id=siblings[index + 1] if index + 1 < len(siblings) else None,
+    )
+
+
+async def adopt_nodes(
+    session: AsyncSession,
+    project: Project,
+    store: OutlineStore,
+    run: AssistRun,
+    item: AssistItem,
+    anchor: Anchor,
+    data: Adoption,
+) -> tuple[list[OutlineBranch], AdoptionEffects]:
     nodes = await store.list_nodes()
     span = check_context(
         anchor, nodes, run.manifest, data.accept_changes, tool=run.tool
     )
     placement, replaced = landing(anchor, span, nodes, data.fix_anchor, tool=run.tool)
+    effects = AdoptionEffects()
+    if replaced is not None:
+        effects.gap_replaced = gap_effect(replaced, nodes)
 
     if data.fix_anchor:
         if anchor.node_id is None:
             raise invalid_field("body.fix_anchor", "assist_anchor_shape")
         anchored = await store.get(anchor.node_id)
-        if anchored.state in {"open", "rough"}:
-            await store.update(anchored.id, OutlinePatch(state="fixed"))
+        state_before, revision_before = anchored.state, anchored.revision
+        if state_before == "open" or state_before == "rough":
+            fixed = await store.update(anchored.id, OutlinePatch(state="fixed"))
+            effects.anchor_fix = AnchorFixed(
+                node_id=fixed.id,
+                state_before=cast(Literal["open", "rough"], state_before),
+                effective_revision_before=revision_before,
+                revision_after=fixed.revision,
+            )
+        else:
+            effects.anchor_fix = AnchorAlreadyFixed(node_id=anchored.id)
 
     unplaced = run.tool == "enrich_cast" and anchor.kind == "outline"
     if run.tool == "enrich_cast" and len(data.cards) != 1:
@@ -244,8 +310,11 @@ async def adopt_item(
     if data.cards and not item.content.get("cards"):
         raise invalid_field("body.cards", "assist_cards_not_proposed")
     card_store = EntityStore.from_project(session, project, locked=True)
-    new_ids = [(await card_store.create(card)).id for card in data.cards]
-    card_ids = {f"new:{index}": identifier for index, identifier in enumerate(new_ids)}
+    cards = [await card_store.create(card) for card in data.cards]
+    effects.cards_created = [
+        Created(id=card.id, revision=card.revision) for card in cards
+    ]
+    card_ids = {f"new:{index}": card.id for index, card in enumerate(cards)}
     prepared = [
         node.resolved(card_ids, f"body.nodes.{index}")
         for index, node in enumerate(data.nodes)
@@ -255,5 +324,9 @@ async def adopt_item(
     )
     if replaced is not None:
         await store.delete(replaced.id)
-    picked = await items.update(item.id, state="picked", updated_at=utc_now())
-    return AdoptionResult(picked, created, new_ids)
+    effects.nodes_created = [
+        Created(id=node.id, revision=node.revision)
+        for branch in created
+        for node in branch.walk()
+    ]
+    return created, effects

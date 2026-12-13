@@ -15,7 +15,16 @@ from app.core.errors import AppError
 from app.core.ownership import OwnedRepository
 from app.core.user_text import UserText
 from app.db.base import utc_now
-from app.db.models import AssistItem, AssistRun, Entity, ModelCall, OutlineNode, User
+from app.db.models import (
+    AssistAdoption,
+    AssistItem,
+    AssistRun,
+    Entity,
+    ModelCall,
+    OutlineNode,
+    User,
+)
+from app.services.assist.adoption_records import already_adopted, project_adoptions
 from app.services.assist.arrange import Ordering, Snapshot, prepare_ordering
 from app.services.assist.context import (
     Anchor,
@@ -232,6 +241,16 @@ async def item_patch(
 ) -> AssistItem:
     repo = run_items(session, run)
     item = await repo.get(item_id)
+    if data.state is not None and data.state != item.state:
+        active = await project_adoptions(session, run.owner_id, run.project_id).list(
+            limit=1,
+            extra=(
+                AssistAdoption.item_id == item.id,
+                AssistAdoption.undone_at.is_(None),
+            ),
+        )
+        if active:
+            raise already_adopted(active[0])
     if data.state is not None and data.state not in ITEM_STATES[item.kind]:
         raise invalid_field("body.state", "assist_item_state")
     values = data.model_dump(exclude_unset=True)
