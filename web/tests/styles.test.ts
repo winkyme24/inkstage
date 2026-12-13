@@ -41,6 +41,11 @@ function literalStyles(css: string) {
               ),
           );
         }
+        if (property === "background-attachment") {
+          return !/^(?:(?:fixed|local|scroll)(?:\s*,\s*(?:fixed|local|scroll))*)?$/iu.test(
+            unbound,
+          );
+        }
         if (
           /^(?:font|.*color|fill|stroke|background|border|outline|box-shadow|text-shadow|text-decoration|column-rule)(?:-|$)/u.test(
             property,
@@ -138,7 +143,7 @@ it("checks decoration, filter, media and SVG literals while allowing CSS keyword
   ).toBeGreaterThanOrEqual(6);
   expect(
     literalStyles(
-      ".a { border-radius: 0; background: transparent; font-style: normal; border-collapse: collapse; filter: drop-shadow(0 0 var(--color-text)); }",
+      ".a { border-radius: 0; background: transparent; background-attachment: local; font-style: normal; border-collapse: collapse; filter: drop-shadow(0 0 var(--color-text)); }",
     ),
   ).toEqual([]);
   expect(
