@@ -98,8 +98,8 @@ class ItemOutput(BaseModel):
         "FigureContent for enrich_cast, FindingContent for stress_test, "
         "FleshOutContent for flesh_out, Ordering for arrange, and "
         "ImportedOutlineContent for import_outline, and SceneApproach for "
-        "scene_approaches. Erased items can contain "
-        "an empty object."
+        "scene_approaches and SceneWriteRemarks for scene_write. Erased items can "
+        "contain an empty object."
     )
     state: ItemState
     note: str | None
@@ -261,6 +261,7 @@ async def enqueue(
                 run,
                 prompts,
                 error_message(request, "scenes.controls_replaced"),
+                error_message(request, "scenes.extra_remarks_delimiter"),
                 data.budget_confirmation,
             )
             if prompts is not None

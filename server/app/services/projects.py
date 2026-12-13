@@ -2,6 +2,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from uuid import UUID
 
+from sqlalchemy import true
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -11,11 +12,19 @@ from app.services.project_settings import ProjectSettings
 
 
 def project_repository(
-    session: AsyncSession, owner_id: UUID, *, deleted: bool = False
+    session: AsyncSession,
+    owner_id: UUID,
+    *,
+    deleted: bool = False,
+    include_deleted: bool = False,
 ) -> OwnedRepository[Project]:
-    visible = (
-        Project.deleted_at.is_not(None) if deleted else Project.deleted_at.is_(None)
-    )
+    visible: ColumnElement[bool]
+    if include_deleted:
+        visible = true()
+    else:
+        visible = (
+            Project.deleted_at.is_not(None) if deleted else Project.deleted_at.is_(None)
+        )
     return OwnedRepository(session, Project, owner_id, visible)
 
 
@@ -66,12 +75,16 @@ async def project_children[Child: ProjectChildMixin](
 
 @asynccontextmanager
 async def project_writer(
-    factory: async_sessionmaker[AsyncSession], owner_id: UUID, project_id: UUID
+    factory: async_sessionmaker[AsyncSession],
+    owner_id: UUID,
+    project_id: UUID,
+    *,
+    include_deleted: bool = False,
 ) -> AsyncIterator[tuple[AsyncSession, Project]]:
     # The write factory starts an immediate transaction on SQLite. PostgreSQL
     # locks the project row to serialize writes within the project.
     async with factory.begin() as session:
-        project = await project_repository(session, owner_id).get(
-            project_id, for_update=True
-        )
+        project = await project_repository(
+            session, owner_id, include_deleted=include_deleted
+        ).get(project_id, for_update=True)
         yield session, project

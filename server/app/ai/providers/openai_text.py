@@ -20,6 +20,7 @@ from app.ai.providers.http import (
     response_object,
     sse_json,
 )
+from app.ai.providers.schema import plain_schema
 from app.ai.types import ProviderCredential, TextDelta, TextRequest, TextResult
 from app.core.config import Settings
 
@@ -44,7 +45,7 @@ def payload(request: TextRequest, credential: ProviderCredential) -> dict[str, A
             "format": {
                 "type": "json_schema",
                 "name": "inkstage_output",
-                "schema": request.json_schema,
+                "schema": plain_schema(request.json_schema),
                 "strict": True,
             }
         }

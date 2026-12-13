@@ -100,7 +100,9 @@ for (const sample of [
     await expect(
       page.getByRole("heading", { name: sample.title, level: 1, exact: true }),
     ).toBeVisible();
-    await expect(page.getByText(sample.empty)).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: sample.empty }),
+    ).toBeVisible();
     await capture("empty");
 
     const add = page.getByRole("button", { name: sample.add });
@@ -285,7 +287,9 @@ for (const sample of [
     await capture("revoke");
     await dialog.getByRole("button", { name: sample.remove }).press("Enter");
     await expect(page.getByText(sample.revoked)).toBeVisible();
-    await expect(page.getByText(sample.empty)).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: sample.empty }),
+    ).toBeVisible();
     expect(pageErrors).toEqual([]);
   });
 }

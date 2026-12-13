@@ -12,6 +12,8 @@
   "scenes.controls_replaced": "Unsupported control characters in the model output were replaced.",
   "scenes.budget_reached": "Known spending is {known_cost_usd} USD. The scene budget is {budget_usd} USD. Confirm the new limit to start the run.",
   "scenes.budget_confirmation_stale": "This budget confirmation is out of date. Start the run again to check the current budget.",
+  "scenes.extra_remarks_delimiter": "The model added an extra remarks divider. Text before the last divider was kept as prose.",
+  "scenes.approaches_shortened": "One or more approaches were shortened to fit the length limit.",
   "import.unsupported_version": "This bundle format version is newer than supported version {supported}.",
   "export.writing_language": "Writing language",
   "export.scenes": "Scenes",
