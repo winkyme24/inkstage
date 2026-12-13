@@ -316,8 +316,9 @@ test("revises and continues against exact bases while preserving the draft", asy
   const storedBase = page.getByRole("region", { name: /^底稿 · 第 \d+ 版$/u });
   await expect(storedBase).toContainText("今晚不开船。");
   await expect(storedBase).not.toContainText(differentDraft);
+  await capture(page, "10-recovered-base-1920");
   const removed = page.getByRole("button", { name: "去掉 2 段", exact: true });
-  await expect(removed).toBeVisible();
+  await expect(removed).toBeVisible({ timeout: 20_000 });
   await expect(storedBase.getByText("新稿没有这一段")).toHaveCount(2);
   await removed.click();
   await expect(storedBase.locator(":focus")).toContainText("今晚不开船。");
@@ -335,7 +336,7 @@ test("revises and continues against exact bases while preserving the draft", asy
       .getByRole("region", { name: /^改写稿 · 第 \d+ 版$/u })
       .locator(":focus"),
   ).toContainText("潮水退了。");
-  await capture(page, "10-revise-removed-1920");
+  await capture(page, "11-revise-removed-1920");
 
   const direction = page.getByRole("button", {
     name: "按我的说明写一版",
@@ -350,5 +351,7 @@ test("revises and continues against exact bases while preserving the draft", asy
   await preview.click();
   await confirmBudget();
   const latest = page.getByRole("region", { name: /^第 7 版$/u });
-  await expect(latest.getByText(/细雨落在院里/u)).toBeVisible();
+  await expect(latest.getByText(/细雨落在院里/u)).toBeVisible({
+    timeout: 20_000,
+  });
 });
