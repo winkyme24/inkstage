@@ -38,6 +38,7 @@
   "export.scenes": "Scenes",
   "export.scene_not_chosen": "Not chosen yet",
   "export.scene_unplaced": "Not placed in the order yet",
+  "export.range_changed": "A chapter at either end has moved or is no longer a chapter start. Choose the range again.",
   "export.scene_unplaced_report": "Unplaced",
   "export.contents": "Contents",
   "export.untitled": "Untitled",

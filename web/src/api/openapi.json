@@ -13356,6 +13356,40 @@
               "title": "Split",
               "type": "boolean"
             }
+          },
+          {
+            "in": "query",
+            "name": "first_scene",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "First Scene"
+            }
+          },
+          {
+            "in": "query",
+            "name": "last_scene",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Last Scene"
+            }
           }
         ],
         "responses": {
@@ -13615,6 +13649,40 @@
               "default": false,
               "title": "Split",
               "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "first_scene",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "First Scene"
+            }
+          },
+          {
+            "in": "query",
+            "name": "last_scene",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Last Scene"
             }
           }
         ],

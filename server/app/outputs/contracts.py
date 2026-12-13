@@ -58,6 +58,8 @@ class ExportOptions:
     first: int | None = None
     last: int | None = None
     split: bool = False
+    first_scene: UUID | None = None
+    last_scene: UUID | None = None
 
 
 class NumberNotice(BaseModel):

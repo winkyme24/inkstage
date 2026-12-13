@@ -80,6 +80,71 @@ async def test_ranged_report_matches_the_export(client, configured):
     await send(client, "GET", f"{endpoint}/report", status=422, params={"from": 3})
 
 
+async def test_export_keeps_chapter_start_ids_when_earlier_chapters_change(
+    client, configured
+):
+    project = configured[1]
+    endpoint = novel_path(project)
+    before, first, last, after = [
+        await make_scene(client, project, title, placed=True)
+        for title in ("Before", "First", "Last", "After")
+    ]
+    query = {
+        "format": "txt",
+        "first_scene": first["id"],
+        "last_scene": last["id"],
+    }
+    layout = await send(client, "GET", f"{endpoint}/layout")
+    for before_is_out in (False, True):
+        if before_is_out:
+            layout = await send(
+                client,
+                "PUT",
+                f"{endpoint}/layout",
+                json={
+                    "settings": layout["settings"],
+                    "revision": layout["revision"],
+                    "marks": [{"scene_id": before["id"], "left_out": True}],
+                },
+            )
+        report = await send(
+            client,
+            "GET",
+            f"{endpoint}/report",
+            params={**query, "include_contents": True},
+        )
+        assert [chapter["scene_id"] for chapter in report["contents"]] == [
+            first["id"],
+            last["id"],
+        ]
+        download = await client.get(f"{endpoint}/export", params=query)
+        assert download.status_code == 200
+        assert "First" in download.text and "Last" in download.text
+        assert "Before" not in download.text and "After" not in download.text
+    await send(
+        client,
+        "PUT",
+        f"{endpoint}/layout",
+        json={
+            "settings": layout["settings"],
+            "revision": layout["revision"],
+            "marks": [*layout["marks"], {"scene_id": last["id"], "start": "join"}],
+        },
+    )
+    for route in ("report", "export"):
+        error = await send(
+            client, "GET", f"{endpoint}/{route}", status=409, params=query
+        )
+        assert error["error"]["code"] == "export.range_changed"
+        await send(
+            client,
+            "GET",
+            f"{endpoint}/{route}",
+            status=422,
+            params={**query, "from": 1},
+        )
+
+
 async def test_registry_layout_export_and_isolation(
     client, configured, account_factory, caplog
 ):

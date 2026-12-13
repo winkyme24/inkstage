@@ -162,6 +162,8 @@ async def output_report(
     first: Annotated[int | None, Query(alias="from", ge=1)] = None,
     last: Annotated[int | None, Query(alias="to", ge=1)] = None,
     split: bool = False,
+    first_scene: UUID | None = None,
+    last_scene: UUID | None = None,
 ) -> OutputReport:
     output = file_output(form)
     if format is not None and format not in output.info.formats:
@@ -169,7 +171,7 @@ async def output_report(
     if split and format != "txt":
         raise invalid_field("query.split", "export_format")
     context = await read_context(project_id, output.info, request, user, session)
-    options = ExportOptions(first, last, split)
+    options = ExportOptions(first, last, split, first_scene, last_scene)
     report = await run_in_threadpool(output.report, context, options)
     if not include_contents:
         report.contents = []
@@ -208,13 +210,18 @@ async def export_output(
     first: Annotated[int | None, Query(alias="from", ge=1)] = None,
     last: Annotated[int | None, Query(alias="to", ge=1)] = None,
     split: bool = False,
+    first_scene: UUID | None = None,
+    last_scene: UUID | None = None,
 ) -> Response:
     output = file_output(form)
     if format not in output.info.formats:
         raise invalid_field("query.format", "export_format")
     context = await read_context(project_id, output.info, request, user, session)
     rendered = await run_in_threadpool(
-        output.render, context, format, ExportOptions(first, last, split)
+        output.render,
+        context,
+        format,
+        ExportOptions(first, last, split, first_scene, last_scene),
     )
     title = context.settings.title if context.settings is not None else None
     safe_title = re.sub(

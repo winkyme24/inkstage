@@ -6337,6 +6337,8 @@ export interface operations {
                 from?: number | null;
                 to?: number | null;
                 split?: boolean;
+                first_scene?: string | null;
+                last_scene?: string | null;
             };
             header?: never;
             path: {
@@ -6450,6 +6452,8 @@ export interface operations {
                 from?: number | null;
                 to?: number | null;
                 split?: boolean;
+                first_scene?: string | null;
+                last_scene?: string | null;
             };
             header?: never;
             path: {

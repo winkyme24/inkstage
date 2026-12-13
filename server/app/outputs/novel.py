@@ -5,6 +5,7 @@ from io import BytesIO, StringIO
 from uuid import UUID
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from app.core.errors import AppError
 from app.outputs.contracts import (
     DOCX_MEDIA_TYPE,
     EPUB_MEDIA_TYPE,
@@ -57,12 +58,26 @@ class NovelPlan:
     def selection(
         self, ctx: OutputContext, options: ExportOptions
     ) -> tuple[int, list[NovelChapter], list[AssemblyScene], OutputReport]:
-        if options.first is None and options.last is None:
-            return 1, self.chapters, self.unplaced, self.report
-        first = options.first if options.first is not None else 1
-        last = options.last if options.last is not None else len(self.chapters)
-        if not 1 <= first <= last <= len(self.chapters):
-            raise invalid_field("query.from", "export_range")
+        if options.first_scene is not None or options.last_scene is not None:
+            if (
+                options.first_scene is None
+                or options.last_scene is None
+                or options.first is not None
+                or options.last is not None
+            ):
+                raise invalid_field("query.first_scene", "export_range")
+            indices = {chapter.id: i for i, chapter in enumerate(self.chapters, 1)}
+            first = indices.get(options.first_scene)
+            last = indices.get(options.last_scene)
+            if first is None or last is None or first > last:
+                raise AppError("export.range_changed", 409)
+        else:
+            if options.first is None and options.last is None:
+                return 1, self.chapters, self.unplaced, self.report
+            first = options.first if options.first is not None else 1
+            last = options.last if options.last is not None else len(self.chapters)
+            if not 1 <= first <= last <= len(self.chapters):
+                raise invalid_field("query.from", "export_range")
         selected = self.chapters[first - 1 : last]
         ids = {scene.id for chapter in selected for scene in chapter.scenes}
         volume_ids = {chapter.volume[0] for chapter in selected if chapter.volume}
