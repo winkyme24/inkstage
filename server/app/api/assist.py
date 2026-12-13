@@ -353,9 +353,7 @@ async def show(
     )
     costs = await action_cost_totals(session, user.id, [run.action_id])
     progress = (
-        service(request).runner.progress(run.id)
-        if run.status in ACTIVE
-        else None
+        service(request).runner.progress(run.id) if run.status in ACTIVE else None
     )
     return RunDetail.model_validate(
         {
