@@ -200,6 +200,7 @@ export async function loadIdea(
     params: { path: { project_id: id, idea_id: ideaId } },
     signal,
   });
+  if (!data) throw new Error("Missing idea record");
   return data;
 }
 

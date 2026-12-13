@@ -96,6 +96,7 @@ function EditForm({
                 })
               ).data
             : latest;
+          if (!confirmed) throw new Error("Missing saved idea");
           cacheConfirmedRecord(cache, ideasKey.detail(id, idea.id), confirmed);
         });
       }

@@ -59,6 +59,7 @@ function RuleRow({
             params,
           },
         );
+        if (!data) throw new Error("Missing restored rule");
         return ruleFields(data);
       } else {
         await api.DELETE("/api/projects/{project_id}/rules/{rule_id}", {

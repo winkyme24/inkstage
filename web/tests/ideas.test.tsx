@@ -507,11 +507,14 @@ it("reopens with the saved text and recovers an unsaved tag after leaving the pa
 it("waits for a fresh read on reopening and compares edited fields before PATCH", async () => {
   list();
   let current = idea;
-  let reading: Promise<void> | undefined;
   let release!: () => void;
+  const reading = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let hold = false;
   let fail = false;
   const load = vi.fn(async () => {
-    await reading;
+    if (hold) await reading;
     return fail
       ? error(503, "unexpected", "Temporarily offline")
       : HttpResponse.json(current);
@@ -529,9 +532,7 @@ it("waits for a fresh read on reopening and compares edited fields before PATCH"
   await user.click(await screen.findByRole("link", { name: "Edit idea" }));
   await screen.findByRole("textbox", { name: "Idea text" });
   await user.click(screen.getByRole("button", { name: "Cancel" }));
-  reading = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  hold = true;
   fail = true;
   current = { ...idea, text: "A newer copy from another window." };
   try {
