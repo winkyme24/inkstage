@@ -19,6 +19,7 @@ import {
 } from "../../shared/VisualPieces";
 import { getDraftStore } from "../../shared/draft-store";
 import type { Draft, DraftStore } from "../../shared/draft-store";
+import type { DraftSaveResult } from "../../shared/useDraftedRecord";
 import { useApi } from "../../shell/api-context";
 import { useProject } from "../../shell/project-context";
 import { useSignedInUser } from "../../shell/user-context";
@@ -659,16 +660,18 @@ export function Outline() {
     setStart(undefined);
   }
 
-  async function openHelp() {
+  async function openHelp(
+    flushDraft: () => Promise<DraftSaveResult<NodeDetail>>,
+  ) {
     if (openingHelp.current) return;
     openingHelp.current = true;
     setHelpError(undefined);
     try {
-      const current = selected ? index.get(selected)?.node : undefined;
-      if (current) {
-        await prepare(current);
-        await refresh();
+      if ((await flushDraft()).status !== "confirmed") {
+        if (mounted.current) setHelpError(t("assist:saveBeforeHelp"));
+        return;
       }
+      await refresh();
       if (!mounted.current) return;
       setParams(
         (previous) => {
@@ -687,11 +690,7 @@ export function Outline() {
     } catch (error) {
       if (mounted.current)
         setHelpError(
-          error instanceof ApiError
-            ? error.code === "draft_unavailable"
-              ? t("assist:saveBeforeHelp")
-              : error.message
-            : t("errors:unexpected"),
+          error instanceof ApiError ? error.message : t("errors:unexpected"),
         );
     } finally {
       openingHelp.current = false;
@@ -1103,18 +1102,18 @@ export function Outline() {
         ))}
         select={select}
         editIntent={editIntent?.id === selected ? editIntent : undefined}
-        actions={
+        actions={(flushDraft) => (
           <>
             <QuietAction
               ref={helpButton}
               data-outline-editor-action
-              onClick={() => void openHelp()}
+              onClick={() => void openHelp(flushDraft)}
             >
               {t("assist:help")}
             </QuietAction>
             {index.get(selected) && nodeActions(index.get(selected)!)}
           </>
-        }
+        )}
       />
     );
   }

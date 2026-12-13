@@ -339,6 +339,64 @@ async def test_compatible_schema_is_not_silently_ignored(
         )
 
 
+@pytest.mark.parametrize("provider", ["claude", "openai"])
+async def test_structured_requests_send_shape_without_local_limits(settings, provider):
+    schema = {
+        "type": "object",
+        "properties": {
+            "items": {
+                "type": "array",
+                "minItems": 3,
+                "maxItems": 3,
+                "items": {"$ref": "#/$defs/Item"},
+            }
+        },
+        "required": ["items"],
+        "additionalProperties": False,
+        "$defs": {
+            "Item": {
+                "type": "object",
+                "properties": {
+                    "format": {"type": "string", "minLength": 1, "maxLength": 280}
+                },
+                "required": ["format"],
+                "additionalProperties": False,
+            }
+        },
+    }
+
+    def handler(request):
+        body = json.loads(request.content)
+        if provider == "claude":
+            sent = body["output_config"]["format"]["schema"]
+            response = httpx2.Response
+        else:
+            sent = body["text"]["format"]["schema"]
+            response = httpx.Response
+        assert sent["properties"]["items"] == {
+            "type": "array",
+            "items": {"$ref": "#/$defs/Item"},
+        }
+        assert sent["$defs"]["Item"] == {
+            "type": "object",
+            "properties": {"format": {"type": "string"}},
+            "required": ["format"],
+            "additionalProperties": False,
+        }
+        assert sent["required"] == ["items"] and sent["additionalProperties"] is False
+        return response(200, json=documented_payload(provider, None))
+
+    if provider == "claude":
+        adapter = ClaudeAdapter(settings, httpx2.MockTransport(handler))
+    else:
+        adapter = OpenAIAdapter(settings, httpx.MockTransport(handler))
+    await adapter.generate_text(
+        TEXT.model_copy(update={"json_schema": schema}),
+        ProviderCredential("sample", "invented-key"),
+    )
+    assert schema["properties"]["items"]["minItems"] == 3
+
+
 @pytest.mark.parametrize(
     ("wire_error", "expected"),
     [

@@ -83,6 +83,7 @@ def _cost_projection(selected: Subquery, lines: Subquery) -> Select[Any]:
     call = ranked.c
     return (
         select(
+            call.id,
             call.action_id,
             call.credential_id,
             call.provider,
@@ -185,6 +186,19 @@ async def call_cost_total(
         groups = await _group_totals(session, owner, filters=(ModelCall.id.in_(batch),))
         total += groups.get((), CostTotals())
     return total
+
+
+async def call_cost_totals(
+    session: AsyncSession, owner: UUID, call_ids: list[UUID]
+) -> dict[UUID, CostTotals]:
+    totals: dict[UUID, CostTotals] = {}
+    for start in range(0, len(call_ids), 400):
+        totals.update(
+            await _totals_by_id(
+                session, owner, "id", ModelCall.id.in_(call_ids[start : start + 400])
+            )
+        )
+    return totals
 
 
 def _month_filters(when: datetime) -> tuple[ColumnElement[bool], ...]:
