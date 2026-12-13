@@ -18,7 +18,7 @@ router = APIRouter()
 
 class SetupInput(LoginInput):
     password: Password = Field(repr=False)
-    token: str = Field(min_length=1, repr=False)
+    token: UserText = Field(min_length=1, repr=False)
     display_name: Annotated[UserText, Field(max_length=120)]
     locale: Locale
 
@@ -44,9 +44,7 @@ async def setup(
     settings: Settings = request.app.state.settings
     passwords: Passwords = request.app.state.passwords
     assert settings.setup_token
-    if not compare_digest(
-        data.token.encode(errors="surrogatepass"), settings.setup_token.encode()
-    ):
+    if not compare_digest(data.token.encode(), settings.setup_token.encode()):
         raise AppError("setup.token_expired", 403)
     if data.locale not in settings.supported_locales:
         raise AppError("validation_failed", 422)

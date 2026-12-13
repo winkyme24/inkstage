@@ -1,4 +1,5 @@
 import asyncio
+import json
 from uuid import UUID, uuid4
 
 import pytest
@@ -32,6 +33,30 @@ async def create(client: AsyncClient, path: str, **changes: object) -> dict:
     response = await client.post(path, json=body)
     assert response.status_code == 201, response.text
     return response.json()
+
+
+@pytest.mark.parametrize("method", ["POST", "PATCH"])
+async def test_entity_rejects_surrogate_in_free_json_key(
+    client: AsyncClient, entities: str, method: str
+) -> None:
+    data = {"extra_fields": {"invented\ud800key": "Sample"}}
+    if method == "PATCH":
+        row = await create(client, entities)
+        path = f"{entities}/{row['id']}"
+        payload = {"revision": row["revision"], "data": data}
+    else:
+        path = entities
+        payload = {"kind": "character", "name": "Sample", "data": data}
+
+    response = await client.request(
+        method,
+        path,
+        content=json.dumps(payload),
+        headers={"Content-Type": "application/json"},
+    )
+    assert response.status_code == 422, response.text
+    assert response.json()["error"]["code"] == "validation_failed"
+    assert "invented" not in response.text
 
 
 async def test_entity_response_json(client: AsyncClient, entities: str) -> None:

@@ -143,6 +143,20 @@ async def terminal(client: AsyncClient, path: str) -> dict:
             await asyncio.sleep(0.01)
 
 
+async def test_assist_rejects_surrogate_in_free_input_key(
+    client: AsyncClient, configured: tuple[UUID, UUID, Script, AiRouter]
+) -> None:
+    _, project_id, _, _ = configured
+    response = await client.post(
+        PREFIX.format(project_id=project_id),
+        content=json.dumps({**BODY, "input": {"invented\ud800key": "Sample"}}),
+        headers={"Content-Type": "application/json"},
+    )
+    assert response.status_code == 422, response.text
+    assert response.json()["error"]["code"] == "validation_failed"
+    assert "invented" not in response.text
+
+
 def option(title: str) -> dict:
     return {
         "kind": "option",
