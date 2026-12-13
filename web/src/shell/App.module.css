@@ -1,7 +1,12 @@
+.main {
+  padding: var(--space-main);
+}
+
 .toast {
-  margin-block-start: var(--space-3);
+  margin: var(--space-3) var(--space-main);
   padding: var(--space-3);
-  border: var(--border-width) solid var(--color-border);
+  border: var(--border-width) solid var(--color-notice-border);
   border-radius: var(--radius-panel);
-  background: var(--color-surface);
+  background: var(--color-notice-surface);
+  color: var(--color-notice-text);
 }

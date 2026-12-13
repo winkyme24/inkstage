@@ -5,7 +5,7 @@
 }
 
 body {
-  margin: var(--space-3);
+  margin: var(--space-0);
   background: var(--color-background);
   color: var(--color-text);
   font-family: var(--font-body);
@@ -15,6 +15,7 @@ body {
 }
 
 h1 {
+  font-family: var(--font-heading);
   font-size: var(--text-heading);
   font-weight: var(--weight-strong);
   line-height: var(--leading-heading);
@@ -27,9 +28,10 @@ input {
   padding: var(--space-1) var(--space-2);
   border: var(--border-width) solid var(--color-control-border);
   border-radius: var(--radius-control);
-  background: var(--color-background);
+  background: var(--color-control-surface);
   color: var(--color-text);
   font: inherit;
+  font-size: var(--text-control);
 }
 
 button {
@@ -46,7 +48,12 @@ button[aria-disabled="true"] {
 }
 
 input[aria-invalid="true"] {
+  border-width: var(--border-control-invalid);
   border-color: var(--color-control-invalid-border);
+}
+
+input:hover:not([aria-invalid="true"]) {
+  border-color: var(--color-control-hover-border);
 }
 
 a {

@@ -15,6 +15,7 @@
 5. Add the SQLite real-server Playwright sign-in/sign-out smoke test and its CI job when G1 and G2 are integrated.
 6. Define neutral roles for typography, colour, spacing, sizing, borders, focus and motion in `tokens.css` before applying them. Keep document defaults in `base.css` and component styles in colocated CSS Modules. Use relative imports so the existing feature boundary applies.
 7. Supply i18next through `I18nextProvider` and apply account locale changes with `changeLanguage`. Declare the runtime error translation families as typed lists for locale coverage.
+8. Keep both navigation regions in the header, with a slot for the current project title. Reserve neutral token roles for the outline columns and folding thresholds, state marks, form results and notices.
 
 ## Tests required
 

@@ -60,7 +60,7 @@ function Main({ children }: { children: React.ReactNode }) {
     main.current?.focus();
   }, [pathname]);
   return (
-    <main ref={main} id="main" tabIndex={-1}>
+    <main ref={main} id="main" tabIndex={-1} className={styles.main}>
       {children}
     </main>
   );

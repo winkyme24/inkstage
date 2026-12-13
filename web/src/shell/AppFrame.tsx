@@ -8,9 +8,11 @@ import styles from "./AppFrame.module.css";
 
 export function AppFrame({
   children,
+  projectLabel,
   signOut,
 }: {
   children: ReactNode;
+  projectLabel?: ReactNode;
   signOut: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
@@ -29,6 +31,7 @@ export function AppFrame({
         <NavLink
           key={entry.id}
           to={generatePath(entry.route, { project: project ?? null })}
+          end={entry.route === "/p/:project"}
         >
           {i18n.getFixedT(i18n.language)(entry.labelKey)}
         </NavLink>
@@ -43,16 +46,19 @@ export function AppFrame({
       </a>
       <header className={styles.header}>
         <span className={styles.brand}>{t("common:title")}</span>
-        <nav aria-label={t("shell:accountNav")} className={styles.nav}>
-          {links("account")}
-        </nav>
-        {signOut}
+        {projectLabel && <span className={styles.project}>{projectLabel}</span>}
+        {projectLinks.length > 0 && (
+          <nav aria-label={t("shell:projectNav")} className={styles.nav}>
+            {projectLinks}
+          </nav>
+        )}
+        <div className={styles.account}>
+          <nav aria-label={t("shell:accountNav")} className={styles.nav}>
+            {links("account")}
+          </nav>
+          {signOut}
+        </div>
       </header>
-      {projectLinks.length > 0 && (
-        <nav aria-label={t("shell:projectNav")} className={styles.nav}>
-          {projectLinks}
-        </nav>
-      )}
       {children}
     </>
   );
