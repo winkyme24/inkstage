@@ -1,4 +1,4 @@
-name: Backend CI
+name: CI
 
 on:
   push:
@@ -63,5 +63,36 @@ jobs:
           done
           curl --fail --silent http://127.0.0.1:8765/api/health
           curl --fail --silent http://127.0.0.1:8765/docs > /dev/null
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - run: pnpm install --frozen-lockfile
+      - name: Check generated API files
+        run: |
+          git ls-files --error-unmatch -- src/api/openapi.json src/api/schema.d.ts
+          pnpm export:api
+          pnpm gen:api
+          git diff --exit-code -- src/api/openapi.json src/api/schema.d.ts
+      - run: pnpm lint
+      - run: pnpm type-check
+      - run: pnpm test
+      - run: pnpm build
 
 

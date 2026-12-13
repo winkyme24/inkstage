@@ -1,4 +1,9 @@
 {
+  "model_presets.grok_same_model": "Both choices use Grok 4.7. The fast and strong rates are the same.",
+  "model_presets.grok_chat": "xAI has marked Inkstage's Grok connection for retirement. It hasn't announced an end date.",
+  "model_presets.gemini_same_model": "Both choices use Gemini Hydrogen.",
+  "model_presets.gemini_neon_paid": "If you switch to Gemini Neon, you'll need Google's paid tier.",
+  "model_presets.missing_usage": "If the provider leaves out usage, Inkstage can't show the cost.",
   "import.too_large": "The bundle exceeds the 20 MB limit.",
   "import.unsupported_version": "This bundle format version is newer than supported version {supported}.",
   "export.writing_language": "Writing language",
@@ -85,7 +90,7 @@
   "credentials.unreadable": "The credential could not be read with the configured keys.",
   "ai.no_credential_for_tier": "No credential can serve this capability and tier.",
   "ai.all_credentials_failed": "No credential could complete the call.",
-  "ai.no_usable_credentials": "No usable credential is available. Check credential status and monthly caps. Unreadable credentials: {unreadable}.",
+  "ai.no_usable_credentials": "No usable credential is available. Check credential status, monthly caps, and whether the stored keys can be read.",
   "ai.provider_unavailable": "The model provider is unavailable.",
   "ai.rate_limited": "The model provider rejected the call due to its rate limit.",
   "ai.timeout": "The model provider timed out.",

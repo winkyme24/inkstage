@@ -1,0 +1,163 @@
+{
+  "title": "Inkstage",
+  "codes": {
+    "CredentialPatch": {
+      "status": {
+        "active": "Active",
+        "disabled": "Disabled"
+      }
+    },
+    "EntityKind": {
+      "character": "Character",
+      "faction": "Faction",
+      "item": "Item",
+      "lore": "Lore",
+      "place": "Place"
+    },
+    "Genre": {
+      "alt_history": "Alternate history",
+      "angst": "Angst",
+      "apocalypse": "Apocalyptic",
+      "biography": "Biography",
+      "business": "Business",
+      "children": "Children’s",
+      "comedy": "Comedy",
+      "crime": "Crime",
+      "espionage": "Espionage",
+      "esports": "Esports",
+      "family": "Family",
+      "fantasy": "Fantasy",
+      "history": "History",
+      "horror": "Horror",
+      "infinite_flow": "Infinite flow",
+      "intrigue": "Intrigue",
+      "lgbtq": "LGBTQ+",
+      "light_novel": "Light novel",
+      "literary": "Literary fiction",
+      "military": "Military",
+      "mystery": "Mystery",
+      "other": "Other",
+      "palace": "Palace intrigue",
+      "rebirth": "Rebirth",
+      "romance": "Romance",
+      "scifi": "Science fiction",
+      "sports": "Sports",
+      "supernatural": "Supernatural",
+      "suspense": "Suspense",
+      "sweet_romance": "Sweet romance",
+      "system": "System",
+      "thriller": "Thriller",
+      "time_travel": "Time travel",
+      "urban": "Urban",
+      "workplace": "Workplace",
+      "wuxia": "Wuxia",
+      "xianxia": "Xianxia",
+      "xuanhuan": "Xuanhuan",
+      "youth": "Youth"
+    },
+    "IdeaStatus": {
+      "discarded": "Discarded",
+      "loose": "Loose"
+    },
+    "ItemState": {
+      "answered": "Answered",
+      "dismissed": "Dismissed",
+      "fixed": "Addressed",
+      "ignored": "Ignored",
+      "open": "Undecided",
+      "picked": "Selected"
+    },
+    "Message": {
+      "role": {
+        "assistant": "Assistant",
+        "user": "User"
+      }
+    },
+    "ProfileInput": {
+      "locale": {
+        "en": "English",
+        "zh-CN": "Simplified Chinese"
+      }
+    },
+    "Provenance": {
+      "artistic_licence": "Artistic licence",
+      "extrapolated": "Extrapolated",
+      "historical": "Historical",
+      "invented": "Invented"
+    },
+    "Provider": {
+      "anthropic": "Anthropic",
+      "openai": "OpenAI",
+      "openai_compatible": "OpenAI compatible"
+    },
+    "ReviewCheck": {
+      "knowledge": "What characters know",
+      "logic": "Logic",
+      "motive": "Motivation",
+      "providence": "Convenient coincidence",
+      "setting": "Setting"
+    },
+    "Rigour": {
+      "high": "High",
+      "low": "Low",
+      "medium": "Medium"
+    },
+    "RunStatus": {
+      "cancelled": "Cancelled",
+      "failed": "Failed",
+      "interrupted": "Interrupted",
+      "queued": "Queued",
+      "running": "Running",
+      "succeeded": "Succeeded"
+    },
+    "State": {
+      "fixed": "Fixed",
+      "open": "Open",
+      "rough": "Rough"
+    },
+    "TargetForm": {
+      "animation": "Animation",
+      "audio_drama": "Audio drama",
+      "comic": "Comic",
+      "film": "Film",
+      "novel": "Novel",
+      "series": "Series",
+      "short_drama": "Short drama",
+      "web_serial": "Web serial"
+    },
+    "TextTier": {
+      "text": {
+        "fast": "Fast text tier",
+        "strong": "Strong text tier"
+      }
+    },
+    "Tier": {
+      "fast": "Fast tier",
+      "strong": "Strong tier"
+    },
+    "operations": {
+      "download_api_projects__project_id__export_get": {
+        "parameters": {
+          "format": {
+            "bundle": "Project bundle",
+            "markdown": "Markdown"
+          },
+          "scope": {
+            "entities": "Cards",
+            "node": "Outline node",
+            "project": "Project"
+          }
+        }
+      },
+      "list_ideas_api_projects__project_id__ideas_get": {
+        "parameters": {
+          "status": {
+            "all": "All",
+            "discarded": "Discarded",
+            "loose": "Loose"
+          }
+        }
+      }
+    }
+  }
+}
