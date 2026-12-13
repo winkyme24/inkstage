@@ -336,6 +336,10 @@
   margin-inline-start: auto;
 }
 
+.resultActions[data-kind="finding"] .metadata {
+  font-size: var(--pattern-finding-status-text);
+}
+
 .recordFields {
   display: grid;
   gap: var(--pattern-heading-gap);
@@ -372,6 +376,10 @@
 
 .history thead {
   background: var(--color-tree-surface);
+}
+
+.historyStatus:lang(en) {
+  min-inline-size: var(--pattern-history-status-width);
 }
 
 @media (--breakpoint-stacked) {

@@ -328,7 +328,9 @@ function RunHistory({
               <tr>
                 <th scope="col">{t("assist:tools")}</th>
                 <th scope="col">{t("assist:time")}</th>
-                <th scope="col">{t("assist:status")}</th>
+                <th scope="col" className={styles.historyStatus}>
+                  {t("assist:status")}
+                </th>
                 <th scope="col">{t("assist:anchor")}</th>
                 <th scope="col">{t("assist:cost")}</th>
                 <th scope="col">{t("assist:historyActions")}</th>
