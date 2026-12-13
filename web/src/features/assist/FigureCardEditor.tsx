@@ -115,19 +115,27 @@ export function FigureCardEditor({
           ["livelihood", t("assist:cardLivelihood")],
           ["structure", t("assist:cardStructure")],
         ];
+  const readRow = (label: string, value: string) =>
+    value.trim() ? (
+      <div key={label} className={styles.figureReadRow}>
+        <dt>{label}</dt>
+        <dd lang={language}>{value}</dd>
+      </div>
+    ) : null;
   const field = (key: string, label: string, group?: string) => {
     const part = group ? values(data[group]) : data;
     const value = typeof part[key] === "string" ? part[key] : "";
+    if (selected) return readRow(label, value);
     return (
       <Field
         key={key}
+        className={styles.figureField}
         label={label}
         control={(props) => (
           <GrowingTextarea
             {...props}
             lang={language}
             rows={1}
-            readOnly={Boolean(selected)}
             value={value}
             onChange={(text) =>
               change({
@@ -144,9 +152,19 @@ export function FigureCardEditor({
   };
   const publicFields = fields.filter(([, , group]) => group !== "true_self");
   const hidden = fields.filter(([, , group]) => group === "true_self");
+  const hiddenRows = hidden
+    .map(([key, label, group]) => field(key, label, group))
+    .filter(Boolean);
+  const aliases = shown.aliases?.join("、") ?? "";
   return (
-    <section>
-      <h3 className={styles.heading}>{t("assist:figureCard")}</h3>
+    <section className={styles.figureFields}>
+      <h3 className={styles.heading}>
+        {selected
+          ? t("assist:figureReuseTitle", { name: selected.name })
+          : card.kind === "character"
+            ? t("assist:figureCreateCharacter")
+            : t("assist:figureCreateFaction")}
+      </h3>
       {matches.length > 0 && (
         <>
           <Notice>
@@ -155,6 +173,7 @@ export function FigureCardEditor({
               : t("assist:figureMatchHelp")}
           </Notice>
           <Field
+            className={styles.figureField}
             label={t("assist:figureMatch")}
             control={(props) => (
               <select
@@ -176,43 +195,60 @@ export function FigureCardEditor({
           />
         </>
       )}
-      <Field
-        label={t("assist:cardName")}
-        control={(props) => (
-          <input
-            {...props}
-            lang={language}
-            value={shown.name}
-            readOnly={Boolean(selected)}
-            onChange={(event) => change({ ...card, name: event.target.value })}
+      {selected ? (
+        <dl className={styles.figureReadFields}>
+          {readRow(t("assist:cardName"), shown.name)}
+          {readRow(t("assist:cardSummary"), shown.summary ?? "")}
+          {readRow(t("assist:cardAliases"), aliases)}
+          {publicFields.map(([key, label, group]) => field(key, label, group))}
+        </dl>
+      ) : (
+        <div className={styles.figureEditable}>
+          <Field
+            className={styles.figureField}
+            label={t("assist:cardName")}
+            control={(props) => (
+              <input
+                {...props}
+                lang={language}
+                value={shown.name}
+                onChange={(event) =>
+                  change({ ...card, name: event.target.value })
+                }
+              />
+            )}
           />
-        )}
-      />
-      <Field
-        label={t("assist:cardSummary")}
-        control={(props) => (
-          <GrowingTextarea
-            {...props}
-            lang={language}
-            rows={1}
-            value={shown.summary ?? ""}
-            readOnly={Boolean(selected)}
-            onChange={(summary) => change({ ...card, summary })}
+          <Field
+            className={styles.figureField}
+            label={t("assist:cardSummary")}
+            control={(props) => (
+              <GrowingTextarea
+                {...props}
+                lang={language}
+                rows={1}
+                value={shown.summary ?? ""}
+                onChange={(summary) => change({ ...card, summary })}
+              />
+            )}
           />
-        )}
-      />
-      <dl>
-        <dt>{t("assist:cardAliases")}</dt>
-        <dd lang={language}>
-          {shown.aliases?.join("、") || t("assist:cardNoValue")}
-        </dd>
-      </dl>
-      {publicFields.map(([key, label, group]) => field(key, label, group))}
-      {hidden.length > 0 && (
-        <fieldset className={styles.editor}>
-          <legend>{t("assist:cardHidden")}</legend>
-          {hidden.map(([key, label, group]) => field(key, label, group))}
-        </fieldset>
+          <dl className={styles.figureReadFields}>
+            {readRow(
+              t("assist:cardAliases"),
+              aliases || t("assist:cardNoValue"),
+            )}
+          </dl>
+          {publicFields.map(([key, label, group]) => field(key, label, group))}
+        </div>
+      )}
+      {hiddenRows.length > 0 && (
+        <section className={styles.figureHidden}>
+          <h4>{t("assist:cardHidden")}</h4>
+          {selected ? (
+            <dl className={styles.figureReadFields}>{hiddenRows}</dl>
+          ) : (
+            <div className={styles.figureEditable}>{hiddenRows}</div>
+          )}
+        </section>
       )}
       {Array.isArray(data.relations) && data.relations.length > 0 && (
         <>

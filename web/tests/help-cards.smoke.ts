@@ -57,9 +57,15 @@ test("reuses a matched figure, writes a hidden field and follows a finding", asy
   });
   await expect(existing).toBeOK();
   const card = (await existing.json()) as Schema["EntityOutput"];
-  for (const title of ["渡船开航", "最后一班船停了"])
+  const excerpt = "渡船刚离岸，钟楼就响了三声。";
+  for (const [title, body] of [
+    ["渡船开航", excerpt],
+    ["最后一班船停了", "渡口只剩一盏灯。"],
+  ])
     await expect(
-      await page.request.post(base + "/outline/nodes", { data: { title } }),
+      await page.request.post(base + "/outline/nodes", {
+        data: { title, body },
+      }),
     ).toBeOK();
 
   async function capture(state: string) {
@@ -103,11 +109,14 @@ test("reuses a matched figure, writes a hidden field and follows a finding", asy
     .getByRole("combobox", { name: labels.figureMatch })
     .selectOption(card.id);
   await expect(
-    dialog.getByRole("textbox", { name: labels.cardName }),
-  ).toHaveValue("许师傅");
+    dialog.getByRole("heading", {
+      name: labels.figureReuseTitle.replace("{{name}}", card.name),
+    }),
+  ).toBeVisible();
+  await expect(dialog.getByText("守渡口的钟", { exact: true })).toBeVisible();
   await expect(
     dialog.getByRole("textbox", { name: labels.cardName }),
-  ).toHaveAttribute("readonly", "");
+  ).toHaveCount(0);
   await capture("reuse-card");
   await dialog.getByRole("button", { name: labels.adopt, exact: true }).click();
   await expect(
@@ -127,6 +136,13 @@ test("reuses a matched figure, writes a hidden field and follows a finding", asy
     .getByRole("textbox", { name: labels.cardHiddenMotive })
     .fill("想让冬天也能开船。");
   await expect(dialog.getByText(labels.figureUnplaced)).toBeVisible();
+  await expect(
+    dialog.getByRole("heading", { name: labels.confirmAdoption }),
+  ).toBeInViewport();
+  await expect(dialog.getByText(labels.adoptionUndoHelp)).toBeInViewport();
+  await expect(
+    dialog.getByRole("button", { name: labels.adopt, exact: true }),
+  ).toBeInViewport();
   await capture("card-hidden-side");
   await dialog.getByRole("button", { name: labels.adopt, exact: true }).click();
   await expect(
@@ -140,6 +156,10 @@ test("reuses a matched figure, writes a hidden field and follows a finding", asy
   });
 
   await run("stress_test", "Finding smoke fixture");
+  await expect(
+    page.getByRole("button", { name: labels.makeFindingGap }),
+  ).toBeVisible({ timeout: 20_000 });
+  await capture("findings");
   await page
     .getByRole("button", { name: labels.makeFindingGap })
     .click({ timeout: 20_000 });
@@ -154,9 +174,24 @@ test("reuses a matched figure, writes a hidden field and follows a finding", asy
     .getByRole("button", { name: patterns.save, exact: true })
     .click();
   await expect(page.getByText(labels.findingRuleSaved)).toBeVisible();
+  await capture("findings-saved");
   await page.getByRole("button", { name: labels.followFinding }).click();
   await expect(
     page.getByRole("textbox", { name: labels.instructions }),
   ).toHaveValue("没有交代船为什么在天黑前停航。");
+  await expect(
+    page.getByRole("region", { name: labels.anchor }).getByText(excerpt),
+  ).toBeVisible();
   await capture("follow-finding");
+  await page.goto(`/p/${project.id}?help=history`);
+  await expect(page.getByRole("table")).toBeVisible();
+  await capture("help-history");
+  await page.goto(`/p/${project.id}?help=adoptions`);
+  await expect(
+    page
+      .getByRole("region", { name: labels.adoptionHistory })
+      .getByRole("button", { expanded: false })
+      .first(),
+  ).toBeVisible();
+  await capture("adoption-history");
 });

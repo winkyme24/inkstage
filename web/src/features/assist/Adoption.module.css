@@ -35,6 +35,99 @@
   font-weight: var(--weight-strong);
 }
 
+.figureColumns {
+  display: grid;
+  grid-template-columns: minmax(0, 54fr) minmax(0, 46fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.figureColumns > section {
+  position: relative;
+}
+
+.figureColumns > section::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc(var(--space-4) / -2);
+  border-inline-start: var(--border-width) solid var(--color-border);
+}
+
+.figureColumns .heading {
+  font-size: 16px;
+}
+
+.figureFields {
+  --figure-label: 105px;
+  --figure-gap: 12px;
+}
+
+.figureEditable,
+.figureReadFields {
+  display: grid;
+  gap: 10px;
+}
+
+.figureFields div.figureField,
+.figureReadRow {
+  display: grid;
+  grid-template-columns: minmax(0, var(--figure-label)) minmax(0, 1fr);
+  gap: var(--figure-gap);
+  align-items: baseline;
+}
+
+.figureReadFields {
+  margin: 0;
+  gap: 9px;
+}
+
+.figureReadRow dt {
+  font-size: 14px;
+}
+
+.figureReadRow dd {
+  margin: 0;
+  font-size: 15px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.figureHidden {
+  margin-block-start: 16px;
+}
+
+.figureHidden h4 {
+  margin-block: 0 10px;
+  font-size: 16px;
+  font-weight: var(--weight-strong);
+}
+
+.figureFields > .figureField {
+  margin-block: 10px;
+}
+
+.figureConflict {
+  border-inline-start: 3px solid var(--color-field-marker);
+  padding: 10px 12px;
+  background: var(--color-range-end);
+}
+
+.figureUndo {
+  order: -1;
+  margin-inline-end: auto;
+}
+
+@media (--breakpoint-stacked) {
+  .figureColumns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .figureColumns > section::before {
+    display: none;
+  }
+}
+
 .editor {
   border: none;
   margin: var(--space-0);

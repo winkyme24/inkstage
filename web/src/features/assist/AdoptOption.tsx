@@ -456,15 +456,16 @@ function AdoptionEditor({
     }
   }
 
-  const issue = error && (
-    <Notice tone="warning">
+  const issueContent = error && (
+    <>
       {error.message}
       {blocked && <p>{t("assist:adoptionAnchorHelp")}</p>}
       {changed && (
         <ChangedOutline error={error} current={index} previous={before} />
       )}
-    </Notice>
+    </>
   );
+  const issue = issueContent && <Notice tone="warning">{issueContent}</Notice>;
   return (
     <>
       <div className={styles.columns}>
@@ -545,6 +546,14 @@ function AdoptionEditor({
         <ConfirmDialog
           open
           wide={Boolean(card)}
+          scrollBody={Boolean(card)}
+          beforeConfirm={
+            card ? (
+              <span className={styles.figureUndo}>
+                {t("assist:adoptionUndoHelp")}
+              </span>
+            ) : undefined
+          }
           title={t("assist:confirmAdoption")}
           confirmLabel={t("assist:adopt")}
           onOpenChange={closeConfirmation}
@@ -555,7 +564,7 @@ function AdoptionEditor({
           }
           onConfirm={() => adopt(false)}
         >
-          <div className={card ? styles.columns : undefined}>
+          <div className={card ? styles.figureColumns : undefined}>
             {card && (
               <div>
                 <FigureCardEditor
@@ -582,7 +591,13 @@ function AdoptionEditor({
               </div>
             )}
             <section>
-              <p>{t("assist:writingNodes", { count })}</p>
+              {card ? (
+                <h3 className={styles.heading}>
+                  {t("assist:writingNodes", { count })}
+                </h3>
+              ) : (
+                <p>{t("assist:writingNodes", { count })}</p>
+              )}
               {landing ? (
                 <Placement landing={landing} language={language} />
               ) : (
@@ -597,11 +612,16 @@ function AdoptionEditor({
                   ))}
                 </ol>
               )}
+              {card && issueContent && (
+                <div role="alert" className={styles.figureConflict}>
+                  {issueContent}
+                </div>
+              )}
             </section>
           </div>
           {fixAnchor && <p>{t("assist:confirmFixAnchor")}</p>}
-          {issue}
-          <p>{t("assist:adoptionUndoHelp")}</p>
+          {!card && issue}
+          {!card && <p>{t("assist:adoptionUndoHelp")}</p>}
           {approve && (
             <ConfirmDialog
               open
