@@ -1,0 +1,462 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { i18n } from "i18next";
+import { useEffect, useRef, useState } from "react";
+import { I18nextProvider, useTranslation } from "react-i18next";
+import {
+  Link,
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+} from "react-router";
+import { createApi } from "../api/client";
+import { ApiError } from "../api/errors";
+import type { components } from "../api/schema";
+import { EmptyState, ErrorState, LoadingState } from "../shared/RegionStates";
+import { WarningMark } from "../shared/WarningMark";
+import { AccountHeader, AppFrame } from "./AppFrame";
+import { AuthScreen } from "./AuthScreen";
+import "./ProjectsLanding";
+import { RenderBoundary } from "./RenderBoundary";
+import { ApiContext } from "./api-context";
+import { shellRoutes } from "./routes";
+import type { User } from "./session-types";
+import styles from "./App.module.css";
+
+const projectsPath = "/projects";
+const publicPaths = new Set(["/login", "/password", "/setup", "/"]);
+
+function routePath(pathname: string) {
+  return pathname.replace(/\/+$/u, "") || "/";
+}
+
+function focusMain() {
+  document.getElementById("main")?.focus();
+}
+
+type ReturnAddress = { path: string; userId?: string };
+
+function SignOut({ perform }: { perform: () => Promise<void> }) {
+  const { t } = useTranslation();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<ApiError>();
+
+  async function signOut() {
+    if (pending) return;
+    setPending(true);
+    setError(undefined);
+    try {
+      await perform();
+    } catch (failure) {
+      if (failure instanceof DOMException && failure.name === "AbortError")
+        return;
+      if (!(failure instanceof ApiError)) throw failure;
+      setError(failure);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <div>
+      <button
+        type="button"
+        aria-disabled={pending}
+        onClick={() => void signOut()}
+      >
+        {t("auth:signOut")}
+      </button>
+      {error && (
+        <p role="alert">
+          <WarningMark />
+          {error.message}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function RegisteredScreen() {
+  const { t } = useTranslation();
+  const { pathname } = useLocation();
+  return (
+    <RenderBoundary key={pathname}>
+      <Routes>
+        {shellRoutes().map(({ path, Component }) => (
+          <Route key={path} path={path} element={<Component />} />
+        ))}
+        <Route
+          path="*"
+          element={
+            <EmptyState
+              title={t("shell:notFound")}
+              description={t("shell:notFoundHelp")}
+              actions={<Link to={projectsPath}>{t("shell:projects")}</Link>}
+            />
+          }
+        />
+      </Routes>
+    </RenderBoundary>
+  );
+}
+
+function Main({
+  children,
+  account = false,
+}: {
+  children: React.ReactNode;
+  account?: boolean;
+}) {
+  const main = useRef<HTMLElement>(null);
+  const { pathname } = useLocation();
+  useEffect(() => {
+    main.current?.focus();
+  }, [pathname]);
+  return (
+    <main
+      ref={main}
+      id="main"
+      tabIndex={-1}
+      className={account ? styles.accountMain : styles.main}
+    >
+      {children}
+    </main>
+  );
+}
+
+function OriginError({ publicUrl }: { publicUrl?: string | null }) {
+  const { t } = useTranslation();
+  let address: URL | undefined;
+  if (publicUrl) {
+    try {
+      const url = new URL(publicUrl);
+      if (url.protocol === "https:" || url.protocol === "http:") address = url;
+    } catch {
+      // A missing or invalid configured URL cannot serve as a recovery link.
+    }
+  }
+  return (
+    <ErrorState message={t("shell:wrongAddress")}>
+      {address && (
+        <p>
+          <a href={address.href}>{address.origin}</a>
+        </p>
+      )}
+    </ErrorState>
+  );
+}
+
+function Shell({
+  language,
+  initialLocale,
+  cache,
+}: {
+  language: i18n;
+  initialLocale: string;
+  cache: QueryClient;
+}) {
+  const { t } = useTranslation();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [user, setUser] = useState<User | null>(null);
+  const identity = useRef<User | null>(null);
+  const session = useRef<AbortController | null>(null);
+  session.current ??= new AbortController();
+  const address = useRef<ReturnAddress | undefined>(undefined);
+  const currentLocation = useRef(location);
+  currentLocation.current = location;
+  const [originMismatch, setOriginMismatch] = useState(false);
+  const [toast, setToast] = useState<string>();
+  const [attempt, setAttempt] = useState(0);
+  const [startupError, setStartupError] = useState<ApiError>();
+  const [ready, setReady] = useState(false);
+
+  function rememberAddress(userId?: string) {
+    const { pathname, search, hash } = currentLocation.current;
+    if (publicPaths.has(routePath(pathname)) || !/^\/(?![\\/])/u.test(pathname))
+      return;
+    address.current = { path: pathname + search + hash, userId };
+  }
+
+  function changeSession(nextUser: User | null) {
+    session.current?.abort();
+    session.current = new AbortController();
+    cache.clear();
+    identity.current = nextUser;
+    setUser(nextUser);
+    setToast(undefined);
+  }
+
+  const [api] = useState(() =>
+    createApi(
+      language,
+      (error) => {
+        if (
+          error.status === 401 &&
+          error.code === "auth.authentication_required"
+        ) {
+          const formerUser = identity.current;
+          if (formerUser || !address.current) rememberAddress(formerUser?.id);
+          changeSession(null);
+          void language.changeLanguage(initialLocale);
+        } else if (
+          error.status === 403 &&
+          error.code === "auth.password_change_required"
+        ) {
+          const current = identity.current;
+          if (current) {
+            rememberAddress(current.id);
+            const restricted = { ...current, must_change_password: true };
+            identity.current = restricted;
+            setUser(restricted);
+          }
+        } else if (
+          error.status === 403 &&
+          error.code === "auth.origin_not_allowed"
+        ) {
+          setOriginMismatch(true);
+        } else if (
+          error.code === "unexpected" ||
+          error.code === "internal_error"
+        ) {
+          setToast(error.message);
+        }
+      },
+      undefined,
+      () => session.current!.signal,
+    ),
+  );
+
+  const [meta, setMeta] = useState<components["schemas"]["MetaResponse"]>();
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+
+    async function bootstrap() {
+      try {
+        const { data: metadata } = await api.GET("/api/meta", {
+          signal,
+          cache: "no-store",
+        });
+        if (signal.aborted) return;
+        setMeta(metadata);
+        const { data } = await api.GET("/api/auth/me", {
+          signal,
+          cache: "no-store",
+        });
+        if (signal.aborted || !data) return;
+        await language.changeLanguage(data.locale);
+        if (!signal.aborted) {
+          if (data.must_change_password) rememberAddress(data.id);
+          identity.current = data;
+          setUser(data);
+        }
+      } catch (failure) {
+        if (signal.aborted) return;
+        if (!(failure instanceof ApiError)) throw failure;
+        if (failure.code !== "auth.authentication_required")
+          setStartupError(failure);
+      } finally {
+        if (!signal.aborted) setReady(true);
+      }
+    }
+
+    void bootstrap();
+    return () => controller.abort();
+  }, [api, attempt, language]);
+
+  useEffect(() => {
+    if (
+      user &&
+      !user.must_change_password &&
+      !publicPaths.has(routePath(location.pathname))
+    ) {
+      address.current = undefined;
+    }
+  }, [user, location.pathname]);
+
+  async function signIn(email: string, password: string) {
+    const { data } = await api.POST("/api/auth/login", {
+      body: { email, password },
+    });
+    if (data) {
+      const remembered = address.current;
+      address.current =
+        remembered && (!remembered.userId || remembered.userId === data.id)
+          ? { ...remembered, userId: data.id }
+          : undefined;
+      await language.changeLanguage(data.locale);
+      changeSession(data);
+    }
+  }
+
+  async function changePassword(
+    current_password: string,
+    new_password: string,
+  ) {
+    await api.POST("/api/auth/password", {
+      body: { current_password, new_password },
+    });
+    const current = identity.current;
+    if (!current) return;
+    const destination =
+      address.current?.userId === current.id
+        ? address.current.path
+        : projectsPath;
+    address.current = undefined;
+    const unrestricted = { ...current, must_change_password: false };
+    identity.current = unrestricted;
+    setUser(unrestricted);
+    void navigate(destination, { replace: true });
+  }
+
+  async function signOut() {
+    await api.POST("/api/auth/logout");
+    address.current = undefined;
+    changeSession(null);
+    void language.changeLanguage(initialLocale);
+    void navigate("/login", { replace: true });
+  }
+
+  function screen() {
+    const pathname = routePath(location.pathname);
+
+    if (originMismatch)
+      return (
+        <Main key="origin-error">
+          <OriginError publicUrl={meta?.public_url} />
+        </Main>
+      );
+    if (!ready)
+      return (
+        <Main>
+          <LoadingState />
+        </Main>
+      );
+    if (startupError)
+      return (
+        <Main>
+          <ErrorState
+            message={startupError.message}
+            retry={() => {
+              focusMain();
+              setReady(false);
+              setStartupError(undefined);
+              setAttempt((count) => count + 1);
+            }}
+          />
+        </Main>
+      );
+
+    if (user?.must_change_password) {
+      return pathname === "/password" ? (
+        <>
+          <AccountHeader />
+          <Main account>
+            <AuthScreen
+              key="forced"
+              mode="password"
+              submit={changePassword}
+              signOut={<SignOut perform={signOut} />}
+            />
+          </Main>
+        </>
+      ) : (
+        <Navigate replace to="/password" />
+      );
+    }
+
+    if (!user) {
+      if (meta?.setup_required) {
+        return pathname === "/setup" ? (
+          <Main>
+            <EmptyState
+              title={t("shell:setup")}
+              description={t("shell:setupHelp")}
+            />
+          </Main>
+        ) : (
+          <Navigate replace to="/setup" />
+        );
+      }
+
+      return pathname === "/login" ? (
+        <>
+          <AccountHeader />
+          <Main account>
+            <AuthScreen mode="login" submit={signIn} />
+          </Main>
+        </>
+      ) : (
+        <Navigate replace to="/login" />
+      );
+    }
+
+    if (pathname !== "/password" && publicPaths.has(pathname)) {
+      const destination =
+        address.current?.userId === user.id
+          ? address.current.path
+          : projectsPath;
+      return <Navigate replace to={destination} />;
+    }
+    return (
+      <AppFrame signOut={<SignOut perform={signOut} />}>
+        <Main account={pathname === "/password"}>
+          {pathname === "/password" ? (
+            <AuthScreen mode="password" submit={changePassword} />
+          ) : (
+            <RegisteredScreen />
+          )}
+        </Main>
+      </AppFrame>
+    );
+  }
+
+  return (
+    <ApiContext.Provider value={api}>
+      {screen()}
+      {toast && !originMismatch && (
+        <aside className={styles.toast} aria-label={t("common:problem")}>
+          <p role="status">{toast}</p>
+          <button
+            type="button"
+            onClick={() => {
+              focusMain();
+              setToast(undefined);
+            }}
+          >
+            {t("common:dismiss")}
+          </button>
+        </aside>
+      )}
+    </ApiContext.Provider>
+  );
+}
+
+export function App({ language }: { language: i18n }) {
+  const [initialLocale] = useState(language.language);
+  const [cache] = useState(
+    () =>
+      new QueryClient({
+        defaultOptions: {
+          queries: { networkMode: "always", retry: false },
+          mutations: { networkMode: "always", retry: false },
+        },
+      }),
+  );
+  return (
+    <I18nextProvider i18n={language}>
+      <QueryClientProvider client={cache}>
+        <RenderBoundary>
+          <Shell
+            language={language}
+            initialLocale={initialLocale}
+            cache={cache}
+          />
+        </RenderBoundary>
+      </QueryClientProvider>
+    </I18nextProvider>
+  );
+}

@@ -1,0 +1,108 @@
+.setup {
+  display: grid;
+  min-block-size: var(--size-auth-adjusted-header);
+  place-items: center;
+  padding: var(--space-setup-outer);
+  background: var(--color-setup-background);
+}
+
+.panel {
+  display: grid;
+  grid-template-columns: var(--layout-auth-columns);
+  inline-size: var(--size-setup-panel);
+  max-inline-size: 100%;
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-panel);
+  background: var(--color-setup-surface);
+  box-shadow: var(--shadow-panel);
+}
+
+.intro {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-auth-guide);
+  background: var(--color-setup-note);
+}
+
+.intro h1 {
+  margin: var(--space-setup-guide-block) var(--space-setup-guide-inline)
+    var(--space-3);
+  font-size: var(--text-setup-heading);
+}
+
+.intro p {
+  margin: var(--space-0) var(--space-setup-guide-inline) var(--space-4);
+  color: var(--color-setup-note-text);
+  line-height: var(--leading-setup-note);
+}
+
+.art {
+  display: block;
+  align-self: center;
+  inline-size: var(--size-auth-art);
+  margin-block-start: auto;
+  border-radius: var(--radius-auth-art);
+}
+
+.form {
+  display: grid;
+  grid-template-columns: var(--layout-form-columns);
+  align-content: center;
+  align-items: center;
+  gap: var(--space-form-row) var(--space-form-field);
+  padding: var(--space-setup-form-block) var(--space-setup-form-inline);
+}
+
+.form label {
+  color: var(--color-action);
+  font-weight: var(--weight-strong);
+}
+
+.form input {
+  inline-size: 100%;
+  min-inline-size: var(--space-0);
+}
+
+.form p {
+  grid-column: var(--layout-form-message-column);
+  margin: var(--space-0);
+}
+
+.actions {
+  grid-column: var(--layout-form-actions-column);
+  display: flex;
+  justify-content: flex-end;
+  padding-block-start: var(--space-3);
+  border-block-start: var(--border-width) solid var(--color-border);
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.actions button[type="submit"] {
+  border-color: var(--color-action);
+  background: var(--color-action);
+  color: var(--color-on-action);
+}
+
+.actions button[type="submit"]:hover {
+  background: var(--color-action-hover);
+}
+
+.actions button[type="button"] {
+  border-color: var(--fill-transparent);
+  background: var(--fill-transparent);
+}
+
+.actions button[type="button"]:hover {
+  background: var(--color-hover-surface);
+}
+
+.form [role="alert"] {
+  padding: var(--space-result-block) var(--space-form-field);
+  border-inline-start: var(--border-result-marker) solid
+    var(--color-error-marker);
+  background: var(--color-error-surface);
+  color: var(--color-error-text);
+  font-size: var(--text-result);
+}

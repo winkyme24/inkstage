@@ -58,6 +58,7 @@ async def enforce_request(
             "/api/auth/password",
             "/api/auth/logout",
             "/api/meta",
+            "/api/setup",
         }
     ):
         raise AppError("auth.password_change_required", 403)
