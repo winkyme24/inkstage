@@ -110,6 +110,7 @@
   "revision_conflict": "此条目已更改。请重新加载后再试。",
   "entity.revision_limit": "该条目已达到版本数量上限。",
   "database_unavailable": "数据库暂时不可用。",
+  "database_busy": "数据库正忙，请稍后重试。",
   "validation_failed": "请求无效。",
   "internal_error": "发生内部错误。",
   "not_found": "未找到请求的资源。",

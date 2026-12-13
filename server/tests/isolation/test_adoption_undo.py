@@ -665,17 +665,16 @@ async def test_adoption_fk_rejects_item_from_another_project_of_same_owner(
     path, items = await proposal(client, configured, {"node_id": anchor})
     assert path
     other_project = await project(client)
-    async with ai.meter.write() as session:
-        repo = project_adoptions(session, owner, other_project)
-        assert repo.model is AssistAdoption
-        with pytest.raises(IntegrityError):
+    with pytest.raises(IntegrityError):
+        async with ai.meter.write.begin() as session:
+            repo = project_adoptions(session, owner, other_project)
+            assert repo.model is AssistAdoption
             await repo.create(
                 project_id=other_project,
                 item_id=UUID(items[1]["id"]),
                 tool="free_question",
                 effects={"schema_version": 1},
             )
-        await session.rollback()
 
 
 async def test_undo_reads_version_one_records(client, configured):

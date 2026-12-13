@@ -50,17 +50,24 @@ SQL_BUDGET = {
 
 
 @contextmanager
-def count_statements(engine):
+def count_statements(app):
+    engines = {
+        app.state.session_factory.kw["bind"].sync_engine,
+        app.state.write_session_factory.kw["bind"].sync_engine,
+    }
     statements = []
 
     def capture(_conn, _cursor, statement, _params, _context, _executemany):
-        statements.append(statement)
+        if not statement.startswith(("PRAGMA busy_timeout=", "PRAGMA query_only=")):
+            statements.append(statement)
 
-    event.listen(engine.sync_engine, "before_cursor_execute", capture)
+    for engine in engines:
+        event.listen(engine, "before_cursor_execute", capture)
     try:
         yield statements
     finally:
-        event.remove(engine.sync_engine, "before_cursor_execute", capture)
+        for engine in engines:
+            event.remove(engine, "before_cursor_execute", capture)
 
 
 @pytest.mark.parametrize(
@@ -103,14 +110,14 @@ async def test_outline_statement_budget(app, client, configured, size, scene_lin
     if scene_links:
         for record in records:
             record["state"] = "open" if record["id"] == anchor else "rough"
-    engine = app.state.session_factory.kw["bind"]
-    async with engine.begin() as connection:
+    writer = app.state.write_session_factory
+    async with writer.begin() as session:
+        connection = await session.connection()
         await connection.execute(
             OutlineNode.__table__.insert(),
             [dict(row, owner_id=owner, project_id=project) for row in records],
         )
 
-    writer = app.state.write_session_factory
     linked_nodes = {parts[0], anchor, *(row["id"] for row in records[10:200])}
     if scene_links:
         async with project_writer(writer, owner, project) as (session, row):
@@ -122,12 +129,17 @@ async def test_outline_statement_budget(app, client, configured, size, scene_lin
             )
 
     async def measure(label, method, url, *, status=200, **kwargs):
-        with count_statements(engine) as statements:
+        with count_statements(app) as statements:
             started = perf_counter()
             reply = await client.request(method, url, **kwargs)
             elapsed = perf_counter() - started
         assert reply.status_code == status, reply.text
         count = len(statements)
+        if method != "GET":
+            assert any(
+                sql.lstrip().startswith(("INSERT", "UPDATE", "DELETE"))
+                for sql in statements
+            )
         print(f"{size} {label}: {elapsed:.3f}s, {count} SQL executions", flush=True)
         assert 0 < count <= SQL_BUDGET[label], (label, count)
         return reply
@@ -287,7 +299,6 @@ async def test_outline_statement_budget(app, client, configured, size, scene_lin
 
 async def test_arrange_and_undo_have_a_bounded_statement_count(app, client, configured):
     owner, project, _, _ = configured
-    engine = app.state.session_factory.kw["bind"]
     first, last = uuid4(), uuid4()
     pieces = [uuid4() for _ in range(160)]
     rows = [
@@ -298,7 +309,8 @@ async def test_arrange_and_undo_have_a_bounded_statement_count(app, client, conf
             for index, identifier in enumerate(pieces, 1)
         ),
     ]
-    async with engine.begin() as connection:
+    async with app.state.write_session_factory.begin() as session:
+        connection = await session.connection()
         await connection.execute(
             OutlineNode.__table__.insert(),
             [
@@ -315,11 +327,12 @@ async def test_arrange_and_undo_have_a_bounded_statement_count(app, client, conf
     moves = [piece(str(identifier), after_id=str(first)) for identifier in pieces]
     link, run = await run_arrange(client, configured, [ordering(moves)])
     assert run["status"] == "succeeded", run
-    with count_statements(engine) as statements:
+    with count_statements(app) as statements:
         adopted = await client.post(
             item_path(link, run["items"][0]), json={"moves": moves}
         )
     assert adopted.status_code == 201, adopted.text
+    assert any(sql.lstrip().startswith("UPDATE") for sql in statements)
     assert 0 < len(statements) <= 18
     tree = (await client.get(outline_url(project))).json()["tree"]
     assert [row["id"] for row in tree] == list(
@@ -327,11 +340,12 @@ async def test_arrange_and_undo_have_a_bounded_statement_count(app, client, conf
     )
     assert tree[0]["revision"] == tree[-1]["revision"] == 1
 
-    with count_statements(engine) as statements:
+    with count_statements(app) as statements:
         undone = await client.post(
             f"{detail_url(project, adopted.json())}/undo", json={"keep_edited": False}
         )
     assert undone.status_code == 200, undone.text
+    assert any(sql.lstrip().startswith("UPDATE") for sql in statements)
     assert 0 < len(statements) <= 18
     assert len(undone.json()["unplaced_node_ids"]) == len(pieces)
     restored = (await client.get(outline_url(project))).json()["unplaced"]

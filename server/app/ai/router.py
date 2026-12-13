@@ -1,7 +1,7 @@
 import asyncio
 import logging
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
-from contextlib import aclosing
+from contextlib import AbstractContextManager, aclosing, nullcontext
 from dataclasses import dataclass
 from time import monotonic
 from typing import Literal, cast
@@ -274,6 +274,7 @@ class AiRouter:
         explicit: ExplicitModel | None = None,
         can_start: Callable[[], bool] | None = None,
         before_attempt: Callable[[PendingAttempt], Awaitable[None]] | None = None,
+        recording: Callable[[], AbstractContextManager[None]] = nullcontext,
     ) -> MeteredResult:
         errors: list[str] = []
         proxy_reached: bool | None = None
@@ -328,7 +329,7 @@ class AiRouter:
                 self._error(attempt, exc)
                 raise
             finally:
-                with CancelScope(shield=True):
+                with CancelScope(shield=True), recording():
                     call_id, cost = await self._record_attempt(attempt)
             if credential.proxy_reached is not None:
                 proxy_reached = (proxy_reached is True) or credential.proxy_reached
@@ -360,6 +361,7 @@ class AiRouter:
         can_start: Callable[[], bool] | None = None,
         on_record: Callable[[UUID], None] | None = None,
         before_attempt: Callable[[PendingAttempt], Awaitable[None]] | None = None,
+        recording: Callable[[], AbstractContextManager[None]] = nullcontext,
     ) -> AsyncGenerator[TextDelta | MeteredResult, None]:
         errors: list[str] = []
         pairs, reasons = await self._pairs(ctx, capability, tier, explicit)
@@ -431,7 +433,7 @@ class AiRouter:
                 self._error(attempt, exc)
                 raise
             finally:
-                with CancelScope(shield=True):
+                with CancelScope(shield=True), recording():
                     try:
                         await stream.aclose()
                     finally:
@@ -464,11 +466,11 @@ class AiRouter:
         self, attempt: Attempt, on_record: Callable[[UUID], None] | None = None
     ) -> tuple[UUID, int | None]:
         # asyncio.Task.cancel() can arrive while the metering commit is in flight.
-        task = asyncio.create_task(self.meter.record(attempt))
+        task = self.meter.track(self.meter.record(attempt))
         try:
             call_id, cost = await asyncio.shield(task)
         except asyncio.CancelledError:
-            call_id, _ = await task
+            call_id, _ = await asyncio.shield(task)
             if on_record is not None:
                 on_record(call_id)
             raise
