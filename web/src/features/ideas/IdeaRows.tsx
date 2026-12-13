@@ -99,9 +99,10 @@ export function IdeaRow({
           aria-label={t("ideas:tags")}
           role="list"
         >
-          {idea.tags.map((tag) => (
+          {idea.tags.map((tag, index) => (
             <li key={tag}>
-              <span aria-hidden="true">·</span> {tag}
+              {index > 0 && <span aria-hidden="true">· </span>}
+              {tag}
             </li>
           ))}
         </ul>

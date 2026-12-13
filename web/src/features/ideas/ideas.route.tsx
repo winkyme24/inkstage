@@ -99,6 +99,9 @@ function IdeaFiltersPanel({
               if (trashed) void navigate(path);
             }}
           >
+            {!trashed && filters.status === status && (
+              <span aria-hidden="true">›</span>
+            )}
             {status === "loose"
               ? t("ideas:keptStatus")
               : status === "discarded"
@@ -110,6 +113,7 @@ function IdeaFiltersPanel({
           to={`${path}?view=trash`}
           aria-current={trashed ? "page" : undefined}
         >
+          {trashed && <span aria-hidden="true">›</span>}
           {t("ideas:recentlyDeleted")}
         </Link>
       </nav>
