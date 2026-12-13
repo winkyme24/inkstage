@@ -1,7 +1,9 @@
 """Generate invented review books with the same registry entry used by the API."""
 
 import argparse
+from dataclasses import replace
 from pathlib import Path
+from uuid import UUID
 
 from app.outputs.contracts import ExportOptions
 from app.outputs.registry import file_output
@@ -38,7 +40,9 @@ def samples():
         ),
     )
     odd = [
-        scene(1, "开头\n\n　　普通缩进\n　　　　深缩进\n\t制表符\n", title="起笔"),
+        scene(
+            1, "开头\n\n　　\n　　普通缩进\n　　　　深缩进\n\t制表符\n", title="起笔"
+        ),
         scene(
             2,
             "# 旧题\n1. 原样\n> 括号 [字]、* _ ` < & >\n"
@@ -64,7 +68,9 @@ def samples():
                 LayoutMark(scene_id=odd[2].id, start="join"),
                 LayoutMark(scene_id=odd[5].id, left_out=True),
             ),
-            settings=NovelLayoutSettings(title="不同符号的试读稿", scene_break="mark"),
+            settings=NovelLayoutSettings(
+                title="不同符号的试读稿\n副标题", scene_break="mark"
+            ),
         ),
     )
 
@@ -75,7 +81,8 @@ def main():
     destination = parser.parse_args().output
     destination.mkdir(parents=True, exist_ok=True)
     renderer = file_output("novel")
-    for name, book in samples():
+    for index, (name, book) in enumerate(samples(), 1):
+        book = replace(book, project_id=UUID(int=index))
         for fmt in ("docx", "epub"):
             exported = renderer.render(book, fmt, ExportOptions())
             (destination / f"{name}.{fmt}").write_bytes(exported.content)

@@ -1,6 +1,6 @@
 import re
 from io import BytesIO, StringIO
-from xml.sax.saxutils import escape
+from xml.sax.saxutils import escape, quoteattr
 from zipfile import ZipFile
 
 from app.outputs.publication import XML, Paragraph, Publication, archive_entry
@@ -64,21 +64,30 @@ def _relationships(*items: str) -> str:
     )
 
 
-def _style(identifier: str, name: str, *, paragraph: str = "", run: str = "") -> str:
+def _style(
+    identifier: str,
+    name: str,
+    *,
+    paragraph: str = "",
+    run: str = "",
+    next_style: str = "",
+) -> str:
     based_on = '<w:basedOn w:val="Normal"/>' if identifier != "Normal" else ""
+    next_element = f'<w:next w:val="{next_style}"/>' if next_style else ""
     default = ' w:default="1"' if identifier == "Normal" else ""
     return (
         f'<w:style w:type="paragraph" w:styleId="{identifier}"{default}>'
-        f'<w:name w:val="{name}"/>{based_on}<w:pPr>{paragraph}</w:pPr>'
+        f'<w:name w:val="{name}"/>{based_on}{next_element}<w:pPr>{paragraph}</w:pPr>'
         f"<w:rPr>{run}</w:rPr></w:style>"
     )
 
 
-def _styles() -> str:
+def _styles(language: str) -> str:
+    tag = quoteattr(language)
     font = (
         '<w:rFonts w:ascii="SimSun" w:hAnsi="SimSun" w:eastAsia="宋体"/>'
         '<w:sz w:val="24"/><w:szCs w:val="24"/>'
-        '<w:lang w:val="zh-CN" w:eastAsia="zh-CN"/>'
+        f"<w:lang w:val={tag} w:eastAsia={tag}/>"
     )
     center = '<w:jc w:val="center"/>'
     return "".join(
@@ -94,7 +103,9 @@ def _styles() -> str:
                 ),
             ),
             _style(
-                "BodyIndent", "Body Indent", paragraph='<w:ind w:firstLineChars="200"/>'
+                "BodyIndent",
+                "Body Indent",
+                paragraph='<w:ind w:firstLine="480" w:firstLineChars="200"/>',
             ),
             _style("SceneBreak", "Scene Break", paragraph=center),
             _style("Title", "Title", paragraph=center, run='<w:b/><w:sz w:val="44"/>'),
@@ -106,11 +117,14 @@ def _styles() -> str:
                     f"heading {level}",
                     paragraph=f'<w:keepNext/><w:outlineLvl w:val="{level - 1}"/>',
                     run=f'<w:b/><w:sz w:val="{size}"/>',
+                    next_style="Normal",
                 )
                 for level, size in ((1, 36), (2, 30))
             ),
             _style("TOC1", "toc 1"),
-            _style("TOC2", "toc 2", paragraph='<w:ind w:leftChars="200"/>'),
+            _style(
+                "TOC2", "toc 2", paragraph='<w:ind w:left="480" w:leftChars="200"/>'
+            ),
             '<w:style w:type="character" w:styleId="Hyperlink">'
             '<w:name w:val="Hyperlink"/><w:rPr><w:color w:val="0563C1"/>'
             '<w:u w:val="single"/></w:rPr></w:style>',
@@ -144,7 +158,7 @@ def _document(book: Publication) -> str:
             index == 1
             or is_volume
             or after_volume
-            or (section.kind == "chapter" and book.chapter_page_break)
+            or (section.kind in {"chapter", "unplaced"} and book.chapter_page_break)
         )
         output.write(
             _p(
@@ -179,6 +193,8 @@ def write_word(book: Publication) -> bytes:
             '<Override PartName="/word/document.xml"'
             f' ContentType="{_MIME}.document.main+xml"/>'
             f'<Override PartName="/word/styles.xml" ContentType="{_MIME}.styles+xml"/>'
+            '<Override PartName="/word/settings.xml"'
+            f' ContentType="{_MIME}.settings+xml"/>'
             '<Override PartName="/docProps/core.xml"'
             ' ContentType="application/vnd.openxmlformats-package.core-properties+xml"'
             "/></Types>",
@@ -197,13 +213,24 @@ def write_word(book: Publication) -> bytes:
             f'{XML}<cp:coreProperties xmlns:cp="{_CORE}" xmlns:dc="http://purl.org/dc/elements/1.1/">'
             f"<dc:title>{escape(file_text(book.title))}</dc:title>"
             f"<dc:creator>{escape(file_text(book.author))}</dc:creator>"
-            "<dc:language>zh-CN</dc:language></cp:coreProperties>",
+            f"<dc:language>{escape(book.language)}</dc:language></cp:coreProperties>",
         )
         archive_entry(
             archive,
             "word/_rels/document.xml.rels",
-            _relationships(_relationship("styles.xml", "styles", 1)),
+            _relationships(
+                _relationship("styles.xml", "styles", 1),
+                _relationship("settings.xml", "settings", 2),
+            ),
         )
-        archive_entry(archive, "word/styles.xml", _styles())
+        archive_entry(
+            archive,
+            "word/settings.xml",
+            f'{XML}<w:settings xmlns:w="{_WORD}"><w:compat>'
+            '<w:compatSetting w:name="compatibilityMode"'
+            ' w:uri="http://schemas.microsoft.com/office/word" w:val="15"/>'
+            "</w:compat></w:settings>",
+        )
+        archive_entry(archive, "word/styles.xml", _styles(book.language))
         archive_entry(archive, "word/document.xml", _document(book))
     return buffer.getvalue()

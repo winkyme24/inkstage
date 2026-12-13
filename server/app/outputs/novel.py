@@ -395,6 +395,9 @@ def publication(
         for paragraph in paragraphs(text)
     ]
     return Publication(
+        ctx.project_id,
+        ctx.form,
+        ctx.writing_language,
         settings.title if settings.title is not None else ctx.project_name,
         settings.author,
         front,

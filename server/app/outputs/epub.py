@@ -1,5 +1,4 @@
 from dataclasses import dataclass, field
-from hashlib import sha256
 from io import BytesIO
 from uuid import NAMESPACE_URL, uuid5
 from xml.etree.ElementTree import Element, SubElement, tostring
@@ -33,10 +32,10 @@ def _xml(root: Element) -> str:
     return XML + tostring(root, encoding="unicode")
 
 
-def _xhtml(title: str) -> tuple[Element, Element]:
+def _xhtml(title: str, language: str) -> tuple[Element, Element]:
     root = Element(
         "html",
-        {"xmlns": _XHTML, "xmlns:epub": _EPUB, "lang": "zh-CN", "xml:lang": "zh-CN"},
+        {"xmlns": _XHTML, "xmlns:epub": _EPUB, "lang": language, "xml:lang": language},
     )
     head = SubElement(root, "head")
     SubElement(head, "title").text = title
@@ -54,10 +53,12 @@ def _paragraphs(parent: Element, paragraphs: list[Paragraph]) -> None:
         elif not paragraph.text:
             element.set("class", "empty")
         element.text = paragraph.text
+        if not paragraph.text.strip():
+            SubElement(element, "br")
 
 
-def _nav(entries: list[Page], contents: str) -> str:
-    root, body = _xhtml(contents)
+def _nav(entries: list[Page], contents: str, language: str) -> str:
+    root, body = _xhtml(contents, language)
     nav = SubElement(body, "nav", {"epub:type": "toc", "id": "toc"})
     SubElement(nav, "h1").text = contents
 
@@ -73,8 +74,8 @@ def _nav(entries: list[Page], contents: str) -> str:
     return _xml(root)
 
 
-def _ncx(entries: list[Page], title: str, identifier: str) -> str:
-    root = Element("ncx", {"xmlns": _NCX, "version": "2005-1", "xml:lang": "zh-CN"})
+def _ncx(entries: list[Page], title: str, identifier: str, language: str) -> str:
+    root = Element("ncx", {"xmlns": _NCX, "version": "2005-1", "xml:lang": language})
     head = SubElement(root, "head")
     SubElement(head, "meta", name="dtb:uid", content=identifier)
     SubElement(
@@ -110,7 +111,7 @@ def _package(book: Publication, pages: list[Page], title: str, identifier: str) 
     metadata = SubElement(root, "metadata", {"xmlns:dc": _DC})
     SubElement(metadata, "dc:identifier", id="book-id").text = identifier
     SubElement(metadata, "dc:title").text = title
-    SubElement(metadata, "dc:language").text = "zh-CN"
+    SubElement(metadata, "dc:language").text = book.language
     author = file_text(book.author)
     if author.strip():
         SubElement(metadata, "dc:creator").text = author
@@ -150,7 +151,9 @@ def _package(book: Publication, pages: list[Page], title: str, identifier: str) 
 
 def write_epub(book: Publication) -> bytes:
     buffer = BytesIO()
-    digest = sha256()
+    identifier = (
+        f"urn:uuid:{uuid5(NAMESPACE_URL, f'inkstage:{book.project_id}:{book.form}')}"
+    )
     title = book.label(book.title)
     front = Page("front.xhtml", title)
     pages = [front]
@@ -170,14 +173,12 @@ def write_epub(book: Publication) -> bytes:
         archive_entry(archive, "EPUB/book.css", _CSS)
 
         def write_page(page: Page, root: Element) -> None:
-            content = _xml(root)
-            digest.update(content.encode())
-            archive_entry(archive, f"EPUB/{page.name}", content)
+            archive_entry(archive, f"EPUB/{page.name}", _xml(root))
 
-        root, body = _xhtml(title)
+        root, body = _xhtml(title, book.language)
         SubElement(body, "h1").text = file_text(book.title)
         if book.author:
-            SubElement(body, "p", {"class": "center"}).text = file_text(book.author)
+            _paragraphs(body, [Paragraph(file_text(book.author), centered=True)])
         _paragraphs(body, book.front)
         write_page(front, root)
         for index, section in enumerate(book.sections, 1):
@@ -187,14 +188,19 @@ def write_epub(book: Publication) -> bytes:
                 entries.append(page)
             else:
                 entries[-1].children.append(page)
-            root, body = _xhtml(page.label)
+            root, body = _xhtml(page.label, book.language)
             SubElement(body, f"h{section.level}").text = file_text(section.heading)
             _paragraphs(body, section.body)
             write_page(page, root)
-        identifier = f"urn:uuid:{uuid5(NAMESPACE_URL, digest.hexdigest())}"
         archive_entry(
             archive, "EPUB/book.opf", _package(book, pages, title, identifier)
         )
-        archive_entry(archive, "EPUB/nav.xhtml", _nav(entries, book.contents_heading))
-        archive_entry(archive, "EPUB/toc.ncx", _ncx(entries, title, identifier))
+        archive_entry(
+            archive,
+            "EPUB/nav.xhtml",
+            _nav(entries, book.contents_heading, book.language),
+        )
+        archive_entry(
+            archive, "EPUB/toc.ncx", _ncx(entries, title, identifier, book.language)
+        )
     return buffer.getvalue()

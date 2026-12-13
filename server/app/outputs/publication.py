@@ -1,7 +1,9 @@
 from dataclasses import dataclass
 from typing import Literal
+from uuid import UUID
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
+from app.services.output_data import OutputForm
 from app.services.text_markdown import file_text, text_lines
 
 XML = '<?xml version="1.0" encoding="UTF-8"?>\n'
@@ -24,6 +26,9 @@ class Section:
 
 @dataclass(frozen=True)
 class Publication:
+    project_id: UUID
+    form: OutputForm
+    language: str
     title: str
     author: str
     front: list[Paragraph]

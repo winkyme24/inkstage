@@ -1,4 +1,6 @@
+from dataclasses import replace
 from io import BytesIO
+from uuid import UUID
 from xml.etree.ElementTree import Element, fromstring
 from zipfile import ZIP_STORED, ZipFile
 
@@ -13,6 +15,7 @@ W = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
 H = {"h": "http://www.w3.org/1999/xhtml"}
 NCX = {"n": "http://www.daisy.org/z3986/2005/ncx/"}
 OPF = {"o": "http://www.idpf.org/2007/opf"}
+DC = {"dc": "http://purl.org/dc/elements/1.1/"}
 
 
 def word_attr(name: str) -> str:
@@ -55,7 +58,7 @@ def _bodies(archive: ZipFile, fmt: str) -> list[tuple[str, bool]]:
 @pytest.mark.parametrize("fmt", ["docx", "epub"])
 @pytest.mark.parametrize("indent", [True, False])
 def test_paragraph_round_trip_at_continuation_and_invalid_characters(fmt, indent):
-    stored = [
+    authored = [
         "开头\U00020000🙂<&>「。」  ",
         "",
         "\u3000\u3000普通",
@@ -66,8 +69,8 @@ def test_paragraph_round_trip_at_continuation_and_invalid_characters(fmt, indent
         "去掉\ufffe\uffff\x7f\x85\x0b结尾",
         "",
     ]
-    first = scene(1, "\n".join(stored[:6]))
-    second = scene(2, "\n".join(stored[6:]))
+    first = scene(1, "\n".join(authored[:6]))
+    second = scene(2, "\n".join(authored[6:]))
     ctx = context(
         [first, second],
         marks=(LayoutMark(scene_id=second.id, start="continue"),),
@@ -84,7 +87,6 @@ def test_paragraph_round_trip_at_continuation_and_invalid_characters(fmt, indent
             if name.endswith((".xml", ".xhtml", ".rels", ".ncx", ".opf")):
                 fromstring(archive.read(name))
         native = _bodies(archive, fmt)
-        assert len(native) == len(stored)
         assert [flag for _, flag in native] == [
             indent,
             False,
@@ -92,6 +94,7 @@ def test_paragraph_round_trip_at_continuation_and_invalid_characters(fmt, indent
             indent,
             False,
             False,
+            indent,
             indent,
             indent,
             False,
@@ -103,14 +106,13 @@ def test_paragraph_round_trip_at_continuation_and_invalid_characters(fmt, indent
             "\u3000\u3000" + value if styled and index in {2, 3} else value
             for index, (value, styled) in enumerate(native)
         ]
-    stored[-2] = "去掉结尾"
-    assert restored == stored
+    assert restored == [*authored[:-2], "去掉", "结尾", ""]
     report = renderer.report(ctx)
     assert report == rendered.report
     assert [
         (item.scene_id, item.field, item.count) for item in report.removed_characters
-    ] == [(second.id, "text", 5)]
-    assert report.characters == sum(map(len, stored)) + 7
+    ] == [(second.id, "text", 4)]
+    assert report.characters == sum(map(len, authored)) + 3
 
 
 @pytest.mark.parametrize(
@@ -147,6 +149,7 @@ def test_joined_scenes_use_only_the_selected_separator(scene_break, lines):
 
 def _volumes(page_break=True):
     scenes = [scene(number, f"正文{number}") for number in (1, 2, 3, 4)]
+    scenes.append(scene(5, "Extra", placed=False))
     return context(
         scenes,
         marks=(
@@ -176,6 +179,12 @@ def test_word_contents_styles_and_page_breaks(page_break):
         assert not any("fonts/" in n for n in archive.namelist())
         document = fromstring(archive.read("word/document.xml"))
         styles = fromstring(archive.read("word/styles.xml"))
+        settings = fromstring(archive.read("word/settings.xml"))
+        compatibility = settings.find("w:compat/w:compatSetting", W)
+        assert compatibility.attrib[word_attr("name")] == "compatibilityMode"
+        assert compatibility.attrib[word_attr("val")] == "15"
+        assert b'PartName="/word/settings.xml"' in archive.read("[Content_Types].xml")
+        assert b'Target="settings.xml"' in archive.read("word/_rels/document.xml.rels")
     sections = [(p, word_styles(p)) for p in document.findall("w:body/w:p", W)]
     headings = [(p, s) for p, s in sections if s.startswith("Heading")]
     assert [s for _, s in headings] == [
@@ -184,12 +193,16 @@ def test_word_contents_styles_and_page_breaks(page_break):
         "Heading2",
         "Heading2",
         "Heading2",
+        "Heading1",
+        "Heading2",
     ]
     assert [word_text(p) for p, _ in headings][1:] == [
         "卷一\u3000原卷\t",
         "第三十七回  原题\n续题",
         "第三十八章\u3000Scene 3",
         "尾声 ",
+        "Unplaced scenes",
+        "Scene 5",
     ]
     assert [p.find("w:pPr/w:pageBreakBefore", W) is not None for p, _ in headings] == [
         True,
@@ -197,6 +210,8 @@ def test_word_contents_styles_and_page_breaks(page_break):
         True,
         page_break,
         page_break,
+        page_break,
+        False,
     ]
     links = document.findall(".//w:hyperlink", W)
     names = [
@@ -208,6 +223,17 @@ def test_word_contents_styles_and_page_breaks(page_break):
     assert styles.find(".//w:sz", W).attrib[word_attr("val")] == "24"
     assert styles.find(".//w:spacing", W).attrib[word_attr("line")] == "360"
     assert styles.find(".//w:ind", W).attrib[word_attr("firstLineChars")] == "200"
+    indents = [element.attrib for element in styles.findall(".//w:ind", W)]
+    assert indents == [
+        {word_attr("firstLine"): "480", word_attr("firstLineChars"): "200"},
+        {word_attr("left"): "480", word_attr("leftChars"): "200"},
+    ]
+    assert [
+        element.attrib[word_attr("val")] for element in styles.findall(".//w:next", W)
+    ] == [
+        "Normal",
+        "Normal",
+    ]
     assert styles.find(".//w:lang", W).attrib[word_attr("val")] == "zh-CN"
     assert [
         entry.attrib[word_attr("val")] for entry in styles.findall(".//w:outlineLvl", W)
@@ -255,3 +281,74 @@ def test_epub_has_volume_pages_chapter_range_and_both_contents_lists():
         assert volume.findall("h:body/h:p", H) == []
         assert b"text-indent: 2em" in archive.read("EPUB/book.css")
         assert not any("font" in name for name in archive.namelist())
+
+
+def test_epub_blank_paragraphs_have_a_break_even_without_its_stylesheet():
+    first = scene(1, "First\n\n\u3000\u3000\n \t\nLast")
+    second = scene(2, "Joined")
+    ctx = context(
+        [first, second],
+        marks=(LayoutMark(scene_id=second.id, start="join"),),
+        settings=NovelLayoutSettings(
+            title="First line\nSecond line", author=" ", paragraph_indent=True
+        ),
+    )
+    exported = file_output("novel").render(ctx, "epub", ExportOptions())
+    with ZipFile(BytesIO(exported.content)) as archive:
+        front = fromstring(archive.read("EPUB/front.xhtml"))
+        assert front.findtext("h:body/h:h1", namespaces=H) == "First line\nSecond line"
+        opf = fromstring(archive.read("EPUB/book.opf"))
+        assert opf.findtext(".//dc:title", namespaces=DC) == "First line\nSecond line"
+        blank_classes = []
+        for name in archive.namelist():
+            if not name.endswith(".xhtml"):
+                continue
+            for paragraph in fromstring(archive.read(name)).findall(".//h:p", H):
+                blank = not "".join(paragraph.itertext()).strip()
+                assert (paragraph.find("h:br", H) is not None) == blank
+                if blank:
+                    blank_classes.append(paragraph.get("class"))
+        assert sorted(blank_classes, key=str) == [
+            "center",
+            "empty",
+            "empty",
+            "indent",
+            None,
+        ]
+
+
+def test_epub_identifier_survives_edits_and_language_comes_from_project():
+    renderer = file_output("novel")
+    original = replace(context([scene(1, "Before")]), writing_language="en-GB")
+    revised = replace(original, assembly=context([scene(1, "After")]).assembly)
+    other = replace(revised, project_id=UUID(int=300))
+
+    def read_epub(ctx):
+        exported = renderer.render(ctx, "epub", ExportOptions())
+        with ZipFile(BytesIO(exported.content)) as archive:
+            package = fromstring(archive.read("EPUB/book.opf"))
+            identifier = package.findtext(".//dc:identifier", namespaces=DC)
+            assert identifier
+            assert package.findtext(".//dc:language", namespaces=DC) == "en-GB"
+            for name in archive.namelist():
+                if name.endswith(".xhtml"):
+                    assert fromstring(archive.read(name)).get("lang") == "en-GB"
+            ncx = fromstring(archive.read("EPUB/toc.ncx"))
+            assert (
+                ncx.find(".//n:meta[@name='dtb:uid']", NCX).get("content") == identifier
+            )
+        return identifier, exported.content
+
+    original_id, original_file = read_epub(original)
+    revised_id, revised_file = read_epub(revised)
+    assert revised_id == original_id
+    assert revised_file != original_file
+    assert read_epub(revised) == (revised_id, revised_file)
+    assert read_epub(other)[0] != original_id
+
+    exported = renderer.render(original, "docx", ExportOptions())
+    with ZipFile(BytesIO(exported.content)) as archive:
+        core = fromstring(archive.read("docProps/core.xml"))
+        styles = fromstring(archive.read("word/styles.xml"))
+        assert core.findtext("dc:language", namespaces=DC) == "en-GB"
+        assert styles.find(".//w:lang", W).get(word_attr("eastAsia")) == "en-GB"

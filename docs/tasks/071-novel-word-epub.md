@@ -17,7 +17,7 @@
 | Check | Evidence |
 | --- | --- |
 | Automated read-back and official EPUBCheck | CI |
-| Word on Windows | Desktop automation could not start Word (COM error `0x80080005`). Pending the coordinator's interactive check. |
+| Word 2021 on Windows | The reviewer opened the samples before the compatibility settings change and checked headings, links, spacing, indents and page breaks. Word opened them without a repair prompt. The reviewer also confirmed that compatibility mode 15 preserved the layout. |
 | WPS on Windows | Pending coordinator review |
 | Word and EPUB in the owner's workflow | Pending owner trial |
 
@@ -32,4 +32,7 @@ A Windows render of a loaded 750,000-character snapshot (250 scenes, 60 paragrap
 ## Open questions
 
 - Word's contents list uses heading links with no page numbers. The `word_chapter_page_break` setting defaults on and controls ordinary chapter breaks. Volume headings retain their own pages when it is off.
-- The report counts disallowed controls and the two XML noncharacters for every output format. Tabs and line ends remain.
+
+## Text handling
+
+All formats preserve tabs and treat U+0085 as a line break. They remove U+0000–U+0008, U+000B–U+000C, U+000E–U+001F, U+007F–U+0084, U+0086–U+009F, U+FFFE and U+FFFF. The report counts the removals by field and scene.
