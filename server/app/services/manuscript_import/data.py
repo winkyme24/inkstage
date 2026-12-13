@@ -59,6 +59,8 @@ type ManuscriptFinding = Literal[
 ]
 type EntryPlacement = Literal["scene", "front_matter", "prepend", "omit"]
 type DoubtfulHeadings = Literal["auto", "heading", "text"]
+type HeadingCandidateStatus = Literal["heading", "doubtful", "text"]
+type HeadingSourcePart = Literal["text", "word/document.xml"]
 
 
 class EntryChoice(StrictFields):
@@ -80,7 +82,7 @@ class EntryChoice(StrictFields):
 
 
 class HeadingChoice(StrictFields):
-    part: Literal["text", "word/document.xml"]
+    part: HeadingSourcePart
     line: Annotated[StrictInt, Field(ge=1)] | None = None
     paragraph: Annotated[StrictInt, Field(ge=1)] | None = None
     heading: bool
@@ -137,7 +139,7 @@ class Finding(StrictFields):
 class HeadingCandidate(StrictFields):
     place: SourcePlace
     text: str
-    status: Literal["heading", "doubtful", "text"]
+    status: HeadingCandidateStatus
 
 
 class Figures(StrictFields):

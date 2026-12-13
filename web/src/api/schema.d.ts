@@ -2289,14 +2289,12 @@ export interface components {
         /** HeadingCandidate */
         HeadingCandidate: {
             place: components["schemas"]["SourcePlace"];
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "heading" | "doubtful" | "text";
+            status: components["schemas"]["HeadingCandidateStatus"];
             /** Text */
             text: string;
         };
+        /** @enum {string} */
+        HeadingCandidateStatus: "heading" | "doubtful" | "text";
         /** HeadingChoice */
         HeadingChoice: {
             /** Heading */
@@ -2305,11 +2303,7 @@ export interface components {
             line?: number | null;
             /** Paragraph */
             paragraph?: number | null;
-            /**
-             * Part
-             * @enum {string}
-             */
-            part: "text" | "word/document.xml";
+            part: components["schemas"]["HeadingSourcePart"];
         };
         /** @enum {string} */
         HeadingKind: "chapter" | "volume";
@@ -2317,6 +2311,8 @@ export interface components {
         HeadingNumberIssue: "repeated" | "skipped" | "unreadable";
         /** @enum {string} */
         HeadingNumerals: "chinese" | "arabic";
+        /** @enum {string} */
+        HeadingSourcePart: "text" | "word/document.xml";
         /** IdeaCreate */
         IdeaCreate: {
             tags?: components["schemas"]["TagList"];

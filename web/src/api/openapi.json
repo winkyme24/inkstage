@@ -3462,13 +3462,7 @@
             "$ref": "#/components/schemas/SourcePlace"
           },
           "status": {
-            "enum": [
-              "heading",
-              "doubtful",
-              "text"
-            ],
-            "title": "Status",
-            "type": "string"
+            "$ref": "#/components/schemas/HeadingCandidateStatus"
           },
           "text": {
             "title": "Text",
@@ -3482,6 +3476,14 @@
         ],
         "title": "HeadingCandidate",
         "type": "object"
+      },
+      "HeadingCandidateStatus": {
+        "enum": [
+          "heading",
+          "doubtful",
+          "text"
+        ],
+        "type": "string"
       },
       "HeadingChoice": {
         "additionalProperties": false,
@@ -3515,12 +3517,7 @@
             "title": "Paragraph"
           },
           "part": {
-            "enum": [
-              "text",
-              "word/document.xml"
-            ],
-            "title": "Part",
-            "type": "string"
+            "$ref": "#/components/schemas/HeadingSourcePart"
           }
         },
         "required": [
@@ -3549,6 +3546,13 @@
         "enum": [
           "chinese",
           "arabic"
+        ],
+        "type": "string"
+      },
+      "HeadingSourcePart": {
+        "enum": [
+          "text",
+          "word/document.xml"
         ],
         "type": "string"
       },

@@ -252,6 +252,20 @@
       "volume_moved": "本卷随章节移动",
       "volume_transferred": "卷的起点已移动"
     },
+    "DoubtfulHeadings": {
+      "auto": "自动判断",
+      "heading": "将疑似行设为标题",
+      "text": "将疑似行保留为正文"
+    },
+    "HeadingCandidateStatus": {
+      "heading": "标题",
+      "doubtful": "疑似标题",
+      "text": "正文"
+    },
+    "HeadingSourcePart": {
+      "text": "文本行",
+      "word/document.xml": "Word 段落"
+    },
     "ManuscriptKind": {
       "text": "纯文本",
       "markdown": "Markdown",
