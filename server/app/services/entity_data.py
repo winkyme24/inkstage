@@ -3,15 +3,15 @@ from uuid import UUID
 
 from pydantic import (
     AfterValidator,
-    BaseModel,
-    ConfigDict,
     Field,
     ValidationError,
     ValidationInfo,
     field_validator,
 )
 
+from app.core.app_error import invalid_field as invalid_field
 from app.core.errors import AppError
+from app.core.schema import StrictFields as StrictFields
 from app.core.user_text import STORED_TEXT, UserJsonObject, UserText
 from app.db.models.entities import Entity
 
@@ -29,10 +29,6 @@ def validate_extra_field_key(value: str, info: ValidationInfo) -> str:
 
 
 type ExtraFieldKey = Annotated[UserText, AfterValidator(validate_extra_field_key)]
-
-
-class StrictFields(BaseModel):
-    model_config = ConfigDict(extra="forbid")
 
 
 class CardData(StrictFields):
@@ -193,9 +189,3 @@ def entity_validation_error(exc: ValidationError, prefix: str) -> AppError:
             }
         )
     return AppError("validation_failed", 422, {"errors": fields})
-
-
-def invalid_field(field: str, code: str) -> AppError:
-    return AppError(
-        "validation_failed", 422, {"errors": [{"field": field, "type": code}]}
-    )
