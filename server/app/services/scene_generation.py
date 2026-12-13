@@ -256,9 +256,11 @@ class SceneGeneration:
     def can_start(self) -> bool:
         return not self.assist.runner.is_stopping(self.run_id)
 
-    async def before_attempt(self, pending: PendingAttempt) -> None:
+    async def before_attempt(
+        self, session: AsyncSession, pending: PendingAttempt
+    ) -> None:
         await self.assist.record_scene_dispatch(
-            self.owner, self.project, self.run_id, pending
+            session, self.owner, self.project, self.run_id, pending
         )
 
     async def stream(
@@ -280,9 +282,12 @@ class SceneGeneration:
                 block.scene_id, block.source_version_id
             )
 
-        async def before_attempt(attempt: PendingAttempt) -> None:
+        async def before_attempt(
+            session: AsyncSession, attempt: PendingAttempt
+        ) -> None:
             try:
                 await self.assist.record_scene_dispatch(
+                    session,
                     self.owner,
                     self.project,
                     self.run_id,
@@ -488,17 +493,9 @@ class SceneGeneration:
                 raise CancelledError
             if self.tool == "scene_approaches":
                 request = self.request(0)
-                result = await self.assist.ai.generate_text(
-                    context,
-                    Capability.TEXT,
-                    tier,
-                    request,
-                    can_start=self.can_start,
-                    before_attempt=self.before_attempt,
-                    recording=lambda: runner.saving(self.run_id),
-                )
-                options, partial, shortened = approach_options(result)
-                with runner.saving(self.run_id):
+
+                async def save_approaches(result: MeteredResult) -> None:
+                    options, partial, shortened = approach_options(result)
                     await self.assist.finish(
                         self.owner,
                         self.project,
@@ -510,6 +507,17 @@ class SceneGeneration:
                         error_code="scenes.approaches_shortened" if shortened else None,
                         preserve_interrupted=True,
                     )
+
+                await self.assist.ai.generate_text(
+                    context,
+                    Capability.TEXT,
+                    tier,
+                    request,
+                    can_start=self.can_start,
+                    before_attempt=self.before_attempt,
+                    recording=lambda: runner.saving(self.run_id),
+                    on_result=save_approaches,
+                )
                 return
             for index in range(len(self.prepared.calls)):
                 current = DraftingCall()

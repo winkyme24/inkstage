@@ -4,11 +4,12 @@ import json
 import sqlite3
 from collections import Counter
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from time import perf_counter
 from uuid import UUID, uuid4
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from httpx import ASGITransport, AsyncClient, Response
 from sqlalchemy import event, update
 from sqlalchemy.engine import ExceptionContext
@@ -19,7 +20,7 @@ from app.core.config import SERVER_DIR
 from app.core.errors import AppError
 from app.db import session as database
 from app.db.models import User
-from app.db.session import SessionDependency, make_session_factory
+from app.db.session import SessionDependency, make_session_factory, write_session
 from app.services.projects import project_repository
 from tests.accounts.conftest import SAMPLE_PASSWORD, AccountFactory
 from tests.isolation.test_adoption import item_path, make_node, proposal
@@ -50,6 +51,9 @@ def session_factory_calls(source: str) -> list[int]:
     }
     calls = []
     for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and node.attr == "kw":
+            # Access to a factory's configuration can expose its unguarded bind.
+            calls.append(node.lineno)
         if not isinstance(node, ast.Call):
             continue
         target = node.func
@@ -58,7 +62,7 @@ def session_factory_calls(source: str) -> list[int]:
             and aliases.get(target.id, target.id) in forbidden
         ) or (isinstance(target, ast.Attribute) and target.attr in forbidden):
             calls.append(node.lineno)
-    return calls
+    return sorted(set(calls))
 
 
 def test_routes_and_services_use_the_app_session_factories() -> None:
@@ -78,7 +82,9 @@ def test_session_factory_guard_finds_aliased_and_qualified_calls() -> None:
         "from sqlalchemy.ext import asyncio as db\n"
         "factory = build(engine)\n"
         "other = db.async_sessionmaker(engine)\n"
-    ) == [3, 4]
+        "settings = request.app.state.session_factory.kw\n"
+        "engine = settings['bind']\n"
+    ) == [3, 4, 5]
 
 
 async def test_forty_writers_share_one_sqlite_file(
@@ -230,7 +236,7 @@ async def test_lock_wait_expires_with_localized_error_and_clean_retry(
     idea = {"text": "Retry sample"}
     async with factory.begin() as holder:
         await project_repository(holder, owner).update(project, name="Held edit")
-        response = await client.post(path, json=idea)
+        response = await asyncio.create_task(client.post(path, json=idea))
         assert response.status_code == 503
         assert response.json() == {
             "error": {
@@ -271,11 +277,9 @@ async def test_queue_time_does_not_spend_the_sqlite_lock_budget(
     assert request.result().status_code == 201
 
 
-async def test_sqlite_rejects_a_route_writing_with_the_read_dependency(
+async def test_route_cannot_write_with_the_read_dependency(
     app: FastAPI, client: AsyncClient, configured: Configured, engine: AsyncEngine
 ) -> None:
-    if engine.dialect.name != "sqlite":
-        pytest.skip("SQLite read-only transaction")
     owner, _, _, _ = configured
     original = (await client.get("/api/auth/me")).json()["display_name"]
 
@@ -291,15 +295,39 @@ async def test_sqlite_rejects_a_route_writing_with_the_read_dependency(
     app_engine = app.state.session_factory.kw["bind"]
 
     def observe_error(context: ExceptionContext) -> None:
-        errors.append(getattr(context.original_exception, "sqlite_errorcode", 0))
+        error = context.original_exception
+        errors.append(
+            getattr(error, "sqlite_errorcode", 0) & 0xFF
+            if engine.dialect.name == "sqlite"
+            else getattr(error, "sqlstate", None)
+        )
 
     event.listen(app_engine.sync_engine, "handle_error", observe_error)
     try:
         assert (await client.post("/api/test/read-session-write")).status_code == 500
     finally:
         event.remove(app_engine.sync_engine, "handle_error", observe_error)
-    assert len(errors) == 1 and errors[0] & 0xFF == sqlite3.SQLITE_READONLY
+    assert errors == [
+        sqlite3.SQLITE_READONLY if engine.dialect.name == "sqlite" else "25006"
+    ]
     assert (await client.get("/api/auth/me")).json()["display_name"] == original
+
+
+async def test_nested_request_and_factory_writes_fail_without_waiting(
+    app: FastAPI,
+    client: AsyncClient,
+) -> None:
+    request = Request({"type": "http", "app": app})
+    writer = app.state.write_session_factory
+    async with asyncio.timeout(2), write_session(request):
+        with pytest.raises(RuntimeError, match="already open in this request"):
+            async with write_session(request):
+                pytest.fail("nested request write opened")
+        with pytest.raises(RuntimeError, match="already open in this task"):
+            async with writer.begin():
+                pytest.fail("nested factory write opened")
+    async with write_session(request):
+        pass
 
 
 async def test_deferred_snapshot_cannot_upgrade_after_another_commit(
@@ -412,23 +440,29 @@ async def test_metering_waits_for_write_lock_without_repeating_provider(
     assert report.json()["call_count"] == 1
 
 
-@pytest.mark.parametrize("exhausted", [False, True])
 async def test_paid_run_is_saved_during_orderly_shutdown(
     app: FastAPI,
     client: AsyncClient,
     configured: Configured,
     engine: AsyncEngine,
     monkeypatch: pytest.MonkeyPatch,
-    exhausted: bool,
 ) -> None:
     if engine.dialect.name != "sqlite":
         pytest.skip("SQLite completion writes")
     owner, project, provider, ai = configured
     provider.release.clear()
     monkeypatch.setattr(database, "SQLITE_BUSY_MS", 80)
-    if exhausted:
-        monkeypatch.setattr(ai.meter.metering, "limit", 0.15)
     waiting = asyncio.Event()
+    deadlines: list[float | None] = []
+    begin = ai.meter.write._begin
+
+    @asynccontextmanager
+    async def observe_deadline(deadline: float | None):
+        deadlines.append(deadline)
+        async with begin(deadline) as session:
+            yield session
+
+    monkeypatch.setattr(ai.meter.write, "_begin", observe_deadline)
     calls = 0
     original = provider.generate_text
 
@@ -461,7 +495,9 @@ async def test_paid_run_is_saved_during_orderly_shutdown(
                 shutdown = tasks.create_task(app.state.runner.shutdown())
                 await asyncio.sleep(0.3)
                 assert not shutdown.done()
-                assert (await client.get(path)).json()["status"] == "running"
+                while_waiting = (await client.get(path)).json()
+                assert while_waiting["status"] == "running"
+                assert while_waiting["unknown_cost_calls"] == 1
             finally:
                 event.remove(
                     writer_engine.sync_engine, "before_cursor_execute", observe_begin
@@ -469,9 +505,10 @@ async def test_paid_run_is_saved_during_orderly_shutdown(
     result = await terminal(client, path)
     assert result["status"] == "succeeded", result
     assert result["items"][0]["content"]["text"] == "Invented assist answer"
-    assert result["known_cost_usd"] == ("0" if exhausted else "0.000000002")
-    assert result["unknown_cost_calls"] == int(exhausted)
+    assert result["known_cost_usd"] == "0.000000002"
+    assert result["unknown_cost_calls"] == 0
     assert calls == 1
+    assert deadlines.count(None) > 1
 
 
 async def test_adoption_preview_reads_while_a_writer_holds_the_project(

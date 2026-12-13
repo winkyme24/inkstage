@@ -9,17 +9,16 @@ import pytest
 from sqlalchemy import event
 
 from app.ai.errors import ContentRefused, OutcomeUnknown, ProviderUnavailable
-from app.ai.metering import PendingAttempt, calls
+from app.ai.metering import PendingAttempt, calls, pending_calls, recover_pending_calls
 from app.ai.providers.fake import FakeAdapter
 from app.ai.types import TextDelta, TextResult, Usage
 from app.core.config import SERVER_DIR
-from app.db.base import utc_now
 from app.services import scene_generation
 from app.services.assist.runs import (
-    AssistService,
     RunCreate,
     create_run,
     interrupt_stale_runs,
+    project_runs,
 )
 from app.services.credentials import CredentialRepository
 from app.services.scene_data import ScenePlan
@@ -443,6 +442,44 @@ async def test_paid_approaches_keep_valid_options(
         assert result["items"][0]["content"]["risk"] == "Rain\ufffdand wind."
 
 
+@pytest.mark.parametrize("metered", [False, True])
+async def test_paid_approaches_survive_project_deletion(
+    app, client, configured, monkeypatch, metered
+):
+    owner, project, _, ai = configured
+    fake = setup(app, configured, [])
+    scene = await make_scene(client, project)
+    arrived, release = asyncio.Event(), asyncio.Event()
+    record = ai.meter.record
+
+    async def pause(attempt):
+        assert attempt.ctx.user == owner
+        result = await record(attempt) if metered else None
+        arrived.set()
+        await release.wait()
+        return result if result is not None else await record(attempt)
+
+    monkeypatch.setattr(ai.meter, "record", pause)
+    run_url = await enqueue_scene(
+        client, project, scene["id"], {}, tool="scene_approaches"
+    )
+    task = app.state.runner._tasks[UUID(run_url.rsplit("/", 1)[1])]
+    async with asyncio.timeout(10):
+        try:
+            await arrived.wait()
+            await send(client, "DELETE", f"/api/projects/{project}", status=204)
+        finally:
+            release.set()
+        await task
+    await send(client, "POST", f"/api/projects/{project}/restore")
+    saved = await terminal(client, run_url)
+    assert saved["status"] == "interrupted"
+    assert len(saved["items"]) == 3
+    assert saved["known_cost_usd"] == "0.000000012"
+    assert saved["unknown_cost_calls"] == 0
+    assert len(fake.planner_requests) == 1
+
+
 async def test_empty_and_remarks_only_variants_skip_and_keep_notes(
     app, client, configured, caplog
 ):
@@ -760,7 +797,10 @@ async def test_unknown_outcome_stops_the_run_before_the_next_variant(
     ] == text
 
 
-async def test_restart_never_replays_committed_queued_run(app, client, configured):
+@pytest.mark.parametrize("legacy", [False, True])
+async def test_restart_never_replays_committed_queued_run(
+    app, client, configured, legacy
+):
     owner, project, _, ai = configured
     adapter = setup(app, configured, [])
     scene = await make_scene(client, project)
@@ -772,21 +812,34 @@ async def test_restart_never_replays_committed_queued_run(app, client, configure
             session, model, active_scene, text="The finished first version."
         )
         call = await calls(session, owner).get(version.call_id)
-    dispatch = AssistService(ai, app.state.runner)
-    await dispatch.record_scene_dispatch(
-        owner,
-        project,
-        active_run.id,
-        PendingAttempt(
-            number=2,
-            provider=call.provider,
-            model=call.model,
-            credential_id=call.credential_id,
-            started_at=utc_now(),
-            streamed=True,
-        ),
-    )
     async with ai.meter.write.begin() as session:
+        if legacy:
+            pending = PendingAttempt(
+                number=2,
+                provider=call.provider,
+                model=call.model,
+                credential_id=call.credential_id,
+                streamed=True,
+                started_at=call.created_at,
+            )
+            await project_runs(session, owner, project).update(
+                active_run.id,
+                manifest={
+                    **active_run.manifest,
+                    "pending_attempt": pending.model_dump(mode="json"),
+                },
+            )
+        else:
+            await pending_calls(session, owner).create(
+                action_id=active_run.action_id,
+                project_id=project,
+                attempt=2,
+                provider=call.provider,
+                model=call.model,
+                credential_id=call.credential_id,
+                role=call.role,
+                streamed=True,
+            )
         orphan = await create_run(
             session,
             owner,
@@ -798,7 +851,9 @@ async def test_restart_never_replays_committed_queued_run(app, client, configure
             ),
         )
     async with ai.meter.write.begin() as session:
+        await recover_pending_calls(session)
         await interrupt_stale_runs(session)
+        await recover_pending_calls(session)
         await interrupt_stale_runs(session)
     result = await terminal(client, f"{PREFIX.format(project_id=project)}/{orphan.id}")
     assert result["status"] == "interrupted"

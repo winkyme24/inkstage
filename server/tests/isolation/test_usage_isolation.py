@@ -1,4 +1,4 @@
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from dataclasses import dataclass
 from datetime import timedelta
 from uuid import UUID, uuid4
@@ -10,14 +10,15 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from app.ai.metering import actions, calls, usage
+from app.ai.metering import actions, calls, pending_calls, usage
 from app.ai.providers.fake import FakeAdapter
-from app.ai.types import Usage
+from app.ai.types import ProviderCredential, TextDelta, TextRequest, TextResult, Usage
 from app.core.ownership import OwnedMixin, unscoped
 from app.core.permissions import Role
 from app.db.base import utc_now
 from app.db.models import Action, ModelCall, UsageEvent
 from app.db.session import make_session_factory
+from app.main import create_app
 from tests.accounts.conftest import AccountFactory
 from tests.accounts.test_auth import login
 
@@ -85,6 +86,110 @@ METERING_ROUTES = {
     ("GET", "/api/me/usage/actions/{identifier}"),
     ("GET", "/api/me/usage/summary"),
 }
+
+
+@pytest.mark.parametrize("streamed", [False, True])
+async def test_playground_attempt_is_committed_before_provider_and_settled_once(
+    app: FastAPI, client: AsyncClient, account_factory: AccountFactory, streamed: bool
+) -> None:
+    owner = await account_factory()
+    await login(client, owner.email)
+    credential_id = await add_credential(client)
+    observed: list[UUID] = []
+
+    class ObserveDispatch(FakeAdapter):
+        async def observe(self) -> None:
+            async with app.state.session_factory() as session:
+                [attempt] = await pending_calls(session, owner.id).list(limit=None)
+                assert attempt.credential_id == credential_id
+                assert attempt.streamed is streamed
+                assert await calls(session, owner.id).list(limit=None) == []
+                observed.append(attempt.id)
+
+        async def generate_text(
+            self, request: TextRequest, credential: ProviderCredential
+        ) -> TextResult:
+            await self.observe()
+            return await super().generate_text(request, credential)
+
+        async def stream_text(
+            self, request: TextRequest, credential: ProviderCredential
+        ) -> AsyncGenerator[TextDelta | TextResult, None]:
+            await self.observe()
+            async for chunk in super().stream_text(request, credential):
+                yield chunk
+
+    app.state.ai.adapters = {
+        "anthropic": ObserveDispatch(usage=Usage(token_in=3, token_out=5))
+    }
+    response = await client.post(
+        "/api/playground/generate",
+        json={
+            "credential_id": str(credential_id),
+            "model": "sample",
+            "prompt": "Sample",
+            "max_tokens": 12,
+            "stream": streamed,
+        },
+    )
+    assert response.status_code == 200, response.text
+    async with app.state.session_factory() as session:
+        [finished] = await calls(session, owner.id).list(limit=None)
+        assert observed == [finished.id] and finished.status == "ok"
+        assert await pending_calls(session, owner.id).list(limit=None) == []
+        events = await usage(session, owner.id).list(limit=None)
+        assert {event.unit: event.quantity for event in events} == {
+            "token_in": 3,
+            "token_out": 5,
+        }
+
+
+async def test_startup_settles_only_unfinished_attempts_and_never_replays(
+    app: FastAPI, client: AsyncClient, account_factory: AccountFactory, fake_usage: None
+) -> None:
+    owner, credential, complete_action, complete_call = await example(
+        client, account_factory
+    )
+    stranger = await account_factory()
+    meter = app.state.ai.meter
+    async with meter.write.begin() as session:
+        run = await actions(session, owner).create(type="playground", status="running")
+        attempt = await pending_calls(session, owner).create(
+            action_id=run.id,
+            attempt=1,
+            provider="anthropic",
+            model="sample",
+            credential_id=credential,
+            streamed=False,
+        )
+        assert await pending_calls(session, stranger.id).list(limit=None) == []
+    page = (await client.get(f"/api/me/usage/actions/{run.id}")).json()
+    assert page["call_count"] == page["unknown_cost_calls"] == 1
+    assert page["calls"] == []
+
+    for _ in range(2):
+        restarted = create_app(app.state.settings)
+        async with restarted.router.lifespan_context(restarted):
+            async with restarted.state.session_factory() as session:
+                [recovered] = await calls(session, owner).list(
+                    limit=None, extra=(ModelCall.action_id == run.id,)
+                )
+                assert recovered.id == attempt.id
+                assert recovered.status == "aborted" and not recovered.usage_reported
+                assert (
+                    await usage(session, owner).list(
+                        limit=None, extra=(UsageEvent.call_id == recovered.id,)
+                    )
+                    == []
+                )
+                assert await pending_calls(session, owner).list(limit=None) == []
+                assert (
+                    await actions(session, owner).get(run.id)
+                ).status == "interrupted"
+                assert (await calls(session, owner).get(complete_call)).status == "ok"
+                assert (
+                    await actions(session, owner).get(complete_action)
+                ).status == "succeeded"
 
 
 async def test_usage_action_pages_start_with_the_newest_actions(

@@ -10,6 +10,7 @@ from app.ai.metering import (
     CallUsage,
     actions,
     load_usage,
+    pending_calls,
     usd,
 )
 from app.ai.types import Unit
@@ -22,8 +23,8 @@ from app.ai.usage_totals import (
 )
 from app.core.auth import CurrentUser
 from app.core.errors import AppError
-from app.db.models import Action, ModelCall
-from app.db.session import SessionDependency
+from app.db.models import Action, ModelCall, ModelCallPending
+from app.db.session import SessionDependency, begin_read_snapshot
 from app.db.types import nusd_to_usd_str
 
 router = APIRouter(prefix="/api/me/usage")
@@ -164,12 +165,18 @@ async def action_detail(
     user: CurrentUser,
     session: SessionDependency,
 ) -> dict[str, object]:
+    await begin_read_snapshot(session)
     row = await actions(session, user.id).get(identifier)
     records = await load_usage(session, user.id, ModelCall.action_id == row.id)
     records.sort(key=lambda record: (record.call.created_at, record.call.attempt))
     total = await call_cost_total(
         session, user.id, [record.call.id for record in records]
     )
+    pending = await pending_calls(session, user.id).list(
+        limit=None,
+        extra=(ModelCallPending.action_id == row.id,),
+    )
+    total += CostTotals(call_count=len(pending), unknown_cost_calls=len(pending))
     labels = await usage_credential_labels(
         session, user.id, (record.call.credential_id for record in records)
     )

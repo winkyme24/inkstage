@@ -10,6 +10,7 @@ from sqlalchemy import (
     Select,
     and_,
     case,
+    false,
     func,
     literal,
     select,
@@ -19,9 +20,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.sql.selectable import Subquery
 
-from app.ai.metering import calls, month_bounds, usage
-from app.core.ownership import OwnedRepository, read_from_visible
-from app.db.models import Credential, ModelCall
+from app.ai.metering import calls, month_bounds, pending_calls, usage
+from app.core.ownership import OwnedRepository, VisibleRows, read_from_visible
+from app.db.models import Credential, ModelCall, ModelCallPending
 from app.db.types import nusd_to_usd_str
 
 
@@ -118,8 +119,27 @@ async def _group_totals(
     owner: UUID,
     *group_names: str,
     filters: tuple[ColumnElement[bool], ...],
+    pending_filters: tuple[ColumnElement[bool], ...] | None = None,
 ) -> dict[tuple[object, ...], CostTotals]:
-    def grouped(selected: Subquery, lines: Subquery) -> Select[Any]:
+    def grouped(
+        selected: Subquery, lines: Subquery, pending: Subquery | None = None
+    ) -> Select[Any]:
+        if pending is not None:
+            fields = (
+                "id",
+                "created_at",
+                "action_id",
+                "credential_id",
+                "provider",
+                "model",
+            )
+            selected = (
+                select(
+                    *(selected.c[name] for name in fields), selected.c.usage_complete
+                )
+                .union_all(select(*(pending.c[name] for name in fields), false()))
+                .subquery()
+            )
         costs = _cost_projection(selected, lines).subquery()
         call = costs.c
         groups = [call[name] for name in group_names]
@@ -137,12 +157,13 @@ async def _group_totals(
             .order_by(func.min(call.position))
         )
 
-    result = await read_from_visible(
-        session,
-        grouped,
+    sources: tuple[VisibleRows, ...] = (
         calls(session, owner).visible_rows(*filters),
         usage(session, owner).visible_rows(),
     )
+    if pending_filters is not None:
+        sources += (pending_calls(session, owner).visible_rows(*pending_filters),)
+    result = await read_from_visible(session, grouped, *sources)
     totals: dict[tuple[object, ...], CostTotals] = {}
     for row in result.mappings():
         group = tuple(row[name] for name in group_names)
@@ -156,9 +177,15 @@ async def _group_totals(
 
 
 async def _totals_by_id(
-    session: AsyncSession, owner: UUID, group: str, *filters: ColumnElement[bool]
+    session: AsyncSession,
+    owner: UUID,
+    group: str,
+    *filters: ColumnElement[bool],
+    pending_filters: tuple[ColumnElement[bool], ...] | None = None,
 ) -> dict[UUID, CostTotals]:
-    totals = await _group_totals(session, owner, group, filters=filters)
+    totals = await _group_totals(
+        session, owner, group, filters=filters, pending_filters=pending_filters
+    )
     by_id: dict[UUID, CostTotals] = {}
     for (identifier,), total in totals.items():
         assert isinstance(identifier, UUID)
@@ -172,7 +199,11 @@ async def action_cost_totals(
     if not action_ids:
         return {}
     return await _totals_by_id(
-        session, owner, "action_id", ModelCall.action_id.in_(action_ids)
+        session,
+        owner,
+        "action_id",
+        ModelCall.action_id.in_(action_ids),
+        pending_filters=(ModelCallPending.action_id.in_(action_ids),),
     )
 
 
@@ -206,6 +237,11 @@ def _month_filters(when: datetime) -> tuple[ColumnElement[bool], ...]:
     return ModelCall.created_at >= start, ModelCall.created_at < end
 
 
+def _pending_month_filters(when: datetime) -> tuple[ColumnElement[bool], ...]:
+    start, end = month_bounds(when)
+    return ModelCallPending.created_at >= start, ModelCallPending.created_at < end
+
+
 async def monthly_credential_totals(
     session: AsyncSession, owner: UUID, when: datetime, credential_ids: list[UUID]
 ) -> dict[UUID, CostTotals]:
@@ -217,6 +253,10 @@ async def monthly_credential_totals(
         "credential_id",
         *_month_filters(when),
         ModelCall.credential_id.in_(credential_ids),
+        pending_filters=(
+            *_pending_month_filters(when),
+            ModelCallPending.credential_id.in_(credential_ids),
+        ),
     )
 
 
@@ -251,6 +291,7 @@ async def monthly_cost_totals(
         "provider",
         "model",
         filters=_month_filters(when),
+        pending_filters=_pending_month_filters(when),
     )
     total = CostTotals()
     credentials: dict[UUID, CostTotals] = {}

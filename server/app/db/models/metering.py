@@ -80,6 +80,32 @@ class ModelCall(AppendOnlyMixin, OwnedMixin, Base):
     token_reasoning: Mapped[int | None] = mapped_column(BigInteger())
 
 
+class ModelCallPending(OwnedMixin, Base):
+    __tablename__ = "model_call_pending"
+    __table_args__ = (
+        UniqueConstraint("id", "owner_id", name="uq_model_call_pending_id_owner_id"),
+        Index("ix_model_call_pending_owner_action", "owner_id", "action_id"),
+        ForeignKeyConstraint(
+            ["action_id", "owner_id"], ["actions.id", "actions.owner_id"]
+        ),
+        ForeignKeyConstraint(
+            ["project_id", "owner_id"], ["projects.id", "projects.owner_id"]
+        ),
+        ForeignKeyConstraint(
+            ["credential_id", "owner_id"], ["credentials.id", "credentials.owner_id"]
+        ),
+    )
+
+    action_id: Mapped[UUID]
+    project_id: Mapped[UUID | None]
+    attempt: Mapped[int]
+    provider: Mapped[str] = mapped_column(String(32))
+    model: Mapped[str] = mapped_column(Text)
+    credential_id: Mapped[UUID]
+    role: Mapped[str | None] = mapped_column(Text)
+    streamed: Mapped[bool]
+
+
 class UsageEvent(AppendOnlyMixin, OwnedMixin, Base):
     __tablename__ = "usage_events"
     __table_args__ = (

@@ -1,15 +1,15 @@
 from asyncio import CancelledError, Event, Task, create_task, gather, shield
-from collections.abc import AsyncIterator, Coroutine
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from time import monotonic
 from typing import Any, Literal, cast
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from anyio import CancelScope
 from pydantic import BaseModel
-from sqlalchemy import inspect, true, update
+from sqlalchemy import inspect, select, true, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -18,8 +18,16 @@ from app.ai.types import UNITS, CallContext, ProviderCredential, TextResult
 from app.core.errors import AppError
 from app.core.ownership import OwnedRepository, unscoped
 from app.db.base import utc_now
-from app.db.models import Action, Credential, ModelCall, Project, UsageEvent
-from app.db.session import WriteSessions, completion_sessions
+from app.db.models import (
+    Action,
+    Credential,
+    ModelCall,
+    ModelCallPending,
+    Project,
+    UsageEvent,
+    User,
+)
+from app.db.session import WriteSessions, completion_sessions, require_durable_commit
 from app.db.types import nusd_to_usd_str
 
 
@@ -35,6 +43,12 @@ def actions(session: AsyncSession, owner: UUID) -> OwnedRepository[Action]:
 
 def calls(session: AsyncSession, owner: UUID) -> OwnedRepository[ModelCall]:
     return OwnedRepository(session, ModelCall, owner, true())
+
+
+def pending_calls(
+    session: AsyncSession, owner: UUID
+) -> OwnedRepository[ModelCallPending]:
+    return OwnedRepository(session, ModelCallPending, owner, true())
 
 
 def usage(session: AsyncSession, owner: UUID) -> OwnedRepository[UsageEvent]:
@@ -64,6 +78,7 @@ class Attempt:
     streamed: bool
     started: float
     encrypted_key: bytes = field(repr=False)
+    id: UUID = field(default_factory=uuid4)
     status: Literal["ok", "error", "aborted"] = "aborted"
     error_class: str | None = None
     invalidate: bool = False
@@ -88,22 +103,32 @@ class PendingAttempt(BaseModel):
     started_at: datetime
 
 
+type DispatchCheck = Callable[[AsyncSession, PendingAttempt], Awaitable[None]]
+
+
 async def record_unfinished_attempt(
-    session: AsyncSession, ctx: CallContext, pending: PendingAttempt
+    session: AsyncSession,
+    ctx: CallContext,
+    pending: PendingAttempt,
+    *,
+    identifier: UUID | None = None,
 ) -> UUID:
     repository = calls(session, ctx.user)
-    existing = await repository.list(
-        limit=1,
-        extra=(
-            ModelCall.action_id == ctx.action_id,
-            ModelCall.attempt == pending.number,
-        ),
-    )
-    if existing:
-        return existing[0].id
+    if identifier is None:
+        # The legacy scene manifest only carried the action and attempt number.
+        existing = await repository.list(
+            limit=1,
+            extra=(
+                ModelCall.action_id == ctx.action_id,
+                ModelCall.attempt == pending.number,
+            ),
+        )
+        if existing:
+            return existing[0].id
     # The request may have reached the provider. The process lost the outcome.
     elapsed_ms = int((utc_now() - pending.started_at).total_seconds() * 1000)
     row = await repository.create(
+        id=identifier or uuid4(),
         action_id=ctx.action_id,
         project_id=ctx.project_id,
         attempt=pending.number,
@@ -120,6 +145,38 @@ async def record_unfinished_attempt(
         usage_complete=False,
     )
     return row.id
+
+
+async def recover_pending_calls(session: AsyncSession) -> None:
+    for owner in await session.scalars(select(User.id)):
+        repository = pending_calls(session, owner)
+        interrupted_actions: set[UUID] = set()
+        for row in await repository.list(limit=None):
+            await record_unfinished_attempt(
+                session,
+                CallContext(owner, row.action_id, row.project_id, row.role),
+                PendingAttempt(
+                    number=row.attempt,
+                    provider=row.provider,
+                    model=row.model,
+                    credential_id=row.credential_id,
+                    streamed=row.streamed,
+                    started_at=row.created_at,
+                ),
+                identifier=row.id,
+            )
+            interrupted_actions.add(row.action_id)
+            await repository.delete_rows(ModelCallPending.id == row.id)
+        if interrupted_actions:
+            running = OwnedRepository(
+                session, Action, owner, Action.status == "running"
+            )
+            rows = await running.list(
+                limit=None, extra=(Action.id.in_(interrupted_actions),)
+            )
+            await running.update_many(
+                (row.id for row in rows), status="interrupted", finished_at=utc_now()
+            )
 
 
 async def finish_action(
@@ -145,7 +202,6 @@ class Metering:
         self.read = read
         self.write = write
         self.completion = completion_sessions(write)
-        self.metering = completion_sessions(write, metering=True)
         self.prices = prices
         self._commits: set[Task[Any]] = set()
         self._open_actions: set[Event] = set()
@@ -212,30 +268,13 @@ class Metering:
     async def record(self, attempt: Attempt) -> tuple[UUID, int | None]:
         finished = utc_now()
         latency_ms = min(int((monotonic() - attempt.started) * 1000), 2**31 - 1)
-        try:
-            return await self._record(attempt, finished, latency_ms)
-        except AppError as exc:
-            if exc.code != "database_busy" or self.metering is self.write:
-                raise
-            # A provider may have charged for this attempt. Keep the response in
-            # the caller and account for unknown usage once storage is available.
-            pending = attempt.pending().model_copy(
-                update={"started_at": finished - timedelta(milliseconds=latency_ms)}
-            )
-            async with self.completion.begin() as session:
-                return await record_unfinished_attempt(
-                    session, attempt.ctx, pending
-                ), None
-
-    async def _record(
-        self, attempt: Attempt, finished: datetime, latency_ms: int
-    ) -> tuple[UUID, int | None]:
         ctx = attempt.ctx
         credential = attempt.credential
         observation = credential.usage
         complete = observation is not None and observation.billable_counts_complete
-        async with self.metering.begin() as session:
+        async with self.completion.begin() as session:
             row = await calls(session, ctx.user).create(
+                id=attempt.id,
                 action_id=ctx.action_id,
                 project_id=ctx.project_id,
                 attempt=attempt.number,
@@ -287,7 +326,51 @@ class Metering:
                     # A rejection of the old key must not invalidate its replacement.
                     if exc.code != "not_found":
                         raise
+            await pending_calls(session, ctx.user).delete_rows(
+                ModelCallPending.id == row.id
+            )
             return row.id, total
+
+    async def dispatch(
+        self,
+        attempt: Attempt,
+        check: DispatchCheck | None,
+        can_start: Callable[[], bool] | None,
+    ) -> None:
+        ctx = attempt.ctx
+        inserted = False
+        try:
+            async with self.write.begin() as session:
+                await require_durable_commit(session)
+                pending = attempt.pending()
+                if check is not None:
+                    await check(session, pending)
+                if can_start is not None and not can_start():
+                    raise CancelledError
+                await pending_calls(session, ctx.user).create(
+                    id=attempt.id,
+                    action_id=ctx.action_id,
+                    project_id=ctx.project_id,
+                    attempt=pending.number,
+                    provider=pending.provider,
+                    model=pending.model,
+                    credential_id=pending.credential_id,
+                    role=ctx.role,
+                    streamed=pending.streamed,
+                    created_at=pending.started_at,
+                )
+                inserted = True
+            if can_start is not None and not can_start():
+                raise CancelledError
+        except CancelledError:
+            # A cancelled commit may have landed, but the provider has not been called.
+            if inserted:
+                with CancelScope(shield=True):
+                    async with self.completion.begin() as session:
+                        await pending_calls(session, ctx.user).delete_rows(
+                            ModelCallPending.id == attempt.id
+                        )
+            raise
 
 
 async def interrupt_stale_actions(
