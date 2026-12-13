@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../api/errors";
 import { PrimaryAction, QuietAction } from "../../shared/Actions";
@@ -31,12 +32,7 @@ import type { ProseDraft, SceneVersion } from "./draft-data";
 import { sceneKeys } from "./keys";
 import { scopeFor } from "./scene-data";
 import type { Scene } from "./scene-data";
-import {
-  ChosenMark,
-  ErasureWarning,
-  VersionHistory,
-  versionNumbers,
-} from "./VersionHistory";
+import { ChosenMark, ErasureWarning, VersionHistory } from "./VersionHistory";
 import styles from "./SceneDraft.module.css";
 
 type Action =
@@ -56,16 +52,20 @@ type Props = {
   store: DraftStore;
   onPlan: () => void;
   onSceneSaved: (scene: Scene) => void;
+  sceneRefreshNotice?: ReactNode;
 };
 
 export function SceneDraft(props: Props) {
+  const { t } = useTranslation();
   const api = useApi();
   const project = useProject();
   const query = useQuery({
     queryKey: sceneKeys.draft(project.id, props.scene.id),
     queryFn: ({ signal }) => loadProse(api, project.id, props.scene.id, signal),
+    structuralSharing: (previous, incoming) =>
+      newestProse(previous as ProseDraft | undefined, incoming as ProseDraft),
   });
-  if (query.error)
+  if (!query.data && query.error)
     return (
       <ErrorState
         message={query.error.message}
@@ -73,10 +73,34 @@ export function SceneDraft(props: Props) {
       />
     );
   return query.data ? (
-    <DraftEditor key={props.scene.id} {...props} record={query.data} />
+    <DraftEditor
+      key={props.scene.id}
+      {...props}
+      record={query.data}
+      backgroundNotice={
+        query.error && (
+          <Notice
+            tone="warning"
+            action={
+              <QuietAction onClick={() => void query.refetch()}>
+                {t("common:retry")}
+              </QuietAction>
+            }
+          >
+            {t("scenes:draftRefreshFailed", { message: query.error.message })}
+          </Notice>
+        )
+      }
+    />
   ) : (
     <LoadingState />
   );
+}
+
+function newestProse(previous: ProseDraft | undefined, incoming: ProseDraft) {
+  return previous && previous.revision >= incoming.revision
+    ? previous
+    : incoming;
 }
 
 function DraftEditor({
@@ -85,7 +109,9 @@ function DraftEditor({
   record,
   onPlan,
   onSceneSaved,
-}: Props & { record: ProseDraft }) {
+  backgroundNotice,
+  sceneRefreshNotice,
+}: Props & { record: ProseDraft; backgroundNotice: ReactNode }) {
   const { t } = useTranslation();
   const api = useApi();
   const project = useProject();
@@ -102,6 +128,7 @@ function DraftEditor({
   const [action, setAction] = useState<Action>();
   const [failure, setFailure] = useState<string>();
   const [submitted, setSubmitted] = useState<string>();
+  const [cleanedPaste, setCleanedPaste] = useState(false);
   const resolution = useRef<"mine" | "other" | undefined>(undefined);
   const versions = useQuery({
     queryKey: sceneKeys.versions(project.id, scene.id),
@@ -118,6 +145,14 @@ function DraftEditor({
     });
   }
 
+  function remember(next: ProseDraft) {
+    cache.setQueryData<ProseDraft>(
+      sceneKeys.draft(project.id, scene.id),
+      (previous) => newestProse(previous, next),
+    );
+    return next;
+  }
+
   const editor = useDraftedRecord({
     store,
     scope,
@@ -130,8 +165,8 @@ function DraftEditor({
       ...fields,
       revision: revision ?? previous.revision,
     }),
-    load: () => loadProse(api, project.id, scene.id),
-    write: (snapshot) => writeProse(api, snapshot),
+    load: async () => remember(await loadProse(api, project.id, scene.id)),
+    write: async (snapshot) => remember(await writeProse(api, snapshot)),
     onSaved: refresh,
     automatic: true,
     versioned: true,
@@ -159,11 +194,10 @@ function DraftEditor({
   const chosen = versions.data?.find(
     ({ id }) => id === scene.chosen_version_id,
   );
-  const numbers = versionNumbers(versions.data ?? []);
   const chosenNumber =
     chosen &&
     t("scenes:versionNumber", {
-      number: numbers.get(chosen.id),
+      number: chosen.version_number,
     });
   const parents = editor.values.parent_ids.map((id) =>
     versions.data?.find((version) => version.id === id),
@@ -229,7 +263,7 @@ function DraftEditor({
             revision,
             version_id: action.version.id,
           });
-          cache.setQueryData(sceneKeys.draft(project.id, scene.id), next);
+          remember(next);
           setHistory(false);
           break;
         }
@@ -260,16 +294,18 @@ function DraftEditor({
       const ok = await editor.conflict.resolve(async (snapshot) => {
         const fields = draftText(snapshot);
         if (keep === "mine")
-          return replaceProse(api, project.id, scene.id, {
-            ...fields,
-            revision: other.revision,
-            resolve_conflict: true,
-          });
+          return remember(
+            await replaceProse(api, project.id, scene.id, {
+              ...fields,
+              revision: other.revision,
+              resolve_conflict: true,
+            }),
+          );
         await saveVersion(api, project.id, scene.id, {
           draft_revision: other.revision,
           ...fields,
         });
-        return other;
+        return remember(other);
       });
       if (!ok)
         throw new ApiError(
@@ -292,7 +328,7 @@ function DraftEditor({
     restoreChosen: [t("scenes:restoreChosen"), t("scenes:replaceDraftHelp")],
     erase: [
       t("scenes:eraseVersionTitle", {
-        number: action?.kind === "erase" ? numbers.get(action.version.id) : 0,
+        number: action?.kind === "erase" ? action.version.version_number : 0,
       }),
       t("scenes:eraseVersionHelp"),
     ],
@@ -324,6 +360,8 @@ function DraftEditor({
         </QuietAction>
       </div>
       {submitted && <Notice tone="success">{submitted}</Notice>}
+      {sceneRefreshNotice}
+      {backgroundNotice}
       <DraftRecovery
         {...editor.recovery}
         candidates={editor.recovery.candidates.filter(
@@ -419,6 +457,11 @@ function DraftEditor({
               {tooLong && (
                 <Notice tone="warning">{t("scenes:proseTooLong")}</Notice>
               )}
+              {cleanedPaste && (
+                <Notice tone="warning">
+                  {t("scenes:proseControlsCleaned")}
+                </Notice>
+              )}
               <div className={styles.proseGrowth}>
                 <textarea
                   id={countId + "-draft"}
@@ -428,12 +471,30 @@ function DraftEditor({
                   aria-describedby={countId}
                   aria-invalid={tooLong || undefined}
                   value={editor.values.text}
-                  onChange={(event) =>
+                  onChange={(event) => {
+                    const input = event.currentTarget.value;
+                    // Match the controls rejected by UserText. Preserve pasted line breaks.
+                    const text = input.replace(
+                      /[\x00-\x08\x0B\x0C\x0E-\x1F]/gu,
+                      (char) => (char === "\v" || char === "\f" ? "\n" : ""),
+                    );
+                    if (text !== input) {
+                      const caret = event.currentTarget.selectionStart;
+                      const removed =
+                        input.slice(0, caret).match(/[\x00-\x08\x0E-\x1F]/gu)
+                          ?.length ?? 0;
+                      event.currentTarget.value = text;
+                      event.currentTarget.setSelectionRange(
+                        caret - removed,
+                        caret - removed,
+                      );
+                      setCleanedPaste(true);
+                    }
                     editor.stage({
-                      text: event.currentTarget.value,
+                      text,
                       parent_ids: editor.values.parent_ids,
-                    })
-                  }
+                    });
+                  }}
                 />
                 {!nativeProseGrowth && (
                   <div aria-hidden="true" className={styles.proseMirror}>
@@ -470,7 +531,7 @@ function DraftEditor({
                   action.kind === "chooseDraft"
                     ? t("scenes:workingDraft")
                     : t("scenes:versionNumber", {
-                        number: numbers.get(action.version.id),
+                        number: action.version.version_number,
                       }),
                 origin:
                   action.kind === "chooseDraft"

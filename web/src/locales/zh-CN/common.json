@@ -230,11 +230,11 @@
     "SavedAs": {
       "base": "存为调用底稿",
       "before_replace": "替换前存档",
-      "chosen": "已选定",
+      "chosen": "选定时保存",
       "conflict": "冲突时存档",
       "generated": "生成",
       "imported": "导入时存档",
-      "kept": "已留存"
+      "kept": "主动存下"
     },
     "LayoutChangeCode": {
       "break_added": "已添加场景分隔",

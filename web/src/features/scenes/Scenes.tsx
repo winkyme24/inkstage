@@ -490,7 +490,7 @@ export function Scenes() {
               </PrimaryAction>
             </div>
           </section>
-        ) : detail.error ? (
+        ) : detail.error && !detail.data ? (
           <ErrorState
             message={detail.error.message}
             retry={() => void detail.refetch()}
@@ -505,9 +505,39 @@ export function Scenes() {
             store={store}
             onPlan={() => show(detail.data!.id)}
             onSceneSaved={update}
+            sceneRefreshNotice={
+              detail.error && (
+                <Notice
+                  tone="warning"
+                  action={
+                    <QuietAction onClick={() => void detail.refetch()}>
+                      {t("common:retry")}
+                    </QuietAction>
+                  }
+                >
+                  {t("scenes:sceneRefreshFailed", {
+                    message: detail.error.message,
+                  })}
+                </Notice>
+              )
+            }
           />
         ) : (
           <>
+            {detail.error && (
+              <Notice
+                tone="warning"
+                action={
+                  <QuietAction onClick={() => void detail.refetch()}>
+                    {t("common:retry")}
+                  </QuietAction>
+                }
+              >
+                {t("scenes:sceneRefreshFailed", {
+                  message: detail.error.message,
+                })}
+              </Notice>
+            )}
             {outline.error && (
               <ErrorState
                 heading="h3"
@@ -582,7 +612,7 @@ export function Scenes() {
           onClose={() => setExportOpen(false)}
         />
       )}
-      {routeScene && detail.error && (
+      {routeScene && detail.error && !detail.data && (
         <Link to={scenePath(project.id)}>{t("scenes:back")}</Link>
       )}
     </ProjectPage>

@@ -35,13 +35,13 @@
 .sceneHeader button {
   color: var(--color-nav);
   background: var(--fill-transparent);
+  border-block-end: var(--scene-tab-border) solid var(--fill-transparent);
 }
 
 .workspace .sceneHeader button:is(:hover, [aria-pressed="true"]) {
   color: var(--color-nav-current);
   background: var(--color-header);
-  box-shadow: inset 0 calc(-1 * var(--scene-tab-border))
-    var(--color-nav-indicator);
+  border-block-end-color: var(--color-nav-indicator);
 }
 
 .sceneHeader button:focus-visible {
@@ -86,8 +86,6 @@
   fill: none;
   stroke: currentColor;
   stroke-width: var(--pattern-ruled-pen-stroke);
-  stroke-linecap: round;
-  stroke-linejoin: round;
 }
 
 .workspace > section:has(.editorBar),

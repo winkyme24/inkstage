@@ -230,11 +230,11 @@
     "SavedAs": {
       "base": "Saved as the base of a call",
       "before_replace": "Saved before replacement",
-      "chosen": "Chosen",
+      "chosen": "Saved when chosen",
       "conflict": "Saved from a conflict",
       "generated": "Generated",
       "imported": "Saved from an import",
-      "kept": "Kept"
+      "kept": "Saved by the author"
     },
     "LayoutChangeCode": {
       "break_added": "A scene break was added",

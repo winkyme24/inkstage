@@ -9001,11 +9001,16 @@
               }
             ],
             "title": "Unknown Cost Calls"
+          },
+          "version_number": {
+            "title": "Version Number",
+            "type": "integer"
           }
         },
         "required": [
           "id",
           "scene_id",
+          "version_number",
           "format",
           "source_version_id",
           "origin",
@@ -9167,11 +9172,16 @@
               }
             ],
             "title": "Unknown Cost Calls"
+          },
+          "version_number": {
+            "title": "Version Number",
+            "type": "integer"
           }
         },
         "required": [
           "id",
           "scene_id",
+          "version_number",
           "format",
           "source_version_id",
           "origin",

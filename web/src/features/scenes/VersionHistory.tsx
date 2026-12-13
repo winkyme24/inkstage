@@ -30,17 +30,15 @@ type VersionActions = {
   erase: (version: SceneVersion) => void;
 };
 
-export function versionNumbers(versions: SceneVersion[]) {
-  return new Map(
-    versions.map(({ id }, index) => [id, versions.length - index]),
-  );
-}
-
 export function ChosenMark({ children }: { children: string }) {
   return (
     <span className={styles.chosenMark}>
       <svg aria-hidden="true" viewBox="0 0 24 24">
-        <path d="M6 3h12v18l-6-4-6 4zM9 9l2 2 4-4" />
+        <path
+          d="M6 3h12v18l-6-4-6 4zM9 9l2 2 4-4"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
       </svg>
       {children}
     </span>
@@ -79,11 +77,17 @@ export function VersionHistory({
   });
   const versions = query.data ?? [];
   const open = versions.find(({ id }) => id === openId);
-  const numbers = versionNumbers(versions);
+  const numbers = new Map(
+    versions.map((version) => [version.id, version.version_number]),
+  );
+  const date = new Intl.DateTimeFormat(i18n.language, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
 
   function title(version: SceneVersion) {
     const number = t("scenes:versionNumber", {
-      number: numbers.get(version.id),
+      number: version.version_number,
     });
     return version.title
       ? t("scenes:numberAndTitle", { number, title: version.title })
@@ -130,6 +134,9 @@ export function VersionHistory({
                   <div className={styles.versionOrigin}>
                     {t(`common:codes.Origin.${version.origin}`)}
                   </div>
+                  <time dateTime={version.created_at}>
+                    {date.format(new Date(version.created_at))}
+                  </time>
                   {version.stop && <div>{t("scenes:unfinished")}</div>}
                 </>
               ),

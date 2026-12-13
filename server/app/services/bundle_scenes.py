@@ -182,7 +182,9 @@ async def export_scenes(
         return result
 
     omitted = 0
-    for row in sorted(rows, key=lambda item: (item.created_at, item.id)):
+    for row in sorted(
+        rows, key=lambda item: (item.scene_id, item.format, item.version_number or 0)
+    ):
         scene = output[row.scene_id]
         if row.erased_at is not None:
             continue
@@ -391,9 +393,11 @@ async def import_scenes(
                 version.source_version_id,
             )
             prepared.append((version, timestamp, parents, source_version))
+        version_counts = dict.fromkeys(VERSION_FORMATS, 0)
         for version, timestamp, parents, source_version in sorted(
             prepared, key=lambda item: item[0].format != "prose"
         ):
+            version_counts[version.format] += 1
             await versions[version.format].import_version(
                 row,
                 identifiers[version.id],
@@ -414,6 +418,7 @@ async def import_scenes(
                     and record.adaptation.chosen_version_id == version.id
                 ),
                 source_version_id=source_version,
+                version_number=version_counts[version.format],
             )
             version_count += 1
         chosen = reference(
