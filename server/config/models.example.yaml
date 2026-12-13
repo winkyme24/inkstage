@@ -10,8 +10,26 @@ tiers:
     - {provider: openai, model: "<model-id>"}
 # Optional role-specific candidates are tried before the tier defaults.
 roles: {}
-# Optional output token limits by provider and model ID. Unlisted models allow 8192.
-# output_limits:
-#   anthropic:
-#     "<model-id>": 32000
-output_limits: {}
+# Output token limits for the models in presets.yaml. Unlisted models allow 8192.
+output_limits:
+  anthropic:
+    # 2026-12-14 https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-haiku-5-5
+    claude-haiku-5-5: 128000
+    # 2026-12-14 https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5
+    claude-opus-5-5: 128000
+  openai:
+    # 2026-12-14 https://developers.openai.com/api/docs/models/gpt-6-luna
+    gpt-6-luna: 128000
+    # 2026-12-14 https://developers.openai.com/api/docs/models/gpt-6.3-astra
+    gpt-6.3-astra: 128000
+  openai_compatible:
+    # 2026-12-14 https://api-docs.deepseek.com/api/list-models/
+    deepseek-flash: 393216
+    # 2026-12-14 https://api-docs.deepseek.com/api/list-models/
+    deepseek-v4-pro: 393216
+    # 2026-12-14 https://docs.grok.com/developers/grok-4-7#at-a-glance
+    # xAI documents a shared 500,000-token context window as the ceiling.
+    grok-4.7: 500000
+    # 2026-12-14 https://aistudio.google.com/docs/models/gemini-4-hydrogen
+    # Applies to a single synchronous response through the compatibility endpoint.
+    gemini-4-hydrogen: 65536
