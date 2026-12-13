@@ -14,7 +14,7 @@ export function Notices({
 }) {
   const { t } = useTranslation();
   const actionable = notices.find((notice) => notice.undo);
-  const transient = notices.find((notice) => !notice.undo);
+  const transient = notices.find((notice) => !notice.undo && !notice.savedOn);
   const visible = [actionable, transient].filter(
     (notice) => notice !== undefined,
   );
