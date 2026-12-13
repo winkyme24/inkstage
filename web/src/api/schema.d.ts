@@ -673,7 +673,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Nodes */
+        /**
+         * List Nodes
+         * @description Return the live outline or one page of deletion roots and their subtrees.
+         */
         get: operations["list_nodes_api_projects__project_id__outline_nodes_get"];
         put?: never;
         /** Create Node */
@@ -1283,6 +1286,50 @@ export interface components {
             project_id: string;
             /** Text */
             text: string;
+        };
+        /** DeletedTreeNode */
+        DeletedTreeNode: {
+            /** Body */
+            body?: string | null;
+            /** Children */
+            children: components["schemas"]["DeletedTreeNode"][];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Deleted At
+             * Format: date-time
+             */
+            deleted_at: string;
+            /** Entities */
+            entities?: (components["schemas"]["ResolvedEntity"] | components["schemas"]["MissingEntity"])[];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Origin Item Id */
+            origin_item_id: string | null;
+            /** Parent Id */
+            parent_id: string | null;
+            /** Pinned */
+            pinned: boolean;
+            /** Position */
+            position: number | null;
+            /** Purpose */
+            purpose?: string | null;
+            /** Revision */
+            revision: number;
+            state: components["schemas"]["State"];
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
         };
         /** DroppedReference */
         DroppedReference: {
@@ -2493,8 +2540,6 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
-            /** Deleted At */
-            deleted_at?: string | null;
             /** Entities */
             entities?: (components["schemas"]["ResolvedEntity"] | components["schemas"]["MissingEntity"])[];
             /**
@@ -2537,6 +2582,8 @@ export interface components {
             gap: components["schemas"]["GapOutcome"] | null;
             gap_destination?: components["schemas"]["GapDestination"] | null;
             gap_parent: components["schemas"]["GapParent"] | null;
+            /** Unplaced Elsewhere Node Ids */
+            unplaced_elsewhere_node_ids?: string[];
         };
         /** UndoReport */
         UndoReport: {
@@ -2551,6 +2598,8 @@ export interface components {
             removed_entity_ids: string[];
             /** Removed Node Ids */
             removed_node_ids: string[];
+            /** Unplaced Elsewhere Node Ids */
+            unplaced_elsewhere_node_ids?: string[];
             /** Unplaced Node Ids */
             unplaced_node_ids: string[];
         };
@@ -4371,6 +4420,8 @@ export interface operations {
                 origin_item_id?: string | null;
                 /** @description Return only restorable outline deletions. */
                 deleted?: boolean;
+                offset?: number;
+                limit?: number;
             };
             header?: never;
             path: {
@@ -4386,7 +4437,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["OutlineTree"];
+                    "application/json": components["schemas"]["OutlineTree"] | components["schemas"]["DeletedTreeNode"][];
                 };
             };
             /** @description Validation Error */

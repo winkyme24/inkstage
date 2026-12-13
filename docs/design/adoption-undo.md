@@ -13,7 +13,7 @@
 >
 > 分三步做，每步一个 PR：先记账，再撤销，最后补上"撤销后再次采纳"所需的版本号处理。
 
-Status: **proposed**; approved when this PR is merged. Author: architect. Nothing here is implemented; tasks are cut from section 10 once it is merged.
+Status: **proposed**; approved when this PR is merged. Author: architect. Nothing here is implemented; tasks are cut from section 10 once it is merged. `scene-workbench.md` section 8 says what adoption and undo learn about scenes.
 
 All examples are invented (`AGENTS.md` rule 1).
 
@@ -65,7 +65,7 @@ Whether an item has been adopted is decided by the record, not by the item's `st
 | updated_at | |
 
 - At most one active adoption per item. Adoption and undo both run under the project lock, which is what enforces it; a partial unique index on `(item_id)` where `undone_at` is null backs it up on both databases. The task gives the index predicate for each dialect.
-- The table is not append-only: `undone_at` and `undo_report` are set once. Rows are never deleted.
+- The table is not append-only: `undone_at` and `undo_report` are set once. `effects` is written when the adoption is made and never changed afterwards, by anything. Rows are never deleted.
 - Identifiers inside `effects` have no foreign keys. They are resolved through the stores when an undo reads them, and a target that is missing or deleted reads as gone (`AGENTS.md` rule 3). There is one stated exception: the replaced gap is always soft-deleted, and the undo reads that deleted row, through the owner-scoped repository, in order to bring it back.
 
 ### Effects, for every adopting tool
@@ -78,6 +78,8 @@ An adoption is a fixed sequence of at most five kinds of step. The record keeps 
 | **Anchor fix asked for** (`fix_anchor`) | `justify`, `flesh_out`, `ground_emotion`, `free_question` on a node | node id; whether this adoption changed the state; if it did, `state_before` (`open` or `rough`) and the revision before and after | setting the state back, once no other active adoption asked for the same (section 4) |
 | **Open gap replaced** | every tool except `justify`, `flesh_out` and `ground_emotion`, when the anchor is a single unpinned `open` leaf and `fix_anchor` is not set | node id, its parent, and the live siblings just before and just after it, read **before** the adoption creates its own nodes (they are inserted directly before the gap and must not be recorded as its neighbour) | bringing the same row back (section 4) |
 | **Pieces placed** | `arrange` | per moved node, in the order applied: node id, revision before and after, `unplaced_order` before | making the node unplaced again |
+
+**A saved slot stays reserved.** While an adoption is active, the `unplaced_order` saved for each piece it placed counts as in use. A node that is created unplaced or becomes unplaced gets the next number after the highest in use, counting both the live unplaced nodes and these saved numbers. A saved number is therefore never given to another node, and no record ever needs correcting. The unplaced list is never renumbered: the range allows about 8 × 10¹² appends per project, and a request that would exceed it fails. This replaces the renumbering rule in Task 018, part 0.
 
 - An anchor that was already `fixed` is not changed by the adoption. The request is still recorded, with "changed: no", so that undoing an earlier adoption on the same anchor does not take the `fixed` state away from under this one.
 - Version 2 effects add the recorded parent and position for created nodes and placed pieces to distinguish moves from edits. An already-fixed anchor also records the revision observed at adoption. Version 1 effects remain readable. A revision mismatch without location metadata and an anchor with no usable revision are reported as `edited`.
@@ -125,10 +127,14 @@ So there is one ordering rule, and it is advice, not a refusal: **undo the later
 
 **Two adoptions replaced neighbouring gaps.** This is not a dependency: neither adoption changed anything the other created, so neither undo answers the 409 and the order does not matter. Each gap records the other place as a neighbour, in whatever form it had at the time, and the stand-in rule above finds that place again. Example: siblings G1, G2, R; adoption 1 replaces G1 with N1, adoption 2 replaces G2 with N2. Undo 1 first puts G1 before N2; undo 2 first puts G2 after N1; after both, in either order, the outline is G1, G2, R with both revisions unchanged.
 
+**A recorded neighbour came from an adoption that replaced no gap** (a bridge's node, a piece placed by `arrange`) **and that adoption was undone first.** Nothing stands in for such a node. The gap then returns by its old position (place 5): in the right place unless the siblings were renumbered in between, and reported as `restored_elsewhere` either way.
+
 ### What undo does
 1. **Created nodes** that are untouched are soft-deleted. A changed node stays, and so do its ancestors. A `replaced` node is left as it is, deleted, for the adoption that replaced it to bring back.
 2. **Created cards** are decided after the nodes. An untouched card is soft-deleted. A changed card stays; in particular a card that a kept node of this adoption still refers to stays.
-3. **Placed pieces** are handled in reverse order of application, so that a piece placed under another piece is dealt with first. An untouched piece becomes unplaced again with its earlier `unplaced_order`. A changed piece stays where the author has it.
+3. **Placed pieces** are handled in reverse order of application, so that a piece placed under another piece is dealt with first. An untouched piece becomes unplaced again with its saved number, which is free by the rule in section 3; it is then exactly where it was among the pieces that were there, and before every piece added since. A changed piece stays where the author has it.
+
+   Data written before that rule may hold an unplaced node that reused the saved number. The returning piece was there first: it keeps the number, and only the node that reused it moves, to a free number above it and below the next number in use. If there is no free number, if two returning pieces hold the same number, or if the record holds no number, the returning piece goes to the end of the unplaced list instead. Such a piece is listed in `unplaced_elsewhere_node_ids`, gets a new revision without equivalence, and the undo is not complete. Other nodes' numbers are never changed to make room.
 4. **The place itself** — the anchor's state and the replaced gap — is restored only when the undo is **complete for nodes**: every created node is now removed or was already gone. A `replaced` node is neither. If any node of the adoption is kept, the place stays as the adoption left it, because something still fills it.
    - **The anchor.** While another active adoption has a recorded `fix_anchor` request on the same node, the anchor keeps its state and the report says `shared`. When the last active adoption with such a request is undone, the state goes back to the `state_before` held by the record that changed it, provided the anchor is untouched since that change. An undone record can pass on its `state_before` only when its report says `shared`. A `kept` decision in that sequence takes precedence over a shared request because a partial undo deliberately left the anchor fixed.
    - **The gap** comes back as the same row with the same id. Its place is the first of these that applies:
@@ -136,7 +142,8 @@ So there is one ordering rule, and it is advice, not a refusal: **undo the later
      2. before its recorded later sibling, on the same condition;
      3. after the stand-in for its recorded earlier sibling;
      4. before the stand-in for its recorded later sibling;
-     5. as the last child of the recorded parent.
+     5. by its old position: before the first live child of the recorded parent whose `position` is greater than the one the gap's deleted row holds, in the present order; after all of them if none is greater;
+     6. as the last child of the recorded parent, if the deleted row holds no position.
 
      If the parent is gone, unplaced or at the depth limit, the gap comes back unplaced.
 
@@ -146,8 +153,10 @@ So there is one ordering rule, and it is advice, not a refusal: **undo the later
 
      A candidate that is itself not a live child is followed in the same two ways, each node at most once, so a chain of replacements and undos is followed to its end. Of several stand-ins, the last in the present order stands for an earlier sibling and the first for a later sibling. It does not matter whether the other adoption is active or undone.
 
-     **Recorded place.** Places 1 to 4 are the gap's recorded place, and so is place 5 when the parent has no other live child. The gap then keeps its revision and the report says `restored`. In every other case, including coming back unplaced, and when both neighbours were found (as they are or through stand-ins) but the earlier one now stands after the later one, the report says `restored_elsewhere`, the gap gets a new revision like any moved node, and the undo is not complete.
-5. The record gets `undone_at` and its report; the item's `state` goes back to `open`.
+     **Recorded place.** Places 1 to 4 are the gap's recorded place, and so is any place when the parent has no other live child. The gap then keeps its revision and the report says `restored`. Places 5 and 6 among other children are a best guess: the report says `restored_elsewhere`, the gap gets a new revision like any moved node, and the undo is not complete. The same holds when the gap comes back unplaced, and when both neighbours were found (as they are or through stand-ins) but the earlier one now stands after the later one.
+
+     **Why place 5 is only a guess.** Positions are not identities. Renumbering the siblings rewrites the live rows and leaves a deleted row's number as it was, and nothing records that it happened, so after a renumbering the old number may point to a different place. Undo cannot tell, so it never reports this place as exact.
+5. The record gets `undone_at` and its report; the item's `state` goes back to `open`. Stored undo reports carry `schema_version: 2` when writing the unplaced fallback list. A version 1 report, including a report without a version, reads with an empty list.
 
 ### When something was changed
 The first request carries no flag. If any effect is **changed**, nothing is done and the answer is `409 assist.adoption_edited`, whose `params` list everything that would be kept — nodes and cards — by kind and reason, with the replacing adoption's id for `replaced`. The preview of section 8 lists the same. The author then repeats the request with `keep_edited: true`: the untouched parts are reversed and the changed ones are kept. Kept nodes and cards are ordinary content from then on; they keep their `origin_item_id` as a note of where they came from.
@@ -175,7 +184,7 @@ What does not work without more: an undo that sets an anchor back from `fixed`, 
 - The **effective revision** of a node is `same_as_revision` if set, else `revision`. Manifests record effective revisions, and the adoption checks and the "untouched" tests of section 4 compare effective revisions.
 - `revision` itself never goes down, so no number is ever reused for different content.
 
-Until that column exists (build step 3), two things are stricter than necessary, and both are correct. Adopting again after an undo works for adoptions that neither fixed an anchor nor placed pieces, and answers `assist.anchor_changed` for the others. And undoing a later adoption that fixed an anchor or placed a piece gives that node a new revision, so an earlier adoption that created the node reports it as `edited`: stacked adoptions are fully reversible in every case only from step 3.
+Manifests saved before build step 3 remain valid: when they were written, a node's actual and effective revisions matched. An exact undo records the earlier effective revision while increasing the actual revision used by the outline edit endpoints. A gap restored elsewhere has no equivalence to its earlier revision. Downgrading to 0012 discards the equivalences and removes the report version tag so the older app can read the reports. After upgrading again, a run that depended on a discarded equivalence answers `assist.anchor_changed`.
 
 Other points:
 - After a partial undo, adopting again passes the same checks as any adoption. Where a kept node still sits in the span, or a replaced gap was not brought back, the anchor is not what the run saw and the answer is `assist.anchor_changed`; the author runs the tool again. Where the checks pass, a kept card is not reused: if the author sends the card again, a second card is created. The client should leave the card out of the request when the first one was kept.
@@ -212,7 +221,7 @@ Under `/api/projects/{project_id}/assist`. All error answers use the standard en
 - `POST /runs/{run_id}/items/{item_id}/adopt` — request unchanged. The response gains `adoption: {id, created_at}`.
 - `GET /adoptions` — newest first; filters `active` and `item_id`; paged. Each entry: `id`, `item_id`, `run_id` (null when the run is erased), `tool`, `created_at`, `undone_at`, and counts: `nodes_created`, `cards_created`, `pieces_placed`, `anchor_fixed`, `gap_replaced`.
 - `GET /adoptions/{id}` — the entry and the effect ids that resolve within the project, including soft-deleted rows. While it is active, the **preview** gives each resolved effect its status (`untouched`, `changed`, or `gone`) and says whether an undo now would be complete. A changed effect gives a reason (`edited`, `moved`, `has_children`, `referenced`, or `replaced` with the replacing adoption's id). The gap response reports its parent's status, distinguishing a top-level gap from a missing parent. For an undone record, the detail includes its report.
-- `POST /adoptions/{id}/undo` — body `{keep_edited?: bool}`, default false. `200` with the report: `removed_node_ids`, `removed_entity_ids`, `unplaced_node_ids`, `kept` (id, kind, reason), `anchor` (`restored`, `shared`, `kept`, `gone` or null) and `gap` (`restored`, `restored_elsewhere`, `kept`, `gone` or null), and `complete`.
+- `POST /adoptions/{id}/undo` — body `{keep_edited?: bool}`, default false. `200` with the report: `removed_node_ids`, `removed_entity_ids`, `unplaced_node_ids`, `unplaced_elsewhere_node_ids` (those of `unplaced_node_ids` that did not return to their saved slot), `kept` (id, kind, reason), `anchor` (`restored`, `shared`, `kept`, `gone` or null) and `gap` (`restored`, `restored_elsewhere`, `kept`, `gone` or null), and `complete`. The preview and confirmation response also show `unplaced_elsewhere_node_ids`.
   - `409 assist.adoption_edited` with `params.kept` when something was changed and `keep_edited` is false. The preview and the 409 both include the planned `anchor`, `gap`, `gap_destination`, and `complete` values for the undo. `gap_destination` is null if the gap will stay where it is or is gone. Otherwise it gives `unplaced`, `parent_id`, and the placement's `after_id` or `before_id`, and the successful report includes the same destination.
   - `409 assist.already_undone`.
 - `PATCH /runs/{run_id}/items/{item_id}` — as section 7.
@@ -225,6 +234,7 @@ All with the fake adapter and scripted outputs, on both databases.
 
 - **Record.** The gap's recorded siblings are never nodes of the same adoption. Each adopting tool writes exactly one record with the right effects: `bridge` into a span; `bridge` replacing an open gap; `justify`, `flesh_out` and `ground_emotion` with and without `fix_anchor`; an anchor already `fixed` records the request with `changed: false`; `enrich_cast` with its card, placed and unplaced; `import_outline`; `free_question` options; `arrange` with pieces and gaps; an `arrange` ordering with no moves writes a record with empty effects, blocks a second adoption of the item and can be undone. A failed adoption writes none. The tool-enumeration test of section 3. The stored `effects` and reports contain no text field.
 - **Full undo** restores the outline to what it was: same live node ids, same parents and sibling order, same states, the gap back with its id; the card gone; `arrange` pieces unplaced again in their earlier order.
+  A node created or made unplaced while an `arrange` adoption is active gets a number above every saved number; undoing several active `arrange` adoptions in any order, with new pieces and `enrich_cast` adoptions in between, restores the earlier order and reports `complete: true`; arrange, add pieces, arrange those, undo, adopt the same option again succeeds. Stored `effects` are byte-identical before and after every later operation. A reused number set up by hand: the returning piece goes first; without free space it goes to the end, is listed in `unplaced_elsewhere_node_ids` and the undo is not complete.
 - **Edits after adoption.** A created node edited; moved; given a child by the author; given children by a later adoption. A card edited; a card referred to by another node or card. An anchor edited after `fix_anchor`. A placed piece moved again, or given a child. In each case: `409` with the right ids and nothing changed; with `keep_edited` the changed things stay, the rest is reversed, and the place (anchor state, gap) is not restored while a node is kept.
 - **A card used by a kept node.** `enrich_cast` creates a card and two nodes that refer to it; the author rewrites one node. The preview and the `409` list that node as `edited` **and the card as `referenced`**. With `keep_edited` the edited node and the card stay, and the other node is removed. If instead both nodes are untouched, the undo removes the nodes and the card.
 - **Shared anchor.** Two adoptions fix the same anchor. Undoing either leaves it `fixed` and reports `shared`; undoing the other then sets the earlier state back. Both orders.

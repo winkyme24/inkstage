@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.api.projects import Limit, Offset
 from app.core.auth import CurrentUser
 from app.db.models.entities import Entity
 from app.db.models.outline import OutlineNode
@@ -71,11 +72,18 @@ class NodeDetail(NodeSummary):
     purpose: str | None
 
 
-class TreeNode(NodeSummary):
+class TreeNodeSummary(NodeSummary):
     body: str | None = None
     purpose: str | None = None
-    deleted_at: datetime | None = None
+
+
+class TreeNode(TreeNodeSummary):
     children: list["TreeNode"]
+
+
+class DeletedTreeNode(TreeNodeSummary):
+    deleted_at: datetime
+    children: list["DeletedTreeNode"]
 
 
 class OutlineTree(BaseModel):
@@ -100,21 +108,42 @@ async def detail(store: OutlineStore, node: OutlineNode) -> NodeDetail:
     return output
 
 
-def tree_node(
-    branch: OutlineBranch, entities: dict[str, Entity], *, bodies: bool
-) -> TreeNode:
-    node = branch.node
+def tree_values(
+    node: OutlineNode, entities: dict[str, Entity], *, bodies: bool
+) -> dict[str, object]:
     values = NodeSummary.model_validate(node).model_dump()
     if bodies:
         values.update(body=node.body, purpose=node.purpose)
-    if node.deleted_at is not None:
-        values["deleted_at"] = node.deleted_at
     values["entities"] = references(node, entities)
-    return TreeNode(
-        **values,
-        children=[
-            tree_node(child, entities, bodies=bodies) for child in branch.children
-        ],
+    return values
+
+
+def tree_node(
+    branch: OutlineBranch, entities: dict[str, Entity], *, bodies: bool
+) -> TreeNode:
+    return TreeNode.model_validate(
+        {
+            **tree_values(branch.node, entities, bodies=bodies),
+            "children": [
+                tree_node(child, entities, bodies=bodies) for child in branch.children
+            ],
+        }
+    )
+
+
+def deleted_tree_node(
+    branch: OutlineBranch, entities: dict[str, Entity], *, bodies: bool
+) -> DeletedTreeNode:
+    values = tree_values(branch.node, entities, bodies=bodies)
+    return DeletedTreeNode.model_validate(
+        {
+            **values,
+            "deleted_at": branch.node.deleted_at,
+            "children": [
+                deleted_tree_node(child, entities, bodies=bodies)
+                for child in branch.children
+            ],
+        }
     )
 
 
@@ -145,19 +174,23 @@ async def list_nodes(
     deleted: Annotated[
         bool, Query(description="Return only restorable outline deletions.")
     ] = False,
-) -> OutlineTree:
+    offset: Offset = 0,
+    limit: Limit = 50,
+) -> OutlineTree | list[DeletedTreeNode]:
+    """Return the live outline or one page of deletion roots and their subtrees."""
     if deleted:
         roots = [
             branch
             for branch in await store.trash()
             if origin_item_id is None or branch.node.origin_item_id == origin_item_id
         ]
-        tree = [branch for branch in roots if branch.node.position is not None]
-        unplaced = [branch for branch in roots if branch.node.position is None]
-        nodes = [node for branch in roots for node in branch.walk()]
-    else:
-        nodes = await store.list_nodes(origin_item_id=origin_item_id)
-        tree, unplaced = outline_tree(nodes, allow_orphans=origin_item_id is not None)
+        page = roots[offset : offset + limit]
+        entities = await store.resolve_entities(
+            node for branch in page for node in branch.walk()
+        )
+        return [deleted_tree_node(branch, entities, bodies=bodies) for branch in page]
+    nodes = await store.list_nodes(origin_item_id=origin_item_id)
+    tree, unplaced = outline_tree(nodes, allow_orphans=origin_item_id is not None)
     entities = await store.resolve_entities(nodes)
     return OutlineTree(
         tree=[tree_node(branch, entities, bodies=bodies) for branch in tree],
