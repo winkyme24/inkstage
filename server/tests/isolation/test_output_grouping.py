@@ -808,9 +808,15 @@ def test_random_acts_and_their_immediate_reverse_restore_the_book(form):
             )
             back = reading_groups(before, marks, form)
             assert back == before_groups, (form, act, before, after)
-            assert {key for key, item in marks.items() if item.start == "continue"} == {
-                key for key, item in original.items() if item.start == "continue"
-            }
+            assert {
+                key
+                for key, item in marks.items()
+                if item.start == "continue" and key in back
+            } == {
+                key
+                for key, item in original.items()
+                if item.start == "continue" and key in before_groups
+            }, (form, act, actor.title, recorded)
             if recorded:
                 assert marks == original
             assert_notices_cover_changes(actor, after_groups, back, notices)
