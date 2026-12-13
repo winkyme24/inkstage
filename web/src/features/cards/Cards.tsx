@@ -29,7 +29,7 @@ import {
   pageSize,
   pathFor,
 } from "./card-data";
-import type { Card, Kind } from "./card-data";
+import type { Card, DeletedCard, Kind } from "./card-data";
 import { cardKeys } from "./keys";
 import styles from "./Cards.module.css";
 
@@ -159,7 +159,7 @@ function KindGroup({
 
 type Action =
   | { kind: "delete"; card: Card }
-  | { kind: "restore"; card: Card }
+  | { kind: "restore"; card: Pick<DeletedCard, "id" | "name" | "revision"> }
   | { kind: "revision"; card: Card; revision: number };
 
 export function Cards() {

@@ -3,6 +3,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import event
 
 from app.db.models import Entity, OutlineNode, ProjectRule
 from app.services.assist.runs import project_runs, run_items
@@ -149,6 +150,37 @@ async def test_active_adoption_survives_manual_deletion_of_all_its_nodes(
         )
         assert deleted.status_code == 204
         assert await conflict(client, endpoint, "assist.already_adopted") == expected
+
+
+async def test_adoption_list_reads_only_run_and_item_identifiers(client, configured):
+    _, project_id, _, ai = configured
+    anchor = await make_node(client, project_id, "Anchor")
+    path, items = await proposal(client, configured, {"node_id": anchor})
+    response = await client.post(
+        item_path(path, items[1]), json={"nodes": [{"title": "Sample adopted node"}]}
+    )
+    assert response.status_code == 201
+    selections = []
+    engine = ai.meter.read.kw["bind"].sync_engine
+
+    def observe_select(_conn, _cursor, statement, *_args):
+        columns, _, rest = " ".join(statement.lower().split()).partition(" from ")
+        if rest.split(" ", 1)[0] in {"assist_runs", "assist_items"}:
+            selections.append(set(columns.removeprefix("select ").split(", ")))
+
+    event.listen(engine, "before_cursor_execute", observe_select)
+    try:
+        listed = await client.get(ADOPTIONS.format(project_id=project_id))
+    finally:
+        event.remove(engine, "before_cursor_execute", observe_select)
+    assert listed.status_code == 200
+    [adoption] = listed.json()
+    assert adoption["run_id"] == path.rsplit("/", 1)[1]
+    assert adoption["item_id"] == items[1]["id"]
+    assert selections == [
+        {"assist_items.id", "assist_items.run_id"},
+        {"assist_runs.id"},
+    ]
 
 
 async def test_nodes_cap_counts_nested_nodes(client, configured):
