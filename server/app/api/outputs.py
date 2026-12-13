@@ -1,0 +1,180 @@
+import json
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Query, Request, Response
+from pydantic import Field, StrictInt
+from starlette.concurrency import run_in_threadpool
+
+from app.core.auth import CurrentUser
+from app.core.i18n import translate
+from app.core.user_text import STORED_TEXT
+from app.db.session import SessionDependency, WriteSession, begin_read_snapshot
+from app.outputs.contracts import (
+    ExportOptions,
+    FileFormat,
+    OutputContext,
+    OutputInfo,
+    OutputReport,
+)
+from app.outputs.registry import file_output, output_modules
+from app.services.entity_data import StrictFields, invalid_field
+from app.services.output_data import (
+    LayoutChange,
+    LayoutMark,
+    LayoutOptions,
+    LayoutSettings,
+    OutputForm,
+)
+from app.services.output_layouts import Layout, OutputLayouts
+from app.services.projects import project_repository
+from app.services.scene_assembly import assemble_scenes
+from app.services.scenes import SceneStore
+
+router = APIRouter(prefix="/api")
+_project_outputs = "/projects/{project_id}/outputs/{form}"
+
+
+class LayoutRequest(StrictFields):
+    settings: LayoutOptions
+    marks: list[LayoutMark]
+    revision: Annotated[StrictInt, Field(ge=0, le=2**31 - 1)]
+
+
+class LayoutResponse(LayoutRequest):
+    layout_changes: list[LayoutChange]
+
+
+def layout_response(layout: Layout, changes: list[LayoutChange]) -> LayoutResponse:
+    return LayoutResponse(
+        settings=LayoutOptions.model_validate(
+            layout.settings.model_dump(exclude={"handoffs"}), context=STORED_TEXT
+        ),
+        marks=layout.marks,
+        revision=layout.revision,
+        layout_changes=changes,
+    )
+
+
+@router.get("/outputs")
+async def list_outputs(user: CurrentUser) -> list[OutputInfo]:
+    return output_modules()
+
+
+@router.get(_project_outputs + "/layout")
+async def read_layout(
+    project_id: UUID, form: OutputForm, user: CurrentUser, session: SessionDependency
+) -> LayoutResponse:
+    await begin_read_snapshot(session)
+    project = await project_repository(session, user.id).get(project_id)
+    return layout_response(await OutputLayouts(session, project).get(form), [])
+
+
+@router.put(_project_outputs + "/layout")
+async def save_layout(
+    project_id: UUID,
+    form: OutputForm,
+    data: LayoutRequest,
+    user: CurrentUser,
+    session: WriteSession,
+) -> LayoutResponse:
+    project = await project_repository(session, user.id).get(
+        project_id, for_update=True
+    )
+    layout, changes = await OutputLayouts(session, project).save(
+        form, LayoutSettings(**data.settings.model_dump()), data.marks, data.revision
+    )
+    return layout_response(layout, changes)
+
+
+async def read_context(
+    project_id: UUID,
+    form: OutputForm,
+    request: Request,
+    user: CurrentUser,
+    session: SessionDependency,
+) -> OutputContext:
+    await begin_read_snapshot(session)
+    project = await project_repository(session, user.id).get(project_id)
+    layout = await OutputLayouts(session, project).get(form)
+    assembly = await assemble_scenes(
+        SceneStore(session, project),
+        include_text=True,
+        format="prose" if form == "novel" else "screenplay",
+    )
+    context = OutputContext(
+        user.id,
+        project.id,
+        project.name,
+        form,
+        layout.settings,
+        tuple(layout.marks),
+        assembly,
+        translate(request.app.state.messages, "export.scene_unplaced", user.locale, {}),
+    )
+    await session.commit()
+    return context
+
+
+@router.get(_project_outputs + "/report")
+async def output_report(
+    project_id: UUID,
+    form: OutputForm,
+    request: Request,
+    user: CurrentUser,
+    session: SessionDependency,
+) -> OutputReport:
+    output = file_output(form)
+    context = await read_context(project_id, form, request, user, session)
+    return await run_in_threadpool(output.report, context)
+
+
+@router.get(
+    _project_outputs + "/export",
+    response_class=Response,
+    responses={
+        200: {
+            "content": {
+                "text/plain": {"schema": {"type": "string", "format": "binary"}},
+                "text/markdown": {"schema": {"type": "string", "format": "binary"}},
+                "application/zip": {"schema": {"type": "string", "format": "binary"}},
+            },
+            "headers": {
+                "Inkstage-Output-Report": {
+                    "schema": {"type": "string"},
+                    "description": "JSON counts from the output report.",
+                },
+                "Content-Disposition": {"schema": {"type": "string"}},
+            },
+        },
+    },
+)
+async def export_output(
+    project_id: UUID,
+    form: OutputForm,
+    request: Request,
+    user: CurrentUser,
+    session: SessionDependency,
+    format: Annotated[FileFormat, Query()],
+    first: Annotated[int | None, Query(alias="from", ge=1)] = None,
+    last: Annotated[int | None, Query(alias="to", ge=1)] = None,
+    split: bool = False,
+) -> Response:
+    output = file_output(form)
+    if format not in output.info.formats:
+        raise invalid_field("query.format", "export_format")
+    context = await read_context(project_id, form, request, user, session)
+    rendered = await run_in_threadpool(
+        output.render, context, format, ExportOptions(first, last, split)
+    )
+    return Response(
+        rendered.content,
+        media_type=rendered.media_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="{rendered.filename}"',
+            "Cache-Control": "private, no-store",
+            "Inkstage-Output-Report": json.dumps(
+                rendered.report.counts(), separators=(",", ":")
+            ),
+        },
+    )

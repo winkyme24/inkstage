@@ -1,0 +1,160 @@
+import asyncio
+import json
+from threading import Event
+from uuid import UUID
+
+from app.api import outputs
+from tests.accounts.test_auth import login
+from tests.isolation.test_assist import configured as configured
+from tests.isolation.test_isolation import OUTPUT_ROUTES, OUTPUTS_PATH, create_project
+from tests.isolation.test_scene_api import make_scene, path, send
+
+
+def novel_path(project):
+    return OUTPUTS_PATH.format(project_id=project, form="novel")
+
+
+async def choose(client, project, scene, text):
+    endpoint = f"{path(project)}/{scene['id']}"
+    await send(client, "PUT", f"{endpoint}/draft", json={"revision": 0, "text": text})
+    version = await send(
+        client, "POST", f"{endpoint}/versions", status=201, json={"draft_revision": 1}
+    )
+    await send(client, "PUT", f"{endpoint}/chosen", json={"version_id": version["id"]})
+
+
+async def test_registry_layout_export_and_isolation(
+    client, configured, account_factory, caplog
+):
+    project = configured[1]
+    registry = await send(client, "GET", "/api/outputs")
+    assert [(item["id"], item["formats"]) for item in registry] == [
+        ("novel", ["txt", "markdown"]),
+        ("screenplay", []),
+    ]
+    endpoint = novel_path(project)
+    scene = await make_scene(client, project, "Example title", placed=True)
+    await choose(client, project, scene, "Invented chosen text\n\n    deeper")
+    await send(
+        client,
+        "PUT",
+        f"{path(project)}/{scene['id']}/draft",
+        json={"revision": 1, "text": "Invented unsaved draft"},
+    )
+    layout = await send(client, "GET", f"{endpoint}/layout")
+    assert layout["revision"] == 0
+    assert "handoffs" not in layout["settings"]
+    layout["settings"]["paragraph_indent"] = False
+    write = {
+        "settings": layout["settings"],
+        "revision": 0,
+        "marks": [
+            {"scene_id": scene["id"], "start": "chapter", "heading": "Exact heading"}
+        ],
+    }
+    saved = await send(client, "PUT", f"{endpoint}/layout", json=write)
+    assert saved["revision"] == 1
+    assert await send(client, "GET", f"{endpoint}/layout") == saved
+    await send(client, "PUT", f"{endpoint}/layout", status=409, json=write)
+
+    other_project = await create_project(client)
+    other_scene = await make_scene(client, other_project, placed=True)
+    wrong_mark = {**write, "revision": 1, "marks": [{"scene_id": other_scene["id"]}]}
+    await send(client, "PUT", f"{endpoint}/layout", status=422, json=wrong_mark)
+    assert (await send(client, "GET", f"{endpoint}/layout"))["revision"] == 1
+
+    report = await send(client, "GET", f"{endpoint}/report")
+    assert report["draft_differs"] == [scene["id"]]
+    assert report["chapters"] == [
+        {
+            "scene_id": scene["id"],
+            "characters": len("Invented chosen text\n\n    deeper"),
+        }
+    ]
+    assert "Invented" not in json.dumps(report)
+    download = await client.get(f"{endpoint}/export", params={"format": "txt"})
+    assert download.status_code == 200
+    assert download.content.endswith(
+        b"Exact heading\r\nInvented chosen text\r\n\r\n    deeper\r\n"
+    )
+    assert download.headers["cache-control"] == "private, no-store"
+    assert json.loads(download.headers["Inkstage-Output-Report"]) == {
+        key: len(value) if isinstance(value, list) else value
+        for key, value in report.items()
+    }
+    assert "Invented unsaved draft" not in download.text
+    assert "Invented chosen text" not in caplog.text
+    assert "Exact heading" not in caplog.text
+    await send(
+        client,
+        "GET",
+        f"{endpoint}/export",
+        params={"format": "txt", "from": 2},
+        status=422,
+    )
+    screenplay = OUTPUTS_PATH.format(project_id=project, form="screenplay")
+    assert (await send(client, "GET", f"{screenplay}/layout"))["revision"] == 0
+    await send(
+        client, "GET", f"{screenplay}/export", params={"format": "txt"}, status=404
+    )
+
+    other = await account_factory()
+    client.cookies.clear()
+    await login(client, other.email)
+    for method, template in OUTPUT_ROUTES:
+        options = {}
+        if method == "PUT":
+            options["json"] = write
+        elif template.endswith("/export"):
+            options["params"] = {"format": "txt"}
+        await send(
+            client,
+            method,
+            template.format(project_id=project, form="novel"),
+            status=404,
+            **options,
+        )
+
+
+async def test_export_runs_through_registry_without_blocking_health(
+    client,
+    configured,
+    monkeypatch,
+):
+    project = configured[1]
+    endpoint = novel_path(project)
+    scene = await make_scene(client, project, placed=True)
+    await choose(client, project, scene, "Invented body")
+    actual = outputs.file_output("novel")
+    loop = asyncio.get_running_loop()
+    started = asyncio.Event()
+    release = Event()
+    calls = []
+
+    class RecordedOutput:
+        info = actual.info
+
+        def render(self, ctx, format, options):
+            assert type(ctx.project_id) is UUID
+            assert str(ctx.project_id) == str(project)
+            assert not hasattr(ctx, "session")
+            assert ctx.assembly.scenes[0].text == "Invented body"
+            calls.append(ctx.form)
+            loop.call_soon_threadsafe(started.set)
+            assert release.wait(timeout=8)
+            return actual.render(ctx, format, options)
+
+    monkeypatch.setattr(outputs, "file_output", lambda form: RecordedOutput())
+    download = asyncio.create_task(
+        client.get(f"{endpoint}/export", params={"format": "txt"})
+    )
+    try:
+        await asyncio.wait_for(started.wait(), timeout=6)
+        healthy = await asyncio.wait_for(client.get("/api/health"), timeout=3)
+        assert healthy.status_code == 200
+        assert not download.done()
+    finally:
+        release.set()
+        response = await download
+    assert response.status_code == 200
+    assert calls == ["novel"]

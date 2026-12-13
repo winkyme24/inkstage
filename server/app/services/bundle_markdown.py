@@ -1,4 +1,3 @@
-import re
 from collections import defaultdict
 from collections.abc import Iterator
 from typing import Any
@@ -10,16 +9,7 @@ from app.services.bundle_export import Export
 from app.services.entities import references
 from app.services.entity_data import CharacterData
 from app.services.scene_assembly import Assembly, AssemblyScene
-
-INLINE_MARKDOWN = re.compile(r"([\x60*_\[<])")
-BLOCK_MARKER = re.compile(r"^([ \t]*)([#\-+>])")
-ORDERED_MARKER = re.compile(r"^([ \t]*[0-9]+)([.)])(?=[ \t]|$)")
-
-
-def escape_line(value: str) -> str:
-    value = INLINE_MARKDOWN.sub(r"\\\1", value)
-    value = BLOCK_MARKER.sub(r"\1\\\2", value)
-    return ORDERED_MARKER.sub(r"\1\\\2", value)
+from app.services.text_markdown import escape_line, markdown_paragraphs
 
 
 def one_line(value: str) -> str:
@@ -217,7 +207,7 @@ def scene_markdown(
         if scene.text is None:
             lines.extend([f"*{label('scene_not_chosen')}*", ""])
         else:
-            lines.extend([scene.text, ""])
+            lines.extend(["\n\n".join(markdown_paragraphs(scene.text)), ""])
 
     if assembly.scenes:
         lines.extend([f"## {label('scenes')}", ""])

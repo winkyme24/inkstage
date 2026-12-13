@@ -1,0 +1,102 @@
+from dataclasses import dataclass
+from typing import Literal, Protocol
+from uuid import UUID
+
+from pydantic import BaseModel, Field
+
+from app.services.output_data import LayoutMark, LayoutSettings, OutputForm
+from app.services.scene_assembly import Assembly, AssemblyReport
+
+type FileFormat = Literal["txt", "markdown"]
+
+
+class OutputInfo(BaseModel):
+    id: OutputForm
+    feature: str | None = None
+    inputs: tuple[str, ...] = ("scenes", "layout")
+    capabilities: tuple[Literal["text"], ...] = ("text",)
+    formats: tuple[FileFormat, ...] = ()
+
+
+@dataclass(frozen=True)
+class OutputContext:
+    """Owner-scoped read snapshot, detached before rendering."""
+
+    user_id: UUID
+    project_id: UUID
+    project_name: str
+    form: OutputForm
+    settings: LayoutSettings
+    marks: tuple[LayoutMark, ...]
+    assembly: Assembly
+    unplaced_heading: str
+
+
+@dataclass(frozen=True)
+class ExportOptions:
+    first: int | None = None
+    last: int | None = None
+    split: bool = False
+
+
+class NumberNotice(BaseModel):
+    scene_id: UUID
+    kind: Literal["chapter", "volume"]
+    reason: Literal["repeated", "skipped"]
+    expected: int
+    actual: int
+
+
+class PunctuationNotice(BaseModel):
+    scene_id: UUID
+    half_width: int
+    straight_quotes: int
+    ellipses: int
+    dashes: int
+
+
+class RemovedCharacters(BaseModel):
+    field: str
+    scene_id: UUID | None = None
+    count: int
+
+
+class ChapterLength(BaseModel):
+    scene_id: UUID
+    characters: int
+
+
+class OutputReport(AssemblyReport):
+    left_out: list[UUID] = Field(default_factory=list)
+    stranded_marks: list[UUID] = Field(default_factory=list)
+    empty_volumes: list[UUID] = Field(default_factory=list)
+    empty_chapters: list[UUID] = Field(default_factory=list)
+    heading_numbers: list[NumberNotice] = Field(default_factory=list)
+    punctuation: list[PunctuationNotice] = Field(default_factory=list)
+    removed_characters: list[RemovedCharacters] = Field(default_factory=list)
+    chapters: list[ChapterLength] = Field(default_factory=list)
+    characters: int = 0
+
+    def counts(self) -> dict[str, int]:
+        return {
+            field: len(value) if isinstance(value, list) else value
+            for field, value in self
+        }
+
+
+@dataclass(frozen=True)
+class RenderedOutput:
+    content: bytes
+    media_type: str
+    filename: str
+    report: OutputReport
+
+
+class FileOutput(Protocol):
+    info: OutputInfo
+
+    def report(self, ctx: OutputContext) -> OutputReport: ...
+
+    def render(
+        self, ctx: OutputContext, format: FileFormat, options: ExportOptions
+    ) -> RenderedOutput: ...

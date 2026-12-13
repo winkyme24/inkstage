@@ -66,7 +66,7 @@ class Handoff(StrictFields):
         }
 
 
-class LayoutSettings(StrictFields):
+class LayoutOptions(StrictFields):
     schema_version: Literal[1] = 1
     title: UserText | None = None
     author: UserText = ""
@@ -82,6 +82,9 @@ class LayoutSettings(StrictFields):
     empty_line_between_paragraphs: bool = False
     missing_text: Literal["placeholder", "omit"] = "placeholder"
     text_encoding: Literal["utf-8", "gb18030"] = "utf-8"
+
+
+class LayoutSettings(LayoutOptions):
     # Remember the exact handoff so undo survives a restart or a bundle round trip.
     handoffs: list[Handoff] = Field(default_factory=list)
 

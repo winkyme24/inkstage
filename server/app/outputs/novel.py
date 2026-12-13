@@ -1,0 +1,364 @@
+import re
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from io import BytesIO, StringIO
+from uuid import UUID
+from zipfile import ZIP_DEFLATED, ZipFile
+
+from app.outputs.contracts import (
+    ChapterLength,
+    ExportOptions,
+    FileFormat,
+    OutputContext,
+    OutputInfo,
+    OutputReport,
+    PunctuationNotice,
+    RemovedCharacters,
+    RenderedOutput,
+)
+from app.outputs.headings import HeadingCounter
+from app.services.entity_data import invalid_field
+from app.services.output_data import LayoutSettings, ReadingScene
+from app.services.output_grouping import chapters
+from app.services.scene_assembly import AssemblyScene
+from app.services.text_markdown import (
+    escape_line,
+    file_text,
+    markdown_paragraphs,
+    text_lines,
+)
+
+_HAN = r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\U00020000-\U000323af]"
+_HALF_WIDTH = re.compile(rf"(?<={_HAN})[,.?!:;()]|[,.?!:;()](?={_HAN})")
+
+
+@dataclass
+class NovelChapter:
+    id: UUID
+    heading: str
+    volume: tuple[UUID, str] | None
+    scenes: list[AssemblyScene] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class NovelPlan:
+    chapters: list[NovelChapter]
+    unplaced: list[AssemblyScene]
+    report: OutputReport
+
+
+def analyse(ctx: OutputContext) -> NovelPlan:
+    settings = ctx.settings
+    report = OutputReport(**ctx.assembly.report.model_dump())
+    marks = {mark.scene_id: mark for mark in ctx.marks}
+    scenes = ctx.assembly.scenes
+    groups = chapters(
+        [ReadingScene(scene.id, scene.title) for scene in scenes if scene.placed],
+        marks,
+        "novel",
+    )
+    live_ids = ctx.assembly.titles.keys()
+    transferred = {item.original.scene_id for item in settings.handoffs if item.chapter}
+    transferred_volumes = {
+        item.original.scene_id
+        for item in settings.handoffs
+        if any(
+            transfer.after.start == "volume"
+            and (group := groups.get(transfer.after.scene_id)) is not None
+            and group.volume == transfer.after.scene_id
+            for transfer in item.transfers
+        )
+    }
+    report.left_out = [
+        scene_id
+        for scene_id in live_ids
+        if (mark := marks.get(scene_id)) and mark.left_out
+    ]
+    report.stranded_marks = [
+        mark.scene_id
+        for mark in ctx.marks
+        if mark.scene_id not in live_ids
+        and (
+            mark.start in {"chapter", "volume"}
+            or (
+                mark.start is None
+                and any(
+                    value is not None
+                    for value in (mark.heading, mark.title, mark.numbered)
+                )
+            )
+        )
+        and mark.scene_id not in transferred
+    ]
+    report.empty_volumes = [
+        mark.scene_id
+        for mark in ctx.marks
+        if mark.start == "volume"
+        and mark.scene_id not in groups
+        and mark.scene_id not in transferred_volumes
+    ]
+
+    def check_text(value: str, field_name: str, scene_id: UUID | None = None) -> int:
+        removed = value.count("\ufffe") + value.count("\uffff")
+        if removed:
+            report.removed_characters.append(
+                RemovedCharacters(field=field_name, scene_id=scene_id, count=removed)
+            )
+        return len(value) - removed
+
+    for name, value in (
+        ("title", settings.title if settings.title is not None else ctx.project_name),
+        ("author", settings.author),
+        ("synopsis", settings.synopsis),
+        ("note", settings.note),
+        *(("imported_front_matter", text) for text in settings.imported_front_matter),
+    ):
+        check_text(value, name)
+
+    chapter_count = HeadingCounter(
+        "chapter", settings.chapter_word, settings.numerals, settings.starting_number
+    )
+    volume_count = HeadingCounter("volume", settings.volume_word, settings.numerals, 1)
+    volumes: dict[UUID, tuple[UUID, str]] = {}
+    by_id: dict[UUID, NovelChapter] = {}
+    lengths: dict[UUID, int] = {}
+    has_text: set[UUID] = set()
+    unplaced: list[AssemblyScene] = []
+    for scene in scenes:
+        mark = marks.get(scene.id)
+        if mark and mark.left_out:
+            continue
+        length = 0
+        if scene.text is not None:
+            length = check_text(scene.text, "text", scene.id)
+            report.characters += length
+            counts = PunctuationNotice(
+                scene_id=scene.id,
+                half_width=sum(1 for _ in _HALF_WIDTH.finditer(scene.text)),
+                straight_quotes=scene.text.count('"') + scene.text.count("'"),
+                ellipses=scene.text.count("...") + scene.text.count("。。。"),
+                dashes=scene.text.count("--"),
+            )
+            if (
+                counts.half_width
+                or counts.straight_quotes
+                or counts.ellipses
+                or counts.dashes
+            ):
+                report.punctuation.append(counts)
+        if not scene.placed:
+            check_text(scene.title, "scene_title", scene.id)
+            unplaced.append(scene)
+            continue
+        group = groups[scene.id]
+        if group.first == scene.id:
+            if group.volume == scene.id and mark:
+                heading = volume_count.heading(
+                    scene.id,
+                    mark.volume_heading,
+                    mark.volume_title or scene.title,
+                    mark.volume_numbered,
+                    report.heading_numbers,
+                )
+                check_text(heading, "volume_heading", scene.id)
+                volumes[scene.id] = (scene.id, heading)
+            heading = chapter_count.heading(
+                scene.id,
+                mark.heading if mark else None,
+                (mark.title if mark else None) or scene.title,
+                mark.numbered if mark else None,
+                report.heading_numbers,
+            )
+            check_text(heading, "chapter_heading", scene.id)
+            by_id[scene.id] = NovelChapter(
+                scene.id,
+                heading,
+                volumes.get(group.volume) if group.volume is not None else None,
+            )
+            lengths[scene.id] = 0
+        by_id[group.first].scenes.append(scene)
+        lengths[group.first] += length
+        if length:
+            has_text.add(group.first)
+        if scene.text is None and settings.missing_text == "placeholder":
+            check_text(scene.title, "scene_title", scene.id)
+    report.empty_chapters = [scene_id for scene_id in by_id if scene_id not in has_text]
+    report.chapters = [
+        ChapterLength(scene_id=scene_id, characters=length)
+        for scene_id, length in lengths.items()
+    ]
+    return NovelPlan(list(by_id.values()), unplaced, report)
+
+
+class BookWriter:
+    def __init__(self, format: FileFormat, settings: LayoutSettings) -> None:
+        self.markdown = format == "markdown"
+        self.settings = settings
+        self.buffer = StringIO()
+        self.started = False
+        self.previous_paragraph = False
+
+    def add(self, lines: Iterable[str], separator: str) -> None:
+        for line in lines:
+            if self.started:
+                self.buffer.write(separator)
+            self.started = True
+            self.buffer.write(line)
+
+    def heading(self, heading: str, level: int) -> None:
+        lines = text_lines(file_text(heading))
+        if self.markdown:
+            self.add(
+                [
+                    f"{'#' * level} {escape_line(lines[0])}",
+                    *markdown_paragraphs_tail(lines),
+                ],
+                "\n\n",
+            )
+        else:
+            self.add(["\r\n".join(lines)], "\r\n\r\n")
+        self.previous_paragraph = False
+
+    def text(self, text: str, *, indent: bool) -> None:
+        if self.markdown:
+            self.add(markdown_paragraphs(text, indent=indent), "\n\n")
+        else:
+            for line in text_lines(file_text(text)):
+                prefix = (
+                    "\u3000\u3000" if indent and line and not line[0].isspace() else ""
+                )
+                add_space = (
+                    bool(line)
+                    and self.previous_paragraph
+                    and self.settings.empty_line_between_paragraphs
+                )
+                self.add([prefix + line], "\r\n\r\n" if add_space else "\r\n")
+                self.previous_paragraph = bool(line)
+
+    def break_scene(self) -> None:
+        scene_break = self.settings.scene_break
+        if scene_break == "mark":
+            self.text("※", indent=False)
+            self.previous_paragraph = False
+        elif scene_break == "empty_line":
+            self.text("", indent=False)
+
+    def finish(self) -> bytes:
+        newline = "\n" if self.markdown else "\r\n"
+        encoding = "utf-8" if self.markdown else self.settings.text_encoding
+        return (self.buffer.getvalue() + newline).encode(encoding)
+
+
+def markdown_paragraphs_tail(lines: list[str]) -> Iterable[str]:
+    if len(lines) > 1:
+        yield from markdown_paragraphs("\n".join(lines[1:]))
+
+
+class NovelOutput:
+    info = OutputInfo(id="novel", formats=("txt", "markdown"))
+
+    def report(self, ctx: OutputContext) -> OutputReport:
+        return analyse(ctx).report
+
+    def render(
+        self, ctx: OutputContext, format: FileFormat, options: ExportOptions
+    ) -> RenderedOutput:
+        plan = analyse(ctx)
+        chapters_to_export = plan.chapters
+        ranged = options.first is not None or options.last is not None
+        if ranged:
+            first = options.first if options.first is not None else 1
+            last = options.last if options.last is not None else len(plan.chapters)
+            if not 1 <= first <= last <= len(plan.chapters):
+                raise invalid_field("query.from", "export_range")
+            chapters_to_export = plan.chapters[first - 1 : last]
+        unplaced = [] if ranged else plan.unplaced
+        if options.split:
+            if format != "txt":
+                raise invalid_field("query.split", "export_format")
+            archive = BytesIO()
+            with ZipFile(archive, "w", compression=ZIP_DEFLATED) as files:
+                previous_volume = None
+                for index, chapter in enumerate(chapters_to_export, 1):
+                    files.writestr(
+                        f"chapter-{index:04}.txt",
+                        render_book(
+                            ctx,
+                            format,
+                            [chapter],
+                            unplaced if index == len(chapters_to_export) else [],
+                            front=index == 1,
+                            previous_volume=previous_volume,
+                        ),
+                    )
+                    previous_volume = chapter.volume[0] if chapter.volume else None
+                if not chapters_to_export:
+                    files.writestr("novel.txt", render_book(ctx, format, [], unplaced))
+            return RenderedOutput(
+                archive.getvalue(), "application/zip", "novel.zip", plan.report
+            )
+        media = (
+            "text/markdown; charset=utf-8"
+            if format == "markdown"
+            else f"text/plain; charset={ctx.settings.text_encoding}"
+        )
+        filename = "novel.md" if format == "markdown" else "novel.txt"
+        return RenderedOutput(
+            render_book(ctx, format, chapters_to_export, unplaced),
+            media,
+            filename,
+            plan.report,
+        )
+
+
+def render_book(
+    ctx: OutputContext,
+    format: FileFormat,
+    selected: list[NovelChapter],
+    unplaced: list[AssemblyScene],
+    *,
+    front: bool = True,
+    previous_volume: UUID | None = None,
+) -> bytes:
+    settings = ctx.settings
+    writer = BookWriter(format, settings)
+    if front:
+        writer.heading(
+            settings.title if settings.title is not None else ctx.project_name, 1
+        )
+        for text in (
+            settings.author,
+            settings.synopsis,
+            settings.note,
+            *settings.imported_front_matter,
+        ):
+            if text:
+                writer.text(text, indent=False)
+    marks = {mark.scene_id: mark for mark in ctx.marks}
+    last_volume = previous_volume
+    for chapter in selected:
+        if chapter.volume is not None and chapter.volume[0] != last_volume:
+            last_volume, heading = chapter.volume
+            writer.heading(heading, 2)
+        writer.heading(chapter.heading, 3 if chapter.volume else 2)
+        written = False
+        for scene in chapter.scenes:
+            scene_text = scene.text
+            if scene_text is None:
+                if settings.missing_text == "omit":
+                    continue
+                scene_text = f"【此处缺：{scene.title}】"
+            mark = marks.get(scene.id)
+            if written and (mark is None or mark.start != "continue"):
+                writer.break_scene()
+            writer.text(
+                scene_text, indent=settings.paragraph_indent and scene.text is not None
+            )
+            written = True
+    if unplaced:
+        writer.heading(ctx.unplaced_heading, 2)
+        for scene in unplaced:
+            writer.heading(scene.title, 3)
+            if scene.text is not None:
+                writer.text(scene.text, indent=settings.paragraph_indent)
+    return writer.finish()
