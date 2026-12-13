@@ -1739,6 +1739,8 @@ export interface components {
              * Format: date-time
              */
             deleted_at: string;
+            /** Effective Revision */
+            effective_revision?: number | null;
             /** Entities */
             entities?: (components["schemas"]["ResolvedEntity"] | components["schemas"]["MissingEntity"])[];
             /**
@@ -2036,7 +2038,7 @@ export interface components {
             name: components["schemas"]["Title"];
         };
         /** @enum {string} */
-        FileFormat: "txt" | "markdown";
+        FileFormat: "txt" | "markdown" | "docx" | "epub";
         /** @enum {string} */
         FindingCheck: "logic" | "motive" | "knowledge" | "setting" | "providence" | "thread" | "earned";
         /** FindingContent */
@@ -2418,6 +2420,8 @@ export interface components {
         /** MetaResponse */
         MetaResponse: {
             default_locale: components["schemas"]["Locale"];
+            /** Official Prices As Of */
+            official_prices_as_of?: string | null;
             /** Public Url */
             public_url: string | null;
             /** Setup Required */
@@ -2603,6 +2607,11 @@ export interface components {
             title?: string | null;
             /** @default 卷 */
             volume_word: components["schemas"]["VolumeWord"];
+            /**
+             * Word Chapter Page Break
+             * @default true
+             */
+            word_chapter_page_break: boolean;
         };
         /** NumberNotice */
         NumberNotice: {
@@ -2726,12 +2735,7 @@ export interface components {
         OutputForm: "novel" | "screenplay";
         /** OutputInfo */
         OutputInfo: {
-            /**
-             * Capabilities
-             * @default [
-             *       "text"
-             *     ]
-             */
+            /** Capabilities */
             capabilities: components["schemas"]["OutputCapability"][];
             /** Feature */
             feature?: string | null;
@@ -2741,12 +2745,12 @@ export interface components {
              */
             formats: components["schemas"]["FileFormat"][];
             id: components["schemas"]["OutputForm"];
-            /**
-             * Inputs
-             * @default []
-             */
-            inputs: string[];
+            /** Inputs */
+            inputs: components["schemas"]["OutputInput"][];
+            text_format: components["schemas"]["VersionFormat"];
         };
+        /** @enum {string} */
+        OutputInput: "scenes" | "layout";
         /** OutputReport */
         OutputReport: {
             /** Chapters */
@@ -2841,6 +2845,8 @@ export interface components {
             call_id: string;
             /** Cost Usd */
             cost_usd: string | null;
+            /** Proxy Reached */
+            proxy_reached?: boolean | null;
             stop_reason: components["schemas"]["StopReason"];
             /** Text */
             text: string;
@@ -3698,6 +3704,8 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Effective Revision */
+            effective_revision?: number | null;
             /** Entities */
             entities?: (components["schemas"]["ResolvedEntity"] | components["schemas"]["MissingEntity"])[];
             /**
@@ -6035,6 +6043,8 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/epub+zip": string;
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": string;
                     "application/zip": string;
                     "text/markdown": string;
                     "text/plain": string;

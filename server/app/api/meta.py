@@ -1,4 +1,5 @@
 import tomllib
+from datetime import date
 from importlib.metadata import version
 from typing import cast
 
@@ -30,6 +31,7 @@ class MetaResponse(BaseModel):
     public_url: str | None
     supported_locales: tuple[Locale, ...]
     default_locale: Locale
+    official_prices_as_of: date | None = None
 
 
 @router.get("/api/meta")
@@ -45,4 +47,5 @@ async def meta(
         public_url=settings.public_origin,
         supported_locales=cast(tuple[Locale, ...], settings.supported_locales),
         default_locale=cast(Locale, settings.default_locale),
+        official_prices_as_of=request.app.state.official_prices_as_of,
     )

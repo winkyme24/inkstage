@@ -4,6 +4,7 @@
   "retry": "重试",
   "dismiss": "关闭",
   "title": "墨台",
+  "officialPricingBasis": "默认估算按 {{date}} 的官方定价计算。超长提示词、在服务商项目中选用 Fast 模式或使用区域端点，可能产生更高费用。以服务商账单为准。",
   "codes": {
     "EstimateSource": {
       "scene_calls": "以往的场景调用",
@@ -267,7 +268,9 @@
     },
     "FileFormat": {
       "txt": "纯文本",
-      "markdown": "Markdown"
+      "markdown": "Markdown",
+      "docx": "Word",
+      "epub": "EPUB"
     },
     "HeadingKind": {
       "chapter": "章",
@@ -294,6 +297,10 @@
     },
     "OutputCapability": {
       "text": "文字"
+    },
+    "OutputInput": {
+      "scenes": "场景",
+      "layout": "排版"
     },
     "ScreenplayKind": {
       "film": "电影",

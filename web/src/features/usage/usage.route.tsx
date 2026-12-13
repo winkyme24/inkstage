@@ -11,6 +11,7 @@ import {
   LoadingState,
 } from "../../shared/RegionStates";
 import { AccountPage } from "../../shared/ScreenLayout";
+import { PricingBasis } from "../../shared/PricingBasis";
 import { useApi } from "../../shell/api-context";
 import { registerNavigation } from "../../shell/navigation";
 import { registerShellRoute } from "../../shell/routes";
@@ -254,6 +255,7 @@ function UsageScreen() {
         </div>
       }
     >
+      <PricingBasis />
       {summary.error ? (
         <ErrorState
           heading="h2"

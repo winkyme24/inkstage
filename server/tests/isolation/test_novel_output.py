@@ -1,10 +1,17 @@
 import asyncio
 import json
+from io import BytesIO
 from threading import Event, get_ident
 from uuid import uuid4
+from zipfile import ZipFile
 
 from app.outputs import registry
-from app.outputs.contracts import OutputInfo, OutputReport
+from app.outputs.contracts import (
+    DOCX_MEDIA_TYPE,
+    EPUB_MEDIA_TYPE,
+    OutputInfo,
+    OutputReport,
+)
 from app.services.scene_data import ScenePlan, VersionText
 from app.services.scene_versions import SceneVersions
 from app.services.scenes import SceneStore
@@ -34,9 +41,12 @@ async def test_registry_layout_export_and_isolation(
     project = configured[1]
     registry = await send(client, "GET", "/api/outputs")
     assert [(item["id"], item["formats"]) for item in registry] == [
-        ("novel", ["txt", "markdown"]),
+        ("novel", ["txt", "markdown", "docx", "epub"]),
         ("screenplay", []),
     ]
+    assert [item["text_format"] for item in registry] == ["prose", "screenplay"]
+    assert all(item["inputs"] == ["scenes", "layout"] for item in registry)
+    assert all(item["capabilities"] == [] for item in registry)
     endpoint = novel_path(project)
     scene = await make_scene(client, project, "Example title", placed=True)
     await choose(client, project, scene, "Invented chosen text\n\n    deeper")
@@ -52,6 +62,7 @@ async def test_registry_layout_export_and_isolation(
     assert layout["settings"]["form"] == "novel"
     assert "act_records" not in layout and "act_records" not in layout["settings"]
     layout["settings"]["paragraph_indent"] = False
+    layout["settings"]["word_chapter_page_break"] = False
     write = {
         "settings": layout["settings"],
         "revision": 0,
@@ -99,6 +110,24 @@ async def test_registry_layout_export_and_isolation(
     assert "Invented unsaved draft" not in download.text
     assert "Invented chosen text" not in caplog.text
     assert "Exact heading" not in caplog.text
+    for fmt, mime, member in (
+        ("docx", DOCX_MEDIA_TYPE, "word/document.xml"),
+        ("epub", EPUB_MEDIA_TYPE, "EPUB/chapter-0001.xhtml"),
+    ):
+        packaged = await client.get(f"{endpoint}/export", params={"format": fmt})
+        assert packaged.status_code == 200 and packaged.headers["content-type"] == mime
+        assert (
+            packaged.headers["content-disposition"]
+            == f'attachment; filename="novel.{fmt}"'
+        )
+        assert (
+            packaged.headers["Inkstage-Output-Report"]
+            == download.headers["Inkstage-Output-Report"]
+        )
+        with ZipFile(BytesIO(packaged.content)) as archive:
+            contents = archive.read(member)
+            assert b"Invented chosen text" in contents
+            assert b"Invented unsaved draft" not in contents
     await send(
         client,
         "GET",
@@ -185,6 +214,8 @@ async def test_export_runs_through_registry_without_blocking_health(
             assert get_ident() != request_thread
             assert str(ctx.project_id) == str(project)
             assert not hasattr(ctx, "session")
+            assert not hasattr(ctx, "user_id")
+            assert ctx.writing_language == "zh-Hans"
             assert len(ctx.assembly.scenes) == 25
             assert all(scene.text == paragraph for scene in ctx.assembly.scenes)
             calls.append(ctx.form)
@@ -239,7 +270,9 @@ async def test_context_only_delivers_declared_inputs_and_omits_excluded_scenes(
     assert report["draft_differs"] == []
 
     class ScenesOnly:
-        info = OutputInfo(id="novel", inputs=("scenes",))
+        info = OutputInfo(
+            id="novel", inputs=("scenes",), text_format="prose", capabilities=()
+        )
 
         def report(self, ctx):
             assert ctx.settings is None and ctx.marks == () and ctx.project_name == ""
@@ -250,7 +283,9 @@ async def test_context_only_delivers_declared_inputs_and_omits_excluded_scenes(
             return OutputReport()
 
     class LayoutOnly:
-        info = OutputInfo(id="novel", inputs=("layout",))
+        info = OutputInfo(
+            id="novel", inputs=("layout",), text_format="prose", capabilities=()
+        )
 
         def report(self, ctx):
             assert ctx.settings.form == "novel" and ctx.assembly is None
@@ -300,6 +335,11 @@ async def test_export_labels_follow_project_language(client, configured):
     assert chinese.status_code == 200
     assert "【此处缺：Awaiting text】" in chinese.text
     assert "尚未排入阅读顺序" in chinese.text
+    for fmt, member in (("docx", "word/document.xml"), ("epub", "EPUB/nav.xhtml")):
+        response = await client.get(f"{endpoint}/export", params={"format": fmt})
+        assert response.status_code == 200
+        with ZipFile(BytesIO(response.content)) as archive:
+            assert "目录".encode() in archive.read(member)
 
     await send(
         client, "PATCH", f"/api/projects/{project}", json={"writing_language": "en-GB"}

@@ -1,4 +1,6 @@
 import re
+from dataclasses import dataclass
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, localcontext
 from pathlib import Path
 from typing import Literal
@@ -41,11 +43,21 @@ def load_catalogue(path: Path) -> Catalogue:
         raise ValueError("Invalid AI catalogue: check INKSTAGE_MODELS_FILE") from None
 
 
-def load_pricing(path: Path) -> PriceMap:
+@dataclass(frozen=True)
+class Pricing:
+    prices: PriceMap
+    official_prices_as_of: date | None
+
+
+def load_pricing(path: Path) -> Pricing:
     try:
-        prices = TypeAdapter[PriceMap](PriceMap).validate_python(
-            yaml.safe_load(path.read_text("utf-8")), strict=True
-        )
+        contents = yaml.safe_load(path.read_text("utf-8"))
+        if not isinstance(contents, dict):
+            raise ValueError
+        as_of = contents.pop("official_prices_as_of", None)
+        if as_of is not None:
+            as_of = TypeAdapter(date).validate_python(as_of)
+        prices = TypeAdapter[PriceMap](PriceMap).validate_python(contents, strict=True)
         if any(
             len(price) > 80 or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", price)
             for models in prices.values()
@@ -53,7 +65,7 @@ def load_pricing(path: Path) -> PriceMap:
             for price in units.values()
         ):
             raise ValueError
-        return prices
+        return Pricing(prices, as_of)
     except (OSError, yaml.YAMLError, ValidationError, ValueError):
         raise ValueError("Invalid AI pricing: check INKSTAGE_PRICING_FILE") from None
 
