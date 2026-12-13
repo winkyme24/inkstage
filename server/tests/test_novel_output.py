@@ -31,6 +31,7 @@ def context(scenes, *, marks=(), settings=None, report=None):
             tuple(item for item in scenes if item.id not in excluded),
             report or AssemblyReport(),
             tuple(item.id for item in scenes),
+            tuple(item.id for item in scenes if item.placed),
         ),
         {
             "unplaced": "Unplaced scenes",

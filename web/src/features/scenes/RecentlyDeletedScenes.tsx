@@ -25,7 +25,7 @@ export function RecentlyDeletedScenes({
   placed,
 }: {
   onBack: () => void;
-  onRestored: (scene: Scene) => void;
+  onRestored: (scene: Scene) => Promise<void>;
   placed: readonly SceneSummary[];
 }) {
   const { t, i18n } = useTranslation();
@@ -174,7 +174,7 @@ export function RecentlyDeletedScenes({
                 void cache.invalidateQueries({
                   queryKey: sceneKeys.deleted(project.id),
                 });
-                onRestored(restored);
+                await onRestored(restored);
               }
               setAction(undefined);
             } catch (error) {
