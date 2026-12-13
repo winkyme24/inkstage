@@ -67,6 +67,15 @@ class LayoutChange(StrictFields):
         default=None, exclude_if=lambda value: value is None
     )
 
+    @model_validator(mode="after")
+    def check_original_mark(self) -> Self:
+        if (
+            self.original_mark is not None
+            and self.original_mark.scene_id != self.scene_id
+        ):
+            raise ValueError("An original mark must match the scene in the notice")
+        return self
+
 
 class LayoutMark(StrictFields):
     scene_id: UUID
