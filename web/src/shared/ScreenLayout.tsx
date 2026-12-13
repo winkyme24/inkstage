@@ -11,6 +11,7 @@ type PageProps = {
   actions?: ReactNode;
   subNavigation?: ReactNode;
   state?: "loading" | "refreshing" | "ready";
+  compact?: boolean;
 };
 
 export function AccountPage(props: PageProps) {
@@ -29,6 +30,7 @@ function PageFrame({
   actions,
   subNavigation,
   state = "ready",
+  compact,
 }: PageProps & {
   kind: "project" | "account";
   sidebar?: ReactNode;
@@ -40,6 +42,7 @@ function PageFrame({
       className={styles.page}
       data-kind={kind}
       data-sidebar={Boolean(sidebar) || undefined}
+      data-compact={compact || undefined}
       aria-busy={state === "refreshing" || undefined}
     >
       {sidebar && (
