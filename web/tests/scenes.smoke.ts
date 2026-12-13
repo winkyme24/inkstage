@@ -122,11 +122,26 @@ for (const locale of ["en", "zh-CN"] as const) {
       "晒在窗边的纸",
       "木匣里的地图",
     ].entries()) {
-      await expect(
-        await page.request.post(`${projectApi}/scenes`, {
-          data: { title, placement: { placed: index < 3 } },
-        }),
-      ).toBeOK();
+      const extra = await page.request.post(`${projectApi}/scenes`, {
+        data: { title, placement: { placed: index < 3 } },
+      });
+      await expect(extra).toBeOK();
+      if (index === 1 || index === 2) {
+        const row =
+          (await extra.json()) as components["schemas"]["SceneDetail"];
+        const url = `${projectApi}/scenes/${row.id}`;
+        await expect(
+          await page.request.put(url + "/draft", {
+            data: { revision: 0, text: "涨潮以后，木船靠在旧桩上。" },
+          }),
+        ).toBeOK();
+        if (index === 2)
+          await expect(
+            await page.request.put(url + "/chosen", {
+              data: { draft_revision: 1 },
+            }),
+          ).toBeOK();
+      }
     }
     await page.goto(`/p/${project.id}`);
     await page.getByRole("link", { name: words.nav, exact: true }).click();
@@ -157,6 +172,7 @@ for (const locale of ["en", "zh-CN"] as const) {
     await expect(sidebar).toHaveCSS("width", "345px");
     await expect(involved).toHaveCSS("width", "335px");
     await expect(notes).toHaveCSS("font-size", "25px");
+    await expect(notes).toHaveCSS("width", "850px");
     await screenshot(page, `${locale}-08-long-notes-1920`);
 
     await page.setViewportSize({ width: 1050, height: 768 });
@@ -167,9 +183,13 @@ for (const locale of ["en", "zh-CN"] as const) {
     await screenshot(page, `${locale}-09-long-notes-1050`);
     await involvedToggle.focus();
     await involvedToggle.press("Enter");
-    await expect(involved).toBeVisible();
-    await involvedToggle.press("Enter");
+    const involvedDialog = page.getByRole("dialog", { name: words.involved });
+    await expect(involvedDialog).toBeVisible();
+    await screenshot(page, `${locale}-11-involved-dialog-1050`);
+    await page.keyboard.press("Escape");
+    await expect(involvedDialog).toBeHidden();
     await expect(involved).toBeHidden();
+    await expect(involvedToggle).toBeFocused();
 
     await page.setViewportSize({ width: 940, height: 768 });
     const reading = page.getByRole("button", {
@@ -184,6 +204,10 @@ for (const locale of ["en", "zh-CN"] as const) {
     await reading.press("Enter");
     await page.setViewportSize({ width: 1366, height: 768 });
     await page.getByText(words.more, { exact: true }).click();
+    await expect(involved).toBeHidden();
+    await expect(
+      sidebar.getByRole("button", { name: planned.title }),
+    ).toBeInViewport();
     await expect(page.getByRole("link", { name: node.title })).toHaveAttribute(
       "href",
       `/p/${project.id}?node=${node.id}`,
@@ -199,6 +223,8 @@ for (const locale of ["en", "zh-CN"] as const) {
           `${projectApi}/scenes/${planned.id}`,
     );
     const save = page.getByRole("button", { name: words.save, exact: true });
+    await page.getByLabel(words.reveal).scrollIntoViewIfNeeded();
+    await screenshot(page, `${locale}-10-expanded-plan-1366`);
     const reveal = await page.getByLabel(words.reveal).boundingBox();
     const saveBox = await save.boundingBox();
     expect(saveBox?.y).toBeGreaterThan(

@@ -23,6 +23,7 @@
   --scene-status-icon: 16px;
   --scene-small-label: 14px;
   --scene-notes-font: 21px;
+  --scene-notes-measure: calc(34 * var(--scene-notes-font));
   --scene-involved-title: 21px;
   --scene-section-mark: 4px;
   --scene-settings-split: 55.17% minmax(0, 1fr);

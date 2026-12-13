@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
 import { ApiError } from "../../api/errors";
@@ -43,6 +43,7 @@ export function Scenes() {
   const [failure, setFailure] = useState<ApiError>();
   const [orderSaved, setOrderSaved] = useState(false);
   const [readingOrderOpen, setReadingOrderOpen] = useState(false);
+  const readingOrder = useRef<HTMLElement>(null);
   useEffect(() => {
     void getDraftStore().then(setStore);
   }, []);
@@ -65,6 +66,21 @@ export function Scenes() {
   });
   const placed = scenes.filter(({ narrative_pos }) => narrative_pos !== null);
   const unplaced = scenes.filter(({ narrative_pos }) => narrative_pos === null);
+
+  useLayoutEffect(() => {
+    const list = readingOrder.current;
+    const current = list?.querySelector<HTMLButtonElement>(
+      '[aria-current="true"]',
+    );
+    if (!list || !current) return;
+    const row = current.closest("li") ?? current;
+    const container = list.getBoundingClientRect();
+    const position = row.getBoundingClientRect();
+    if (position.top < container.top)
+      list.scrollTop += position.top - container.top;
+    else if (position.bottom > container.bottom)
+      list.scrollTop += position.bottom - container.bottom;
+  }, [selected, readingOrderOpen, list.data]);
 
   function show(id: string) {
     setMode("plan");
@@ -110,7 +126,13 @@ export function Scenes() {
       <span className={styles.rowStatus}>
         <span className={styles.statusLabel}>
           <svg aria-hidden="true" viewBox="0 0 24 24">
-            <path d="M10 20H4V3h13v6M12 19l1-4 6-6 3 3-6 6zM18 10l3 3" />
+            {scene.chosen_version_id ? (
+              <path d="M5 3h14v18l-7-4-7 4zM8 10l2.5 2.5L16 7" />
+            ) : scene.status === "draft" ? (
+              <path d="m3 21 5-1 12-12-4-4L4 16zM14 6l4 4" />
+            ) : (
+              <path d="M5 3h9l5 5v13H5zM14 3v5h5" />
+            )}
           </svg>
           {scene.chosen_version_id
             ? t("scenes:chosen")
@@ -130,7 +152,7 @@ export function Scenes() {
     return items.map((scene, index) => ({
       id: scene.id,
       title: scene.title,
-      number: ordered ? position.format(index + 1) : undefined,
+      number: ordered ? position.format(index + 1) : "—",
       language: project.writing_language,
       description: status(scene),
     }));
@@ -149,6 +171,7 @@ export function Scenes() {
             {t("scenes:readingOrder")}
           </QuietAction>
           <section
+            ref={readingOrder}
             className={styles.sidebar}
             aria-labelledby="scene-reading-order"
             id="scene-sidebar"
