@@ -3,6 +3,13 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "./support/smoke";
 
+test.afterEach(async ({ page }) => {
+  if ((await page.request.get("/api/auth/me")).ok())
+    expect(
+      await page.request.patch("/api/me", { data: { locale: "en" } }),
+    ).toBeOK();
+});
+
 for (const sample of [
   {
     locale: "en",
@@ -84,7 +91,7 @@ for (const sample of [
     ).toBeOK();
     await page.goto("/me/keys");
     await expect(
-      page.getByRole("heading", { name: sample.title }),
+      page.getByRole("heading", { name: sample.title, level: 1, exact: true }),
     ).toBeVisible();
     await expect(page.getByText(sample.empty)).toBeVisible();
     await capture("empty");
