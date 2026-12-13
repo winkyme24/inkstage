@@ -68,7 +68,7 @@ if sys.platform == "win32":
     @cache
     def _private_sddl() -> str:
         # whoami returns the process token's user SID, independent of UI language.
-        whoami = Path(os.environ["SystemRoot"]) / "System32" / "whoami.exe"
+        whoami = Path(os.environ["SYSTEMROOT"]) / "System32" / "whoami.exe"
         try:
             result = subprocess.check_output(
                 [str(whoami), "/user", "/fo", "csv", "/nh"],
