@@ -51,7 +51,7 @@ const languages = {
     seedBody: "县里的封航令今早送到，北岸却还有一封急信等着摆渡。",
     seedPurpose: "让小满先认出票背的水线，再决定要不要把信交给水闸值守。",
     card: "回水渡口",
-    moreCards: ["磨边船票", "北岸水尺"],
+    moreCards: ["磨边船票", "北岸夜航旧例"],
     gap: "谁在票背画下了水线？",
     state: "节点状态",
     pin: "钉选",
@@ -152,7 +152,11 @@ for (const [locale, strings] of Object.entries(languages)) {
       const cardResponse = await page.request.post(
         `/api/projects/${project.id}/entities`,
         {
-          data: { kind: cardKinds[index], name },
+          data: {
+            kind: cardKinds[index],
+            name,
+            provenance: cardKinds[index] === "lore" ? "invented" : undefined,
+          },
         },
       );
       await expect(cardResponse).toBeOK();
