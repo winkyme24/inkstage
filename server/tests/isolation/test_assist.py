@@ -636,7 +636,10 @@ async def test_run_history_costs_and_live_anchor_titles(
 
 
 async def test_tool_readiness_is_scoped_and_uses_router_rules(
-    app: FastAPI, client: AsyncClient, account_factory: AccountFactory
+    app: FastAPI,
+    client: AsyncClient,
+    account_factory: AccountFactory,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     path = "/api/assist/tools"
     assert (await client.get(path)).status_code == 401
@@ -692,7 +695,10 @@ async def test_tool_readiness_is_scoped_and_uses_router_rules(
     async with ai.meter.write.begin() as session:
         repo = CredentialRepository(session, owner.id)
         await repo.update(identifier, status="active", encrypted_key=b"unreadable")
-    await check(set())
+    with caplog.at_level("WARNING", logger="app.ai.router"):
+        await check(set())
+        await check(set())
+    assert not any(record.name == "app.ai.router" for record in caplog.records)
     reply = await client.patch(
         f"/api/me/credentials/{identifier}", json={"key": "replacement-sample"}
     )

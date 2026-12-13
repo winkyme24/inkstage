@@ -1,0 +1,35 @@
+.panel {
+  padding: var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-option);
+  background: var(--color-surface);
+}
+
+.panel[role="status"] {
+  display: flex;
+  align-items: center;
+  gap: var(--space-icon);
+  color: var(--color-text-muted);
+}
+
+.panel[role="status"]::before {
+  content: "";
+  inline-size: var(--size-loading-mark);
+  block-size: var(--size-loading-mark);
+  border: var(--border-width) solid var(--color-run-status);
+  border-radius: var(--radius-round-marker);
+}
+
+.panel [role="alert"] {
+  padding: var(--space-result-block) var(--space-form-field);
+  border-inline-start: var(--border-result-marker) solid
+    var(--color-error-marker);
+  background: var(--color-error-surface);
+  color: var(--color-error-text);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}

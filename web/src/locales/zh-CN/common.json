@@ -1,4 +1,8 @@
 {
+  "loading": "正在加载…",
+  "problem": "出了点问题",
+  "retry": "重试",
+  "dismiss": "关闭",
   "title": "墨台",
   "codes": {
     "ActionStatus": {
@@ -8,9 +12,9 @@
       "interrupted": "已中断"
     },
     "AnchorKind": {
-      "outline": "整个大纲",
-      "node": "大纲节点",
-      "span": "大纲区段"
+      "outline": "整个脉络",
+      "node": "节点",
+      "span": "一段脉络"
     },
     "AnchorOutcome": {
       "gone": "锚点已不存在",
@@ -143,7 +147,7 @@
     },
     "ItemKind": {
       "answer": "回答",
-      "option": "选项",
+      "option": "方案",
       "proposal": "提案",
       "finding": "发现的问题",
       "question": "提问",

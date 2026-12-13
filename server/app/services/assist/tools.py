@@ -14,6 +14,7 @@ from app.services.assist.arrange import ArrangeOutput, Ordering
 from app.services.outline_data import Body, BulkNode, Purpose, State, Title
 
 type AnchorKind = Literal["outline", "node", "span"]
+# Stored runs outlive their tools. Keep codes here even if a tool is retired.
 type ToolCode = Literal[
     "arrange",
     "import_outline",

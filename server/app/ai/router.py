@@ -152,7 +152,10 @@ class AiRouter:
         self, owner: UUID, pair: Pair
     ) -> tuple[ProviderCredential, bytes] | Unavailable | None:
         async with self.meter.read() as session:
-            return await self._prepare_pair(session, owner, pair)
+            prepared = await self._prepare_pair(session, owner, pair)
+        if prepared == "unreadable":
+            logger.warning("Skipping unreadable credential %s", pair.credential_id)
+        return prepared
 
     async def _prepare_pair(
         self, session: AsyncSession, owner: UUID, pair: Pair
@@ -176,7 +179,6 @@ class AiRouter:
         ciphertext = row.encrypted_key
         key = decrypt_key(ciphertext, self.keyring)
         if ciphertext is None or key is None:
-            logger.warning("Skipping unreadable credential %s", row.id)
             return "unreadable"
         return (
             ProviderCredential(model=pair.model, key=key, base_url=row.base_url),

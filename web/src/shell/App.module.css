@@ -1,0 +1,21 @@
+.main {
+  padding: var(--space-main);
+}
+
+.accountMain {
+  padding: var(--space-0);
+}
+
+.main:focus-visible,
+.accountMain:focus-visible {
+  outline: none;
+}
+
+.toast {
+  margin: var(--space-3) var(--space-main);
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--color-notice-border);
+  border-radius: var(--radius-panel);
+  background: var(--color-notice-surface);
+  color: var(--color-notice-text);
+}

@@ -1572,7 +1572,7 @@
           },
           "nodes": {
             "items": {
-              "$ref": "#/components/schemas/ResolvedProposal"
+              "$ref": "#/components/schemas/ResolvedFigureProposal"
             },
             "maxItems": 4,
             "minItems": 2,
@@ -3997,6 +3997,69 @@
           "kind"
         ],
         "title": "ResolvedEntity",
+        "type": "object"
+      },
+      "ResolvedFigureProposal": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Body"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "entity_ids": {
+            "items": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "$ref": "#/components/schemas/LocalCard"
+                }
+              ]
+            },
+            "title": "Entity Ids",
+            "type": "array"
+          },
+          "entity_names": {
+            "items": {
+              "$ref": "#/components/schemas/Title"
+            },
+            "title": "Entity Names",
+            "type": "array"
+          },
+          "purpose": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Purpose"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/State"
+          },
+          "title": {
+            "$ref": "#/components/schemas/Title"
+          }
+        },
+        "required": [
+          "title",
+          "body",
+          "purpose",
+          "state",
+          "entity_names",
+          "entity_ids"
+        ],
+        "title": "ResolvedFigureProposal",
         "type": "object"
       },
       "ResolvedProposal": {

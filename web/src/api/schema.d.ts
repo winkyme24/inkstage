@@ -1242,7 +1242,7 @@ export interface components {
             methods: components["schemas"]["FigureText"];
             name: components["schemas"]["Title"];
             /** Nodes */
-            nodes: components["schemas"]["ResolvedProposal"][];
+            nodes: components["schemas"]["ResolvedFigureProposal"][];
             not_a_mask: components["schemas"]["FigureText"];
             own_logic: components["schemas"]["FigureText"];
             scale: components["schemas"]["FigureScale"];
@@ -1938,6 +1938,17 @@ export interface components {
             kind: components["schemas"]["EntityKind"];
             /** Name */
             name: string;
+        };
+        /** ResolvedFigureProposal */
+        ResolvedFigureProposal: {
+            body: components["schemas"]["Body"] | null;
+            /** Entity Ids */
+            entity_ids: (string | components["schemas"]["LocalCard"])[];
+            /** Entity Names */
+            entity_names: components["schemas"]["Title"][];
+            purpose: components["schemas"]["Purpose"] | null;
+            state: components["schemas"]["State"];
+            title: components["schemas"]["Title"];
         };
         /** ResolvedProposal */
         ResolvedProposal: {

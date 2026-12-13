@@ -10,27 +10,39 @@
     "dev": "vite",
     "lint": "eslint . && prettier --check .",
     "type-check": "tsc --noEmit && tsc --project tsconfig.tools.json",
-    "test": "vitest run",
+    "test": "vitest run --reporter=default --reporter=./scripts/complete-suite.mjs",
+    "smoke": "pnpm build && playwright test",
     "build": "vite build",
     "export:api": "node scripts/export-openapi.mjs",
     "gen:api": "openapi-typescript src/api/openapi.json -o src/api/schema.d.ts"
   },
   "dependencies": {
+    "@tanstack/react-query": "^5.108.7",
     "i18next": "^25.8.0",
+    "openapi-fetch": "^0.17.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
-    "react-i18next": "^16.5.0"
+    "react-i18next": "^16.5.0",
+    "react-router": "^8.5.4"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.15",
     "@types/node": "^22.0.0",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "eslint": "^10.17.0",
+    "jsdom": "^28.1.0",
+    "msw": "^2.15.0",
     "openapi-typescript": "^7.10.0",
+    "postcss-custom-media": "^12.0.4",
     "prettier": "^3.7.0",
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.52.0",
     "vite": "^7.3.0",
-    "vitest": "^4.0.0"
+    "vitest": "^4.0.0",
+    "vitest-axe": "^0.1.0"
   }
 }
