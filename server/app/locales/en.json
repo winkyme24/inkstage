@@ -25,6 +25,8 @@
   "export.scenes": "Scenes",
   "export.scene_not_chosen": "Not chosen yet",
   "export.scene_unplaced": "Not placed in the order yet",
+  "export.contents": "Contents",
+  "export.untitled": "Untitled",
   "export.scene_placeholder": "[Missing text: {title}]",
   "export.scene_draft_differs": "The working draft differs from the chosen text. Choose the draft to export it.",
   "export.scene_unfinished": "The chosen text is unfinished",

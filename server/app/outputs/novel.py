@@ -6,6 +6,8 @@ from uuid import UUID
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from app.outputs.contracts import (
+    DOCX_MEDIA_TYPE,
+    EPUB_MEDIA_TYPE,
     ChapterLength,
     ExportOptions,
     FileFormat,
@@ -16,7 +18,10 @@ from app.outputs.contracts import (
     RemovedCharacters,
     RenderedOutput,
 )
+from app.outputs.epub import write_epub
 from app.outputs.headings import HeadingCounter
+from app.outputs.publication import Paragraph, Publication, Section, paragraphs
+from app.outputs.word import write_word
 from app.services.entity_data import invalid_field
 from app.services.output_data import LayoutMark, NovelLayoutSettings, ReadingScene
 from app.services.output_grouping import chapters
@@ -24,6 +29,7 @@ from app.services.scene_assembly import AssemblyScene
 from app.services.text_markdown import (
     escape_line,
     file_text,
+    invalid_file_character_count,
     markdown_paragraphs,
     text_lines,
 )
@@ -89,7 +95,7 @@ def analyse(ctx: OutputContext) -> NovelPlan:
     ]
 
     def check_text(value: str, field_name: str, scene_id: UUID | None = None) -> int:
-        removed = value.count("\ufffe") + value.count("\uffff")
+        removed = invalid_file_character_count(value)
         if removed:
             report.removed_characters.append(
                 RemovedCharacters(field=field_name, scene_id=scene_id, count=removed)
@@ -248,7 +254,11 @@ def markdown_paragraphs_tail(lines: list[str]) -> Iterable[str]:
 
 class NovelOutput:
     info = OutputInfo(
-        id="novel", inputs=("scenes", "layout"), formats=("txt", "markdown")
+        id="novel",
+        inputs=("scenes", "layout"),
+        text_format="prose",
+        capabilities=(),
+        formats=("txt", "markdown", "docx", "epub"),
     )
 
     def report(self, ctx: OutputContext) -> OutputReport:
@@ -313,6 +323,18 @@ class NovelOutput:
             return RenderedOutput(
                 archive.getvalue(), "application/zip", "novel.zip", plan.report
             )
+        if format in {"docx", "epub"}:
+            book = publication(ctx, chapters_to_export, unplaced, marks)
+            if format == "docx":
+                return RenderedOutput(
+                    write_word(book),
+                    DOCX_MEDIA_TYPE,
+                    "novel.docx",
+                    plan.report,
+                )
+            return RenderedOutput(
+                write_epub(book), EPUB_MEDIA_TYPE, "novel.epub", plan.report
+            )
         media = (
             "text/markdown; charset=utf-8"
             if format == "markdown"
@@ -325,6 +347,65 @@ class NovelOutput:
             filename,
             plan.report,
         )
+
+
+def publication(
+    ctx: OutputContext,
+    selected: list[NovelChapter],
+    unplaced: list[AssemblyScene],
+    marks: dict[UUID, LayoutMark],
+) -> Publication:
+    settings = ctx.settings
+    assert isinstance(settings, NovelLayoutSettings)
+    sections: list[Section] = []
+    last_volume = None
+    for chapter in selected:
+        if chapter.volume is not None and chapter.volume[0] != last_volume:
+            last_volume, heading = chapter.volume
+            sections.append(Section("volume", heading, 1, []))
+        body = []
+        for separate, text, indent in chapter_texts(
+            settings, marks, chapter, ctx.words["missing_text"]
+        ):
+            if separate and settings.scene_break == "empty_line":
+                body.append(Paragraph(""))
+            elif separate and settings.scene_break == "mark":
+                body.append(Paragraph("※", centered=True))
+            body.extend(paragraphs(text, indent=indent))
+        sections.append(
+            Section("chapter", chapter.heading, 2 if chapter.volume else 1, body)
+        )
+    if unplaced:
+        sections.append(Section("unplaced", ctx.words["unplaced"], 1, []))
+        sections.extend(
+            Section(
+                "scene",
+                scene.title,
+                2,
+                paragraphs(scene.text, indent=settings.paragraph_indent)
+                if scene.text is not None
+                else [],
+            )
+            for scene in unplaced
+        )
+    front = [
+        paragraph
+        for text in (settings.synopsis, settings.note, *settings.imported_front_matter)
+        if text
+        for paragraph in paragraphs(text)
+    ]
+    return Publication(
+        ctx.project_id,
+        ctx.form,
+        ctx.writing_language,
+        settings.title if settings.title is not None else ctx.project_name,
+        settings.author,
+        front,
+        sections,
+        ctx.words["contents"],
+        ctx.words["untitled"],
+        settings.word_chapter_page_break,
+    )
 
 
 def chapter_texts(
@@ -379,13 +460,13 @@ def render_book(
             writer.heading(heading, 2)
         writer.heading(chapter.heading, 3 if chapter.volume else 2)
         for separate, text, indent in chapter_texts(
-            settings, marks, chapter, ctx.missing_text
+            settings, marks, chapter, ctx.words["missing_text"]
         ):
             if separate:
                 writer.break_scene()
             writer.text(text, indent=indent)
     if unplaced:
-        writer.heading(ctx.unplaced_heading, 2)
+        writer.heading(ctx.words["unplaced"], 2)
         for scene in unplaced:
             writer.heading(scene.title, 3)
             if scene.text is not None:
