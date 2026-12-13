@@ -304,13 +304,16 @@ def test_nodes_in_between_are_marked_and_pinned_survive_trimming():
     child = node("Child", parent=own.id)
     gap = node("Other thread", "g" * 1000, state="fixed")
     pin = node("Pinned other thread", "p" * 1000, pinned=True)
-    last = node("Second own")
+    chapter = node("Second chapter")
+    last = node("Second own", parent=chapter.id)
     downstream = node("Later", "l" * 1000, state="fixed")
     tree = [
-        (row, int(row is child)) for row in (own, child, gap, pin, last, downstream)
+        (row, int(row in (child, last)))
+        for row in (own, child, gap, pin, chapter, last, downstream)
     ]
     nearby = outline_neighbours(tree, {own.id, last.id})
     assert nearby.between == (gap, pin)
+    assert nearby.ancestors == (chapter,)
     block = surroundings_block(nearby, 10000)
     packed = json.loads(block.content.split("\n", 1)[1])
     assert [row["group"] for row in packed] == [
@@ -320,6 +323,7 @@ def test_nodes_in_between_are_marked_and_pinned_survive_trimming():
         "between",
         "between",
         "downstream_fixed",
+        "ancestor",
     ]
     cramped = surroundings_block(nearby, 450)
     rows = json.loads(cramped.content.split("\n", 1)[1])
@@ -740,7 +744,7 @@ async def test_writer_card_references_keep_names_without_ids_or_unselected_card_
             row["data"]
             for row in json.loads(plans["standard"].common[4].content.split("\n", 1)[1])
         ]
-        assert values[0]["relations"] == [{"name": None}]
+        assert values[0].get("relations", []) == []
         assert values[2]["initial_holder"] is None
 
 

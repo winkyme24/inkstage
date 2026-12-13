@@ -143,6 +143,10 @@ class CompatibleAdapter:
                             raise event_error(error.get("code") or error.get("type"))
                         for choice in event.get("choices") or []:
                             delta = mapping(choice.get("delta"))
+                            if any(
+                                value for key, value in delta.items() if key != "role"
+                            ):
+                                credential.response_has_content = True
                             refused = refused or bool(delta.get("refusal"))
                             if choice.get("finish_reason") is not None:
                                 reason = choice["finish_reason"]

@@ -13,6 +13,11 @@
   --pattern-page-title: 32px;
   --pattern-heading-gap: 14px;
   --pattern-project-columns: var(--size-tree-panel) minmax(0, 1fr);
+  --pattern-settings-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  --pattern-settings-rule-inset: 2.5vw;
+  --pattern-settings-rule-text: 19px;
+  --pattern-settings-rule-leading: 1.9;
+  --pattern-settings-rule-stroke: 0.25px;
   --pattern-sidebar-block: 3.5vh;
   --pattern-sidebar-inline: 1.7vw;
   --pattern-outline-sidebar-top: 2.7vh;

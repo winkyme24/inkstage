@@ -14,6 +14,7 @@ from app.ai.providers.http import (
     response_object,
     sse_json,
 )
+from app.ai.providers.schema import plain_schema
 from app.ai.types import (
     ProviderCredential,
     StopReason,
@@ -72,7 +73,10 @@ def payload(request: TextRequest, credential: ProviderCredential) -> dict[str, A
         params["extra_body"] = {"temperature": request.temperature}
     if request.json_schema is not None:
         params["output_config"] = {
-            "format": {"type": "json_schema", "schema": request.json_schema}
+            "format": {
+                "type": "json_schema",
+                "schema": plain_schema(request.json_schema),
+            }
         }
     return params
 
@@ -155,11 +159,16 @@ class ClaudeAdapter:
                             usage.update(
                                 mapping(mapping(event.get("message")).get("usage"))
                             )
+                            # The initial output count is provisional.
+                            usage.pop("output_tokens", None)
                         elif kind == "message_delta":
                             usage.update(mapping(event.get("usage")))
                             reason = mapping(event.get("delta")).get("stop_reason")
                             credential.response_completed |= reason is not None
+                            if reason is None:
+                                usage.pop("output_tokens", None)
                         elif kind == "content_block_delta":
+                            credential.response_has_content = True
                             delta = mapping(event.get("delta"))
                             if delta.get("type") == "text_delta":
                                 text = delta["text"]
@@ -170,6 +179,7 @@ class ClaudeAdapter:
                             raise event_error(mapping(event.get("error")).get("type"))
                         elif kind == "message_stop":
                             credential.response_completed = True
+                            credential.usage = usage_from_message(usage)
                             yield TextResult(
                                 text="".join(parts),
                                 stop_reason=stop_reason(reason),

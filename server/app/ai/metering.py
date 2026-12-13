@@ -8,6 +8,7 @@ from typing import Literal, cast
 from uuid import UUID
 
 from anyio import CancelScope
+from pydantic import BaseModel
 from sqlalchemy import inspect, true, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from sqlalchemy.sql.elements import ColumnElement
@@ -64,6 +65,57 @@ class Attempt:
     status: Literal["ok", "error", "aborted"] = "aborted"
     error_class: str | None = None
     invalidate: bool = False
+
+    def pending(self) -> "PendingAttempt":
+        return PendingAttempt(
+            number=self.number,
+            provider=self.provider,
+            model=self.credential.model,
+            credential_id=self.credential_id,
+            streamed=self.streamed,
+            started_at=utc_now(),
+        )
+
+
+class PendingAttempt(BaseModel):
+    number: int
+    provider: str
+    model: str
+    credential_id: UUID
+    streamed: bool
+    started_at: datetime
+
+
+async def record_unfinished_attempt(
+    session: AsyncSession, ctx: CallContext, pending: PendingAttempt
+) -> None:
+    repository = calls(session, ctx.user)
+    if await repository.list(
+        limit=1,
+        extra=(
+            ModelCall.action_id == ctx.action_id,
+            ModelCall.attempt == pending.number,
+        ),
+    ):
+        return
+    # The request may have reached the provider. The process lost the outcome.
+    elapsed_ms = int((utc_now() - pending.started_at).total_seconds() * 1000)
+    await repository.create(
+        action_id=ctx.action_id,
+        project_id=ctx.project_id,
+        attempt=pending.number,
+        provider=pending.provider,
+        model=pending.model,
+        credential_id=pending.credential_id,
+        role=ctx.role,
+        streamed=pending.streamed,
+        status="aborted",
+        error_class="Interrupted",
+        latency_ms=max(0, min(elapsed_ms, 2**31 - 1)),
+        created_at=pending.started_at,
+        usage_reported=False,
+        usage_complete=False,
+    )
 
 
 async def finish_action(

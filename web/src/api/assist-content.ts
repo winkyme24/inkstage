@@ -11,6 +11,8 @@ export const assistContentSchemas = {
   ground_emotion: { option: "OptionContent" },
   import_outline: { option: "ImportedOutlineContent" },
   justify: { option: "JustifyContent" },
+  scene_approaches: { option: "SceneApproach" },
+  scene_write: {},
   stress_test: { finding: "FindingContent" },
 } as const satisfies Record<
   Schemas["ToolCode"],
