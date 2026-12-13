@@ -105,13 +105,28 @@ export function AppFrame({
       </a>
       <header className={styles.header}>
         <Brand />
-        {projectLabel && <span className={styles.project}>{projectLabel}</span>}
+        {projectLabel && (
+          <span className={styles.project}>
+            <span
+              className={styles.projectName}
+              title={
+                loadedProject?.name ??
+                (typeof projectLabel === "string" ? projectLabel : undefined)
+              }
+            >
+              {projectLabel}
+            </span>
+          </span>
+        )}
         {projectLinks.length > 0 && (
           <nav aria-label={t("shell:projectNav")} className={styles.nav}>
             {projectLinks}
           </nav>
         )}
         <div className={styles.rightGroup}>
+          <span className={styles.receiptSlot}>
+            <SavedReceipt revision={savedRevision} onHeader />
+          </span>
           {showStatus &&
             shellHeaderStatuses().map(([id, Status]) => (
               <RenderBoundary key={id} fallback={null}>
@@ -124,7 +139,6 @@ export function AppFrame({
                 <Component />
               </RenderBoundary>
             ))}
-          <SavedReceipt revision={savedRevision} onHeader />
           <div className={styles.account}>
             <nav aria-label={t("shell:accountNav")} className={styles.nav}>
               {links("account")}
