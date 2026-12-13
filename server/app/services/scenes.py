@@ -300,7 +300,9 @@ class SceneStore:
         before = await self._layouts.snapshot()
         position = await self._placement(place=place, before_id=before_id)
         row = await self._create(plan, position)
-        self.layout_changes = await self._layouts.scene_changed(before, row.id)
+        self.layout_changes = await self._layouts.scene_changed(
+            before, row.id, act="create"
+        )
         return row
 
     async def import_scene(
@@ -339,7 +341,9 @@ class SceneStore:
             ScenePlan(title=node.title, cast=cast, outline_node_ids=[node.id]),
             position,
         )
-        self.layout_changes = await self._layouts.scene_changed(before, row.id)
+        self.layout_changes = await self._layouts.scene_changed(
+            before, row.id, act="create"
+        )
         return row
 
     async def _placed(self, *, excluding: UUID | None = None) -> list[Scene]:
@@ -390,7 +394,9 @@ class SceneStore:
             revision=revision + 1,
             updated_at=utc_now(),
         )
-        self.layout_changes = await self._layouts.scene_changed(before, row.id)
+        self.layout_changes = await self._layouts.scene_changed(
+            before, row.id, act="move"
+        )
         return row
 
     async def _placement(
@@ -490,7 +496,9 @@ class SceneStore:
         await self.live.update(
             scene_id, deleted_at=now, updated_at=now, revision=revision + 1
         )
-        self.layout_changes = await self._layouts.scene_changed(before, scene_id)
+        self.layout_changes = await self._layouts.scene_changed(
+            before, scene_id, act="delete"
+        )
 
     async def restore(self, scene_id: UUID, *, revision: int | None = None) -> Scene:
         await self.lock()
@@ -501,7 +509,9 @@ class SceneStore:
         row = await self.trash.update(
             scene_id, deleted_at=None, updated_at=utc_now(), revision=scene.revision + 1
         )
-        self.layout_changes = await self._layouts.scene_changed(before, scene_id)
+        self.layout_changes = await self._layouts.scene_changed(
+            before, scene_id, act="restore"
+        )
         return row
 
     async def set_budget(self, scene_id: UUID, budget_nusd: int | None) -> Scene:

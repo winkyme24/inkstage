@@ -74,6 +74,7 @@ async def import_layouts(
     def remap_record(item: ActRecord) -> ActRecord:
         return ActRecord(
             scene_id=scenes[item.scene_id],
+            act=item.act,
             before=remap_position(item.before),
             after=remap_position(item.after),
             marks=[

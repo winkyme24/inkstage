@@ -3,6 +3,7 @@ from uuid import UUID
 
 from app.services.output_data import (
     ActRecord,
+    LayoutAct,
     LayoutChange,
     LayoutChangeCode,
     LayoutMark,
@@ -11,6 +12,15 @@ from app.services.output_data import (
     OutputForm,
     ReadingScene,
 )
+
+REVERSE_ACT: dict[LayoutAct, LayoutAct] = {
+    "create": "delete",
+    "move": "move",
+    "delete": "restore",
+    "restore": "delete",
+    "leave_out": "bring_back",
+    "bring_back": "leave_out",
+}
 
 
 @dataclass(frozen=True)
@@ -111,20 +121,18 @@ def revise_grouping(
     marks: dict[UUID, LayoutMark],
     records: dict[UUID, ActRecord],
     *,
-    left_out: bool | None = None,
+    act: LayoutAct,
 ) -> list[LayoutChange]:
     previous = marks.copy()
     old_order = [scene.id for scene in included(before, previous)]
     old_groups = chapters(before, previous, form)
     original = previous.get(scene_id, LayoutMark(scene_id=scene_id))
-    if left_out is not None:
-        marks[scene_id] = original.model_copy(update={"left_out": left_out})
+    if act in {"leave_out", "bring_back"}:
+        marks[scene_id] = original.model_copy(update={"left_out": act == "leave_out"})
     new_order = [scene.id for scene in included(after, marks)]
     origin = _neighbours(old_order, scene_id)
     destination = _neighbours(new_order, scene_id)
     record = records.pop(scene_id, None)
-    if old_order == new_order:
-        return []
 
     titles = {scene.id: scene.title for scene in [*before, *after]}
     notices: list[LayoutChange] = []
@@ -152,6 +160,7 @@ def revise_grouping(
 
     if (
         record is not None
+        and REVERSE_ACT[record.act] == act
         and record.after == origin
         and record.before == destination
         and all(
@@ -177,6 +186,23 @@ def revise_grouping(
                 ),
             )
         ]
+
+    if old_order == new_order:
+        if previous.get(scene_id) != marks.get(scene_id):
+            records[scene_id] = ActRecord(
+                scene_id=scene_id,
+                act=act,
+                before=origin,
+                after=destination,
+                marks=[
+                    MarkChange(
+                        scene_id=scene_id,
+                        before=previous.get(scene_id),
+                        after=marks.get(scene_id),
+                    )
+                ],
+            )
+        return []
 
     old = old_groups.get(scene_id)
     left = destination.left if destination else None
@@ -403,8 +429,8 @@ def revise_grouping(
         for identifier in sorted(previous.keys() | marks.keys())
         if previous.get(identifier) != marks.get(identifier)
     ]
-    if changes:
+    if changes or any(identifier != scene_id for identifier in affected):
         records[scene_id] = ActRecord(
-            scene_id=scene_id, before=origin, after=destination, marks=changes
+            scene_id=scene_id, act=act, before=origin, after=destination, marks=changes
         )
     return notices

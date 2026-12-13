@@ -11,6 +11,7 @@ from app.services.entity_data import invalid_field
 from app.services.output_data import (
     OUTPUT_FORMS,
     ActRecord,
+    LayoutAct,
     LayoutChange,
     LayoutMark,
     LayoutSettings,
@@ -166,13 +167,21 @@ class OutputLayouts:
                             order,
                             submitted,
                             records,
-                            left_out=toggled.pop(scene.id),
+                            act="leave_out" if toggled.pop(scene.id) else "bring_back",
                         )
                     )
             for identifier, left_out in toggled.items():
-                mark = submitted.get(identifier, LayoutMark(scene_id=identifier))
-                submitted[identifier] = mark.model_copy(update={"left_out": left_out})
-                records.pop(identifier, None)
+                notices.extend(
+                    revise_grouping(
+                        form,
+                        identifier,
+                        order,
+                        order,
+                        submitted,
+                        records,
+                        act="leave_out" if left_out else "bring_back",
+                    )
+                )
         layout = Layout(settings, list(submitted.values()), revision + 1)
         await self._write(form, row, layout, records)
         return layout, notices
@@ -229,7 +238,7 @@ class OutputLayouts:
                 )
 
     async def scene_changed(
-        self, before: LayoutSnapshot, scene_id: UUID
+        self, before: LayoutSnapshot, scene_id: UUID, *, act: LayoutAct
     ) -> list[LayoutChange]:
         if not before.layouts:
             return []
@@ -242,7 +251,9 @@ class OutputLayouts:
             records = self._records(row, known)
             prior = records.copy()
             notices.extend(
-                revise_grouping(form, scene_id, before.order, order, marks, records)
+                revise_grouping(
+                    form, scene_id, before.order, order, marks, records, act=act
+                )
             )
             if list(marks.values()) != layout.marks or records != prior:
                 await self._write(
