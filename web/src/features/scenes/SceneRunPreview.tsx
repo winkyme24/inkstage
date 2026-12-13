@@ -52,7 +52,10 @@ export function SceneRunCost({
     return (
       <>
         {t("scenes:runCostSoFar", {
-          amount: known_cost_usd,
+          amount:
+            known_cost_usd && known_cost_usd !== "0"
+              ? t("scenes:runBudgetDollars", { amount: known_cost_usd })
+              : t("scenes:runNoKnownSpend"),
           count: unsettled_calls ?? 0,
         })}
         {!!unknown_cost_calls && (

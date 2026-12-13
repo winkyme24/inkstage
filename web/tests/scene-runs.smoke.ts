@@ -219,6 +219,13 @@ for (const locale of ["en", "zh-CN"] as const) {
         timeout: 15_000,
       });
       await expect(
+        page.getByText(
+          locale === "zh-CN"
+            ? /截至目前已知费用.*1 次调用尚未结算/u
+            : /Known cost so far.*1 call not yet settled/u,
+        ),
+      ).toBeVisible();
+      await expect(
         page.getByRole("button", {
           name:
             locale === "zh-CN" ? "再查一次运行记录" : "Check for the run again",
