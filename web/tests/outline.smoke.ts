@@ -9,6 +9,7 @@ type Node = components["schemas"]["NodeDetail"];
 
 const languages = {
   en: {
+    stateField: "State",
     project: "Sample lighthouse",
     title: "Sample arrival",
     addFirst: "Add the first node",
@@ -33,6 +34,7 @@ const languages = {
     showCover: "Show cover",
   },
   "zh-CN": {
+    stateField: "状态",
     project: "回水镇的夜信",
     title: "第一部 · 封航令",
     addFirst: "添加第一个节点",
@@ -87,6 +89,111 @@ async function shot(page: Page, file: string) {
 test.afterEach(async ({ page }) => {
   const reset = await page.request.patch("/api/me", { data: { locale: "en" } });
   if (reset.status() !== 401) await expect(reset).toBeOK();
+});
+
+test("keeps the longer source after its saved copy, reload, and close", async ({
+  page,
+  baseURL,
+}) => {
+  test.setTimeout(120_000);
+  const login = await page.request.post("/api/auth/login", {
+    data: {
+      email: process.env.INKSTAGE_SMOKE_EMAIL,
+      password: process.env.INKSTAGE_SMOKE_PASSWORD,
+    },
+  });
+  await expect(login).toBeOK();
+  await expect(
+    await page.request.patch("/api/me", { data: { locale: "en" } }),
+  ).toBeOK();
+  const projectResponse = await page.request.post("/api/projects", {
+    data: {
+      name: "Draft recovery sample",
+      writing_language: "en",
+    },
+  });
+  await expect(projectResponse).toBeOK();
+  const project =
+    (await projectResponse.json()) as components["schemas"]["ProjectOutput"];
+  const source = await page.context().newPage();
+  try {
+    const endpoint = `/api/projects/${project.id}/outline/nodes`;
+    const created = await page.request.post(endpoint, {
+      data: { title: "Sample passage" },
+    });
+    await expect(created).toBeOK();
+    const node = (await created.json()) as Node;
+    const nodeEndpoint = `${endpoint}/${node.id}`;
+    const location = new URL(`/p/${project.id}?node=${node.id}`, baseURL).href;
+    const shorter = "The first paragraph stays.";
+    const longer = `${shorter}\n\nThe second paragraph stays too.`;
+
+    await source.route(`**${nodeEndpoint}`, async (route) => {
+      if (route.request().method() === "PATCH") {
+        await route.fulfill({
+          status: 422,
+          json: {
+            error: {
+              code: "validation_failed",
+              message: "Sample save was refused",
+              params: {},
+            },
+          },
+        });
+      } else await route.continue();
+    });
+    await source.goto(location);
+    const sourceBody = source.getByRole("textbox", {
+      name: "Body",
+      exact: true,
+    });
+    await sourceBody.fill(longer);
+    await sourceBody.press("Control+s");
+    await expect(
+      source.getByText("Sample save was refused", { exact: false }),
+    ).toBeVisible();
+
+    await page.goto(location);
+    const offer = page.getByRole("button", { name: "Open draft", exact: true });
+    await offer.click();
+    const copy = page.getByRole("textbox", { name: "Body", exact: true });
+    await expect(copy).toHaveValue(longer);
+    await copy.fill(shorter);
+    await copy.press("Control+s");
+    await expect
+      .poll(
+        async () =>
+          ((await (await page.request.get(nodeEndpoint)).json()) as Node).body,
+      )
+      .toBe(shorter);
+
+    await source.reload();
+    await expect(sourceBody).toHaveValue(longer);
+    await source.close();
+    await page.reload();
+    await expect(
+      page.getByText("A closed window left unsaved text."),
+    ).toBeVisible({ timeout: 15_000 });
+    await offer.click();
+    await expect(copy).toHaveValue(longer);
+    await page
+      .getByRole("button", { name: "Discard draft", exact: true })
+      .click();
+    const saved = (await (await page.request.get(nodeEndpoint)).json()) as Node;
+    await expect(
+      await page.request.patch(nodeEndpoint, {
+        data: { body: longer, revision: saved.revision },
+      }),
+    ).toBeOK();
+    await page.reload();
+    await expect(copy).toHaveValue(longer);
+    await expect(offer).toHaveCount(0);
+  } finally {
+    if (!source.isClosed()) await source.close();
+    await expect(
+      await page.request.delete(`/api/projects/${project.id}`),
+    ).toBeOK();
+  }
 });
 
 for (const [locale, strings] of Object.entries(languages)) {
@@ -383,6 +490,9 @@ for (const [locale, strings] of Object.entries(languages)) {
     await expect(conflict).toBeVisible();
     await expect(conflict.getByText(strings.change)).toBeVisible();
     await expect(conflict.getByText(strings.remote)).toBeVisible();
+    await expect(
+      conflict.getByText(strings.stateField, { exact: true }),
+    ).toHaveCount(0);
     for (const width of widths) {
       await page.setViewportSize({
         width,
