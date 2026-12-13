@@ -890,6 +890,9 @@
             "title": "Price Unavailable",
             "type": "boolean"
           },
+          "pricing_status": {
+            "$ref": "#/components/schemas/ScenePricingStatus"
+          },
           "selected_size": {
             "$ref": "#/components/schemas/Size"
           },
@@ -915,6 +918,7 @@
           "active_runs",
           "budget_unreliable",
           "price_unavailable",
+          "pricing_status",
           "budget_every_run",
           "budget_usd",
           "includes_earlier_reveals"
@@ -3473,7 +3477,7 @@
           },
           "content": {
             "additionalProperties": true,
-            "description": "See Answer or OptionContent for free_question, OptionContent for bridge and ground_emotion, JustifyContent for justify, GapReading or FigureContent for enrich_cast, FindingContent for stress_test, FleshOutContent for flesh_out, Ordering for arrange, and ImportedOutlineContent for import_outline, and SceneApproach for scene_approaches and SceneWriteRemarks for scene_write. Erased items can contain an empty object.",
+            "description": "See Answer or OptionContent for free_question, OptionContent for bridge and ground_emotion, JustifyContent for justify, GapReading or FigureContent for enrich_cast, FindingContent for stress_test, FleshOutContent for flesh_out, Ordering for arrange, and ImportedOutlineContent for import_outline, and SceneApproach for scene_approaches and SceneWriteRemarks for scene writer runs. Erased items can contain an empty object.",
             "title": "Content",
             "type": "object"
           },
@@ -7501,6 +7505,14 @@
         "title": "ScenePatch",
         "type": "object"
       },
+      "ScenePricingStatus": {
+        "enum": [
+          "priced",
+          "missing_price",
+          "no_usable_key"
+        ],
+        "type": "string"
+      },
       "SceneRevision": {
         "additionalProperties": false,
         "properties": {
@@ -7973,7 +7985,9 @@
           "stress_test",
           "flesh_out",
           "scene_approaches",
-          "scene_write"
+          "scene_write",
+          "scene_revise",
+          "scene_continue"
         ],
         "type": "string"
       },

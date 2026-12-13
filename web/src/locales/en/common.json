@@ -344,6 +344,11 @@
       "style_samples": "Style samples",
       "surroundings": "Surroundings"
     },
+    "ScenePricingStatus": {
+      "priced": "Prices available",
+      "missing_price": "Model price unavailable",
+      "no_usable_key": "No usable key"
+    },
     "SceneTool": {
       "scene_approaches": "Plan approaches",
       "scene_continue": "Continue scene",
@@ -403,6 +408,8 @@
     "ToolCode": {
       "scene_approaches": "Plan approaches",
       "scene_write": "Write scene",
+      "scene_revise": "Revise scene",
+      "scene_continue": "Continue scene",
       "import_outline": "Import outline",
       "free_question": "Free question",
       "bridge": "Bridge",

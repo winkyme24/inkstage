@@ -84,7 +84,7 @@ async def test_two_node_run_and_atomic_adoption(client, configured, caplog, whol
     assert {key: item["content"][key] for key in expected if key != "nodes"} == {
         key: value for key, value in expected.items() if key != "nodes"
     }
-    assert fake.request.max_tokens == 16000
+    assert fake.request.max_tokens == 8192
     assert fake.request.system_block().content == "\n\n".join(
         read_prompt(f"{name}.md")[1] for name in ("_frame", "enrich_cast", "_options")
     )

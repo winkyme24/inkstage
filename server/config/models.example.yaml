@@ -10,3 +10,8 @@ tiers:
     - {provider: openai, model: "<model-id>"}
 # Optional role-specific candidates are tried before the tier defaults.
 roles: {}
+# Optional output token limits by provider and model ID. Unlisted models allow 8192.
+# output_limits:
+#   anthropic:
+#     "<model-id>": 32000
+output_limits: {}
