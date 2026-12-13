@@ -490,11 +490,9 @@ export function ManuscriptImport({
               )}
               {differentPending && (
                 <Notice tone="warning">
-                  {t(
-                    pendingAlreadySaved
-                      ? "manuscript-import:pendingAlreadySaved"
-                      : "manuscript-import:pendingChanged",
-                  )}
+                  {pendingAlreadySaved
+                    ? t("manuscript-import:pendingAlreadySaved")
+                    : t("manuscript-import:pendingChanged")}
                 </Notice>
               )}
               {canRecover && !uncertain && (
