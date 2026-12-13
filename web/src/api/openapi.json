@@ -477,6 +477,7 @@
               "$ref": "#/components/schemas/Move"
             },
             "maxItems": 500,
+            "minItems": 1,
             "title": "Moves",
             "type": "array"
           }
@@ -1710,6 +1711,17 @@
             "format": "date-time",
             "title": "Deleted At",
             "type": "string"
+          },
+          "effective_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective Revision"
           },
           "entities": {
             "items": {
@@ -7990,6 +8002,17 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "effective_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective Revision"
           },
           "entities": {
             "items": {

@@ -76,6 +76,7 @@ class NodeDetail(NodeSummary):
 class TreeNodeSummary(NodeSummary):
     body: str | None = None
     purpose: str | None = None
+    effective_revision: int | None = None
 
 
 class TreeNode(TreeNodeSummary):
@@ -119,6 +120,7 @@ def tree_values(
     node: OutlineNode, entities: dict[str, Entity], *, bodies: bool
 ) -> dict[str, object]:
     values = {name: getattr(node, name) for name in _TREE_FIELDS}
+    values["effective_revision"] = node.effective_revision
     if bodies:
         values.update(body=node.body, purpose=node.purpose)
     values["entities"] = references(node, entities)
