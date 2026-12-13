@@ -83,6 +83,144 @@ async function capture(page: Page, name: string, fullPage = true) {
     });
 }
 
+test("project paper starts at the header and fills the viewport", async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const violations = await openFixture(page, request, "?look&lang=en");
+  const header = page.getByRole("banner");
+  const sidebar = page
+    .getByRole("complementary")
+    .filter({ hasText: "Outline" });
+  const [bar, paper] = await Promise.all([
+    header.boundingBox(),
+    sidebar.boundingBox(),
+  ]);
+  expect(paper?.x).toBe(0);
+  expect(paper?.y).toBe(bar?.height);
+  expect((paper?.y ?? 0) + (paper?.height ?? 0)).toBeGreaterThanOrEqual(768);
+  const captureAction = page.getByRole("button", { name: "+ Add idea" });
+  const account = page.getByRole("button", { name: "Sign out" });
+  expect((await captureAction.boundingBox())?.x).toBeLessThan(
+    (await account.boundingBox())?.x ?? 0,
+  );
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "The ferry landing",
+  );
+  const body = page.getByRole("textbox", { name: "Body" });
+  await expect(body).toHaveCSS("font-family", /^Georgia,/u);
+  await expect(page.getByRole("combobox", { name: "Node state" })).toHaveCSS(
+    "height",
+    "24px",
+  );
+  const related = page.getByRole("complementary", { name: "Related cards" });
+  const [stamp, cardName] = await Promise.all([
+    related.getByText("R", { exact: true }).boundingBox(),
+    related.getByText("Ferry", { exact: true }).boundingBox(),
+  ]);
+  expect(cardName?.x).toBeGreaterThan(stamp?.x ?? 0);
+  expect(cardName?.y).toBeLessThan((stamp?.y ?? 0) + (stamp?.height ?? 0));
+  await expect(body).toHaveCSS(
+    "background-image",
+    /repeating-linear-gradient/u,
+  );
+  const initialBody = await body.boundingBox();
+  expect(initialBody?.height).toBeGreaterThanOrEqual(172);
+  const counter = page.getByText(/4000/u);
+  await expect(counter).toBeHidden();
+  await body.focus();
+  await expect(counter).toBeVisible();
+  await body.fill("A line of manuscript.\n".repeat(12));
+  expect((await body.boundingBox())?.height).toBeGreaterThan(
+    initialBody?.height ?? 0,
+  );
+  // Keep the screenshot a short document at both desktop sizes.
+  await body.fill("The ferry returned after the rain.");
+  await page
+    .getByRole("combobox", { name: "Node state" })
+    .selectOption("rough");
+  const pin = page.getByRole("button", { name: "Pin", exact: true });
+  await expect(pin).toHaveAttribute("aria-pressed", "true");
+  await pin.click();
+  await expect(pin).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByRole("combobox", { name: "Node state" })).toHaveValue(
+    "rough",
+  );
+  await page
+    .getByRole("combobox", { name: "Node state" })
+    .selectOption("fixed");
+  await pin.click();
+  await body.blur();
+  await capture(page, "look-1366x768");
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await capture(page, "look-1920x1080");
+  expect(violations).toEqual([]);
+});
+
+test("project list separates language and time and the landing carries its heading", async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const violations = await openFixture(page, request, "?look-account&lang=en");
+  const row = page.getByRole("listitem");
+  const [title, language, time] = await Promise.all([
+    row.getByText("River Notes").boundingBox(),
+    row.getByText("English").boundingBox(),
+    row.getByText("1 January 2026").boundingBox(),
+  ]);
+  expect(title?.x).toBeLessThan(language?.x ?? 0);
+  expect(language?.x).toBeLessThan(time?.x ?? 0);
+  await row.getByRole("button", { name: "Rename" }).click();
+  await expect(page.getByRole("main").getByRole("status")).toHaveText(
+    "✓ Saved",
+  );
+  await capture(page, "look-project-list-1366x768");
+  await page.goto(fixturePath + "?look-account&empty&lang=en");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Projects");
+  await expect(page.getByRole("link", { name: "New project" })).toBeVisible();
+  await expect(page.locator('img[src="/assets/lighthouse.svg"]')).toBeVisible();
+  await capture(page, "look-project-empty-1366x768");
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await capture(page, "look-project-empty-1920x1080");
+  expect(violations).toEqual([]);
+});
+
+test("keeps the receipt in view without moving header shortcuts", async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const violations = await openFixture(page, request, "?look-shell&lang=en");
+  const header = page.getByRole("banner");
+  const main = page.getByRole("main");
+  const shortcut = header.getByRole("button", { name: "Add idea" });
+  const label = header.getByText(/^A very long name/u);
+  await expect(label).toHaveAttribute("title", /^A very long name/u);
+  await expect(label).toHaveCSS("-webkit-line-clamp", "2");
+  await expect(header).toHaveCSS("height", "66px");
+  await expect(main).toHaveCSS("display", "block");
+  expect(
+    (await main.getByText("First short paragraph.").boundingBox())?.height,
+  ).toBeLessThan(60);
+  const disabled = main.getByRole("button", { name: "Delete draft" });
+  await expect(disabled).toBeDisabled();
+  await expect(disabled).toHaveCSS("text-decoration-line", "none");
+  await expect(disabled).toHaveCSS("background-color", "rgb(245, 240, 236)");
+
+  const before = await shortcut.boundingBox();
+  await main.getByRole("button", { name: "Show long content" }).click();
+  await main.getByRole("button", { name: "Save at the bottom" }).click();
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  const receipt = header.getByRole("status");
+  await expect(receipt).toHaveText("✓ Saved");
+  await expect(receipt).toBeInViewport();
+  expect((await shortcut.boundingBox())?.x).toBeCloseTo(before?.x ?? 0);
+  expect((await header.boundingBox())?.y).toBe(0);
+  expect(violations).toEqual([]);
+});
+
 async function checkContrast(page: Page) {
   const pairs = await page.evaluate(() => {
     const pairs = [

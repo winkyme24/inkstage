@@ -115,7 +115,7 @@
   --measure-story: 34em;
   --font-brand: var(--font-story);
   --font-heading: var(--font-story);
-  --text-project-title: 18px;
+  --text-project-title: 17px;
   --text-account-nav: 14px;
   --text-option-summary: 14px;
   --text-proposal: 16px;
@@ -156,6 +156,13 @@
   --size-form: 30rem;
   --size-control: 40px;
   --size-header: 66px;
+  --size-app-window: 100dvh;
+  --size-header-action: 34px;
+  --size-header-receipt: 6rem;
+  --lines-header-project: 2;
+  --space-header-action-inline: 10px;
+  --space-header-actions: 1.55vw;
+  --color-header-action-border: #b29bae;
   --size-header-row: var(--size-header);
   --size-header-project-max: min(24ch, 30vw);
   --size-icon: 17px;
@@ -171,6 +178,7 @@
   --size-cover: 21vh;
   --size-card-mark: 39px;
   --size-hidden: 1px;
+  --layer-header: 1;
   --layer-notices: 1;
   --clip-hidden: 50%;
   --radius-round-marker: 50%;
