@@ -343,7 +343,7 @@ As fixed in `story-layer.md` 11.2: `scene_id`, `node_id`, `UNIQUE (scene_id, nod
 `UNIQUE (id, scene_id, owner_id, project_id)` for the chosen pointer.
 
 ### `scene_drafts`
-One row per scene at most: `scene_id` (unique), `text`, `text_hash`, `parent_ids` (JSON), `revision`, `updated_at`.
+One row per scene and format at most: `scene_id`, `format`, `text`, `text_hash`, `parent_ids` (JSON), `revision`, `updated_at`. This build creates and reads only `prose` drafts.
 
 This table is not in the list of `story-layer.md` 11.1. It is added here because the working draft has a different life from the scene's plan: it is written every few seconds, it can be large, and its changes must not raise `scenes.revision`, which manifests compare. It holds only text the author is editing and takes part in nothing else.
 

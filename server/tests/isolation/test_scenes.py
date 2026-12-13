@@ -159,6 +159,23 @@ async def test_draft_revisions_save_moments_and_choice(app, configured):
         assert (await store.live.get(scene.id)).revision == 1
 
 
+async def test_draft_slots_are_unique_per_format(app, configured):
+    async with writer(app, configured) as (session, project):
+        store = SceneStore(session, project)
+        versions = SceneVersions(store)
+        scene = await store.create(ScenePlan(title="Test"))
+        rows = ProjectChildRepository(session, SceneDraft, project, true())
+        values = {"scene_id": scene.id, "text": "", "text_hash": "", "parent_ids": []}
+        await rows.create(format="screenplay", **values)
+        assert await versions.get_draft(scene.id) is None
+        prose = await versions.save_draft(scene.id, 0, DraftText(text="Invented prose"))
+        assert prose.format == "prose"
+        assert (await versions.get_draft(scene.id)).id == prose.id
+        with pytest.raises(IntegrityError):
+            async with session.begin_nested():
+                await rows.create(format="prose", **values)
+
+
 @pytest.mark.parametrize("keep_mine", [True, False])
 async def test_two_windows_and_run_completion_keep_both_texts(
     app, configured, keep_mine

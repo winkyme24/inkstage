@@ -124,6 +124,9 @@ def upgrade() -> None:
     op.create_table(
         "scene_drafts",
         sa.Column("scene_id", sa.Uuid(), nullable=False),
+        sa.Column(
+            "format", sa.String(length=16), server_default="prose", nullable=False
+        ),
         sa.Column("text", sa.Text(), nullable=False),
         sa.Column("text_hash", sa.String(length=64), nullable=False),
         sa.Column("parent_ids", sa.JSON(none_as_null=True), nullable=False),
@@ -149,7 +152,9 @@ def upgrade() -> None:
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_scene_drafts")),
         sa.UniqueConstraint("id", "owner_id", name="uq_scene_drafts_id_owner_id"),
-        sa.UniqueConstraint("scene_id", name=op.f("uq_scene_drafts_scene_id")),
+        sa.UniqueConstraint(
+            "scene_id", "format", name=op.f("uq_scene_drafts_scene_id")
+        ),
     )
     with op.batch_alter_table("scene_drafts", schema=None) as batch_op:
         batch_op.create_index(

@@ -144,11 +144,12 @@ class SceneDraft(ProjectChildMixin, Base):
     __table_args__ = (
         *project_child_constraints("scene_drafts"),
         _project_reference("scene_id", "scenes"),
-        UniqueConstraint("scene_id"),
+        UniqueConstraint("scene_id", "format"),
         CheckConstraint("revision >= 1", name="revision"),
     )
 
     scene_id: Mapped[UUID]
+    format: Mapped[str] = mapped_column(String(16), server_default="prose")
     text: Mapped[str] = mapped_column(Text)
     text_hash: Mapped[str] = mapped_column(String(64))
     parent_ids: Mapped[list[str]] = mapped_column(JSON(none_as_null=True))

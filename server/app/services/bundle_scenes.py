@@ -137,7 +137,7 @@ async def export_scenes(
             )
         )
     for draft in await ProjectChildRepository(
-        session, SceneDraft, project, true()
+        session, SceneDraft, project, SceneDraft.format == "prose"
     ).list(limit=None):
         output[draft.scene_id].draft = DraftText.model_validate(
             {
