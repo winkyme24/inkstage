@@ -101,7 +101,7 @@
     "storageFailed": "This draft could not be stored on this device.",
     "reviewConflict": "Review layout conflict",
     "conflict": "The book layout changed",
-    "layoutSetting": "Layout setting {{name}}",
+    "layoutSetting": "Layout setting",
     "on": "On",
     "off": "Off",
     "join": "“{{scene}}” will join “{{chapter}}”. Later chapter numbers may change.",
@@ -110,6 +110,7 @@
     "startVolume": "Start a volume at this chapter",
     "chapterHeading": "Chapter title or original heading",
     "volumeHeading": "Volume title or original heading",
+    "requiredHeading": "Enter the original heading or choose a numbering option.",
     "giveStart": "Give the chapter opening back to “{{scene}}” from “{{leader}}”."
   },
   "notice": {

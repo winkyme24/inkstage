@@ -141,6 +141,10 @@
   grid-template-columns: repeat(auto-fit, minmax(6em, 1fr));
 }
 
+.formats > button {
+  padding-inline: var(--space-2);
+}
+
 .draftActions {
   display: flex;
   flex-wrap: wrap;

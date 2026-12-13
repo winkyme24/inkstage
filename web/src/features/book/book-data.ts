@@ -9,7 +9,7 @@ export type Layout = Omit<Schema["LayoutResponse"], "settings"> & {
 };
 export type Settings = Layout["settings"];
 export type Mark = Schema["LayoutMark"];
-export type BookReport = Schema["OutputReport"];
+export type BookReport = Required<Schema["OutputReport"]>;
 export type BookScene = Schema["SceneSummary"];
 export type OutputFormat = Schema["FileFormat"];
 export type Chapter = Schema["ContentsChapter"];
@@ -137,12 +137,31 @@ export async function loadBookReport(
   const { data } = await api.GET(
     "/api/projects/{project_id}/outputs/{form}/report",
     {
-      params: { path: layoutPath(projectId) },
+      params: {
+        path: layoutPath(projectId),
+        query: { include_contents: true },
+      },
       signal,
     },
   );
   if (!data) throw new Error("Missing output report");
-  return data;
+  return {
+    not_chosen: [],
+    unplaced: [],
+    draft_differs: [],
+    unfinished: [],
+    left_out: [],
+    stranded_marks: [],
+    empty_volumes: [],
+    empty_chapters: [],
+    heading_numbers: [],
+    punctuation: [],
+    removed_characters: [],
+    chapters: [],
+    contents: [],
+    layout_revision: null,
+    ...data,
+  } satisfies BookReport;
 }
 
 export function knownValue(value: DraftValue | undefined): string {

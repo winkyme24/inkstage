@@ -70,6 +70,11 @@ export function Book() {
     queryKey: bookKeys.report(project.id),
     queryFn: ({ signal }) => loadBookReport(api, project.id, signal),
   });
+  const deleted = useQuery({
+    queryKey: bookKeys.scenes(project.id, true),
+    enabled: Boolean(report.data?.stranded_marks.length),
+    queryFn: ({ signal }) => loadBookScenes(api, project.id, true, signal),
+  });
   const formats = useQuery({
     queryKey: bookKeys.formats,
     queryFn: async ({ signal }) =>
@@ -98,6 +103,7 @@ export function Book() {
           key={project.id}
           record={data}
           scenes={scenes}
+          deleted={deleted.data ?? []}
           report={checked}
           store={store}
           formats={novel?.formats ?? []}
@@ -116,6 +122,7 @@ export function Book() {
 function BookEditor({
   record,
   scenes,
+  deleted,
   report,
   store,
   formats,
@@ -126,6 +133,7 @@ function BookEditor({
 }: {
   record: Layout;
   scenes: BookScene[];
+  deleted: BookScene[];
   report: Report;
   store: DraftStore;
   formats: OutputFormat[];
@@ -145,14 +153,15 @@ function BookEditor({
   const [markDraft, setMarkDraft] = useState<Mark>();
   const [format, setFormat] = useState<OutputFormat>();
   const [rangeOpen, setRangeOpen] = useState(false);
-  const [first, setFirst] = useState("");
-  const [last, setLast] = useState("");
+  const [range, setRange] = useState({ first: "", last: "" });
+  const [rangeDraft, setRangeDraft] = useState(range);
   const [split, setSplit] = useState(false);
   const [exportFailure, setExportFailure] = useState("");
   const [checking, setChecking] = useState(false);
   const [review, setReview] = useState<Report>();
   const [returnedStart, setReturnedStart] = useState(false);
   const index = new Map(scenes.map((scene) => [scene.id, scene]));
+  const deletedNames = new Map(deleted.map(({ id, title }) => [id, title]));
   const { id: projectId } = project;
   const editor = useDraftedRecord({
     store,
@@ -189,11 +198,13 @@ function BookEditor({
     Number.isInteger(number) &&
     number >= 1 &&
     number <= 9999;
-  const rangeValid =
+  const { first, last } = range;
+  const isValidRange = ({ first, last }: typeof range) =>
     (!first && !last) ||
     (Boolean(first && last) &&
       Number(first) <= Number(last) &&
       Number(last) <= chapters.length);
+  const rangeValid = isValidRange(range);
   const pendingDraft = Boolean(editor.draft);
   const formatName = (entry: OutputFormat) => {
     switch (entry) {
@@ -207,8 +218,11 @@ function BookEditor({
         return t("book:export.epub");
     }
   };
-  const headingFor = (sceneId: string) =>
-    chapters.find((chapter) => chapter.scene_id === sceneId)?.heading;
+  const blankHeading = Boolean(markDraft && selection?.kind !== "join" && (
+    (markDraft.heading != null && !markDraft.heading.trim()) ||
+    (markDraft.start === "volume" && markDraft.volume_heading != null &&
+      !markDraft.volume_heading.trim())
+  ));
   const markFor = (sceneId: string): Mark =>
     marks.get(sceneId) ?? { scene_id: sceneId, left_out: false };
 
@@ -255,12 +269,12 @@ function BookEditor({
       [markKey(scene)]: {
         ...source,
         start: previous.start === "volume" ? "volume" : "chapter",
-        heading: previous.heading,
-        title: previous.title,
-        numbered: previous.numbered,
-        volume_heading: previous.volume_heading,
-        volume_title: previous.volume_title,
-        volume_numbered: previous.volume_numbered,
+        heading: previous.heading ?? null,
+        title: previous.title ?? null,
+        numbered: previous.numbered ?? null,
+        volume_heading: previous.volume_heading ?? null,
+        volume_title: previous.volume_title ?? null,
+        volume_numbered: previous.volume_numbered ?? null,
       },
       [markKey(leader)]: {
         scene_id: leader,
@@ -313,6 +327,22 @@ function BookEditor({
   const startSubjectName = startSubject && index.get(startSubject)?.title;
   const startLeaderName = startLeader && index.get(startLeader)?.title;
   const labels = new Map(scenes.map(({ id, title }) => [id, title]));
+  const settingLabels: Readonly<Record<string, string>> = {
+    title: t("book:settings.bookTitle"),
+    author: t("book:settings.author"),
+    synopsis: t("book:settings.synopsis"),
+    note: t("book:settings.note"),
+    numerals: t("book:settings.numerals"),
+    starting_number: t("book:settings.startingNumber"),
+    missing_text: t("book:settings.missingText"),
+    text_encoding: t("book:settings.encoding"),
+    chapter_word: t("book:settings.chapterWord"),
+    volume_word: t("book:settings.volumeWord"),
+    scene_break: t("book:settings.sceneBreak"),
+    paragraph_indent: t("book:settings.indent"),
+    empty_line_between_paragraphs: t("book:settings.paragraphLines"),
+    word_chapter_page_break: t("book:settings.pageBreak"),
+  };
   const description = (key: string, value: DraftValue | undefined) => {
     if (key.startsWith("mark:")) {
       const mark = value as Mark | undefined;
@@ -337,7 +367,7 @@ function BookEditor({
       );
     }
     if (typeof value === "boolean")
-      return t(value ? "book:editor.on" : "book:editor.off");
+      return value ? t("book:editor.on") : t("book:editor.off");
     return knownValue(value);
   };
   const conflictFields =
@@ -364,7 +394,13 @@ function BookEditor({
         />
       </div>
       <aside className={styles.readingTools}>
-        <BookReport report={report} scenes={index} reveal={reveal} />
+        <BookReport
+          report={report}
+          scenes={index}
+          deleted={deletedNames}
+          projectId={projectId}
+          reveal={reveal}
+        />
         {reportError && (
           <ErrorState
             message={reportError.message}
@@ -374,7 +410,12 @@ function BookEditor({
         <section className={styles.export}>
           <h2 className={styles.sectionTitle}>{t("book:export.title")}</h2>
           <div className={styles.exportOptions}>
-            <QuietAction onClick={() => setRangeOpen(true)}>
+            <QuietAction
+              onClick={() => {
+                setRangeDraft(range);
+                setRangeOpen(true);
+              }}
+            >
               {t("book:export.range")}
             </QuietAction>
           </div>
@@ -468,6 +509,7 @@ function BookEditor({
               : t("book:contents.chapterSettings")
           }
           confirmLabel={t("book:editor.apply")}
+          confirmDisabled={blankHeading}
           onOpenChange={(open) => {
             if (!open) choose(undefined);
           }}
@@ -499,6 +541,7 @@ function BookEditor({
             <>
               <p>{t("book:editor.start", { scene: selection.scene.title })}</p>
               <MarkFields mark={markDraft} change={setMarkDraft} />
+              {blankHeading && <p>{t("book:editor.requiredHeading")}</p>}
             </>
           )}
         </ConfirmDialog>
@@ -508,19 +551,22 @@ function BookEditor({
           open
           title={t("book:export.range")}
           confirmLabel={t("book:editor.apply")}
-          confirmDisabled={!rangeValid}
+          confirmDisabled={!isValidRange(rangeDraft)}
           onOpenChange={setRangeOpen}
-          onConfirm={() => setRangeOpen(false)}
+          onConfirm={() => {
+            setRange(rangeDraft);
+            setRangeOpen(false);
+          }}
         >
           <Field
             label={t("book:export.first")}
             control={(props) => (
               <select
                 {...props}
-                value={first}
+                value={rangeDraft.first}
                 onChange={(event) => {
-                  setFirst(event.target.value);
-                  if (!event.target.value) setLast("");
+                  const first = event.target.value;
+                  setRangeDraft({ first, last: first ? rangeDraft.last : "" });
                 }}
               >
                 <option value="">{t("book:export.whole")}</option>
@@ -537,10 +583,10 @@ function BookEditor({
             control={(props) => (
               <select
                 {...props}
-                value={last}
+                value={rangeDraft.last}
                 onChange={(event) => {
-                  setLast(event.target.value);
-                  if (!event.target.value) setFirst("");
+                  const last = event.target.value;
+                  setRangeDraft({ last, first: last ? rangeDraft.first : "" });
                 }}
               >
                 <option value="">{t("book:export.whole")}</option>
@@ -552,7 +598,7 @@ function BookEditor({
               </select>
             )}
           />
-          {!rangeValid && <p>{t("book:export.invalidRange")}</p>}
+          {!isValidRange(rangeDraft) && <p>{t("book:export.invalidRange")}</p>}
         </ConfirmDialog>
       )}
       {format && (
@@ -572,6 +618,8 @@ function BookEditor({
             <BookReport
               report={review}
               scenes={index}
+              deleted={deletedNames}
+              projectId={projectId}
               reveal={(id) => {
                 setFormat(undefined);
                 reveal(id);
@@ -618,7 +666,9 @@ function BookEditor({
           onOpenChange={(open) => {
             if (!open) editor.cancel.close();
           }}
-          onConfirm={() => editor.cancel.discard()}
+          onConfirm={() => {
+            if (!editor.cancel.discard()) return false;
+          }}
         />
       )}
       {conflict && conflict !== "deleted" && editor.conflict.open && (
@@ -628,7 +678,8 @@ function BookEditor({
             ([key, value]) => ({
               label: key.startsWith("mark:")
                 ? (labels.get(key.slice(5)) ?? t("book:report.deleted"))
-                : t("book:editor.layoutSetting", { name: key.slice(8) }),
+                : (settingLabels[key.slice(8)] ??
+                  t("book:editor.layoutSetting")),
               mine: description(key, value),
               current: description(key, conflictFields[key]),
             }),
@@ -661,18 +712,21 @@ function MarkFields({
     const original = volume ? "volume_heading" : "heading";
     const named = volume ? "volume_title" : "title";
     const numbered = volume ? "volume_numbered" : "numbered";
-    const mode = mark[original]
-      ? "original"
-      : mark[numbered] === false
-        ? "none"
-        : "automatic";
+    const mode =
+      mark[original] != null
+        ? "original"
+        : mark[numbered] === false
+          ? "none"
+          : "automatic";
     const field = mode === "original" ? original : named;
     return (
       <section className={styles.settingsFields}>
         <Field
-          label={t(
-            volume ? "book:settings.volumeWord" : "book:settings.chapterWord",
-          )}
+          label={
+            volume
+              ? t("book:settings.volumeWord")
+              : t("book:settings.chapterWord")
+          }
           control={(props) => (
             <select
               {...props}
@@ -683,7 +737,7 @@ function MarkFields({
                   ...mark,
                   [original]:
                     mode === "original"
-                      ? (mark[original] ?? mark[named] ?? " ")
+                      ? (mark[original] ?? mark[named] ?? "")
                       : null,
                   [numbered]: mode === "none" ? false : null,
                 });
@@ -698,16 +752,24 @@ function MarkFields({
           )}
         />
         <Field
-          label={t(
-            volume ? "book:editor.volumeHeading" : "book:editor.chapterHeading",
-          )}
+          label={
+            volume
+              ? t("book:editor.volumeHeading")
+              : t("book:editor.chapterHeading")
+          }
           control={(props) => (
             <input
               {...props}
               maxLength={500}
               value={mark[field] ?? ""}
               onChange={(event) =>
-                change({ ...mark, [field]: event.target.value || null })
+                change({
+                  ...mark,
+                  [field]:
+                    mode === "original"
+                      ? event.target.value
+                      : event.target.value || null,
+                })
               }
             />
           )}

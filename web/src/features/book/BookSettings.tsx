@@ -176,6 +176,47 @@ export function BookSettings({
           />{" "}
           {t("book:settings.indent")}
         </label>
+        <details>
+          <summary>{t("book:export.txt")}</summary>
+          <Field
+            label={t("book:settings.encoding")}
+            control={(props) => (
+              <select
+                {...props}
+                value={settings.text_encoding ?? "utf-8"}
+                onChange={(event) =>
+                  onChange("text_encoding", event.target.value)
+                }
+              >
+                <option value="utf-8">UTF-8</option>
+                <option value="gb18030">GB18030</option>
+              </select>
+            )}
+          />
+          <label>
+            <input
+              type="checkbox"
+              checked={settings.empty_line_between_paragraphs ?? false}
+              onChange={(event) =>
+                onChange("empty_line_between_paragraphs", event.target.checked)
+              }
+            />{" "}
+            {t("book:settings.paragraphLines")}
+          </label>
+        </details>
+        <details>
+          <summary>{t("book:export.docx")}</summary>
+          <label>
+            <input
+              type="checkbox"
+              checked={settings.word_chapter_page_break ?? true}
+              onChange={(event) =>
+                onChange("word_chapter_page_break", event.target.checked)
+              }
+            />{" "}
+            {t("book:settings.pageBreak")}
+          </label>
+        </details>
         <section className={styles.preview}>
           <h3>{t("book:settings.preview")}</h3>
           <strong>{heading ?? t("book:settings.sampleHeading")}</strong>

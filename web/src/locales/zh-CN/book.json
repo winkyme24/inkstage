@@ -27,7 +27,7 @@
     "title": "核对报告",
     "characters": "{{count}} 字",
     "clear": "核对完毕，没有需要处理的项目。",
-    "missing": "有 {{count}} 场没有选定正文。 ",
+    "missing": "有 {{count}} 场没有选定正文。",
     "unfinished": "有 {{count}} 场的选定稿没写完。",
     "different": "有 {{count}} 场的工作稿与选定稿不同。",
     "unplaced": "有 {{count}} 场还没有安放。",
@@ -101,7 +101,7 @@
     "storageFailed": "这份草稿未能存到本机。",
     "reviewConflict": "核对排版冲突",
     "conflict": "排版已有变化",
-    "layoutSetting": "排版设置 {{name}}",
+    "layoutSetting": "排版设置",
     "on": "开启",
     "off": "关闭",
     "join": "『{{scene}}』将并入『{{chapter}}』。后续章号可能随之改变。",
@@ -110,6 +110,7 @@
     "startVolume": "从此章起新的一卷",
     "chapterHeading": "章名或原题",
     "volumeHeading": "卷名或原题",
+    "requiredHeading": "请输入原题，或选择编号方式。",
     "giveStart": "把章首从『{{leader}}』还给『{{scene}}』。"
   },
   "notice": {

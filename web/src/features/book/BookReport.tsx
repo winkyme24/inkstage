@@ -1,15 +1,19 @@
 import { useTranslation } from "react-i18next";
-import { QuietAction } from "../../shared/Actions";
+import { QuietAction, QuietLink } from "../../shared/Actions";
 import type { BookReport as Report, BookScene } from "./book-data";
 import styles from "./Book.module.css";
 
 export function BookReport({
   report,
   scenes,
+  deleted,
+  projectId,
   reveal,
 }: {
   report: Report;
   scenes: ReadonlyMap<string, BookScene>;
+  deleted: ReadonlyMap<string, string>;
+  projectId: string;
   reveal: (id: string) => void;
 }) {
   const { t } = useTranslation();
@@ -89,7 +93,9 @@ export function BookReport({
                           {scene.title}
                         </QuietAction>
                       ) : id ? (
-                        t("book:report.deleted")
+                        <QuietLink to={`/p/${projectId}/scenes?view=deleted`}>
+                          {deleted.get(id) ?? t("book:report.deleted")}
+                        </QuietLink>
                       ) : (
                         t("book:report.frontMatter")
                       )}

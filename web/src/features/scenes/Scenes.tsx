@@ -18,6 +18,8 @@ import type { DraftStore } from "../../shared/draft-store";
 import { useApi } from "../../shell/api-context";
 import { useProject } from "../../shell/project-context";
 import { useSignedInUser } from "../../shell/user-context";
+import { bookKeys, GroupingNotice } from "../book/public";
+import type { GroupingChange } from "../book/public";
 import { outlineKeys } from "../outline/keys";
 import { deleteScene, restoreScene } from "./draft-data";
 import { RecentlyDeletedScenes } from "./RecentlyDeletedScenes";
@@ -47,12 +49,15 @@ export function Scenes() {
   const { scene: routeScene } = useParams();
   const [search] = useSearchParams();
   const writing = search.get("view") === "write";
-  const [mode, setMode] = useState<"plan" | "order" | "deleted">("plan");
+  const [mode, setMode] = useState<"plan" | "order" | "deleted">(
+    search.get("view") === "deleted" ? "deleted" : "plan",
+  );
   const [dialog, setDialog] = useState<"create" | SceneSummary>();
   const [store, setStore] = useState<DraftStore>();
   const [movement, setMovement] = useState<string>();
   const [failure, setFailure] = useState<ApiError>();
   const [orderSaved, setOrderSaved] = useState(false);
+  const [grouping, setGrouping] = useState<GroupingChange[]>([]);
   const [readingOrderOpen, setReadingOrderOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [deleting, setDeleting] = useState<SceneSummary>();
@@ -111,6 +116,7 @@ export function Scenes() {
   }
 
   function refreshStructure() {
+    void cache.invalidateQueries({ queryKey: bookKeys.all(project.id) });
     void cache.invalidateQueries({ queryKey: sceneKeys.list(project.id) });
     void cache.invalidateQueries({ queryKey: sceneKeys.deleted(project.id) });
     void cache.invalidateQueries({ queryKey: outlineKeys.all(project.id) });
@@ -118,6 +124,7 @@ export function Scenes() {
 
   function restored(scene: Scene) {
     setJustDeleted(undefined);
+    setGrouping(scene.layout_changes ?? []);
     update(scene);
     refreshStructure();
     show(scene.id);
@@ -142,7 +149,7 @@ export function Scenes() {
     if (!deleting) return false;
     setDeleteError(undefined);
     try {
-      await deleteScene(api, project.id, deleting);
+      setGrouping(await deleteScene(api, project.id, deleting));
       const next = scenes.find((scene) => scene.id !== deleting.id);
       cache.setQueryData<SceneSummary[]>(
         sceneKeys.list(project.id),
@@ -172,16 +179,17 @@ export function Scenes() {
     setOrderSaved(false);
     setFailure(undefined);
     try {
-      update(
-        await changeSceneRevision(
-          store,
-          account.id,
-          project.id,
-          scene.id,
-          scene.revision,
-          () => moveScene(api, project.id, scene, placement),
-        ),
+      const moved = await changeSceneRevision(
+        store,
+        account.id,
+        project.id,
+        scene.id,
+        scene.revision,
+        () => moveScene(api, project.id, scene, placement),
       );
+      update(moved);
+      setGrouping(moved.layout_changes ?? []);
+      void cache.invalidateQueries({ queryKey: bookKeys.all(project.id) });
       await cache.invalidateQueries({ queryKey: sceneKeys.list(project.id) });
       setOrderSaved(true);
     } catch (error) {
@@ -342,6 +350,11 @@ export function Scenes() {
       }
     >
       <div className={styles.main}>
+        <GroupingNotice
+          projectId={project.id}
+          changes={grouping}
+          names={new Map(scenes.map(({ id, title }) => [id, title]))}
+        />
         {justDeleted && mode !== "deleted" && (
           <Notice
             tone="success"

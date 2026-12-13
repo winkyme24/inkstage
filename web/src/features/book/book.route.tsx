@@ -1,6 +1,8 @@
+import { registerDraftWriter } from "../../shared/draft-store";
 import { registerNavigation } from "../../shell/navigation";
 import { registerShellRoute } from "../../shell/routes";
 import { Book } from "./Book";
+import { layoutResource, writeLayout } from "./book-data";
 
 registerNavigation({
   id: "book",
@@ -10,3 +12,8 @@ registerNavigation({
   order: 12,
 });
 registerShellRoute({ path: "/p/:project/book", Component: Book });
+registerDraftWriter(
+  layoutResource,
+  async (api, draft) =>
+    (await writeLayout(api, draft.scope.projectId, draft)).revision,
+);

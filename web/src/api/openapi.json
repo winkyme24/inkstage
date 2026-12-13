@@ -13114,6 +13114,16 @@
             "schema": {
               "$ref": "#/components/schemas/OutputForm"
             }
+          },
+          {
+            "in": "query",
+            "name": "include_contents",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Contents",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {

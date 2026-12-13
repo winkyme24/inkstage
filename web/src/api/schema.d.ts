@@ -6207,7 +6207,9 @@ export interface operations {
     };
     output_report_api_projects__project_id__outputs__form__report_get: {
         parameters: {
-            query?: never;
+            query?: {
+                include_contents?: boolean;
+            };
             header?: never;
             path: {
                 project_id: string;

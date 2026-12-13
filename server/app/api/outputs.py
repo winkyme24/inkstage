@@ -154,10 +154,14 @@ async def output_report(
     request: Request,
     user: CurrentUser,
     session: SessionDependency,
+    include_contents: bool = False,
 ) -> OutputReport:
     output = file_output(form)
     context = await read_context(project_id, output.info, request, user, session)
-    return await run_in_threadpool(output.report, context)
+    report = await run_in_threadpool(output.report, context)
+    if not include_contents:
+        report.contents = []
+    return report
 
 
 @router.get(
