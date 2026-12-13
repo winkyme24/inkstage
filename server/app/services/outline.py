@@ -22,6 +22,7 @@ from app.services.outline_data import (
     OutlineMove,
     OutlinePatch,
     Placement,
+    State,
 )
 from app.services.projects import (
     ProjectChildRepository,
@@ -323,7 +324,11 @@ class OutlineStore:
         if not any(getattr(node, field) != value for field, value in changes.items()):
             return node
         return await self._nodes.update(
-            node_id, revision=node.revision + 1, updated_at=utc_now(), **changes
+            node_id,
+            revision=node.revision + 1,
+            same_as_revision=None,
+            updated_at=utc_now(),
+            **changes,
         )
 
     async def _subtree(self, node: OutlineNode) -> OutlineBranch:
@@ -353,6 +358,7 @@ class OutlineStore:
             unplaced_order=unplaced_order,
             updated_at=utc_now(),
             revision=node.revision + 1,
+            same_as_revision=None,
         )
 
     async def delete(self, node_id: UUID, *, revision: int | None = None) -> None:
@@ -368,7 +374,9 @@ class OutlineStore:
         for node_id in ids:
             await self._nodes.soft_delete(node_id, deleted_at=now, updated_at=now)
 
-    async def undo_unplace(self, node_id: UUID, order: int | None) -> None:
+    async def undo_unplace(
+        self, node_id: UUID, order: int | None, effective_revision_before: int
+    ) -> None:
         node = await self._for_edit(node_id, None)
         await self._nodes.update(
             node_id,
@@ -377,7 +385,42 @@ class OutlineStore:
             unplaced_order=order,
             updated_at=utc_now(),
             revision=node.revision + 1,
+            same_as_revision=effective_revision_before,
         )
+
+    async def restore_anchor(
+        self, node_id: UUID, state: State, effective_revision_before: int
+    ) -> None:
+        node = await self._for_edit(node_id, None)
+        await self._nodes.update(
+            node_id,
+            state=state,
+            updated_at=utc_now(),
+            revision=node.revision + 1,
+            same_as_revision=effective_revision_before,
+        )
+
+    async def resolve_unplaced_ties(self, restored: set[UUID]) -> None:
+        """Give returning pieces priority when their old order has been reused."""
+        self._require_lock()
+        nodes = await self._nodes.list(
+            limit=None, extra=(OutlineNode.position.is_(None),)
+        )
+        restored_orders = {node.unplaced_order for node in nodes if node.id in restored}
+        if not any(
+            node.id not in restored
+            and node.unplaced_order is not None
+            and node.unplaced_order in restored_orders
+            for node in nodes
+        ):
+            return
+        nodes.sort(
+            key=lambda node: (_unplaced_key(node)[0], node.id not in restored, node.id)
+        )
+        for index, node in enumerate(nodes, start=1):
+            order = index * POSITION_GAP
+            if node.unplaced_order != order:
+                await self._nodes.update(node.id, unplaced_order=order)
 
     async def restore_gap(
         self, gap_id: UUID, placement: Placement | None, *, elsewhere: bool
@@ -400,6 +443,7 @@ class OutlineStore:
             unplaced_order=order,
             updated_at=utc_now(),
             revision=gap.revision + int(elsewhere),
+            same_as_revision=None if elsewhere else gap.same_as_revision,
         )
 
     async def create_bulk(self, data: OutlineBulk) -> list[OutlineBranch]:

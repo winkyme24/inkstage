@@ -125,10 +125,12 @@ So there is one ordering rule, and it is advice, not a refusal: **undo the later
 
 **Two adoptions replaced neighbouring gaps.** This is not a dependency: neither adoption changed anything the other created, so neither undo answers the 409 and the order does not matter. Each gap records the other place as a neighbour, in whatever form it had at the time, and the stand-in rule above finds that place again. Example: siblings G1, G2, R; adoption 1 replaces G1 with N1, adoption 2 replaces G2 with N2. Undo 1 first puts G1 before N2; undo 2 first puts G2 after N1; after both, in either order, the outline is G1, G2, R with both revisions unchanged.
 
+**A recorded neighbour came from an adoption that replaced no gap** (a bridge's node, a piece placed by `arrange`) **and that adoption was undone first.** Nothing stands in for such a node. The gap then returns by its old position (place 5): in the right place unless the siblings were renumbered in between, and reported as `restored_elsewhere` either way.
+
 ### What undo does
 1. **Created nodes** that are untouched are soft-deleted. A changed node stays, and so do its ancestors. A `replaced` node is left as it is, deleted, for the adoption that replaced it to bring back.
 2. **Created cards** are decided after the nodes. An untouched card is soft-deleted. A changed card stays; in particular a card that a kept node of this adoption still refers to stays.
-3. **Placed pieces** are handled in reverse order of application, so that a piece placed under another piece is dealt with first. An untouched piece becomes unplaced again with its earlier `unplaced_order`. A changed piece stays where the author has it.
+3. **Placed pieces** are handled in reverse order of application, so that a piece placed under another piece is dealt with first. An untouched piece becomes unplaced again with its earlier `unplaced_order`. If another unplaced node has reused that number, the returning piece sorts first at the tie and the unplaced list is renumbered without affecting revisions. A changed piece stays where the author has it.
 4. **The place itself** — the anchor's state and the replaced gap — is restored only when the undo is **complete for nodes**: every created node is now removed or was already gone. A `replaced` node is neither. If any node of the adoption is kept, the place stays as the adoption left it, because something still fills it.
    - **The anchor.** While another active adoption has a recorded `fix_anchor` request on the same node, the anchor keeps its state and the report says `shared`. When the last active adoption with such a request is undone, the state goes back to the `state_before` held by the record that changed it, provided the anchor is untouched since that change. An undone record can pass on its `state_before` only when its report says `shared`. A `kept` decision in that sequence takes precedence over a shared request because a partial undo deliberately left the anchor fixed.
    - **The gap** comes back as the same row with the same id. Its place is the first of these that applies:
@@ -136,7 +138,8 @@ So there is one ordering rule, and it is advice, not a refusal: **undo the later
      2. before its recorded later sibling, on the same condition;
      3. after the stand-in for its recorded earlier sibling;
      4. before the stand-in for its recorded later sibling;
-     5. as the last child of the recorded parent.
+     5. by its old position: before the first live child of the recorded parent whose `position` is greater than the one the gap's deleted row holds, in the present order; after all of them if none is greater;
+     6. as the last child of the recorded parent, if the deleted row holds no position.
 
      If the parent is gone, unplaced or at the depth limit, the gap comes back unplaced.
 
@@ -146,8 +149,10 @@ So there is one ordering rule, and it is advice, not a refusal: **undo the later
 
      A candidate that is itself not a live child is followed in the same two ways, each node at most once, so a chain of replacements and undos is followed to its end. Of several stand-ins, the last in the present order stands for an earlier sibling and the first for a later sibling. It does not matter whether the other adoption is active or undone.
 
-     **Recorded place.** Places 1 to 4 are the gap's recorded place, and so is place 5 when the parent has no other live child. The gap then keeps its revision and the report says `restored`. In every other case, including coming back unplaced, and when both neighbours were found (as they are or through stand-ins) but the earlier one now stands after the later one, the report says `restored_elsewhere`, the gap gets a new revision like any moved node, and the undo is not complete.
-5. The record gets `undone_at` and its report; the item's `state` goes back to `open`.
+     **Recorded place.** Places 1 to 4 are the gap's recorded place, and so is any place when the parent has no other live child. The gap then keeps its revision and the report says `restored`. Places 5 and 6 among other children are a best guess: the report says `restored_elsewhere`, the gap gets a new revision like any moved node, and the undo is not complete. The same holds when the gap comes back unplaced, and when both neighbours were found (as they are or through stand-ins) but the earlier one now stands after the later one.
+
+     **Why place 5 is only a guess.** Positions are not identities. Renumbering the siblings rewrites the live rows and leaves a deleted row's number as it was, and nothing records that it happened, so after a renumbering the old number may point to a different place. Undo cannot tell, so it never reports this place as exact.
+5. The record gets `undone_at` and its report; the item's `state` goes back to `open`. Stored undo reports carry `schema_version: 1`. A report without a version reads as version 1.
 
 ### When something was changed
 The first request carries no flag. If any effect is **changed**, nothing is done and the answer is `409 assist.adoption_edited`, whose `params` list everything that would be kept — nodes and cards — by kind and reason, with the replacing adoption's id for `replaced`. The preview of section 8 lists the same. The author then repeats the request with `keep_edited: true`: the untouched parts are reversed and the changed ones are kept. Kept nodes and cards are ordinary content from then on; they keep their `origin_item_id` as a note of where they came from.
@@ -175,7 +180,7 @@ What does not work without more: an undo that sets an anchor back from `fixed`, 
 - The **effective revision** of a node is `same_as_revision` if set, else `revision`. Manifests record effective revisions, and the adoption checks and the "untouched" tests of section 4 compare effective revisions.
 - `revision` itself never goes down, so no number is ever reused for different content.
 
-Until that column exists (build step 3), two things are stricter than necessary, and both are correct. Adopting again after an undo works for adoptions that neither fixed an anchor nor placed pieces, and answers `assist.anchor_changed` for the others. And undoing a later adoption that fixed an anchor or placed a piece gives that node a new revision, so an earlier adoption that created the node reports it as `edited`: stacked adoptions are fully reversible in every case only from step 3.
+Manifests saved before build step 3 remain valid: when they were written, a node's actual and effective revisions matched. An exact undo records the earlier effective revision while increasing the actual revision used by the outline edit endpoints. A gap restored elsewhere has no equivalence to its earlier revision.
 
 Other points:
 - After a partial undo, adopting again passes the same checks as any adoption. Where a kept node still sits in the span, or a replaced gap was not brought back, the anchor is not what the run saw and the answer is `assist.anchor_changed`; the author runs the tool again. Where the checks pass, a kept card is not reused: if the author sends the card again, a second card is created. The client should leave the card out of the request when the first one was kept.

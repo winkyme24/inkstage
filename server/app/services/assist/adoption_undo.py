@@ -22,7 +22,7 @@ from app.services.assist.adoption_records import (
 from app.services.entities import EntityStore, references
 from app.services.entity_data import EntityKind, parse_data
 from app.services.outline import OutlineStore
-from app.services.outline_data import MAX_DEPTH, OutlinePatch, Placement
+from app.services.outline_data import MAX_DEPTH, Placement
 from app.services.projects import ProjectChildRepository
 
 type UndoEffectKind = Literal["node", "card", "piece", "anchor", "gap"]
@@ -106,10 +106,21 @@ class UndoReport(UndoOutcome):
     kept: list[KeptEffect]
 
 
+class StoredUndoReport(UndoReport):
+    # Reports written by step 2 omitted the version.
+    schema_version: Literal[1] = 1
+
+
 @dataclass(frozen=True)
 class History:
     row: AssistAdoption
     effects: AdoptionEffects
+
+    @property
+    def report(self) -> StoredUndoReport | None:
+        if self.row.undo_report is None:
+            return None
+        return StoredUndoReport.model_validate(self.row.undo_report)
 
 
 @dataclass(frozen=True)
@@ -144,9 +155,11 @@ def replaced_nodes(
         gap = record.effects.gap_replaced
         if gap is None or (node := nodes.get(gap.node_id)) is None:
             continue
-        if node.deleted_at is not None and (
-            record.row.undone_at is None
-            or (record.row.undo_report or {}).get("gap") == "kept"
+        if node.deleted_at is None:
+            continue
+        report = record.report
+        if record.row.undone_at is None or (
+            report is not None and report.gap == "kept"
         ):
             replaced[node.id] = record.row.id
     return replaced
@@ -155,7 +168,7 @@ def replaced_nodes(
 def revision_reason(
     node: OutlineNode, revision: int, location: Location | None
 ) -> UndoEffectReason | None:
-    if node.revision == revision:
+    if node.effective_revision == revision:
         return None
     if location is not None and (
         node.parent_id != location.parent_id or node.position != location.position
@@ -325,7 +338,8 @@ def anchor_plan(
         other = record.effects.anchor_fix
         if record.row.id == current.row.id or other is None or other.node_id != node.id:
             continue
-        outcome = (record.row.undo_report or {}).get("anchor")
+        report = record.report
+        outcome = report.anchor if report else None
         active = record.row.undone_at is None
         shared |= active
         if outcome == "kept" and record.row.undone_at is not None:
@@ -343,14 +357,14 @@ def anchor_plan(
     baseline = fix.revision_after
     if baseline is None and source is not None:
         baseline = source.revision_after
-    edited = node.state != "fixed" or node.revision != baseline
+    edited = node.state != "fixed" or node.effective_revision != baseline
     preview = EffectPreview.classify(node.id, "anchor", "edited" if edited else None)
     blocked = any(source_time is None or time >= source_time for time in kept_times)
     if edited or keep_place or blocked:
         return AnchorPlan(preview, "kept", blocked_by_kept=blocked)
     if shared:
         return AnchorPlan(preview, "shared")
-    if source is not None and node.revision == source.revision_after:
+    if source is not None and node.effective_revision == source.revision_after:
         return AnchorPlan(preview, "restored", restore=source)
     return AnchorPlan(preview, "kept")
 
@@ -481,7 +495,20 @@ def gap_plan(
     later = following or following_stand_in
     elsewhere = False
     if earlier is None and later is None and siblings:
-        placement.after_id = max(siblings.values(), key=sibling_key).id
+        old_position = known[gap.node_id].position
+        ordered = sorted(siblings.values(), key=sibling_key)
+        following_position = next(
+            (
+                sibling
+                for sibling in ordered
+                if old_position is not None and sibling_key(sibling)[0] > old_position
+            ),
+            None,
+        )
+        if following_position is None:
+            placement.after_id = ordered[-1].id
+        else:
+            placement.before_id = following_position.id
         elsewhere = True
     if earlier is not None and later is not None:
         elsewhere = sibling_key(earlier) > sibling_key(later)
@@ -525,6 +552,7 @@ async def plan_undo(
                     OutlineNode.position,
                     OutlineNode.state,
                     OutlineNode.revision,
+                    OutlineNode.same_as_revision,
                     OutlineNode.deleted_at,
                     OutlineNode.entity_ids,
                     raiseload=True,
@@ -645,13 +673,18 @@ async def undo_adoption(
     cards = EntityStore.from_project(session, project, locked=True)
     for card_id in report.removed_entity_ids:
         await cards.delete(card_id)
-    before = {
-        piece.node_id: piece.unplaced_order_before for piece in effects.pieces_placed
-    }
+    before = {piece.node_id: piece for piece in effects.pieces_placed}
     for node_id in report.unplaced_node_ids:
-        await outline.undo_unplace(node_id, before[node_id])
+        piece = before[node_id]
+        await outline.undo_unplace(
+            node_id, piece.unplaced_order_before, piece.effective_revision_before
+        )
+    if report.unplaced_node_ids:
+        await outline.resolve_unplaced_ties(set(report.unplaced_node_ids))
     if plan.anchor is not None and (restore := plan.anchor.restore) is not None:
-        await outline.update(restore.node_id, OutlinePatch(state=restore.state_before))
+        await outline.restore_anchor(
+            restore.node_id, restore.state_before, restore.effective_revision_before
+        )
     if plan.gap is not None and plan.gap.outcome in ("restored", "restored_elsewhere"):
         assert effects.gap_replaced is not None
         await outline.restore_gap(
@@ -666,7 +699,9 @@ async def undo_adoption(
     await repo.update(
         row.id,
         undone_at=now,
-        undo_report=report.model_dump(mode="json"),
+        undo_report=StoredUndoReport.model_validate(
+            report, from_attributes=True
+        ).model_dump(mode="json"),
         updated_at=now,
     )
     return report

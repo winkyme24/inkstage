@@ -6,7 +6,17 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from httpx import AsyncClient
-from sqlalchemy import JSON, Column, MetaData, Table, Uuid, inspect, select, update
+from sqlalchemy import (
+    JSON,
+    Column,
+    Connection,
+    MetaData,
+    Table,
+    Uuid,
+    inspect,
+    select,
+    update,
+)
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -15,9 +25,70 @@ from app.db.models import AssistAdoption, AssistItem, Idea, OutlineNode
 from app.services.outline import POSITION_GAP
 from tests.accounts.conftest import AccountFactory
 from tests.accounts.test_auth import login
-from tests.isolation.test_adoption import make_node, proposal
+from tests.isolation.test_adoption import item_path, make_node, proposal
+from tests.isolation.test_adoption_records import Configured
+from tests.isolation.test_adoption_undo import detail_url, post_adoption, undo
 from tests.isolation.test_assist import configured as configured
 from tests.isolation.test_assist import project
+
+
+async def test_0013_adds_and_drops_equivalence_without_changing_saved_runs(
+    client: AsyncClient, configured: Configured, engine: AsyncEngine
+) -> None:
+    _, project_id, _, ai = configured
+    anchor = await make_node(client, project_id, "Legacy anchor", state="open")
+    path, items = await proposal(client, configured, {"node_id": anchor})
+    endpoint = item_path(path, items[1])
+    body = {"nodes": [{"title": "Beat"}], "fix_anchor": True}
+    table = OutlineNode.__table__
+    config = Config(str(SERVER_DIR / "alembic.ini"))
+
+    def columns(conn: Connection) -> set[str]:
+        return {column["name"] for column in inspect(conn).get_columns("outline_nodes")}
+
+    application_engine: AsyncEngine = ai.meter.read.kw["bind"]
+    await application_engine.dispose()
+    await engine.dispose()
+    try:
+        await asyncio.to_thread(command.downgrade, config, "0012")
+        async with engine.connect() as conn:
+            assert "same_as_revision" not in await conn.run_sync(columns)
+            assert (
+                await conn.scalar(
+                    select(table.c.revision).where(table.c.id == UUID(anchor))
+                )
+                == 1
+            )
+        await engine.dispose()
+        await asyncio.to_thread(command.upgrade, config, "0013")
+        async with engine.connect() as conn:
+            assert "same_as_revision" in await conn.run_sync(columns)
+            assert (
+                await conn.execute(
+                    select(table.c.revision, table.c.same_as_revision).where(
+                        table.c.id == UUID(anchor)
+                    )
+                )
+            ).one() == (1, None)
+        adopted = await post_adoption(client, endpoint, **body)
+        assert (await undo(client, detail_url(project_id, adopted)))["complete"]
+        readopted = await post_adoption(client, endpoint, **body)
+        assert (await undo(client, detail_url(project_id, readopted)))["complete"]
+        await application_engine.dispose()
+        await engine.dispose()
+        await asyncio.to_thread(command.downgrade, config, "0012")
+        async with engine.connect() as conn:
+            assert "same_as_revision" not in await conn.run_sync(columns)
+            assert (
+                await conn.execute(
+                    select(table.c.revision, table.c.state).where(
+                        table.c.id == UUID(anchor)
+                    )
+                )
+            ).one() == (5, "open")
+    finally:
+        await engine.dispose()
+        await asyncio.to_thread(command.upgrade, config, "head")
 
 
 async def test_0010_preserves_existing_nodes_and_idea_verification(

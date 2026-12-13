@@ -25,6 +25,7 @@ from app.services.assist.adoption_records import (
 from app.services.assist.adoption_undo import (
     GapParent,
     History,
+    StoredUndoReport,
     UndoPreview,
     UndoReport,
     UndoRequest,
@@ -260,7 +261,7 @@ async def show_adoption(
             **entry.model_dump(),
             effects=await effect_ids(reader, project, effects),
             preview=preview,
-            report=UndoReport.model_validate(row.undo_report)
+            report=StoredUndoReport.model_validate(row.undo_report)
             if row.undo_report is not None
             else None,
         )

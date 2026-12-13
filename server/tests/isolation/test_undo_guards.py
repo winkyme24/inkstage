@@ -1,0 +1,198 @@
+import ast
+import inspect
+from typing import Any
+
+from sqlalchemy import JSON, true
+
+from app.db.base import Base
+from app.db.models import OutlineNode
+from app.services.entities import EntityStore
+from app.services.entity_data import MODELS, EntityContent
+from app.services.outline import OutlineStore
+from app.services.outline_data import (
+    OutlineCreate,
+    OutlineMove,
+    OutlinePatch,
+    Placement,
+)
+from app.services.projects import ProjectChildRepository, project_writer
+from tests.isolation.test_adoption_records import Configured
+from tests.isolation.test_assist import configured as configured
+
+
+def test_undo_classification_accounts_for_live_references() -> None:
+    targets = {"outline_nodes", "entities"}
+    tables = Base.metadata.tables
+    assert {
+        (table.name, fk.parent.name, fk.column.table.name, fk.column.name)
+        for table in tables.values()
+        for fk in table.foreign_keys
+        if fk.column.table.name in targets
+    } == {
+        # The outline classifier keeps parents of surviving children.
+        ("outline_nodes", "parent_id", "outline_nodes", "id"),
+        ("outline_nodes", "owner_id", "outline_nodes", "owner_id"),
+        ("outline_nodes", "project_id", "outline_nodes", "project_id"),
+        # The append-only revision ledger follows the card's tombstone.
+        ("entity_revisions", "entity_id", "entities", "id"),
+        ("entity_revisions", "owner_id", "entities", "owner_id"),
+        ("entity_revisions", "project_id", "entities", "project_id"),
+    }
+    assert {
+        f"{table.name}.{column.name}"
+        for table in tables.values()
+        for column in table.columns
+        if isinstance(column.type, JSON)
+    } == {
+        # Live references handled by classify_cards.
+        "outline_nodes.entity_ids",
+        "entities.data",
+        # Archived snapshots and adoption bookkeeping tolerate missing targets.
+        "entity_revisions.snapshot",
+        "assist_runs.anchor",
+        "assist_runs.input",
+        "assist_runs.options",
+        "assist_runs.manifest",
+        "assist_items.content",
+        "assist_items.verification",
+        "assist_adoptions.effects",
+        "assist_adoptions.undo_report",
+        "ideas.verification",
+        # Configuration, text, labels and account audit have no live references.
+        "audit_log.details",
+        "credentials.tier_models",
+        "entities.aliases",
+        "entities.sources",
+        "ideas.tags",
+        "projects.settings",
+    }
+
+
+def uuid_paths(schema: dict[str, Any]) -> set[str]:
+    definitions = schema.get("$defs", {})
+
+    def visit(field: dict[str, Any], path: str, ancestors: frozenset[str]) -> set[str]:
+        if field.get("format") == "uuid":
+            return {path}
+        if reference := field.get("$ref"):
+            name = reference.rsplit("/", 1)[-1]
+            if name in ancestors:
+                return set()
+            return visit(definitions[name], path, ancestors | {name})
+        children = [
+            (schema, f"{path}.{name}" if path else name)
+            for name, schema in field.get("properties", {}).items()
+        ]
+        for key in ("anyOf", "oneOf", "allOf"):
+            children.extend((schema, path) for schema in field.get(key, []))
+        for key in ("items", "additionalProperties", "propertyNames"):
+            if isinstance(inner := field.get(key), dict):
+                children.append((inner, path))
+        return set().union(*(visit(child, name, ancestors) for child, name in children))
+
+    return visit(schema, "", frozenset())
+
+
+def test_card_reference_fields_are_all_accounted_for() -> None:
+    assert {
+        kind: uuid_paths(model.model_json_schema()) for kind, model in MODELS.items()
+    } == {
+        "character": {"relations.entity_id"},
+        "place": {"parent_place_id"},
+        "item": {"initial_holder_id"},
+        "faction": set(),
+        "lore": set(),
+    }
+
+
+def updating_methods(store: type) -> set[str]:
+    tree = ast.parse(inspect.getsource(store))
+    return {
+        method.name
+        for method in ast.walk(tree)
+        if isinstance(method, ast.AsyncFunctionDef)
+        and any(
+            isinstance(call, ast.Call)
+            and isinstance(call.func, ast.Attribute)
+            and call.func.attr in {"update", "soft_delete"}
+            and isinstance(call.func.value, ast.Attribute)
+            and call.func.value.attr in {"_nodes", "_entities", "_including_deleted"}
+            for call in ast.walk(method)
+        )
+    }
+
+
+def test_revision_guard_accounts_for_existing_row_writes() -> None:
+    assert updating_methods(OutlineStore) == {
+        "update",
+        "move",
+        "undo_unplace",
+        "restore_anchor",
+        "restore_gap",
+        # Visibility-only writes do not change content, state or place.
+        "delete",
+        "undo_remove_nodes",
+        # Sibling renumbering preserves logical order and effective revisions.
+        "_position",
+        "_next_unplaced_order",
+        "resolve_unplaced_ties",
+    }
+    assert updating_methods(EntityStore) == {"replace", "delete"}
+
+
+async def test_content_state_and_placement_writes_advance_revisions(
+    configured: Configured,
+) -> None:
+    owner, project_id, _, ai = configured
+    async with project_writer(ai.meter.write, owner, project_id) as (session, project):
+        cards = EntityStore.from_project(session, project, locked=True)
+        content = EntityContent(
+            name="Card",
+            kind="lore",
+            provenance="invented",
+            data={"content": "Original"},
+        )
+        card = await cards.create(content)
+        edited = content.model_copy(update={"data": {"content": "Edited"}})
+        card = await cards.replace(card, edited, None)
+        assert card.revision == 2
+        card = await cards.replace(card, content, None, restore=True)
+        assert card.revision == 3
+
+        outline = OutlineStore(session, project, locked=True)
+        node = await outline.create(OutlineCreate(title="Node"))
+        node_id = node.id
+        edits = (
+            OutlinePatch(title="Edited"),
+            OutlinePatch(body="Body"),
+            OutlinePatch(purpose="Purpose"),
+            OutlinePatch(pinned=True),
+            OutlinePatch(entity_ids=[card.id]),
+            OutlinePatch(state="open"),
+        )
+        for edit in edits:
+            raw = node.revision
+            await outline.restore_anchor(node_id, "rough", 1)
+            node = await outline.get(node_id)
+            assert (node.revision, node.same_as_revision) == (raw + 1, 1)
+            node = await outline.update(node_id, edit)
+            assert (node.revision, node.same_as_revision) == (raw + 2, None)
+
+        raw = node.revision
+        await outline.undo_unplace(node_id, None, 1)
+        node = await outline.get(node_id)
+        assert (node.revision, node.same_as_revision) == (raw + 1, 1)
+        node = await outline.move(node_id, OutlineMove(parent_id=None))
+        assert (node.revision, node.same_as_revision) == (raw + 2, None)
+
+        await outline.restore_anchor(node_id, "open", 1)
+        await outline.delete(node_id)
+        tombstones = ProjectChildRepository(session, OutlineNode, project, true())
+        assert (await tombstones.get(node_id)).revision == raw + 3
+        await outline.restore_gap(node_id, Placement(), elsewhere=False)
+        node = await outline.get(node_id)
+        assert (node.revision, node.same_as_revision) == (raw + 3, 1)
+        await outline.delete(node_id)
+        await outline.restore_gap(node_id, None, elsewhere=True)
+        node = await outline.get(node_id)
+        assert (node.revision, node.same_as_revision) == (raw + 4, None)
