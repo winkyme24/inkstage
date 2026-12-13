@@ -59,7 +59,7 @@ class SceneVersions:
             self.store.session,
             SceneDraft,
             self.store.project,
-            SceneDraft.scene_id == scene_id,
+            (SceneDraft.scene_id == scene_id) & (SceneDraft.format == "prose"),
         )
 
     async def _draft(self, scene_id: UUID) -> SceneDraft | None:
