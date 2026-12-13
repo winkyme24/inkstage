@@ -559,12 +559,10 @@ function SelectedScene({
                     ) ?? []
                   ).map((raw, index) => {
                     const line = script.data.screenplay_lines?.[index];
-                    const voice = Boolean(
-                      line?.aside &&
-                      /画外音|旁白|voice[- ]over|\bV\.?O\.?\b/iu.test(
-                        line.aside,
-                      ),
-                    );
+                    const voice = line?.voice_over;
+                    const asideStart = line?.aside
+                      ? raw.indexOf(line.aside)
+                      : -1;
                     return (
                       <div
                         key={index}
@@ -572,7 +570,15 @@ function SelectedScene({
                         data-kind={line?.kind}
                         data-voice={voice || undefined}
                       >
-                        {raw}
+                        {line?.aside && asideStart >= 0 ? (
+                          <>
+                            {raw.slice(0, asideStart)}
+                            <em>{line.aside}</em>
+                            {raw.slice(asideStart + line.aside.length)}
+                          </>
+                        ) : (
+                          raw
+                        )}
                         {voice && (
                           <span className={styles.lineLabel}>
                             {t("script:voiceOver")}

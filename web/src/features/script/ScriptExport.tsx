@@ -51,13 +51,14 @@ export function ScriptExport({
   const downloading = useRef(false);
   const whole = useQuery({
     queryKey: [...scriptKeys.report(project), "docx"],
-    queryFn: ({signal}) => loadBookReport(api, project, signal, {format: "docx"}, "screenplay"),
+    queryFn: ({ signal }) =>
+      loadBookReport(api, project, signal, { format: "docx" }, "screenplay"),
   });
   const episodes = whole.data?.chapters ?? [];
-  const begin = episodes.findIndex(({scene_id}) => scene_id === first);
-  const end = episodes.findIndex(({scene_id}) => scene_id === last);
+  const begin = episodes.findIndex(({ scene_id }) => scene_id === first);
+  const end = episodes.findIndex(({ scene_id }) => scene_id === last);
   const valid = (!first && !last) || (begin >= 0 && end >= begin);
-  const range = first && last ? {first_scene: first, last_scene: last} : {};
+  const range = first && last ? { first_scene: first, last_scene: last } : {};
   const report = useQuery({
     queryKey: [...scriptKeys.report(project), format ?? "docx", first, last],
     enabled: Boolean(format && valid),
@@ -71,7 +72,8 @@ export function ScriptExport({
       ),
   });
   const index = new Map(scenes.map((scene) => [scene.id, scene]));
-  const reviewed = valid && report.data && !report.isFetching && !report.isError;
+  const reviewed =
+    valid && report.data && !report.isFetching && !report.isError;
 
   async function download() {
     if (!format || pending || !reviewed || downloading.current) return false;
@@ -90,54 +92,55 @@ export function ScriptExport({
     }
   }
 
-  const review = (report: typeof whole) => report.error ? (
-    <ErrorState
-      message={report.error.message}
-      retry={() => void report.refetch()}
-    />
-  ) : report.data ? (
-    <>
-      <BookReport
-        screenplay
-        report={report.data}
-        scenes={index}
-        deleted={new Map()}
-        projectId={project}
-        reveal={(id) => {
-          setFormat(undefined);
-          reveal(id);
-        }}
-        writingLanguage={writing_language}
+  const review = (report: typeof whole) =>
+    report.error ? (
+      <ErrorState
+        message={report.error.message}
+        retry={() => void report.refetch()}
       />
-      {!!report.data.doubtful_lines.length && (
-        <details>
-          <summary>
-            {t("script:reportDoubtful", {
-              count: report.data.doubtful_lines.length,
-            })}
-          </summary>
-          <ul>
-            {report.data.doubtful_lines.map(({ scene_id, lines }) => (
-              <li key={scene_id}>
-                <QuietAction
-                  onClick={() => {
-                    setFormat(undefined);
-                    reveal(scene_id);
-                  }}
-                >
-                  {index.get(scene_id)?.title ?? t("script:unavailableScene")}
-                </QuietAction>
-                {" · "}
-                {t("script:reportLines", { lines: lines.join(", ") })}
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
-    </>
-  ) : (
-    <LoadingState />
-  );
+    ) : report.data ? (
+      <>
+        <BookReport
+          screenplay
+          report={report.data}
+          scenes={index}
+          deleted={new Map()}
+          projectId={project}
+          reveal={(id) => {
+            setFormat(undefined);
+            reveal(id);
+          }}
+          writingLanguage={writing_language}
+        />
+        {!!report.data.doubtful_lines.length && (
+          <details>
+            <summary>
+              {t("script:reportDoubtful", {
+                count: report.data.doubtful_lines.length,
+              })}
+            </summary>
+            <ul>
+              {report.data.doubtful_lines.map(({ scene_id, lines }) => (
+                <li key={scene_id}>
+                  <QuietAction
+                    onClick={() => {
+                      setFormat(undefined);
+                      reveal(scene_id);
+                    }}
+                  >
+                    {index.get(scene_id)?.title ?? t("script:unavailableScene")}
+                  </QuietAction>
+                  {" · "}
+                  {t("script:reportLines", { lines: lines.join(", ") })}
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+      </>
+    ) : (
+      <LoadingState />
+    );
 
   return (
     <section className={styles.export} aria-label={t("book:export.title")}>
@@ -214,14 +217,40 @@ export function ScriptExport({
                   update("adaptation_notes", event.target.value)
                 }
               />
-        <Field label={t("book:settings.encoding")} control={(props) => <select {...props} value={settings.text_encoding} onChange={(event) => update("text_encoding", event.target.value)}>
-          <option value="utf-8">{t("common:codes.TextEncoding.utf-8")}</option>
-          <option value="gb18030">{t("common:codes.TextEncoding.gb18030")}</option>
-        </select>} />
-        <Field label={t("book:settings.missingText")} control={(props) => <select {...props} value={settings.missing_text} onChange={(event) => update("missing_text", event.target.value)}>
-          <option value="placeholder">{t("book:settings.placeholder")}</option>
-          <option value="omit">{t("book:settings.omit")}</option>
-        </select>} />
+            )}
+          />
+          <Field
+            label={t("book:settings.encoding")}
+            control={(props) => (
+              <select
+                {...props}
+                value={settings.text_encoding}
+                onChange={(event) =>
+                  update("text_encoding", event.target.value)
+                }
+              >
+                <option value="utf-8">
+                  {t("common:codes.TextEncoding.utf-8")}
+                </option>
+                <option value="gb18030">
+                  {t("common:codes.TextEncoding.gb18030")}
+                </option>
+              </select>
+            )}
+          />
+          <Field
+            label={t("book:settings.missingText")}
+            control={(props) => (
+              <select
+                {...props}
+                value={settings.missing_text}
+                onChange={(event) => update("missing_text", event.target.value)}
+              >
+                <option value="placeholder">
+                  {t("book:settings.placeholder")}
+                </option>
+                <option value="omit">{t("book:settings.omit")}</option>
+              </select>
             )}
           />
           <label>
@@ -324,18 +353,56 @@ export function ScriptExport({
           onConfirm={download}
         >
           {failure && <Notice tone="warning">{failure}</Notice>}
-          {episodes.length > 1 && <fieldset>
-            <legend>{t("script:episodeRange")}</legend>
-            <Field label={t("script:firstEpisode")} control={(props) => <select {...props} value={first} onChange={(event) => {setFirst(event.target.value); setLast(event.target.value);}}>
-              <option value="">{t("script:wholeScreenplay")}</option>
-              {episodes.map(({scene_id}) => <option key={scene_id} value={scene_id}>{index.get(scene_id)?.title ?? t("script:unavailableScene")}</option>)}
-            </select>} />
-            <Field label={t("script:lastEpisode")} control={(props) => <select {...props} value={last} disabled={!first} onChange={(event) => setLast(event.target.value)}>
-              <option value="">{t("script:wholeScreenplay")}</option>
-              {episodes.slice(Math.max(0, begin)).map(({scene_id}) => <option key={scene_id} value={scene_id}>{index.get(scene_id)?.title ?? t("script:unavailableScene")}</option>)}
-            </select>} />
-          </fieldset>}
-          {valid ? review(report) : <Notice tone="warning">{t("script:chooseRangeAgain")}</Notice>}
+          {episodes.length > 1 && (
+            <fieldset>
+              <legend>{t("script:episodeRange")}</legend>
+              <Field
+                label={t("script:firstEpisode")}
+                control={(props) => (
+                  <select
+                    {...props}
+                    value={first}
+                    onChange={(event) => {
+                      setFirst(event.target.value);
+                      setLast(event.target.value);
+                    }}
+                  >
+                    <option value="">{t("script:wholeScreenplay")}</option>
+                    {episodes.map(({ scene_id }) => (
+                      <option key={scene_id} value={scene_id}>
+                        {index.get(scene_id)?.title ??
+                          t("script:unavailableScene")}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              />
+              <Field
+                label={t("script:lastEpisode")}
+                control={(props) => (
+                  <select
+                    {...props}
+                    value={last}
+                    disabled={!first}
+                    onChange={(event) => setLast(event.target.value)}
+                  >
+                    <option value="">{t("script:wholeScreenplay")}</option>
+                    {episodes.slice(Math.max(0, begin)).map(({ scene_id }) => (
+                      <option key={scene_id} value={scene_id}>
+                        {index.get(scene_id)?.title ??
+                          t("script:unavailableScene")}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              />
+            </fieldset>
+          )}
+          {valid ? (
+            review(report)
+          ) : (
+            <Notice tone="warning">{t("script:chooseRangeAgain")}</Notice>
+          )}
         </ConfirmDialog>
       )}
     </section>

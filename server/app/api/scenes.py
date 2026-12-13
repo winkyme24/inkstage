@@ -107,6 +107,7 @@ class ScreenplayLinePresentation(StrictFields):
     kind: ScreenplayLineKind
     doubtful: bool = False
     aside: str | None = None
+    voice_over: bool = False
 
 
 class VersionDetail(VersionSummary):
@@ -506,7 +507,10 @@ async def get_version(
         doubtful = set(reading.doubtful_lines)
         detail.screenplay_lines = [
             ScreenplayLinePresentation(
-                kind=line.kind, doubtful=number in doubtful, aside=line.aside
+                kind=line.kind,
+                doubtful=number in doubtful,
+                aside=line.aside,
+                voice_over=line.voice_over,
             )
             for number, line in enumerate(reading.lines, 1)
         ]

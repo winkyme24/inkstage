@@ -7679,6 +7679,16 @@
             "title": "Auto Context",
             "type": "boolean"
           },
+          "screenplay_tier": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Tier"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "second_review": {
             "default": false,
             "title": "Second Review",
@@ -8966,6 +8976,50 @@
         "title": "ScreenplayLayoutSettings",
         "type": "object"
       },
+      "ScreenplayLineKind": {
+        "enum": [
+          "scene",
+          "action",
+          "speech",
+          "transition",
+          "cast"
+        ],
+        "type": "string"
+      },
+      "ScreenplayLinePresentation": {
+        "additionalProperties": false,
+        "properties": {
+          "aside": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aside"
+          },
+          "doubtful": {
+            "default": false,
+            "title": "Doubtful",
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ScreenplayLineKind"
+          },
+          "voice_over": {
+            "default": false,
+            "title": "Voice Over",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "ScreenplayLinePresentation",
+        "type": "object"
+      },
       "ScreenplayNoRoom": {
         "additionalProperties": false,
         "properties": {
@@ -9037,6 +9091,10 @@
             "title": "Calls",
             "type": "integer"
           },
+          "context_digest": {
+            "title": "Context Digest",
+            "type": "string"
+          },
           "estimate": {
             "anyOf": [
               {
@@ -9078,6 +9136,7 @@
           }
         },
         "required": [
+          "context_digest",
           "scenes",
           "skipped_scene_ids",
           "no_room",
@@ -9200,6 +9259,10 @@
             "minItems": 1,
             "title": "Scene Ids",
             "type": "array"
+          },
+          "tier": {
+            "$ref": "#/components/schemas/Tier",
+            "default": "strong"
           }
         },
         "required": [
@@ -10572,6 +10635,20 @@
             "format": "uuid",
             "title": "Scene Id",
             "type": "string"
+          },
+          "screenplay_lines": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ScreenplayLinePresentation"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Screenplay Lines"
           },
           "source_version_id": {
             "anyOf": [

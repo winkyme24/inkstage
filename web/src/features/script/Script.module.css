@@ -121,6 +121,11 @@
   text-align: end;
 }
 
+.line[data-kind="cast"],
+.line em {
+  color: var(--color-text-muted);
+}
+
 .line[data-voice] {
   font-style: italic;
 }

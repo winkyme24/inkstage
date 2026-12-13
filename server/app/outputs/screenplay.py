@@ -281,7 +281,12 @@ def episode_range(
     ids = [chapter.scene_id for chapter in report.chapters]
     start_id, end_id = options.first_scene, options.last_scene
     if start_id is not None or end_id is not None:
-        if start_id is None or end_id is None or start_id not in ids or end_id not in ids:
+        if (
+            start_id is None
+            or end_id is None
+            or start_id not in ids
+            or end_id not in ids
+        ):
             raise AppError("export.range_changed", 409)
         first, last = ids.index(start_id) + 1, ids.index(end_id) + 1
         if first > last:
