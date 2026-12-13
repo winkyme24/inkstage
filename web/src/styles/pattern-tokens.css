@@ -12,6 +12,8 @@
   --pattern-page-top: 4.6vh;
   --pattern-page-title: 32px;
   --pattern-heading-gap: 14px;
+  --pattern-finding-status-text: 14px;
+  --pattern-history-status-width: 10ch;
   --pattern-project-columns: var(--size-tree-panel) minmax(0, 1fr);
   --pattern-settings-columns: minmax(0, 1.15fr) minmax(0, 1fr);
   --pattern-settings-rule-inset: 2.5vw;

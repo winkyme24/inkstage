@@ -9,6 +9,8 @@ interface ShellRoute {
 }
 
 const routes = new Map<string, ShellRoute>();
+type HeaderProps = { projectId?: string };
+const headerStatuses = new Map<string, ComponentType<HeaderProps>>();
 
 export interface SetupScreenProps {
   user: User | null;
@@ -41,6 +43,17 @@ export function registerShellRoute(route: ShellRoute) {
 
 export function shellRoutes() {
   return [...routes.values()];
+}
+
+export function registerHeaderStatus(
+  id: string,
+  component: ComponentType<HeaderProps>,
+) {
+  headerStatuses.set(id, component);
+}
+
+export function shellHeaderStatuses() {
+  return [...headerStatuses.entries()];
 }
 
 export function screenPattern(pathname: string) {
