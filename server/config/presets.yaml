@@ -1,0 +1,53 @@
+# Set INKSTAGE_PRESETS_FILE to use another file. Restart to load changes.
+# Gap entries are message keys defined in both server locale files.
+# Omit a text tier when there is no suggested model ID.
+presets:
+  - name: Anthropic
+    provider: anthropic
+    tier_models:
+      text.fast: claude-haiku-5-5
+      text.strong: claude-opus-5-5
+    gaps:
+      - model_presets.reasoning_controls
+
+  - name: OpenAI
+    provider: openai
+    tier_models:
+      text.fast: gpt-6-luna
+      text.strong: gpt-6.3-astra
+    gaps:
+      - model_presets.openai_cache_and_stop
+      - model_presets.reasoning_controls
+
+  - name: DeepSeek
+    provider: openai_compatible
+    base_url: https://api.deepseek.com
+    tier_models:
+      text.fast: deepseek-flash
+      text.strong: deepseek-v4-pro
+    gaps:
+      - model_presets.deepseek_cache_usage
+      - model_presets.reasoning_controls
+      - model_presets.missing_usage
+
+  - name: xAI Grok
+    provider: openai_compatible
+    base_url: https://api.x.ai/v1
+    tier_models:
+      text.strong: grok-4.7
+    gaps:
+      - model_presets.grok_chat
+      - model_presets.grok_fast_and_cache
+      - model_presets.reasoning_controls
+      - model_presets.missing_usage
+
+  - name: Google Gemini
+    provider: openai_compatible
+    base_url: https://generativelanguage.googleapis.com/v1beta/openai/
+    tier_models:
+      text.fast: gemini-4-hydrogen
+      text.strong: gemini-4-neon
+    gaps:
+      - model_presets.gemini_cache
+      - model_presets.reasoning_controls
+      - model_presets.missing_usage

@@ -8,6 +8,7 @@ from starlette.responses import HTMLResponse, JSONResponse
 
 from app.ai.catalogue import load_catalogue, load_pricing
 from app.ai.metering import Metering, interrupt_stale_actions
+from app.ai.presets import load_presets
 from app.ai.providers.claude import ClaudeAdapter
 from app.ai.providers.compatible import CompatibleAdapter
 from app.ai.providers.openai_text import OpenAIAdapter
@@ -20,6 +21,7 @@ from app.api.credentials import router as credentials_router
 from app.api.entities import router as entities_router
 from app.api.health import router
 from app.api.ideas import router as ideas_router
+from app.api.model_presets import router as model_presets_router
 from app.api.outline import router as outline_router
 from app.api.playground import router as playground_router
 from app.api.projects import router as projects_router
@@ -46,6 +48,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         application.state.keyring = keyring
         catalogue = load_catalogue(configured.models_file)
         prices = load_pricing(configured.pricing_file)
+        application.state.model_presets = load_presets(
+            configured.presets_file,
+            application.state.messages,
+            allow_private=configured.allow_private_base_urls,
+        )
         passwords = Passwords(configured)
         await passwords.initialize()
         application.state.passwords = passwords
@@ -114,6 +121,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(playground_router)
     application.include_router(usage_router)
     application.include_router(credentials_router)
+    application.include_router(model_presets_router)
 
     # FastAPI's built-in docs routes bypass application dependencies.
     @application.get("/openapi.json", include_in_schema=False)

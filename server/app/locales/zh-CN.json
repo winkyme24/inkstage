@@ -1,4 +1,11 @@
 {
+  "model_presets.reasoning_controls": "墨台使用模型默认的推理设置。",
+  "model_presets.openai_cache_and_stop": "使用 OpenAI Responses API 时，墨台不会设置提示词缓存键，也不支持自定义停止序列。",
+  "model_presets.deepseek_cache_usage": "墨台无法识别 DeepSeek 的缓存命中和未命中词元数，因此无法单独显示缓存的提示词词元数。",
+  "model_presets.grok_chat": "此预设使用 xAI 已弃用的 Chat Completions API，之前的推理过程不会传递到下一轮。",
+  "model_presets.grok_fast_and_cache": "墨台不会选择 Grok 4.7 Fast 所需的服务档位，也不会设置 xAI 的提示词缓存键。",
+  "model_presets.gemini_cache": "墨台不会通过此接口引用显式创建的 Gemini 上下文缓存。",
+  "model_presets.missing_usage": "如果供应商未返回词元用量，用量会保留为未知。",
   "import.too_large": "项目包超过 20 MB 限制。",
   "import.unsupported_version": "该项目包的格式版本高于本服务支持的版本 {supported}。",
   "export.writing_language": "写作语言",
