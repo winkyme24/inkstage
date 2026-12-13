@@ -1,4 +1,4 @@
-import { useQueries, useQueryClient } from "@tanstack/react-query";
+﻿import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
@@ -47,11 +47,13 @@ export function ScenePlan({
   nodes,
   store,
   onSaved,
+  onRename,
 }: {
   scene: Scene;
   nodes: Awaited<ReturnType<typeof loadOutline>>;
   store: DraftStore;
   onSaved: (saved: Scene) => void;
+  onRename: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const api = useApi();
@@ -85,7 +87,7 @@ export function ScenePlan({
   const [discardFailed, setDiscardFailed] = useState(false);
   const [saved, setSaved] = useState(false);
   const [showCover, setShowCover] = useState(true);
-  const [expanded, setExpanded] = useState(false);
+  const [involvedOpen, setInvolvedOpen] = useState(false);
   const ids = Array.from(
     new Set([
       ...cast.map(({ character_id }) => character_id),
@@ -180,23 +182,36 @@ export function ScenePlan({
           : cast.map((member) => member.character_id);
 
   return (
-    <div className={styles.planColumns} data-expanded={expanded || undefined}>
+    <div className={styles.planColumns}>
       <section className={styles.plan} aria-labelledby="scene-title">
         <div className={styles.titleLine}>
           <h1 id="scene-title" lang={project.writing_language}>
             {scene.title}
           </h1>
-          <span role="status">
-            {form.busy
-              ? t("patterns:saving")
-              : form.draft
-                ? t("scenes:unsaved")
-                : saved
-                  ? t("patterns:saved")
-                  : ""}
-          </span>
+          <div className={styles.actions}>
+            <QuietAction onClick={onRename}>{t("scenes:rename")}</QuietAction>
+            <span className={styles.planReceipt} role="status">
+              {form.busy
+                ? t("patterns:saving")
+                : form.draft
+                  ? t("scenes:unsaved")
+                  : saved
+                    ? t("patterns:saved")
+                    : ""}
+            </span>
+            <QuietAction
+              className={styles.involvedToggle}
+              aria-expanded={involvedOpen}
+              aria-controls="scene-involved"
+              onClick={() => setInvolvedOpen((open) => !open)}
+            >
+              {t("scenes:involved")}
+            </QuietAction>
+          </div>
         </div>
-        <h2 className={styles.planHeading}>{t("scenes:plan")}</h2>
+        <div className={styles.planTabs}>
+          <h2 className={styles.planHeading}>{t("scenes:plan")}</h2>
+        </div>
         <form
           className={styles.planForm}
           {...form.composition}
@@ -206,14 +221,14 @@ export function ScenePlan({
           }}
         >
           <Field
-            variant={expanded ? undefined : "ruled"}
+            variant="ruled"
             label={t("scenes:notes")}
             error={errors["brief.notes"]}
             control={(props) => (
               <GrowingTextarea
                 {...props}
-                variant={expanded ? "standard" : "ruled"}
-                rows={expanded ? 2 : 4}
+                variant="ruled"
+                rows={5}
                 limit={4000}
                 lang={project.writing_language}
                 value={notes}
@@ -240,28 +255,10 @@ export function ScenePlan({
               {t("scenes:reviewRequired")}
             </Notice>
           )}
-          <div className={styles.actions}>
-            <PrimaryAction
-              type="submit"
-              disabled={!form.draft || form.busy || needsReview}
-            >
-              {t("patterns:save")}
-            </PrimaryAction>
-            {form.draft && (
-              <QuietAction
-                disabled={form.busy}
-                onClick={() => setDiscard(true)}
-              >
-                {t("scenes:discard")}
-              </QuietAction>
-            )}
-          </div>
-          <details
-            className={styles.details}
-            onToggle={(event) => setExpanded(event.currentTarget.open)}
-          >
+          <details className={styles.details}>
             <summary>{t("scenes:more")}</summary>
             <Field
+              variant="scene"
               label={labels.nodes}
               control={(props) => (
                 <div>
@@ -292,6 +289,7 @@ export function ScenePlan({
             />
             <div className={styles.fieldsGrid}>
               <Field
+                variant="scene"
                 label={labels.cast}
                 error={errors.cast}
                 control={(props) => (
@@ -304,6 +302,7 @@ export function ScenePlan({
                 )}
               />
               <Field
+                variant="scene"
                 label={labels.place}
                 error={errors.place_id}
                 control={(props) => (
@@ -316,6 +315,7 @@ export function ScenePlan({
                 )}
               />
               <Field
+                variant="scene"
                 label={labels.pov}
                 error={errors["brief.pov_id"]}
                 control={(props) => (
@@ -328,6 +328,7 @@ export function ScenePlan({
                 )}
               />
               <Field
+                variant="scene"
                 label={t("scenes:targetLength")}
                 error={errors["brief.target_length"]}
                 control={(props) => (
@@ -352,14 +353,16 @@ export function ScenePlan({
             </div>
             {revealVisible && (
               <Field
+                variant="scene"
                 label={t("scenes:reveals")}
                 hint={t("scenes:revealsHelp")}
                 error={errors["brief.reveals"]}
                 control={(props) => (
-                  <input
+                  <textarea
                     {...props}
                     lang={project.writing_language}
                     maxLength={500}
+                    rows={2}
                     value={reveals}
                     onChange={(event) =>
                       form.change("reveals", event.currentTarget.value)
@@ -378,9 +381,30 @@ export function ScenePlan({
               </QuietAction>
             </details>
           </details>
+          <div className={styles.planActions}>
+            <PrimaryAction
+              type="submit"
+              disabled={!form.draft || form.busy || needsReview}
+            >
+              {t("patterns:save")}
+            </PrimaryAction>
+            {form.draft && (
+              <QuietAction
+                disabled={form.busy}
+                onClick={() => setDiscard(true)}
+              >
+                {t("scenes:discard")}
+              </QuietAction>
+            )}
+          </div>
         </form>
       </section>
-      <aside className={styles.involved} aria-label={t("scenes:involved")}>
+      <aside
+        className={styles.involved}
+        id="scene-involved"
+        data-open={involvedOpen || undefined}
+        aria-label={t("scenes:involved")}
+      >
         {showCover && (
           <img
             className={styles.cover}
@@ -398,18 +422,28 @@ export function ScenePlan({
         {ids.length === 0 ? (
           <p>{t("scenes:none")}</p>
         ) : (
-          <ul className={styles.cards}>
-            {ids.map((id) => (
-              <li key={id}>
-                {byId.has(id) && (
-                  <CardStamp>{Array.from(byId.get(id)!.name)[0]}</CardStamp>
-                )}
-                <span lang={project.writing_language}>
-                  {byId.get(id)?.name ?? t("scenes:cardUnavailable")}
-                </span>
-              </li>
-            ))}
-          </ul>
+          <section aria-labelledby="scene-involved-cards">
+            <h3 id="scene-involved-cards">{t("scenes:linkedCards")}</h3>
+            <ul className={styles.cards}>
+              {ids.map((id) => (
+                <li key={id}>
+                  {byId.has(id) && (
+                    <CardStamp>{Array.from(byId.get(id)!.name)[0]}</CardStamp>
+                  )}
+                  <div>
+                    <strong lang={project.writing_language}>
+                      {byId.get(id)?.name ?? t("scenes:cardUnavailable")}
+                    </strong>
+                    {byId.has(id) && (
+                      <span className={styles.cardKind}>
+                        {t(`common:codes.EntityKind.${byId.get(id)!.kind}`)}
+                      </span>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
         {cards.some(({ isError }) => isError) && (
           <QuietAction

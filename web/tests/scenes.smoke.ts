@@ -16,6 +16,8 @@ const labels = {
     more: "More about this scene",
     reveal: "What this scene reveals",
     rename: "Rename scene",
+    involved: "Involved cards",
+    readingOrder: "Reading order",
     save: "Save",
     reorder: "Reorder",
     up: "Move “铜锁背面” up",
@@ -36,6 +38,8 @@ const labels = {
     more: "这一场的更多信息",
     reveal: "这一场揭开了什么",
     rename: "改场名",
+    involved: "涉及",
+    readingOrder: "阅读顺序",
     save: "保存",
     reorder: "调整顺序",
     up: "上移「铜锁背面」",
@@ -110,12 +114,75 @@ for (const locale of ["en", "zh-CN"] as const) {
     await expect(first).toBeOK();
     const planned =
       (await first.json()) as components["schemas"]["SceneDetail"];
+    for (const [index, title] of [
+      "石阶上的记号",
+      "返潮时的船票",
+      "守钟人的午饭",
+      "棚门外的秧苗",
+      "晒在窗边的纸",
+      "木匣里的地图",
+    ].entries()) {
+      await expect(
+        await page.request.post(`${projectApi}/scenes`, {
+          data: { title, placement: { placed: index < 3 } },
+        }),
+      ).toBeOK();
+    }
     await page.goto(`/p/${project.id}`);
     await page.getByRole("link", { name: words.nav, exact: true }).click();
+    const heading = page.getByRole("heading", { name: planned.title });
+    const frame = page.locator('[data-layout="scenes"]');
+    const sidebar = frame.locator("aside").first();
+    const involved = page.getByRole("complementary", { name: words.involved });
+    const notes = page.getByLabel(words.notes);
+    await expect(heading).toBeVisible();
     await expect(
-      page.getByRole("heading", { name: planned.title }),
+      heading.locator("..").getByRole("button", { name: words.rename }),
     ).toBeVisible();
+    await expect(sidebar).toHaveCSS("width", "301px");
+    await expect(involved).toHaveCSS("width", "280px");
+    await expect(notes).toHaveCSS("font-size", "21px");
     await screenshot(page, `${locale}-01-plan`);
+    await notes.fill(
+      [
+        "风透过塔楼的百叶窗，扫掉石阶上积了一夜的花粉。",
+        "阿芜先听见潮声。她扶着扶手，等最后一阵风过去才往上走。",
+        "守钟人不在。小窗下面搁着一盏冷灯，灯盏旁边有一张折过三次的纸。",
+        "先写她看见灯盏里干涸的油，再写她认出了纸边的手印。",
+        "等钟声过去，她把纸路标放回原处，沿着向海的一侧离开。",
+        "这里可以留一点空白。下一场从湖心的渡船开始。",
+      ].join("\n"),
+    );
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await expect(sidebar).toHaveCSS("width", "345px");
+    await expect(involved).toHaveCSS("width", "335px");
+    await expect(notes).toHaveCSS("font-size", "25px");
+    await screenshot(page, `${locale}-08-long-notes-1920`);
+
+    await page.setViewportSize({ width: 1050, height: 768 });
+    await expect(sidebar).toHaveCSS("width", "260px");
+    await expect(involved).toBeHidden();
+    const involvedToggle = page.getByRole("button", { name: words.involved });
+    await expect(involvedToggle).toHaveAttribute("aria-expanded", "false");
+    await screenshot(page, `${locale}-09-long-notes-1050`);
+    await involvedToggle.focus();
+    await involvedToggle.press("Enter");
+    await expect(involved).toBeVisible();
+    await involvedToggle.press("Enter");
+    await expect(involved).toBeHidden();
+
+    await page.setViewportSize({ width: 940, height: 768 });
+    const reading = page.getByRole("button", {
+      name: words.readingOrder,
+      exact: true,
+    });
+    await expect(reading).toHaveAttribute("aria-expanded", "false");
+    await reading.press("Enter");
+    await expect(
+      sidebar.getByRole("button", { name: planned.title }),
+    ).toBeVisible();
+    await reading.press("Enter");
+    await page.setViewportSize({ width: 1366, height: 768 });
     await page.getByText(words.more, { exact: true }).click();
     await expect(page.getByRole("link", { name: node.title })).toHaveAttribute(
       "href",
@@ -131,7 +198,13 @@ for (const locale of ["en", "zh-CN"] as const) {
         new URL(response.url()).pathname ===
           `${projectApi}/scenes/${planned.id}`,
     );
-    await page.getByRole("button", { name: words.save, exact: true }).click();
+    const save = page.getByRole("button", { name: words.save, exact: true });
+    const reveal = await page.getByLabel(words.reveal).boundingBox();
+    const saveBox = await save.boundingBox();
+    expect(saveBox?.y).toBeGreaterThan(
+      (reveal?.y ?? 0) + (reveal?.height ?? 0),
+    );
+    await save.click();
     expect((await patch).ok()).toBe(true);
     await screenshot(page, `${locale}-02-details`);
 
@@ -140,7 +213,10 @@ for (const locale of ["en", "zh-CN"] as const) {
     const title = form.getByRole("textbox", { name: words.name });
     await expect(title).toBeFocused();
     await title.fill("钥匙留下的印子");
-    await form.getByRole("combobox", { name: words.position }).selectOption("");
+    await form.getByRole("combobox", { name: words.position }).selectOption({
+      label:
+        locale === "en" ? "Before “石阶上的记号”" : "在「石阶上的记号」前面",
+    });
     await screenshot(page, `${locale}-03-create`);
     await title.press("Enter");
     await expect(

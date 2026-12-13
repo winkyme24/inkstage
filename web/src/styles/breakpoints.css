@@ -1,6 +1,7 @@
 @custom-media --breakpoint-details (min-width: 1300px);
 @custom-media --breakpoint-stacked (max-width: 1050px);
 @custom-media --breakpoint-form-labels (max-width: 520px);
+@custom-media --breakpoint-scene-sidebar (max-width: 940px);
 @custom-media --breakpoint-wide-inline (min-width: 1600px);
 @custom-media --breakpoint-wide-block (min-height: 920px);
 

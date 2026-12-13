@@ -88,6 +88,9 @@ export function AppFrame({
 
   const projectLinks = project && !projectMissing ? links("project") : [];
   const projectActions = loadedProject ? projectHeaderActions() : [];
+  const fullTitle =
+    loadedProject?.name ??
+    (typeof projectLabel === "string" ? projectLabel : undefined);
   return (
     <div
       className={styles.frame}
@@ -110,14 +113,12 @@ export function AppFrame({
       >
         <Brand />
         {projectLabel && (
-          <span className={styles.project}>
-            <span
-              className={styles.projectName}
-              title={
-                loadedProject?.name ??
-                (typeof projectLabel === "string" ? projectLabel : undefined)
-              }
-            >
+          <span
+            className={styles.project}
+            tabIndex={fullTitle ? 0 : undefined}
+            title={fullTitle}
+          >
+            <span className={styles.projectName} title={fullTitle}>
               {projectLabel}
             </span>
           </span>

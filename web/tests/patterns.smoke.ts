@@ -198,7 +198,16 @@ test("keeps the receipt in view without moving header shortcuts", async ({
   const shortcut = header.getByRole("button", { name: "Add idea" });
   const label = header.getByText(/^A very long name/u);
   await expect(label).toHaveAttribute("title", /^A very long name/u);
-  await expect(label).toHaveCSS("-webkit-line-clamp", "2");
+  await expect(label).toHaveCSS("text-overflow", "ellipsis");
+  await expect(label).toHaveCSS("white-space", "nowrap");
+  const projectTitle = label.locator("..");
+  await projectTitle.focus();
+  await expect(projectTitle).toBeFocused();
+  expect(
+    await projectTitle.evaluate(
+      (item) => getComputedStyle(item, "::after").content,
+    ),
+  ).toContain("the furthest edge of the river");
   await expect(header).toHaveCSS("height", "66px");
   await expect(main).toHaveCSS("display", "block");
   expect(

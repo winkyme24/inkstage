@@ -13,6 +13,7 @@ import { sceneKeys } from "./keys";
 import { loadScene, patchScene, scopeFor } from "./scene-data";
 import type { loadOutline, Scene, SceneSummary } from "./scene-data";
 import { useRevisionForm } from "./useRevisionForm";
+import styles from "./Scenes.module.css";
 
 const unplaced = "$unplaced";
 
@@ -150,6 +151,7 @@ export function SceneNameDialog({
       >
         <form
           id={id}
+          className={styles.nameForm}
           {...form.composition}
           onCompositionStart={(event) => {
             composing.current = true;
@@ -175,6 +177,7 @@ export function SceneNameDialog({
           }}
         >
           <Field
+            variant="scene"
             label={t("scenes:sceneName")}
             error={fields.title}
             control={(props) => (
@@ -194,6 +197,7 @@ export function SceneNameDialog({
           {!existing && (
             <>
               <Field
+                variant="scene"
                 label={t("scenes:position")}
                 control={(props) => (
                   <select
@@ -215,6 +219,7 @@ export function SceneNameDialog({
                 )}
               />
               <Field
+                variant="scene"
                 label={t("scenes:nodes")}
                 hint={t("scenes:createHint")}
                 control={(props) => (

@@ -42,6 +42,7 @@ export function Scenes() {
   const [movement, setMovement] = useState<string>();
   const [failure, setFailure] = useState<ApiError>();
   const [orderSaved, setOrderSaved] = useState(false);
+  const [readingOrderOpen, setReadingOrderOpen] = useState(false);
   useEffect(() => {
     void getDraftStore().then(setStore);
   }, []);
@@ -105,8 +106,20 @@ export function Scenes() {
   }
 
   function status(scene: SceneSummary) {
-    if (scene.chosen_version_id) return t("scenes:chosen");
-    return t(`common:codes.SceneStatus.${scene.status}`);
+    return (
+      <span className={styles.rowStatus}>
+        <span className={styles.statusLabel}>
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M10 20H4V3h13v6M12 19l1-4 6-6 3 3-6 6zM18 10l3 3" />
+          </svg>
+          {scene.chosen_version_id
+            ? t("scenes:chosen")
+            : t(`common:codes.SceneStatus.${scene.status}`)}
+        </span>
+        {scene.draft_differs && <span>{t("scenes:draftDiffers")}</span>}
+        {scene.chosen_unfinished && <span>{t("scenes:unfinished")}</span>}
+      </span>
+    );
   }
 
   function rows(items: SceneSummary[], ordered: boolean) {
@@ -116,91 +129,95 @@ export function Scenes() {
     });
     return items.map((scene, index) => ({
       id: scene.id,
-      title: ordered
-        ? t("scenes:orderedTitle", {
-            position: position.format(index + 1),
-            title: scene.title,
-          })
-        : t("scenes:unplacedTitle", { title: scene.title }),
+      title: scene.title,
+      number: ordered ? position.format(index + 1) : undefined,
       language: project.writing_language,
-      meta: (
-        <span className={styles.rowStatus}>
-          {status(scene)}
-          {scene.draft_differs && <span>{t("scenes:draftDiffers")}</span>}
-          {scene.chosen_unfinished && <span>{t("scenes:unfinished")}</span>}
-        </span>
-      ),
+      description: status(scene),
     }));
   }
   return (
     <ProjectPage
-      layout="outline"
+      layout="scenes"
       sidebar={
-        <section
-          className={styles.sidebar}
-          aria-labelledby="scene-reading-order"
-        >
-          <div className={styles.titleLine}>
-            <h2 id="scene-reading-order">{t("scenes:readingOrder")}</h2>
-            <div className={styles.actions}>
-              {scenes.length > 0 && (
+        <>
+          <QuietAction
+            className={styles.sidebarToggle}
+            aria-expanded={readingOrderOpen}
+            aria-controls="scene-sidebar"
+            onClick={() => setReadingOrderOpen((open) => !open)}
+          >
+            {t("scenes:readingOrder")}
+          </QuietAction>
+          <section
+            className={styles.sidebar}
+            aria-labelledby="scene-reading-order"
+            id="scene-sidebar"
+            data-open={readingOrderOpen || undefined}
+          >
+            <div className={styles.titleLine}>
+              <h2 id="scene-reading-order">{t("scenes:readingOrder")}</h2>
+              <div className={styles.actions}>
+                {scenes.length > 0 && (
+                  <QuietAction
+                    onClick={() => {
+                      setMode("order");
+                      setOrderSaved(false);
+                    }}
+                  >
+                    {t("scenes:adjust")}
+                  </QuietAction>
+                )}
                 <QuietAction
-                  onClick={() => {
-                    setMode("order");
-                    setOrderSaved(false);
-                  }}
+                  disabled={!store}
+                  onClick={() => setDialog("create")}
                 >
-                  {t("scenes:adjust")}
+                  {t("scenes:add")}
                 </QuietAction>
-              )}
-              <QuietAction
-                disabled={!store}
-                onClick={() => setDialog("create")}
-              >
-                {t("scenes:add")}
-              </QuietAction>
+              </div>
             </div>
-          </div>
-          {list.isPending ? (
-            <LoadingState />
-          ) : list.error ? (
-            <ErrorState
-              heading="h3"
-              message={list.error.message}
-              retry={() => void list.refetch()}
-            />
-          ) : (
-            <>
-              <SelectionList
-                label={t("scenes:placedScenes")}
-                rows={rows(placed, true)}
-                selectedId={selected}
-                onSelect={show}
-                keyboardNavigation
-                density="compact"
-                empty={<p>{t("scenes:noPlaced")}</p>}
+            {list.isPending ? (
+              <LoadingState />
+            ) : list.error ? (
+              <ErrorState
+                heading="h3"
+                message={list.error.message}
+                retry={() => void list.refetch()}
               />
-              {unplaced.length > 0 && (
-                <section className={styles.unplaced}>
-                  <h3>{t("scenes:unplaced")}</h3>
-                  <SelectionList
-                    label={t("scenes:unplaced")}
-                    rows={rows(unplaced, false)}
-                    selectedId={selected}
-                    onSelect={show}
-                    keyboardNavigation
-                    density="compact"
-                  />
-                </section>
-              )}
-            </>
-          )}
-          <div className={styles.sidebarLinks}>
-            <QuietLink to={`/p/${project.id}/settings/writing`}>
-              {t("scenes:writingSettings")}
-            </QuietLink>
-          </div>
-        </section>
+            ) : (
+              <>
+                <SelectionList
+                  label={t("scenes:placedScenes")}
+                  rows={rows(placed, true)}
+                  selectedId={selected}
+                  onSelect={show}
+                  keyboardNavigation
+                  density="compact"
+                  layout="scene"
+                  empty={<p>{t("scenes:noPlaced")}</p>}
+                />
+                {unplaced.length > 0 && (
+                  <section className={styles.unplaced}>
+                    <h3>{t("scenes:unplaced")}</h3>
+                    <SelectionList
+                      label={t("scenes:unplaced")}
+                      rows={rows(unplaced, false)}
+                      selectedId={selected}
+                      onSelect={show}
+                      keyboardNavigation
+                      density="compact"
+                      layout="scene"
+                    />
+                  </section>
+                )}
+              </>
+            )}
+            <div className={styles.sidebarLinks}>
+              <QuietLink to={`/p/${project.id}/settings/writing`}>
+                {t("scenes:writingSettings")}
+              </QuietLink>
+            </div>
+          </section>
+        </>
       }
     >
       <div className={styles.main}>
@@ -223,14 +240,21 @@ export function Scenes() {
         ) : mode === "order" ? (
           <section className={styles.order}>
             <div className={styles.titleLine}>
-              <h1>{t("scenes:adjust")}</h1>
-              <QuietAction onClick={() => setMode("plan")}>
-                {t("scenes:done")}
-              </QuietAction>
+              <h1 lang={project.writing_language}>
+                {scenes.find(({ id }) => id === selected)?.title}
+              </h1>
+              {orderSaved && (
+                <span className={styles.planReceipt} role="status">
+                  {t("patterns:saved")}
+                </span>
+              )}
             </div>
+            <div className={styles.planTabs}>
+              <p className={styles.planHeading}>{t("scenes:plan")}</p>
+            </div>
+            <h2 className={styles.orderHeading}>{t("scenes:adjust")}</h2>
             <p>{t("scenes:orderHelp")}</p>
             {failure && <Notice tone="warning">{failure.message}</Notice>}
-            {orderSaved && <span role="status">{t("patterns:saved")}</span>}
             <DataTable
               caption={t("scenes:readingOrder")}
               captionStyle="hidden"
@@ -317,6 +341,11 @@ export function Scenes() {
                 },
               ]}
             />
+            <div className={styles.orderActions}>
+              <PrimaryAction onClick={() => setMode("plan")}>
+                {t("scenes:done")}
+              </PrimaryAction>
+            </div>
           </section>
         ) : detail.error ? (
           <ErrorState
@@ -329,11 +358,6 @@ export function Scenes() {
           ) : null
         ) : (
           <>
-            <div className={styles.planLinks}>
-              <QuietAction onClick={() => setDialog(detail.data!)}>
-                {t("scenes:rename")}
-              </QuietAction>
-            </div>
             {outline.error && (
               <ErrorState
                 heading="h3"
@@ -347,6 +371,7 @@ export function Scenes() {
               store={store}
               nodes={outline.data ?? []}
               onSaved={update}
+              onRename={() => setDialog(detail.data!)}
             />
           </>
         )}
