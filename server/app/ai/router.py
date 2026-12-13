@@ -30,7 +30,7 @@ from app.ai.types import (
 from app.core.errors import AppError
 from app.db.base import utc_now
 from app.db.models import Credential, ModelCall
-from app.services.credentials import CredentialRepository, reveal_for_call
+from app.services.credentials import CredentialRepository, decrypt_key
 
 
 @dataclass(frozen=True)
@@ -46,11 +46,11 @@ class Pair:
     model: str
 
 
-Unavailable = Literal["disabled", "invalid", "over_cap"]
+Unavailable = Literal["disabled", "invalid", "over_cap", "unreadable"]
 
 
 def no_usable_credentials(reasons: Mapping[UUID, Unavailable]) -> AppError:
-    counts = dict.fromkeys(("disabled", "invalid", "over_cap"), 0)
+    counts = dict.fromkeys(("disabled", "invalid", "over_cap", "unreadable"), 0)
     for reason in reasons.values():
         counts[reason] += 1
     return AppError("ai.no_usable_credentials", 422, dict(counts))
@@ -146,7 +146,7 @@ class AiRouter:
 
     async def _prepare(
         self, ctx: CallContext, pair: Pair
-    ) -> ProviderCredential | Unavailable | None:
+    ) -> tuple[ProviderCredential, bytes] | Unavailable | None:
         async with self.meter.read() as session:
             repository = CredentialRepository(session, ctx.user)
             try:
@@ -160,10 +160,17 @@ class AiRouter:
                     )
                     if sum(record.total or 0 for record in records) >= cap:
                         return "over_cap"
-                return ProviderCredential(
-                    model=pair.model,
-                    key=await reveal_for_call(repository, row.id, self.keyring),
-                    base_url=row.base_url,
+                ciphertext = row.encrypted_key
+                if ciphertext is None:
+                    return "unreadable"
+                key = decrypt_key(ciphertext, self.keyring)
+                if key is None:
+                    return "unreadable"
+                return (
+                    ProviderCredential(
+                        model=pair.model, key=key, base_url=row.base_url
+                    ),
+                    ciphertext,
                 )
             except AppError as exc:
                 if exc.code == "not_found":
@@ -199,12 +206,13 @@ class AiRouter:
         for pair in pairs:
             if pair.credential_id in reasons:
                 continue
-            credential = await self._prepare(ctx, pair)
-            if isinstance(credential, str):
-                reasons[pair.credential_id] = credential
+            prepared = await self._prepare(ctx, pair)
+            if isinstance(prepared, str):
+                reasons[pair.credential_id] = prepared
                 continue
-            if credential is None:
+            if prepared is None:
                 continue
+            credential, ciphertext = prepared
             number += 1
             attempt = Attempt(
                 ctx,
@@ -214,6 +222,7 @@ class AiRouter:
                 credential,
                 False,
                 monotonic(),
+                encrypted_key=ciphertext,
             )
             failure: ProviderError | None = None
             try:
@@ -258,12 +267,13 @@ class AiRouter:
         for pair in pairs:
             if pair.credential_id in reasons:
                 continue
-            credential = await self._prepare(ctx, pair)
-            if isinstance(credential, str):
-                reasons[pair.credential_id] = credential
+            prepared = await self._prepare(ctx, pair)
+            if isinstance(prepared, str):
+                reasons[pair.credential_id] = prepared
                 continue
-            if credential is None:
+            if prepared is None:
                 continue
+            credential, ciphertext = prepared
             number += 1
             attempt = Attempt(
                 ctx,
@@ -273,6 +283,7 @@ class AiRouter:
                 credential,
                 True,
                 monotonic(),
+                encrypted_key=ciphertext,
             )
             stream = self.adapters[pair.provider].stream_text(request, credential)
             sent = False
