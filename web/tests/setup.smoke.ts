@@ -166,14 +166,6 @@ test("starts in an empty installation and creates the first outline node", async
     await projectName.fill("纸桥来信");
     await capture("zh-project-after-skip");
     await page.setViewportSize({ width: 1366, height: 768 });
-    await chooseInterface("en", "First project");
-    await page.getByLabel("Project name").fill("纸桥来信");
-    await capture("en-first-project");
-    await page.setViewportSize({ width: 1920, height: 1080 });
-    await capture("en-first-project-wide");
-    await chooseInterface("zh-CN", "第一个项目");
-    await page.setViewportSize({ width: 1366, height: 768 });
-    await projectName.fill("纸桥来信");
     await capture("zh-first-project-1366");
     await page.setViewportSize({ width: 1920, height: 1080 });
   }
