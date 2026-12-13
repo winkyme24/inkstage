@@ -23,18 +23,24 @@ class AppError(Exception):
         self.params = params or {}
 
 
-def error_response(request: Request, error: AppError) -> JSONResponse:
+def error_message(
+    request: Request, code: str, params: dict[str, object] | None = None
+) -> str:
     settings: Settings = request.app.state.settings
     messages: dict[str, dict[str, str]] = request.app.state.messages
     locale = getattr(request.state, "locale", None) or resolve_locale(
         request.headers.get("accept-language"), settings
     )
+    return translate(messages, code, locale, params or {})
+
+
+def error_response(request: Request, error: AppError) -> JSONResponse:
     return JSONResponse(
         status_code=error.status,
         content={
             "error": {
                 "code": error.code,
-                "message": translate(messages, error.code, locale, error.params),
+                "message": error_message(request, error.code, error.params),
                 "params": error.params,
             }
         },

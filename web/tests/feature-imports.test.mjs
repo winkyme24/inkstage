@@ -13,7 +13,7 @@ const config = {
 
 it.each([
   'import "./local";',
-  'import "../../../api/untyped";',
+  'import type { components } from "../../../api/schema";',
   'import "../../../shell/session";',
   'import "../../../shared/dialog";',
   'export * from "../../assist/results";',

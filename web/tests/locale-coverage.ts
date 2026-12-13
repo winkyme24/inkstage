@@ -17,61 +17,36 @@ function messageKeys(messages: unknown, prefix: string): string[] {
   );
 }
 
-function schemaCodeKeys(value: unknown, group: string): string[] {
+function stringCodes(value: unknown): string[] {
   const schema = record(value);
   const literals = Array.isArray(schema.enum) ? schema.enum : [schema.const];
-  const keys = literals
-    .filter((literal): literal is string => typeof literal === "string")
-    .map((code) => `common:codes.${group}.${code}`);
-  const properties = Object.entries(record(schema.properties)).flatMap(
-    ([name, property]) => schemaCodeKeys(property, `${group}.${name}`),
+  return literals.filter(
+    (literal): literal is string => typeof literal === "string",
   );
-  const children = [
-    "anyOf",
-    "allOf",
-    "oneOf",
-    "items",
-    "additionalProperties",
-  ].flatMap((field) => {
-    const nested = schema[field];
-    return (Array.isArray(nested) ? nested : [nested])
-      .filter((part) => part && typeof part === "object")
-      .flatMap((part) => schemaCodeKeys(part, group));
-  });
-  return [...keys, ...properties, ...children];
 }
 
-function operationCodeKeys(value: unknown, group: string): string[] {
-  if (Array.isArray(value)) {
-    return value.flatMap((part) => {
-      const name = record(part).name;
-      return operationCodeKeys(
-        part,
-        typeof name === "string" ? `${group}.${name}` : group,
-      );
-    });
+function assertNamedCodes(value: unknown, path: string[] = []): void {
+  if (
+    stringCodes(value).length &&
+    !(path.length === 3 && path[0] === "components" && path[1] === "schemas")
+  ) {
+    throw new Error(`Expected a named OpenAPI enum at ${path.join(".")}`);
   }
-  return Object.entries(record(value)).flatMap(([field, child]) =>
-    field === "schema"
-      ? schemaCodeKeys(child, group)
-      : operationCodeKeys(child, `${group}.${field}`),
-  );
+  const children = Array.isArray(value) ? value : record(value);
+  for (const [key, child] of Object.entries(children)) {
+    assertNamedCodes(child, [...path, key]);
+  }
 }
 
 export function apiCodeKeys(document: unknown): string[] {
+  assertNamedCodes(document);
   const openapi = record(document);
-  const components = Object.entries(
+  const keys = Object.entries(
     record(record(openapi.components).schemas),
-  ).flatMap(([name, schema]) => schemaCodeKeys(schema, name));
-  const inline = Object.values(record(openapi.paths)).flatMap((path) =>
-    Object.values(record(path)).flatMap((value) => {
-      const operation = record(value);
-      return typeof operation.operationId === "string"
-        ? operationCodeKeys(operation, `operations.${operation.operationId}`)
-        : [];
-    }),
+  ).flatMap(([name, schema]) =>
+    stringCodes(schema).map((code) => `common:codes.${name}.${code}`),
   );
-  return sortedKeys([...components, ...inline]);
+  return sortedKeys(keys);
 }
 
 export function sourceKeys(
