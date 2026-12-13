@@ -344,7 +344,7 @@ class SceneStore:
         self,
         count: int,
         after_id: UUID | None,
-    ) -> list[int]:
+    ) -> tuple[list[Scene], int, list[int]]:
         """Reserve consecutive positions while the caller holds the project lock."""
         ordered = await self._placed()
         index = len(ordered)
@@ -359,7 +359,11 @@ class SceneStore:
         )
         step = min(POSITION_GAP, (upper - lower - 1) // max(1, count))
         if not count or step:
-            return [lower + step * (offset + 1) for offset in range(count)]
+            return (
+                ordered,
+                index,
+                [lower + step * (offset + 1) for offset in range(count)],
+            )
         if (len(ordered) + count) * POSITION_GAP > MAX_POSITION:
             raise AppError("internal_error", 500)
         for start in range(0, len(ordered), 200):
@@ -371,7 +375,11 @@ class SceneStore:
             await self.all.update_many(
                 positions, narrative_pos=case(positions, value=Scene.id)
             )
-        return [(index + offset + 1) * POSITION_GAP for offset in range(count)]
+        return (
+            ordered,
+            index,
+            [(index + offset + 1) * POSITION_GAP for offset in range(count)],
+        )
 
     async def manuscript_anchor(self, after_id: UUID) -> Scene:
         anchor = await self.live.get(after_id)

@@ -398,6 +398,8 @@ async def test_manifest_lists_imports_and_concurrent_confirm_replays_receipt(
         (row["entry_id"], row["title"], row["part"], row["parts"], row["position"])
         for row in preview["scenes"]
     ] == [(2, "Rain", 1, 2, 1), (2, "Rain", 2, 2, 2), (3, "Wind", 1, 1, 3)]
+    assert [row["place"]["line"] for row in preview["scenes"]] == [2, 4, 5]
+    assert preview["scenes"][1]["place"]["column"] == 1
 
     async def confirm():
         result = await client.post(
@@ -559,12 +561,16 @@ async def test_large_manuscript_benchmark(client, manuscript_project, word):
     scene = await client.post(root, json={"title": "Concurrent sample"})
     assert scene.status_code == 201, scene.text
     draft = f"{root}/{scene.json()['id']}/draft"
+    started = perf_counter()
+    initial = await client.put(draft, json={"revision": 0, "text": "Sample 0"})
+    baseline = perf_counter() - started
+    assert initial.status_code == 200, initial.text
     running = True
     phase = "preview"
     save_times = {"preview": [], "confirm": [], "remove": []}
 
     async def ticker():
-        revision = 0
+        revision = 1
         while running:
             request_phase = phase
             started = perf_counter()
@@ -616,6 +622,7 @@ async def test_large_manuscript_benchmark(client, manuscript_project, word):
     print(
         f"{options['name']}: preview={preview_time:.3f}s "
         f"confirm={confirm_time:.3f}s remove={remove_time:.3f}s{peaks}; "
+        f"initial save={baseline:.3f}s; "
         + ", ".join(
             f"{name} saves={len(times)} max={longest[name]:.3f}s"
             for name, times in save_times.items()

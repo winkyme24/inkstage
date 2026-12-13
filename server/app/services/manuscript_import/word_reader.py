@@ -513,14 +513,14 @@ def read_word(data: bytes) -> Decoded:
 
     # Count independently from rendering, without building a second manuscript string.
     def count_text(node: Element) -> int:
-        return (
-            characters(own_text(node))
-            + sum(map(characters, extra_text(node)))
-            + sum(
-                count_text(child) + characters(tail_text(child))
-                for child in _children_of(node)
-            )
-        )
+        count = sum(map(characters, extra_text(node)))
+        if text := own_text(node):
+            count += characters(text)
+        for child in _children_of(node):
+            count += count_text(child)
+            if tail := tail_text(child):
+                count += characters(tail)
+        return count
 
     source = count_text(document)
     findings: list[Finding] = []

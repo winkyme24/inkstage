@@ -306,6 +306,7 @@ def _figures(source: int, kept: int, reported: int, added: int) -> Figures:
 def _pieces(chapter: Chapter, findings: list[Finding]) -> list[Chapter]:
     body = chapter.text
     if len(body) <= MAX_VERSION:
+        chapter.source_blocks = ()
         return [chapter]
     result: list[Chapter] = []
     start = 0

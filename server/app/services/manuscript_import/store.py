@@ -7,7 +7,7 @@ from uuid import UUID
 from app.core.errors import AppError
 from app.core.user_text import STORED_TEXT
 from app.db.base import utc_now
-from app.db.models import SceneVersion
+from app.db.models import Scene, SceneVersion
 from app.services.entity_data import StrictFields
 from app.services.manuscript_import.data import (
     ImportedManuscript,
@@ -32,11 +32,11 @@ def mark_digest(mark: LayoutMark) -> str:
     return hash_text(mark.model_dump_json())
 
 
-async def _reading_order(store: SceneStore) -> list[ReadingScene]:
+def _reading_order(scenes: list[Scene]) -> list[ReadingScene]:
     return [
         ReadingScene(scene.id, scene.title)
-        for scene in await store.list_scenes()
-        if scene.narrative_pos is not None
+        for scene in scenes
+        if scene.narrative_pos is not None and scene.deleted_at is None
     ]
 
 
@@ -197,8 +197,7 @@ async def confirm_manuscript(
     if len(front) > 20 or any(len(entry) > 30_000 for entry in front):
         raise AppError("import.front_matter_limit", 422)
     settings = settings.model_copy(update={"imported_front_matter": front})
-    before = await _reading_order(store)
-    positions = await store.manuscript_positions(
+    placed, index, positions = await store.manuscript_positions(
         len(prepared.chapters), prepared.preview.choices.after_scene_id
     )
     empty_brief = SceneBrief().model_dump(mode="json")
@@ -219,8 +218,13 @@ async def confirm_manuscript(
     await versions.choose_imported_texts(prepared.versions)
     marks = [*previous.marks, *prepared.marks]
     updated = Layout(settings, marks)
+    inserted = [
+        ReadingScene(mark.scene_id, item.title)
+        for mark, item in zip(prepared.marks, prepared.preview.scenes, strict=True)
+    ]
+    left, right = _reading_order(placed[:index]), _reading_order(placed[index:])
     notices = _changed_memberships(
-        before, previous, await _reading_order(store), updated
+        [*left, *right], previous, [*left, *inserted, *right], updated
     )
     # The report and heading text are never persisted as part of a receipt.
     changes = [
@@ -264,12 +268,13 @@ async def remove_manuscript(store: SceneStore, import_id: UUID) -> RemovedManusc
     if not records and raw_receipt is None:
         raise AppError("not_found", 404)
     previous = await layouts.get("novel")
-    before = await _reading_order(store)
+    scenes = await store.list_scenes()
+    before = _reading_order(scenes)
     marks = {mark.scene_id: mark for mark in previous.marks}
     screenplay_marks = {
         mark.scene_id for mark in (await layouts.get("screenplay")).marks
     }
-    live = {scene.id: scene for scene in await store.list_scenes()}
+    live = {scene.id: scene for scene in scenes}
     removed: list[UUID] = []
     kept: list[UUID] = []
     changes: list[LayoutChange] = []
@@ -350,7 +355,10 @@ async def remove_manuscript(store: SceneStore, import_id: UUID) -> RemovedManusc
             manuscript_receipts=receipts,
         )
         changes = _changed_memberships(
-            before, previous, await _reading_order(store), new_layout
+            before,
+            previous,
+            [scene for scene in before if scene.id not in removed_ids],
+            new_layout,
         )
     return RemovedManuscript(
         removed_scene_ids=removed,
