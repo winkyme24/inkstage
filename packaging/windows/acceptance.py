@@ -3,6 +3,7 @@
 import argparse
 import ast
 import ctypes
+import hashlib
 import json
 import locale
 import os
@@ -28,6 +29,20 @@ from urllib.parse import urljoin, urlsplit
 TIMEOUT = 180
 ROOT = Path(os.environ["SystemRoot"]) if os.name == "nt" else Path()
 CMD = ROOT / "System32/cmd.exe"
+
+_BROWSER_RECORDER = """
+import hashlib
+import json
+import sys
+from pathlib import Path
+from urllib.parse import urlsplit
+
+url = urlsplit(sys.argv[1])
+record = [f"{url.scheme}://{url.netloc}", url.path,
+          hashlib.sha256(url.fragment.encode()).hexdigest()]
+with Path(__file__).with_name("browser.jsonl").open("a", encoding="ascii") as output:
+    output.write(json.dumps(record) + "\\n")
+"""
 
 
 def console(pid: int, close: bool) -> None:
@@ -115,11 +130,10 @@ class Installation:
         self.home = scratch / "Local profile" / "Inkstage"
         self.database = self.home / "data/inkstage.db"
         self.lock = self.home / "config/launch.lock"
-        self.browser = scratch / "browser.txt"
+        self.browser = scratch / "browser.jsonl"
+        self.recorder = scratch / "record_browser.py"
         self.outbound = scratch / "outbound-attempted"
-        (scratch / "browser.cmd").write_text(
-            "@echo off\n>>browser.txt echo %~1\n", encoding="ascii"
-        )
+        self.recorder.write_text(_BROWSER_RECORDER, encoding="ascii")
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
             port = listener.getsockname()[1]
@@ -139,7 +153,6 @@ class Installation:
             PATH=str(ROOT / "System32"),
             INKSTAGE_PORT=str(port),
             INKSTAGE_TEST_OUTBOUND=str(self.outbound),
-            BROWSER="cmd.exe /d /c browser.cmd %s",
         )
         self.processes: list[subprocess.Popen[bytes]] = []
 
@@ -164,11 +177,13 @@ class Installation:
         startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
         startup.wShowWindow = subprocess.SW_HIDE
         log = self.scratch / f"entry-{len(self.processes)}.log"
+        python = (program / "python/python.exe").as_posix()
+        browser = f'"{python}" -I -B "{self.recorder.as_posix()}" %s'
         with log.open("wb") as stream:
             process = subprocess.Popen(
                 f'"{CMD}" /d /s /c ""{program / name}" {args}"',
                 cwd=self.scratch,
-                env=self.env,
+                env={**self.env, "BROWSER": browser},
                 stdout=stream,
                 stderr=subprocess.STDOUT,
                 startupinfo=startup,
@@ -177,23 +192,25 @@ class Installation:
         self.processes.append(process)
         return process
 
-    def urls(self) -> list[str]:
+    def browser_records(self) -> list[list[str]]:
         if not self.browser.is_file():
             return []
         return [
-            url.strip()
-            for url in self.browser.read_text(encoding="ascii").splitlines()
-            if url.strip()
+            json.loads(line)
+            for line in self.browser.read_text(encoding="ascii").splitlines(
+                keepends=True
+            )
+            if line.endswith("\n")
         ]
 
     def start(self, program: Path) -> tuple[subprocess.Popen[bytes], dict, float]:
-        previous = len(self.urls())
+        previous = len(self.browser_records())
         before = time.perf_counter()
         process = self.entry(program, "Start Inkstage.cmd")
         deadline = before + TIMEOUT
         while time.perf_counter() < deadline and process.poll() is None:
             try:
-                if self.lock.is_file() and len(self.urls()) > previous:
+                if self.lock.is_file() and len(self.browser_records()) > previous:
                     self.json("/api/health")
                     return (
                         process,
@@ -268,14 +285,11 @@ class Installation:
 
 def verify_setup_page(installation: Installation, instance: dict) -> None:
     assert instance["setup_token"], "The new home has no setup token."
-    actual = urlsplit(installation.urls()[-1])
-    assert f"{actual.scheme}://{actual.netloc}" == installation.origin, (
-        "The browser received the wrong origin."
-    )
-    assert actual.path == "/setup", "The browser did not receive the setup path."
-    assert actual.fragment == f"token={instance['setup_token']}", (
-        "The browser did not receive the current setup token."
-    )
+    origin, path, digest = installation.browser_records()[-1]
+    assert origin == installation.origin, "The browser received the wrong origin."
+    assert path == "/setup", "The browser did not receive the setup path."
+    expected = hashlib.sha256(f"token={instance['setup_token']}".encode()).hexdigest()
+    assert digest == expected, "The browser did not receive the current setup token."
     assert installation.json("/api/meta")["setup_required"] is True
     with installation.request("/setup") as response:
         assert response.headers.get_content_type() == "text/html"
@@ -366,8 +380,9 @@ def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) ->
             verify_setup_page(fresh, instance)
             duplicate = fresh.entry(current, "Start Inkstage.cmd")
             assert duplicate.wait(timeout=TIMEOUT) == 0
-            assert primary.poll() is None and len(fresh.urls()) == 2
-            assert fresh.urls()[0] == fresh.urls()[1]
+            assert primary.poll() is None and len(fresh.browser_records()) == 2
+            first, second = fresh.browser_records()
+            assert first == second
             assert json.loads(fresh.lock.read_bytes())["pid"] == instance["pid"]
             fresh.console(instance["pid"], "mode")
             assert fresh.json("/api/health")["status"] == "ok"
