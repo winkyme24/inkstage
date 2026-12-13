@@ -71,7 +71,10 @@ async def test_provider_proxy_handshake_and_failures(
             assert ssl_context.check_hostname
             tls_names.append(server_hostname)
             if failure == "tls" and server_hostname == target:
-                raise core.ConnectError() from ssl.SSLCertVerificationError()
+                try:
+                    raise ssl.SSLCertVerificationError()
+                except ssl.SSLCertVerificationError as exc:
+                    raise core.ConnectError(exc) from exc
             return self
 
     async def connect(_backend, host, port, **_options):

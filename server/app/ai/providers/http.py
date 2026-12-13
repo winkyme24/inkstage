@@ -145,7 +145,8 @@ def transport_failure(
                 if isinstance(tls_cause, ssl.SSLError):
                     credential.proxy_reached = True
                     return ProviderUnavailable()
-                tls_cause = tls_cause.__cause__
+                # httpcore re-raises from None after closing the failed connection.
+                tls_cause = tls_cause.__cause__ or tls_cause.__context__
             if isinstance(
                 cause,
                 (
