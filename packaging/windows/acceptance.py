@@ -439,6 +439,7 @@ def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) ->
         "policy.yaml",
         "models.example.yaml",
         "pricing.example.yaml",
+        "pricing.yaml",
         "presets.yaml",
     } <= {file.name for file in (current / "server/config").iterdir()}
     old_revision, head_revision = migration_fixture(older)

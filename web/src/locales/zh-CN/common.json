@@ -4,6 +4,7 @@
   "retry": "重试",
   "dismiss": "关闭",
   "title": "墨台",
+  "officialPricingBasis": "默认估算按 {{date}} 的官方定价计算，以服务商账单为准。",
   "codes": {
     "EstimateSource": {
       "scene_calls": "以往的场景调用",

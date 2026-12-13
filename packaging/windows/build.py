@@ -244,6 +244,7 @@ def copy_tracked_server(package: Path) -> None:
         "policy.yaml",
         "models.example.yaml",
         "pricing.example.yaml",
+        "pricing.yaml",
         "presets.yaml",
     ):
         if not (package / "server/config" / name).is_file():

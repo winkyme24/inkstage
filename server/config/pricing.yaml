@@ -1,0 +1,62 @@
+# Official text list prices in USD per 1,000,000 tokens.
+# Conservative rates for the processing options reachable by the adapters.
+# Set INKSTAGE_PRICING_FILE to use an operator's own price table.
+official_prices_as_of: 2026-12-13
+anthropic:
+  # 2026-12-13 https://platform.claude.com/docs/en/about-claude/pricing#model-pricing
+  # Long prompts (>100,000 input tokens), 1h cache writes.
+  claude-haiku-5-5:
+    token_in: "0.50"
+    token_cache_write: "1.00"
+    token_cache_read: "0.05"
+    token_out: "2.50"
+  # 2026-12-13 https://platform.claude.com/docs/en/about-claude/pricing#model-pricing
+  # Global Standard, 1h cache writes.
+  claude-opus-5-5:
+    token_in: "4.00"
+    token_cache_write: "8.00"
+    token_cache_read: "0.20"
+    token_out: "20.00"
+openai:
+  # 2026-12-13 https://developers.openai.com/api/docs/models/gpt-6-luna#pricing
+  # https://developers.openai.com/api/docs/pricing?context-length=long
+  # https://openai.com/api-fast-mode/
+  # Long context Fast, which can be selected by the OpenAI project. 12h writes.
+  gpt-6-luna:
+    token_in: "0.40"
+    token_cache_write: "1.00"
+    token_cache_read: "0.04"
+    token_out: "1.50"
+  # 2026-12-13 https://developers.openai.com/api/docs/models/gpt-6.3-astra#pricing
+  # https://openai.com/api-fast-mode/
+  # Long context Fast, 12h writes.
+  gpt-6.3-astra:
+    token_in: "32.00"
+    token_cache_write: "80.00"
+    token_cache_read: "1.60"
+    token_out: "120.00"
+openai_compatible:
+  # 2026-12-13 https://api-docs.deepseek.com/quick_start/pricing/
+  # Peak rates. The uncached input rate is the cache miss rate.
+  deepseek-flash:
+    token_in: "0.30"
+    token_cache_read: "0.006"
+    token_out: "1.20"
+  # 2026-12-13 https://api-docs.deepseek.com/quick_start/pricing/
+  # Peak rates.
+  deepseek-v4-pro:
+    token_in: "1.32"
+    token_cache_read: "0.044"
+    token_out: "3.96"
+  # 2026-12-13 https://docs.grok.com/developers/pricing#us-regional-endpoint-pricing
+  # Long context (>=200,000 prompt tokens), US regional endpoint ceiling.
+  grok-4.7:
+    token_in: "4.40"
+    token_cache_read: "1.10"
+    token_out: "13.20"
+  # 2026-12-13 https://aistudio.google.com/docs/pricing#gemini-4-hydrogen
+  # Paid Standard tier, implicit cache reads.
+  gemini-4-hydrogen:
+    token_in: "1.50"
+    token_cache_read: "0.075"
+    token_out: "7.50"

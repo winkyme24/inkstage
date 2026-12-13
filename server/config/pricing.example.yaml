@@ -1,4 +1,4 @@
-# Copy to pricing.yaml and set INKSTAGE_PRICING_FILE as needed.
+# To use custom rates, copy this file elsewhere and set INKSTAGE_PRICING_FILE.
 # Prices are USD per million tokens. Copy current prices for each exact model.
 # Anthropic: https://platform.claude.com/docs/en/about-claude/pricing
 # OpenAI: https://openai.com/api/pricing/

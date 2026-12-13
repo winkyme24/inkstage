@@ -26,7 +26,7 @@ class Settings(BaseSettings):
     dns_timeout_seconds: float = Field(default=5, gt=0, allow_inf_nan=False)
     action_stale_minutes: int = Field(default=60, ge=1)
     models_file: Path = Path("config/models.example.yaml")
-    pricing_file: Path = Path("config/pricing.example.yaml")
+    pricing_file: Path = Path("config/pricing.yaml")
     presets_file: Path = Path("config/presets.yaml")
     web_dir: Path | None = None
     docs_enabled: bool = True
