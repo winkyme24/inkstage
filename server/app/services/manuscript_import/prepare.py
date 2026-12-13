@@ -12,12 +12,12 @@ from app.services.manuscript_import.data import (
     PlannedFrontMatter,
     PlannedScene,
     Prepared,
-    characters,
 )
 from app.services.manuscript_import.reader_data import (
     ImportReport,
     ManuscriptEntryKind,
     ReaderPlan,
+    characters,
 )
 from app.services.manuscript_import.upload import Upload
 from app.services.output_data import LayoutMark

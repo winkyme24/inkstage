@@ -100,23 +100,32 @@ import os
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
+
+def observe_input(read):
+    def read_frame(size):
+        if stall.exists():
+            pending = marker.with_suffix('.tmp')
+            pending.write_text(str(os.getpid()), encoding='ascii')
+            pending.replace(marker)
+            deadline = time.monotonic() + 60
+            while stall.exists() and time.monotonic() < deadline:
+                time.sleep(0.05)
+        return read(size)
+    return read_frame
 
 def observe(event, args):
     if event != 'cpython.run_module':
         return
-    if args != ('app.services.manuscript_import.worker',):
+    if args != ('app.services.manuscript_import.word_process',):
         return
     assert Path(sys.executable).resolve() == executable
     console_window = ctypes.windll.kernel32.GetConsoleWindow
     console_window.restype = ctypes.c_void_p
     assert not console_window(), 'The reader acquired a console window.'
-    if stall.exists():
-        pending = marker.with_suffix('.tmp')
-        pending.write_text(str(os.getpid()), encoding='ascii')
-        pending.replace(marker)
-        deadline = time.monotonic() + 60
-        while stall.exists() and time.monotonic() < deadline:
-            time.sleep(0.05)
+    sys.stdin = SimpleNamespace(
+        buffer=SimpleNamespace(read=observe_input(sys.stdin.buffer.read))
+    )
 
 sys.addaudithook(observe)
 """
