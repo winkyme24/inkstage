@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
 import { screen, within } from "@testing-library/react";
-import { http } from "msw";
+import { http, HttpResponse } from "msw";
 import { expect, it, vi } from "vitest";
+import "../src/features/projects/projects.route";
 import { projectPath } from "../src/shell/last-project";
 import { registerProjectHeaderAction } from "../src/shell/navigation";
 import { useProject } from "../src/shell/project-context";
@@ -94,6 +95,7 @@ it("hides actions while loading and after a project is found to be missing", asy
 
 it("hides project header actions on account pages", async () => {
   mockSignedIn();
+  server.use(http.get(url("/api/projects"), () => HttpResponse.json([])));
   await renderWithProviders({ path: "/projects" });
   expect(
     await screen.findByRole("heading", { name: "Projects" }),

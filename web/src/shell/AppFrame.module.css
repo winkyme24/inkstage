@@ -1,3 +1,5 @@
+@import "../styles/breakpoints.css";
+
 .frame {
   display: flex;
   flex-direction: column;
@@ -98,6 +100,20 @@
   line-clamp: var(--lines-header-project);
   overflow: hidden;
   overflow-wrap: anywhere;
+}
+
+@media (--breakpoint-details) {
+  .header[data-project-actions="true"] {
+    flex-wrap: nowrap;
+  }
+
+  .header[data-project-actions="true"] .project {
+    min-inline-size: var(--space-0);
+  }
+
+  .header[data-project-actions="true"] .rightGroup {
+    flex: none;
+  }
 }
 
 .rightGroup {
