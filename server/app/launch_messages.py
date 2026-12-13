@@ -1,22 +1,43 @@
 import ctypes
 import locale
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import asdict, dataclass
 
-_START = "启动墨台 (Start Inkstage).cmd"
-_BACKUP = "备份作品 (Back up).cmd"
-_RESTORE = "恢复墨台 (Restore Inkstage).cmd"
-_RESET = "重置密码 (Reset password).cmd"
-_PROXY = "设置模型代理 (Set model proxy).cmd"
+
+@dataclass(frozen=True)
+class EntryNames:
+    start: str = "python -m app.launch start"
+    backup: str = "python -m app.launch backup"
+    restore: str = "python -m app.launch restore"
+    reset: str = "python -m app.launch reset-password"
+    proxy: str = "python -m app.launch set-proxy"
+
+
+_SOURCE_ENTRIES = EntryNames()
+_ENTRY_NAMES = ContextVar[EntryNames | None]("launcher_entry_names", default=None)
+
+
+@contextmanager
+def use_entry_names(entries: EntryNames | None) -> Iterator[None]:
+    token = _ENTRY_NAMES.set(entries)
+    try:
+        yield
+    finally:
+        _ENTRY_NAMES.reset(token)
+
 
 MESSAGES = {
     "en": {
         "help": (
             "Start Inkstage or manage its local data.\n"
-            f"  {_START} [--no-browser] [--empty]\n"
-            f"  {_BACKUP} --to FOLDER [--include-key]\n"
-            f"  {_RESTORE} [--from COPY | --folder FOLDER]\n"
-            f"  {_RESET}\n"
-            f"  {_PROXY}"
+            "  {start} [--no-browser] [--empty]\n"
+            "  {backup} --to FOLDER [--include-key]\n"
+            "  {restore} [--from COPY | --folder FOLDER]\n"
+            "  {reset}\n"
+            "  {proxy}"
         ),
         "arguments": "Invalid command arguments. Use --help for usage.",
         "config": "Check the settings in {path} and any INKSTAGE environment settings.",
@@ -60,13 +81,13 @@ MESSAGES = {
         "starting": "Inkstage is already starting or stopping. Try again shortly.",
         "running": "Inkstage is already running at {url}.",
         "running_other_version": (
-            "An older Inkstage build is open. Close its window first."
+            "Another Inkstage build is open. Close its window first."
         ),
         "build_missing": "Build information is missing. Extract the entire ZIP again.",
         "ready": (
             "Inkstage is open at {url} with data in {data}. "
             "Keep this window open or close it to stop. "
-            f"Use {_BACKUP} to save a copy elsewhere."
+            "Use {backup} to save a copy elsewhere."
         ),
         "browser": "The browser could not open. Start Inkstage again to retry.",
         "startup": "Inkstage could not start. Keep the files in {path} and try again.",
@@ -86,29 +107,31 @@ MESSAGES = {
         ),
         "empty_database": "The database at {path} is empty.",
         "backup_date": "Backup date {date}.",
-        "recovery_copy": f"In {_RESTORE}, select the verified copy at {{path}}.",
-        "safety_available": f"{_RESTORE} also lists earlier safety folders.",
+        "recovery_copy": "In {restore}, select the verified copy at {path}.",
+        "safety_available": "{restore} also lists earlier safety folders.",
         "no_recovery_copy": "No verified copy in {path}. Check other backup folders.",
         "choose_empty": (
-            f"Open {_RESTORE} to recover a copy or look in another folder. "
-            f"To start empty, type EMPTY in the {_START} window."
+            "Use {restore} to recover a copy or look in another folder. "
+            "To start empty, run {start} and type EMPTY."
         ),
         "empty_prompt": "Type EMPTY and press Enter to start with an empty database. ",
         "empty_word": "empty",
         "empty_cancelled": "Inkstage did not start and left your data as it was.",
-        "empty_refused": f"Empty start cancelled. Open {_RESTORE} to find a copy.",
+        "empty_refused": "Empty start cancelled. Open {restore} to find a copy.",
         "empty_confirmed": "Starting with an empty database as requested.",
-        "recover_damaged": f"Use {_RESTORE} when you have a verified copy.",
+        "recover_damaged": "Use {restore} when you have a verified copy.",
         "migration": "The data upgrade failed at {path}. Keep the file and retry.",
         "migration_copy": "The data upgrade failed. Keep the verified copy at {path}.",
         "backup_ok": "A verified database backup was written to {path}.",
+        "backup_picker": "Choose a folder for the backup.",
+        "backup_cancelled": "Nothing was saved, so open {backup} to try again.",
         "backup_failed": (
             "Could not verify a copy in {path}. "
             "Check free space, folder access and the source."
         ),
         "daily_failed": (
             "Today's backup could not be saved in {path}. Check space and access, "
-            f"or use {_BACKUP} to save a copy elsewhere."
+            "or use {backup} to save a copy elsewhere."
         ),
         "backup_missing": "There is no SQLite database to back up.",
         "backup_postgres": "Use pg_dump to back up the PostgreSQL database.",
@@ -133,7 +156,7 @@ MESSAGES = {
         "restore_moved_copy": "Restore the database from this folder? [y/N] ",
         "restore_found_database": "Found a database at {path}.",
         "restore_cancelled": "Restore cancelled. You can start Inkstage normally.",
-        "restore_choice_invalid": f"Open {_RESTORE} and enter a number from the list.",
+        "restore_choice_invalid": "Open {restore} and enter a number from the list.",
         "restore_folder_missing": "The folder {path} was not found.",
         "restore_invalid": "{path} failed verification. Choose another copy.",
         "restore_failed": (
@@ -144,6 +167,14 @@ MESSAGES = {
             "Close other programs using the data, then retry."
         ),
         "restore_ok": "The replacement is in place. The previous files are in {path}.",
+        "restore_password_before": (
+            "Restoring a copy also restores its passwords. "
+            "If you no longer know the admin password, use {reset} after restoring."
+        ),
+        "restore_password_after": (
+            "The passwords from the copy are active. "
+            "Use {reset} if you need a new admin password."
+        ),
         "no_admin": "There is no administrator account to reset.",
         "password": "New administrator password: ",
         "signin_email": "Sign in with {email}.",
@@ -165,11 +196,11 @@ MESSAGES = {
     "zh": {
         "help": (
             "启动墨台或管理本地数据。\n"
-            f"  {_START} [--no-browser] [--empty]\n"
-            f"  {_BACKUP} --to 目录 [--include-key]\n"
-            f"  {_RESTORE} [--from 副本 | --folder 目录]\n"
-            f"  {_RESET}\n"
-            f"  {_PROXY}"
+            "  {start} [--no-browser] [--empty]\n"
+            "  {backup} --to 目录 [--include-key]\n"
+            "  {restore} [--from 副本 | --folder 目录]\n"
+            "  {reset}\n"
+            "  {proxy}"
         ),
         "arguments": "命令参数无效。请使用 --help 查看用法。",
         "config": "请检查 {path} 和以 INKSTAGE 开头的环境设置，再启动墨台。",
@@ -205,12 +236,12 @@ MESSAGES = {
         "boot": "正在启动墨台，请保持窗口打开。",
         "starting": "墨台正在启动或退出。请稍后重试。",
         "running": "墨台已在 {url} 运行。",
-        "running_other_version": "旧版墨台还开着，请先关闭它的窗口。",
+        "running_other_version": "另一个版本的墨台还开着，请先关闭它的窗口。",
         "build_missing": "找不到版本信息，请重新解压整个压缩包。",
         "ready": (
             "墨台已启动，网址是 {url}。你的数据保存在 {data}。"
             "使用时请保持这个窗口打开，关闭窗口即可退出。"
-            f"要把副本存到别处，请打开「{_BACKUP}」。"
+            "要把副本存到别处，请打开「{backup}」。"
         ),
         "browser": "无法打开浏览器。请再次启动墨台以重试。",
         "startup": "墨台无法启动，请保留 {path} 中的文件并重试。",
@@ -226,27 +257,29 @@ MESSAGES = {
         ),
         "empty_database": "数据库 {path} 是空的。",
         "backup_date": "找到备份，日期为 {date}。",
-        "recovery_copy": f"请使用「{_RESTORE}」选择最近校验通过的副本 {{path}}。",
-        "safety_available": f"「{_RESTORE}」也会列出历次恢复前保存的数据。",
+        "recovery_copy": "请使用「{restore}」选择最近校验通过的副本 {path}。",
+        "safety_available": "「{restore}」也会列出历次恢复前保存的数据。",
         "no_recovery_copy": "在 {path} 找不到校验通过的副本，请检查其他备份位置。",
         "choose_empty": (
-            f"请打开「{_RESTORE}」还原副本或到其他文件夹查找。"
-            f"如果要从空白开始，请在「{_START}」窗口输入「空白」。"
+            "请运行「{restore}」还原副本或到其他文件夹查找。"
+            "如果要从空白开始，请运行「{start}」，然后输入「空白」。"
         ),
         "empty_prompt": "如要从空白开始，请输入「空白」并按回车。 ",
         "empty_word": "空白",
         "empty_cancelled": "墨台未启动，原有数据保持不变。",
-        "empty_refused": f"已取消从空白开始。可以打开「{_RESTORE}」查看可用的副本。",
+        "empty_refused": "已取消从空白开始。可以打开「{restore}」查看可用的副本。",
         "empty_confirmed": "墨台将从空白开始。启动后，请在浏览器中完成设置。",
-        "recover_damaged": f"如有校验通过的副本，请打开「{_RESTORE}」。",
+        "recover_damaged": "如有校验通过的副本，请打开「{restore}」。",
         "migration": "升级 {path} 时出错，请保留文件并重试。",
         "migration_copy": "升级数据时出错，请保留校验通过的副本 {path}。",
         "backup_ok": "备份已保存至 {path}，并已验证可以读取。",
+        "backup_picker": "选择保存备份的文件夹",
+        "backup_cancelled": "没有保存备份，要重试请重新打开「{backup}」。",
         "backup_failed": (
             "无法在 {path} 保存校验通过的副本，请检查空间、文件夹和源文件。"
         ),
         "daily_failed": (
-            f"无法在 {{path}} 保存今日备份，请检查空间或选用「{_BACKUP}」另存。"
+            "无法在 {path} 保存今日备份，请检查空间或选用「{backup}」另存。"
         ),
         "backup_missing": "找不到可备份的数据库，请检查数据文件夹。",
         "backup_postgres": "请使用 pg_dump 备份 PostgreSQL 数据库。",
@@ -268,12 +301,19 @@ MESSAGES = {
         "restore_moved_copy": "恢复这个文件夹里的数据库？输入 y 确认，或按回车取消。 ",
         "restore_found_database": "在 {path} 找到了数据库。",
         "restore_cancelled": "已取消恢复，可照常启动墨台。",
-        "restore_choice_invalid": f"请重新打开「{_RESTORE}」并输入列表中的编号。",
+        "restore_choice_invalid": "请重新打开「{restore}」并输入列表中的编号。",
         "restore_folder_missing": "找不到文件夹 {path}。",
         "restore_invalid": "副本 {path} 校验未通过，请选择其他副本。",
         "restore_failed": "无法在 {path} 准备恢复，请检查空间及文件夹是否可写。",
         "restore_pending": "恢复尚未完成，文件在 {path}。请关闭占用数据的程序后重试。",
         "restore_ok": "恢复完成，可以启动墨台。恢复前的文件保存在 {path}。",
+        "restore_password_before": (
+            "密码也会回到备份时的密码。如果忘记了当时的管理员密码，"
+            "恢复后可以运行「{reset}」。"
+        ),
+        "restore_password_after": (
+            "现在使用备份时的密码。如需重设管理员密码，请运行「{reset}」。"
+        ),
         "no_admin": "找不到管理员，请先完成首次设置。",
         "password": "新的管理员密码：",
         "signin_email": "请使用 {email} 登录。",
@@ -304,12 +344,13 @@ def _language() -> str:
 
 
 def message(key: str, **values: object) -> str:
-    text = MESSAGES[_language()][key].format(**values)
+    arguments = {**asdict(_ENTRY_NAMES.get() or _SOURCE_ENTRIES), **values}
+    text = MESSAGES[_language()][key].format(**arguments)
     encoding = sys.stdout.encoding or "utf-8"
     try:
         text.encode(encoding)
     except UnicodeEncodeError:
-        text = MESSAGES["en"][key].format(**values)
+        text = MESSAGES["en"][key].format(**arguments)
         text = text.encode(encoding, errors="backslashreplace").decode(encoding)
     return text
 

@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Never
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.launch_files import write_private
-from app.launch_messages import LaunchError, message, say
+from app.launch_messages import EntryNames, LaunchError, message, say, use_entry_names
 
 if TYPE_CHECKING:
     from app.launch_config import LaunchConfig
@@ -53,7 +53,7 @@ def _backup(config: LaunchConfig, destination: Path, include_key: bool) -> None:
         raise LaunchError("backup_postgres")
     if not database.is_file():
         raise LaunchError("backup_missing")
-    copy = write_backup(database, destination.resolve(), automatic=False)
+    copy = write_backup(database, destination.resolve(), kind="manual")
     if include_key:
         config.load_keys(create=False)
         say("backup_key")
@@ -135,7 +135,17 @@ async def _reset(config: LaunchConfig) -> None:
     say("reset_ok")
 
 
-def main(argv: Sequence[str] | None = None, *, build_id: str | None = None) -> int:
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    build_id: str | None = None,
+    entries: EntryNames | None = None,
+) -> int:
+    with use_entry_names(entries):
+        return _main(argv, build_id)
+
+
+def _main(argv: Sequence[str] | None, build_id: str | None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv in (["--help"], ["-h"]) or (
         len(argv) == 2

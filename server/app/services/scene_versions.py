@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 from datetime import datetime
+from enum import Enum, auto
 from typing import Literal
 from uuid import UUID
 
@@ -24,8 +25,11 @@ from app.db.models import (
 )
 from app.services.assist.runs import complete, erase, project_runs
 from app.services.entity_data import invalid_field
+from app.services.output_layouts import OutputLayouts
 from app.services.projects import ProjectChildRepository
+from app.services.scene_adaptations import SceneAdaptations
 from app.services.scene_data import (
+    VERSION_FORMATS,
     DraftMoment,
     DraftText,
     Flavour,
@@ -36,6 +40,7 @@ from app.services.scene_data import (
     SceneNote,
     SceneTitle,
     Stop,
+    VersionFormat,
     VersionText,
     draft_origin,
     hash_text,
@@ -49,14 +54,21 @@ class MissingDraftParents:
     has_model_parent: bool = False
 
 
+class DraftSource(Enum):
+    INHERIT = auto()
+
+
 class SceneVersions:
-    def __init__(self, store: SceneStore) -> None:
+    def __init__(self, store: SceneStore, format: VersionFormat = "prose") -> None:
         self.store = store
+        self.format = format
 
     def _versions(
         self, scene_id: UUID, *, erased: bool = False
     ) -> ProjectChildRepository[SceneVersion]:
-        visible = SceneVersion.scene_id == scene_id
+        visible = (SceneVersion.scene_id == scene_id) & (
+            SceneVersion.format == self.format
+        )
         if not erased:
             visible &= SceneVersion.erased_at.is_(None)
         return ProjectChildRepository(
@@ -68,7 +80,7 @@ class SceneVersions:
             self.store.session,
             SceneDraft,
             self.store.project,
-            (SceneDraft.scene_id == scene_id) & (SceneDraft.format == "prose"),
+            (SceneDraft.scene_id == scene_id) & (SceneDraft.format == self.format),
         )
 
     async def _draft(self, scene_id: UUID) -> SceneDraft | None:
@@ -133,8 +145,17 @@ class SceneVersions:
         data: DraftText,
         *,
         missing: MissingDraftParents = MissingDraftParents(),
+        source_version_id: UUID | None | DraftSource = DraftSource.INHERIT,
     ) -> SceneDraft:
         parents = await self._parents(scene.id, data.parent_ids)
+        if source_version_id is DraftSource.INHERIT:
+            source_version_id = old.source_version_id if old else None
+            if source_version_id is None:
+                source_version_id = next(
+                    (row.source_version_id for row in parents if row.source_version_id),
+                    None,
+                )
+        await self._validate_source(scene.id, source_version_id)
         repo = self._drafts(scene.id)
         values = {
             "text": data.text,
@@ -142,10 +163,11 @@ class SceneVersions:
             "parent_ids": [str(row.id) for row in parents],
             "missing_parent_count": missing.count,
             "missing_model_parent": missing.has_model_parent,
+            "source_version_id": source_version_id,
             "updated_at": utc_now(),
         }
         if old is None:
-            row = await repo.create(scene_id=scene.id, **values)
+            row = await repo.create(scene_id=scene.id, format=self.format, **values)
         else:
             row = await repo.update(old.id, revision=old.revision + 1, **values)
         await self._mark_draft(scene)
@@ -199,9 +221,15 @@ class SceneVersions:
         manifest: SceneManifest | None = None,
         identifier: UUID | None = None,
         ever_chosen: bool = False,
+        source_version_id: UUID | None = None,
+        import_id: UUID | None = None,
     ) -> SceneVersion:
+        await self._validate_source(scene.id, source_version_id)
         row = await self._versions(scene.id).create(
             scene_id=scene.id,
+            format=self.format,
+            source_version_id=source_version_id,
+            import_id=import_id,
             origin=origin,
             saved_as=saved_as,
             parent_ids=[str(value) for value in parent_ids],
@@ -223,6 +251,17 @@ class SceneVersions:
         await self._mark_draft(scene)
         return row
 
+    async def _validate_source(self, scene_id: UUID, source: UUID | None) -> None:
+        if source is None:
+            return
+        if self.format != "screenplay":
+            raise invalid_field("body.source_version_id", "reference_missing")
+        await (
+            SceneVersions(self.store, "prose")
+            ._versions(scene_id, erased=True)
+            .get(source)
+        )
+
     async def _snapshot(
         self,
         scene: Scene,
@@ -230,6 +269,7 @@ class SceneVersions:
         moment: DraftMoment,
         *,
         missing: MissingDraftParents = MissingDraftParents(),
+        source_version_id: UUID | None = None,
     ) -> SceneVersion:
         if not data.text:
             raise invalid_field("body.text", "scene_empty_draft")
@@ -242,13 +282,16 @@ class SceneVersions:
             ),
         )
         for version in versions:
-            if version.content.get("text") == data.text:
+            if (
+                version.content.get("text") == data.text
+                and version.source_version_id == source_version_id
+            ):
                 return version
         parents = await self._parents(scene.id, data.parent_ids)
         origin = draft_origin(
             len(parents) + missing.count,
             missing.has_model_parent
-            or any(parent.origin != "author" for parent in parents),
+            or any(parent.origin not in {"author", "imported"} for parent in parents),
         )
         return await self._insert_version(
             scene,
@@ -256,6 +299,7 @@ class SceneVersions:
             origin,
             moment,
             [row.id for row in parents],
+            source_version_id=source_version_id,
         )
 
     @staticmethod
@@ -271,7 +315,11 @@ class SceneVersions:
         if draft is None:
             raise AppError("not_found", 404)
         return await self._snapshot(
-            scene, self._draft_text(draft), moment, missing=self._missing(draft)
+            scene,
+            self._draft_text(draft),
+            moment,
+            missing=self._missing(draft),
+            source_version_id=draft.source_version_id,
         )
 
     async def replace_draft(
@@ -300,8 +348,16 @@ class SceneVersions:
                 self._draft_text(old),
                 "before_replace",
                 missing=self._missing(old),
+                source_version_id=old.source_version_id,
             )
-        return await self._write_draft(scene, old, data)
+        return await self._write_draft(
+            scene,
+            old,
+            data,
+            source_version_id=version.source_version_id
+            if from_version is not None
+            else DraftSource.INHERIT,
+        )
 
     async def resolve_conflict(
         self, scene_id: UUID, revision: int, local: DraftText, *, keep_mine: bool
@@ -315,11 +371,21 @@ class SceneVersions:
             archived = None
             if old.text:
                 archived = await self._snapshot(
-                    scene, self._draft_text(old), "conflict", missing=missing
+                    scene,
+                    self._draft_text(old),
+                    "conflict",
+                    missing=missing,
+                    source_version_id=old.source_version_id,
                 )
             return await self._write_draft(scene, old, local, missing=missing), archived
         archived = (
-            await self._snapshot(scene, local, "conflict", missing=missing)
+            await self._snapshot(
+                scene,
+                local,
+                "conflict",
+                missing=missing,
+                source_version_id=old.source_version_id,
+            )
             if local.text
             else None
         )
@@ -330,12 +396,13 @@ class SceneVersions:
         if draft is None:
             raise AppError("not_found", 404)
         version = await self._snapshot(
-            scene, self._draft_text(draft), "chosen", missing=self._missing(draft)
+            scene,
+            self._draft_text(draft),
+            "chosen",
+            missing=self._missing(draft),
+            source_version_id=draft.source_version_id,
         )
-        await self._record_choice(version)
-        await self.store.live.update(
-            scene.id, chosen_version_id=version.id, updated_at=utc_now()
-        )
+        await self.choose(scene.id, version.id)
         return version
 
     async def _record_choice(self, version: SceneVersion) -> None:
@@ -348,6 +415,11 @@ class SceneVersions:
         await self.store.lock()
         repo = self.store.trash if deleted else self.store.live
         await repo.get(scene_id)
+        if self.format == "screenplay":
+            await SceneAdaptations(self.store.session, self.store.project).choose(
+                scene_id, version_id
+            )
+            return await repo.get(scene_id)
         if version_id is not None:
             await self._record_choice(await self._versions(scene_id).get(version_id))
         return await repo.update(
@@ -358,9 +430,15 @@ class SceneVersions:
         self, scene_id: UUID, *, deleted: bool = False
     ) -> tuple[bool, bool]:
         scene = await (self.store.trash if deleted else self.store.live).get(scene_id)
-        if scene.chosen_version_id is None:
+        chosen_id = scene.chosen_version_id
+        if self.format == "screenplay":
+            adaptation = await SceneAdaptations(
+                self.store.session, self.store.project
+            ).get(scene_id)
+            chosen_id = adaptation.chosen_version_id if adaptation else None
+        if chosen_id is None:
             return False, False
-        version = await self._versions(scene_id).get(scene.chosen_version_id)
+        version = await self._versions(scene_id).get(chosen_id)
         draft = await self._draft(scene_id)
         return draft is not None and bool(draft.text) and draft.text != version.content[
             "text"
@@ -377,6 +455,7 @@ class SceneVersions:
         flavour: Flavour | None = None,
         title: SceneTitle | None = None,
         stop: Stop | None = None,
+        source_version_id: UUID | None = None,
         identifier: UUID | None = None,
     ) -> SceneVersion:
         await self.store.lock(include_deleted=True)
@@ -408,6 +487,7 @@ class SceneVersions:
             flavour=flavour,
             title=title,
             stop=stop,
+            source_version_id=source_version_id,
             identifier=identifier,
         )
 
@@ -422,18 +502,16 @@ class SceneVersions:
             (Entity, manifest.entity_revisions),
             (Scene, manifest.reveal_scene_ids),
             (ProjectRule, manifest.rule_ids),
-            (
-                SceneVersion,
-                [
-                    entry.version_id
-                    for entry in [*manifest.earlier_text, manifest.next_text]
-                    if entry is not None
-                ],
-            ),
         ):
             repo = ProjectChildRepository(session, model, project, true())
             for identifier in ids:
                 await repo.get(identifier)
+        earlier = ProjectChildRepository(
+            session, SceneVersion, project, SceneVersion.format == "prose"
+        )
+        for entry in [*manifest.earlier_text, manifest.next_text]:
+            if entry is not None:
+                await earlier.get(entry.version_id)
         if manifest.base_version_id is not None:
             await self._versions(scene.id, erased=True).get(manifest.base_version_id)
         if manifest.approach_item_id is not None:
@@ -457,12 +535,14 @@ class SceneVersions:
         saved_as: SavedAs,
         parent_ids: list[UUID],
         *,
-        flavour: Flavour | None,
-        title: SceneTitle | None,
-        stop: Stop | None,
-        note: SceneNote | None,
-        created_at: datetime | None,
+        flavour: Flavour | None = None,
+        title: SceneTitle | None = None,
+        stop: Stop | None = None,
+        note: SceneNote | None = None,
+        created_at: datetime | None = None,
         ever_chosen: bool = False,
+        source_version_id: UUID | None = None,
+        import_id: UUID | None = None,
     ) -> SceneVersion:
         # The bundle importer scopes preallocated parent ids to this scene.
         return await self._insert_version(
@@ -478,12 +558,52 @@ class SceneVersions:
             note=note,
             created_at=created_at,
             ever_chosen=ever_chosen,
+            source_version_id=source_version_id,
+            import_id=import_id,
         )
 
     async def import_draft(
-        self, scene: Scene, data: DraftText, *, missing: MissingDraftParents
+        self,
+        scene: Scene,
+        data: DraftText,
+        *,
+        missing: MissingDraftParents,
+        source_version_id: UUID | None = None,
     ) -> SceneDraft:
-        return await self._write_draft(scene, None, data, missing=missing)
+        return await self._write_draft(
+            scene, None, data, missing=missing, source_version_id=source_version_id
+        )
+
+    async def import_erased_sources(self, sources: list[tuple[Scene, UUID]]) -> None:
+        assert self.format == "prose"
+        now = utc_now()
+        await ProjectChildRepository(
+            self.store.session,
+            SceneVersion,
+            self.store.project,
+            SceneVersion.format == self.format,
+        ).create_many(
+            [
+                {
+                    "id": identifier,
+                    "scene_id": scene.id,
+                    "format": self.format,
+                    "origin": "author",
+                    "saved_as": "kept",
+                    "parent_ids": [],
+                    "content": {},
+                    "manifest": {},
+                    "char_count": 0,
+                    "erased_at": now,
+                }
+                for scene, identifier in sources
+            ]
+        )
+        await self.store.all.update_many(
+            (scene.id for scene, _ in sources if scene.status == "idea"),
+            status="draft",
+            updated_at=now,
+        )
 
     async def set_note(
         self,
@@ -517,17 +637,26 @@ class SceneVersions:
         await self.store.lock()
         scene = await self.store.all.get(scene_id, for_update=True)
         await self._versions(scene_id).get(version_id)
-        if version_id == scene.chosen_version_id:
+        adaptation = await SceneAdaptations(self.store.session, self.store.project).get(
+            scene_id
+        )
+        if version_id == scene.chosen_version_id or (
+            adaptation is not None and version_id == adaptation.chosen_version_id
+        ):
             raise AppError("scenes.version_chosen", 409)
         await self._wipe(scene_id, version_id)
 
     async def erase_deleted_scene(
         self, scene_id: UUID, *, revision: int | None = None
     ) -> None:
+        """Erase the scene's writing in every format, keeping its bookkeeping."""
         await self.store.lock()
         scene = await self.store.trash.get(scene_id, for_update=True)
         if revision is not None:
             check_revision(scene.revision, revision)
+        await OutputLayouts(self.store.session, self.store.project).erase_act_records(
+            scene_id
+        )
         brief = SceneBrief.model_validate(scene.brief, context=STORED_TEXT)
         brief = brief.model_copy(update={"notes": "", "reveals": ""})
         await self.store.trash.update(
@@ -544,26 +673,30 @@ class SceneVersions:
             limit=None, extra=(SceneCast.scene_id == scene_id,)
         ):
             await members.update(member.id, note=None)
-        for version in await self._versions(scene_id).list(limit=None):
-            await self._wipe(scene_id, version.id)
-        drafts = ProjectChildRepository(
-            self.store.session,
-            SceneDraft,
-            self.store.project,
-            SceneDraft.scene_id == scene_id,
-        )
-        for draft in await drafts.list(limit=None):
-            # A pre-erasure revision must remain stale after the scene is restored.
-            await drafts.update(
-                draft.id,
-                text="",
-                text_hash=hash_text(""),
-                parent_ids=[],
-                missing_parent_count=0,
-                missing_model_parent=False,
-                revision=draft.revision + 1,
-                updated_at=utc_now(),
+        adaptations = SceneAdaptations(self.store.session, self.store.project)
+        adaptation = await adaptations.get(scene_id)
+        if adaptation is not None:
+            await adaptations.rows.update(
+                adaptation.id, chosen_version_id=None, checked_version_id=None
             )
+        for format in VERSION_FORMATS:
+            versions = SceneVersions(self.store, format)
+            for version in await versions._versions(scene_id).list(limit=None):
+                await versions._wipe(scene_id, version.id)
+            drafts = versions._drafts(scene_id)
+            for draft in await drafts.list(limit=None):
+                # A pre-erasure revision must remain stale after restoration.
+                await drafts.update(
+                    draft.id,
+                    text="",
+                    text_hash=hash_text(""),
+                    parent_ids=[],
+                    source_version_id=None,
+                    missing_parent_count=0,
+                    missing_model_parent=False,
+                    revision=draft.revision + 1,
+                    updated_at=utc_now(),
+                )
         repo = project_runs(self.store.session, scene.owner_id, scene.project_id)
         for run in await repo.list(
             limit=None,

@@ -7,7 +7,15 @@ from app.db.models.ideas import Idea
 from app.db.models.metering import Action, ModelCall, UsageEvent
 from app.db.models.outline import OutlineNode
 from app.db.models.projects import Project, ProjectRule
-from app.db.models.scenes import Scene, SceneCast, SceneDraft, SceneNode, SceneVersion
+from app.db.models.scenes import (
+    OutputLayout,
+    Scene,
+    SceneAdaptation,
+    SceneCast,
+    SceneDraft,
+    SceneNode,
+    SceneVersion,
+)
 
 __all__ = [
     "Action",
@@ -22,9 +30,11 @@ __all__ = [
     "LoginSession",
     "ModelCall",
     "OutlineNode",
+    "OutputLayout",
     "Project",
     "ProjectRule",
     "Scene",
+    "SceneAdaptation",
     "SceneCast",
     "SceneDraft",
     "SceneNode",

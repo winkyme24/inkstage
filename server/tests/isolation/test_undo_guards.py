@@ -17,6 +17,12 @@ from app.services.outline_data import (
     OutlinePatch,
     Placement,
 )
+from app.services.output_data import (
+    ActRecord,
+    LayoutMark,
+    NovelLayoutSettings,
+    ScreenplayLayoutSettings,
+)
 from app.services.projects import ProjectChildRepository, project_writer
 from app.services.scene_data import SceneBrief
 from tests.isolation.test_adoption_records import Configured
@@ -88,6 +94,10 @@ def test_undo_classification_accounts_for_live_references() -> None:
         "scene_versions.manifest",
         "scene_versions.parent_ids",
         "scene_drafts.parent_ids",
+        # Layout marks and act records reference only scenes.
+        "output_layouts.marks",
+        "output_layouts.act_records",
+        "output_layouts.settings",
         # Configuration, text, labels and account audit have no live references.
         "audit_log.details",
         "credentials.tier_models",
@@ -127,6 +137,19 @@ def uuid_paths(schema: dict[str, Any]) -> set[str]:
 
 def test_card_reference_fields_are_all_accounted_for() -> None:
     assert uuid_paths(SceneBrief.model_json_schema()) == {"pov_id", "extra_card_ids"}
+    assert uuid_paths(LayoutMark.model_json_schema()) == {"scene_id"}
+    assert not uuid_paths(NovelLayoutSettings.model_json_schema())
+    assert not uuid_paths(ScreenplayLayoutSettings.model_json_schema())
+    assert uuid_paths(ActRecord.model_json_schema()) == {
+        "scene_id",
+        "before.left",
+        "before.right",
+        "after.left",
+        "after.right",
+        "marks.scene_id",
+        "marks.before.scene_id",
+        "marks.after.scene_id",
+    }
     assert {
         kind: uuid_paths(model.model_json_schema()) for kind, model in MODELS.items()
     } == {

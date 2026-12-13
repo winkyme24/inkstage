@@ -457,8 +457,8 @@ Both halves of G11 are required for this section's promise. Until G11 is merged 
 
 ### 9.6 Backup, upgrade, migration
 
-- **Automatic copies.** At start the launcher writes a consistent copy of the SQLite database through the SQLite backup API to `<data>\backups\` when a migration is pending **or** the newest copy is more than a day old. Each has a time and schema revision in its name. Automatic copies happen only at start, so use **Back up** if Inkstage stays open across several days.
-- **Pruning.** An older automatic copy can be removed after successful startup when at least seven newer verified copies each contain at least as many active projects and use at least as much database space. Empty pages do not count toward the comparison. Before an intentional empty start the newest verified automatic copy is marked for permanent retention. Dates in the future do not count toward daily freshness or pruning.
+- **Automatic copies.** At start the launcher writes a consistent copy of the SQLite database through the SQLite backup API to `<data>\backups\` when a migration is pending **or** the newest daily copy is more than a day old. Each has a time and schema revision in its name. A pre-migration copy starts with `inkstage-upgrade-`. After a successful start, keep the newest three verified pre-migration copies independently of daily retention. Automatic copies happen only at start, so use **Back up** if Inkstage stays open across several days.
+- **Pruning.** An older daily copy can be removed after successful startup when at least seven newer verified daily copies each contain at least as many active projects and use at least as much database space. Empty pages do not count toward the comparison. Retention preserves the newest verified copy with projects, including deleted projects. Before an intentional empty start, mark the newest verified copy with projects for permanent retention, whether it is daily or pre-upgrade. If no copy has projects, keep the newest verified managed copy. Dates in the future do not count toward daily freshness or pruning.
 - A failed pre-upgrade copy stops startup. If the upgrade itself fails, the launcher names the verified copy it made first. A failed daily copy warns the author and startup can continue.
 - ***Back up*** (`python -m app.launch backup --to <folder>`) writes the same kind of copy to a folder the user chooses, while the server is running or stopped. This is the file to keep safe. For PostgreSQL the command refuses and points to `pg_dump`.
 - **What a copy contains.** Each backup, including a kept copy or a safety folder, holds the whole database. Model keys deleted later are still there in encrypted form. Erased runs are still there too. Restoring a copy brings both back. Kept copies and safety folders are never pruned. The delete dialogs for keys and runs say this (4.1, 4.5), and the user guide explains how to remove each earlier copy by hand to complete an erasure.
@@ -580,47 +580,47 @@ One line is one PR. **Review** follows `docs/workflow.md` rule 2: "final" means 
 
 **Backend and packaging**
 
-| # | Task | Needs | Review |
-| --- | --- | --- | --- |
-| B0 | Outline `revision` on PATCH, move, delete (G7; in progress elsewhere) | — | as set there |
-| U1, U2 | Adoption record, then undo (`adoption-undo.md` build order steps 1 and 2) | — | **final** (set there) |
-| B1 | Typed responses, item schemas, `cli openapi` (G5a); run `error_message` (G12); `GET /api/assist/tools` (G14) | — | coordinator |
-| B2 | Money read models: usage grand total and key labels (G5b); cost and anchor title on the run list (G13) | — | **final** |
-| B3 | Serve the web app as a mount, security headers, `GET /api/meta`, `INKSTAGE_PUBLIC_URL` and the derived origin and cookie settings (G1, G2, 9.5) | — | **final** |
-| B4 | Setup endpoint with the setup token (G3) | B3 | **final** |
-| B5 | Credentials: replace a key (G10), unreadable keys skipped by the router and marked in the list (G11), `priced` in the list (G6): true only with both an input and an output token price, an empty price map counting as none | — | **final** |
-| B6 | Provider presets and `GET /api/model-presets` (G4) | — | **final** |
-| B7 | Launcher: shared configuration step, home folder, master key cases, already-running check that reopens setup with its token from the lock file, port question, daily and pre-migration copies with pruning, `backup`, `reset-password`, two-language messages (9.1, 9.4–9.6) | B3, B4 | **final** |
-| B8 | Windows package built in CI, with the four acceptance tests of 9.3 | B7, B5, F1, F3 | **final** |
-| B9 | Restore a deleted outline node or subtree (G8a) | B0 | coordinator |
-| B10 | Outbound proxy (G15) — only if the owner needs one; then before F4 | — | **final** |
-| B11 | Docker image and local compose file | B7, B8 merged first | **final** |
-| B12 | Restore for cards, ideas, rules, projects (G8b) | — | coordinator |
+| # | Task | Needs | Review | Status on main |
+| --- | --- | --- | --- | --- |
+| B0 | Outline `revision` on PATCH, move, delete (G7) | — | as set there | Done ([#50](https://github.com/winkyme24/inkstage/pull/50)) |
+| U1, U2 | Adoption record, then undo (`adoption-undo.md` build order steps 1 and 2) | — | **final** (set there) | Done ([#54](https://github.com/winkyme24/inkstage/pull/54), [#60](https://github.com/winkyme24/inkstage/pull/60)) |
+| B1 | Typed responses, item schemas, `cli openapi` (G5a); run `error_message` (G12); `GET /api/assist/tools` (G14) | — | coordinator | Done ([#62](https://github.com/winkyme24/inkstage/pull/62)) |
+| B2 | Money read models: usage grand total and key labels (G5b); cost and anchor title on the run list (G13) | — | **final** | Done ([#71](https://github.com/winkyme24/inkstage/pull/71)) |
+| B3 | Serve the web app as a mount, security headers, `GET /api/meta`, `INKSTAGE_PUBLIC_URL` and the derived origin and cookie settings (G1, G2, 9.5) | — | **final** | Done ([#56](https://github.com/winkyme24/inkstage/pull/56)) |
+| B4 | Setup endpoint with the setup token (G3) | B3 | **final** | Done ([#64](https://github.com/winkyme24/inkstage/pull/64)) |
+| B5 | Credentials: replace a key (G10), unreadable keys skipped by the router and marked in the list (G11), `priced` in the list (G6): true only with both an input and an output token price, an empty price map counting as none | — | **final** | Done ([#53](https://github.com/winkyme24/inkstage/pull/53)) |
+| B6 | Provider presets and `GET /api/model-presets` (G4) | — | **final** | Done ([#59](https://github.com/winkyme24/inkstage/pull/59)) |
+| B7 | Launcher: shared configuration step, home folder, master key cases, already-running check that reopens setup with its token from the lock file, port question, daily and pre-migration copies with pruning, `backup`, `reset-password`, two-language messages (9.1, 9.4–9.6) | B3, B4 | **final** | Done ([#67](https://github.com/winkyme24/inkstage/pull/67)) |
+| B8 | Windows package built in CI, with the four acceptance tests of 9.3 | B7, B5, F1, F3 | **final** | Done ([#91](https://github.com/winkyme24/inkstage/pull/91)) |
+| B9 | Restore a deleted outline node or subtree (G8a) | B0 | coordinator | Done ([#66](https://github.com/winkyme24/inkstage/pull/66)) |
+| B10 | Outbound proxy (G15) — only if the owner needs one; then before F4 | — | **final** | Open ([#113](https://github.com/winkyme24/inkstage/pull/113)) |
+| B11 | Docker image and local compose file | B7, B8 merged first | **final** | Open |
+| B12 | Restore for cards, ideas, rules, projects (G8b) | — | coordinator | Done ([#69](https://github.com/winkyme24/inkstage/pull/69)) |
 
 **Frontend**
 
-| # | Task | Needs | Review |
-| --- | --- | --- | --- |
-| F1 | Web skeleton: Vite, TypeScript strict, ESLint and Prettier, Vitest, i18next with both locales and the parity test, a neutral design-tokens file, generated API types with the CI drift checks, web CI job | — (starts with `api/untyped.ts`; B1 removes it) | **final** |
-| F2a | Shell core: API client and error handler, session and route guards, sign-in, password change, app frame with the navigation registry and the features seam, loading / empty / error components, the first smoke test | F1 | **final** |
-| F2b | Account screen with language switch; project list with create, rename, delete and project-file import | F2a | coordinator |
-| F2c | The skin: token set and component styles from the chosen visual direction | F2a; the owner's choice (section 14) | coordinator |
-| F2d | Shared screen patterns for the remaining pages ([Task 036](../tasks/036-web-patterns.md)) | F2a, F2c | coordinator |
-| F4 | Model keys: form with presets, save and test, replace, unreadable keys, cap warnings | F2a, B5 (B6 for presets) | coordinator |
-| F3 | Setup screens: account, key (the F4 form), first project | F2a, F4, B3, B4 | coordinator |
-| F5 | Usage | F2a, B2 | coordinator |
-| F6 | Outline I: tree (keyboard, ARIA), unplaced list, node region with editing; **the draft store and the conflict dialog**; a duplicated tab gets a new tab id | F2a, B0 | coordinator |
-| F7 | Outline II: create, move, delete **with restore**, stretch selection, filter | F6, B9 | coordinator |
-| F8 | Help I: start a tool from an anchor, **the run poller**, run status and history, reading results of every existing tool (options with the D3 fields, answers, findings, orderings), item state and note, send to idea pool. `import_outline` is not offered as a start until F9 | F6, B1 | coordinator |
-| F9 | Help II: adoption with editing, the adoption list and **undo**; "paste an outline" appears as a start; for `import_outline`, `free_question`, `bridge`, `justify`, `flesh_out`, `ground_emotion`; the changed-outline, changed-anchor and not-adoptable paths | F8, **U2 merged** | coordinator |
-| F10 | Help III: `enrich_cast` figures adopted with their cards; `stress_test` findings and what follows from them | F9, F7 | coordinator |
-| F11 | Help IV: `arrange` preview, adoption and undo | F9 | coordinator |
-| F12 | Cards: list, search, editor per kind, history and restore | F2a | coordinator |
-| F13 | Idea pool, quick capture, idea to node | F2a | coordinator |
-| F14 | Project settings and rules | F2a | coordinator |
-| F15 | Export and the transfer screen | F2a | coordinator |
-| F16 | Trash view for cards, ideas, rules, projects | B12 and the screens it covers | coordinator |
-| F17 | Accessibility pass over all screens; Chinese user guide for start, backup, upgrade and moving work between machines | all above | coordinator |
+| # | Task | Needs | Review | Status on main |
+| --- | --- | --- | --- | --- |
+| F1 | Web skeleton: Vite, TypeScript strict, ESLint and Prettier, Vitest, i18next with both locales and the parity test, a neutral design-tokens file, generated API types with the CI drift checks, web CI job | — (starts with `api/untyped.ts`; B1 removes it) | **final** | Done ([#55](https://github.com/winkyme24/inkstage/pull/55)) |
+| F2a | Shell core: API client and error handler, session and route guards, sign-in, password change, app frame with the navigation registry and the features seam, loading / empty / error components, the first smoke test | F1 | **final** | Done ([#61](https://github.com/winkyme24/inkstage/pull/61)) |
+| F2b | Account screen with language switch; project list with create, rename, delete and project-file import | F2a | coordinator | Done ([#90](https://github.com/winkyme24/inkstage/pull/90)) |
+| F2c | The skin: token set and component styles from the chosen visual direction | F2a; the owner's choice (section 14) | coordinator | Done ([#68](https://github.com/winkyme24/inkstage/pull/68)) |
+| F2d | Shared screen patterns for the remaining pages ([Task 036](../tasks/036-web-patterns.md)) | F2a, F2c | coordinator | Done ([#72](https://github.com/winkyme24/inkstage/pull/72)) |
+| F4 | Model keys: form with presets, save and test, replace, unreadable keys, cap warnings | F2a, B5 (B6 for presets) | coordinator | Done ([#78](https://github.com/winkyme24/inkstage/pull/78)) |
+| F3 | Setup screens: account, key (the F4 form), first project | F2a, F4, B3, B4 | coordinator | Done ([#95](https://github.com/winkyme24/inkstage/pull/95)) |
+| F5 | Usage | F2a, B2 | coordinator | Done ([#79](https://github.com/winkyme24/inkstage/pull/79)) |
+| F6 | Outline I: tree (keyboard, ARIA), unplaced list, node region with editing; **the draft store and the conflict dialog**; a duplicated tab gets a new tab id | F2a, B0 | coordinator | Done ([#87](https://github.com/winkyme24/inkstage/pull/87)) |
+| F7 | Outline II: create, move, delete **with restore**, stretch selection, filter | F6, B9 | coordinator | Done ([#92](https://github.com/winkyme24/inkstage/pull/92)) |
+| F8 | Help I: start a tool from an anchor, **the run poller**, run status and history, reading results of every existing tool (options with the D3 fields, answers, findings, orderings), item state and note, send to idea pool. `import_outline` is not offered as a start until F9 | F6, B1 | coordinator | Done ([#100](https://github.com/winkyme24/inkstage/pull/100)) |
+| F9 | Help II: adoption with editing, the adoption list and **undo**; "paste an outline" appears as a start; for `import_outline`, `free_question`, `bridge`, `justify`, `flesh_out`, `ground_emotion`; the changed-outline, changed-anchor and not-adoptable paths | F8, **U2 merged** | coordinator | Done ([#108](https://github.com/winkyme24/inkstage/pull/108)) |
+| F10 | Help III: `enrich_cast` figures adopted with their cards; `stress_test` findings and what follows from them | F9, F7 | coordinator | Open ([#112](https://github.com/winkyme24/inkstage/pull/112)) |
+| F11 | Help IV: `arrange` preview, adoption and undo | F9 | coordinator | Open ([#110](https://github.com/winkyme24/inkstage/pull/110)) |
+| F12 | Cards: list, search, editor per kind, history and restore | F2a | coordinator | Done ([#103](https://github.com/winkyme24/inkstage/pull/103)) |
+| F13 | Idea pool, quick capture, idea to node | F2a | coordinator | Done ([#89](https://github.com/winkyme24/inkstage/pull/89)) |
+| F14 | Project settings and rules | F2a | coordinator | Done ([#93](https://github.com/winkyme24/inkstage/pull/93)) |
+| F15 | Export and the transfer screen | F2a | coordinator | Done ([#81](https://github.com/winkyme24/inkstage/pull/81)) |
+| F16 | Trash view for cards, ideas, rules, projects | B12 and the screens it covers | coordinator | Done (in [#89](https://github.com/winkyme24/inkstage/pull/89), [#90](https://github.com/winkyme24/inkstage/pull/90), [#93](https://github.com/winkyme24/inkstage/pull/93), [#103](https://github.com/winkyme24/inkstage/pull/103)) |
+| F17 | Accessibility pass over all screens; Chinese user guide for start, backup, upgrade and moving work between machines | all above | coordinator | Open |
 
 **What can start together.** B0, U1, B1, B2, B3, B5, B6 and F1 have no dependency on one another. B4 follows B3; B7 follows B3 and B4. After F2a: F2b, F4, F5, F6, F12, F13, F14 and F15 are independent of one another. The outline chain is the critical path: F6 → F7, and F6 → F8 → F9 → F10 / F11; F7 and F8 run side by side.
 

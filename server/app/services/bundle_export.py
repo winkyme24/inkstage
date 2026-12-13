@@ -19,6 +19,7 @@ from app.services.bundle_data import (
     BundleRule,
     ExportScope,
 )
+from app.services.bundle_layouts import export_layouts
 from app.services.bundle_scenes import SceneExport, export_scenes
 from app.services.entities import replace_entity_links, snapshot_content, stored_content
 from app.services.entity_data import (
@@ -190,6 +191,16 @@ async def export_project(
         writing = Writing.model_validate(project.writing, context=STORED_TEXT)
 
     # Import limits bound write transactions. Exports still include all selected rows.
+    layouts = (
+        await export_layouts(
+            session,
+            project,
+            {scene.id for scene in scene_export.scenes},
+            scene_export.dropped,
+        )
+        if scope == "project" and include_scenes
+        else []
+    )
     bundle = Bundle.model_construct(
         format=FORMAT,
         format_version=FORMAT_VERSION,
@@ -207,6 +218,8 @@ async def export_project(
         ideas=ideas,
         writing=writing,
         scenes=scene_export.scenes,
+        layouts=layouts,
+        dropped_references=scene_export.dropped,
         omitted_generated_versions=scene_export.omitted,
         outline_nodes=[
             outline_record(
