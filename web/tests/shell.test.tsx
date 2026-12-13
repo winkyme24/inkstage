@@ -112,10 +112,13 @@ async function show(path = "/projects", browserLanguage = "en") {
 }
 
 async function login() {
-  const user = userEvent.setup();
-  await user.type(await screen.findByLabelText("Email"), account.email);
-  await user.type(screen.getByLabelText("Password"), "invented-initial-value");
-  await user.click(screen.getByRole("button", { name: "Sign in" }));
+  fireEvent.change(await screen.findByLabelText("Email"), {
+    target: { value: account.email },
+  });
+  fireEvent.change(screen.getByLabelText("Password"), {
+    target: { value: "invented-initial-value" },
+  });
+  await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
 }
 
 async function accessible(container: HTMLElement) {
@@ -225,16 +228,15 @@ describe("shell session and route guards", () => {
       if (path !== "/projects") return;
 
       await accessible(container);
-      const user = userEvent.setup();
-      await user.type(
-        screen.getByLabelText("Current password"),
-        "invented-initial-value",
+      fireEvent.change(screen.getByLabelText("Current password"), {
+        target: { value: "invented-initial-value" },
+      });
+      fireEvent.change(screen.getByLabelText("New password"), {
+        target: { value: "invented-changed-value" },
+      });
+      await userEvent.click(
+        screen.getByRole("button", { name: "Change password" }),
       );
-      await user.type(
-        screen.getByLabelText("New password"),
-        "invented-changed-value",
-      );
-      await user.click(screen.getByRole("button", { name: "Change password" }));
       await screen.findByRole("heading", { name: "Projects" });
       expect(observed.path).toBe("/projects");
     },
