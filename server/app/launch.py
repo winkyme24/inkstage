@@ -41,6 +41,7 @@ def _parse(argv: Sequence[str]) -> argparse.Namespace:
     source.add_argument("--from", dest="source", type=Path)
     source.add_argument("--folder", type=Path)
     commands.add_parser("reset-password", add_help=False, allow_abbrev=False)
+    commands.add_parser("set-proxy", add_help=False, allow_abbrev=False)
     return parser.parse_args(argv)
 
 
@@ -79,6 +80,19 @@ def _prompt_password() -> str:
         return TypeAdapter(Password).validate_python(password)
     except ValidationError:
         raise LaunchError("password_invalid") from None
+
+
+def _set_proxy() -> None:
+    from app.launch_config import save_outbound_proxy
+
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", getpass.GetPassWarning)
+            address = getpass.getpass(message("proxy_prompt")).strip()
+    except (getpass.GetPassWarning, EOFError):
+        raise LaunchError("proxy_terminal") from None
+    save_outbound_proxy(address)
+    say("proxy_saved")
 
 
 async def _reset(config: LaunchConfig) -> None:
@@ -125,7 +139,7 @@ def main(argv: Sequence[str] | None = None, *, build_id: str | None = None) -> i
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv in (["--help"], ["-h"]) or (
         len(argv) == 2
-        and argv[0] in {"start", "backup", "restore", "reset-password"}
+        and argv[0] in {"start", "backup", "restore", "reset-password", "set-proxy"}
         and argv[1] in {"--help", "-h"}
     ):
         say("help")
@@ -134,6 +148,9 @@ def main(argv: Sequence[str] | None = None, *, build_id: str | None = None) -> i
     try:
         passthrough = argv[:1] == ["cli"]
         args = None if passthrough else _parse(argv)
+        if args is not None and args.command == "set-proxy":
+            _set_proxy()
+            return 0
         if args is not None and args.command == "start":
             say("boot")
         from app.launch_config import configure

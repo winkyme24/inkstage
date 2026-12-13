@@ -34,3 +34,7 @@ you obtained the ZIP from the Inkstage project and verify the published
 checksum if one is supplied. For that trusted copy, Windows may offer
 “More info” and then “Run anyway”. You can decline a firewall prompt for
 the default local installation.
+
+If the model provider requires your proxy, open “设置模型代理 (Set model proxy).cmd”,
+enter the proxy program's address such as http://127.0.0.1:7890, then restart Inkstage.
+To turn it off, open the same command and press Enter on an empty line.

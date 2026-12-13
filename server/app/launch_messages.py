@@ -6,6 +6,7 @@ _START = "启动墨台 (Start Inkstage).cmd"
 _BACKUP = "备份作品 (Back up).cmd"
 _RESTORE = "恢复墨台 (Restore Inkstage).cmd"
 _RESET = "重置密码 (Reset password).cmd"
+_PROXY = "设置模型代理 (Set model proxy).cmd"
 
 MESSAGES = {
     "en": {
@@ -14,7 +15,8 @@ MESSAGES = {
             f"  {_START} [--no-browser] [--empty]\n"
             f"  {_BACKUP} --to FOLDER [--include-key]\n"
             f"  {_RESTORE} [--from COPY | --folder FOLDER]\n"
-            f"  {_RESET}"
+            f"  {_RESET}\n"
+            f"  {_PROXY}"
         ),
         "arguments": "Invalid command arguments. Use --help for usage.",
         "config": "Check the settings in {path} and any INKSTAGE environment settings.",
@@ -148,6 +150,16 @@ MESSAGES = {
         "password_invalid": "Enter a valid password with at least 10 characters.",
         "password_terminal": "Use a terminal that can accept a hidden password.",
         "reset_ok": "The administrator password was reset.",
+        "proxy_prompt": (
+            "Enter the HTTP or HTTPS address of your trusted proxy "
+            "(for example http://127.0.0.1:7890). Enter a blank line to turn "
+            "it off. Your input is hidden: "
+        ),
+        "proxy_terminal": "Use a terminal that can hide the proxy address.",
+        "proxy_invalid": (
+            "Enter an HTTP or HTTPS proxy address without a path or query."
+        ),
+        "proxy_saved": "Proxy setting saved. Restart Inkstage to apply it.",
         "reset_failed": "The administrator password could not be reset.",
     },
     "zh": {
@@ -156,7 +168,8 @@ MESSAGES = {
             f"  {_START} [--no-browser] [--empty]\n"
             f"  {_BACKUP} --to 目录 [--include-key]\n"
             f"  {_RESTORE} [--from 副本 | --folder 目录]\n"
-            f"  {_RESET}"
+            f"  {_RESET}\n"
+            f"  {_PROXY}"
         ),
         "arguments": "命令参数无效。请使用 --help 查看用法。",
         "config": "请检查 {path} 和以 INKSTAGE 开头的环境设置，再启动墨台。",
@@ -267,6 +280,13 @@ MESSAGES = {
         "password_invalid": "请输入至少 10 个字符的有效密码。",
         "password_terminal": "请使用能够隐藏密码输入的终端。",
         "reset_ok": "管理员密码已重置。",
+        "proxy_prompt": (
+            "请输入可信代理的 HTTP 或 HTTPS 地址（例如 http://127.0.0.1:7890）。"
+            "直接按回车可关闭代理。输入内容不会显示："
+        ),
+        "proxy_terminal": "请使用能够隐藏代理地址输入的终端。",
+        "proxy_invalid": "请输入不含路径或查询参数的 HTTP 或 HTTPS 代理地址。",
+        "proxy_saved": "代理设置已保存。重启墨台后生效。",
         "reset_failed": "无法重置管理员密码，请确认数据文件夹正确后重试。",
     },
 }

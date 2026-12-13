@@ -95,7 +95,6 @@ def _validate_addresses(
 
 def validate_outbound_url_offline(url: str, *, allow_private: bool = False) -> None:
     """Check syntax, literal addresses, and known loopback names without DNS."""
-    # Ordinary hostnames still need DNS validation when saved and before use.
     _inspect_outbound_url(url, allow_private)
 
 

@@ -4764,6 +4764,17 @@
             ],
             "title": "Cost Usd"
           },
+          "proxy_reached": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proxy Reached"
+          },
           "stop_reason": {
             "$ref": "#/components/schemas/StopReason"
           },

@@ -26,7 +26,7 @@ from pathlib import Path
 from urllib.error import URLError
 from urllib.parse import urljoin, urlsplit
 
-from layout import BACKUP, BUILD, README_EN, README_ZH, RESET, RESTORE, START
+from layout import BACKUP, BUILD, PROXY, README_EN, README_ZH, RESET, RESTORE, START
 
 TIMEOUT = 180
 ROOT = Path(os.environ["SystemRoot"]) if os.name == "nt" else Path()
@@ -420,7 +420,7 @@ def files(program: Path) -> set[Path]:
 
 
 def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) -> None:
-    for name in (START, BACKUP, RESTORE, RESET, README_EN, README_ZH, BUILD):
+    for name in (START, BACKUP, RESTORE, RESET, PROXY, README_EN, README_ZH, BUILD):
         assert (current / name).is_file(), f"Explorer did not preserve {name}"
     licences = current / "Licenses"
     inventory = dict(
@@ -513,7 +513,7 @@ def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) ->
                 "restore-safety-*/restore-safety-*/inkstage.db"
             )
             assert row(safety, "SELECT count(*) FROM projects") == (2,)
-            for name in (START, BACKUP, RESTORE, RESET):
+            for name in (START, BACKUP, RESTORE, RESET, PROXY):
                 fresh.verify_error_pause(current, name)
 
             old_process, old_instance, _ = upgrade.start(older)

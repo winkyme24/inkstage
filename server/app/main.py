@@ -82,7 +82,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         application.state.model_presets = load_presets(
             configured.presets_file,
             application.state.messages,
-            allow_private=configured.allow_private_base_urls,
+            allow_private=(
+                configured.allow_private_base_urls and configured.outbound_proxy is None
+            ),
         )
         passwords = Passwords(configured)
         await passwords.initialize()

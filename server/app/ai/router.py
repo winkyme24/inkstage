@@ -246,6 +246,7 @@ class AiRouter:
         before_attempt: Callable[[PendingAttempt], Awaitable[None]] | None = None,
     ) -> MeteredResult:
         errors: list[str] = []
+        proxy_reached: bool | None = None
         number = 0
         pairs, reasons = await self._pairs(ctx, capability, tier, explicit)
         for pair in pairs:
@@ -294,14 +295,24 @@ class AiRouter:
             finally:
                 with CancelScope(shield=True):
                     call_id, cost = await self._record_attempt(attempt)
+            if credential.proxy_reached is not None:
+                proxy_reached = (proxy_reached is True) or credential.proxy_reached
             if failure is None:
-                return MeteredResult(result, ctx.action_id, call_id, cost)
+                return MeteredResult(
+                    result, ctx.action_id, call_id, cost, credential.proxy_reached
+                )
             if credential.response_completed or not isinstance(
                 failure, RETRYABLE_ERRORS
             ):
-                raise failure.as_app_error()
+                error = failure.as_app_error()
+                if proxy_reached is not None:
+                    error.params["proxy_reached"] = proxy_reached
+                raise error
             errors.append(type(failure).__name__)
-        raise self._failed(errors, reasons)
+        error = self._failed(errors, reasons)
+        if proxy_reached is not None:
+            error.params["proxy_reached"] = proxy_reached
+        raise error
 
     async def stream_text(
         self,

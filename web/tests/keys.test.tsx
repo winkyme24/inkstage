@@ -97,7 +97,7 @@ it("shows a load error and lets the author retry the region", async () => {
   expect(load).toHaveBeenCalledTimes(2);
 });
 
-it.each(["rejected", "model", "passed"] as const)(
+it.each(["rejected", "model", "passed", "proxy"] as const)(
   "saves and tests once with the %s outcome",
   async (failure) => {
     recordList([]);
@@ -120,9 +120,19 @@ it.each(["rejected", "model", "passed"] as const)(
         expect(body).not.toHaveProperty("key");
         calls.push(body.model!);
         if (body.model === "sample-fast" && failure !== "passed") {
+          if (failure === "proxy")
+            return error(
+              502,
+              "ai.proxy_connection_failed",
+              "Check the outbound proxy.",
+              {
+                proxy_reached: false,
+              },
+            );
           return failure === "rejected"
             ? error(502, "ai.all_credentials_failed", "Generic failure.", {
                 errors: ["AuthFailed"],
+                proxy_reached: true,
               })
             : error(422, "ai.invalid_request", "Generic invalid request.");
         }
@@ -133,6 +143,7 @@ it.each(["rejected", "model", "passed"] as const)(
           stop_reason: "end",
           text: "OK",
           usage: null,
+          proxy_reached: true,
         } satisfies Schema["PlaygroundOutput"];
         return HttpResponse.json(result);
       }),
@@ -158,6 +169,9 @@ it.each(["rejected", "model", "passed"] as const)(
       await waitFor(() =>
         expect(dialog.getAllByText(/Passed · \$0\.001200/u)).toHaveLength(2),
       );
+      expect(dialog.getAllByText(/The outbound proxy responded/u)).toHaveLength(
+        2,
+      );
       const done = dialog.getByRole("button", { name: "Done" });
       expect(done.className).toContain("primaryAction");
       expect(
@@ -166,6 +180,26 @@ it.each(["rejected", "model", "passed"] as const)(
       await userEvent.click(done);
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
       expect(calls).toEqual(["save", "sample-fast", "sample-strong"]);
+      return;
+    }
+    if (failure === "proxy") {
+      expect(
+        await dialog.findByText(/Check the outbound proxy/u),
+      ).toBeVisible();
+      expect(
+        dialog.getByText(
+          /Could not confirm that the outbound proxy responded/u,
+        ),
+      ).toBeVisible();
+      expect(dialog.getByLabelText("API key")).not.toHaveAttribute(
+        "aria-invalid",
+        "true",
+      );
+      expect(dialog.getByLabelText("Fast tier")).not.toHaveAttribute(
+        "aria-invalid",
+        "true",
+      );
+      expect(calls).toEqual(["save", "sample-fast"]);
       return;
     }
     if (failure === "rejected") {

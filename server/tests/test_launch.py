@@ -187,6 +187,34 @@ def test_configuration_and_missing_web(
     assert config.database and not config.database.exists()
 
 
+def test_set_outbound_proxy(
+    home: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    config = configure(load_keys=False)
+    path = config.directory / "launch.toml"
+    path.write_text("port = 47602\n# local settings\n", encoding="utf-8")
+    address = "http://sample:invented@127.0.0.1:7890"
+    monkeypatch.setattr(launch.getpass, "getpass", lambda _prompt: address)
+    assert launch.main(["set-proxy"]) == 0
+    content = path.read_text(encoding="utf-8")
+    assert "# local settings" in content
+    assert tomllib.loads(content)["outbound_proxy"] == address + "/"
+    config = configure(load_keys=False)
+    assert config.port == 47602
+    assert "invented" not in repr(config)
+    assert "invented" not in capsys.readouterr().out
+    config.export()
+    assert os.environ["INKSTAGE_OUTBOUND_PROXY"] == address + "/"
+    monkeypatch.setenv("INKSTAGE_OUTBOUND_PROXY", "https://proxy.example.test:8000")
+    assert str(configure(load_keys=False).settings.outbound_proxy) == (
+        "https://proxy.example.test:8000/"
+    )
+    monkeypatch.delenv("INKSTAGE_OUTBOUND_PROXY")
+    monkeypatch.setattr(launch.getpass, "getpass", lambda _prompt: "")
+    assert launch.main(["set-proxy"]) == 0
+    assert configure(load_keys=False).settings.outbound_proxy is None
+
+
 def test_port_question(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     with launch_server._bind("127.0.0.1", 0) as taken:
         port = taken.getsockname()[1]
