@@ -174,3 +174,31 @@
 .form select {
   inline-size: 100%;
 }
+
+.form[data-presentation="setup"] .fields {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-form-row);
+  margin-block-start: var(--space-0);
+}
+
+.form[data-presentation="setup"] .resultArea {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-form-row);
+}
+
+.form[data-presentation="setup"] .actions {
+  order: 1;
+  justify-content: flex-start;
+  padding-block-start: var(--space-0);
+  border: none;
+}
+
+.form[data-presentation="setup"] .results {
+  order: 2;
+  margin-block-end: var(--space-0);
+}
+
+.setupResultHelp {
+  font-size: var(--text-result);
+}

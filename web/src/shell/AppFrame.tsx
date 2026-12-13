@@ -1,5 +1,5 @@
 import { useContext } from "react";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps, ComponentType, ReactNode } from "react";
 import { NavLink, generatePath, useMatch } from "react-router";
 import { useTranslation } from "react-i18next";
 import { SavedReceipt } from "../shared/SavedReceipt";
@@ -23,10 +23,11 @@ function Brand() {
   );
 }
 
-export function AccountHeader() {
+export function AccountHeader({ children }: { children?: ReactNode } = {}) {
   return (
     <header className={styles.header}>
       <Brand />
+      {children}
     </header>
   );
 }
@@ -51,6 +52,7 @@ export function AppFrame({
   projectLabel,
   projectMissing,
   signOut,
+  accountHint,
   savedRevision,
   clearReceipt,
 }: {
@@ -58,6 +60,7 @@ export function AppFrame({
   projectLabel?: ReactNode;
   projectMissing?: boolean;
   signOut: ReactNode;
+  accountHint?: ComponentType<{ fallback: string }>;
   savedRevision?: number;
   clearReceipt?: () => void;
 }) {
@@ -66,6 +69,7 @@ export function AppFrame({
   const loadedProject = useContext(ProjectContext);
   const features = useFeatures();
   const entries = navigationEntries();
+  const AccountHint = accountHint;
 
   function links(area: NavigationEntry["area"]) {
     return entries
@@ -132,7 +136,11 @@ export function AppFrame({
             <nav aria-label={t("shell:accountNav")} className={styles.nav}>
               {links("account").map(({ id, to, end, label }) => (
                 <NavLink key={id} to={to} end={end}>
-                  {label}
+                  {to === "/me/keys" && AccountHint ? (
+                    <AccountHint fallback={label} />
+                  ) : (
+                    label
+                  )}
                 </NavLink>
               ))}
             </nav>
