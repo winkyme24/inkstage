@@ -72,12 +72,13 @@ export function ProjectNameDialog({
   const dirty =
     name !== (project?.name ?? "") || writingLanguage !== defaultLanguage;
   const form = useScreenForm(dirty);
+  const gone = Boolean(project && form.error?.code === "not_found");
   const fields = form.error
     ? fieldErrors(form.error, i18n, ["name", "writing_language"])
     : {};
   const id = useId();
   function requestClose() {
-    if (dirty) setDiscarding(true);
+    if (dirty && !gone) setDiscarding(true);
     else close();
   }
   return (
@@ -95,6 +96,7 @@ export function ProjectNameDialog({
           <FormActions
             form={id}
             busy={form.busy}
+            disabled={gone}
             label={project ? t("patterns:save") : t("projects:create")}
             close={requestClose}
           />
@@ -105,15 +107,16 @@ export function ProjectNameDialog({
           ref={form.element}
           className={styles.dialogForm}
           {...form.composition}
-          onSubmit={form.submit(() =>
-            save({
+          onSubmit={form.submit(async () => {
+            if (gone) return;
+            await save({
               name: name.trim(),
               writing_language:
                 writingLanguage === "other"
                   ? customLanguage.trim()
                   : writingLanguage,
-            }),
-          )}
+            });
+          })}
         >
           <Field
             label={t("projects:name")}
@@ -124,7 +127,7 @@ export function ProjectNameDialog({
                 ref={initialFocus}
                 required
                 value={name}
-                readOnly={form.busy}
+                readOnly={form.busy || gone}
                 onChange={(event) => setName(event.currentTarget.value)}
               />
             )}

@@ -72,9 +72,15 @@
   "alreadyRestored": "This project is no longer in Recently deleted projects.",
   "removed": "Project deleted",
   "restored": "Project restored",
-  "dropped": "A reference from “{{record}}” in {{field}} could not be kept ({{target}}).",
-  "droppedRelation": "Relationship {{number}} on “{{record}}” refers to a missing card ({{target}}).",
-  "droppedCard": "Card {{number}} linked to “{{record}}” is missing ({{target}}).",
-  "droppedLocation": "The parent location of “{{record}}” is missing ({{target}}).",
-  "droppedParent": "The parent node of “{{record}}” is missing ({{target}})."
+  "dropped": "A reference from “{{record}}” could not be kept.",
+  "droppedUnnamed": "A reference from an imported entry could not be kept.",
+  "droppedRelation": "Relationship {{number}} on “{{record}}” refers to a missing card.",
+  "droppedCard": "Card {{number}} linked to “{{record}}” is missing.",
+  "droppedLocation": "The parent location of “{{record}}” is missing.",
+  "droppedParent": "The parent node of “{{record}}” is missing.",
+  "droppedInitialHolder": "The initial holder of the item “{{record}}” is missing.",
+  "droppedScenePlace": "The location of the scene “{{record}}” is missing.",
+  "droppedScenePov": "The viewpoint character of the scene “{{record}}” is missing.",
+  "droppedSceneCast": "Character {{number}} in the cast of the scene “{{record}}” is missing.",
+  "droppedDraftSource": "Source version {{number}} for the draft of the scene “{{record}}” is missing."
 }

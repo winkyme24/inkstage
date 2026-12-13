@@ -306,7 +306,9 @@ it("lets an existing account dismiss the offer and resume project setup without 
     dialog.getByRole("button", { name: "Import project file" }),
   );
   expect(await screen.findByText(project.name)).toBeVisible();
-  expect(await screen.findByText(/Sample node.*missing-/u)).toBeVisible();
+  expect(
+    await screen.findByText("Card 1 linked to “Sample node” is missing."),
+  ).toBeVisible();
   expect(importRequest).toHaveBeenCalledTimes(1);
   expect(submit).not.toHaveBeenCalled();
 });

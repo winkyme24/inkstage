@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import type { components } from "../../api/schema";
 import { FormSection } from "../../shared/Fields";
@@ -20,7 +21,11 @@ export async function bundleLabels(file: File) {
       typeof fields.project.name === "string"
     )
       projectName = fields.project.name;
-    for (const collection of [fields.entities, fields.outline_nodes]) {
+    for (const collection of [
+      fields.entities,
+      fields.outline_nodes,
+      fields.scenes,
+    ]) {
       if (!Array.isArray(collection)) continue;
       for (const record of collection) {
         if (
@@ -34,7 +39,7 @@ export async function bundleLabels(file: File) {
       }
     }
   } catch {
-    // The server already imported the bundle; reference IDs still identify omissions.
+    // The server already imported the bundle; the receipt can omit names.
   }
   return { names, projectName };
 }
@@ -50,31 +55,11 @@ export function DroppedReferences({
   return references.length ? (
     <FormSection title={t("projects:droppedTitle")}>
       <ul>
-        {references.map(({ record, field, target }, index) => {
-          const values = {
-            record: names.get(record) ?? record.slice(0, 8),
-            field,
-            target: names.get(target) ?? target.slice(0, 8),
-          };
-          const relation = /(?:^|\.)relations\.(\d+)\.entity_id$/u.exec(field);
-          const card = /^entity_ids\.(\d+)$/u.exec(field);
-          const message = relation
-            ? t("projects:droppedRelation", {
-                ...values,
-                number: Number(relation[1]) + 1,
-              })
-            : card
-              ? t("projects:droppedCard", {
-                  ...values,
-                  number: Number(card[1]) + 1,
-                })
-              : field.endsWith(".parent_place_id")
-                ? t("projects:droppedLocation", values)
-                : field === "parent_id"
-                  ? t("projects:droppedParent", values)
-                  : t("projects:dropped", values);
-          return <li key={record + field + target + index}>{message}</li>;
-        })}
+        {references.map(({ record, field, target }, index) => (
+          <li key={record + field + target + index}>
+            {droppedReferenceLabel(t, field, names.get(record))}
+          </li>
+        ))}
       </ul>
     </FormSection>
   ) : null;
@@ -95,7 +80,7 @@ export async function rememberDroppedReferences(
   if (!data.dropped_references.length) return;
   const { names } = await bundleLabels(file);
   const referenced = new Set(
-    data.dropped_references.flatMap(({ record, target }) => [record, target]),
+    data.dropped_references.map(({ record }) => record),
   );
   pending = {
     projectId: data.project_id,
@@ -116,4 +101,38 @@ export function ImportedProjectNotice({ projectId }: { projectId: string }) {
       <DroppedReferences references={report.references} names={report.names} />
     )
   );
+}
+
+function droppedReferenceLabel(t: TFunction, field: string, record?: string) {
+  if (!record) return t("projects:droppedUnnamed");
+  const relation = /(?:^|\.)relations\.(\d+)\.entity_id$/u.exec(field);
+  const card = /^entity_ids\.(\d+)$/u.exec(field);
+  const cast = /^cast\.(\d+)\.character_id$/u.exec(field);
+  const source = /^draft\.parent_ids\.(\d+)$/u.exec(field);
+  if (relation)
+    return t("projects:droppedRelation", {
+      record,
+      number: Number(relation[1]) + 1,
+    });
+  if (card)
+    return t("projects:droppedCard", { record, number: Number(card[1]) + 1 });
+  if (cast)
+    return t("projects:droppedSceneCast", {
+      record,
+      number: Number(cast[1]) + 1,
+    });
+  if (source)
+    return t("projects:droppedDraftSource", {
+      record,
+      number: Number(source[1]) + 1,
+    });
+  if (field.endsWith(".parent_place_id"))
+    return t("projects:droppedLocation", { record });
+  if (field.endsWith(".initial_holder_id"))
+    return t("projects:droppedInitialHolder", { record });
+  if (field === "parent_id") return t("projects:droppedParent", { record });
+  if (field === "place_id") return t("projects:droppedScenePlace", { record });
+  if (field === "brief.pov_id")
+    return t("projects:droppedScenePov", { record });
+  return t("projects:dropped", { record });
 }

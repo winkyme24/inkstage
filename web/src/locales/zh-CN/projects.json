@@ -72,9 +72,15 @@
   "alreadyRestored": "这个项目已不在最近删除列表中。",
   "removed": "已删除",
   "restored": "已恢复",
-  "dropped": "「{{record}}」的 {{field}} 引用未保留（{{target}}）。",
-  "droppedRelation": "「{{record}}」的第 {{number}} 条人物关系所指的卡片不存在（{{target}}）。",
-  "droppedCard": "「{{record}}」涉及的第 {{number}} 张卡片不存在（{{target}}）。",
-  "droppedLocation": "地点「{{record}}」的上级地点不存在（{{target}}）。",
-  "droppedParent": "「{{record}}」的上级节点不存在（{{target}}）。"
+  "dropped": "「{{record}}」有一处引用未能保留。",
+  "droppedUnnamed": "有一条导入内容的引用未能保留。",
+  "droppedRelation": "「{{record}}」的第 {{number}} 条人物关系所指的卡片不存在。",
+  "droppedCard": "「{{record}}」涉及的第 {{number}} 张卡片不存在。",
+  "droppedLocation": "地点「{{record}}」的上级地点不存在。",
+  "droppedParent": "「{{record}}」的上级节点不存在。",
+  "droppedInitialHolder": "物品「{{record}}」的初始持有人不存在。",
+  "droppedScenePlace": "场次「{{record}}」的地点不存在。",
+  "droppedScenePov": "场次「{{record}}」的视角人物不存在。",
+  "droppedSceneCast": "场次「{{record}}」的第 {{number}} 位出场人物不存在。",
+  "droppedDraftSource": "场次「{{record}}」草稿的第 {{number}} 个来源版本不存在。"
 }
