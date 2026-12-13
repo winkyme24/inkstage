@@ -373,7 +373,7 @@ it("shows this window's draft after another window adopts different words", asyn
   await userEvent.click(screen.getByRole("button", { name: adoptButton }));
   await submitAdoption(within(await screen.findByRole("dialog")));
   expect(
-    await screen.findByText(/another window.*different words/i),
+    await screen.findByText(/the text in the outline differs from this draft/i),
   ).toBeVisible();
   expect(screen.getByText("This window's words.")).toBeVisible();
   await userEvent.click(
