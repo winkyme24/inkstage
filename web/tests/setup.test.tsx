@@ -402,7 +402,7 @@ it("lets an existing account dismiss the offer and resume project setup without 
         { status: 201 },
       );
     })
-    .mockReturnValueOnce(error(422, "validation_failed", "Invalid request."));
+    .mockResolvedValueOnce(error(422, "validation_failed", "Invalid request."));
   server.use(http.post(url("/api/projects/import"), importRequest));
   await author.upload(
     dialog.getByLabelText("Project file"),
