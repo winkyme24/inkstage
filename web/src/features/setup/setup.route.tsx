@@ -97,6 +97,16 @@ function SetupScreen({
   );
   const loadingOrFailed = waiting || Boolean(unavailable);
   useEffect(() => {
+    if (
+      user &&
+      !active &&
+      !loadingOrFailed &&
+      (key.data === false || project.data === false)
+    ) {
+      setActive(step);
+    }
+  }, [user, active, loadingOrFailed, key.data, project.data, step]);
+  useEffect(() => {
     title.current?.focus();
   }, [step, loadingOrFailed]);
   if (user && !active && key.data === true && project.data === true)

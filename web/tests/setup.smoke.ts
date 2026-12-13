@@ -57,6 +57,15 @@ test("starts in an empty installation and creates the first outline node", async
   await page.goto(origin + "/setup#token=" + encodeURIComponent(token));
   await expect(page.getByRole("heading", { name: "创建账号" })).toBeVisible();
   expect(new URL(page.url()).hash).toBe("");
+  expect(
+    await page.evaluate(
+      (value) =>
+        [localStorage, sessionStorage].some((storage) =>
+          Object.values(storage).some((entry) => entry.includes(value)),
+        ),
+      token,
+    ),
+  ).toBe(false);
   await page.getByLabel("邮箱").fill(email);
   await page.getByLabel("显示名称").fill("小岑");
   await capture("zh-account");
@@ -68,6 +77,8 @@ test("starts in an empty installation and creates the first outline node", async
       page.getByRole("heading", { name: "Create your account" }),
     ).toBeVisible();
     await capture("en-account");
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await capture("en-account-wide");
     await page.getByLabel("Interface language").selectOption("zh-CN");
     await page.setViewportSize({ width: 1920, height: 1080 });
   }
@@ -84,7 +95,10 @@ test("starts in an empty installation and creates the first outline node", async
     await page.setViewportSize({ width: 1366, height: 768 });
     await chooseInterface("en", "Add a model key");
     await capture("en-model-key");
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await capture("en-model-key-wide");
     await chooseInterface("zh-CN", "添加模型密钥");
+    await page.setViewportSize({ width: 1366, height: 768 });
     await page.getByLabel("服务").selectOption("openai_compatible");
     await page.getByLabel("接口地址").fill("https://models.example.test/v1");
     await capture("zh-compatible-key");
@@ -143,7 +157,10 @@ test("starts in an empty installation and creates the first outline node", async
     await chooseInterface("en", "First project");
     await page.getByLabel("Project name").fill("纸桥来信");
     await capture("en-first-project");
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await capture("en-first-project-wide");
     await chooseInterface("zh-CN", "第一个项目");
+    await page.setViewportSize({ width: 1366, height: 768 });
     await projectName.fill("纸桥来信");
     await capture("zh-first-project-1366");
     await page.setViewportSize({ width: 1920, height: 1080 });

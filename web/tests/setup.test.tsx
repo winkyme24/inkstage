@@ -97,6 +97,56 @@ it("takes the token out of the address before the router starts", () => {
   expect(replaceState).toHaveBeenCalledTimes(1);
 });
 
+it("keeps a resumed key step open to show both tests after the saved key appears in the list", async () => {
+  mockSignedIn();
+  reads();
+  const row = {
+    ...savedCredential,
+    tier_models: { "text.fast": "sample-fast", "text.strong": "sample-strong" },
+  };
+  const testModel = vi.fn(() =>
+    HttpResponse.json({
+      action_id: row.id,
+      call_id: row.id,
+      cost_usd: null,
+      stop_reason: "end",
+      text: "OK",
+      usage: null,
+    } satisfies components["schemas"]["PlaygroundOutput"]),
+  );
+  server.use(
+    http.post(url("/api/me/credentials"), () => {
+      reads(true);
+      return HttpResponse.json(row, { status: 201 });
+    }),
+    http.post(url("/api/playground/generate"), testModel),
+  );
+  await renderWithProviders({ path: "/setup" });
+  const author = userEvent.setup();
+  await author.selectOptions(
+    await screen.findByLabelText("Provider"),
+    "openai",
+  );
+  await author.type(screen.getByLabelText("API key"), "invented-key-fixture");
+  await author.type(screen.getByLabelText("Fast model"), "sample-fast");
+  await author.type(screen.getByLabelText("Strong model"), "sample-strong");
+  await author.click(screen.getByRole("button", { name: "Save and test" }));
+  expect(
+    await screen.findByText(/sample-strong.*Passed · Cost unknown/u),
+  ).toBeVisible();
+  expect(testModel).toHaveBeenCalledTimes(2);
+  expect(
+    screen.getByRole("heading", { name: "Add a model key" }),
+  ).toBeVisible();
+  expect(
+    screen.queryByDisplayValue("invented-key-fixture"),
+  ).not.toBeInTheDocument();
+  await author.click(screen.getByRole("button", { name: "Next" }));
+  expect(
+    await screen.findByRole("heading", { name: "First project" }),
+  ).toBeVisible();
+}, 15_000);
+
 it("offers launcher and command-line recovery when the address has no token", async () => {
   freshMeta();
   await renderWithProviders({ path: "/setup" });
