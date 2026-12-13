@@ -69,15 +69,14 @@ WriteStore = Annotated[IdeaStore, Depends(write_store, scope="function")]
 async def list_ideas(
     request: Request,
     store: ReadStore,
-    status: Annotated[
-        StatusFilter, Query(description="Defaults to all in the trash.")
-    ] = "loose",
+    status: StatusFilter = "loose",
     tag: Annotated[list[Tag] | None, Query()] = None,
     q: Annotated[UserText, Query(max_length=4000)] = "",
     offset: Offset = 0,
     limit: Limit = 50,
     deleted: bool = False,
 ) -> list[DeletedIdeaOutput | IdeaOutput]:
+    """List live ideas, or deleted ideas of all statuses when no status is given."""
     output = DeletedIdeaOutput if deleted else IdeaOutput
     if deleted and "status" not in request.query_params:
         status = "all"

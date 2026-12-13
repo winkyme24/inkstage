@@ -3496,14 +3496,6 @@
         ],
         "type": "string"
       },
-      "StatusFilter": {
-        "enum": [
-          "loose",
-          "discarded",
-          "all"
-        ],
-        "type": "string"
-      },
       "Tag": {
         "maxLength": 50,
         "minLength": 1,
@@ -6205,6 +6197,7 @@
     },
     "/api/projects/{project_id}/ideas": {
       "get": {
+        "description": "List live ideas, or deleted ideas of all statuses when no status is given.",
         "operationId": "list_ideas_api_projects__project_id__ideas_get",
         "parameters": [
           {
@@ -6218,14 +6211,18 @@
             }
           },
           {
-            "description": "Defaults to all in the trash.",
             "in": "query",
             "name": "status",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/StatusFilter",
               "default": "loose",
-              "description": "Defaults to all in the trash."
+              "enum": [
+                "loose",
+                "discarded",
+                "all"
+              ],
+              "title": "Status",
+              "type": "string"
             }
           },
           {

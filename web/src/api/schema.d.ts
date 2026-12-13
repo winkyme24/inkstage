@@ -582,7 +582,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Ideas */
+        /**
+         * List Ideas
+         * @description List live ideas, or deleted ideas of all statuses when no status is given.
+         */
         get: operations["list_ideas_api_projects__project_id__ideas_get"];
         put?: never;
         /** Create Idea */
@@ -1933,8 +1936,6 @@ export interface components {
         SourceList: components["schemas"]["Citation"][];
         /** @enum {string} */
         State: "fixed" | "rough" | "open";
-        /** @enum {string} */
-        StatusFilter: "loose" | "discarded" | "all";
         Tag: string;
         /** TagCount */
         TagCount: {
@@ -3462,8 +3463,7 @@ export interface operations {
     list_ideas_api_projects__project_id__ideas_get: {
         parameters: {
             query?: {
-                /** @description Defaults to all in the trash. */
-                status?: components["schemas"]["StatusFilter"];
+                status?: "loose" | "discarded" | "all";
                 tag?: components["schemas"]["Tag"][] | null;
                 q?: string;
                 offset?: number;
