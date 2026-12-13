@@ -69,8 +69,8 @@
   border-inline-start: var(--border-tree-current-in-range) solid
     var(--color-field-marker);
   padding-inline: var(--space-3);
-  font-size: 14px;
-  line-height: 1.7;
+  font-size: var(--text-small);
+  line-height: var(--leading-proposal);
 }
 
 .changeSummary > div {
@@ -85,13 +85,13 @@
 }
 
 .choiceLink {
-  font-size: 14px;
+  font-size: var(--text-small);
   text-underline-offset: var(--space-1);
 }
 
 .moveLabel {
   margin-inline-start: var(--space-2);
-  font-size: 13px;
+  font-size: var(--text-tree-status);
   color: var(--color-text-muted);
 }
 

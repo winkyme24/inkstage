@@ -21,6 +21,7 @@ export function compareOrdering(
   index: NodeIndex,
   moves: Move[],
   manifest: Schema["RunDetail"]["manifest"],
+  omitted: readonly string[] = [],
 ) {
   const revisions = record(manifest.nodes);
   const originalParents = record(manifest.placed);
@@ -53,9 +54,20 @@ export function compareOrdering(
     );
   };
 
-  for (const move of moves) {
-    const id = moveKey(move);
-    const { parent_id: parent, after_id: after } = move;
+  const excluded = new Set(omitted);
+  // Proposals only refer to earlier moves, so each bypass already resolves the chain behind it.
+  const skippedNeighbours = new Map<string, string | null>();
+  for (const proposal of moves) {
+    const id = moveKey(proposal);
+    const parent = proposal.parent_id;
+    const after = proposal.after_id;
+    const neighbour = after === null ? undefined : skippedNeighbours.get(after);
+    const move =
+      neighbour === undefined ? proposal : { ...proposal, after_id: neighbour };
+    if (excluded.has(id)) {
+      skippedNeighbours.set(id, move.after_id);
+      continue;
+    }
     const piece = index.get(id);
     if (
       !("gap" in move) &&
@@ -65,9 +77,10 @@ export function compareOrdering(
         parents.has(id))
     ) {
       refused.set(id, "piece");
+      skippedNeighbours.set(id, move.after_id);
       continue;
     }
-    for (const reference of [parent, after]) {
+    for (const reference of [parent, move.after_id]) {
       if (
         reference &&
         Object.hasOwn(originalParents, reference) &&
@@ -84,7 +97,7 @@ export function compareOrdering(
       refused.set(id, "parent");
       continue;
     }
-    if (after && (!parents.has(after) || parents.get(after) !== parent)) {
+    if (move.after_id && parents.get(move.after_id) !== parent) {
       refused.set(id, "after");
       continue;
     }
@@ -101,7 +114,11 @@ export function compareOrdering(
     }
     const siblings = lists.get(parent) ?? [];
     // A null reference starts the sibling list, including after an earlier move.
-    siblings.splice(after ? siblings.indexOf(after) + 1 : 0, 0, id);
+    siblings.splice(
+      move.after_id ? siblings.indexOf(move.after_id) + 1 : 0,
+      0,
+      id,
+    );
     lists.set(parent, siblings);
     parents.set(id, parent);
     placedMoves.set(id, move);

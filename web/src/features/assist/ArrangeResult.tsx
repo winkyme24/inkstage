@@ -7,7 +7,7 @@ import { PrimaryAction, QuietAction } from "../../shared/Actions";
 import { Pagination } from "../../shared/Collection";
 import { ConfirmDialog } from "../../shared/Dialog";
 import { Notice } from "../../shared/Notice";
-import { LoadingState } from "../../shared/RegionStates";
+import { ErrorState, LoadingState } from "../../shared/RegionStates";
 import { useApi } from "../../shell/api-context";
 import { useSignedInUser } from "../../shell/user-context";
 import { outlineKeys } from "../outline/keys";
@@ -90,10 +90,7 @@ export function ArrangeResult({
     ordering.title,
   );
   const omitted = draft.fields.omitted;
-  const moves = useMemo(
-    () => proposals.filter((move) => !omitted?.includes(moveKey(move))),
-    [proposals, omitted],
-  );
+  const [initialAdoptionId] = useState(item.adoption_id);
   const active = useQuery({
     queryKey: adoptionKeys.active(projectId, item.id),
     retry: false,
@@ -108,15 +105,19 @@ export function ArrangeResult({
         })
       ).data ?? [],
   });
-  const [receipt, setReceipt] = useState<{ id: string; readAt: number }>();
+  const [receipt, setReceipt] = useState<{
+    id: string;
+    readAt: number;
+    elsewhere?: boolean;
+  }>();
   const [confirm, setConfirm] = useState(false);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<ApiError>();
   const [latest, setLatest] = useState<NodeIndex>();
   const live = confirm && latest ? latest : index;
   const preview = useMemo(
-    () => compareOrdering(live, moves, run.manifest),
-    [live, moves, run.manifest],
+    () => compareOrdering(live, proposals, run.manifest, omitted),
+    [live, proposals, run.manifest, omitted],
   );
   const counts = useMemo(
     () => orderingCounts(preview.placedMoves.values()),
@@ -126,6 +127,8 @@ export function ArrangeResult({
   const id =
     active.data?.[0]?.id ??
     (active.dataUpdatedAt <= (receipt?.readAt ?? 0) ? receipt?.id : undefined);
+  const adoptedElsewhere =
+    id === receipt?.id ? receipt?.elsewhere : id !== initialAdoptionId;
   const knownChanges = new Set(preview.changed);
   if (
     error?.code === "assist.outline_changed" &&
@@ -157,7 +160,7 @@ export function ArrangeResult({
     );
   }
 
-  async function readOutline() {
+  async function checkBeforeAdopting() {
     setChecking(true);
     try {
       await cache.refetchQueries(
@@ -167,6 +170,13 @@ export function ArrangeResult({
       const updated = cache.getQueryData<OutlineData>(
         outlineKeys.tree(projectId),
       );
+      const refreshed = await active.refetch({ throwOnError: true });
+      const adopted = refreshed.data?.[0];
+      if (adopted) {
+        setConfirm(false);
+        void refreshAdoption(cache, projectId);
+        return;
+      }
       if (updated) setLatest(outlineIndex(updated));
     } catch (failure) {
       setError(
@@ -202,7 +212,10 @@ export function ArrangeResult({
             params: {
               path: { ...runPath(projectId, run.id), item_id: item.id },
             },
-            body: { moves, accept_changes: knownChanges.size > 0 },
+            body: {
+              moves: [...preview.placedMoves.values()],
+              accept_changes: knownChanges.size > 0,
+            },
           },
         );
         adoptedId = data?.adoption.id;
@@ -222,7 +235,11 @@ export function ArrangeResult({
         issue.code === "assist.already_adopted" &&
         typeof issue.params.adoption_id === "string"
       ) {
-        setReceipt({ id: issue.params.adoption_id, readAt: Date.now() });
+        setReceipt({
+          id: issue.params.adoption_id,
+          readAt: Date.now(),
+          elsewhere: true,
+        });
         setConfirm(false);
         void refreshAdoption(cache, projectId);
         return false as const;
@@ -233,10 +250,12 @@ export function ArrangeResult({
         issue.code === "assist.anchor_changed" ||
         issue.status === 422
       )
-        await readOutline();
+        await checkBeforeAdopting();
       if (issue.status === 0) {
         const refreshed = await active.refetch();
-        if (refreshed.data?.[0]) {
+        const adopted = refreshed.data?.[0];
+        if (adopted) {
+          setReceipt({ id: adopted.id, readAt: Date.now() });
           setConfirm(false);
           void refreshAdoption(cache, projectId);
         }
@@ -260,7 +279,9 @@ export function ArrangeResult({
             </QuietAction>
           }
         >
-          {t("assist:optionAdopted")}
+          {adoptedElsewhere
+            ? t("assist:arrangeAdoptedElsewhere")
+            : t("assist:optionAdopted")}
         </Notice>
       ) : (
         <>
@@ -269,7 +290,7 @@ export function ArrangeResult({
               className={styles.changeSummary}
               aria-label={t("assist:arrangeChangedTitle")}
             >
-              {moves
+              {proposals
                 .filter((move) => preview.refused.has(moveKey(move)))
                 .map((move) => {
                   const key = moveKey(move);
@@ -361,6 +382,7 @@ export function ArrangeResult({
               row={(move) => {
                 const key = moveKey(move);
                 const title = "gap" in move ? move.title : name(key);
+                const placement = preview.placedMoves.get(key) ?? move;
                 return (
                   <li key={key}>
                     <label>
@@ -383,8 +405,8 @@ export function ArrangeResult({
                         ? t("assist:within", { title: name(move.parent_id) })
                         : t("assist:topLevel")}{" "}
                       ·{" "}
-                      {move.after_id
-                        ? t("assist:after", { title: name(move.after_id) })
+                      {placement.after_id
+                        ? t("assist:after", { title: name(placement.after_id) })
                         : t("assist:atStart")}
                     </p>
                     <p lang={language}>
@@ -444,7 +466,14 @@ export function ArrangeResult({
       )}
       {!id && active.isPending && <LoadingState />}
       {!id && active.error && (
-        <Notice tone="warning">{active.error.message}</Notice>
+        <ErrorState
+          message={active.error.message}
+          retry={() => void active.refetch()}
+          heading="h3"
+        />
+      )}
+      {!id && preview.refused.size === 0 && preview.placedMoves.size === 0 && (
+        <Notice tone="warning">{t("assist:arrangeSelectMove")}</Notice>
       )}
       <ItemControls
         projectId={projectId}
@@ -456,13 +485,16 @@ export function ArrangeResult({
           item.state !== "dismissed" && (
             <PrimaryAction
               disabled={
-                !draft.ready || !active.isSuccess || preview.refused.size > 0
+                !draft.ready ||
+                !active.isSuccess ||
+                preview.refused.size > 0 ||
+                preview.placedMoves.size === 0
               }
               onClick={() => {
                 setError(undefined);
                 setLatest(undefined);
                 setConfirm(true);
-                void readOutline();
+                void checkBeforeAdopting();
               }}
             >
               {t("assist:adopt")}
@@ -470,7 +502,7 @@ export function ArrangeResult({
           )
         }
       />
-      {confirm && (
+      {confirm && !id && (
         <ConfirmDialog
           open
           title={t("assist:arrangeConfirm")}
@@ -482,6 +514,7 @@ export function ArrangeResult({
           busy={checking}
           confirmDisabled={
             preview.refused.size > 0 ||
+            preview.placedMoves.size === 0 ||
             (error !== undefined && error.code !== "assist.outline_changed")
           }
         >
@@ -505,6 +538,9 @@ export function ArrangeResult({
           )}
           {preview.refused.size > 0 && (
             <Notice tone="warning">{t("assist:arrangeRefused")}</Notice>
+          )}
+          {preview.refused.size === 0 && preview.placedMoves.size === 0 && (
+            <Notice tone="warning">{t("assist:arrangeSelectMove")}</Notice>
           )}
           <p>{t("assist:adoptionUndoHelp")}</p>
         </ConfirmDialog>

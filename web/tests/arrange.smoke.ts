@@ -136,6 +136,12 @@ test("compares, adopts and undoes an ordering while protecting a changed piece",
   await expect(
     changes.getByText(labels.arrangePieceChanged, { exact: false }),
   ).toBeVisible();
+  await expect(
+    proposed.locator("..").getByText("是谁拿走了旧船票"),
+  ).toBeVisible();
+  await expect(changes.getByText(labels.arrangeNeighbourMissing)).toHaveCount(
+    0,
+  );
   await capture("changed-piece");
   await page.getByRole("checkbox", { name: "到船铺认票" }).uncheck();
   await expect(
@@ -145,6 +151,23 @@ test("compares, adopts and undoes an ordering while protecting a changed piece",
         .replace("{{gaps}}", "1"),
     ),
   ).toBeVisible();
+  const remaining = page.getByRole("checkbox").filter({ checked: true });
+  const selected = await remaining.all();
+  for (const checkbox of selected.reverse()) await checkbox.uncheck();
+  await expect(page.getByText(labels.arrangeSelectMove)).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: labels.adopt, exact: true }),
+  ).toBeDisabled();
+  await page.getByRole("checkbox", { name: first.title }).check();
+  await page.getByRole("checkbox", { name: "是谁拿走了旧船票" }).check();
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  await other.getByRole("checkbox", { name: "到船铺认票" }).uncheck();
+  const otherAdopt = other.getByRole("button", {
+    name: labels.adopt,
+    exact: true,
+  });
+  await expect(otherAdopt).toBeEnabled();
   await page.getByRole("button", { name: labels.adopt, exact: true }).click();
   const confirm = page.getByRole("dialog");
   await expect(
@@ -157,6 +180,12 @@ test("compares, adopts and undoes an ordering while protecting a changed piece",
     .getByRole("button", { name: labels.adopt, exact: true })
     .click();
   await page.getByRole("button", { name: labels.undoReview }).click();
+  await otherAdopt.click();
+  await expect(other.getByText(labels.arrangeAdoptedElsewhere)).toBeVisible();
+  await expect(
+    other.getByRole("button", { name: labels.undoReview }),
+  ).toBeVisible();
+  await other.close();
   const adoption = page.getByRole("button", {
     name: labels.undoAdoption,
     exact: true,

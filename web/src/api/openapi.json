@@ -477,6 +477,7 @@
               "$ref": "#/components/schemas/Move"
             },
             "maxItems": 500,
+            "minItems": 1,
             "title": "Moves",
             "type": "array"
           }
