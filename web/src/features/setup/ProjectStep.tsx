@@ -24,6 +24,7 @@ function ImportProject({
   const { t } = useTranslation();
   const api = useApi();
   const form = useSetupForm();
+  const [file, setFile] = useState<File>();
   const id = useId();
   return (
     <Dialog
@@ -48,7 +49,7 @@ function ImportProject({
             form={id}
             type="submit"
             className={styles.primary}
-            disabled={form.busy}
+            disabled={form.busy || !file}
           >
             {t("setup:import")}
           </button>
@@ -59,9 +60,8 @@ function ImportProject({
         id={id}
         className={styles.fields}
         {...form.events}
-        onSubmit={form.submit(async (values) => {
-          const file = values.get("bundle");
-          if (!(file instanceof File) || !file.name) return;
+        onSubmit={form.submit(async () => {
+          if (!file) return false;
           try {
             const { data } = await api.POST("/api/projects/import", {
               headers: { "Content-Type": "application/json" },
@@ -84,6 +84,7 @@ function ImportProject({
               accept=".json,application/json"
               required
               disabled={form.busy}
+              onChange={(event) => setFile(event.currentTarget.files?.[0])}
             />
           )}
         />

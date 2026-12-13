@@ -18,14 +18,14 @@ type Step = "account" | "key" | "project";
 const steps = ["account", "key", "project"] as const;
 const markers = ["①", "②", "③"];
 
-function Progress({ step, skippedKey }: { step: Step; skippedKey: boolean }) {
+function Progress({ step, skippedKey }: { step?: Step; skippedKey: boolean }) {
   const { t } = useTranslation();
   const labels = [
     t("setup:accountStep"),
     t("setup:keyStep"),
     t("setup:projectStep"),
   ];
-  const current = steps.indexOf(step);
+  const current = step ? steps.indexOf(step) : -1;
   return (
     <ol
       className={styles.progress}
@@ -89,20 +89,22 @@ function SetupScreen({
   const step = user
     ? (active ?? (key.data === false ? "key" : "project"))
     : "account";
-  useEffect(() => {
-    title.current?.focus();
-  }, [step]);
-  if (user && !active && key.data === true && project.data === true)
-    return <Navigate to="/projects" replace />;
-
   const failure = key.error ?? project.error;
   const unavailable =
     user && !active && failure instanceof ApiError ? failure : undefined;
   const waiting = Boolean(
     user && !active && !unavailable && (key.isPending || project.isPending),
   );
-  const heading =
-    step === "account"
+  const loadingOrFailed = waiting || Boolean(unavailable);
+  useEffect(() => {
+    title.current?.focus();
+  }, [step, loadingOrFailed]);
+  if (user && !active && key.data === true && project.data === true)
+    return <Navigate to="/projects" replace />;
+
+  const heading = loadingOrFailed
+    ? t("setup:progress")
+    : step === "account"
       ? t("setup:accountTitle")
       : step === "key"
         ? t("setup:keyTitle")
@@ -116,7 +118,10 @@ function SetupScreen({
   return (
     <>
       <AccountHeader>
-        <Progress step={step} skippedKey={skippedKey} />
+        <Progress
+          step={loadingOrFailed ? undefined : step}
+          skippedKey={skippedKey}
+        />
       </AccountHeader>
       <main id="main" className={paper.setup}>
         <section className={paper.panel}>
@@ -124,7 +129,7 @@ function SetupScreen({
             <h1 ref={title} tabIndex={-1}>
               {heading}
             </h1>
-            <p>{description}</p>
+            {!loadingOrFailed && <p>{description}</p>}
             <img className={paper.art} src="/assets/lighthouse.svg" alt="" />
           </div>
           <div className={styles.content}>

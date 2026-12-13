@@ -208,7 +208,7 @@ it("lets an existing account dismiss the offer and resume project setup without 
     await screen.findByRole("heading", { name: "First project" }),
   ).toBeVisible();
   await author.click(
-    screen.getByRole("button", { name: "Import project file" }),
+    await screen.findByRole("button", { name: "Import project file" }),
   );
   const dialog = within(screen.getByRole("dialog"));
   const importRequest = vi.fn(async ({ request }: { request: Request }) => {

@@ -10,15 +10,26 @@ test("starts in an empty installation and creates the first outline node", async
 }) => {
   const origin = process.env.INKSTAGE_SETUP_SMOKE_ORIGIN;
   const token = process.env.INKSTAGE_SETUP_SMOKE_TOKEN;
-  const email = process.env.INKSTAGE_SMOKE_EMAIL;
+  const email = "xiao.cen@example.test";
   const password = process.env.INKSTAGE_SMOKE_PASSWORD;
-  if (!origin || !token || !email || !password)
+  if (!origin || !token || !password)
     throw new Error("First-run smoke fixtures are unavailable.");
   const output = process.env.INKSTAGE_SETUP_SCREENSHOTS;
   if (output) await mkdir(output, { recursive: true });
 
   async function capture(name: string) {
     if (output) await page.screenshot({ path: join(output, name + ".png") });
+  }
+
+  async function chooseInterface(locale: "en" | "zh-CN", heading: string) {
+    const response = await page.request.patch(origin + "/api/me", {
+      data: { locale },
+    });
+    expect(response.status()).toBe(200);
+    await page.reload();
+    await expect(
+      page.getByRole("heading", { name: heading, exact: true }),
+    ).toBeVisible();
   }
 
   const violations: string[] = [];
@@ -51,6 +62,7 @@ test("starts in an empty installation and creates the first outline node", async
   await capture("zh-account");
   if (output) {
     await page.setViewportSize({ width: 1366, height: 768 });
+    await capture("zh-account-1366");
     await page.getByLabel("界面语言").selectOption("en");
     await expect(
       page.getByRole("heading", { name: "Create your account" }),
@@ -69,6 +81,14 @@ test("starts in an empty installation and creates the first outline node", async
   const authenticated = await page.request.get(origin + "/api/auth/me");
   expect(authenticated.status()).toBe(200);
   if (output) {
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await chooseInterface("en", "Add a model key");
+    await capture("en-model-key");
+    await chooseInterface("zh-CN", "添加模型密钥");
+    await page.getByLabel("服务").selectOption("openai_compatible");
+    await page.getByLabel("接口地址").fill("https://models.example.test/v1");
+    await capture("zh-compatible-key");
+    await page.setViewportSize({ width: 1920, height: 1080 });
     await page.getByLabel("服务").selectOption({ label: "OpenAI" });
     await page.getByLabel("模型密钥").fill("invented-setup-smoke-key");
     await page.getByLabel("快档模型").fill("sample-fast");
@@ -104,6 +124,9 @@ test("starts in an empty installation and creates the first outline node", async
     await page.getByRole("button", { name: "保存并测试" }).click();
     await expect(page.getByText(/请检查模型名/u)).toBeVisible();
     await capture("zh-model-results");
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await capture("zh-model-results-1366");
+    await page.setViewportSize({ width: 1920, height: 1080 });
     await page.unroute(endpoint);
     await page.getByRole("button", { name: "下一步" }).press("Enter");
   } else {
@@ -115,6 +138,16 @@ test("starts in an empty installation and creates the first outline node", async
     page.getByRole("heading", { name: "第一个项目", exact: true }),
   ).toBeVisible();
   const projectName = page.getByLabel("项目名称");
+  if (output) {
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await chooseInterface("en", "First project");
+    await page.getByLabel("Project name").fill("纸桥来信");
+    await capture("en-first-project");
+    await chooseInterface("zh-CN", "第一个项目");
+    await projectName.fill("纸桥来信");
+    await capture("zh-first-project-1366");
+    await page.setViewportSize({ width: 1920, height: 1080 });
+  }
   await projectName.fill("纸桥来信");
   await capture("zh-first-project");
   if (output) {

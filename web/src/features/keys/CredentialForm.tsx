@@ -665,6 +665,7 @@ export function CredentialForm({
                 tier={tier}
                 model={testModels[tier]}
                 result={result}
+                compact={setup}
               />
             )
           );

@@ -44,16 +44,19 @@ export function ResultRow({
   model,
   result,
   id,
+  compact,
 }: {
   tier: Tier;
   model: string;
   result: TestResult;
   id: string;
+  compact?: boolean;
 }) {
   const { t } = useTranslation();
   return (
     <div id={id}>
       <Notice
+        density={compact ? "compact" : undefined}
         tone={
           result.state === "failed"
             ? "warning"

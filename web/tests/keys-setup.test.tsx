@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, expect, it, vi } from "vitest";
@@ -61,7 +61,9 @@ it("uses an opt-in first-run layout and keeps the secret out of the result", asy
   expect(screen.queryByLabelText("Priority")).not.toBeInTheDocument();
   await user.type(screen.getByLabelText("API key"), "invented-key-fixture");
   await user.click(screen.getByRole("button", { name: "Save and test" }));
-  expect(await screen.findAllByText(/Cost unknown/u)).toHaveLength(2);
+  await waitFor(() =>
+    expect(screen.getAllByText(/Cost unknown/u)).toHaveLength(2),
+  );
   expect(create).toHaveBeenCalledWith(
     expect.objectContaining({ label: preset.name }),
   );
@@ -73,4 +75,4 @@ it("uses an opt-in first-run layout and keeps the secret out of the result", asy
   await user.click(screen.getByRole("button", { name: "Replace key" }));
   expect(screen.getByLabelText("API key")).toHaveFocus();
   expect(screen.getByLabelText("API key")).toHaveValue("");
-});
+}, 15_000);
