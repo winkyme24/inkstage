@@ -48,6 +48,7 @@ export function NodeSelection({
         "/api/projects/{project_id}/outline/nodes",
         {
           params: { path: { project_id: projectId } },
+          parseAs: "json",
           signal,
         },
       );
