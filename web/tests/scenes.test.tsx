@@ -6,8 +6,11 @@ import { http, HttpResponse } from "msw";
 import { expect, it, vi } from "vitest";
 import type { components } from "../src/api/schema";
 import "../src/features/scenes/scenes.route";
+import { sceneResource, scopeFor } from "../src/features/scenes/scene-data";
+import { getDraftStore } from "../src/shared/draft-store";
 import {
   accessible,
+  account,
   error,
   mockProject,
   project,
@@ -72,9 +75,7 @@ it("shows loading before the empty scene welcome", async () => {
     }),
   );
   const { container } = await renderWithProviders({ path: route });
-  expect(
-    (await screen.findAllByRole("status", { name: "Loading…" }))[0],
-  ).toBeVisible();
+  expect((await screen.findAllByText("Loading…"))[0]).toBeVisible();
   release();
   expect(
     await screen.findByRole("heading", { name: "Start with a scene" }),
@@ -97,7 +98,7 @@ it("retries a failed scene list load", async () => {
     "Could not load scenes",
   );
   fail = false;
-  await userEvent.click(screen.getByRole("button", { name: /retry/i }));
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(
     await screen.findByRole("heading", { name: sample.title }),
   ).toBeVisible();
@@ -308,4 +309,29 @@ it("writes named style samples using the settings revision", async () => {
   });
   await user.click(screen.getByRole("button", { name: "Save settings" }));
   await waitFor(() => expect(save).toHaveBeenCalledOnce());
+});
+
+it("preserves plan text when saving ends the session", async () => {
+  const scene = { ...sample, id: "session-ended-scene" };
+  fixture([scene]);
+  const write = vi.fn(() =>
+    error(401, "auth.authentication_required", "Sign in again."),
+  );
+  server.use(http.patch(`${endpoint}/${scene.id}`, write));
+  const user = userEvent.setup();
+  await renderWithProviders({ path: `${route}/${scene.id}` });
+  const notes = await screen.findByRole("textbox", {
+    name: "Notes for this scene",
+  });
+  fireEvent.change(notes, { target: { value: "The window was left ajar." } });
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(write).toHaveBeenCalledOnce());
+  await screen.findByRole("button", { name: "Sign in" });
+  const store = await getDraftStore();
+  const draft = store.list(
+    account.id,
+    scopeFor(account.id, project.id, sceneResource, scene.id),
+  )[0]!;
+  expect(draft.fields.notes).toBe("The window was left ajar.");
+  expect(store.isStored(draft)).toBe(true);
 });

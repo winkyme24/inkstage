@@ -55,6 +55,10 @@ async function screenshot(page: Page, name: string) {
   await page.screenshot({ path: join(folder, name + ".png") });
 }
 
+test.afterEach(async ({ page }) => {
+  await page.request.patch("/api/me", { data: { locale: "en" } });
+});
+
 for (const locale of ["en", "zh-CN"] as const) {
   test(`plans scenes and saves writing settings in ${locale}`, async ({
     page,
