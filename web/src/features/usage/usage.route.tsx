@@ -38,11 +38,15 @@ function MonthlyTables({
 }: {
   summary: components["schemas"]["MonthlyUsage"];
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const chinese = i18n.resolvedLanguage === "zh-CN";
   return (
     <div className={styles.tables}>
       <DataTable
         caption={t("usage:byKey")}
+        captionStyle="section"
+        rowHeaderWeight="normal"
+        verticalAlign="middle"
         empty={t("usage:noUsageForMonth")}
         rows={summary.credentials}
         rowId={(row) => row.credential_id}
@@ -51,18 +55,21 @@ function MonthlyTables({
             id: "key",
             label: t("usage:key"),
             kind: "rowHeader",
+            widthPercent: chinese ? 25 : 28,
             cell: (row) => row.label,
           },
           {
             id: "cost",
-            label: t("usage:cost"),
-            kind: "number",
+            label: t("usage:monthCost"),
             cell: (row) => <UsageCost totals={row} />,
           },
         ]}
       />
       <DataTable
         caption={t("usage:byModel")}
+        captionStyle="section"
+        rowHeaderWeight="normal"
+        verticalAlign="middle"
         empty={t("usage:noUsageForMonth")}
         rows={summary.models}
         rowId={(row) => JSON.stringify([row.provider, row.model])}
@@ -71,16 +78,17 @@ function MonthlyTables({
             id: "model",
             label: t("usage:model"),
             kind: "rowHeader",
+            widthPercent: chinese ? 42 : 38,
             cell: (row) => (
               <>
-                {t(`common:codes.Provider.${row.provider}`)} · {row.model}
+                {t(`common:codes.Provider.${row.provider}`)} ·{" "}
+                <span className={styles.modelIdentifier}>{row.model}</span>
               </>
             ),
           },
           {
             id: "cost",
-            label: t("usage:cost"),
-            kind: "number",
+            label: t("usage:monthCost"),
             cell: (row) => <UsageCost totals={row} />,
           },
         ]}
@@ -138,11 +146,18 @@ function ActionHistory() {
 
   return (
     <section aria-labelledby="usage-actions" className={styles.history}>
-      <h2 id="usage-actions">{t("usage:actions")}</h2>
+      <div className={styles.historyHeading}>
+        <h2 className={styles.historyTitle} id="usage-actions">
+          {t("usage:actions")}
+        </h2>
+        <span>{t("usage:allMonths")}</span>
+        <span>{t("usage:localTime")}</span>
+      </div>
       {actionId &&
         (query.error || rows?.every((action) => action.id !== actionId)) && (
           <CollapsibleSection
             title={t("usage:selectedAction")}
+            emphasis
             open
             onOpenChange={() => select()}
           >
@@ -168,16 +183,15 @@ function ActionHistory() {
             return (
               <li key={action.id}>
                 <CollapsibleSection
-                  title={actionName(action.type)}
+                  title={date.format(new Date(action.created_at))}
+                  emphasis
                   summary={
                     <span className={styles.actionFacts}>
-                      <time dateTime={action.created_at}>
-                        {date.format(new Date(action.created_at))}
-                      </time>
+                      <span>{actionName(action.type)}</span>
                       <span>
                         {t(`common:codes.ActionStatus.${action.status}`)}
                       </span>
-                      <span>
+                      <span className={styles.actionCost}>
                         <UsageCost totals={action} />
                       </span>
                     </span>
@@ -230,14 +244,14 @@ function UsageScreen() {
     <AccountPage
       title={t("usage:title")}
       actions={
-        <>
+        <div className={styles.monthHeader}>
           <UsageMonth value={month} onChange={setMonth} />
           {summary.data && !summary.error && (
             <output className={styles.monthTotal}>
               {t("usage:monthTotal")} <UsageCost totals={summary.data} />
             </output>
           )}
-        </>
+        </div>
       }
     >
       {summary.error ? (

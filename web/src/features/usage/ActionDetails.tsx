@@ -6,6 +6,7 @@ import { ErrorState, LoadingState } from "../../shared/RegionStates";
 import { useApi } from "../../shell/api-context";
 import { usageKeys } from "./keys";
 import { Money } from "./UsageCost";
+import styles from "./Usage.module.css";
 
 type Call = components["schemas"]["UsageCall"];
 
@@ -14,8 +15,12 @@ function Quantities({ call }: { call: Call }) {
   if (!call.usage_reported) return t("usage:notReported");
   if (!call.usage.length) return t("usage:noQuantities");
   const number = new Intl.NumberFormat(i18n.language);
+  const paired =
+    call.usage.length === 2 &&
+    call.usage[0]?.unit === "token_in" &&
+    call.usage[1]?.unit === "token_out";
   return (
-    <div>
+    <div className={paired ? styles.pairedQuantities : undefined}>
       {call.usage.map((line) => (
         <div key={line.unit}>
           {t("usage:quantity", {
@@ -77,6 +82,9 @@ export function ActionDetails({ actionId }: { actionId: string }) {
   return (
     <DataTable
       caption={t("usage:attempts")}
+      captionStyle="hidden"
+      rowHeaderWeight="normal"
+      verticalAlign="middle"
       empty={t("usage:noAttempts")}
       rows={query.data.calls}
       rowId={(call) => call.id}
@@ -87,7 +95,8 @@ export function ActionDetails({ actionId }: { actionId: string }) {
           kind: "rowHeader",
           cell: (call) => (
             <>
-              {t(`common:codes.Provider.${call.provider}`)} · {call.model}
+              {t(`common:codes.Provider.${call.provider}`)} ·{" "}
+              <span className={styles.modelIdentifier}>{call.model}</span>
             </>
           ),
         },
@@ -115,7 +124,6 @@ export function ActionDetails({ actionId }: { actionId: string }) {
         {
           id: "cost",
           label: t("usage:cost"),
-          kind: "number",
           cell: (call) => <AttemptCost call={call} />,
         },
       ]}

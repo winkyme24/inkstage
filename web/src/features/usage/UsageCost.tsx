@@ -17,7 +17,11 @@ export function UsageCost({ totals }: { totals: Totals }) {
   const { known_cost_usd: known, unknown_cost_calls: count } = totals;
   const amount = t("usage:amount", { amount: known });
   const calls = new Intl.NumberFormat(i18n.language).format(count);
-  return count > 0 && /^0(?:\.0+)?$/u.test(known)
-    ? t("usage:unknownCalls", { count, calls })
-    : t("usage:mixedCost", { count, calls, amount });
+  return (
+    <span className={styles.costPhrase}>
+      {count > 0 && /^0(?:\.0+)?$/u.test(known)
+        ? t("usage:unknownCalls", { count, calls })
+        : t("usage:mixedCost", { count, calls, amount })}
+    </span>
+  );
 }

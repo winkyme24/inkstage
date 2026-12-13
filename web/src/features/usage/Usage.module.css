@@ -9,6 +9,23 @@
   flex-wrap: wrap;
 }
 
+.actionCost {
+  margin-inline-start: var(--space-4);
+  color: var(--color-action);
+  font-size: var(--text-control);
+}
+
+.pairedQuantities {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.pairedQuantities > :first-child::after {
+  margin-inline-start: var(--space-1);
+  content: "/";
+}
+
 .year {
   inline-size: var(--pattern-field-size);
 }
@@ -23,8 +40,19 @@
   font: inherit;
 }
 
+.monthHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--pattern-heading-gap);
+}
+
 .monthTotal {
-  color: var(--color-text-muted);
+  color: var(--color-text);
+  font-size: var(--pattern-table-text);
+  font-weight: var(--weight-strong);
+  line-height: var(--leading-body);
   overflow-wrap: anywhere;
 }
 
@@ -32,15 +60,55 @@
   overflow-wrap: anywhere;
 }
 
+.costPhrase {
+  word-break: keep-all;
+}
+
 .tables {
   display: grid;
   grid-template-columns: var(--pattern-editor-columns);
   align-items: start;
-  gap: var(--space-4);
+  gap: var(--pattern-section-top);
+}
+
+.modelIdentifier {
+  display: inline-block;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
 }
 
 .history {
-  margin-block: var(--space-5);
+  margin-block: var(--pattern-section-top) var(--space-0);
+}
+
+.historyHeading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-icon);
+  margin-block-end: var(--pattern-section-after);
+  color: var(--color-text-muted);
+  font-size: var(--text-result);
+}
+
+.historyHeading .historyTitle {
+  display: flex;
+  align-items: center;
+  gap: var(--pattern-editor-meta-gap);
+  margin: var(--space-0);
+  color: var(--color-action);
+  font-family: var(--font-body);
+  font-size: var(--pattern-section-title);
+  font-weight: var(--weight-strong);
+  line-height: var(--leading-heading);
+}
+
+.historyTitle::before {
+  content: "";
+  flex: none;
+  inline-size: var(--border-field-marker);
+  block-size: var(--pattern-section-title);
+  background: var(--color-field-marker);
 }
 
 .actions {
@@ -52,5 +120,13 @@
 @media (--breakpoint-stacked) {
   .month {
     flex-wrap: wrap;
+  }
+
+  .monthHeader {
+    justify-content: flex-start;
+  }
+
+  .actionCost {
+    margin-inline-start: var(--space-0);
   }
 }

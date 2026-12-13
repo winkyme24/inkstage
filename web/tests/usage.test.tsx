@@ -189,6 +189,20 @@ describe("usage", () => {
         name: en ? "By model" : "按模型",
       });
       expect(
+        within(model).getByRole("columnheader", {
+          name: en ? "This month's cost" : "本月费用",
+        }),
+      ).toBeVisible();
+      const historyRegion = screen.getByRole("region", {
+        name: en ? "Action history" : "操作记录",
+      });
+      expect(
+        within(historyRegion).getByText(en ? "All months" : "全部月份"),
+      ).toBeVisible();
+      expect(
+        within(historyRegion).getByText(en ? "Local time" : "本地时间"),
+      ).toBeVisible();
+      expect(
         within(model)
           .getAllByRole("rowheader")
           .map((cell) => cell.textContent),
