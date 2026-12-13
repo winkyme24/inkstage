@@ -18,6 +18,7 @@ export function ConflictDialog({
   keepMine,
   keepCurrent,
   deleted,
+  title,
   note,
   lang,
 }: {
@@ -26,6 +27,7 @@ export function ConflictDialog({
   keepMine: () => Promise<void>;
   keepCurrent?: () => void | Promise<void>;
   deleted?: { title: string; description: string; restoreLabel: string };
+  title?: string;
   note?: string;
   lang?: string;
 }) {
@@ -74,7 +76,7 @@ export function ConflictDialog({
       wide
       busy={busy}
       initialFocus={cancel}
-      title={deleted?.title ?? t("drafts:conflict")}
+      title={deleted?.title ?? title ?? t("drafts:conflict")}
       description={deleted?.description ?? t("drafts:conflictHelp")}
       onOpenChange={(open) => {
         if (!open) onClose();

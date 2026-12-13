@@ -1,3 +1,5 @@
+@import "../../styles/breakpoints.css";
+
 .work {
   display: flex;
   flex-direction: column;
@@ -15,6 +17,12 @@
   overflow: auto;
 }
 
+@media (--breakpoint-form-labels) {
+  .treePane {
+    max-block-size: calc((100dvh - var(--size-header)) / 3);
+  }
+}
+
 .heading,
 .controls {
   display: flex;
@@ -24,6 +32,7 @@
   gap: var(--space-2);
 }
 
+.heading h1,
 .heading h2,
 .heading h3 {
   margin: var(--space-0);
@@ -32,7 +41,7 @@
 }
 
 .controls {
-  justify-content: end;
+  justify-content: start;
   padding-block-start: var(--space-2);
 }
 

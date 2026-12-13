@@ -63,9 +63,9 @@ export function LookExample({ english }: { english: boolean }) {
                   <>
                     <h2>{project.name}</h2>
                     <CoverSwitch visible={cover} onChange={setCover} />
-                    <p>
+                    <p className="look-card">
                       <CardStamp>{label("河", "R")}</CardStamp>
-                      {label("渡船", "Ferry")}
+                      <strong>{label("渡船", "Ferry")}</strong>
                     </p>
                   </>
                 }

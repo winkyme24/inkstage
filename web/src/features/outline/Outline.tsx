@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../api/errors";
-import { PrimaryAction } from "../../shared/Actions";
+import { PrimaryAction, QuietAction } from "../../shared/Actions";
 import { ActionMenu } from "../../shared/ActionMenu";
 import { Notice } from "../../shared/Notice";
 import {
@@ -18,7 +18,7 @@ import {
   FoldingDetails,
 } from "../../shared/VisualPieces";
 import { getDraftStore } from "../../shared/draft-store";
-import type { DraftStore } from "../../shared/draft-store";
+import type { Draft, DraftStore } from "../../shared/draft-store";
 import { useApi } from "../../shell/api-context";
 import { useProject } from "../../shell/project-context";
 import { useSignedInUser } from "../../shell/user-context";
@@ -26,7 +26,13 @@ import { NodeEditor } from "./NodeEditor";
 import { OutlineTree, rowId } from "./OutlineTree";
 import type { EditTarget } from "./OutlineTree";
 import { outlineKeys } from "./keys";
-import { loadNode, nodeScope, pathFor, states } from "./outline-data";
+import {
+  loadNode,
+  nodeResource,
+  nodeScope,
+  pathFor,
+  states,
+} from "./outline-data";
 import type { Editable, NodeDetail, TreeNode } from "./outline-data";
 import { OutlineTrash } from "./OutlineTrash";
 import { StructureDialog } from "./StructureDialog";
@@ -126,6 +132,7 @@ export function Outline() {
   const view = useRef(readPosition(key));
   const [closed, setClosed] = useState(() => new Set(view.current.collapsed));
   const [store, setStore] = useState<DraftStore>();
+  const [draftIssues, setDraftIssues] = useState<Draft[]>([]);
   const [editIntent, setEditIntent] = useState<{
     id: string;
     target: EditTarget;
@@ -207,6 +214,32 @@ export function Outline() {
   useEffect(() => {
     void getDraftStore().then(setStore);
   }, []);
+  useEffect(() => {
+    if (!store) return;
+    function inspect() {
+      if (!store) return;
+      setDraftIssues(
+        store
+          .list(account.id)
+          .filter(
+            (draft) =>
+              draft.tabId === store.tabId &&
+              draft.scope.projectId === project.id &&
+              draft.scope.resource === nodeResource &&
+              (draft.failed || draft.retryRequired || !store.isStored(draft)),
+          ),
+      );
+    }
+    inspect();
+    return store.subscribe(({ draft }) => {
+      if (
+        draft.scope.accountId === account.id &&
+        draft.scope.projectId === project.id &&
+        draft.scope.resource === nodeResource
+      )
+        inspect();
+    });
+  }, [account.id, project.id, store]);
   useEffect(() => {
     if (!tree.data || !selected) return;
     view.current.node = selected;
@@ -593,6 +626,7 @@ export function Outline() {
           language={project.writing_language}
           shortcut={shortcut}
           range={interval}
+          failed={draftIssues.map(({ scope }) => scope.resourceId)}
         />
       ) : null}
       {tree.data && (
@@ -618,6 +652,7 @@ export function Outline() {
               select={select}
               language={project.writing_language}
               shortcut={shortcut}
+              failed={draftIssues.map(({ scope }) => scope.resourceId)}
             />
           )}
         </section>
@@ -839,6 +874,21 @@ export function Outline() {
                 </>
               }
             >
+              {draftIssues.some(
+                ({ scope }) => scope.resourceId !== selected,
+              ) && (
+                <Notice tone="warning">
+                  {draftIssues
+                    .filter(({ scope }) => scope.resourceId !== selected)
+                    .map(({ scope, title, version }) => (
+                      <p key={version}>
+                        <QuietAction onClick={() => select(scope.resourceId)}>
+                          {t("outline:failedNode", { title })}
+                        </QuietAction>
+                      </p>
+                    ))}
+                </Notice>
+              )}
               {nodeRegion()}
             </FoldingDetails>
           </div>
