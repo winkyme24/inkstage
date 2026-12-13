@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Literal
 from uuid import UUID
 
 if TYPE_CHECKING:
-    from app.outputs.contracts import NumberNotice
+    from app.outputs.contracts import HeadingKind, NumberNotice
 
 _DIGITS = "零一二三四五六七八九"
 _SMALL = {"十": 10, "百": 100, "千": 1000}
@@ -50,7 +50,7 @@ def chinese_number(number: int) -> str:
     return "".join(sections)
 
 
-def _number_token(heading: str, kind: Literal["chapter", "volume"]) -> str | None:
+def _number_token(heading: str, kind: HeadingKind) -> str | None:
     start = heading.lstrip()
     prefix = kind == "volume" and start.startswith(("卷", "部"))
     if not prefix and not start.startswith("第"):
@@ -63,7 +63,7 @@ def _number_token(heading: str, kind: Literal["chapter", "volume"]) -> str | Non
             break
         end += 1
     if not prefix:
-        suffixes = "章回节集" if kind == "chapter" else "卷部"
+        suffixes = {"chapter": "章回节集", "episode": "集", "volume": "卷部"}[kind]
         ending = start[end:]
         if not ending or ending[0] not in suffixes or ending.startswith(_NON_HEADINGS):
             return None
@@ -123,14 +123,14 @@ def _parse_number(token: str) -> int | None:
     return total + section + (digit or 0) or None
 
 
-def authored_number(heading: str, kind: Literal["chapter", "volume"]) -> int | None:
+def authored_number(heading: str, kind: HeadingKind) -> int | None:
     token = _number_token(heading, kind)
     return _parse_number(token) if token is not None else None
 
 
 @dataclass
 class HeadingCounter:
-    kind: Literal["chapter", "volume"]
+    kind: HeadingKind
     word: str
     numerals: Literal["chinese", "arabic"]
     next_number: int

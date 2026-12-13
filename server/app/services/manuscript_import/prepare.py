@@ -9,8 +9,10 @@ from app.core.errors import AppError
 from app.core.user_text import STORED_TEXT
 from app.services.manuscript_import.data import (
     ManuscriptPreview,
+    PlannedFrontMatter,
     PlannedScene,
     Prepared,
+    characters,
 )
 from app.services.manuscript_import.reader_data import (
     ImportReport,
@@ -90,11 +92,25 @@ def prepare(
                 parts=parts[chapter.entry_id],
                 position=position,
                 place=chapter.place,
+                characters=characters(chapter.text),
             )
         )
+    front_ids = {
+        entry.id
+        for entry in upload.choices.entries
+        if entry.placement == "front_matter"
+    }
     preview = ManuscriptPreview(
         import_id=uuid5(NAMESPACE_OID, token),
         scenes=scenes,
+        front_matter=[
+            PlannedFrontMatter(entry_id=entry.id, characters=characters(text))
+            for entry, text in zip(
+                (entry for entry in entries if entry.id in front_ids),
+                front,
+                strict=True,
+            )
+        ],
         kind=manuscript.kind,
         encoding=manuscript.encoding,
         sample=manuscript.sample,

@@ -22,6 +22,14 @@ class PlannedScene(StrictFields):
     parts: int
     position: int
     place: SourcePlace
+    characters: int
+    book_heading: str | None = None
+    book_volume: str | None = None
+
+
+class PlannedFrontMatter(StrictFields):
+    entry_id: int
+    characters: int
 
 
 class ManuscriptImportSummary(StrictFields):
@@ -37,6 +45,7 @@ class ManuscriptImportSummary(StrictFields):
 class ManuscriptPreview(StrictFields):
     import_id: UUID
     scenes: list[PlannedScene]
+    front_matter: list[PlannedFrontMatter]
     kind: ManuscriptKind
     encoding: ManuscriptEncoding | None
     sample: list[str]

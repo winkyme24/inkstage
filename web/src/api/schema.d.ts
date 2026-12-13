@@ -1911,6 +1911,16 @@ export interface components {
         Digest: string;
         /** @enum {string} */
         DoubtfulHeadings: "auto" | "heading" | "text";
+        /** DoubtfulScreenplayLines */
+        DoubtfulScreenplayLines: {
+            /** Lines */
+            lines: number[];
+            /**
+             * Scene Id
+             * Format: uuid
+             */
+            scene_id: string;
+        };
         /** DraftResponse */
         DraftResponse: {
             /** Parent Ids */
@@ -2411,7 +2421,7 @@ export interface components {
             part: components["schemas"]["HeadingSourcePart"];
         };
         /** @enum {string} */
-        HeadingKind: "chapter" | "volume";
+        HeadingKind: "chapter" | "volume" | "episode";
         /** @enum {string} */
         HeadingNumberIssue: "repeated" | "skipped" | "unreadable";
         /** @enum {string} */
@@ -2798,6 +2808,8 @@ export interface components {
             entries: components["schemas"]["EntryPreview"][];
             /** File Hash */
             file_hash: string;
+            /** Front Matter */
+            front_matter: components["schemas"]["PlannedFrontMatter"][];
             /** Heading Candidates */
             heading_candidates: components["schemas"]["HeadingCandidate"][];
             /**
@@ -3167,7 +3179,7 @@ export interface components {
             text_format: components["schemas"]["VersionFormat"];
         };
         /** @enum {string} */
-        OutputInput: "scenes" | "layout";
+        OutputInput: "scenes" | "layout" | "speakers" | "prose_choice";
         /** OutputReport */
         OutputReport: {
             /** Chapters */
@@ -3179,6 +3191,8 @@ export interface components {
             characters: number;
             /** Contents */
             contents?: components["schemas"]["ContentsChapter"][];
+            /** Doubtful Lines */
+            doubtful_lines?: components["schemas"]["DoubtfulScreenplayLines"][];
             /** Draft Differs */
             draft_differs?: string[];
             /** Empty Chapters */
@@ -3193,8 +3207,12 @@ export interface components {
             left_out?: string[];
             /** @default placeholder */
             missing_text: components["schemas"]["MissingText"];
+            /** Not Adapted */
+            not_adapted?: string[];
             /** Not Chosen */
             not_chosen?: string[];
+            /** Prose Changed */
+            prose_changed?: string[];
             /** Punctuation */
             punctuation?: components["schemas"]["PunctuationNotice"][];
             /** Removed Characters */
@@ -3235,8 +3253,21 @@ export interface components {
              */
             placed: boolean;
         };
+        /** PlannedFrontMatter */
+        PlannedFrontMatter: {
+            /** Characters */
+            characters: number;
+            /** Entry Id */
+            entry_id: number;
+        };
         /** PlannedScene */
         PlannedScene: {
+            /** Book Heading */
+            book_heading?: string | null;
+            /** Book Volume */
+            book_volume?: string | null;
+            /** Characters */
+            characters: number;
             /** Entry Id */
             entry_id: number;
             /** Part */
@@ -3561,6 +3592,8 @@ export interface components {
              * Format: uuid
              */
             project_id: string;
+            /** Scene Outcomes */
+            scene_outcomes?: components["schemas"]["ScreenplaySceneOutcome"][];
             /** Session Id */
             session_id: string | null;
             status: components["schemas"]["RunStatus"];
@@ -4126,6 +4159,8 @@ export interface components {
              */
             source_version_id: string;
         };
+        /** @enum {string} */
+        ScreenplayOutcome: "pending" | "running" | "saved" | "unfinished" | "refused" | "empty" | "unavailable" | "failed" | "cancelled" | "interrupted" | "not_started" | "left_out" | "no_room" | "over_budget" | "skipped";
         /** ScreenplayPreview */
         ScreenplayPreview: {
             /** Budget Every Run */
@@ -4144,6 +4179,17 @@ export interface components {
             scenes: components["schemas"]["ScreenplayScenePreview"][];
             /** Skipped Scene Ids */
             skipped_scene_ids: string[];
+        };
+        /** ScreenplaySceneOutcome */
+        ScreenplaySceneOutcome: {
+            outcome: components["schemas"]["ScreenplayOutcome"];
+            /**
+             * Scene Id
+             * Format: uuid
+             */
+            scene_id: string;
+            /** Version Id */
+            version_id?: string | null;
         };
         /** ScreenplayScenePreview */
         ScreenplayScenePreview: {
