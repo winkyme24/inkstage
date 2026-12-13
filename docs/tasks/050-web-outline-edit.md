@@ -9,7 +9,7 @@
 ## Screen contract
 
 - Keep the single `/p/:project` registration with optional `?node=` selection. Retain the project navigation entry `outline`, order 10, label `outline:navigation`, and the `outline` locale namespace.
-- Keep keys in the feature's `keys.ts`: project `outline` for the tree and node detail, and `trash`, `outline` for the recently deleted list.
+- Keep keys in the feature's `keys.ts`. The live outline uses `[projectId, "outline", "tree"]`, full-text filtering uses `[projectId, "outline", "contents"]`, and the editor uses `[projectId, "outline", "node", nodeId]`. Trash pages use `[projectId, "trash", "outline", page]`, and the card picker uses `[projectId, "cards", "outline-picker", query, page]`.
 - Reuse the outline editor, draft store, shared action menu, dialogs, region states and card picker.
 
 ## Scope
