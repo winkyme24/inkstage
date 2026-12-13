@@ -33,6 +33,7 @@ import { selectionFromRun } from "../assist/selectionContext";
 import { ImportedProjectNotice } from "../projects/public";
 import { CreateNodeDialog } from "./CreateNodeDialog";
 import { NodeEditor } from "./NodeEditor";
+import { WrittenAs } from "../scenes/public";
 import { OutlineTree, rowId } from "./OutlineTree";
 import type { EditTarget } from "./OutlineTree";
 import { outlineKeys } from "./keys";
@@ -1122,33 +1123,49 @@ export function Outline() {
       ancestors(tree.data?.unplaced ?? [], selected) ??
       [];
     return (
-      <NodeEditor
-        key={selected}
-        node={node.data}
-        scope={scope}
-        store={store}
-        language={project.writing_language}
-        path={trail.map((parent) => (
-          <span key={parent.id}>
-            <span lang={project.writing_language}>{parent.title}</span>{" "}
-            <span aria-hidden="true">›</span>
-          </span>
-        ))}
-        select={select}
-        editIntent={editIntent?.id === selected ? editIntent : undefined}
-        actions={(flushDraft) => (
-          <>
-            <QuietAction
-              ref={helpButton}
-              data-outline-editor-action
-              onClick={() => void openHelp(flushDraft)}
-            >
-              {t("assist:help")}
-            </QuietAction>
-            {index.get(selected) && nodeActions(index.get(selected)!)}
-          </>
-        )}
-      />
+      <>
+        <NodeEditor
+          key={selected}
+          node={node.data}
+          scope={scope}
+          store={store}
+          language={project.writing_language}
+          path={trail.map((parent) => (
+            <span key={parent.id}>
+              <span lang={project.writing_language}>{parent.title}</span>{" "}
+              <span aria-hidden="true">›</span>
+            </span>
+          ))}
+          select={select}
+          editIntent={editIntent?.id === selected ? editIntent : undefined}
+          actions={(flushDraft) => (
+            <>
+              <QuietAction
+                ref={helpButton}
+                data-outline-editor-action
+                onClick={() => void openHelp(flushDraft)}
+              >
+                {t("assist:help")}
+              </QuietAction>
+              {index.get(selected) && nodeActions(index.get(selected)!)}
+            </>
+          )}
+        />
+        <WrittenAs
+          key={"written-as:" + selected}
+          nodeId={selected}
+          sceneIds={node.data.scene_ids ?? []}
+          beforeCreate={async () => {
+            const row = index.get(selected);
+            if (row) await prepare(row.node);
+          }}
+          onCreated={() => {
+            void cache.invalidateQueries({
+              queryKey: outlineKeys.all(project.id),
+            });
+          }}
+        />
+      </>
     );
   }
 

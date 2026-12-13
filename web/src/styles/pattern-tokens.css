@@ -34,6 +34,12 @@
   --scene-title-size-large: 40px;
   --scene-tab-height: 43px;
   --scene-tab-border: 3px;
+  --scene-focus-header: 58px;
+  --scene-focus-padding: 10px;
+  --scene-difference-text: #743318;
+  --scene-conflict-font: 18px;
+  --scene-conflict-leading: 1.85;
+  --scene-conflict-stroke: 0.28px;
   --pattern-settings-columns: minmax(0, 1.15fr) minmax(0, 1fr);
   --pattern-settings-rule-inset: 2.5vw;
   --pattern-settings-rule-text: 19px;
@@ -99,7 +105,7 @@
   --pattern-ruled-pen-stroke: 1.5;
   --pattern-ruled-font: clamp(21px, 1.45vw, 25px);
   --pattern-ruled-leading: 2.05;
-  --pattern-ruled-step: 2.05em;
+  --pattern-ruled-step: calc(var(--pattern-ruled-leading) * 1em);
   --pattern-ruled-attachment: local;
   --pattern-ruled-stroke: 0.32px;
   --pattern-ruled-background: repeating-linear-gradient(
@@ -163,6 +169,23 @@
   --pattern-dialog-actions-margin: 20px;
   --pattern-dialog-actions-padding: 17px;
   --pattern-dialog-action-inline: 19px;
+  --scene-compare-list: 285px;
+  --scene-compare-involved: 255px;
+  --scene-compare-single: 780px;
+  --scene-reading-text: 19px;
+  --scene-reading-text-wide: 20px;
+  --scene-reading-leading: 1.95;
+  --scene-reading-stroke: 0.3px;
+  --scene-reading-button: 29px;
+  --scene-reading-button-border: #97878e;
+  --scene-reading-target: 36px;
+  --scene-reading-gap: 10px;
+  --scene-reading-top: 5px;
+  --scene-compare-reading-reserve: 25rem;
+  --scene-compare-header-max: 13rem;
+  --scene-approach-title: 17px;
+  --scene-approach-radius: 6px;
+  --scene-table-pad: 6px;
   --pattern-cover-after: 19px;
   --pattern-cover-toggle-block: 2px;
   --pattern-cover-toggle-inline: 3px;
@@ -194,6 +217,8 @@
     --scene-involved: 335px;
     --scene-title: var(--scene-title-size-large);
     --scene-notes-font: 25px;
+    --scene-focus-header: var(--size-header);
+    --scene-focus-padding: var(--space-3);
     --scene-row-height: 63px;
   }
 }

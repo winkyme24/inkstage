@@ -6,6 +6,11 @@
   "title": "墨台",
   "officialPricingBasis": "默认估算按 {{date}} 的官方定价计算。超长提示词、在服务商项目中选用 Fast 模式或使用区域端点，可能产生更高费用。以服务商账单为准。",
   "codes": {
+    "AdaptationStatus": {
+      "not_adapted": "尚未改编",
+      "adapted": "已改编",
+      "prose_changed": "正文已变更"
+    },
     "FindingGapKind": { "gap": "空缺" },
     "FindingRuleKind": { "rule": "项目规则" },
     "EstimateSource": {
@@ -233,11 +238,11 @@
     "SavedAs": {
       "base": "存为调用底稿",
       "before_replace": "替换前存档",
-      "chosen": "已选定",
+      "chosen": "选定时保存",
       "conflict": "冲突时存档",
       "generated": "生成",
       "imported": "导入时存档",
-      "kept": "已留存"
+      "kept": "主动存下"
     },
     "LayoutChangeCode": {
       "break_added": "已添加场景分隔",
@@ -291,6 +296,9 @@
       "omit": "不导入"
     },
     "ManuscriptFinding": {
+      "chapter_number_gap": "章号跳号",
+      "chapter_number_repeated": "章号重复",
+      "chapter_number_out_of_order": "章号顺序颠倒",
       "encoding_mark": "编码标记",
       "encoding_unreadable": "无法解码的字符",
       "encoding_replacement": "旧编码字符转换",
@@ -483,6 +491,7 @@
       "strong": "强档"
     },
     "ToolCode": {
+      "screenplay_adapt": "改编剧本",
       "scene_approaches": "拟定写法",
       "scene_write": "撰写场景",
       "scene_revise": "改写场景",

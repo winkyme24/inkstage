@@ -1,5 +1,4 @@
 from dataclasses import dataclass, field
-from difflib import SequenceMatcher
 from xml.etree.ElementTree import Element
 
 from app.core.errors import AppError
@@ -94,44 +93,12 @@ def literal_text(element: Element) -> str:
     return "".join(pieces)
 
 
-def _distinct_text(source: str, shown: str) -> str:
-    """Return the characters of a supersequence that its displayed variant lacks."""
-    index = 0
-    extra: list[str] = []
-    for char in source:
-        if index < len(shown) and char == shown[index]:
-            index += 1
-        else:
-            extra.append(char)
-    return "".join(extra)
-
-
-def _merge_alternatives(left: str, right: str) -> str:
-    if left in right:
-        return right
-    if right in left:
-        return left
-    # Bound the alignment work for large or adversarial alternative branches.
-    if len(left) * len(right) <= 1_000_000:
-        pieces = []
-        for op, a, b, c, d in SequenceMatcher(
-            None, left, right, autojunk=False
-        ).get_opcodes():
-            pieces.append(left[a:b])
-            if op != "equal":
-                pieces.append(right[c:d])
-        return "".join(pieces)
-    prefix = 0
-    while prefix < min(len(left), len(right)) and left[prefix] == right[prefix]:
-        prefix += 1
-    suffix = 0
-    while (
-        suffix < min(len(left), len(right)) - prefix
-        and left[-suffix - 1] == right[-suffix - 1]
-    ):
-        suffix += 1
-    stop = len(right) - suffix
-    return left[:prefix] + right[prefix:stop] + left[prefix:]
+def _alternate_extra(other: str, shown: str) -> str:
+    # XML already normalizes line endings and literal_text removes markup whitespace.
+    if len(other) <= len(shown):
+        return "" if other in shown else other
+    at = other.find(shown)
+    return other if at < 0 else other[:at] + other[at + len(shown) :]
 
 
 def _known_branch(branch: Element) -> bool:
@@ -148,12 +115,6 @@ def _known_branch(branch: Element) -> bool:
 
 def _read_alternatives(node: Element) -> int:
     variants = [(branch, literal_text(branch)) for branch in node]
-    # Count distinct text across all variants in document order before choosing
-    # the representation to display. A missing discard finding then leaves a
-    # visible difference in the independently counted source.
-    source = ""
-    for text in dict.fromkeys(text for _, text in variants):
-        source = _merge_alternatives(source, text)
     preferred = next(
         (
             (branch, text)
@@ -172,18 +133,23 @@ def _read_alternatives(node: Element) -> int:
             None,
         )
     tails = "".join(tail_text(branch) for branch, _ in variants)
+    shown = preferred[1] if preferred is not None else ""
+    distinct = dict.fromkeys(text for _, text in variants if text and text != shown)
+    extras = [_alternate_extra(text, shown) if shown else text for text in distinct]
+    # Count the alternatives before mutating the tree, independently of reporting.
+    source = characters(shown) + sum(map(characters, extras))
+    branch_text = ""
     if preferred is None:
         node[:] = []
-        omitted = source
     else:
-        branch, shown = preferred
+        branch = preferred[0]
         node[:] = list(branch)
-        omitted = own_text(branch) + _distinct_text(source, shown)
-    if omitted or tails:
+        branch_text = own_text(branch)
+    if branch_text or any(extras) or tails:
         finding = Element(ALTERNATE_TEXT)
-        finding.text = omitted + tails
+        finding.text = branch_text + "".join(extras) + tails
         node.append(finding)
-    return characters(own_text(node)) + characters(source) + characters(tails)
+    return characters(own_text(node)) + source + characters(tails)
 
 
 def _count_source(node: Element) -> int:

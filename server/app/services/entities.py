@@ -5,7 +5,7 @@ from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import true
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -15,6 +15,7 @@ from app.db.base import utc_now
 from app.db.models.assist import AssistAdoption
 from app.db.models.entities import Entity, EntityRevision
 from app.db.models.projects import Project
+from app.db.session import WriteSessions
 from app.services.assist.adoption_records import project_adoptions
 from app.services.entity_data import (
     CharacterData,
@@ -494,7 +495,7 @@ class EntityStore:
 
 @asynccontextmanager
 async def entity_writer(
-    factory: async_sessionmaker[AsyncSession], owner: UUID, project_id: UUID
+    factory: WriteSessions, owner: UUID, project_id: UUID
 ) -> AsyncIterator[EntityStore]:
     async with project_writer(factory, owner, project_id) as (session, project):
         yield EntityStore.from_project(session, project, locked=True)

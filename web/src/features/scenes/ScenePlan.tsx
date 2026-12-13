@@ -26,7 +26,7 @@ import {
 import type { Card, loadOutline, PlanFields, Scene } from "./scene-data";
 import { ReviewFieldsDialog } from "./ReviewFieldsDialog";
 import type { ReviewField } from "./ReviewFieldsDialog";
-import { WritingAvailability } from "./WritingAvailability";
+import { SceneRuns } from "./SceneRuns";
 import { useRevisionForm } from "./useRevisionForm";
 import styles from "./Scenes.module.css";
 
@@ -48,10 +48,6 @@ const referenceFields = [
   "pov_id",
   "extra_card_ids",
 ] as const;
-
-function sameValue(first: unknown, second: unknown) {
-  return JSON.stringify(first) === JSON.stringify(second);
-}
 
 function cardReferences(fields: PlanFields) {
   return [
@@ -81,12 +77,18 @@ export function ScenePlan({
   store,
   onSaved,
   onRename,
+  onWrite,
+  onCompare,
+  onDelete,
 }: {
   scene: Scene;
   nodes: Awaited<ReturnType<typeof loadOutline>>;
   store: DraftStore;
   onSaved: (saved: Scene) => void;
   onRename: () => void;
+  onWrite: () => void;
+  onCompare: () => void;
+  onDelete: () => void;
 }) {
   const { t, i18n } = useTranslation();
   const api = useApi();
@@ -130,14 +132,12 @@ export function ScenePlan({
   const formElement = useRef<HTMLFormElement>(null);
   const ids = Array.from(new Set(cardReferences(form.values)));
   const savedPlan = review ? planFields(review) : undefined;
-  const reviewIds = savedPlan ? cardReferences(savedPlan) : [];
-  const queriedIds = Array.from(new Set([...ids, ...reviewIds]));
   const differingCardIds = savedPlan
     ? new Set(
         referenceFields.flatMap((key) => {
           const mine = form.values[key];
           const saved = savedPlan[key];
-          if (sameValue(mine, saved)) return [];
+          if (!form.differsFromSaved(key, saved)) return [];
           if (key === "cast")
             return [...form.values.cast, ...savedPlan.cast].map(
               ({ character_id }) => character_id,
@@ -148,6 +148,7 @@ export function ScenePlan({
         }),
       )
     : new Set<string>();
+  const queriedIds = Array.from(new Set([...ids, ...differingCardIds]));
   const cards = useQueries({
     queries: queriedIds.map((id) => ({
       queryKey: sceneKeys.card(project.id, id),
@@ -236,7 +237,7 @@ export function ScenePlan({
       label: string,
       format: (value: PlanFields[Key]) => string,
     ) {
-      if (!sameValue(form.values[key], saved[key]))
+      if (form.differsFromSaved(key, saved[key]))
         fields.push({
           label,
           mine: format(form.values[key]),
@@ -379,7 +380,16 @@ export function ScenePlan({
             {scene.title}
           </h1>
           <div className={styles.actions}>
+            {scene.chosen_version_id && <span>{t("scenes:chosen")}</span>}
+            {scene.chosen_unfinished && <span>{t("scenes:unfinished")}</span>}
             <QuietAction onClick={onRename}>{t("scenes:rename")}</QuietAction>
+            <QuietAction
+              destructive
+              disabled={Boolean(form.draft)}
+              onClick={onDelete}
+            >
+              {t("scenes:delete")}
+            </QuietAction>
             <span className={styles.planReceipt} role="status">
               {form.busy
                 ? t("patterns:saving")
@@ -402,7 +412,9 @@ export function ScenePlan({
         </div>
         <div className={styles.planTabs}>
           <h2 className={styles.planHeading}>{t("scenes:plan")}</h2>
+          <QuietAction onClick={onWrite}>{t("scenes:editDraft")}</QuietAction>
         </div>
+        {scene.draft_differs && <Notice>{t("scenes:draftDiffersHelp")}</Notice>}
         <form
           ref={formElement}
           noValidate
@@ -450,6 +462,11 @@ export function ScenePlan({
               {t("scenes:reviewRequired")}
             </Notice>
           )}
+          <SceneRuns
+            scene={scene}
+            planDirty={Boolean(form.draft || needsReview)}
+            onCompare={onCompare}
+          />
           <details
             className={styles.details}
             ref={details}
@@ -614,7 +631,6 @@ export function ScenePlan({
               )}
             </details>
           </details>
-          <WritingAvailability />
           <div className={styles.planActions}>
             <PrimaryAction
               type="submit"

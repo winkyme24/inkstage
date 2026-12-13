@@ -59,6 +59,14 @@ async function screenshot(page: Page, name: string) {
   await page.screenshot({ path: join(folder, name + ".png") });
 }
 
+function gate() {
+  let open!: () => void;
+  const ready = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { ready, open };
+}
+
 test.afterEach(async ({ page }) => {
   await page.request.patch("/api/me", { data: { locale: "en" } });
 });
@@ -244,16 +252,57 @@ for (const locale of ["en", "zh-CN"] as const) {
         locale === "en" ? "Before “石阶上的记号”" : "在「石阶上的记号」前面",
     });
     await screenshot(page, `${locale}-03-create`);
+    const pendingDetail = gate();
+    const releaseDetail = gate();
+    const detailFinished = gate();
+    let heldDetail = false;
+    const sceneDetailPath = `**${projectApi}/scenes/*`;
+    await page.route(sceneDetailPath, async (route) => {
+      if (route.request().method() !== "GET" || heldDetail) {
+        await route.continue();
+        return;
+      }
+      const response = await route.fetch();
+      const detail =
+        (await response.json()) as components["schemas"]["SceneDetail"];
+      const beforeRename = detail.title === "钥匙留下的印子";
+      if (beforeRename) {
+        heldDetail = true;
+        pendingDetail.open();
+        await releaseDetail.ready;
+      }
+      try {
+        await route.fulfill({ response });
+      } finally {
+        if (beforeRename) detailFinished.open();
+      }
+    });
     await title.press("Enter");
     await expect(
       page.getByRole("heading", { name: "钥匙留下的印子" }),
     ).toBeVisible();
-    await page.getByRole("button", { name: words.rename }).click();
-    const rename = page
-      .getByRole("dialog")
-      .getByRole("textbox", { name: words.name });
-    await rename.fill("铜锁背面");
-    await rename.press("Enter");
+    try {
+      await pendingDetail.ready;
+      await page.getByRole("button", { name: words.rename }).click();
+      const rename = page
+        .getByRole("dialog")
+        .getByRole("textbox", { name: words.name });
+      await rename.fill("铜锁背面");
+      await rename.press("Enter");
+      await expect(
+        page.getByRole("heading", { name: "铜锁背面" }),
+      ).toBeVisible();
+    } finally {
+      releaseDetail.open();
+    }
+    await detailFinished.ready;
+    await page.unroute(sceneDetailPath);
+    await page.evaluate(
+      () =>
+        new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(resolve)),
+        ),
+    );
     await expect(page.getByRole("heading", { name: "铜锁背面" })).toBeVisible();
 
     await page.getByRole("button", { name: words.reorder }).click();

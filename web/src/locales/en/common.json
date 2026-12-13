@@ -6,6 +6,11 @@
   "title": "Inkstage",
   "officialPricingBasis": "Estimates use official prices as of {{date}}. Very long prompts, Fast mode selected in your provider’s project, and regional endpoints can cost more. The provider’s bill is final.",
   "codes": {
+    "AdaptationStatus": {
+      "not_adapted": "Not adapted",
+      "adapted": "Adapted",
+      "prose_changed": "Prose changed"
+    },
     "FindingGapKind": { "gap": "Open gap" },
     "FindingRuleKind": { "rule": "Project rule" },
     "EstimateSource": {
@@ -233,11 +238,11 @@
     "SavedAs": {
       "base": "Saved as the base of a call",
       "before_replace": "Saved before replacement",
-      "chosen": "Chosen",
+      "chosen": "Saved when chosen",
       "conflict": "Saved from a conflict",
       "generated": "Generated",
       "imported": "Saved from an import",
-      "kept": "Kept"
+      "kept": "Saved by the author"
     },
     "LayoutChangeCode": {
       "break_added": "A scene break was added",
@@ -291,6 +296,9 @@
       "omit": "Leave out"
     },
     "ManuscriptFinding": {
+      "chapter_number_gap": "Gap in chapter numbers",
+      "chapter_number_repeated": "Repeated chapter number",
+      "chapter_number_out_of_order": "Chapter number out of order",
       "encoding_mark": "Encoding marker",
       "encoding_unreadable": "Unreadable encoded character",
       "encoding_replacement": "Legacy encoding replacement",
@@ -483,6 +491,7 @@
       "strong": "Strong tier"
     },
     "ToolCode": {
+      "screenplay_adapt": "Adapt to screenplay",
       "scene_approaches": "Plan approaches",
       "scene_write": "Write scene",
       "scene_revise": "Revise scene",

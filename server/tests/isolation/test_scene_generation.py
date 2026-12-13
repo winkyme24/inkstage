@@ -3,7 +3,7 @@ import json
 import re
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import event
@@ -25,7 +25,12 @@ from app.services.credentials import CredentialRepository
 from app.services.scene_data import ScenePlan
 from app.services.scenes import SceneStore
 from tests.accounts.test_auth import login
-from tests.isolation.test_assist import PREFIX, run_timeout_details, terminal
+from tests.isolation.test_assist import (
+    PREFIX,
+    run_poll_deadline,
+    run_timeout_details,
+    terminal,
+)
 from tests.isolation.test_assist import configured as configured
 from tests.isolation.test_scene_api import make_scene, path, send
 from tests.isolation.test_scenes import generated, writer
@@ -145,7 +150,7 @@ async def enqueue_scene(
 
 async def see_progress(client, url, position):
     try:
-        async with asyncio.timeout(10):
+        async with run_poll_deadline():
             while True:
                 run = await send(client, "GET", url)
                 assert run["status"] in ("queued", "running")
@@ -166,6 +171,67 @@ async def get_options(client, project, scene_id):
     result = await terminal(client, url)
     assert result["status"] == "succeeded"
     return [row["id"] for row in result["items"]]
+
+
+async def test_scene_submission_replays_receipt_and_refuses_stale_preview(
+    app, client, configured
+):
+    adapter = setup(app, configured, [Shot("Rain reached the wooden sill.")])
+    project = configured[1]
+    scene = await make_scene(client, project)
+    endpoint = PREFIX.format(project_id=project)
+    first = {
+        "anchor": {"scene_id": scene["id"]},
+        "tool": "scene_write",
+        "input": {"direction": "Follow the rain."},
+        "session_id": str(uuid4()),
+    }
+    preview_url = f"{path(project)}/{scene['id']}/context-preview"
+    preview_input = {"tool": first["tool"], **first["input"]}
+
+    async def submission():
+        preview = await send(client, "POST", preview_url, json=preview_input)
+        [selected] = [
+            size
+            for size in preview["sizes"]
+            if size["context_size"] == preview["selected_size"]
+        ]
+        return {"previous_run_id": None, "context_digest": selected["context_digest"]}
+
+    first["scene_submission"] = await submission()
+    await send(
+        client,
+        "PATCH",
+        f"{path(project)}/{scene['id']}",
+        json={"revision": scene["revision"], "brief": {"notes": "Keep the gate shut."}},
+    )
+    changed = await send(client, "POST", endpoint, json=first, status=409)
+    assert changed["error"]["code"] == "scenes.preview_changed"
+    assert not adapter.requests
+    first["scene_submission"] = await submission()
+    a, b = await asyncio.gather(
+        send(client, "POST", endpoint, json=first, status=202),
+        send(client, "POST", endpoint, json=first, status=202),
+    )
+    assert a["id"] == b["id"]
+    result = await terminal(client, f"{endpoint}/{a['id']}")
+    assert result["status"] == "succeeded"
+    other_window = await send(
+        client,
+        "POST",
+        endpoint,
+        json={**first, "session_id": str(uuid4())},
+        status=409,
+    )
+    assert other_window["error"]["code"] == "scenes.submission_changed"
+    assert other_window["error"]["params"]["run_id"] == a["id"]
+    found = await send(
+        client,
+        "GET",
+        f"{endpoint}?scene_id={scene['id']}&session_id={first['session_id']}",
+    )
+    assert [row["id"] for row in found] == [a["id"]]
+    assert len(adapter.requests) == 1
 
 
 def test_runtime_prompts_match_the_appendix():

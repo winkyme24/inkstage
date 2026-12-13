@@ -2,19 +2,35 @@ import asyncio
 import hashlib
 import json
 import os
+import sys
 import tracemalloc
+from io import BytesIO
 from time import perf_counter
 from uuid import UUID, uuid4
+from xml.etree.ElementTree import fromstring
+from zipfile import ZipFile
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 
-from app.services.manuscript_import import prepare, word_archive
+from app.api import manuscript_import
+from app.services.manuscript_import import prepare, word_archive, worker
+from app.services.manuscript_import.word_reader import MC
 from app.services.output_layouts import OutputLayouts
 from app.services.projects import project_writer
 from tests.accounts.test_auth import login
 from tests.isolation.test_isolation import create_project
 from tests.isolation.test_manuscript_reader import document, paragraph
+
+
+@pytest.fixture
+def inline_manuscript_reader(monkeypatch):
+    async def read(fields, data):
+        prepared = worker.prepare_input(fields, data)
+        worker.warn_difference(prepared)
+        return prepared
+
+    monkeypatch.setattr(manuscript_import, "run_reader", read)
 
 
 @pytest.fixture
@@ -65,6 +81,92 @@ async def scene_and_text(client, root, identifier):
     assert version["origin"] == version["saved_as"] == "imported"
     assert version["manifest"] is None
     return scene, version["content"]["text"]
+
+
+async def test_word_repeated_alternatives_are_read_and_reported(
+    client, manuscript_project
+):
+    newer, older = "字" * 900, "字词" * 450
+    markup = (
+        f'<w:p><w:r><mc:AlternateContent xmlns:mc="{MC[1:-1]}">'
+        f"<mc:Choice><w:t>{newer}</w:t></mc:Choice>"
+        f"<mc:Fallback><w:t>{older}</w:t></mc:Fallback>"
+        "</mc:AlternateContent></w:r></w:p>"
+    )
+    path = f"{manuscript_project[2]}/manuscript-import"
+    preview = await post_preview(
+        client, path, document(markup * 20), name="sample.docx"
+    )
+    report = preview["report"]
+    assert [
+        finding["text"]
+        for finding in report["findings"]
+        if finding["kind"] == "alternate_content"
+    ] == [older] * 20
+    assert report["figures"]["kept"] == len(newer) * 20
+    assert report["figures"]["difference"] == 0
+
+
+async def test_reader_deadline_kills_process_before_the_refusal(
+    app, client, manuscript_project, monkeypatch
+):
+    children = []
+    create = asyncio.create_subprocess_exec
+
+    async def observe(*args, **kwargs):
+        child = await create(*args, **kwargs)
+        children.append(child)
+        return child
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", observe)
+    monkeypatch.setattr(manuscript_import, "READER_TIMEOUT", 1)
+    path = f"{manuscript_project[2]}/manuscript-import"
+    with monkeypatch.context() as stalled:
+        stalled.setattr(
+            worker, "COMMAND", (sys.executable, "-c", "import time; time.sleep(30)")
+        )
+        response = await client.post(
+            f"{path}/preview", files=files("Sample", token=None)
+        )
+    assert response.status_code == 408, response.text
+    assert response.json()["error"]["code"] == "import.reader_timeout"
+    assert response.json()["error"]["params"] == {"seconds": 1}
+    assert len(children) == 1 and children[0].returncode is not None
+    assert (await client.get(f"{manuscript_project[2]}/scenes")).json() == []
+    assert not app.state.manuscript_slots.locked()
+    monkeypatch.setattr(manuscript_import, "READER_TIMEOUT", 60)
+    await post_preview(client, path, "Sample")
+
+
+async def test_imported_version_is_first_in_numbered_history(
+    client, manuscript_project
+):
+    root = manuscript_project[2]
+    path = f"{root}/manuscript-import"
+    source = "Chapter 1\nOpening words."
+    preview = await post_preview(client, path, source)
+    imported = await client.post(path, files=files(source, token=preview["token"]))
+    assert imported.status_code == 201, imported.text
+    scene_id = imported.json()["scene_ids"][0]
+    scene = f"{root}/scenes/{scene_id}"
+
+    versions = await client.get(f"{scene}/versions")
+    assert versions.status_code == 200, versions.text
+    assert [
+        (version["origin"], version["version_number"]) for version in versions.json()
+    ] == [("imported", 1)]
+    draft = await client.put(
+        f"{scene}/draft", json={"revision": 0, "text": "Edited words."}
+    )
+    assert draft.status_code == 200, draft.text
+    saved = await client.post(
+        f"{scene}/versions", json={"draft_revision": draft.json()["revision"]}
+    )
+    assert saved.status_code == 201, saved.text
+    assert saved.json()["version_number"] == 2
+    history = await client.get(f"{scene}/versions")
+    assert history.status_code == 200, history.text
+    assert [version["version_number"] for version in history.json()] == [2, 1]
 
 
 async def test_preview_confirm_binds_exact_file_choices_project_and_owner(
@@ -176,7 +278,7 @@ async def test_preview_confirm_binds_exact_file_choices_project_and_owner(
 
 
 async def test_preview_reports_exact_difference_and_confirm_requires_it(
-    client, manuscript_project, monkeypatch, caplog
+    client, manuscript_project, monkeypatch, caplog, inline_manuscript_reader
 ):
     path = f"{manuscript_project[2]}/manuscript-import"
     source = "Chapter 1 Sample\nInvented removed words\nChapter 2 End\nBody"
@@ -277,7 +379,7 @@ async def test_import_can_be_removed_but_changed_marks_drafts_and_titles_stay(
 
 
 async def test_changed_encoding_changes_sample_and_keeps_project_empty(
-    client, manuscript_project, monkeypatch
+    client, manuscript_project
 ):
     source = "楔子\n窗邊".encode("big5")
     path = f"{manuscript_project[2]}/manuscript-import"
@@ -304,6 +406,13 @@ async def test_changed_encoding_changes_sample_and_keeps_project_empty(
         response = await client.post(f"{path}/preview", files=files(payload, name=name))
         assert response.status_code == 422
         assert response.json()["error"]["code"] == expected
+    assert (await client.get(f"{manuscript_project[2]}/scenes")).json() == []
+
+
+async def test_reader_safety_refusal_translates_at_the_api(
+    client, manuscript_project, monkeypatch, inline_manuscript_reader
+):
+    path = f"{manuscript_project[2]}/manuscript-import"
     monkeypatch.setattr(word_archive, "reader_safe", lambda: False)
     response = await client.post(
         f"{path}/preview",
@@ -388,6 +497,83 @@ async def test_round_trip_preserves_headings_indents_empty_lines_and_continuatio
         *lines[6:],
         "",
     ]
+
+
+async def test_export_preserves_unheaded_front_and_volume_prose(
+    client, manuscript_project
+):
+    root = manuscript_project[2]
+    path = f"{root}/manuscript-import"
+    opening, volume, epigraph, chapter, body = (
+        "Lights on the river.",
+        "第一卷 Lanterns",
+        "Every lamp needs a keeper.",
+        "第一章 Crossing",
+        "The ferry set out.",
+    )
+    lines = [opening, volume, epigraph, chapter, body]
+    source = "\n".join(lines)
+    preview = await post_preview(client, path, source)
+    assert preview["scenes"][0]["title"] == opening
+    confirmed = await client.post(path, files=files(source, token=preview["token"]))
+    assert confirmed.status_code == 201, confirmed.text
+
+    output = f"{root}/outputs/novel/export"
+    plain = await client.get(output, params={"format": "txt"})
+    assert plain.status_code == 200, plain.text
+    assert [line.strip() for line in plain.text.splitlines() if line.strip()][
+        1:
+    ] == lines
+    markdown = await client.get(output, params={"format": "markdown"})
+    assert markdown.status_code == 200, markdown.text
+    assert [line for line in markdown.text.splitlines() if line.startswith("#")][
+        1:
+    ] == [
+        f"## {volume}",
+        f"### {chapter}",
+    ]
+    assert all(markdown.text.count(text) == 1 for text in (opening, epigraph, body))
+
+    word = await client.get(output, params={"format": "docx"})
+    assert word.status_code == 200, word.text
+    with ZipFile(BytesIO(word.content)) as archive:
+        document = fromstring(archive.read("word/document.xml"))
+    ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
+    headings = []
+    for element in document.findall(".//w:body/w:p", ns):
+        style = element.find("w:pPr/w:pStyle", ns)
+        if style is not None and style.get(f"{{{ns['w']}}}val", "").startswith(
+            "Heading"
+        ):
+            headings.append(
+                "".join(node.text or "" for node in element.findall(".//w:t", ns))
+            )
+    assert headings == [volume, chapter]
+    assert len(document.findall(".//w:hyperlink", ns)) == 2
+    word_text = "".join(document.itertext())
+    assert all(word_text.count(text) == 1 for text in (opening, epigraph, body))
+
+    epub = await client.get(output, params={"format": "epub"})
+    assert epub.status_code == 200, epub.text
+    with ZipFile(BytesIO(epub.content)) as archive:
+        pages = [
+            fromstring(archive.read(name))
+            for name in archive.namelist()
+            if name.endswith(".xhtml") and name != "EPUB/nav.xhtml"
+        ]
+        contents = archive.read("EPUB/nav.xhtml").decode()
+    xhtml = "{http://www.w3.org/1999/xhtml}"
+    assert [
+        item.text
+        for page in pages[1:]
+        for item in page.iter()
+        if item.tag in {xhtml + "h1", xhtml + "h2"}
+    ] == [volume, chapter]
+    epub_text = "".join("".join(page.itertext()) for page in pages)
+    assert all(
+        epub_text.count(text) == 1 and text not in contents
+        for text in (opening, epigraph, body)
+    )
 
 
 async def test_manifest_lists_imports_and_concurrent_confirm_replays_receipt(
@@ -521,7 +707,7 @@ async def test_heading_choices_recompute_preview_and_bind_confirmation(
 ):
     path = f"{manuscript_project[2]}/manuscript-import"
     source = (
-        "Chapter 1 Harbor\nOpen water\n第三回：他记得清清楚楚\n"
+        "Chapter 1 Harbor\nOpen water\n第三回他记得清清楚楚，\n"
         "Rain\nChapter 2 Dusk\nWind"
     )
     before = await post_preview(client, path, source)
@@ -537,7 +723,7 @@ async def test_heading_choices_recompute_preview_and_bind_confirmation(
     after = await post_preview(client, path, source, choices=choices)
     assert [item["heading"] for item in after["entries"]] == [
         "Chapter 1 Harbor",
-        "第三回：他记得清清楚楚",
+        "第三回他记得清清楚楚，",
     ]
     assert (
         await client.post(
@@ -586,7 +772,7 @@ async def test_removal_tracks_identical_front_matter_from_separate_imports(
 
 
 async def test_stalled_uploads_leave_processing_slots_free(
-    app, client, manuscript_project
+    app, client, manuscript_project, inline_manuscript_reader
 ):
     path = f"{manuscript_project[2]}/manuscript-import"
     release = asyncio.Event()
@@ -618,6 +804,7 @@ async def test_stalled_uploads_leave_processing_slots_free(
         try:
             async with asyncio.timeout(8):
                 await asyncio.gather(*(started.wait() for started in ready))
+                assert not app.state.manuscript_slots.locked()
                 assert (await post_preview(client, path, "Working sample"))[
                     "kind"
                 ] == "text"
@@ -666,12 +853,14 @@ async def test_large_manuscript_benchmark(client, manuscript_project, word):
     running = True
     phase = "preview"
     save_times = {"preview": [], "confirm": [], "remove": []}
+    save_started = {name: asyncio.Event() for name in save_times}
 
     async def ticker():
         revision = 1
         while running:
             request_phase = phase
             started = perf_counter()
+            save_started[request_phase].set()
             response = await client.put(
                 draft, json={"revision": revision, "text": f"Sample {revision}"}
             )
@@ -685,6 +874,7 @@ async def test_large_manuscript_benchmark(client, manuscript_project, word):
     if trace:
         tracemalloc.start()
     try:
+        await asyncio.wait_for(save_started[phase].wait(), timeout=30)
         started = perf_counter()
         preview = await post_preview(client, path, payload, **options)
         preview_time = perf_counter() - started
@@ -692,6 +882,7 @@ async def test_large_manuscript_benchmark(client, manuscript_project, word):
         if trace:
             tracemalloc.reset_peak()
         phase = "confirm"
+        await asyncio.wait_for(save_started[phase].wait(), timeout=30)
         started = perf_counter()
         confirmed = await client.post(
             path, files=files(payload, token=preview["token"], **options)
@@ -701,6 +892,7 @@ async def test_large_manuscript_benchmark(client, manuscript_project, word):
         assert confirmed.status_code == 201, confirmed.text
         assert len(confirmed.json()["scene_ids"]) == 100
         phase = "remove"
+        await asyncio.wait_for(save_started[phase].wait(), timeout=30)
         started = perf_counter()
         removed = await client.delete(f"{path}/{confirmed.json()['import_id']}")
         remove_time = perf_counter() - started

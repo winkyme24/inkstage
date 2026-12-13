@@ -46,7 +46,7 @@ from app.core.i18n import load_messages
 from app.core.permissions import load_policy
 from app.core.security import LoginThrottle, Passwords
 from app.core.web import ApiNosniff, WebMount, WebStaticFiles
-from app.db.session import make_engine, make_session_factory
+from app.db.session import make_engine, make_session_factory, make_write_session_factory
 from app.services.assist.runs import interrupt_stale_runs
 from app.services.runner import Runner
 
@@ -98,12 +98,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         configured.prepare_data_dir()
         assert configured.database_url is not None
         engine = make_engine(configured.database_url)
-        read = make_session_factory(engine)
-        write = make_session_factory(engine, immediate=True)
+        read = make_session_factory(engine, read_only=True)
+        write = make_write_session_factory(engine)
         application.state.session_factory = read
         application.state.write_session_factory = write
         runner = Runner()
         application.state.runner = runner
+        meter = Metering(read, write, pricing.prices)
         has_runs = False
         try:
             async with engine.connect() as connection:
@@ -117,7 +118,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 engine, write, configured.action_stale_minutes
             )
             application.state.ai = AiRouter(
-                Metering(read, write, pricing.prices),
+                meter,
                 catalogue,
                 keyring,
                 {
@@ -130,8 +131,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         finally:
             try:
                 await runner.shutdown()
+                await meter.drain()
                 if has_runs:
-                    async with write.begin() as session:
+                    async with meter.completion.begin() as session:
                         await interrupt_stale_runs(session)
             finally:
                 await engine.dispose()

@@ -18,7 +18,6 @@ import { scenePath, scopeFor } from "./scene-data";
 import { useRevisionForm } from "./useRevisionForm";
 import { ReviewFieldsDialog } from "./ReviewFieldsDialog";
 import type { ReviewField } from "./ReviewFieldsDialog";
-import { WritingAvailability } from "./WritingAvailability";
 import {
   loadWriting,
   writeSettings,
@@ -153,39 +152,37 @@ function SettingsForm({
       values
         .map(({ label, text }) => [label, text].filter(Boolean).join("\n"))
         .join("\n\n");
-    if (
-      JSON.stringify(mine.style_samples) !== JSON.stringify(saved.style_samples)
-    )
+    if (form.differsFromSaved("style_samples", saved.style_samples))
       rows.push({
         label: t("scenes:styleSamples"),
         mine: samples(mine.style_samples),
         saved: samples(saved.style_samples),
       });
-    if (mine.style_notes !== saved.style_notes)
+    if (form.differsFromSaved("style_notes", saved.style_notes))
       rows.push({
         label: t("scenes:styleNotes"),
         mine: mine.style_notes,
         saved: saved.style_notes,
       });
-    if (mine.scene_length !== saved.scene_length)
+    if (form.differsFromSaved("scene_length", saved.scene_length))
       rows.push({
         label: t("scenes:targetLength"),
         mine: String(mine.scene_length),
         saved: String(saved.scene_length),
       });
-    if (mine.context_size !== saved.context_size)
+    if (form.differsFromSaved("context_size", saved.context_size))
       rows.push({
         label: t("scenes:context"),
         mine: t(`common:codes.Size.${mine.context_size}`),
         saved: t(`common:codes.Size.${saved.context_size}`),
       });
-    if (mine.scene_budget_usd !== saved.scene_budget_usd)
+    if (form.differsFromSaved("scene_budget_usd", saved.scene_budget_usd))
       rows.push({
         label: t("scenes:sceneBudget"),
         mine: mine.scene_budget_usd,
         saved: saved.scene_budget_usd,
       });
-    if (mine.revealed_before !== saved.revealed_before)
+    if (form.differsFromSaved("revealed_before", saved.revealed_before))
       rows.push({
         label: t("scenes:revealedBefore"),
         mine: mine.revealed_before,
@@ -233,7 +230,6 @@ function SettingsForm({
             </PrimaryAction>
           </div>
         </div>
-        <WritingAvailability />
         {form.error && <Notice tone="warning">{form.error.message}</Notice>}
         {!form.stored && (
           <Notice tone="warning">{t("scenes:storageFailure")}</Notice>

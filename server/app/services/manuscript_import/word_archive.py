@@ -43,25 +43,34 @@ def _reject_xml(*_: object) -> NoReturn:
     raise _invalid()
 
 
-def parse_xml(chunks: Iterable[bytes]) -> Element:
+class ElementBudget:
+    def __init__(self) -> None:
+        self.remaining = MAX_ELEMENTS
+
+    def take(self) -> None:
+        self.remaining -= 1
+        if self.remaining < 0:
+            raise AppError("import.word_complexity", 422, {"limit": MAX_ELEMENTS})
+
+
+def parse_xml(chunks: Iterable[bytes], budget: ElementBudget | None = None) -> Element:
     builder = TreeBuilder()
     reader = expat.ParserCreate(namespace_separator="}")
     reader.StartDoctypeDeclHandler = _reject_xml
     reader.ExternalEntityRefHandler = _reject_xml
-    depth = count = 0
+    depth = 0
+    budget = budget if budget is not None else ElementBudget()
 
     @lru_cache(maxsize=256)
     def name(value: str) -> str:
         return "{" + value if "}" in value else value
 
     def start(tag: str, attributes: dict[str, str]) -> None:
-        nonlocal depth, count
+        nonlocal depth
         depth += 1
-        count += 1
         if depth > MAX_DEPTH:
             raise AppError("import.word_depth", 422, {"limit": MAX_DEPTH})
-        if count > MAX_ELEMENTS:
-            raise AppError("import.word_complexity", 422, {"limit": MAX_ELEMENTS})
+        budget.take()
         builder.start(
             name(tag), {name(key): value for key, value in attributes.items()}
         )
@@ -132,6 +141,7 @@ class WordArchive:
     def __init__(self, data: bytes) -> None:
         self.data = data
         self.expanded = 0
+        self.elements = ElementBudget()
         self.parts: dict[str, ZipInfo] = {}
         _check_directory(data)
         try:
@@ -214,7 +224,7 @@ class WordArchive:
 
     def read(self, name: str) -> Element | None:
         part = self.parts.get(name)
-        return parse_xml(self._read(part)) if part is not None else None
+        return parse_xml(self._read(part), self.elements) if part is not None else None
 
 
 def open_word(data: bytes) -> WordArchive:

@@ -8,7 +8,7 @@ import {
 import type { FocusEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../api/errors";
-import { isConfirmedDraftRefusal } from "./draft-store";
+import { isConfirmedDraftRefusal, isDatabaseBusy } from "./draft-store";
 import type { Draft, DraftFields, DraftScope, DraftStore } from "./draft-store";
 import type { EditorFrame } from "./ScreenLayout";
 
@@ -132,6 +132,7 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
   revisionLatest.current = revision;
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [timing, setTiming] = useState(0);
+  const retryAt = useRef(0);
   const composing = useRef(false);
   const pending = useRef<Promise<DraftSaveResult<RecordType>> | undefined>(
     undefined,
@@ -295,14 +296,16 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
   }
 
   function stage(changes: Partial<Fields>) {
+    // Our write can be confirmed before React commits the corresponding base.
+    const confirmed = confirmedRecord.current;
     const edited = {
       ...current.current?.fields,
       ...changes,
     };
     const result = store.write<Fields>(
       scope,
-      current.current?.revision ?? revision(base),
-      title({ ...fields(base), ...edited }),
+      current.current?.revision ?? revision(confirmed),
+      title({ ...fields(confirmed), ...edited }),
       edited,
       current.current?.retryRequired,
       current.current?.source,
@@ -387,6 +390,7 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
       (!manual &&
         (!automatic ||
           autoBlocked.current ||
+          Date.now() < retryAt.current ||
           document.activeElement === discardButton.current ||
           store.isFlushing() ||
           (suspended ?? !!document.querySelector('[aria-modal="true"]'))))
@@ -482,6 +486,21 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
       }
     } catch (failure) {
       if (closed.current) return { status: "unsaved", reason: "failed" };
+      if (
+        automatic &&
+        !customWrite &&
+        !resolution &&
+        !snapshot.retryRequired &&
+        !store.isFlushing() &&
+        isDatabaseBusy(failure)
+      ) {
+        autoBlocked.current = false;
+        resumeOnEdit.current = false;
+        retryAt.current = Date.now() + 2000;
+        setStatus({ state: "failed", reason: t("drafts:busyRetry") });
+        setTiming((value) => value + 1);
+        return { status: "unsaved", reason: "failed" };
+      }
       autoBlocked.current = true;
       resumeOnEdit.current = isConfirmedDraftRefusal(failure);
       if (failure instanceof DOMException && failure.name === "AbortError")
@@ -620,8 +639,7 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
           (versioned && revision(latest) < revision(confirmedRecord.current))
         )
           return { status: "unsaved", reason: "failed" };
-        confirmedRecord.current = latest;
-        confirmedFromResponse.current = true;
+        setBase(remember(latest));
       }
       return { status: "confirmed", record: confirmedRecord.current };
     }
@@ -660,7 +678,7 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
       return;
     const timeout = window.setTimeout(
       () => saveAutomatically.current(),
-      autosaveDelay,
+      Math.max(autosaveDelay, retryAt.current - Date.now()),
     );
     return () => window.clearTimeout(timeout);
   }, [automatic, autosaveSuspended, timing]);

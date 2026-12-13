@@ -659,7 +659,7 @@ def test_legacy_encodings_name_unreadable_units_and_mark():
         "番外的客人不多。",
         "引子弹的人走了。",
         "第一部分银子已经送到。",
-        "第二章 你问什么？",
+        "第二章“你问什么？”",
         "第九回 " + "长" * 40,
         "序言, 这可不是一封信！",
     ],
@@ -730,7 +730,7 @@ def test_book_sequence_recovers_300_headings_in_each_style(
             label = str(number) if dialogue_before else chinese_number(number)
             title = f"第{label}章"
             title += (
-                (" 船在哪儿？", " 快开灯！", " 风停了。")[number % 3]
+                (" 船在哪儿？", " 快开灯！", " 风停了吗？")[number % 3]
                 if punctuation
                 else "渡船"
             )
@@ -745,7 +745,7 @@ def test_book_sequence_recovers_300_headings_in_each_style(
                         "番外的客人不多。",
                         "引子弹的人走了。",
                         "第一卷、第三卷都不见了",
-                        "第三回：他记得清清楚楚",
+                        "第三回他记得清清楚楚，",
                         "尾声 渐渐听不见了",
                     )[number - 10]
                 )
@@ -762,6 +762,54 @@ def test_book_sequence_recovers_300_headings_in_each_style(
         if line != "船靠了岸。"
     ] == false_lines
     assert not any(finding.kind == "contents" for finding in report.findings)
+    assert report.figures.difference == 0
+
+
+@pytest.mark.parametrize("separator", [" ", "：", "，", ""])
+def test_300_chapters_with_missing_repeated_swapped_and_misprinted_numbers(separator):
+    numbers = list(range(1, 302))
+    numbers.remove(31)
+    numbers[59] = 60
+    numbers[80], numbers[81] = numbers[81], numbers[80]
+    numbers[120] = 989
+    dialogue = (
+        "第三回他来的时候，天已经黑了。",
+        "第二回合，木剑更快……",
+        "第七十章“你问什么？”",
+    )
+    titles = [
+        f"第{number}章{separator}渡船{index}？" for index, number in enumerate(numbers)
+    ]
+    source = "\n".join(line for title in titles for line in (title, *dialogue))
+
+    _, _, report, chapters, _ = plan(source)
+    headers = [chapter.heading for chapter in chapters]
+    if separator:
+        assert headers == titles
+        rejected = set()
+    else:
+        assert len(headers) == 298
+        rejected = set(titles) - set(headers)
+        assert titles[120] in rejected
+        assert len(rejected.intersection(titles[80:82])) == 1
+    assert set(headers).isdisjoint(dialogue)
+    assert [
+        line
+        for chapter in chapters
+        for line in chapter.text.splitlines()
+        if line in dialogue
+    ] == list(dialogue) * 300
+    assert {
+        line
+        for chapter in chapters
+        for line in chapter.text.splitlines()
+        if line in titles
+    } == rejected
+    assert {
+        "chapter_number_gap",
+        "chapter_number_repeated",
+        "chapter_number_out_of_order",
+    } <= {item.kind for item in report.findings}
     assert report.figures.difference == 0
 
 
@@ -830,18 +878,19 @@ def test_numbering_can_continue_across_volumes_with_a_single_heading():
 def test_doubtful_punctuation_does_not_break_the_numbering_evidence():
     source = (
         "第十三章开门？\nBody\n第十四章渡船！\nBody\n"
-        "第十五章 雨夜，灯灭。\nBody\n第十六章回家。\nBody\n第十七章起风了。\nBody"
+        "第十五章 雨夜，灯灭。\nBody\n第十六章回家？\nBody\n第十七章起风了！\nBody"
     )
     _, _, report, chapters, _ = plan(source)
     assert [chapter.heading for chapter in chapters] == [
         "第十三章开门？",
         "第十四章渡船！",
-        "第十六章回家。",
-        "第十七章起风了。",
+        "第十六章回家？",
+        "第十七章起风了！",
     ]
-    assert [(item.kind, item.place.line) for item in report.findings] == [
-        ("doubtful_heading", 5)
-    ]
+    assert {(item.kind, item.place.line) for item in report.findings} == {
+        ("doubtful_heading", 5),
+        ("chapter_number_gap", 7),
+    }
     assert "第十五章 雨夜，灯灭。" in chapters[1].text
 
 
@@ -1006,6 +1055,18 @@ def test_word_element_cap_names_complexity(monkeypatch):
         )
     assert failure.value.code == "import.word_complexity"
     assert failure.value.params == {"limit": 5}
+
+
+def test_word_element_budget_covers_all_parts(monkeypatch):
+    assert word_archive.reader_safe()
+    monkeypatch.setattr(word_archive, "MAX_ELEMENTS", 9)
+    payload = document(
+        paragraph("Sample"), {"word/styles.xml": "<styles><a/><b/><c/><d/></styles>"}
+    )
+    with pytest.raises(AppError) as failure:
+        read_manuscript(payload, "sample.docx", None)
+    assert failure.value.code == "import.word_complexity"
+    assert failure.value.params == {"limit": 9}
 
 
 def test_word_depth_cap_names_nesting(monkeypatch):

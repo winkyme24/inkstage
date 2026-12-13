@@ -40,8 +40,8 @@ three formatted runs each. Run from `server/` with
 `INKSTAGE_MANUSCRIPT_BENCHMARK=1` and
 `uv run pytest tests/isolation/test_manuscript_import.py -k benchmark -q -s`.
 The benchmark verifies successful draft saves and reports their latency.
-Set `INKSTAGE_MANUSCRIPT_TRACE=1` to measure Python allocation peaks in a
-separate run.
+Set `INKSTAGE_MANUSCRIPT_TRACE=1` to measure the API process's Python allocation
+peaks in a separate run.
 
 ## Open questions
 

@@ -6,7 +6,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.core.auth import CurrentUser
 from app.core.errors import AppError
-from app.db.session import SessionDependency
+from app.db.session import SessionDependency, write_session
 from app.services.bundle_data import (
     BUNDLE_LIST_LIMITS,
     MAX_BUNDLE_BYTES,
@@ -157,5 +157,5 @@ async def upload(
             raise AppError("import.too_large", 413)
         payload.extend(chunk)
     bundle = await run_in_threadpool(parse_bundle, payload)
-    async with request.app.state.write_session_factory.begin() as writer:
+    async with write_session(request) as writer:
         return await import_project(writer, user.id, bundle, name=name)

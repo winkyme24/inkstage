@@ -2,12 +2,17 @@ import asyncio
 import gc
 import inspect
 import json
+import logging
+import time
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi import FastAPI
-from httpx import AsyncClient
+from httpx import AsyncClient, MockTransport, Request, Response
 from sqlalchemy import event, insert, select
 from sqlalchemy import text as sql_text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
@@ -46,6 +51,7 @@ ASSIST_REGISTRY = {AssistRun, AssistItem, AssistAdoption}
 ASSIST_ROUTES = {
     ("GET", "/api/assist/tools"),
     ("POST", PREFIX),
+    ("POST", PREFIX + "/screenplay-preview"),
     ("GET", PREFIX),
     ("GET", PREFIX + "/{run_id}"),
     ("DELETE", PREFIX + "/{run_id}"),
@@ -145,13 +151,52 @@ async def enqueue(client: AsyncClient, project_id: UUID, **values: object) -> di
     return run
 
 
-async def terminal(client: AsyncClient, path: str) -> dict:
+@dataclass
+class _PollBudget:
+    sleep_lag: float = 0.0
+
+    async def expire(self, cancellation: asyncio.Timeout, seconds: float) -> None:
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + seconds
+        while (remaining := deadline - loop.time()) > 0:
+            started = loop.time()
+            interval = min(remaining, 0.1)
+            await asyncio.sleep(interval)
+            lag = max(0.0, loop.time() - started - interval)
+            self.sleep_lag += lag
+            deadline += lag
+        # Only arm cancellation after a heartbeat can account for any loop pause.
+        cancellation.reschedule(loop.time())
+
+
+@asynccontextmanager
+async def run_poll_deadline(seconds: float = 60) -> AsyncIterator[None]:
+    budget = _PollBudget()
+    try:
+        async with asyncio.timeout(None) as timeout:
+            timer = asyncio.create_task(budget.expire(timeout, seconds))
+            try:
+                yield
+            finally:
+                timer.cancel()
+                await asyncio.gather(timer, return_exceptions=True)
+    except TimeoutError as exc:
+        exc.add_note(f"Excluded event loop sleep lag: {budget.sleep_lag:.3f}s")
+        raise
+    finally:
+        if budget.sleep_lag >= 0.1:
+            logging.getLogger(__name__).warning(
+                "Run poll excluded %.3fs of event loop sleep lag", budget.sleep_lag
+            )
+
+
+async def terminal(client: AsyncClient, path: str, *, seconds: float = 60) -> dict:
     loop = asyncio.get_running_loop()
     last_reply_at = loop.time()
     polls = 0
     last_status = None
     try:
-        async with asyncio.timeout(10):
+        async with run_poll_deadline(seconds):
             while True:
                 reply = await client.get(path)
                 assert reply.status_code == 200, reply.text
@@ -169,6 +214,32 @@ async def terminal(client: AsyncClient, path: str) -> dict:
         )
         exc.add_note(await run_timeout_details(client, path))
         raise
+
+
+async def test_poll_budget_excludes_sleep_lag(caplog: pytest.LogCaptureFixture) -> None:
+    replied = False
+
+    async def respond(request: Request) -> Response:
+        nonlocal replied
+        if not replied:
+            await asyncio.sleep(0)
+            # Simulate the runner suspending the whole event loop.
+            time.sleep(0.35)  # noqa: ASYNC251
+            replied = True
+            return Response(200, json={"status": "running"})
+        return Response(200, json={"status": "succeeded"})
+
+    async with AsyncClient(transport=MockTransport(respond)) as client:
+        result = await terminal(client, "http://test/run", seconds=0.2)
+    assert result["status"] == "succeeded"
+    assert "event loop sleep lag" in caplog.text
+
+
+async def test_poll_budget_times_out_while_waiting_for_a_reply() -> None:
+    async with asyncio.timeout(2):
+        with pytest.raises(TimeoutError, match="Excluded event loop sleep lag"):
+            async with run_poll_deadline(0.05):
+                await asyncio.Event().wait()
 
 
 def task_frames(task: asyncio.Task) -> list[str]:
@@ -721,6 +792,7 @@ async def test_output_truncation(configured, client):
     assert (await client.get(path, headers=headers)).json() == translated
     del translated["items"]
     del translated["writing"]
+    assert translated.pop("unsettled_calls") == 0
     assert (await client.get(listing, headers=headers)).json() == [
         {**translated, "anchor_title": None}
     ]

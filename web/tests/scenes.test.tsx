@@ -66,6 +66,9 @@ function fixture(scenes: Scene[] = [sample]) {
       HttpResponse.json(scenes.find(({ id }) => id === params.id) ?? sample),
     ),
     http.get(outline, () => HttpResponse.json({ tree: [], unplaced: [] })),
+    http.get(url(`/api/projects/${project.id}/assist/runs`), () =>
+      HttpResponse.json([]),
+    ),
   );
 }
 useTestServer();
@@ -451,7 +454,11 @@ it("reviews the latest revision without losing a locally edited field", async ()
   serverScene = {
     ...sample,
     revision: 2,
-    brief: { ...sample.brief, reveals: "The clock stopped." },
+    brief: {
+      ...sample.brief,
+      notes: "Notes from the other window.",
+      reveals: "The clock stopped.",
+    },
   };
   await user.click(screen.getByRole("button", { name: "Save" }));
   expect(await screen.findByText("The scene changed elsewhere.")).toBeVisible();
@@ -461,7 +468,13 @@ it("reviews the latest revision without losing a locally edited field", async ()
   const dialog = await screen.findByRole("dialog", {
     name: "Latest saved plan",
   });
-  expect(within(dialog).getByText("The clock stopped.")).toBeVisible();
+  expect(within(dialog).getByText("My local notes.")).toBeVisible();
+  expect(
+    within(dialog).getByText("Notes from the other window."),
+  ).toBeVisible();
+  expect(
+    within(dialog).queryByText("The clock stopped."),
+  ).not.toBeInTheDocument();
   await user.click(
     within(dialog).getByRole("button", { name: "Keep my edits" }),
   );

@@ -1,32 +1,31 @@
-from asyncio import Semaphore, timeout
+from asyncio import Semaphore, get_running_loop, timeout, timeout_at
 from uuid import NAMESPACE_OID, UUID, uuid5
 
 from fastapi import APIRouter, Request
-from starlette.concurrency import run_in_threadpool
 
 from app.core.auth import CurrentUser
 from app.core.errors import AppError
-from app.core.i18n import translate
 from app.db.session import SessionDependency
 from app.services.manuscript_import.book_preview import fill_book_headings
 from app.services.manuscript_import.data import (
     ImportedManuscript,
-    ManuscriptEntryKind,
     ManuscriptImportSummary,
     ManuscriptPreview,
     Prepared,
     RemovedManuscript,
 )
-from app.services.manuscript_import.prepare import prepare
 from app.services.manuscript_import.store import (
     confirm_manuscript,
     list_manuscripts,
     next_manuscript_id,
     remove_manuscript,
 )
-from app.services.manuscript_import.upload import MAX_REQUEST, Upload
+from app.services.manuscript_import.upload import MAX_REQUEST
+from app.services.manuscript_import.worker import ReaderInput, run_reader
 from app.services.projects import project_repository, project_writer
 from app.services.scenes import SceneStore
+
+READER_TIMEOUT = 60
 
 router = APIRouter(prefix="/api/projects/{project_id}/manuscript-import")
 
@@ -87,42 +86,31 @@ async def _prepare(
     user: CurrentUser,
     *,
     confirming: bool = False,
-) -> tuple[Prepared, Upload]:
+) -> Prepared:
     uploads: Semaphore = request.app.state.manuscript_uploads
-    async with uploads:
-        return await _prepare_upload(request, project_id, user, confirming=confirming)
-
-
-async def _prepare_upload(
-    request: Request,
-    project_id: UUID,
-    user: CurrentUser,
-    *,
-    confirming: bool,
-) -> tuple[Prepared, Upload]:
-    data = await _body(request)
-    key: bytes = request.app.state.manuscript_key
-
-    def title(kind: ManuscriptEntryKind, number: int) -> str:
-        return translate(
-            request.app.state.messages,
-            f"import.title_{kind}",
-            user.locale,
-            {"number": number},
-        )
-
     slots: Semaphore = request.app.state.manuscript_slots
-    async with slots:
-        return await run_in_threadpool(
-            prepare,
-            data,
-            request.headers.get("content-type", ""),
-            key,
-            user.id,
-            project_id,
-            fallback_title=title,
-            confirming=confirming,
-        )
+    clock = get_running_loop()
+    deadline = clock.time() + READER_TIMEOUT
+    try:
+        async with timeout_at(deadline), uploads:
+            data = await _body(request)
+            reader_input = ReaderInput(
+                content_type=request.headers.get("content-type", ""),
+                key=request.app.state.manuscript_key.hex(),
+                owner=user.id,
+                project=project_id,
+                locale=user.locale,
+                confirming=confirming,
+            )
+            async with slots:
+                prepared = await run_reader(reader_input, data)
+                if clock.time() >= deadline:
+                    raise TimeoutError
+                return prepared
+    except TimeoutError:
+        raise AppError(
+            "import.reader_timeout", 408, {"seconds": READER_TIMEOUT}
+        ) from None
 
 
 @router.post("/preview", openapi_extra=request_schema())
@@ -134,7 +122,7 @@ async def preview(
 ) -> ManuscriptPreview:
     await project_repository(session, user.id).get(project_id)
     await session.commit()
-    prepared, _ = await _prepare(request, project_id, user)
+    prepared = await _prepare(request, project_id, user)
     project = await project_repository(session, user.id).get(project_id)
     store = SceneStore(session, project)
     if (anchor := prepared.preview.choices.after_scene_id) is not None:
@@ -155,17 +143,17 @@ async def confirm(
 ) -> ImportedManuscript:
     await project_repository(session, user.id).get(project_id)
     await session.commit()
-    prepared, upload = await _prepare(request, project_id, user, confirming=True)
-    if upload.token is None or len(upload.token) != 64:
+    prepared = await _prepare(request, project_id, user, confirming=True)
+    token = prepared.submitted_token
+    if token is None or len(token) != 64:
         raise AppError("import.preview_changed", 409)
     async with project_writer(
         request.app.state.write_session_factory, user.id, project_id
     ) as (writer, project):
         return await confirm_manuscript(
             SceneStore(writer, project),
-            uuid5(NAMESPACE_OID, upload.token),
+            uuid5(NAMESPACE_OID, token),
             prepared,
-            upload,
         )
 
 

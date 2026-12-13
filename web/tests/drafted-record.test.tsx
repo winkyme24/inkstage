@@ -107,6 +107,69 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
+it("stages an undo against its own confirmed save before React renders it", async () => {
+  await initializeI18n("en");
+  const store = new DraftStore("sample-tab", backingStorage()().storage);
+  const first = deferred<RecordValue>();
+  const inserted = { body: "Server text with a paragraph", revision: 2 };
+  const write = vi.fn<(draft: Draft<Fields>) => Promise<RecordValue>>();
+  write.mockImplementationOnce(() => first.promise);
+  write.mockResolvedValueOnce({ ...snapshot, revision: 3 });
+  const view = editor(store, async () => inserted, write);
+  act(() => view.result.current.update("body", inserted.body));
+  const beforeConfirmation = view.result.current;
+  await act(async () => {
+    const saving = beforeConfirmation.save();
+    first.resolve(inserted);
+    expect(await saving).toBe(true);
+    beforeConfirmation.update("body", snapshot.body);
+    expect(await beforeConfirmation.save()).toBe(true);
+  });
+  expect(write.mock.calls.map(([draft]) => draft.revision)).toEqual([1, 2]);
+  expect(view.result.current.values.body).toBe(snapshot.body);
+});
+
+it("shows the fetched record when a sign-out save was confirmed through the store", async () => {
+  await initializeI18n("en");
+  const store = new DraftStore("sample-tab", backingStorage()().storage);
+  const fromAnotherWindow = {
+    body: "New text from another window",
+    revision: 3,
+  };
+  let server = fromAnotherWindow;
+  registerDraftWriter(scope.resource, async () => 2);
+  const write = vi.fn(async (draft: Draft<Fields>) => {
+    if (draft.revision !== server.revision)
+      throw new ApiError(409, "revision_conflict", "Conflict");
+    server = { body: draft.fields.body!, revision: server.revision + 1 };
+    return server;
+  });
+  const view = editor(store, async () => server, write, snapshot, {
+    automatic: true,
+  });
+  act(() => view.result.current.update("body", "Text saved at sign-out"));
+  await act(async () => {
+    expect(await store.flush(scope.accountId, unusedApi)).toEqual([]);
+    expect(await view.result.current.flushDraft()).toEqual({
+      status: "confirmed",
+      record: fromAnotherWindow,
+    });
+  });
+  expect(view.result.current.base).toEqual(fromAnotherWindow);
+  expect(view.result.current.values.body).toBe(fromAnotherWindow.body);
+
+  const latest = { body: "Another edit", revision: 4 };
+  server = latest;
+  act(() => view.result.current.update("body", "Local edit"));
+  await act(async () => {
+    expect(await view.result.current.save()).toBe(false);
+  });
+  expect(view.result.current.conflict.current).toEqual(latest);
+  expect(view.result.current.conflict.open).toBe(true);
+  expect(server).toEqual(latest);
+  view.unmount();
+});
+
 it("keeps the latest confirmation when an older record arrives or a draft is discarded", async () => {
   await initializeI18n("en");
   const store = new DraftStore("sample-tab", backingStorage()().storage);
@@ -581,6 +644,38 @@ it("resumes autosave after an open dialog closes without another edit", async ()
   } finally {
     view.unmount();
     modal.remove();
+    vi.useRealTimers();
+  }
+});
+
+it("automatically retries a confirmed database refusal after a pause", async () => {
+  await initializeI18n("zh-CN");
+  vi.useFakeTimers();
+  const store = new DraftStore("current", backingStorage()().storage);
+  const saved = { body: "Sample revised text", revision: 2 };
+  const load = vi.fn(async () => snapshot);
+  const write = vi
+    .fn()
+    .mockRejectedValueOnce(new ApiError(503, "database_busy", "Busy"))
+    .mockResolvedValueOnce(saved);
+  const view = editor(store, load, write, snapshot, { automatic: true });
+  try {
+    act(() => view.result.current.update("body", saved.body));
+    await act(async () => vi.advanceTimersByTimeAsync(2500));
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(own(store)?.retryRequired).toBe(false);
+    expect(view.result.current.status).toMatchObject({
+      state: "failed",
+      reason: "墨台正忙，稍后会自动再存。",
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(write).toHaveBeenCalledTimes(1);
+    await act(async () => vi.advanceTimersByTimeAsync(2000));
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(load).not.toHaveBeenCalled();
+    expect(own(store)).toBeUndefined();
+  } finally {
+    view.unmount();
     vi.useRealTimers();
   }
 });

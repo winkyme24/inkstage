@@ -60,6 +60,7 @@ type ListRow = {
   stamp?: string;
   number?: string;
   description?: ReactNode;
+  detail?: string;
   meta?: ReactNode;
   time?: ReactNode;
   actions?: ReactNode;
@@ -156,8 +157,17 @@ export function SelectionList({
                       lang={row.language}
                       aria-current={row.id === selectedId || undefined}
                       aria-describedby={
-                        keyboardNavigation && row.description
-                          ? descriptionId + "-" + index
+                        keyboardNavigation
+                          ? [
+                              row.description
+                                ? descriptionId + "-" + index
+                                : undefined,
+                              row.detail
+                                ? descriptionId + "-detail-" + index
+                                : undefined,
+                            ]
+                              .filter(Boolean)
+                              .join(" ") || undefined
                           : undefined
                       }
                       data-list-choice={keyboardNavigation || undefined}
@@ -205,6 +215,14 @@ export function SelectionList({
                       }
                     >
                       {row.description}
+                    </div>
+                  )}
+                  {row.detail && (
+                    <div
+                      className={styles.listDetail}
+                      id={descriptionId + "-detail-" + index}
+                    >
+                      {row.detail}
                     </div>
                   )}
                 </div>

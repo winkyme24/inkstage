@@ -216,12 +216,12 @@ def scene_markdown(
                 render(scene, "###")
         unplaced = [scene for scene in assembly.scenes if not scene.placed]
         if unplaced:
-            lines.extend([f"### {label('scene_unplaced')}", ""])
+            lines.extend([f"### {label('scene_unplaced_report')}", ""])
             for scene in unplaced:
                 render(scene, "####")
     issues = (
         ("scene_not_chosen", assembly.report.not_chosen),
-        ("scene_unplaced", assembly.report.unplaced),
+        ("scene_unplaced_report", assembly.report.unplaced),
         ("scene_draft_differs", assembly.report.draft_differs),
         ("scene_unfinished", assembly.report.unfinished),
     )

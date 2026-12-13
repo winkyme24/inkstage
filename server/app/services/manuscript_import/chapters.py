@@ -35,6 +35,9 @@ NUMBERED = re.compile(rf"^(?:第[{NUM}]+[章回]|Chapter\s+[0-9]+)", re.IGNORECA
 SPECIAL = re.compile(rf"^(?:楔子|引子|序章|序言|序|尾声|后记|番外[{NUM}]*)")
 SECTION = re.compile(rf"^(?:第[{NUM}]+节|[（(][{NUM}]+[）)]|[{NUM}]+、|[0-9]+\.)")
 DELIMITERS = "：:、.．·-—"
+CHAPTER_DELIMITERS = DELIMITERS + "，,｡–－"
+NUMBER_END = "。，,.．｡"
+NUMBER_PROSE = NUMBER_END + "“”‘’「」『』\"'"
 SENTENCE_END = "。．.，,！？!?｡"
 MARKDOWN = re.compile(r"^\s{0,3}(#{1,6})[ \t]+(.+)$")
 
@@ -62,10 +65,6 @@ def heading_text(text: str, markdown: bool) -> tuple[str, int | None]:
     return text.strip(), None
 
 
-def _sentence_punctuation(text: str) -> bool:
-    return text.endswith(("。", ".")) and any(char in text for char in "，,")
-
-
 def _literal_heading(text: str, *, styled: bool = False) -> tuple[Heading | None, bool]:
     patterns: tuple[tuple[re.Pattern[str], Heading], ...] = (
         (VOLUME, "volume"),
@@ -81,14 +80,16 @@ def _literal_heading(text: str, *, styled: bool = False) -> tuple[Heading | None
         separated = not rest or rest[0].isspace() or rest[0] in DELIMITERS
         if styled:
             return kind, False
-        if (
-            pattern is NUMBERED
-            and len(text) <= 40
-            and "\n" not in text
-            and not (match[0].endswith("回") and rest.startswith("合"))
-        ):
-            # A book-wide sequence can confirm even the ambiguous forms.
-            return kind, not separated or text.endswith(tuple(SENTENCE_END))
+        if pattern is NUMBERED:
+            if len(text) > 40 or "\n" in text or text.endswith(tuple(NUMBER_END)):
+                return None, True
+            if not rest or rest[0].isspace() or rest[0] in CHAPTER_DELIMITERS:
+                return kind, False
+            if any(mark in rest for mark in NUMBER_PROSE) or (
+                match[0].endswith("回") and rest.startswith("合")
+            ):
+                return None, True
+            return kind, True
         if (
             len(text) <= 40
             and "\n" not in text
@@ -119,7 +120,7 @@ def _numbered(text: str) -> tuple[str, int] | None:
     return ("chapter", int(digits)) if len(digits) <= 32 else None
 
 
-@dataclass
+@dataclass(slots=True)
 class NumberedLine:
     index: int
     number: int
@@ -132,19 +133,56 @@ class NumberedLine:
 def _chapter_row(
     lines: list[NumberedLine], *, after_volume: bool, previous_number: int | None
 ) -> tuple[set[int], bool]:
-    endings: dict[int, NumberedLine] = {}
+    ranks = {
+        number: rank
+        for rank, number in enumerate(sorted({line.number for line in lines}), 1)
+    }
+    best: list[NumberedLine | None] = [None] * (len(ranks) + 1)
+    singles: dict[int, NumberedLine] = {}
+
+    def better(line: NumberedLine, previous: NumberedLine | None) -> bool:
+        return previous is None or line.score > previous.score
+
+    def extend(line: NumberedLine, start: NumberedLine | None) -> NumberedLine:
+        length, strong, prose = start.score if start else (0, 0, 0)
+        return replace(
+            line,
+            previous=start,
+            score=(length + 1, strong + line.strong, prose + line.prose),
+        )
+
+    # The prefix tree finds the strongest row ending at a smaller number.
+    # Keep a separate first occurrence at each number to allow one repeat.
+    last = lines[0]
     for line in lines:
-        line.previous = endings.get(line.number - 1)
-        length, prose, strong = line.previous.score if line.previous else (0, 0, 0)
-        line.score = length + 1, prose + line.prose, strong + line.strong
-        previous_end = endings.get(line.number)
-        if previous_end is None or line.score >= previous_end.score:
-            endings[line.number] = line
-    last = max(endings.values(), key=lambda line: line.score)
+        rank = ranks[line.number]
+        cursor = rank - 1
+        previous = None
+        while cursor:
+            candidate = best[cursor]
+            if candidate is not None and better(candidate, previous):
+                previous = candidate
+            cursor -= cursor & -cursor
+
+        single = extend(line, previous)
+        earlier = singles.get(rank)
+        if better(single, earlier):
+            singles[rank] = single
+        line = (
+            extend(line, earlier)
+            if earlier is not None and better(earlier, previous)
+            else single
+        )
+        if better(line, last):
+            last = line
+        while rank < len(best):
+            if better(line, best[rank]):
+                best[rank] = line
+            rank += rank & -rank
     if last.score[0] == 1:
         return {
             line.index
-            for line in endings.values()
+            for line in lines
             if line.strong
             or (after_volume and line.number == 1)
             or (previous_number is not None and line.number == previous_number + 1)
@@ -166,7 +204,6 @@ def _heading_kinds(
     protected: set[int] = set()
     doubtful: set[int] = set()
     ambiguous_numbers: set[int] = set()
-    sentences: set[int] = set()
     titles: dict[int, str] = {}
     cosmetic_title: int | None = None
     markdown = decoded.kind == "markdown"
@@ -190,8 +227,6 @@ def _heading_kinds(
             headings[index] = kind
             if uncertain:
                 ambiguous_numbers.add(index)
-                if _sentence_punctuation(title):
-                    sentences.add(index)
             if kind == "chapter" and depth is not None:
                 styled_chapters.append(depth)
             if depth is not None:
@@ -232,7 +267,7 @@ def _heading_kinds(
 
     contents, with_prose = _contents(
         decoded,
-        {index: kind for index, kind in headings.items() if index not in sentences},
+        headings,
         titles,
         cosmetic_title,
         ambiguous_numbers,
@@ -241,7 +276,7 @@ def _heading_kinds(
         headings.pop(index, None)
         doubtful.discard(index)
     _confirm_chapter_rows(
-        headings, titles, protected, ambiguous_numbers, with_prose, sentences, doubtful
+        decoded, headings, titles, protected, ambiguous_numbers, with_prose, doubtful
     )
 
     if choices.one_chapter:
@@ -359,12 +394,12 @@ def _contents(
 
 
 def _confirm_chapter_rows(
+    decoded: Decoded,
     headings: dict[int, Heading],
     titles: dict[int, str],
     protected: set[int],
     ambiguous: set[int],
     with_prose: set[int],
-    sentences: set[int],
     doubtful: set[int],
 ) -> None:
     rows: dict[str, list[NumberedLine]] = defaultdict(list)
@@ -396,21 +431,52 @@ def _confirm_chapter_rows(
         }
         anchors = sorted(confirmed)
         for family, row, accepted, sequence in results:
+            previous = None
+            seen_numbers: set[int] = set()
             for line in row:
                 fits = line.index in accepted
-                if fits and anchors and not sequence:
+                if fits and anchors and not sequence and not line.strong:
                     at = bisect_right(anchors, line.index)
                     fits = (
                         at == 0 or line.number == confirmed[anchors[at - 1]] + 1
                     ) and (
                         at == len(anchors) or line.number == confirmed[anchors[at]] - 1
                     )
-                if (fits and line.index not in sentences) or line.index in protected:
+                if fits or line.strong:
                     doubtful.discard(line.index)
                     previous_numbers[family] = line.number
                 else:
                     headings.pop(line.index)
                     doubtful.add(line.index)
+                if sequence or line.strong:
+                    number = line.number
+                    block = decoded.blocks[line.index]
+                    if number in seen_numbers:
+                        block.findings.append(
+                            Finding(
+                                kind="chapter_number_repeated",
+                                place=block.place,
+                                detail=str(number),
+                            )
+                        )
+                    if previous is not None and number < previous:
+                        block.findings.append(
+                            Finding(
+                                kind="chapter_number_out_of_order",
+                                place=block.place,
+                                detail=f"{previous} → {number}",
+                            )
+                        )
+                    elif previous is not None and number > previous + 1:
+                        block.findings.append(
+                            Finding(
+                                kind="chapter_number_gap",
+                                place=block.place,
+                                detail=f"{previous} → {number}",
+                            )
+                        )
+                    previous = number
+                    seen_numbers.add(number)
         for index in specials:
             title = titles[index]
             match = SPECIAL.match(title)

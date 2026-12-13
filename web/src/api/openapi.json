@@ -10,6 +10,14 @@
         ],
         "type": "string"
       },
+      "AdaptationStatus": {
+        "enum": [
+          "not_adapted",
+          "adapted",
+          "prose_changed"
+        ],
+        "type": "string"
+      },
       "Adoption": {
         "additionalProperties": false,
         "properties": {
@@ -440,6 +448,15 @@
               }
             ],
             "title": "Scene Id"
+          },
+          "scene_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "Scene Ids",
+            "type": "array"
           }
         },
         "title": "Anchor",
@@ -671,6 +688,27 @@
         ],
         "type": "string"
       },
+      "CheckAdaptation": {
+        "additionalProperties": false,
+        "properties": {
+          "prose_version_id": {
+            "format": "uuid",
+            "title": "Prose Version Id",
+            "type": "string"
+          },
+          "screenplay_version_id": {
+            "format": "uuid",
+            "title": "Screenplay Version Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "prose_version_id",
+          "screenplay_version_id"
+        ],
+        "title": "CheckAdaptation",
+        "type": "object"
+      },
       "Citation": {
         "additionalProperties": false,
         "properties": {
@@ -792,6 +830,59 @@
           "archived_version_id"
         ],
         "title": "ConflictReplacement",
+        "type": "object"
+      },
+      "ContentsChapter": {
+        "properties": {
+          "heading": {
+            "title": "Heading",
+            "type": "string"
+          },
+          "scene_id": {
+            "format": "uuid",
+            "title": "Scene Id",
+            "type": "string"
+          },
+          "scenes": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Scenes",
+            "type": "array"
+          },
+          "volume_heading": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume Heading"
+          },
+          "volume_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume Id"
+          }
+        },
+        "required": [
+          "scene_id",
+          "heading",
+          "volume_id",
+          "volume_heading",
+          "scenes"
+        ],
+        "title": "ContentsChapter",
         "type": "object"
       },
       "ContextBlockSize": {
@@ -1016,6 +1107,10 @@
             "title": "Earlier Scene Ids",
             "type": "array"
           },
+          "format": {
+            "$ref": "#/components/schemas/VersionFormat",
+            "default": "prose"
+          },
           "instruction": {
             "anyOf": [
               {
@@ -1067,6 +1162,9 @@
             "title": "Common Characters",
             "type": "integer"
           },
+          "context_digest": {
+            "$ref": "#/components/schemas/Digest"
+          },
           "context_size": {
             "$ref": "#/components/schemas/Size"
           },
@@ -1105,6 +1203,7 @@
         },
         "required": [
           "context_size",
+          "context_digest",
           "available",
           "common_characters",
           "limit",
@@ -4334,6 +4433,17 @@
             ],
             "title": "Other Scene Id"
           },
+          "other_scene_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Other Scene Title"
+          },
           "previous_scene_id": {
             "anyOf": [
               {
@@ -4346,10 +4456,32 @@
             ],
             "title": "Previous Scene Id"
           },
+          "previous_scene_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Scene Title"
+          },
           "scene_id": {
             "format": "uuid",
             "title": "Scene Id",
             "type": "string"
+          },
+          "scene_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scene Title"
           },
           "volume": {
             "anyOf": [
@@ -4664,6 +4796,9 @@
       },
       "ManuscriptFinding": {
         "enum": [
+          "chapter_number_gap",
+          "chapter_number_repeated",
+          "chapter_number_out_of_order",
           "contents",
           "encoding_mark",
           "encoding_unreadable",
@@ -5980,6 +6115,13 @@
             "title": "Characters",
             "type": "integer"
           },
+          "contents": {
+            "items": {
+              "$ref": "#/components/schemas/ContentsChapter"
+            },
+            "title": "Contents",
+            "type": "array"
+          },
           "draft_differs": {
             "items": {
               "format": "uuid",
@@ -6011,6 +6153,17 @@
             "title": "Heading Numbers",
             "type": "array"
           },
+          "layout_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Layout Revision"
+          },
           "left_out": {
             "items": {
               "format": "uuid",
@@ -6018,6 +6171,10 @@
             },
             "title": "Left Out",
             "type": "array"
+          },
+          "missing_text": {
+            "$ref": "#/components/schemas/MissingText",
+            "default": "placeholder"
           },
           "not_chosen": {
             "items": {
@@ -7061,6 +7218,16 @@
           "options": {
             "$ref": "#/components/schemas/RunOptions"
           },
+          "scene_submission": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SceneSubmission"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "session_id": {
             "anyOf": [
               {
@@ -7072,6 +7239,28 @@
               }
             ],
             "title": "Session Id"
+          },
+          "skip_no_room": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skip No Room"
+          },
+          "skip_over_budget": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skip Over Budget"
           },
           "tool": {
             "maxLength": 32,
@@ -7238,6 +7427,11 @@
           },
           "unknown_cost_calls": {
             "title": "Unknown Cost Calls",
+            "type": "integer"
+          },
+          "unsettled_calls": {
+            "default": 0,
+            "title": "Unsettled Calls",
             "type": "integer"
           },
           "updated_at": {
@@ -7950,6 +8144,17 @@
             "title": "Cast",
             "type": "array"
           },
+          "chosen_char_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chosen Char Count"
+          },
           "chosen_unfinished": {
             "default": false,
             "title": "Chosen Unfinished",
@@ -8233,6 +8438,16 @@
             "title": "Schema Version",
             "type": "integer"
           },
+          "screenplay_before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EarlierText"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "style_hash": {
             "anyOf": [
               {
@@ -8436,8 +8651,45 @@
         ],
         "type": "string"
       },
+      "SceneSubmission": {
+        "additionalProperties": false,
+        "properties": {
+          "context_digest": {
+            "$ref": "#/components/schemas/Digest"
+          },
+          "previous_run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Run Id"
+          }
+        },
+        "required": [
+          "previous_run_id",
+          "context_digest"
+        ],
+        "title": "SceneSubmission",
+        "type": "object"
+      },
       "SceneSummary": {
         "properties": {
+          "chosen_char_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chosen Char Count"
+          },
           "chosen_unfinished": {
             "default": false,
             "title": "Chosen Unfinished",
@@ -8552,6 +8804,18 @@
             "title": "Position",
             "type": "integer"
           },
+          "scene_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scene Id"
+          },
           "text": {
             "title": "Text",
             "type": "string"
@@ -8575,6 +8839,19 @@
           "position": {
             "title": "Position",
             "type": "integer"
+          },
+          "scene_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Scene Id"
           },
           "text": {
             "title": "Text",
@@ -8686,6 +8963,274 @@
           }
         },
         "title": "ScreenplayLayoutSettings",
+        "type": "object"
+      },
+      "ScreenplayNoRoom": {
+        "additionalProperties": false,
+        "properties": {
+          "length": {
+            "title": "Length",
+            "type": "integer"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "needed_output_tokens": {
+            "title": "Needed Output Tokens",
+            "type": "integer"
+          },
+          "scene_id": {
+            "format": "uuid",
+            "title": "Scene Id",
+            "type": "string"
+          },
+          "source_version_id": {
+            "format": "uuid",
+            "title": "Source Version Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scene_id",
+          "source_version_id",
+          "length",
+          "limit",
+          "needed_output_tokens"
+        ],
+        "title": "ScreenplayNoRoom",
+        "type": "object"
+      },
+      "ScreenplayPreview": {
+        "additionalProperties": false,
+        "properties": {
+          "budget_every_run": {
+            "title": "Budget Every Run",
+            "type": "boolean"
+          },
+          "budget_unreliable": {
+            "title": "Budget Unreliable",
+            "type": "boolean"
+          },
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "estimate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SceneCostEstimate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "no_room": {
+            "items": {
+              "$ref": "#/components/schemas/ScreenplayNoRoom"
+            },
+            "title": "No Room",
+            "type": "array"
+          },
+          "output_cap_tokens": {
+            "title": "Output Cap Tokens",
+            "type": "integer"
+          },
+          "pricing_status": {
+            "$ref": "#/components/schemas/ScenePricingStatus"
+          },
+          "scenes": {
+            "items": {
+              "$ref": "#/components/schemas/ScreenplayScenePreview"
+            },
+            "title": "Scenes",
+            "type": "array"
+          },
+          "skipped_scene_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Skipped Scene Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "scenes",
+          "skipped_scene_ids",
+          "no_room",
+          "calls",
+          "output_cap_tokens",
+          "estimate",
+          "pricing_status",
+          "budget_unreliable",
+          "budget_every_run"
+        ],
+        "title": "ScreenplayPreview",
+        "type": "object"
+      },
+      "ScreenplayScenePreview": {
+        "additionalProperties": false,
+        "properties": {
+          "active_runs": {
+            "title": "Active Runs",
+            "type": "integer"
+          },
+          "budget_reached": {
+            "title": "Budget Reached",
+            "type": "boolean"
+          },
+          "budget_usd": {
+            "title": "Budget Usd",
+            "type": "string"
+          },
+          "estimate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SceneCostEstimate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "input_characters": {
+            "title": "Input Characters",
+            "type": "integer"
+          },
+          "known_cost_usd": {
+            "title": "Known Cost Usd",
+            "type": "string"
+          },
+          "output_cap_tokens": {
+            "title": "Output Cap Tokens",
+            "type": "integer"
+          },
+          "scene_id": {
+            "format": "uuid",
+            "title": "Scene Id",
+            "type": "string"
+          },
+          "source_version_id": {
+            "format": "uuid",
+            "title": "Source Version Id",
+            "type": "string"
+          },
+          "unknown_cost_calls": {
+            "title": "Unknown Cost Calls",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "scene_id",
+          "source_version_id",
+          "input_characters",
+          "output_cap_tokens",
+          "estimate",
+          "known_cost_usd",
+          "unknown_cost_calls",
+          "active_runs",
+          "budget_usd",
+          "budget_reached"
+        ],
+        "title": "ScreenplayScenePreview",
+        "type": "object"
+      },
+      "ScreenplaySelection": {
+        "additionalProperties": false,
+        "properties": {
+          "scene_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "title": "Scene Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "scene_ids"
+        ],
+        "title": "ScreenplaySelection",
+        "type": "object"
+      },
+      "ScreenplayState": {
+        "additionalProperties": false,
+        "properties": {
+          "checked_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked Version Id"
+          },
+          "chosen_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chosen Version Id"
+          },
+          "doubtful_lines": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Doubtful Lines",
+            "type": "array"
+          },
+          "draft_differs": {
+            "default": false,
+            "title": "Draft Differs",
+            "type": "boolean"
+          },
+          "prose_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prose Version Id"
+          },
+          "source_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Version Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AdaptationStatus",
+            "default": "not_adapted"
+          },
+          "unfinished": {
+            "default": false,
+            "title": "Unfinished",
+            "type": "boolean"
+          }
+        },
+        "title": "ScreenplayState",
         "type": "object"
       },
       "Sentence": {
@@ -8948,7 +9493,8 @@
           "scene_approaches",
           "scene_write",
           "scene_revise",
-          "scene_continue"
+          "scene_continue",
+          "screenplay_adapt"
         ],
         "type": "string"
       },
@@ -10019,11 +10565,16 @@
               }
             ],
             "title": "Unknown Cost Calls"
+          },
+          "version_number": {
+            "title": "Version Number",
+            "type": "integer"
           }
         },
         "required": [
           "id",
           "scene_id",
+          "version_number",
           "format",
           "source_version_id",
           "origin",
@@ -10185,11 +10736,16 @@
               }
             ],
             "title": "Unknown Cost Calls"
+          },
+          "version_number": {
+            "title": "Version Number",
+            "type": "integer"
           }
         },
         "required": [
           "id",
           "scene_id",
+          "version_number",
           "format",
           "source_version_id",
           "origin",
@@ -11513,6 +12069,33 @@
           },
           {
             "in": "query",
+            "name": "scene_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Scene Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "has_options",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Has Options",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
             "name": "offset",
             "required": false,
             "schema": {
@@ -11610,6 +12193,56 @@
           }
         },
         "summary": "Enqueue"
+      }
+    },
+    "/api/projects/{project_id}/assist/runs/screenplay-preview": {
+      "post": {
+        "operationId": "preview_adaptation_api_projects__project_id__assist_runs_screenplay_preview_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScreenplaySelection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScreenplayPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Adaptation"
       }
     },
     "/api/projects/{project_id}/assist/runs/{run_id}": {
@@ -13859,6 +14492,40 @@
               "title": "Split",
               "type": "boolean"
             }
+          },
+          {
+            "in": "query",
+            "name": "first_scene",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "First Scene"
+            }
+          },
+          {
+            "in": "query",
+            "name": "last_scene",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Last Scene"
+            }
           }
         ],
         "responses": {
@@ -14048,6 +14715,110 @@
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/OutputForm"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_contents",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Contents",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/FileFormat"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Format"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "split",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Split",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "first_scene",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "First Scene"
+            }
+          },
+          {
+            "in": "query",
+            "name": "last_scene",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Last Scene"
             }
           }
         ],
@@ -14714,6 +15485,264 @@
           }
         },
         "summary": "Patch Scene"
+      }
+    },
+    "/api/projects/{project_id}/scenes/{scene_id}/adaptations/{form}": {
+      "get": {
+        "operationId": "show_adaptation_api_projects__project_id__scenes__scene_id__adaptations__form__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "form",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ScreenplayForm"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScreenplayState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Show Adaptation"
+      }
+    },
+    "/api/projects/{project_id}/scenes/{scene_id}/adaptations/{form}/checked": {
+      "post": {
+        "operationId": "check_adaptation_api_projects__project_id__scenes__scene_id__adaptations__form__checked_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "form",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ScreenplayForm"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckAdaptation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScreenplayState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check Adaptation"
+      }
+    },
+    "/api/projects/{project_id}/scenes/{scene_id}/adaptations/{form}/chosen": {
+      "delete": {
+        "operationId": "clear_adaptation_api_projects__project_id__scenes__scene_id__adaptations__form__chosen_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "form",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ScreenplayForm"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScreenplayState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Clear Adaptation"
+      },
+      "put": {
+        "operationId": "choose_adaptation_api_projects__project_id__scenes__scene_id__adaptations__form__chosen_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "form",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ScreenplayForm"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/VersionChoice"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DraftRevisionRequest"
+                  }
+                ],
+                "title": "Data"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScreenplayState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Choose Adaptation"
       }
     },
     "/api/projects/{project_id}/scenes/{scene_id}/chosen": {

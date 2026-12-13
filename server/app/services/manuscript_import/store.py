@@ -16,7 +16,6 @@ from app.services.manuscript_import.data import (
     RemovedManuscript,
 )
 from app.services.manuscript_import.prepare import check_acceptance
-from app.services.manuscript_import.upload import Upload
 from app.services.output_data import (
     LayoutChange,
     LayoutMark,
@@ -186,7 +185,7 @@ async def list_manuscripts(store: SceneStore) -> list[ManuscriptImportSummary]:
 
 
 async def confirm_manuscript(
-    store: SceneStore, token_id: UUID, prepared: Prepared, upload: Upload
+    store: SceneStore, token_id: UUID, prepared: Prepared
 ) -> ImportedManuscript:
     layouts = OutputLayouts(store.session, store.project)
     versions = SceneVersions(store)
@@ -196,7 +195,7 @@ async def confirm_manuscript(
         claims = Receipt.model_validate(raw).claims_hash if raw is not None else None
         if claims is None or not hmac.compare_digest(claims, prepared.claims_hash):
             raise AppError("import.preview_changed", 409)
-    check_acceptance(prepared.preview.report, upload)
+    check_acceptance(prepared.preview.report, prepared.accepted_difference)
     import_id = _active_id(receipts, token_id)
     if (previous_receipt := receipts.get(str(import_id))) is not None:
         return _receipt(
@@ -206,23 +205,22 @@ async def confirm_manuscript(
             {scene.id for scene in await store.list_scenes()},
             prepared,
         )
-    if not prepared.chapters and not prepared.front_matter:
+    if not prepared.marks and not prepared.front_matter:
         raise AppError("import.no_selection", 422)
-    if import_id != prepared.preview.import_id:
-        for item, mark, row in zip(
-            prepared.preview.scenes, prepared.marks, prepared.versions, strict=True
-        ):
-            mark.scene_id = uuid5(import_id, str(item.position))
-            row.update(
-                scene_id=mark.scene_id,
-                import_id=import_id,
-                manifest={
-                    "import_mark_hash": mark_digest(mark),
-                    "import_chapter": item.entry_id
-                    if item.entry_id in prepared.numbered_entries
-                    else None,
-                },
-            )
+    for item, mark, row in zip(
+        prepared.preview.scenes, prepared.marks, prepared.versions, strict=True
+    ):
+        mark.scene_id = uuid5(import_id, str(item.position))
+        row.update(
+            scene_id=mark.scene_id,
+            import_id=import_id,
+            manifest={
+                "import_mark_hash": mark_digest(mark),
+                "import_chapter": item.entry_id
+                if item.entry_id in prepared.numbered_entries
+                else None,
+            },
+        )
     previous = await layouts.get("novel")
     settings = previous.settings
     assert isinstance(settings, NovelLayoutSettings)
@@ -231,7 +229,7 @@ async def confirm_manuscript(
         raise AppError("import.front_matter_limit", 422)
     settings = settings.model_copy(update={"imported_front_matter": front})
     placed, index, positions = await store.manuscript_positions(
-        len(prepared.chapters), prepared.preview.choices.after_scene_id
+        len(prepared.marks), prepared.preview.choices.after_scene_id
     )
     empty_brief = SceneBrief().model_dump(mode="json")
     await store.all.create_many(

@@ -1,5 +1,6 @@
 import logging
 from asyncio import CancelledError
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from hashlib import sha256
 from typing import Annotated, Literal
@@ -70,6 +71,7 @@ from app.services.outline_data import EntityIds
 from app.services.projects import project_repository, project_writer
 from app.services.runner import Runner
 from app.services.scene_context_data import SCENE_RUN_TOOLS, ContextRequest
+from app.services.scene_data import Digest
 
 logger = logging.getLogger(__name__)
 ACTIVE = ("queued", "running")
@@ -85,16 +87,24 @@ class RunOptions(Fields):
     auto_context: bool = True
 
 
+class SceneSubmission(Fields):
+    previous_run_id: UUID | None
+    context_digest: Digest
+
+
 class RunCreate(Fields):
     tool: Annotated[UserText, Field(min_length=1, max_length=32)]
     anchor: Anchor = Field(default_factory=Anchor)
     input: UserJsonObject = Field(default_factory=dict)
     entity_ids: EntityIds = Field(default_factory=list)
     session_id: UUID | None = None
+    scene_submission: SceneSubmission | None = None
     options: RunOptions = Field(default_factory=RunOptions)
     budget_confirmation: (
         Annotated[str, Field(pattern=r"^[0-9]{1,12}\.[a-f0-9]{64}$")] | None
     ) = None
+    skip_over_budget: bool | None = None
+    skip_no_room: bool | None = None
 
 
 class ItemPatch(Fields):
@@ -132,6 +142,21 @@ def run_items(session: AsyncSession, run: AssistRun) -> OwnedRepository[AssistIt
         AssistItem,
         run.owner_id,
         (AssistItem.project_id == run.project_id) & (AssistItem.run_id == run.id),
+    )
+
+
+async def record_screenplay_selection(
+    session: AsyncSession,
+    run: AssistRun,
+    selected: list[UUID],
+    skipped: list[UUID],
+) -> None:
+    await project_runs(session, run.owner_id, run.project_id).update(
+        run.id,
+        anchor={
+            "scene_ids": [str(scene_id) for scene_id in selected],
+            "skipped_scene_ids": [str(scene_id) for scene_id in skipped],
+        },
     )
 
 
@@ -175,23 +200,74 @@ def confirmation_receipt(token: str) -> str:
     return sha256(token.encode("ascii")).hexdigest()
 
 
+async def check_scene_submission(
+    session: AsyncSession, owner: UUID, project_id: UUID, data: RunCreate
+) -> AssistRun | None:
+    """Serialize an opt-in submission with the scene run it was previewed after."""
+    submission = data.scene_submission
+    if submission is None:
+        return None
+    if data.tool not in SCENE_RUN_TOOLS or data.anchor.scene_id is None:
+        raise invalid_field("body.scene_submission", "value_error")
+    if data.session_id is None:
+        raise invalid_field("body.session_id", "value_error")
+    # Use the same project lock as enqueue. SQLite serializes these write
+    # transactions, and PostgreSQL holds this lock through prepare and commit.
+    await project_repository(session, owner).get(project_id, for_update=True)
+    anchor = AssistRun.anchor["scene_id"].as_string() == str(data.anchor.scene_id)
+    repeats = await project_runs(session, owner, project_id, include_erased=True).list(
+        limit=1, extra=(anchor, AssistRun.session_id == data.session_id)
+    )
+    if repeats:
+        previous = repeats[0]
+        if previous.erased_at is None and previous.tool == data.tool:
+            return previous
+        raise AppError("scenes.submission_changed", 409)
+    repo = project_runs(session, owner, project_id)
+    latest = await repo.list(limit=1, extra=(anchor,), newest_first=True)
+    current = latest[0] if latest else None
+    if (current.id if current else None) != submission.previous_run_id:
+        raise AppError(
+            "scenes.submission_changed",
+            409,
+            {"run_id": str(current.id)} if current else {},
+        )
+    active = await repo.list(limit=1, extra=(anchor, AssistRun.status.in_(ACTIVE)))
+    if active:
+        raise AppError("scenes.submission_changed", 409, {"run_id": str(active[0].id)})
+    return None
+
+
 async def create_run(
     session: AsyncSession, owner: UUID, project_id: UUID, data: RunCreate
 ) -> AssistRun:
     project = await project_repository(session, owner).get(project_id, for_update=True)
     tool = TOOLS.get(data.tool)
     is_scene = data.tool in SCENE_RUN_TOOLS
+    is_screenplay = data.tool == "screenplay_adapt"
+    requested_scenes = data.anchor.scene_ids or (
+        [data.anchor.scene_id] if data.anchor.scene_id is not None else []
+    )
     if tool is None and not is_scene:
         raise invalid_field("body.tool", "assist_unknown_tool")
     if not is_scene and data.budget_confirmation is not None:
         raise invalid_field("body.budget_confirmation", "value_error")
     if data.anchor.kind not in (tool.anchors if tool is not None else {"scene"}):
         raise invalid_field("body.anchor", "assist_anchor_shape")
+    if (
+        data.anchor.scene_ids or data.skip_over_budget or data.skip_no_room
+    ) and not is_screenplay:
+        raise invalid_field("body.anchor", "assist_anchor_shape")
+    if (
+        is_screenplay
+        and (data.skip_over_budget or data.skip_no_room)
+        and data.budget_confirmation is None
+    ):
+        raise invalid_field("body.budget_confirmation", "value_error")
     if data.budget_confirmation is not None:
         used = await project_runs(session, owner, project_id).list(
             limit=1,
             extra=(
-                AssistRun.anchor["scene_id"].as_string() == str(data.anchor.scene_id),
                 AssistRun.manifest[CONFIRMATION_RECEIPT].as_string()
                 == confirmation_receipt(data.budget_confirmation),
             ),
@@ -216,9 +292,16 @@ async def create_run(
                 or not data.options.auto_context
             ):
                 raise invalid_field("body.input", "value_error")
-            inputs = ContextRequest.model_validate(
-                {**data.input, "tool": data.tool}
-            ).model_dump(mode="json", exclude={"tool"}, exclude_none=True)
+            if is_screenplay:
+                if data.input:
+                    raise invalid_field("body.input", "value_error")
+                inputs = {}
+            else:
+                inputs = ContextRequest.model_validate(
+                    {**data.input, "tool": data.tool}
+                ).model_dump(mode="json", exclude={"tool"}, exclude_none=True)
+                if "format" not in data.input:
+                    inputs.pop("format", None)
         else:
             assert tool is not None
             inputs = tool.input_model.model_validate(data.input).model_dump(mode="json")
@@ -238,7 +321,10 @@ async def create_run(
     ):
         raise AppError("assist.too_many_runs", 429)
     nodes = [] if is_scene else await OutlineStore(session, project).list_nodes()
-    if data.anchor.scene_id is not None:
+    if is_screenplay:
+        for scene_id in requested_scenes:
+            await validate_scene_anchor(session, project, scene_id)
+    elif data.anchor.scene_id is not None:
         await validate_scene_anchor(session, project, data.anchor.scene_id)
     else:
         validate_anchor(data.anchor, nodes)
@@ -268,7 +354,9 @@ async def create_run(
         tool=data.tool,
         status="queued",
         anchor=(
-            {"scene_id": str(data.anchor.scene_id)}
+            {"scene_ids": [str(value) for value in requested_scenes]}
+            if is_screenplay
+            else {"scene_id": str(data.anchor.scene_id)}
             if is_scene
             else data.anchor.model_dump(mode="json", exclude_unset=True)
         ),
@@ -409,7 +497,7 @@ async def erase(repo: OwnedRepository[AssistRun], run: AssistRun) -> None:
             pass
     await repo.update(
         run.id,
-        anchor=anchor,
+        anchor=run.anchor if run.tool == "screenplay_adapt" else anchor,
         input={},
         manifest={},
         erased_at=now,
@@ -467,15 +555,38 @@ class AssistService:
     runner: Runner
 
     async def record_scene_dispatch(
-        self, owner: UUID, project_id: UUID, run_id: UUID, pending: PendingAttempt
+        self,
+        owner: UUID,
+        project_id: UUID,
+        run_id: UUID,
+        pending: PendingAttempt,
+        *,
+        scene_id: UUID | None = None,
+        check_scene: Callable[[AsyncSession, Project], Awaitable[None]] | None = None,
     ) -> None:
         async with self.ai.meter.write.begin() as session:
+            if check_scene is not None:
+                project = await project_repository(session, owner).get(
+                    project_id, for_update=True
+                )
+                await check_scene(session, project)
             repo = project_runs(session, owner, project_id)
             run = await repo.get(run_id, for_update=True)
             if run.status not in ACTIVE or self.runner.is_stopping(run_id):
                 raise CancelledError
+            anchor = dict(run.anchor)
+            if scene_id is not None:
+                erased = anchor.get("erased_scene_ids", [])
+                if isinstance(erased, list) and str(scene_id) in erased:
+                    raise AppError("scenes.adaptation_scene_erased", 409)
+                attempts = anchor.get("attempt_scenes")
+                anchor["attempt_scenes"] = {
+                    **(attempts if isinstance(attempts, dict) else {}),
+                    str(pending.number): str(scene_id),
+                }
             await repo.update(
                 run_id,
+                anchor=anchor,
                 manifest={
                     **run.manifest,
                     "pending_attempt": pending.model_dump(mode="json"),
@@ -545,6 +656,7 @@ class AssistService:
                 tool.tier,
                 request,
                 can_start=lambda: not self.runner.is_stopping(run_id),
+                recording=lambda: self.runner.saving(run_id),
             )
             if result.result.stop_reason == "max_tokens":
                 raise AppError("assist.output_truncated", 422)
@@ -558,27 +670,32 @@ class AssistService:
                 parsed, partial = parse_items(
                     tool, result.result.text, run.input, node_map=manifest["nodes"]
                 )
-            await self.finish(
-                owner,
-                project_id,
-                run_id,
-                "succeeded",
-                items=parsed,
-                partial=partial,
-                measurement=measured_call(request, result),
-            )
+            with self.runner.saving(run_id):
+                await self.finish(
+                    owner,
+                    project_id,
+                    run_id,
+                    "succeeded",
+                    items=parsed,
+                    partial=partial,
+                    measurement=measured_call(request, result),
+                )
         except CancelledError:
             await self.finish(
                 owner, project_id, run_id, self.runner.stop_status(run_id)
             )
             raise
         except AppError as exc:
-            await self.finish(owner, project_id, run_id, "failed", error_code=exc.code)
+            with self.runner.saving(run_id):
+                await self.finish(
+                    owner, project_id, run_id, "failed", error_code=exc.code
+                )
         except Exception as exc:
             logger.error("Assist run %s failed with %s", run_id, type(exc).__name__)
-            await self.finish(
-                owner, project_id, run_id, "failed", error_code="internal_error"
-            )
+            with self.runner.saving(run_id):
+                await self.finish(
+                    owner, project_id, run_id, "failed", error_code="internal_error"
+                )
 
     async def finish(
         self,
@@ -594,7 +711,7 @@ class AssistService:
         preserve_interrupted: bool = False,
     ) -> None:
         async with project_writer(
-            self.ai.meter.write, owner, project_id, include_deleted=True
+            self.ai.meter.completion, owner, project_id, include_deleted=True
         ) as (session, _):
             repo = project_runs(session, owner, project_id)
             try:

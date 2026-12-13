@@ -46,6 +46,10 @@
   padding: var(--pattern-sidebar-block) var(--space-workspace);
 }
 
+.page[data-kind="project"]:has([data-prose-focus]) .pageContent {
+  padding: var(--space-0);
+}
+
 .page:is([data-layout="outline"], [data-layout="scenes"]) .sidebar {
   padding-block-start: var(--pattern-outline-sidebar-top);
   padding-inline: var(--pattern-outline-sidebar-inline);
@@ -61,7 +65,8 @@
   grid-template-columns: var(--scene-sidebar) minmax(0, 1fr);
 }
 
-.page[data-kind="project"][data-layout="scenes"] .pageContent {
+.page[data-kind="project"]:is([data-layout="scenes"], [data-layout="book"])
+  .pageContent {
   padding: var(--space-0);
 }
 
@@ -294,7 +299,17 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: baseline;
-  gap: var(--space-2);
+  gap: var(--space-0) var(--space-2);
+}
+
+.list[data-layout="scene"] .listMeta {
+  grid-column: 2;
+  grid-row: 1 / 3;
+}
+
+.listDetail {
+  color: var(--color-text-muted);
+  font-size: var(--scene-small-label);
 }
 
 .listNumber {
@@ -886,7 +901,6 @@
 .dialog[data-scroll-body="true"] {
   display: flex;
   flex-direction: column;
-  inline-size: var(--pattern-dialog-wide);
   max-block-size: var(--pattern-dialog-height);
   overflow: hidden;
 }
@@ -908,6 +922,20 @@
 
 .dialogHeading h2 {
   font-size: var(--text-brand);
+}
+
+.dialog[data-scroll-body="true"] .dialogHeading {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+
+.dialog[data-scroll-body="true"] .dialogHeading h2 {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.dialog[data-scroll-body="true"] .dialogClose {
+  flex-shrink: 0;
 }
 
 .dialogClose {

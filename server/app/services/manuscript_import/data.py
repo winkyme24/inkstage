@@ -21,6 +21,9 @@ type ManuscriptEncoding = Literal[
 ]
 type ManuscriptEntryKind = Literal["chapter", "front", "volume_head"]
 type ManuscriptFinding = Literal[
+    "chapter_number_gap",
+    "chapter_number_repeated",
+    "chapter_number_out_of_order",
     "contents",
     "encoding_mark",
     "encoding_unreadable",
@@ -264,13 +267,14 @@ class Chapter:
 @dataclass
 class Prepared:
     preview: ManuscriptPreview
-    chapters: list[Chapter]
     front_matter: list[str]
     marks: list[LayoutMark]
     versions: list[dict[str, object]]
     numbered_entries: set[int]
     claims_hash: str
     matching_token: bool
+    submitted_token: str | None
+    accepted_difference: int | None
 
 
 def characters(text: str) -> int:

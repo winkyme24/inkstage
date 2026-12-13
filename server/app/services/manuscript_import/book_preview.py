@@ -46,6 +46,7 @@ async def fill_book_headings(store: SceneStore, prepared: Prepared) -> None:
                 for mark, scene in zip(prepared.marks, planned, strict=True)
             ),
         ]
+    placed_ids = tuple(scene.id for scene in placed)
     book = analyse(
         OutputContext(
             store.project.id,
@@ -55,7 +56,7 @@ async def fill_book_headings(store: SceneStore, prepared: Prepared) -> None:
             layout.settings,
             tuple(marks),
             OutputScenes(
-                tuple(placed), AssemblyReport(), tuple(scene.id for scene in placed)
+                tuple(placed), AssemblyReport(), placed_ids, placed_ids
             ),
             {},
         )
