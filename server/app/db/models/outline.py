@@ -60,3 +60,6 @@ class OutlineNode(ProjectChildMixin, Base):
     revision: Mapped[int] = mapped_column(server_default="1")
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
     deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    deletion: Mapped[dict[str, str | None] | None] = mapped_column(
+        JSON(none_as_null=True)
+    )
