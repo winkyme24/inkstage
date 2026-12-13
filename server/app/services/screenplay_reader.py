@@ -112,13 +112,16 @@ def read_screenplay(text: str, people: Iterable[str] = ()) -> ScreenplayReading:
                 continue
             voice_label = VOICE_OVER.fullmatch(name) is not None
             label = voice_label or name in SPEECH_LABELS
+            if CALLOUT.search(name):
+                doubtful.append(number)
+                lines.append(ScreenplayLine("action", raw))
+                continue
             if name not in known and not label:
                 doubtful.append(number)
             short_name = (
                 1 <= len(name) <= 6
                 and not any(unicodedata.category(char).startswith("P") for char in name)
                 and SIGN.fullmatch(name) is None
-                and CALLOUT.search(name) is None
             )
             if name not in known and not label and not short_name:
                 lines.append(ScreenplayLine("action", raw))

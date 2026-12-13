@@ -78,6 +78,16 @@ def test_reader_preserves_directions_before_and_after_the_colon():
     ).doubtful_lines == (2,)
 
 
+@pytest.mark.parametrize(
+    "cue", ["画外音", "旁白", "内心独白", "V.O.", "VO", "O.S.", "OS"]
+)
+def test_reader_recognizes_voice_over_cues_in_directions(cue):
+    plain, combined = read_screenplay(
+        f"船工（{cue}）：还有路。\n船工（低声，{cue}）：看那边。", ["船工"]
+    ).lines
+    assert plain.voice_over and combined.voice_over
+
+
 def test_screenplay_prompts_match_the_appendix():
     design = (SERVER_DIR.parent / "docs/design/text-outputs.md").read_text(
         encoding="utf-8"
