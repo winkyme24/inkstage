@@ -291,7 +291,8 @@ class SceneVersions:
                     scene, self._draft_text(old), "conflict", missing=missing
                 )
             return await self._write_draft(scene, old, local, missing=missing)
-        await self._snapshot(scene, local, "conflict", missing=missing)
+        if local.text:
+            await self._snapshot(scene, local, "conflict", missing=missing)
         return old
 
     async def choose_draft(self, scene_id: UUID, revision: int) -> SceneVersion:

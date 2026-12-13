@@ -317,3 +317,8 @@ async def test_empty_draft_is_not_archived(app, configured):
             await versions.snapshot_draft(scene.id, 1, "kept")
         await versions.replace_draft(scene.id, 1, mixed=DraftText(text="New draft"))
         assert not await versions.history(scene.id)
+        saved = await versions.resolve_conflict(
+            scene.id, 2, DraftText(text=""), keep_mine=False
+        )
+        assert (saved.text, saved.revision) == ("New draft", 2)
+        assert not await versions.history(scene.id)
