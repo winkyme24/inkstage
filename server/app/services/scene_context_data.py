@@ -4,6 +4,7 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
+from app.ai.types import Tier
 from app.core.user_text import UserText
 from app.services.entity_data import StrictFields
 from app.services.scene_data import ContextCut, DraftRevision, SceneLength, Size
@@ -11,6 +12,12 @@ from app.services.scene_data import ContextCut, DraftRevision, SceneLength, Size
 type SceneTool = Literal[
     "scene_approaches", "scene_write", "scene_revise", "scene_continue"
 ]
+
+# The remaining scene tools can be previewed but do not enqueue runs yet.
+SCENE_RUN_TOOLS: dict[str, tuple[Tier, str]] = {
+    "scene_approaches": ("fast", "scene.approaches"),
+    "scene_write": ("strong", "scene.writer"),
+}
 
 
 class ContextRequest(StrictFields):

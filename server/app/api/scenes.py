@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
+from app.ai.usage_totals import CostTotals, call_cost_totals
 from app.core.auth import CurrentUser
 from app.db.models import Scene, SceneDraft, SceneVersion
 from app.db.session import SessionDependency
@@ -77,6 +78,9 @@ class VersionSummary(BaseModel):
     note: str | None
     created_at: datetime
     run_id: UUID | None
+    cost_usd: str | None = None
+    known_cost_usd: str | None = None
+    unknown_cost_calls: int | None = None
 
 
 class VersionDetail(VersionSummary):
@@ -196,9 +200,27 @@ async def detail(store: SceneStore, scene: Scene) -> SceneDetail:
     )
 
 
-def version_detail(row: SceneVersion) -> VersionDetail:
+def version_summary(row: SceneVersion, costs: dict[UUID, CostTotals]) -> VersionSummary:
+    summary = VersionSummary.model_validate(row)
+    if row.call_id is not None:
+        cost = costs.get(row.call_id, CostTotals(unknown_cost_calls=1))
+        summary = summary.model_copy(update=cost.fields())
+    return summary
+
+
+async def version_costs(
+    store: SceneStore, rows: list[SceneVersion]
+) -> dict[UUID, CostTotals]:
+    return await call_cost_totals(
+        store.session,
+        store.project.owner_id,
+        [row.call_id for row in rows if row.call_id is not None],
+    )
+
+
+def version_detail(row: SceneVersion, costs: dict[UUID, CostTotals]) -> VersionDetail:
     return VersionDetail(
-        **VersionSummary.model_validate(row).model_dump(),
+        **version_summary(row, costs).model_dump(),
         content=VersionText.model_validate(row.content),
         manifest=SceneManifest.model_validate(row.manifest) if row.manifest else None,
     )
@@ -352,7 +374,8 @@ async def list_versions(
     rows = await SceneVersions(store).history(
         scene_id, deleted=deleted, include_content=False
     )
-    return [VersionSummary.model_validate(row) for row in rows]
+    costs = await version_costs(store, rows)
+    return [version_summary(row, costs) for row in rows]
 
 
 @router.post("/{scene_id}/versions", status_code=201)
@@ -374,18 +397,16 @@ async def keep_version(
 async def get_version(
     scene_id: UUID, version_id: UUID, store: ReadStore, deleted: bool = False
 ) -> VersionDetail:
-    return version_detail(
-        await SceneVersions(store).get_version(scene_id, version_id, deleted=deleted)
-    )
+    row = await SceneVersions(store).get_version(scene_id, version_id, deleted=deleted)
+    return version_detail(row, await version_costs(store, [row]))
 
 
 @router.patch("/{scene_id}/versions/{version_id}")
 async def patch_version_note(
     scene_id: UUID, version_id: UUID, data: NotePatch, store: WriteStore
 ) -> VersionSummary:
-    return VersionSummary.model_validate(
-        await SceneVersions(store).set_note(scene_id, version_id, data.note)
-    )
+    row = await SceneVersions(store).set_note(scene_id, version_id, data.note)
+    return version_summary(row, await version_costs(store, [row]))
 
 
 @router.delete("/{scene_id}/versions/{version_id}", status_code=204)

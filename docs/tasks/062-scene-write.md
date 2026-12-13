@@ -16,3 +16,11 @@
 ## Out of scope
 
 Cost estimates and the scene budget confirmation (S3b), revise and continue (S4), and UI.
+
+## Fake-adapter measurement
+
+The invented scene includes a chosen earlier scene, one style sample and a scene note. The captured planning request contains 2,034 characters. For either context size, each of the two writer variants has 5,420 shared characters and 507 call-specific characters, for 5,927 total. The four cache marks and the shared text match across the two variants. These are measured characters from the test request. Token counts and prices in the fixture are synthetic.
+
+## Restart
+
+Each scene call records provider and attempt metadata before dispatch. A restart marks a pending attempt with no receipt as unknown and keeps committed receipts and versions. A crash just before dispatch may leave a conservative unknown entry. The uncommitted text buffer is kept in memory during normal operation.

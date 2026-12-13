@@ -42,6 +42,7 @@ from app.services.scene_context_limits import (
 from app.services.scene_data import (
     ContextCut,
     EarlierText,
+    Flavour,
     SceneBrief,
     SceneContextManifest,
     SceneLength,
@@ -82,6 +83,8 @@ class CallBlock:
     approach_item_id: UUID | None = None
     instruction_hash: str | None = None
     base_version_id: UUID | None = None
+    title: str | None = field(default=None, repr=False)
+    flavour: Flavour | None = None
 
 
 @dataclass(frozen=True)
@@ -322,6 +325,8 @@ async def call_blocks(
         approach_item_id: UUID | None = None,
         instruction_hash: str | None = None,
         base_version_id: UUID | None = None,
+        title: str | None = None,
+        flavour: Flavour | None = None,
     ) -> CallBlock:
         content = f"{prompt.text}\n{block('CALL INPUT', parts)}"
         return CallBlock(
@@ -329,6 +334,8 @@ async def call_blocks(
             approach_item_id,
             instruction_hash,
             base_version_id,
+            title,
+            flavour,
         )
 
     if request.tool == "scene_approaches":
@@ -376,6 +383,16 @@ async def call_blocks(
                     rendered(
                         {"APPROACH": approach, "target_length": target},
                         approach_item_id=item.id,
+                        title=str(approach["title"])[:200]
+                        if approach["title"]
+                        else None,
+                        flavour=(
+                            "expected"
+                            if approach["flavour"] == "expected"
+                            else "surprise"
+                            if approach["flavour"] == "surprise"
+                            else None
+                        ),
                     )
                 )
             return tuple(calls)
@@ -651,17 +668,8 @@ async def context_preview(
     prompts: dict[str, Prompt],
 ) -> ContextPreview:
     source, prepared = await prepare_context(store, scene_id, request, prompts)
-    selected = request.context_size or source.writing.context_size
+    selected = select_context(source, request, prepared).preview.context_size
     sizes = [item.preview for item in prepared.values()]
-    if not prepared[selected].preview.available:
-        raise AppError(
-            "scenes.context_too_large",
-            409,
-            {
-                "selected_size": selected,
-                "sizes": [item.model_dump(mode="json") for item in sizes],
-            },
-        )
     runs = await project_runs(
         store.session, store.project.owner_id, store.project.id, include_erased=True
     ).list(
@@ -686,3 +694,22 @@ async def context_preview(
         budget_usd=budget,
         includes_earlier_reveals=source.scene.narrative_pos is not None,
     )
+
+
+def select_context(
+    source: ContextSource, request: ContextRequest, prepared: dict[Size, PreparedScene]
+) -> PreparedScene:
+    selected = request.context_size or source.writing.context_size
+    result = prepared[selected]
+    if not result.preview.available:
+        raise AppError(
+            "scenes.context_too_large",
+            409,
+            {
+                "selected_size": selected,
+                "sizes": [
+                    item.preview.model_dump(mode="json") for item in prepared.values()
+                ],
+            },
+        )
+    return result

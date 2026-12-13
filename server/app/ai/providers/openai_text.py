@@ -144,6 +144,10 @@ class OpenAIAdapter:
                     credential.request_id = request_id(raw.headers)
                     async for event in sse_json(raw.iter_lines()):
                         kind = event.get("type")
+                        if isinstance(kind, str) and kind.startswith(
+                            "response.output_item."
+                        ):
+                            credential.response_has_content = True
                         if kind == "response.output_text.delta" and event.get("delta"):
                             yield TextDelta(text=event["delta"])
                         elif kind in (
