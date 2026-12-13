@@ -2,7 +2,7 @@ import logging
 import re
 from asyncio import CancelledError
 from contextlib import aclosing
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
@@ -52,12 +52,13 @@ from app.services.scene_data import (
     VersionText,
     hash_text,
 )
-from app.services.scene_estimate import scene_pricing
+from app.services.scene_estimate import revise_quote, scene_pricing
 from app.services.scene_versions import SceneVersions
 from app.services.scenes import SceneStore
 
 logger = logging.getLogger(__name__)
 PARTIAL_MINIMUM = 200
+REPEAT_MINIMUM = 200
 REMARKS_LINE = "===REMARKS==="
 REMARKS = re.compile(r"^[ \t]*===REMARKS===[ \t]*\r?$", re.MULTILINE)
 MODEL_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff]")
@@ -156,7 +157,7 @@ class DraftingCall:
 
 def unpack_version(
     raw: str, cleanup_remark: str, delimiter_remark: str
-) -> tuple[VersionText, bool]:
+) -> tuple[str, list[str]]:
     raw, replacements = MODEL_CONTROL.subn("\ufffd", raw)
     parts = REMARKS.split(raw)
     prose = parts[0]
@@ -173,9 +174,42 @@ def unpack_version(
         remarks.append(cleanup_remark)
     if len(parts) > 2:
         remarks.append(delimiter_remark)
-    return VersionText(text=prose[:PROSE_LIMIT], remarks="\n".join(remarks) or None), (
-        len(prose) > PROSE_LIMIT
-    )
+    return prose, remarks
+
+
+def remove_repeated_base(base: str, raw: str, *, interrupted: bool) -> tuple[str, int]:
+    original = base.replace("\r\n", "\n").replace("\r", "\n")
+    stripped = raw.lstrip()
+    answer = stripped.replace("\r\n", "\n").replace("\r", "\n")
+    if not answer:
+        return raw, 0
+    if original and answer.startswith(original):
+        repeated = len(original)
+    elif interrupted and (
+        original.startswith(answer)
+        or (len(answer) >= REPEAT_MINIMUM and answer in original)
+    ):
+        repeated = len(answer)
+    else:
+        repeated = 0
+        if len(answer) >= REPEAT_MINIMUM:
+            prefix = answer[:REPEAT_MINIMUM]
+            start = original.find(prefix, max(0, len(original) - len(answer)))
+            while start != -1:
+                ending = original[start:]
+                if answer.startswith(ending):
+                    repeated = len(ending)
+                    break
+                start = original.find(prefix, start + 1)
+    if not repeated:
+        return raw, 0
+    # Match normalized line breaks while retaining the provider's original seam.
+    offset = repeated
+    for match in re.finditer("\r\n", stripped):
+        if match.start() >= offset:
+            break
+        offset += 1
+    return stripped[offset:], repeated
 
 
 @dataclass(frozen=True)
@@ -191,6 +225,9 @@ class SceneGeneration:
     cleanup_remark: str = field(repr=False)
     delimiter_remark: str = field(repr=False)
     erased_base_remark: str = field(repr=False)
+    revise_cut_remark: str = field(default="", repr=False)
+    continuation_repeat_remark: str = field(default="", repr=False)
+    output_cap_tokens: int | None = None
 
     def request(self, index: int) -> TextRequest:
         system, *blocks = self.prepared.blocks_for_call(index)
@@ -200,7 +237,8 @@ class SceneGeneration:
                 Message(role="user", content=block.content, cache=block.cache)
                 for block in blocks
             ],
-            max_tokens=OUTPUT_CAPS[self.tool],
+            max_tokens=self.output_cap_tokens or OUTPUT_CAPS[self.tool],
+            needs_output_tokens=self.output_cap_tokens,
             json_schema=(
                 ApproachesOutput.model_json_schema()
                 if self.tool == "scene_approaches"
@@ -256,17 +294,14 @@ class SceneGeneration:
     ) -> SceneVersion | None:
         if pending.call_id is None:
             return None
-        text, cut = unpack_version(
+        prose, remarks = unpack_version(
             pending.text, self.cleanup_remark, self.delimiter_remark
         )
-        keep_prose = bool(text.text.strip()) and not (
-            stop in ("failed", "cancelled", "interrupted")
-            and len(text.text) < PARTIAL_MINIMUM
-        )
-        if not keep_prose and not text.remarks:
+        partial = stop in ("failed", "cancelled", "interrupted")
+        if not remarks and (
+            not prose.strip() or (partial and len(prose) < PARTIAL_MINIMUM)
+        ):
             return None
-        if stop is None and cut:
-            stop = "max_tokens"
         factory = self.assist.ai.meter.write
         async with project_writer(
             factory, self.owner, self.project, include_deleted=True
@@ -274,8 +309,10 @@ class SceneGeneration:
             session,
             project,
         ):
+            store = SceneStore(session, project)
             repo = project_runs(session, self.owner, self.project)
             try:
+                await store.all.get(self.scene_id, for_update=True)
                 run = await repo.get(self.run_id, for_update=True)
             except AppError as exc:
                 if exc.code == "not_found":
@@ -283,8 +320,39 @@ class SceneGeneration:
                 raise
             if run.status not in ACTIVE and run.status != "interrupted":
                 return None
+            block = self.prepared.calls[index]
+            versions = SceneVersions(store, "prose")
+            parent_ids = []
+            original = ""
+            repeated = 0
+            if prose.strip() and block.base_version_id is not None:
+                base = await versions.generation_base(
+                    self.scene_id, block.base_version_id
+                )
+                parent_ids.append(base.id)
+                if base.erased_at is not None:
+                    remarks.append(self.erased_base_remark)
+                    if self.tool == "scene_continue" and stop is None:
+                        stop = "failed"
+                elif self.tool == "scene_continue":
+                    original = VersionText.model_validate(
+                        base.content, context=STORED_TEXT
+                    ).text
+                    prose, repeated = remove_repeated_base(
+                        original, prose, interrupted=stop is not None
+                    )
+                    if repeated:
+                        remarks.append(
+                            self.continuation_repeat_remark.format(count=repeated)
+                        )
+            keep_prose = bool(prose.strip()) and not (
+                partial and len(prose) < PARTIAL_MINIMUM
+            )
             if not keep_prose:
-                assert text.remarks is not None
+                if repeated:
+                    await record_scene_measurement(repo, run, pending.measurement)
+                if not remarks:
+                    return None
                 items = run_items(session, run)
                 position = index + 1
                 existing = await items.list(
@@ -297,7 +365,7 @@ class SceneGeneration:
                         position=position,
                         kind="answer",
                         content=SceneWriteRemarks(
-                            position=position, text=text.remarks
+                            position=position, text="\n".join(remarks)
                         ).model_dump(),
                     )
                 return None
@@ -309,28 +377,15 @@ class SceneGeneration:
                 model=call.model,
                 call_id=call.id,
             )
-            block = self.prepared.calls[index]
-            versions = SceneVersions(SceneStore(session, project), "prose")
-            parent_ids = []
-            if block.base_version_id is not None:
-                base = await versions.generation_base(
-                    self.scene_id, block.base_version_id
-                )
-                parent_ids.append(base.id)
-                if base.erased_at is not None:
-                    text.remarks = "\n".join(
-                        filter(None, (text.remarks, self.erased_base_remark))
-                    )
-                    if self.tool == "scene_continue" and stop is None:
-                        stop = "failed"
-                elif self.tool == "scene_continue":
-                    original = VersionText.model_validate(
-                        base.content, context=STORED_TEXT
-                    )
-                    joined = original.text + text.text
-                    text.text = joined[:PROSE_LIMIT]
-                    if len(joined) > PROSE_LIMIT and stop is None:
-                        stop = "max_tokens"
+            joined = original + prose
+            if len(joined) > PROSE_LIMIT and stop is None:
+                stop = "max_tokens"
+            if self.tool == "scene_revise" and stop == "max_tokens":
+                remarks.append(self.revise_cut_remark)
+            text = VersionText.model_validate(
+                {"text": joined[:PROSE_LIMIT], "remarks": "\n".join(remarks) or None},
+                context=STORED_TEXT,
+            )
             version = await versions.add_generated(
                 self.scene_id,
                 self.run_id,
@@ -342,7 +397,10 @@ class SceneGeneration:
                 stop=stop,
                 identifier=pending.version_id,
             )
-            await record_scene_measurement(repo, run, pending.measurement)
+            measurement = pending.measurement
+            if measurement is not None and stop is not None:
+                measurement = measurement.model_copy(update={"cut_short": True})
+            await record_scene_measurement(repo, run, measurement)
         return version
 
     async def save_interrupted(
@@ -518,21 +576,41 @@ async def prepare_scene_generation(
     delimiter_remark: str,
     erased_base_remark: str,
     budget_confirmation: str | None = None,
+    *,
+    revise_cut_remark: str,
+    continuation_repeat_remark: str,
 ) -> SceneGeneration:
     project = await project_repository(session, run.owner_id).get(run.project_id)
     request = ContextRequest.model_validate({**run.input, "tool": run.tool})
     scene_id = UUID(str(run.anchor["scene_id"]))
     store = SceneStore(session, project)
     source, prepared = await prepare_context(
-        store, scene_id, request, prompts, save_draft_base=True
+        store,
+        scene_id,
+        request,
+        prompts,
+        save_draft_base=request.tool != "scene_revise",
     )
     context = select_context(source, request, prepared)
+    cap = None
+    if request.tool == "scene_revise":
+        (call,) = context.calls
+        assert call.output_characters is not None
+        cap, _, pricing_status = await revise_quote(
+            assist.ai, store, call.output_characters
+        )
+        if request.draft_revision is not None:
+            base = await SceneVersions(store, "prose").snapshot_draft(
+                scene_id, request.draft_revision, "base"
+            )
+            context = replace(context, calls=(replace(call, base_version_id=base.id),))
+    else:
+        _, pricing_status = await scene_pricing(assist.ai, store, request.tool)
     context_digest = hash_text(
         ":".join(hash_text(block.content) for block in context.common)
         + ":"
         + ":".join(hash_text(call.block.content) for call in context.calls)
     )
-    _, pricing_status = await scene_pricing(assist.ai, store, request.tool)
     await confirm_scene_budget(
         store,
         source.scene,
@@ -554,4 +632,7 @@ async def prepare_scene_generation(
         cleanup_remark,
         delimiter_remark,
         erased_base_remark,
+        revise_cut_remark=revise_cut_remark,
+        continuation_repeat_remark=continuation_repeat_remark,
+        output_cap_tokens=cap,
     )

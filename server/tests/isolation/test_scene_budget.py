@@ -188,7 +188,7 @@ def test_writer_range_includes_every_cache_read_or_write_and_measured_overrun():
     assert Decimal(wider.high_usd) - Decimal(estimate.high_usd) == Decimal("0.0375")
 
 
-def test_estimate_low_end_subtracts_the_largest_measured_undershoot():
+def test_estimate_low_end_uses_the_smallest_uncut_share_of_the_target():
     context = ContextSizePreview(
         context_size="standard",
         available=True,
@@ -200,7 +200,10 @@ def test_estimate_low_end_subtracts_the_largest_measured_undershoot():
         pov_shortened=False,
     )
     unit_rate = Fraction(1)
-    samples = tuple(
+    samples = (
+        RateSample("scene_write", unit_rate, unit_rate, 3800, 5000),
+        RateSample("scene_write", unit_rate, unit_rate, 10, 1000, cut_short=True),
+    ) + tuple(
         RateSample("scene_write", unit_rate, unit_rate, size, 2500)
         for size in (1800, 1900, 2000, 2100, 2500)
     )
@@ -216,7 +219,7 @@ def test_estimate_low_end_subtracts_the_largest_measured_undershoot():
         True,
     )
     estimate = estimate_cost(context, rates, "scene_write", 2500, 8192)
-    assert estimate is not None and estimate.measured_calls == 5
+    assert estimate is not None and estimate.measured_calls == 7
     assert estimate.low_usd == "0.0525"
     assert Decimal(estimate.low_usd) + Decimal("0.0175") == Decimal("0.07")
 
@@ -360,6 +363,9 @@ async def test_revise_preview_prices_the_whole_base_and_continue_only_the_rest(
     app, client, configured
 ):
     _, project, _, ai = configured
+    ai.catalogue = ai.catalogue.model_copy(
+        update={"output_limits": {"anthropic": {"sample": 16_000}}}
+    )
     ai.meter.prices["anthropic"]["sample"].update(
         token_cache_write="0.001", token_cache_read="0.0001"
     )

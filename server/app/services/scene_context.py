@@ -70,7 +70,12 @@ from app.services.scene_data import (
     Writing,
     hash_text,
 )
-from app.services.scene_estimate import estimate_cost, rates_for_scene, scene_pricing
+from app.services.scene_estimate import (
+    estimate_cost,
+    rates_for_scene,
+    revise_quote,
+    scene_pricing,
+)
 from app.services.scene_versions import SceneVersions
 from app.services.scenes import SceneStore, check_revision
 
@@ -870,12 +875,15 @@ async def context_preview(
     source, prepared = await prepare_context(store, scene_id, request, prompts)
     context = select_context(source, request, prepared)
     spend = await scene_spend(store, scene_id)
-    pricing, pricing_status = await scene_pricing(ai, store, request.tool)
-    rates = await rates_for_scene(store, pricing) if pricing is not None else None
-    cap = OUTPUT_CAPS[request.tool]
     # The approaches estimate uses observed output lengths. Other prompts
     # prepare the expected output length along with the call block.
     target = context.calls[0].output_characters or 0
+    if request.tool == "scene_revise":
+        cap, rates, pricing_status = await revise_quote(ai, store, target)
+    else:
+        cap = OUTPUT_CAPS[request.tool]
+        pricing, pricing_status = await scene_pricing(ai, store, request.tool)
+        rates = await rates_for_scene(store, pricing) if pricing is not None else None
     sizes = [
         item.preview.model_copy(
             update={

@@ -45,6 +45,13 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy app
+      - name: Enable PostgreSQL lock wait logging
+        if: matrix.database == 'postgresql'
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec "$POSTGRES_CONTAINER" psql -U inkstage -d inkstage_test -v ON_ERROR_STOP=1 \
+            -c 'ALTER SYSTEM SET log_lock_waits = on' -c 'SELECT pg_reload_conf()'
       - run: uv run pytest
       - run: uv run alembic upgrade head
       - run: uv run alembic check

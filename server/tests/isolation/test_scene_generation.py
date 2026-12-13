@@ -25,7 +25,7 @@ from app.services.credentials import CredentialRepository
 from app.services.scene_data import ScenePlan
 from app.services.scenes import SceneStore
 from tests.accounts.test_auth import login
-from tests.isolation.test_assist import PREFIX, terminal
+from tests.isolation.test_assist import PREFIX, run_timeout_details, terminal
 from tests.isolation.test_assist import configured as configured
 from tests.isolation.test_scene_api import make_scene, path, send
 from tests.isolation.test_scenes import generated, writer
@@ -38,6 +38,7 @@ class Shot:
     failure: Exception | None = None
     pause: asyncio.Event | None = None
     tail: str = ""
+    token_per_character: bool = False
 
 
 class ScenesFake(FakeAdapter):
@@ -47,6 +48,7 @@ class ScenesFake(FakeAdapter):
         self.app = app
         self.shots = shots
         self.requests = []
+        self.models = []
         self.planner_requests = []
         self.planner_text = None
         self.checked_out = {}
@@ -92,6 +94,19 @@ class ScenesFake(FakeAdapter):
         assert asyncio.current_task() not in self.checked_out.values()
         shot = self.shots[len(self.requests)]
         self.requests.append(request)
+        self.models.append(credential.model)
+        if shot.token_per_character:
+            output = (shot.text + shot.tail)[: request.max_tokens]
+            if output:
+                yield TextDelta(text=output)
+            yield TextResult(
+                text=output,
+                stop_reason="max_tokens"
+                if len(output) < len(shot.text + shot.tail)
+                else "end",
+                usage=Usage(token_in=7, token_out=len(output)),
+            )
+            return
         credential.usage = Usage(token_in=7, token_out=1)
         if shot.text:
             yield TextDelta(text=shot.text)
@@ -129,17 +144,21 @@ async def enqueue_scene(
 
 
 async def see_progress(client, url, position):
-    async with asyncio.timeout(10):
-        while True:
-            run = await send(client, "GET", url)
-            assert run["status"] in ("queued", "running")
-            if (
-                (progress := run["writing"])
-                and progress["position"] == position
-                and progress["text"]
-            ):
-                return progress
-            await asyncio.sleep(0.01)
+    try:
+        async with asyncio.timeout(10):
+            while True:
+                run = await send(client, "GET", url)
+                assert run["status"] in ("queued", "running")
+                if (
+                    (progress := run["writing"])
+                    and progress["position"] == position
+                    and progress["text"]
+                ):
+                    return progress
+                await asyncio.sleep(0.01)
+    except TimeoutError as exc:
+        exc.add_note(await run_timeout_details(client, url))
+        raise
 
 
 async def get_options(client, project, scene_id):

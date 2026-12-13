@@ -1,6 +1,7 @@
 import asyncio
 import logging
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
+from contextlib import aclosing
 from dataclasses import dataclass
 from time import monotonic
 from typing import Literal, cast
@@ -10,7 +11,7 @@ from anyio import CancelScope
 from cryptography.fernet import MultiFernet
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.catalogue import PLACEHOLDER, Catalogue, TextTier
+from app.ai.catalogue import PLACEHOLDER, Catalogue, Provider, TextTier
 from app.ai.errors import (
     RETRYABLE_ERRORS,
     AuthFailed,
@@ -63,13 +64,13 @@ class Pair:
         return self.provider == "anthropic"
 
 
-Unavailable = Literal["disabled", "invalid", "over_cap", "unreadable"]
+Unavailable = Literal["disabled", "invalid", "over_cap", "unreadable", "no_room"]
 
 
 def no_usable_credentials(reasons: Mapping[UUID, Unavailable]) -> AppError:
     counts = dict.fromkeys(("disabled", "invalid", "over_cap", "unreadable"), 0)
     for reason in reasons.values():
-        counts[reason] += 1
+        counts[reason] = counts.get(reason, 0) + 1
     return AppError("ai.no_usable_credentials", 422, dict(counts))
 
 
@@ -206,7 +207,13 @@ class AiRouter:
     async def estimate_pair(
         self, session: AsyncSession, owner: UUID, tier: Tier, role: str
     ) -> Pair | None:
-        # Resolve the same first usable route without sending a request.
+        async with aclosing(self.usable_pairs(session, owner, tier, role)) as pairs:
+            return await anext(pairs, None)
+
+    async def usable_pairs(
+        self, session: AsyncSession, owner: UUID, tier: Tier, role: str
+    ) -> AsyncGenerator[Pair, None]:
+        # Resolve the same routes without sending a request.
         rows = await CredentialRepository(session, owner).list(limit=None)
         try:
             pairs, _ = resolve(
@@ -214,15 +221,34 @@ class AiRouter:
             )
         except AppError as exc:
             if exc.code in {"ai.no_credential_for_tier", "ai.no_usable_credentials"}:
-                return None
+                return
             raise
-        checked: set[UUID] = set()
+        checked: dict[UUID, bool] = {}
         for pair in pairs:
             if pair.credential_id not in checked:
-                checked.add(pair.credential_id)
-                if isinstance(await self._prepare_pair(session, owner, pair), tuple):
-                    return pair
-        return None
+                checked[pair.credential_id] = isinstance(
+                    await self._prepare_pair(session, owner, pair), tuple
+                )
+            if checked[pair.credential_id]:
+                yield pair
+
+    def output_limit(self, pair: Pair) -> int:
+        return self.catalogue.output_limit(cast(Provider, pair.provider), pair.model)
+
+    def _candidate_request(
+        self, pair: Pair, request: TextRequest
+    ) -> TextRequest | None:
+        limit = self.output_limit(pair)
+        if (
+            request.needs_output_tokens is not None
+            and request.needs_output_tokens > limit
+        ):
+            return None
+        return (
+            request.model_copy(update={"max_tokens": limit})
+            if request.max_tokens > limit
+            else request
+        )
 
     @staticmethod
     def _failed(errors: list[str], reasons: Mapping[UUID, Unavailable]) -> AppError:
@@ -252,6 +278,7 @@ class AiRouter:
         errors: list[str] = []
         number = 0
         pairs, reasons = await self._pairs(ctx, capability, tier, explicit)
+        no_room: dict[UUID, Unavailable] = {}
         for pair in pairs:
             if pair.credential_id in reasons:
                 continue
@@ -261,6 +288,11 @@ class AiRouter:
                 continue
             if prepared is None:
                 continue
+            payload = self._candidate_request(pair, request)
+            if payload is None:
+                no_room[pair.credential_id] = "no_room"
+                continue
+            no_room.pop(pair.credential_id, None)
             if can_start is not None and not can_start():
                 raise InvalidRequest().as_app_error()
             credential, ciphertext = prepared
@@ -282,9 +314,8 @@ class AiRouter:
                     raise InvalidRequest().as_app_error()
             try:
                 adapter = self.adapters[pair.provider]
-                payload = request
-                if request.json_schema is not None and not adapter.supports_json_schema:
-                    payload = request.model_copy(update={"json_schema": None})
+                if payload.json_schema is not None and not adapter.supports_json_schema:
+                    payload = payload.model_copy(update={"json_schema": None})
                 result = await adapter.generate_text(payload, credential)
                 credential.usage = result.usage
                 credential.request_id = result.provider_request_id
@@ -305,7 +336,7 @@ class AiRouter:
             ):
                 raise failure.as_app_error()
             errors.append(type(failure).__name__)
-        raise self._failed(errors, reasons)
+        raise self._failed(errors, no_room | reasons)
 
     async def stream_text(
         self,
@@ -321,6 +352,7 @@ class AiRouter:
     ) -> AsyncGenerator[TextDelta | MeteredResult, None]:
         errors: list[str] = []
         pairs, reasons = await self._pairs(ctx, capability, tier, explicit)
+        no_room: dict[UUID, Unavailable] = {}
         number = 0
         if on_record is not None:
             # Scene versions make successive calls within the same action.
@@ -341,6 +373,11 @@ class AiRouter:
                 continue
             if prepared is None:
                 continue
+            payload = self._candidate_request(pair, request)
+            if payload is None:
+                no_room[pair.credential_id] = "no_room"
+                continue
+            no_room.pop(pair.credential_id, None)
             if can_start is not None and not can_start():
                 raise InvalidRequest().as_app_error()
             credential, ciphertext = prepared
@@ -359,7 +396,7 @@ class AiRouter:
                 await before_attempt(attempt.pending())
                 if can_start is not None and not can_start():
                     raise InvalidRequest().as_app_error()
-            stream = self.adapters[pair.provider].stream_text(request, credential)
+            stream = self.adapters[pair.provider].stream_text(payload, credential)
             sent = False
             failure: ProviderError | None = None
             result: TextResult | None = None
@@ -410,7 +447,7 @@ class AiRouter:
             ):
                 raise failure.as_app_error()
             errors.append(type(failure).__name__)
-        raise self._failed(errors, reasons)
+        raise self._failed(errors, no_room | reasons)
 
     async def _record_attempt(
         self, attempt: Attempt, on_record: Callable[[UUID], None] | None = None

@@ -1,7 +1,7 @@
 import re
 from decimal import ROUND_HALF_UP, Decimal, localcontext
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
@@ -12,12 +12,15 @@ type Provider = Literal["anthropic", "openai", "openai_compatible"]
 type TextTier = Literal["text.fast", "text.strong"]
 PriceMap = dict[Provider, dict[str, dict[Unit, str]]]
 PLACEHOLDER = "<model-id>"
+DEFAULT_OUTPUT_LIMIT = 8192
+type ModelId = Annotated[str, Field(min_length=1, max_length=255, pattern=r"^\S+$")]
+type OutputLimit = Annotated[int, Field(gt=0, le=2**31 - 1, strict=True)]
 
 
 class Candidate(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     provider: Provider
-    model: str = Field(min_length=1, max_length=255, pattern=r"^\S+$")
+    model: ModelId
 
 
 class Catalogue(BaseModel):
@@ -26,9 +29,15 @@ class Catalogue(BaseModel):
     roles: dict[str, dict[TextTier, tuple[Candidate, ...]]] = Field(
         default_factory=dict
     )
+    output_limits: dict[Provider, dict[ModelId, OutputLimit]] = Field(
+        default_factory=dict
+    )
 
     def candidates(self, tier: TextTier, role: str | None) -> tuple[Candidate, ...]:
         return self.roles.get(role or "", {}).get(tier, ()) + self.tiers.get(tier, ())
+
+    def output_limit(self, provider: Provider, model: str) -> int:
+        return self.output_limits.get(provider, {}).get(model, DEFAULT_OUTPUT_LIMIT)
 
 
 def load_catalogue(path: Path) -> Catalogue:
