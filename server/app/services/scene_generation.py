@@ -32,7 +32,11 @@ from app.services.assist.runs import (
 )
 from app.services.assist.tools import json_items
 from app.services.entity_data import StrictFields
-from app.services.projects import project_repository, project_writer
+from app.services.projects import (
+    ProjectChildRepository,
+    project_repository,
+    project_writer,
+)
 from app.services.scene_budget import confirm_scene_budget
 from app.services.scene_context import (
     OUTPUT_CAPS,
@@ -42,9 +46,9 @@ from app.services.scene_context import (
     select_context,
 )
 from app.services.scene_context_data import (
-    SCENE_RUN_TOOLS,
     ContextRequest,
     SceneRunTool,
+    scene_profile,
 )
 from app.services.scene_context_limits import wire
 from app.services.scene_data import (
@@ -58,6 +62,7 @@ from app.services.scene_data import (
 from app.services.scene_estimate import revise_quote, scene_pricing
 from app.services.scene_versions import SceneVersions
 from app.services.scenes import SceneStore
+from app.services.screenplay_outcomes import ScreenplayOutcome
 
 logger = logging.getLogger(__name__)
 PARTIAL_MINIMUM = 200
@@ -262,6 +267,14 @@ class SceneGeneration:
             session, self.owner, self.project, self.run_id, pending
         )
 
+    async def note_screenplay_outcome(
+        self, index: int, outcome: ScreenplayOutcome
+    ) -> None:
+        if (scene_id := self.prepared.calls[index].scene_id) is not None:
+            await self.assist.record_screenplay_outcome(
+                self.owner, self.project, self.run_id, scene_id, outcome
+            )
+
     async def stream(
         self,
         index: int,
@@ -274,30 +287,42 @@ class SceneGeneration:
         total = len(self.prepared.calls)
         runner.write_progress(self.run_id, index + 1, total, "")
         block = self.prepared.calls[index]
+        earlier = block.trace.screenplay_before if block.trace is not None else None
 
         async def check_source(session: AsyncSession, project: Project) -> None:
-            assert block.scene_id is not None and block.source_version_id is not None
-            await SceneVersions(SceneStore(session, project), "prose").get_version(
-                block.scene_id, block.source_version_id
-            )
+            try:
+                if block.scene_id is not None:
+                    assert block.source_version_id is not None
+                    await SceneVersions(
+                        SceneStore(session, project), "prose"
+                    ).get_version(block.scene_id, block.source_version_id)
+                if earlier is not None:
+                    await ProjectChildRepository(
+                        session,
+                        SceneVersion,
+                        project,
+                        (SceneVersion.format == "screenplay")
+                        & SceneVersion.erased_at.is_(None),
+                    ).get(earlier.version_id)
+            except AppError as exc:
+                if exc.code == "not_found":
+                    raise AppError("scenes.adaptation_scene_erased", 409) from None
+                raise
 
         async def before_attempt(
             session: AsyncSession, attempt: PendingAttempt
         ) -> None:
-            try:
-                await self.assist.record_scene_dispatch(
-                    session,
-                    self.owner,
-                    self.project,
-                    self.run_id,
-                    attempt,
-                    scene_id=block.scene_id,
-                    check_scene=check_source if block.scene_id is not None else None,
-                )
-            except AppError as exc:
-                if block.scene_id is not None and exc.code == "not_found":
-                    raise AppError("scenes.adaptation_scene_erased", 409) from None
-                raise
+            await self.assist.record_scene_dispatch(
+                session,
+                self.owner,
+                self.project,
+                self.run_id,
+                attempt,
+                scene_id=block.scene_id,
+                check_scene=check_source
+                if block.scene_id is not None or earlier is not None
+                else None,
+            )
 
         async with aclosing(
             self.assist.ai.stream_text(
@@ -468,9 +493,9 @@ class SceneGeneration:
 
     async def execute(self) -> None:
         runner = self.assist.runner
-        tier, role = SCENE_RUN_TOOLS[
-            "screenplay_adapt" if self.prepared.calls[0].screenplay else self.tool
-        ]
+        tier, role = scene_profile(
+            self.tool, "screenplay" if self.prepared.calls[0].screenplay else "prose"
+        )
         context = CallContext(self.owner, self.action_id, self.project, role)
         written = 0
         skipped = 0
@@ -526,9 +551,13 @@ class SceneGeneration:
                 try:
                     result = await self.stream(index, current, context, request, tier)
                 except AppError as exc:
-                    if exc.code == "scenes.adaptation_scene_erased":
+                    if (
+                        exc.code == "scenes.adaptation_scene_erased"
+                        and self.tool == "screenplay_adapt"
+                    ):
                         skipped += 1
                         unavailable += 1
+                        await self.note_screenplay_outcome(index, "unavailable")
                         runner.clear_progress(self.run_id)
                         continue
                     if exc.code != "ai.content_refused":
@@ -552,6 +581,10 @@ class SceneGeneration:
                 refusals += refused
                 with runner.saving(self.run_id):
                     version = await self.save(index, current, current.stop)
+                    if version is None:
+                        await self.note_screenplay_outcome(
+                            index, "refused" if refused else "empty"
+                        )
                     written += version is not None
                     skipped += (
                         refused
@@ -620,6 +653,9 @@ class SceneGeneration:
                     partial=partial or bool(skipped),
                     error_code=code if not was_stopped else None,
                     preserve_interrupted=True,
+                    failed_screenplay_scene=self.prepared.calls[index].scene_id
+                    if not was_stopped
+                    else None,
                 )
         finally:
             runner.clear_progress(self.run_id)
@@ -670,12 +706,11 @@ async def prepare_scene_generation(
     ):
         raise AppError("scenes.preview_changed", 409)
     cap = None
-    screenplay = request.format == "screenplay"
     if request.tool == "scene_revise":
         (call,) = context.calls
         assert call.output_characters is not None
         cap, _, pricing_status = await revise_quote(
-            assist.ai, store, call.output_characters, screenplay=screenplay
+            assist.ai, store, call.output_characters, format=request.format
         )
         if request.draft_revision is not None:
             base = await SceneVersions(store, request.format).snapshot_draft(
@@ -684,7 +719,7 @@ async def prepare_scene_generation(
             context = replace(context, calls=(replace(call, base_version_id=base.id),))
     else:
         _, pricing_status = await scene_pricing(
-            assist.ai, store, request.tool, screenplay=screenplay
+            assist.ai, store, request.tool, format=request.format
         )
     await confirm_scene_budget(
         store,

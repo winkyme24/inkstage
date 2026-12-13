@@ -72,6 +72,11 @@ from app.services.projects import project_repository, project_writer
 from app.services.runner import Runner
 from app.services.scene_context_data import SCENE_RUN_TOOLS, ContextRequest
 from app.services.scene_data import Digest
+from app.services.screenplay_outcomes import (
+    ScreenplayOutcome,
+    ScreenplaySceneOutcome,
+    with_screenplay_outcome,
+)
 
 logger = logging.getLogger(__name__)
 ACTIVE = ("queued", "running")
@@ -150,12 +155,16 @@ async def record_screenplay_selection(
     run: AssistRun,
     selected: list[UUID],
     skipped: list[UUID],
+    outcomes: list[ScreenplaySceneOutcome],
 ) -> None:
     await project_runs(session, run.owner_id, run.project_id).update(
         run.id,
         anchor={
             "scene_ids": [str(scene_id) for scene_id in selected],
             "skipped_scene_ids": [str(scene_id) for scene_id in skipped],
+            "screenplay_outcomes": [
+                entry.model_dump(mode="json") for entry in outcomes
+            ],
         },
     )
 
@@ -555,6 +564,28 @@ class AssistService:
     ai: AiRouter
     runner: Runner
 
+    async def record_screenplay_outcome(
+        self,
+        owner: UUID,
+        project_id: UUID,
+        run_id: UUID,
+        scene_id: UUID,
+        outcome: ScreenplayOutcome,
+    ) -> None:
+        async with self.ai.meter.completion.begin() as session:
+            repo = project_runs(session, owner, project_id)
+            try:
+                run = await repo.get(run_id, for_update=True)
+            except AppError as exc:
+                if exc.code == "not_found":
+                    return
+                raise
+            await repo.update(
+                run.id,
+                anchor=with_screenplay_outcome(run, scene_id, outcome),
+                updated_at=utc_now(),
+            )
+
     async def record_scene_dispatch(
         self,
         session: AsyncSession,
@@ -702,6 +733,7 @@ class AssistService:
         error_code: str | None = None,
         measurement: CallMeasurement | None = None,
         preserve_interrupted: bool = False,
+        failed_screenplay_scene: UUID | None = None,
     ) -> None:
         async with project_writer(
             self.ai.meter.completion, owner, project_id, include_deleted=True
@@ -780,9 +812,15 @@ class AssistService:
                     kind=kind,
                     content=content,
                 )
+            anchor = (
+                with_screenplay_outcome(run, failed_screenplay_scene, "failed")
+                if failed_screenplay_scene is not None
+                else run.anchor
+            )
             if interrupted:
                 await repo.update(
                     run.id,
+                    anchor=anchor,
                     manifest=manifest,
                     partial=partial or run.partial,
                     updated_at=utc_now(),
@@ -792,6 +830,7 @@ class AssistService:
                 repo,
                 run,
                 status,
+                anchor=anchor,
                 manifest=manifest,
                 partial=partial,
                 error_code=error_code,
