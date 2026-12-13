@@ -4,7 +4,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Project
 from app.services.bundle_data import BundleLayout, DroppedReference
-from app.services.output_data import ActRecord, LayoutMark, MarkChange, Neighbours
+from app.services.output_data import (
+    ActRecord,
+    ImportNeighbour,
+    ImportRestore,
+    LayoutMark,
+    MarkChange,
+    Neighbours,
+)
 from app.services.output_layouts import ImportedLayout, Layout, OutputLayouts
 
 
@@ -73,6 +80,15 @@ async def import_layouts(
             right=scenes[position.right] if position.right is not None else None,
         )
 
+    def remap_guard(guard: ImportNeighbour | None) -> ImportNeighbour | None:
+        if guard is None:
+            return None
+        return ImportNeighbour(
+            original=remap_mark(guard.original) if guard.original else None,
+            remaining=remap_mark(guard.remaining) if guard.remaining else None,
+            removed=guard.removed,
+        )
+
     def remap_record(item: ActRecord) -> ActRecord:
         return ActRecord(
             scene_id=scenes[item.scene_id],
@@ -87,6 +103,15 @@ async def import_layouts(
                 )
                 for change in item.marks
             ],
+            import_restore=ImportRestore(
+                left=remap_guard(item.import_restore.left),
+                right=remap_guard(item.import_restore.right),
+                chapter_start=scenes[item.import_restore.chapter_start]
+                if item.import_restore.chapter_start is not None
+                else None,
+            )
+            if item.import_restore is not None
+            else None,
         )
 
     imports = []

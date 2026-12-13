@@ -40,6 +40,7 @@ type LayoutChangeCode = Literal[
     "volume_changed",
     "marks_restored",
     "start_retained",
+    "import_start_available",
     "volume_closed",
     "volume_moved",
     "scene_joined",
@@ -93,22 +94,66 @@ class MarkChange(StrictFields):
         return self
 
 
+class ImportNeighbour(StrictFields):
+    original: LayoutMark | None
+    remaining: LayoutMark | None
+    removed: bool
+
+
+class ImportRestore(StrictFields):
+    left: ImportNeighbour | None = None
+    right: ImportNeighbour | None = None
+    chapter_start: UUID | None = None
+
+
 class ActRecord(StrictFields):
     scene_id: UUID
     act: LayoutAct
     before: Neighbours | None
     after: Neighbours | None
     marks: list[MarkChange]
+    import_restore: ImportRestore | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
     @model_validator(mode="after")
     def unique_marks(self) -> Self:
         if len({mark.scene_id for mark in self.marks}) != len(self.marks):
             raise ValueError("An act record must name each changed mark once")
+        if self.import_restore is not None:
+            if (
+                self.act != "delete"
+                or self.before is None
+                or self.after is not None
+                or not any(
+                    mark.scene_id == self.scene_id and mark.before
+                    for mark in self.marks
+                )
+            ):
+                raise ValueError("Import restore requires a positioned deletion")
+            for identifier, guard in (
+                (self.before.left, self.import_restore.left),
+                (self.before.right, self.import_restore.right),
+            ):
+                if (identifier is None) != (guard is None) or (
+                    guard is not None
+                    and any(
+                        mark is not None and mark.scene_id != identifier
+                        for mark in (guard.original, guard.remaining)
+                    )
+                ):
+                    raise ValueError("Import guards must match the recorded neighbours")
         return self
 
     def scene_ids(self) -> set[UUID]:
         return {
             self.scene_id,
+            *(
+                [self.import_restore.chapter_start]
+                if self.import_restore is not None
+                and self.import_restore.chapter_start is not None
+                else []
+            ),
             *(
                 identifier
                 for position in (self.before, self.after)
