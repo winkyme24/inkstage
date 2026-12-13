@@ -2714,6 +2714,8 @@ export interface components {
              * Format: uuid
              */
             credential_id: string;
+            /** Credential Label */
+            credential_label: string;
             /** Error Class */
             error_class: string | null;
             /**
@@ -3270,6 +3272,7 @@ export interface operations {
                 offset?: number;
                 limit?: number;
                 deleted?: boolean;
+                newest_first?: boolean;
             };
             header?: never;
             path?: never;

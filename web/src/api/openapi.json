@@ -5969,6 +5969,10 @@
             "title": "Credential Id",
             "type": "string"
           },
+          "credential_label": {
+            "title": "Credential Label",
+            "type": "string"
+          },
           "error_class": {
             "anyOf": [
               {
@@ -6067,6 +6071,7 @@
           "provider",
           "model",
           "credential_id",
+          "credential_label",
           "role",
           "streamed",
           "attempt",
@@ -6820,6 +6825,16 @@
             "schema": {
               "default": false,
               "title": "Deleted",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "newest_first",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Newest First",
               "type": "boolean"
             }
           }
