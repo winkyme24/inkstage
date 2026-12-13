@@ -24,13 +24,19 @@ def test_scene_version_writes_are_limited_to_the_store():
         ):
             accesses.add(source.relative_to(SERVER_DIR / "app").as_posix())
     assert accesses == {
+        "api/scenes.py",
         "db/models/__init__.py",
         "db/models/scenes.py",
         "db/migrations/versions/0015_scene_workbench_tables.py",
         "services/bundle_scenes.py",
+        "services/scene_assembly.py",
         "services/scene_versions.py",
     }
-    for reader in ("services/bundle_scenes.py",):
+    for reader in (
+        "api/scenes.py",
+        "services/bundle_scenes.py",
+        "services/scene_assembly.py",
+    ):
         tree = ast.parse((SERVER_DIR / "app" / reader).read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):

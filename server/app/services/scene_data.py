@@ -1,8 +1,8 @@
 from hashlib import sha256
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import Field, StrictInt
+from pydantic import Field, StrictInt, model_validator
 
 from app.core.user_text import UserText
 from app.services.entity_data import StrictFields
@@ -19,6 +19,8 @@ type SavedAs = Literal[
 type Flavour = Literal["expected", "surprise"]
 type Stop = Literal["max_tokens", "cancelled", "failed", "interrupted"]
 type SceneNote = Annotated[UserText, Field(max_length=200)]
+type SceneStatus = Literal["idea", "draft"]
+type DraftRevision = Annotated[StrictInt, Field(ge=0, le=2**31 - 1)]
 type Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 type Size = Literal["standard", "wide"]
 
@@ -47,6 +49,21 @@ class ScenePlan(StrictFields):
     brief: SceneBrief = Field(default_factory=SceneBrief)
     cast: list[CastEntry] = Field(default_factory=list)
     outline_node_ids: list[UUID] = Field(default_factory=list)
+
+
+class ScenePlanPatch(StrictFields):
+    title: SceneTitle | None = None
+    place_id: UUID | None = None
+    brief: SceneBrief | None = None
+    cast: list[CastEntry] | None = None
+    outline_node_ids: list[UUID] | None = None
+
+    @model_validator(mode="after")
+    def reject_null_plan_fields(self) -> Self:
+        for field in self.model_fields_set - {"place_id", "revision"}:
+            if getattr(self, field) is None:
+                raise ValueError(f"{field} cannot be null")
+        return self
 
 
 class DraftText(StrictFields):

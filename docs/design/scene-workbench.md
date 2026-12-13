@@ -381,7 +381,7 @@ Condition 7: scenes travel with the project from the first table task.
 - **Not in a bundle:** manifests, and run, action and call ids. Cost records are never exported, and a manifest's revisions mean nothing in a project whose rows were all created anew. An imported version can still get its bookkeeping later from its text, as an imported manuscript does. This is the price of an alternative plot line by export and import, and the export dialog says it in one sentence.
 - **Size.** A version of 3 000 Chinese characters is about 9 KB. About 370 scenes with six such versions and one working draft each exceed 20 MiB before other project data, so the bundle import limit is 32 MiB. Larger exports still download and say which import limit they exceed.
 - **Import** reads versions 1 and 2, regenerates ids, remaps cast, place, point of view, extra cards, node links, parents and the chosen pointer, and drops and reports what cannot be remapped. Imported versions keep their origin.
-- **Markdown** gains the text: scenes in reading order, each with its title and chosen text. A new scope, a list of scenes, exports just those. That is the author's whole text in a readable file before any output module exists, and it is how three consecutive scenes are taken out for the extraction experiment.
+- **Markdown** gains the text: scenes in reading order, each with its title and chosen text. Use `scope=scenes` with repeated `scene_id` parameters to export just those scenes. That is how three consecutive scenes are taken out for the extraction experiment.
 
 **Nothing is left out of an export silently.** The assembly (section 10) comes with a report, shown before the file is made and written at the end of a Markdown file:
 
@@ -462,10 +462,10 @@ Invented sample for the mock-ups: a scene titled 渡口夜雨, realising the nod
 
 Under `/api/projects/{project_id}/scenes`. Errors use the standard envelope. Changes to a scene carry its `revision`; acts on the draft carry the draft's.
 
-- `GET` (reading order, then unplaced; `deleted=true`), `POST` (title, node ids, cast, place, brief, placement), `GET /{id}`, `PATCH /{id}`, `POST /{id}/move`, `DELETE /{id}`, `POST /{id}/restore`, `POST /{id}/erase` (a deleted scene only).
+- `GET` (reading order, then unplaced; `deleted=true`), `POST` (title, node ids, cast, place, brief, placement, or `node_id` for “Write this”), `GET /{id}`, `PATCH /{id}`, `POST /{id}/move`, `DELETE /{id}`, `POST /{id}/restore`, `POST /{id}/erase` (a deleted scene only). Restore and whole-scene erasure take the current scene revision.
 - `GET /{id}/versions` (without text), `GET /{id}/versions/{vid}`, `PATCH …/{vid}` (`note`), `DELETE …/{vid}` (erase; also on a deleted scene).
-- `POST /{id}/versions`: save as a version. Either the draft (`draft_revision`), or a text supplied by a window that lost a conflict (`text`, `parent_ids`).
-- `GET /{id}/draft`, `PUT /{id}/draft` (`text`, `parent_ids`, `revision`), `POST /{id}/draft/replace` (`revision`; saves the present draft under the deduplication rule in D3, then sets the new one).
+- `POST /{id}/versions`: save as a version. Keep the draft with `draft_revision`, or keep the server's draft and archive this window's text by also sending `text` and `parent_ids`.
+- `GET /{id}/draft`, `PUT /{id}/draft` (`text`, `parent_ids`, `revision`), `POST /{id}/draft/replace` (`revision` and either `version_id` or `text` and `parent_ids`). To keep this window's text in a conflict, send it to replace with `resolve_conflict: true`; the response includes `archived_version_id` for the server's previous draft.
 - `PUT /{id}/chosen` (`version_id`, or `draft_revision` to choose the draft), `DELETE /{id}/chosen`.
 - `POST /{id}/context-preview` (section 5). `GET /assembly` (the report of section 9, no text).
 - `GET` and `PUT /api/projects/{project_id}/writing`, with `revision`.

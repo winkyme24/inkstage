@@ -3,6 +3,7 @@ from typing import Literal
 from uuid import UUID
 
 from sqlalchemy import true
+from sqlalchemy.orm import defer
 
 from app.core.errors import AppError
 from app.core.ownership import OwnedRepository
@@ -77,10 +78,20 @@ class SceneVersions:
         return await self._versions(scene_id).get(version_id)
 
     async def history(
-        self, scene_id: UUID, *, deleted: bool = False
+        self, scene_id: UUID, *, deleted: bool = False, include_content: bool = True
     ) -> list[SceneVersion]:
         await (self.store.trash if deleted else self.store.live).get(scene_id)
-        return await self._versions(scene_id).list(limit=None, newest_first=True)
+        options = (
+            ()
+            if include_content
+            else (
+                defer(SceneVersion.content, raiseload=True),
+                defer(SceneVersion.manifest, raiseload=True),
+            )
+        )
+        return await self._versions(scene_id).list(
+            limit=None, newest_first=True, options=options
+        )
 
     async def _parents(self, scene_id: UUID, ids: list[UUID]) -> list[SceneVersion]:
         repo = self._versions(scene_id, erased=True)
@@ -234,15 +245,14 @@ class SceneVersions:
 
     async def resolve_conflict(
         self, scene_id: UUID, revision: int, local: DraftText, *, keep_mine: bool
-    ) -> SceneDraft:
+    ) -> tuple[SceneDraft, SceneVersion]:
         scene, old = await self._checked_draft(scene_id, revision)
         if old is None:
             raise AppError("not_found", 404)
         if keep_mine:
-            await self._snapshot(scene, self._draft_text(old), "conflict")
-            return await self._write_draft(scene, old, local)
-        await self._snapshot(scene, local, "conflict")
-        return old
+            archived = await self._snapshot(scene, self._draft_text(old), "conflict")
+            return await self._write_draft(scene, old, local), archived
+        return old, await self._snapshot(scene, local, "conflict")
 
     async def choose_draft(self, scene_id: UUID, revision: int) -> SceneVersion:
         scene, draft = await self._checked_draft(scene_id, revision)
@@ -266,8 +276,10 @@ class SceneVersions:
             scene_id, chosen_version_id=version_id, updated_at=utc_now()
         )
 
-    async def choice_state(self, scene_id: UUID) -> tuple[bool, bool]:
-        scene = await self.store.live.get(scene_id)
+    async def choice_state(
+        self, scene_id: UUID, *, deleted: bool = False
+    ) -> tuple[bool, bool]:
+        scene = await (self.store.trash if deleted else self.store.live).get(scene_id)
         if scene.chosen_version_id is None:
             return False, False
         version = await self._versions(scene_id).get(scene.chosen_version_id)
@@ -400,9 +412,13 @@ class SceneVersions:
             raise AppError("scenes.version_chosen", 409)
         await self._wipe(scene_id, version_id)
 
-    async def erase_deleted_scene(self, scene_id: UUID) -> None:
+    async def erase_deleted_scene(
+        self, scene_id: UUID, *, revision: int | None = None
+    ) -> None:
         await self.store.lock()
         scene = await self.store.trash.get(scene_id, for_update=True)
+        if revision is not None:
+            check_revision(scene.revision, revision)
         brief = SceneBrief.model_validate(scene.brief, context=STORED_TEXT)
         brief = brief.model_copy(update={"notes": "", "reveals": ""})
         await self.store.trash.update(

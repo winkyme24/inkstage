@@ -44,7 +44,7 @@ BUNDLE_LIST_LIMITS = {
     "scenes": 5_000,
 }
 EARLIEST_CREATED_AT = datetime(1970, 1, 1, tzinfo=UTC)
-type ExportScope = Literal["project", "node", "entities"]
+type ExportScope = Literal["project", "node", "entities", "scenes"]
 
 
 class Record(StrictFields):
