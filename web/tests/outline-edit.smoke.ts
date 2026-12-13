@@ -11,6 +11,8 @@ const strings = {
     last: "End the stretch here",
     nodeName: "Title",
     add: "Add node",
+    addBefore: "Add before",
+    addAfter: "Add after",
     move: "Move node",
     filter: "Filter",
     find: "Find text",
@@ -23,6 +25,8 @@ const strings = {
     save: "Save",
     unplaced: "Add unplaced node",
     place: "Place node",
+    takeOut: "Take out of outline",
+    unplacedTree: "Unplaced",
     body: "Body",
   },
   "zh-CN": {
@@ -31,6 +35,8 @@ const strings = {
     last: "在这里结束选段",
     nodeName: "标题",
     add: "添加节点",
+    addBefore: "在前面添加",
+    addAfter: "在后面添加",
     move: "移动节点",
     filter: "筛选",
     find: "查找文字",
@@ -43,6 +49,8 @@ const strings = {
     save: "保存",
     unplaced: "添加未安放节点",
     place: "安放节点",
+    takeOut: "取出到未安放",
+    unplacedTree: "未安放",
     body: "正文",
   },
 };
@@ -93,7 +101,12 @@ for (const locale of ["en", "zh-CN"] as const) {
       purpose: "把迟到的来信与空船连在一起，让读者有理由怀疑夜里的渡口。",
     });
     const middle = await create({ title: "蓝布上的针脚", parent_id: part.id });
-    const last = await create({ title: sibling, parent_id: part.id });
+    const last = await create({
+      title: sibling,
+      parent_id: part.id,
+      body: "钟楼门没锁。修表匠刚走到楼梯口，楼上便响起两声钟。守钟人从窗边探出头，问她带来的信有没有署名。",
+      purpose: "让守钟人认出来信，同时留下空船何时靠岸的问题。",
+    });
     await expect(
       await page.request.post(`/api/projects/${project.id}/entities`, {
         data: { name: "东堤旧码头", kind: "place" },
@@ -198,6 +211,32 @@ for (const locale of ["en", "zh-CN"] as const) {
     await menu(labels.place);
     await confirm(labels.place);
     await expect(row("背面未落款")).toBeFocused();
+    await menu(labels.takeOut);
+    await confirm(labels.takeOut);
+    await expect(
+      page
+        .getByRole("tree", { name: labels.unplacedTree, exact: true })
+        .getByRole("treeitem", { name: /背面未落款/u }),
+    ).toBeFocused();
+
+    for (const [action, name] of [
+      [labels.addBefore, "退潮前的灯"],
+      [labels.addAfter, "空船的来路"],
+    ] as const) {
+      await row(title).click();
+      await menu(action);
+      await page
+        .getByRole("dialog")
+        .getByLabel(labels.nodeName, { exact: true })
+        .fill(name);
+      await confirm(labels.add);
+      await expect(row(name)).toBeFocused();
+    }
+    const displayed = await page.getByRole("treeitem").allTextContents();
+    const original = displayed.findIndex((text) => text.includes(title));
+    expect(displayed[original - 1]).toContain("退潮前的灯");
+    // The existing child is visible between its parent and the next sibling.
+    expect(displayed[original + 2]).toContain("空船的来路");
     await expect(
       await page.request.patch("/api/me", { data: { locale: "en" } }),
     ).toBeOK();
