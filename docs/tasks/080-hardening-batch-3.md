@@ -9,10 +9,14 @@
 - Stop active model calls when their project is deleted. A rolled-back deletion leaves active work alone.
 - Use the waiting SQLite write transaction for ordinary writes. Verify that a rename queued behind a writer succeeds.
 - Refuse lone surrogates on sign-in and setup. Verify that the SQL guard rejects inline SQL literals and that API responses carry `nosniff`.
-- Verify that the adoption list loads only the run and item columns it needs, and that the stress-test fixture waits for completion without a fixed test deadline.
+- Verify that the adoption list loads only the run and item columns it needs.
 - Return summaries when listing deleted cards. Preserve the metadata needed to restore a card.
 - After [PR #115](https://github.com/winkyme24/inkstage/pull/115) merges, batch a layout save that leaves out many scenes, preserving its grouping notices and reversal behavior.
 
 ## Tests
 
 Cover each behavior with deterministic tests using the fake provider. Run the backend checks on SQLite and PostgreSQL in CI, and regenerate the web API types if the card response changes.
+
+## Follow-ups
+
+The stress and scene-generation polling timeouts remain under investigation. [PR #109](https://github.com/winkyme24/inkstage/pull/109) tracks the run completion lock ordering and diagnostics for the next failure.
