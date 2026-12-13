@@ -23,6 +23,9 @@ T4 and sections 5, 6, 11, and 14.
   marks. Remove only untouched scenes and the marks installed by that import.
   Replaying a confirmation returns its current receipt. After removal the
   same file and choices produce a new import with fresh scene IDs.
+- Report the blank line used to separate a heading from its text. Keep
+  additional author spacing and show the first line with words in the preview.
+  Blank-only files are refused.
 
 ## Verification
 

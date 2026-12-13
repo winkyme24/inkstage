@@ -780,6 +780,43 @@ def test_chapter_restarts_and_empty_chapters_have_their_own_headings():
     assert not any(item.kind == "contents" for item in report.findings)
 
 
+@pytest.mark.parametrize("word", [False, True])
+def test_only_heading_separators_are_reported_and_left_out_of_scenes(word):
+    lines = [
+        "第一卷",
+        "",
+        "",
+        "第一章 Start",
+        "  ",
+        "",
+        "  Opening",
+        "第二章 End",
+        "",
+        "Closing",
+        "",
+    ]
+    if word:
+        payload = document("".join(map(paragraph, lines)))
+        name = "sample.docx"
+    else:
+        payload = "\n".join(lines)
+        name = "sample.txt"
+    _, entries, report, chapters, _ = plan(payload, name)
+    assert [(chapter.volume_heading, chapter.heading) for chapter in chapters] == [
+        ("第一卷", "第一章 Start"),
+        (None, "第二章 End"),
+    ]
+    assert [chapter.text for chapter in chapters] == ["\n  Opening", "Closing\n"]
+    assert [entry.first_line for entry in entries] == ["  Opening", "Closing"]
+    assert [
+        (item.place.paragraph if word else item.place.line, item.characters)
+        for item in report.findings
+        if item.kind == "heading_separator"
+    ] == [(2, 0), (3, 0), (5, 2), (9, 0)]
+    assert report.figures.reported == 2
+    assert report.figures.difference == 0
+
+
 def test_numbering_can_continue_across_volumes_with_a_single_heading():
     source = "第一卷\n第三十六章 Wind\nFirst\n第二卷\n第三十七章渡船？\nLast"
     _, _, report, chapters, _ = plan(source)

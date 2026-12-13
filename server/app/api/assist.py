@@ -13,11 +13,12 @@ from app.ai.usage_totals import CostTotals, action_cost_totals
 from app.api.outline import TreeNode, tree_node
 from app.core.auth import CurrentUser
 from app.core.errors import error_message
-from app.db.models import AssistAdoption, AssistItem, AssistRun, Scene
+from app.db.models import AssistAdoption, AssistItem, AssistRun, Entity, Scene
 from app.db.session import SessionDependency
 from app.services.assist.adoption import Adoption, adopt_item
-from app.services.assist.adoption_records import project_adoptions
+from app.services.assist.adoption_records import AdoptionEffects, project_adoptions
 from app.services.assist.arrange import ArrangeAdoption
+from app.services.assist.figures import describe_figure_ties, figure_relation_ids
 from app.services.assist.runs import (
     ACTIVE,
     CONFIRMATION_RECEIPT,
@@ -37,6 +38,7 @@ from app.services.assist.tools import TOOLS, AnchorKind, ItemKind, ToolCode
 from app.services.outline import OutlineStore
 from app.services.projects import (
     ProjectChildRepository,
+    project_children,
     project_repository,
     project_writer,
 )
@@ -86,6 +88,11 @@ async def list_tools(
     ]
 
 
+class OrderingCounts(BaseModel):
+    pieces: int
+    gaps: int
+
+
 class ItemOutput(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -109,6 +116,9 @@ class ItemOutput(BaseModel):
     verification: dict[str, object] | None
     updated_at: datetime
     adoption_id: UUID | None = None
+    finding_gap_created: bool = False
+    finding_rule_created: bool = False
+    ordering_counts: OrderingCounts | None = None
 
 
 async def item_outputs(
@@ -126,13 +136,35 @@ async def item_outputs(
         if items
         else []
     )
-    adoption_ids = {row.item_id: row.id for row in active}
+    adoptions = {row.item_id: row for row in active}
+    figures = [
+        item for item in items if run.tool == "enrich_cast" and item.kind == "option"
+    ]
+    figure_ids = {ref for item in figures for ref in figure_relation_ids(item.content)}
+    live_cards: dict[str, Entity] = {}
+    if figure_ids:
+        cards = await project_children(
+            session, run.owner_id, run.project_id, Entity, Entity.deleted_at.is_(None)
+        )
+        live_cards = {
+            str(card.id): card
+            for card in await cards.list(limit=None, extra=(Entity.id.in_(figure_ids),))
+        }
+    figure_item_ids = {item.id for item in figures}
     outputs = []
     for item in items:
         output = ItemOutput.model_validate(item)
-        output.adoption_id = adoption_ids.get(item.id)
+        if (adoption := adoptions.get(item.id)) is not None:
+            output.adoption_id = adoption.id
+            if run.tool == "arrange":
+                effects = AdoptionEffects.model_validate(adoption.effects)
+                output.ordering_counts = OrderingCounts(
+                    pieces=len(effects.pieces_placed), gaps=len(effects.nodes_created)
+                )
         if item.id in anchors:
             output.content["node_ids"] = anchors[item.id]
+        if item.id in figure_item_ids:
+            output.content = describe_figure_ties(output.content, live_cards)
         outputs.append(output)
     return outputs
 
@@ -403,11 +435,11 @@ async def patch_item(
 ) -> ItemOutput:
     await session.commit()
     factory = service(request).ai.meter.write
-    async with project_writer(factory, user.id, project_id) as (writer, _):
+    async with project_writer(factory, user.id, project_id) as (writer, project):
         run = await project_runs(writer, user.id, project_id).get(
             run_id, for_update=True
         )
-        item = await item_patch(writer, run, item_id, data)
+        item = await item_patch(writer, project, run, item_id, data)
         return (await item_outputs(writer, run, [item]))[0]
 
 
@@ -428,8 +460,8 @@ async def adopt(
         entities = await OutlineStore(writer, project).resolve_entities(
             node for branch in result.nodes for node in branch.walk()
         )
-        item = ItemOutput.model_validate(result.item)
-        item.adoption_id = result.adoption.id
+        run = await project_runs(writer, user.id, project_id).get(run_id)
+        item = (await item_outputs(writer, run, [result.item]))[0]
         return AdoptionOutput(
             item=item,
             nodes=[tree_node(branch, entities, bodies=True) for branch in result.nodes],

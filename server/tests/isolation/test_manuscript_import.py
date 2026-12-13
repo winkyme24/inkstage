@@ -253,6 +253,9 @@ async def test_import_can_be_removed_but_changed_marks_drafts_and_titles_stay(
         changed_draft,
         changed_mark,
     }
+    [history] = (await client.get(path)).json()
+    assert history["removed"] is True
+    assert history["remaining_scene_count"] == 3
     async with project_writer(app.state.write_session_factory, owner, project_id) as (
         session,
         project,
@@ -293,7 +296,10 @@ async def test_changed_encoding_changes_sample_and_keeps_project_empty(
         ),
         (b"\xff", "a.txt", "import.encoding_invalid"),
         (b"", "a.txt", "import.empty_manuscript"),
+        (b"\r\n \t\n", "a.txt", "import.empty_manuscript"),
+        ("\n　\r\n".encode("utf-16"), "a.md", "import.empty_manuscript"),
         (document("<w:p/>"), "a.docx", "import.empty_manuscript"),
+        (document(paragraph(" ") + paragraph("")), "a.docx", "import.empty_manuscript"),
     ]:
         response = await client.post(f"{path}/preview", files=files(payload, name=name))
         assert response.status_code == 422
@@ -430,6 +436,7 @@ async def test_manifest_lists_imports_and_concurrent_confirm_replays_receipt(
     [summary] = listed.json()
     assert summary == {
         "import_id": first["import_id"],
+        "removed": False,
         "created_at": summary["created_at"],
         "chapter_count": 2,
         "remaining_chapter_count": 2,
@@ -438,6 +445,7 @@ async def test_manifest_lists_imports_and_concurrent_confirm_replays_receipt(
     }
     assert (await client.delete(f"{path}/{first['import_id']}")).status_code == 200
     [summary] = (await client.get(path)).json()
+    assert summary["removed"] is True
     assert summary["remaining_scene_count"] == 0
     assert summary["remaining_chapter_count"] == 0
     assert (await client.get(f"{root}/scenes")).json() == []
@@ -445,6 +453,7 @@ async def test_manifest_lists_imports_and_concurrent_confirm_replays_receipt(
     assert reopened == concurrent == await confirm()
     assert reopened["import_id"] != first["import_id"]
     assert set(reopened["scene_ids"]).isdisjoint(first["scene_ids"])
+    assert reopened["remaining_scene_ids"] == reopened["scene_ids"]
     assert len((await client.get(f"{root}/scenes")).json()) == 3
     assert (await client.delete(f"{path}/{reopened['import_id']}")).status_code == 200
     async with project_writer(app.state.write_session_factory, owner, project_id) as (
@@ -473,14 +482,38 @@ async def test_front_matter_only_import_is_replayable_and_removable(
     assert first.json()["scene_ids"] == []
     assert (await client.post(path, files=form)).json() == first.json()
     [summary] = (await client.get(path)).json()
+    assert summary["removed"] is False
     assert summary["scene_count"] == summary["chapter_count"] == 0
     assert (await client.delete(f"{path}/{preview['import_id']}")).status_code == 200
+    [summary] = (await client.get(path)).json()
+    assert summary["removed"] is True
     preview_again = await post_preview(client, path, source, choices=choices)
     assert preview_again["token"] == preview["token"]
     assert preview_again["import_id"] != preview["import_id"]
     imported_again = await client.post(path, files=form)
     assert imported_again.status_code == 201
     assert imported_again.json()["import_id"] == preview_again["import_id"]
+
+
+async def test_replayed_confirmation_reports_which_scenes_still_exist(
+    client, manuscript_project
+):
+    root = manuscript_project[2]
+    path = f"{root}/manuscript-import"
+    source = "Chapter 1\nOpening\nChapter 2\nEnd"
+    preview = await post_preview(client, path, source)
+    form = files(source, token=preview["token"])
+    first = await client.post(path, files=form)
+    assert first.status_code == 201
+    first_id, second_id = first.json()["scene_ids"]
+    assert first.json()["remaining_scene_ids"] == [first_id, second_id]
+    deleted = await client.delete(f"{root}/scenes/{first_id}", params={"revision": 1})
+    assert deleted.status_code == 200
+    replay = await client.post(path, files=form)
+    assert replay.status_code == 201
+    assert replay.json()["import_id"] == first.json()["import_id"]
+    assert replay.json()["scene_ids"] == [first_id, second_id]
+    assert replay.json()["remaining_scene_ids"] == [second_id]
 
 
 async def test_heading_choices_recompute_preview_and_bind_confirmation(

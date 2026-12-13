@@ -163,6 +163,8 @@ def read_manuscript(
         raise AppError("import.unsupported_manuscript", 422)
     value, chosen = decode_text(data, encoding)
     normalized = value.replace("\r\n", "\n").replace("\r", "\n")
+    if not normalized.removeprefix("\ufeff").strip():
+        raise AppError("import.empty_manuscript", 422)
     line_count = normalized.count("\n") + 1
     if line_count > MAX_LINES:
         raise AppError(

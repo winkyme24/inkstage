@@ -492,7 +492,9 @@ export function HelpWorkspace({
   } catch {
     // Explicit repeat still works without session storage.
   }
-  const source = params.get("repeat") ?? lastStarted;
+  const findingId = params.get("finding");
+  const source =
+    params.get("repeat") ?? params.get("findingRun") ?? lastStarted;
   const previousRun = useQuery({
     queryKey: runKeys.detail(projectId, source ?? ""),
     enabled: view === "start" && Boolean(source),
@@ -508,6 +510,16 @@ export function HelpWorkspace({
       return data;
     },
   });
+  const finding =
+    previousRun.data && "items" in previousRun.data
+      ? previousRun.data.items.find(
+          (item) => item.id === findingId && item.kind === "finding",
+        )
+      : undefined;
+  const findingText =
+    typeof finding?.content.problem === "string"
+      ? Array.from(finding.content.problem).slice(0, 2000).join("")
+      : undefined;
   const selectedId = selection.kind === "node" ? selection.nodeId : undefined;
   const nodeDetail = useQuery({
     queryKey: outlineKeys.node(projectId, selectedId ?? ""),
@@ -545,7 +557,16 @@ export function HelpWorkspace({
         const next = anchor
           ? writeOutlineSelection(current, anchor)
           : new URLSearchParams(current);
-        for (const key of ["help", "run", "tool", "page", "adoption", "repeat"])
+        for (const key of [
+          "help",
+          "run",
+          "tool",
+          "page",
+          "adoption",
+          "repeat",
+          "finding",
+          "findingRun",
+        ])
           next.delete(key);
         if (panel === "run" && value) next.set("run", value);
         else if (panel) {
@@ -703,14 +724,33 @@ export function HelpWorkspace({
                 <p className={styles.manuscript} lang={language}>
                   {scopeTitle ?? t("assist:anchorMissing")}
                 </p>
+                {findingId && previousRun.error && (
+                  <ErrorState
+                    message={previousRun.error.message}
+                    retry={() => void previousRun.refetch()}
+                  />
+                )}
                 <StartTool
-                  key={tool.tool + JSON.stringify(selection)}
-                  reason={reasonFor(tool, selection, outline, nodeDetail.data)}
+                  key={
+                    tool.tool + JSON.stringify(selection) + (findingId ?? "")
+                  }
+                  draftSource={findingId ?? undefined}
+                  reason={
+                    findingId && !findingText
+                      ? previousRun.isPending
+                        ? t("assist:loadingFinding")
+                        : t("assist:findingUnavailable")
+                      : reasonFor(tool, selection, outline, nodeDetail.data)
+                  }
                   tool={tool}
                   previous={
-                    previousRun.data?.tool === tool.tool
-                      ? previousRun.data.input
-                      : undefined
+                    findingText && tool.tool === "bridge"
+                      ? { note: findingText }
+                      : findingText && tool.tool === "justify"
+                        ? { need: findingText }
+                        : previousRun.data?.tool === tool.tool
+                          ? previousRun.data.input
+                          : undefined
                   }
                   selection={selection}
                   projectId={projectId}

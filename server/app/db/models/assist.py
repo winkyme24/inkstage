@@ -91,6 +91,8 @@ class AssistItem(ProjectChildMixin, Base):
     )
     state: Mapped[str] = mapped_column(String(16), server_default="open")
     note: Mapped[str | None] = mapped_column(String(500))
+    finding_gap_created: Mapped[bool] = mapped_column(server_default=false())
+    finding_rule_created: Mapped[bool] = mapped_column(server_default=false())
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
 
 

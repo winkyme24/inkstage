@@ -28,6 +28,7 @@ type ManuscriptFinding = Literal[
     "markdown_marker",
     "doubtful_heading",
     "heading_break",
+    "heading_separator",
     "undefined_symbol",
     "undefined_number",
     "added_number",
@@ -58,6 +59,8 @@ type ManuscriptFinding = Literal[
 ]
 type EntryPlacement = Literal["scene", "front_matter", "prepend", "omit"]
 type DoubtfulHeadings = Literal["auto", "heading", "text"]
+type HeadingCandidateStatus = Literal["heading", "doubtful", "text"]
+type HeadingSourcePart = Literal["text", "word/document.xml"]
 
 
 class EntryChoice(StrictFields):
@@ -79,7 +82,7 @@ class EntryChoice(StrictFields):
 
 
 class HeadingChoice(StrictFields):
-    part: Literal["text", "word/document.xml"]
+    part: HeadingSourcePart
     line: Annotated[StrictInt, Field(ge=1)] | None = None
     paragraph: Annotated[StrictInt, Field(ge=1)] | None = None
     heading: bool
@@ -136,7 +139,7 @@ class Finding(StrictFields):
 class HeadingCandidate(StrictFields):
     place: SourcePlace
     text: str
-    status: Literal["heading", "doubtful", "text"]
+    status: HeadingCandidateStatus
 
 
 class Figures(StrictFields):
@@ -185,6 +188,7 @@ class PlannedFrontMatter(StrictFields):
 
 class ManuscriptImportSummary(StrictFields):
     import_id: UUID
+    removed: bool
     created_at: datetime
     chapter_count: int
     remaining_chapter_count: int
@@ -210,6 +214,7 @@ class ManuscriptPreview(StrictFields):
 class ImportedManuscript(StrictFields):
     import_id: UUID
     scene_ids: list[UUID]
+    remaining_scene_ids: list[UUID]
     report: ImportReport
     layout_changes: list[LayoutChange]
 

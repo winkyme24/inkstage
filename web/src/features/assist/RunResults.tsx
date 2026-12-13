@@ -11,11 +11,13 @@ import {
 import type { TreeNode } from "../outline/outline-data";
 import { AdoptOption } from "./AdoptOption";
 import { ArrangeResult } from "./ArrangeResult";
+import { FigureTies } from "./FigureCardEditor";
 import { orderingCounts } from "./arrangement";
 import type { Move } from "./arrangement";
 import { supportsAdoption } from "./adoption-data";
 import type { AdoptionNode } from "./adoption-data";
 import { ItemControls } from "./ItemControls";
+import { FindingActions } from "./FindingActions";
 import type { Item, Run } from "./queries";
 import adoptionStyles from "./Adoption.module.css";
 import styles from "./Help.module.css";
@@ -150,21 +152,7 @@ function Figure({
           />
         ))}
       </dl>
-      {figure.ties?.length > 0 && (
-        <>
-          <h4>{t("assist:ties")}</h4>
-          <dl className={styles.reasons}>
-            {figure.ties.map(({ name, how }, index) => (
-              <Reason
-                key={index}
-                label={name}
-                values={[how]}
-                language={language}
-              />
-            ))}
-          </dl>
-        </>
-      )}
+      <FigureTies ties={figure.ties ?? []} language={language} />
     </section>
   );
 }
@@ -475,7 +463,26 @@ export function RunResults({
                     <span lang={language}>{finding.suggestion}</span>
                   </p>
                 )}
-                <ItemControls projectId={projectId} item={item} title={title} />
+                {finding && run.tool === "stress_test" && (
+                  <FindingActions
+                    finding={finding}
+                    item={item}
+                    projectId={projectId}
+                    index={index}
+                    language={language}
+                  />
+                )}
+                <ItemControls
+                  projectId={projectId}
+                  item={item}
+                  title={title}
+                  ideaText={
+                    finding &&
+                    [finding.problem, finding.suggestion]
+                      .filter(Boolean)
+                      .join("\n\n")
+                  }
+                />
               </li>
             );
           })}
@@ -508,7 +515,8 @@ export function RunResults({
                     run.tool === "arrange"
                       ? t(
                           "assist:arrangeCardCount",
-                          arrangedCounts[item.id] ??
+                          item.ordering_counts ??
+                            arrangedCounts[item.id] ??
                             orderingCounts(
                               (item.content.moves as Move[]) ?? [],
                             ),
@@ -546,15 +554,36 @@ export function RunResults({
                     (selectedOption.content.nodes as
                       AdoptionNode[] | undefined) ?? []
                   }
+                  figureCard={
+                    run.tool === "enrich_cast"
+                      ? (selectedOption.content as Schema["FigureContent"])
+                          .cards?.[0]
+                      : undefined
+                  }
+                  figureTies={
+                    run.tool === "enrich_cast"
+                      ? (selectedOption.content as Schema["FigureContent"]).ties
+                      : undefined
+                  }
                   index={index}
                   language={language}
                   openAdoption={openAdoption}
                   reasons={
-                    <Reasons
-                      option={selectedOption.content as Option}
-                      language={language}
-                      heading={false}
-                    />
+                    <section>
+                      {run.tool === "enrich_cast" && (
+                        <Figure
+                          figure={
+                            selectedOption.content as Schema["FigureContent"]
+                          }
+                          language={language}
+                        />
+                      )}
+                      <Reasons
+                        option={selectedOption.content as Option}
+                        language={language}
+                        heading={false}
+                      />
+                    </section>
                   }
                   readOnly={
                     <OptionDetails

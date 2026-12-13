@@ -6,6 +6,8 @@
   "title": "Inkstage",
   "officialPricingBasis": "Estimates use official prices as of {{date}}. Very long prompts, Fast mode selected in your provider’s project, and regional endpoints can cost more. The provider’s bill is final.",
   "codes": {
+    "FindingGapKind": { "gap": "Open gap" },
+    "FindingRuleKind": { "rule": "Project rule" },
     "EstimateSource": {
       "scene_calls": "Earlier scene calls",
       "outline_runs": "Earlier outline runs"
@@ -250,6 +252,20 @@
       "volume_moved": "Volume moved with its chapter",
       "volume_transferred": "Volume start moved"
     },
+    "DoubtfulHeadings": {
+      "auto": "Use automatic detection",
+      "heading": "Treat doubtful lines as headings",
+      "text": "Keep doubtful lines as text"
+    },
+    "HeadingCandidateStatus": {
+      "heading": "Heading",
+      "doubtful": "Possible heading",
+      "text": "Body text"
+    },
+    "HeadingSourcePart": {
+      "text": "Text line",
+      "word/document.xml": "Word paragraph"
+    },
     "ManuscriptKind": {
       "text": "Plain text",
       "markdown": "Markdown",
@@ -282,6 +298,7 @@
       "doubtful_heading": "Possible heading",
       "alternate_content": "Additional text from a Word alternative",
       "heading_break": "Break in heading",
+      "heading_separator": "Blank line after a heading",
       "undefined_symbol": "Unmapped Word symbol",
       "contents": "Possible contents list",
       "undefined_number": "Unsupported automatic number",

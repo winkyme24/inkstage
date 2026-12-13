@@ -6,6 +6,8 @@
   "title": "墨台",
   "officialPricingBasis": "默认估算按 {{date}} 的官方定价计算。超长提示词、在服务商项目中选用 Fast 模式或使用区域端点，可能产生更高费用。以服务商账单为准。",
   "codes": {
+    "FindingGapKind": { "gap": "空缺" },
+    "FindingRuleKind": { "rule": "项目规则" },
     "EstimateSource": {
       "scene_calls": "以往的场景调用",
       "outline_runs": "以往的大纲运行"
@@ -250,6 +252,20 @@
       "volume_moved": "本卷随章节移动",
       "volume_transferred": "卷的起点已移动"
     },
+    "DoubtfulHeadings": {
+      "auto": "自动判断",
+      "heading": "将疑似行设为标题",
+      "text": "将疑似行保留为正文"
+    },
+    "HeadingCandidateStatus": {
+      "heading": "标题",
+      "doubtful": "疑似标题",
+      "text": "正文"
+    },
+    "HeadingSourcePart": {
+      "text": "文本行",
+      "word/document.xml": "Word 段落"
+    },
     "ManuscriptKind": {
       "text": "纯文本",
       "markdown": "Markdown",
@@ -282,6 +298,7 @@
       "doubtful_heading": "疑似标题",
       "alternate_content": "Word 备用内容中的额外文字",
       "heading_break": "标题内的换行",
+      "heading_separator": "标题后的分隔空行",
       "undefined_symbol": "无法转换的 Word 符号",
       "contents": "疑似目录",
       "undefined_number": "无法识别的自动编号",

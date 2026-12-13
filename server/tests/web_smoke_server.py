@@ -85,6 +85,11 @@ def main() -> None:
                     ["create-user", "--email", adoption_email, "--role", "user"]
                 )
                 asyncio.run(execute(adoption_args, Settings(), password))
+            cast_email = f"{local}+help-cards@{domain}"
+            cast_args = parser().parse_args(
+                ["create-user", "--email", cast_email, "--role", "user"]
+            )
+            asyncio.run(execute(cast_args, Settings(), password))
         SmokeServer(uvicorn.Config("app.main:app", access_log=False)).run(
             sockets=[listener]
         )

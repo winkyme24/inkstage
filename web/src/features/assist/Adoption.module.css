@@ -35,6 +35,91 @@
   font-weight: var(--weight-strong);
 }
 
+.figureColumns {
+  display: grid;
+  grid-template-columns: minmax(0, 54fr) minmax(0, 46fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.figureColumns > section {
+  position: relative;
+}
+
+.figureColumns > section::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc(var(--space-4) / -2);
+  border-inline-start: var(--border-width) solid var(--color-border);
+}
+
+.figureEditable,
+.figureReadFields {
+  display: grid;
+  gap: var(--space-field-label);
+}
+
+.figureFields div.figureField,
+.figureReadRow {
+  display: grid;
+  grid-template-columns: var(--pattern-dialog-field-columns);
+  gap: var(--space-form-field);
+  align-items: baseline;
+}
+
+.figureReadFields {
+  margin: 0;
+  gap: var(--space-icon);
+}
+
+.figureReadRow dt {
+  font-size: var(--text-small);
+}
+
+.figureReadRow dd {
+  margin: 0;
+  font-size: var(--text-body);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.figureHidden {
+  margin-block-start: var(--space-3);
+}
+
+.figureHidden h4 {
+  margin-block: 0 var(--space-field-label);
+  font-size: var(--pattern-section-title);
+  font-weight: var(--weight-strong);
+}
+
+.figureFields > .figureField {
+  margin-block: var(--space-field-label);
+}
+
+.figureConflict {
+  border-inline-start: var(--border-tree-current-in-range) solid
+    var(--color-field-marker);
+  padding: var(--space-field-label) var(--space-form-field);
+  background: var(--color-range-end);
+}
+
+.figureUndo {
+  order: -1;
+  margin-inline-end: auto;
+}
+
+@media (--breakpoint-stacked) {
+  .figureColumns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .figureColumns > section::before {
+    display: none;
+  }
+}
+
 .editor {
   border: none;
   margin: var(--space-0);
