@@ -63,6 +63,7 @@
   --color-card-border: #97785c;
   --color-cover-control: #61475e;
   --color-header-divider: #856f83;
+  --color-project-header-action-border: #b29bae;
   --color-project-title: var(--color-brand);
   --color-nav-hover: var(--color-on-action);
   --color-nav-hover-surface: #ffffff13;
@@ -156,6 +157,7 @@
   --size-form: 30rem;
   --size-control: 40px;
   --size-header: 66px;
+  --size-project-header-action: 34px;
   --size-header-row: var(--size-header);
   --size-header-project-max: min(24ch, 30vw);
   --size-icon: 17px;

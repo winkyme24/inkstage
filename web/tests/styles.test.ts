@@ -11,6 +11,12 @@ const components = import.meta.glob<string>("../src/**/*.tsx", {
   import: "default",
 });
 
+it("provides the specified project header action size and border", () => {
+  const tokens = readFileSync(new URL("styles/tokens.css", sourceDir), "utf8");
+  expect(tokens).toContain("--size-project-header-action: 34px;");
+  expect(tokens).toContain("--color-project-header-action-border: #b29bae;");
+});
+
 function literalStyles(css: string) {
   const source = css.replace(/\/\*[\s\S]*?\*\//gu, "");
   const literals = [
