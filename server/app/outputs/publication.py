@@ -29,7 +29,7 @@ class Paragraph:
 @dataclass(frozen=True)
 class Section:
     kind: Literal["volume", "chapter", "unplaced", "scene", "script"]
-    heading: str
+    heading: str | None
     level: Literal[1, 2]
     body: list[Paragraph]
 
@@ -103,7 +103,11 @@ def paragraphs(text: str, *, indent: bool = False) -> list[Paragraph]:
 
 
 def archive_entry(
-    archive: ZipFile, name: str, content: str, *, compression: int = ZIP_DEFLATED
+    archive: ZipFile,
+    name: str,
+    content: str | bytes,
+    *,
+    compression: int = ZIP_DEFLATED,
 ) -> None:
     # ZipInfo uses the ZIP epoch. Use the same platform flag on every host.
     entry = ZipInfo(name)

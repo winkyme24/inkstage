@@ -160,12 +160,12 @@ def _document(book: Publication) -> str:
     for index, paragraph in enumerate(book.front):
         output.write(_body(paragraph, new_page=index == 0))
     has_contents = book.form == "novel" or any(
-        s.kind != "script" for s in book.sections
+        s.kind == "chapter" for s in book.sections
     )
     if has_contents:
         output.write(_p(_run(book.contents_heading), style="TOCHeading", new_page=True))
     for index, section in enumerate(book.sections, 1):
-        if section.kind == "script":
+        if not has_contents or section.heading is None:
             continue
         label = _run(book.label(section.heading), link=True)
         output.write(
@@ -177,9 +177,16 @@ def _document(book: Publication) -> str:
         )
     after_volume = False
     for index, section in enumerate(book.sections, 1):
-        if section.kind == "script":
-            for position, paragraph in enumerate(section.body):
-                output.write(_body(paragraph, new_page=position == 0))
+        if section.heading is None:
+            for offset, paragraph in enumerate(section.body):
+                output.write(
+                    _body(
+                        paragraph,
+                        new_page=offset == 0
+                        and (section.kind == "script" or index == 1),
+                    )
+                )
+            after_volume = False
             continue
         is_volume = section.kind == "volume"
         new_page = (

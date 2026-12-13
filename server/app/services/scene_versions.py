@@ -4,7 +4,7 @@ from enum import Enum, auto
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import true
+from sqlalchemy import Uuid, case, literal, true
 from sqlalchemy.orm import defer, load_only
 
 from app.core.errors import AppError
@@ -19,6 +19,7 @@ from app.db.models import (
     OutlineNode,
     ProjectRule,
     Scene,
+    SceneAdaptation,
     SceneCast,
     SceneDraft,
     SceneVersion,
@@ -229,6 +230,7 @@ class SceneVersions:
         ever_chosen: bool = False,
         source_version_id: UUID | None = None,
         import_id: UUID | None = None,
+        import_mark_hash: str | None = None,
         version_number: int | None = None,
     ) -> SceneVersion:
         await self._validate_source(scene.id, source_version_id)
@@ -261,7 +263,13 @@ class SceneVersions:
             run_id=run.id if run else None,
             action_id=run.action_id if run else None,
             call_id=manifest.call_id if manifest else None,
-            manifest=manifest.model_dump(mode="json") if manifest else {},
+            manifest=(
+                {"import_mark_hash": import_mark_hash}
+                if import_mark_hash is not None
+                else manifest.model_dump(mode="json")
+                if manifest
+                else {}
+            ),
             **({"created_at": created_at} if created_at is not None else {}),
             **({"id": identifier} if identifier is not None else {}),
         )
@@ -637,6 +645,67 @@ class SceneVersions:
             status="draft",
             updated_at=now,
         )
+
+    async def choose_imported_texts(self, rows: list[dict[str, object]]) -> None:
+        assert self.format == "prose"
+        records = await self._manuscripts().create_many(
+            rows, options=(load_only(SceneVersion.id, SceneVersion.scene_id),)
+        )
+        for start in range(0, len(records), 200):
+            chosen = {
+                row.scene_id: literal(row.id, Uuid)
+                for row in records[start : start + 200]
+            }
+            await self.store.all.update_many(
+                chosen,
+                chosen_version_id=case(chosen, value=Scene.id),
+            )
+
+    def _manuscripts(self) -> ProjectChildRepository[SceneVersion]:
+        return ProjectChildRepository(
+            self.store.session,
+            SceneVersion,
+            self.store.project,
+            (SceneVersion.format == "prose") & SceneVersion.import_id.is_not(None),
+        )
+
+    async def manuscript_records(
+        self, import_id: UUID | None = None
+    ) -> list[SceneVersion]:
+        return await self._manuscripts().list(
+            limit=None,
+            extra=() if import_id is None else (SceneVersion.import_id == import_id,),
+            options=(defer(SceneVersion.content, raiseload=True),),
+        )
+
+    async def scenes_with_other_writing(self, records: list[SceneVersion]) -> set[UUID]:
+        imported = {record.scene_id: record.id for record in records}
+        blocked: set[UUID] = set()
+        for start in range(0, len(records), 200):
+            ids = [record.scene_id for record in records[start : start + 200]]
+            versions = await ProjectChildRepository(
+                self.store.session, SceneVersion, self.store.project, true()
+            ).list(
+                limit=None,
+                extra=(SceneVersion.scene_id.in_(ids),),
+                options=(defer(SceneVersion.content, raiseload=True),),
+            )
+            drafts = await ProjectChildRepository(
+                self.store.session, SceneDraft, self.store.project, true()
+            ).list(
+                limit=None,
+                extra=(SceneDraft.scene_id.in_(ids),),
+                options=(defer(SceneDraft.text, raiseload=True),),
+            )
+            adaptations = await ProjectChildRepository(
+                self.store.session, SceneAdaptation, self.store.project, true()
+            ).list(limit=None, extra=(SceneAdaptation.scene_id.in_(ids),))
+            blocked.update(
+                row.scene_id for row in versions if imported[row.scene_id] != row.id
+            )
+            blocked.update(row.scene_id for row in drafts)
+            blocked.update(row.scene_id for row in adaptations)
+        return blocked
 
     async def set_note(
         self,

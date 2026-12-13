@@ -1,6 +1,8 @@
 import logging
+from asyncio import Semaphore
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from secrets import token_bytes
 
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html
@@ -24,6 +26,7 @@ from app.api.credentials import router as credentials_router
 from app.api.entities import router as entities_router
 from app.api.health import router
 from app.api.ideas import router as ideas_router
+from app.api.manuscript_import import router as manuscript_import_router
 from app.api.meta import VERSION
 from app.api.meta import router as meta_router
 from app.api.model_presets import router as model_presets_router
@@ -146,6 +149,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     application.state.settings = configured
     application.state.messages = load_messages()
+    application.state.manuscript_key = token_bytes(32)
+    application.state.manuscript_uploads = Semaphore(4)
+    application.state.manuscript_slots = Semaphore(2)
     install_error_handlers(application)
     application.add_middleware(ApiNosniff)
     application.include_router(router)
@@ -157,6 +163,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(assist_adoptions_router)
     application.include_router(projects_router)
     application.include_router(bundles_router)
+    application.include_router(manuscript_import_router)
     application.include_router(entities_router)
     application.include_router(ideas_router)
     application.include_router(outline_router)
