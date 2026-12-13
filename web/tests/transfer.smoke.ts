@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
@@ -14,28 +14,43 @@ async function signIn(page: Page, locale: "en" | "zh-CN") {
   const email = process.env.INKSTAGE_SMOKE_EMAIL;
   const password = process.env.INKSTAGE_SMOKE_PASSWORD;
   if (!email || !password) throw new Error("Smoke account was not configured.");
-  expect(await page.request.post("/api/auth/login", {
-    data: { email, password },
-  })).toBeOK();
+  expect(
+    await page.request.post("/api/auth/login", {
+      data: { email, password },
+    }),
+  ).toBeOK();
   expect(await page.request.patch("/api/me", { data: { locale } })).toBeOK();
 }
 
 async function snapshot(page: Page, filename: string) {
   if (!screenshotDirectory) return;
   await mkdir(screenshotDirectory, { recursive: true });
-  await page.screenshot({ path: join(screenshotDirectory, filename + ".png"), fullPage: true });
+  await page.screenshot({
+    path: join(screenshotDirectory, filename + ".png"),
+    fullPage: true,
+  });
 }
 
 const layouts = [
-  { locale: "en", width: 1366, height: 768, messages: en },
-  { locale: "zh-CN", width: 1920, height: 1080, messages: zh },
+  { locale: "en", width: 1366, height: 768, messages: en, byKeyboard: false },
+  { locale: "en", width: 1920, height: 1080, messages: en, byKeyboard: true },
+  { locale: "zh-CN", width: 1366, height: 768, messages: zh, byKeyboard: true },
+  {
+    locale: "zh-CN",
+    width: 1920,
+    height: 1080,
+    messages: zh,
+    byKeyboard: false,
+  },
 ] as const;
 
-for (const { locale, width, height, messages } of layouts) {
-  test(`transfers an invented project in ${locale} at ${width}×${height}`, async ({ page }) => {
-    const byKeyboard = locale === "zh-CN";
+for (const { locale, width, height, messages, byKeyboard } of layouts) {
+  test(`transfers an invented project in ${locale} at ${width}×${height}`, async ({
+    page,
+  }) => {
     const prefix = `${locale}-${width}x${height}`;
-    const name = byKeyboard ? "雨后旧车站" : "The Station After the Rain";
+    const chinese = locale === "zh-CN";
+    const name = chinese ? "雨后旧车站" : "The Station After the Rain";
     async function activate(control: Locator) {
       if (byKeyboard) await control.press("Enter");
       else await control.click();
@@ -44,12 +59,34 @@ for (const { locale, width, height, messages } of layouts) {
     await page.setViewportSize({ width, height });
     await signIn(page, locale);
     const created = await page.request.post("/api/projects", {
-      data: { name, writing_language: locale } satisfies components["schemas"]["ProjectCreate"],
+      data: {
+        name,
+        writing_language: locale,
+      } satisfies components["schemas"]["ProjectCreate"],
     });
     expect(created.status()).toBe(201);
-    const project = await created.json() as components["schemas"]["ProjectOutput"];
+    const project =
+      (await created.json()) as components["schemas"]["ProjectOutput"];
+    const outlinePath = `/api/projects/${project.id}/outline/nodes`;
+    const chapter = chinese ? "雨停" : "The Rain Stops";
+    const beat = chinese ? "灯亮了" : "The Lantern Lights";
+    const parent = await page.request.post(outlinePath, {
+      data: { title: chapter },
+    });
+    expect(parent.status()).toBe(201);
+    const { id: parentId } =
+      (await parent.json()) as components["schemas"]["NodeDetail"];
+    expect(
+      (
+        await page.request.post(outlinePath, {
+          data: { title: beat, parent_id: parentId },
+        })
+      ).status(),
+    ).toBe(201);
     await page.goto(`/p/${project.id}/transfer`);
-    await expect(page.getByRole("heading", { name: messages.title })).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: messages.title }),
+    ).toBeVisible();
     await expect(page.getByText(messages.exclusions)).toBeVisible();
     await snapshot(page, `${prefix}-whole-project`);
 
@@ -59,6 +96,24 @@ for (const { locale, width, height, messages } of layouts) {
     const mdEvent = page.waitForEvent("download");
     await activate(page.getByRole("link", { name: messages.downloadMarkdown }));
     expect((await mdEvent).suggestedFilename()).toBe("inkstage-project.md");
+    const nodeScope = page.getByRole("radio", { name: messages.oneNode });
+    if (byKeyboard) await nodeScope.press("Space");
+    else await nodeScope.click();
+    await expect(
+      page.getByRole("button", { name: messages.downloadMarkdown }),
+    ).toBeDisabled();
+    await activate(page.getByRole("button", { name: chapter }));
+    await snapshot(page, `${prefix}-node-selected`);
+    const nodeEvent = page.waitForEvent("download");
+    await activate(page.getByRole("link", { name: messages.downloadMarkdown }));
+    const subtree = await nodeEvent;
+    expect(subtree.suggestedFilename()).toBe("inkstage-node.md");
+    expect(await readFile(await subtree.path(), "utf8")).toContain(beat);
+    const wholeProject = page.getByRole("radio", {
+      name: messages.wholeProject,
+    });
+    if (byKeyboard) await wholeProject.press("Space");
+    else await wholeProject.click();
 
     const bundle = page.getByRole("radio", { name: messages.bundle });
     const history = page.getByRole("checkbox", { name: messages.history });
@@ -79,23 +134,34 @@ for (const { locale, width, height, messages } of layouts) {
     await activate(page.getByRole("button", { name: messages.copyTitle }));
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
-    const copyName = byKeyboard ? "雨后旧车站 · 另一条路" : "The Station on a Different Road";
-    await dialog.getByRole("textbox", { name: messages.copyName }).fill(copyName);
+    const copyName = chinese
+      ? "雨后旧车站 · 另一条路"
+      : "The Station on a Different Road";
+    await dialog
+      .getByRole("textbox", { name: messages.copyName })
+      .fill(copyName);
     await snapshot(page, `${prefix}-copy-dialog`);
-    const importResult = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/projects/import");
+    const importResult = page.waitForResponse(
+      (response) => new URL(response.url()).pathname === "/api/projects/import",
+    );
     await activate(dialog.getByRole("button", { name: messages.copyConfirm }));
     const response = await importResult;
     expect(response.status()).toBe(201);
-    const copied = await response.json() as components["schemas"]["ImportResult"];
+    const copied =
+      (await response.json()) as components["schemas"]["ImportResult"];
     expect(copied.project_id).not.toBe(project.id);
-    const copyResponse = await page.request.get(`/api/projects/${copied.project_id}`);
+    const copyResponse = await page.request.get(
+      `/api/projects/${copied.project_id}`,
+    );
     expect(await copyResponse.json()).toMatchObject({ name: copyName });
     await expect(page.getByText(messages.copyCreated)).toBeVisible();
     await snapshot(page, `${prefix}-copy-created`);
   });
 }
 
-test("warns that a real exported file exceeds the import limit", async ({ page }) => {
+test("warns that a real exported file exceeds the import limit", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await signIn(page, "en");
   const imported = await page.request.post("/api/projects/import", {
@@ -111,14 +177,20 @@ test("warns that a real exported file exceeds the import limit", async ({ page }
     },
   });
   expect(imported.status()).toBe(201);
-  const { project_id: id } = await imported.json() as components["schemas"]["ImportResult"];
+  const { project_id: id } =
+    (await imported.json()) as components["schemas"]["ImportResult"];
   const extra = await page.request.post(`/api/projects/${id}/rules`, {
-    data: { text: "Keep the lantern beside the dock.", applies_to: "logic" } satisfies components["schemas"]["ProjectRuleCreate"],
+    data: {
+      text: "Keep the lantern beside the dock.",
+      applies_to: "logic",
+    } satisfies components["schemas"]["ProjectRuleCreate"],
   });
   expect(extra.status()).toBe(201);
   await page.goto(`/p/${id}/transfer`);
   await page.getByRole("button", { name: en.checkFile }).click();
   await expect(page.getByText(en.tooLarge)).toBeVisible();
-  await expect(page.getByRole("link", { name: en.downloadBundle })).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: en.downloadBundle }),
+  ).toBeVisible();
   await snapshot(page, "en-1366x768-import-size-warning");
 });

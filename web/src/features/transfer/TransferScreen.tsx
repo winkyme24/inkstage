@@ -9,8 +9,9 @@ import { ProjectPage } from "../../shared/ScreenLayout";
 import { useApi } from "../../shell/api-context";
 import { useProject } from "../../shell/project-context";
 import { checkBundle, exportAddress, isSessionError } from "./api";
-import type { ExportOptions } from "./api";
+import type { Destination, ExportOptions } from "./api";
 import { CopyProject } from "./CopyProject";
+import { NodeSelection } from "./NodeSelection";
 import styles from "./TransferScreen.module.css";
 
 type Check =
@@ -108,14 +109,24 @@ export function TransferScreen() {
 function TransferContent({ projectId }: { projectId: string }) {
   const { t } = useTranslation();
   const radioName = useId();
+  const scopeName = useId();
+  const chooseNodeHint = useId();
   const [format, setFormat] = useState<ExportOptions["format"]>("bundle");
+  const [scope, setScope] = useState<"project" | "node">("project");
+  const [nodeId, setNodeId] = useState<string>();
   const [history, setHistory] = useState(false);
-  const options: ExportOptions = {
+  const destination: Destination | undefined =
+    scope === "project"
+      ? { scope }
+      : nodeId
+        ? { scope, node_id: nodeId }
+        : undefined;
+  const options: ExportOptions | undefined = destination && {
+    ...destination,
     format,
-    scope: "project",
     history: format === "bundle" && history,
   };
-  const address = exportAddress(projectId, options);
+  const address = options && exportAddress(projectId, options);
   return (
     <div className={styles.columns}>
       <section className={styles.section} aria-labelledby="transfer-export">
@@ -140,6 +151,33 @@ function TransferContent({ projectId }: { projectId: string }) {
             {t("transfer:markdown")}
           </label>
         </FormSection>
+        <FormSection title={t("transfer:scope")}>
+          <label className={styles.choice}>
+            <input
+              type="radio"
+              name={scopeName}
+              checked={scope === "project"}
+              onChange={() => setScope("project")}
+            />
+            {t("transfer:wholeProject")}
+          </label>
+          <label className={styles.choice}>
+            <input
+              type="radio"
+              name={scopeName}
+              checked={scope === "node"}
+              onChange={() => setScope("node")}
+            />
+            {t("transfer:oneNode")}
+          </label>
+        </FormSection>
+        {scope === "node" && (
+          <NodeSelection
+            projectId={projectId}
+            selectedId={nodeId}
+            onSelect={setNodeId}
+          />
+        )}
         {format === "bundle" && (
           <label className={styles.choice}>
             <input
@@ -151,7 +189,16 @@ function TransferContent({ projectId }: { projectId: string }) {
           </label>
         )}
         <p>{t("transfer:exclusions")}</p>
-        {format === "bundle" ? (
+        {!options ? (
+          <div className={styles.download}>
+            <button type="button" disabled aria-describedby={chooseNodeHint}>
+              {format === "bundle"
+                ? t("transfer:downloadBundle")
+                : t("transfer:downloadMarkdown")}
+            </button>
+            <p id={chooseNodeHint}>{t("transfer:chooseNode")}</p>
+          </div>
+        ) : format === "bundle" ? (
           <BundleDownload
             key={address}
             projectId={projectId}

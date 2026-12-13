@@ -9,7 +9,7 @@
 ## Scope
 
 1. Register `/p/:project/transfer` and the project navigation entry in fifth position (order 50, label `transfer:title`). Use the `transfer` namespace in English and Simplified Chinese.
-2. Use the shared project page frame, form sections, search, pagination, region states, and inline notices. Reuse the shared searchable card picker and the outline tree's single-selection pattern. Keep export choices and import directions side by side on desktop and stacked in reading order on narrow windows.
+2. Use the shared project page frame, form sections, search, pagination, region states, and inline notices. Use the shared search field and selection list for outline nodes, with indented titles in tree order. Reuse Task 040's searchable card picker. Keep export choices and import directions side by side on desktop and stacked in reading order on narrow windows.
 3. Choose Markdown or a project bundle and select the whole project, an outline node with descendants, or one or more cards. Offer card revision history for bundles. Explain why download is unavailable without the required selection and state that exports exclude keys, usage, and adoption records.
 4. Let the browser download from the export GET address. Use the server's `Inkstage-Import-Exceeds` result for the import warning. A separate header check, if needed, must not read the download body into memory. Escalate if the current API cannot provide the warning.
 5. Link project-bundle import to the project list and pasted outline import to the outline. Bundle import creates a new project. Make a named copy in one action if it can use the existing endpoints safely. Otherwise show the export and import steps and record the combined action under Follow-ups.

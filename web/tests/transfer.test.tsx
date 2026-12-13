@@ -20,6 +20,7 @@ import {
 useTestServer();
 const page = `/p/${project.id}/transfer`;
 const exportPath = `/api/projects/${project.id}/export`;
+const outlinePath = `/api/projects/${project.id}/outline/nodes`;
 const copyId = "00000000-0000-4000-8000-000000000004";
 
 async function renderTransfer() {
@@ -96,6 +97,114 @@ test("reports an export check failure in place and only retries on request", asy
     await screen.findByRole("link", { name: "Download project file" }),
   ).toBeVisible();
   expect(probe).toHaveBeenCalledTimes(2);
+});
+
+const parentId = "00000000-0000-4000-8000-000000000005";
+const childId = "00000000-0000-4000-8000-000000000006";
+const unplacedId = "00000000-0000-4000-8000-000000000007";
+const nodeFields = {
+  created_at: project.created_at,
+  updated_at: project.updated_at,
+  state: "rough",
+  pinned: false,
+  revision: 1,
+  origin_item_id: null,
+} as const;
+const outline = {
+  tree: [
+    {
+      ...nodeFields,
+      id: parentId,
+      parent_id: null,
+      position: 1,
+      title: "Old Station",
+      children: [
+        {
+          ...nodeFields,
+          id: childId,
+          parent_id: parentId,
+          position: 1,
+          title: "Find the Lantern",
+          children: [],
+        },
+      ],
+    },
+  ],
+  unplaced: [
+    {
+      ...nodeFields,
+      id: unplacedId,
+      parent_id: null,
+      position: null,
+      title: "Late Arrival",
+      children: [],
+    },
+  ],
+} satisfies components["schemas"]["OutlineTree"];
+
+test("selects an outline node in tree order and exports its subtree", async () => {
+  server.use(http.get(url(outlinePath), () => HttpResponse.json(outline)));
+  const user = await renderTransfer();
+  await user.click(screen.getByRole("radio", { name: "One outline node" }));
+  expect(
+    screen.getByRole("button", { name: "Download project file" }),
+  ).toBeDisabled();
+  const list = within(screen.getByRole("region", { name: "Outline nodes" }));
+  await list.findByRole("button", { name: "Find the Lantern" });
+  expect(
+    list.getAllByRole("button").map((button) => button.textContent?.trim()),
+  ).toEqual(["Old Station", "Find the Lantern", "Late Arrival"]);
+  const search = screen.getByRole("searchbox", {
+    name: "Search outline titles",
+  });
+  await user.type(search, "lantern");
+  expect(list.queryByRole("button", { name: "Old Station" })).toBeNull();
+  await user.click(list.getByRole("button", { name: "Find the Lantern" }));
+  await user.click(screen.getByRole("radio", { name: "Markdown" }));
+  expect(
+    screen.getByRole("link", { name: "Download Markdown" }),
+  ).toHaveAttribute(
+    "href",
+    `${exportPath}?format=markdown&scope=node&node_id=${childId}`,
+  );
+  await user.clear(search);
+  expect(
+    list.getByRole("button", { name: "Find the Lantern" }),
+  ).toHaveAttribute("aria-current", "true");
+  await accessible();
+});
+
+test("announces loading and recovers from an outline read failure to an empty list", async () => {
+  let finish: ((response: Response) => void) | undefined;
+  const failingRequest = new Promise<Response>((resolve) => {
+    finish = resolve;
+  });
+  const load = vi
+    .fn()
+    .mockImplementationOnce(() => failingRequest)
+    .mockImplementationOnce(() =>
+      HttpResponse.json({
+        tree: [],
+        unplaced: [],
+      } satisfies components["schemas"]["OutlineTree"]),
+    );
+  server.use(http.get(url(outlinePath), load));
+  const user = await renderTransfer();
+  await user.click(screen.getByRole("radio", { name: "One outline node" }));
+  const region = within(screen.getByRole("region", { name: "Outline nodes" }));
+  expect(region.getByRole("status", { name: "Loading…" })).toBeVisible();
+  finish?.(error(404, "not_found", "Sample outline unavailable"));
+  expect(await screen.findByText("Sample outline unavailable")).toBeVisible();
+  expect(load).toHaveBeenCalledTimes(1);
+  await accessible();
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  expect(
+    await screen.findByText("This project has no outline nodes yet."),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "Download project file" }),
+  ).toBeDisabled();
+  await accessible();
 });
 
 test("creates a named copy through the import route", async () => {
