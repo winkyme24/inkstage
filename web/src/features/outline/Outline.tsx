@@ -583,7 +583,7 @@ export function Outline() {
   function nodeActions(entry: Entry) {
     const { node } = entry;
     return (
-      <div className={styles.nodeActions}>
+      <div className={styles.nodeActions} data-outline-editor-action>
         <ActionMenu
           label={t("outline:nodeActions")}
           align="end"

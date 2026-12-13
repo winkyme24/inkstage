@@ -560,7 +560,10 @@ export function NodeEditor({
         <>
           {actions}
           {!deleted && (
-            <QuietAction onClick={() => setPicker(true)}>
+            <QuietAction
+              data-outline-editor-action
+              onClick={() => setPicker(true)}
+            >
               {t("outline:editCards")}
             </QuietAction>
           )}
@@ -597,9 +600,12 @@ export function NodeEditor({
         className={styles.fields}
         ref={form}
         onBlur={(event) => {
+          const target = event.relatedTarget;
+          // Let the header action receive its click before a save changes its layout.
           if (
-            !event.relatedTarget ||
-            event.relatedTarget !== discardButton.current
+            !target ||
+            (target !== discardButton.current &&
+              !target.closest("[data-outline-editor-action]"))
           )
             saveAutomatically.current();
         }}
