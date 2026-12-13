@@ -18,6 +18,7 @@ from app.ai.usage_totals import (
     action_cost_totals,
     call_cost_total,
     monthly_cost_totals,
+    usage_credential_labels,
 )
 from app.core.auth import CurrentUser
 from app.core.errors import AppError
@@ -60,6 +61,7 @@ class UsageCall(BaseModel):
     provider: Provider
     model: str
     credential_id: UUID
+    credential_label: str
     role: str | None
     streamed: bool
     attempt: int
@@ -109,7 +111,7 @@ def action_output(action: Action, cost: CostTotals) -> dict[str, object]:
     }
 
 
-def call_output(record: CallUsage) -> dict[str, object]:
+def call_output(record: CallUsage, credential_label: str) -> dict[str, object]:
     row = record.call
     return {
         "id": row.id,
@@ -118,6 +120,7 @@ def call_output(record: CallUsage) -> dict[str, object]:
         "provider": row.provider,
         "model": row.model,
         "credential_id": row.credential_id,
+        "credential_label": credential_label,
         "role": row.role,
         "streamed": row.streamed,
         "attempt": row.attempt,
@@ -164,9 +167,14 @@ async def action_detail(
     total = await call_cost_total(
         session, user.id, [record.call.id for record in records]
     )
+    labels = await usage_credential_labels(
+        session, user.id, (record.call.credential_id for record in records)
+    )
     return {
         **action_output(row, total),
-        "calls": [call_output(record) for record in records],
+        "calls": [
+            call_output(record, labels[record.call.credential_id]) for record in records
+        ],
     }
 
 

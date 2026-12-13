@@ -1,3 +1,4 @@
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, TypedDict
@@ -205,6 +206,26 @@ async def monthly_credential_totals(
     )
 
 
+async def usage_credential_labels(
+    session: AsyncSession, owner: UUID, credential_ids: Iterable[UUID]
+) -> dict[UUID, str]:
+    # Revocation retains the row for usage history. Project only the label.
+    repository = OwnedRepository(session, Credential, owner, true())
+    labels: dict[UUID, str] = {}
+    identifiers = list(dict.fromkeys(credential_ids))
+    for start_index in range(0, len(identifiers), 400):
+        batch = identifiers[start_index : start_index + 400]
+        result = await read_from_visible(
+            session,
+            lambda rows: select(rows.c.id, rows.c.label),
+            repository.visible_rows(Credential.id.in_(batch)),
+        )
+        for identifier, label in result:
+            assert isinstance(identifier, UUID) and isinstance(label, str)
+            labels[identifier] = label
+    return labels
+
+
 async def monthly_cost_totals(
     session: AsyncSession, owner: UUID, when: datetime
 ) -> MonthlyTotals:
@@ -228,18 +249,5 @@ async def monthly_cost_totals(
         key = (provider, model)
         models[key] = models.get(key, CostTotals()) + subtotal
 
-    # Revocation retains the row for usage history. Project only the label.
-    repository = OwnedRepository(session, Credential, owner, true())
-    labels: dict[UUID, str] = {}
-    identifiers = list(credentials)
-    for start_index in range(0, len(identifiers), 400):
-        batch = identifiers[start_index : start_index + 400]
-        result = await read_from_visible(
-            session,
-            lambda rows: select(rows.c.id, rows.c.label),
-            repository.visible_rows(Credential.id.in_(batch)),
-        )
-        for identifier, label in result:
-            assert isinstance(identifier, UUID) and isinstance(label, str)
-            labels[identifier] = label
+    labels = await usage_credential_labels(session, owner, credentials)
     return MonthlyTotals(total, credentials, models, labels)

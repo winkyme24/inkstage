@@ -4,7 +4,7 @@
 
 **Prerequisites:** [Task 030](030-money-read-models.md), [Task 036](036-web-patterns.md), and section 4.6 of the [frontend design](../design/frontend.md).
 
-**Review:** Coordinator review only.
+**Review:** Coordinator review, then architect final review for the usage API change.
 
 ## Screen contract
 
@@ -16,9 +16,11 @@
 
 - Select a UTC month and show its total and equal-width tables by key and by provider and model. Display the supplied key labels, including revoked keys. Keep the server's order.
 - Page through actions independently of the selected month. Show the selected action's attempts in server order, with model, key, status, usage, latency, and cost.
+- Supply each attempt's credential label through the action detail API. Resolve labels in owner-scoped batches, including revoked credentials.
 - Display the server's decimal USD strings unchanged. Say how many calls have unknown costs and describe partly known calls in words.
 
 ## Tests required
 
 - Cover loading, empty, loaded, failed loads and retry, month selection, pagination, and action details. Verify keyboard access and automated accessibility checks.
+- Verify action detail labels for active and revoked credentials and check owner isolation.
 - On Windows run the frozen install, lint, type checks, tests, build, and smoke. Verify both locales against the real server with temporary data at 1366 × 768 and 1920 × 1080 using mouse and keyboard. Capture the main states outside the repository.
