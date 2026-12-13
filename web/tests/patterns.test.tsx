@@ -94,6 +94,98 @@ it("can return focus to a replacement after a dialog closes", async () => {
   );
 });
 
+it("optionally gives a selection list one Tab stop and exposes row descriptions", async () => {
+  const select = vi.fn();
+  await show(
+    "en",
+    <>
+      <button type="button">Before the list</button>
+      <SelectionList
+        label="Outline choices"
+        keyboardNavigation
+        rows={[
+          {
+            id: "first",
+            title: "Chapter",
+            description: "First book › Chapter",
+          },
+          {
+            id: "second",
+            title: "Chapter",
+            description: "Second book › Chapter",
+          },
+        ]}
+        onSelect={select}
+      />
+      <button type="button">After the list</button>
+    </>,
+  );
+  const user = userEvent.setup();
+  const first = screen.getByRole("button", {
+    name: "Chapter",
+    description: "First book › Chapter",
+  });
+  const second = screen.getByRole("button", {
+    name: "Chapter",
+    description: "Second book › Chapter",
+  });
+  await user.click(screen.getByRole("button", { name: "Before the list" }));
+  await user.tab();
+  expect(first).toHaveFocus();
+  await user.keyboard("{ArrowDown}");
+  expect(second).toHaveFocus();
+  await user.keyboard("{Enter}");
+  expect(select).toHaveBeenCalledExactlyOnceWith("second");
+  await user.tab();
+  expect(screen.getByRole("button", { name: "After the list" })).toHaveFocus();
+});
+
+it("can disable confirmation while leaving cancellation available", async () => {
+  const confirm = vi.fn();
+  await show(
+    "en",
+    <ConfirmDialog
+      open
+      title="Copy"
+      confirmLabel="Create copy"
+      confirmDisabled
+      onOpenChange={() => {}}
+      onConfirm={confirm}
+    />,
+  );
+  expect(screen.getByRole("button", { name: "Create copy" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
+});
+
+it("opts into a centered project page and outline row indentation", async () => {
+  const onSelect = vi.fn();
+  await show(
+    "en",
+    <ProjectPage title="Transfer" layout="centered">
+      <SelectionList
+        label="Outline nodes"
+        layout="outline"
+        selectedId="child"
+        rows={[
+          { id: "parent", title: "The river" },
+          { id: "child", title: "The crossing", depth: 2 },
+        ]}
+        onSelect={onSelect}
+      />
+    </ProjectPage>,
+  );
+  expect(
+    screen.getByRole("heading", { name: "Transfer" }).closest("[data-layout]"),
+  ).toHaveAttribute("data-layout", "centered");
+  const parent = screen.getByRole("button", { name: "The river" });
+  const child = screen.getByRole("button", { name: "The crossing" });
+  expect(parent.querySelectorAll("[aria-hidden]")).toHaveLength(0);
+  expect(child.querySelectorAll('[aria-hidden="true"]')).toHaveLength(2);
+  expect(child).toHaveAttribute("aria-current", "true");
+  fireEvent.click(parent);
+  expect(onSelect).toHaveBeenCalledExactlyOnceWith("parent");
+});
+
 async function show(locale: "en" | "zh-CN", children: ReactNode) {
   const language = await initializeI18n(locale);
   return render(

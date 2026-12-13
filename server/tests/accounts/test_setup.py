@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 from unittest.mock import AsyncMock, Mock
 
@@ -31,6 +32,19 @@ BODY = {
 @pytest.fixture
 def enabled_setup(settings: Settings) -> None:
     settings.setup_token = SETUP_TOKEN
+
+
+@pytest.mark.parametrize("field", ["password", "token", "display_name"])
+async def test_setup_rejects_unpaired_surrogates(
+    enabled_setup: None, client: AsyncClient, field: str
+) -> None:
+    response = await client.post(
+        "/api/setup",
+        content=json.dumps({**BODY, field: "Invented\udfffSample"}),
+        headers={"Content-Type": "application/json"},
+    )
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "validation_failed"
 
 
 async def test_setup_creates_admin_audits_and_signs_in(

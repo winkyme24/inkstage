@@ -63,9 +63,9 @@ export function LookExample({ english }: { english: boolean }) {
                   <>
                     <h2>{project.name}</h2>
                     <CoverSwitch visible={cover} onChange={setCover} />
-                    <p>
+                    <p className="look-card">
                       <CardStamp>{label("河", "R")}</CardStamp>
-                      {label("渡船", "Ferry")}
+                      <strong>{label("渡船", "Ferry")}</strong>
                     </p>
                   </>
                 }
@@ -174,6 +174,57 @@ export function LookAccountExample({ empty }: { empty: boolean }) {
           )}
         </main>
       </AppFrame>
+    </MemoryRouter>
+  );
+}
+
+export function LookShellExample() {
+  const receipt = useSavedReceipt();
+  const [long, setLong] = useState(false);
+  const project = {
+    id: "example",
+    name: "A very long name about the harbour at the furthest edge of the river "
+      .repeat(3)
+      .trim(),
+    writing_language: "en",
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+  };
+  registerProjectHeaderAction({
+    id: "review-capture",
+    order: 1,
+    Component: () => <HeaderAction>Add idea</HeaderAction>,
+  });
+  return (
+    <MemoryRouter initialEntries={["/p/example"]}>
+      <ProjectContext.Provider value={project}>
+        <AppFrame
+          projectLabel={project.name}
+          savedRevision={receipt.revision}
+          signOut={<button type="button">Sign out</button>}
+        >
+          <main id="main">
+            <h1>Unframed screen</h1>
+            <p>First short paragraph.</p>
+            <p>Second short paragraph.</p>
+            <QuietAction disabled destructive>
+              Delete draft
+            </QuietAction>
+            <button type="button" onClick={() => setLong(true)}>
+              Show long content
+            </button>
+            {long &&
+              Array.from({ length: 48 }, (_, index) => (
+                <p key={index}>Example record {index + 1}</p>
+              ))}
+            {long && (
+              <button type="button" onClick={receipt.saved}>
+                Save at the bottom
+              </button>
+            )}
+          </main>
+        </AppFrame>
+      </ProjectContext.Provider>
     </MemoryRouter>
   );
 }

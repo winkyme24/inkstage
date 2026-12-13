@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.api.projects import Limit, Offset
 from app.core.auth import CurrentUser
 from app.db.models.entities import Entity
 from app.db.models.outline import OutlineNode
@@ -71,10 +72,18 @@ class NodeDetail(NodeSummary):
     purpose: str | None
 
 
-class TreeNode(NodeSummary):
+class TreeNodeSummary(NodeSummary):
     body: str | None = None
     purpose: str | None = None
+
+
+class TreeNode(TreeNodeSummary):
     children: list["TreeNode"]
+
+
+class DeletedTreeNode(TreeNodeSummary):
+    deleted_at: datetime
+    children: list["DeletedTreeNode"]
 
 
 class OutlineTree(BaseModel):
@@ -99,19 +108,42 @@ async def detail(store: OutlineStore, node: OutlineNode) -> NodeDetail:
     return output
 
 
-def tree_node(
-    branch: OutlineBranch, entities: dict[str, Entity], *, bodies: bool
-) -> TreeNode:
-    node = branch.node
+def tree_values(
+    node: OutlineNode, entities: dict[str, Entity], *, bodies: bool
+) -> dict[str, object]:
     values = NodeSummary.model_validate(node).model_dump()
     if bodies:
         values.update(body=node.body, purpose=node.purpose)
     values["entities"] = references(node, entities)
-    return TreeNode(
-        **values,
-        children=[
-            tree_node(child, entities, bodies=bodies) for child in branch.children
-        ],
+    return values
+
+
+def tree_node(
+    branch: OutlineBranch, entities: dict[str, Entity], *, bodies: bool
+) -> TreeNode:
+    return TreeNode.model_validate(
+        {
+            **tree_values(branch.node, entities, bodies=bodies),
+            "children": [
+                tree_node(child, entities, bodies=bodies) for child in branch.children
+            ],
+        }
+    )
+
+
+def deleted_tree_node(
+    branch: OutlineBranch, entities: dict[str, Entity], *, bodies: bool
+) -> DeletedTreeNode:
+    values = tree_values(branch.node, entities, bodies=bodies)
+    return DeletedTreeNode.model_validate(
+        {
+            **values,
+            "deleted_at": branch.node.deleted_at,
+            "children": [
+                deleted_tree_node(child, entities, bodies=bodies)
+                for child in branch.children
+            ],
+        }
     )
 
 
@@ -139,7 +171,24 @@ async def list_nodes(
     store: ReadStore,
     bodies: bool = False,
     origin_item_id: UUID | None = None,
-) -> OutlineTree:
+    deleted: Annotated[
+        bool, Query(description="Return only restorable outline deletions.")
+    ] = False,
+    offset: Offset = 0,
+    limit: Limit = 50,
+) -> OutlineTree | list[DeletedTreeNode]:
+    """Return the live outline or one page of deletion roots and their subtrees."""
+    if deleted:
+        roots = [
+            branch
+            for branch in await store.trash()
+            if origin_item_id is None or branch.node.origin_item_id == origin_item_id
+        ]
+        page = roots[offset : offset + limit]
+        entities = await store.resolve_entities(
+            node for branch in page for node in branch.walk()
+        )
+        return [deleted_tree_node(branch, entities, bodies=bodies) for branch in page]
     nodes = await store.list_nodes(origin_item_id=origin_item_id)
     tree, unplaced = outline_tree(nodes, allow_orphans=origin_item_id is not None)
     entities = await store.resolve_entities(nodes)
@@ -154,7 +203,7 @@ async def create_node(data: OutlineCreate, store: WriteStore) -> NodeDetail:
     return await detail(store, await store.create(data))
 
 
-@router.post("/bulk", status_code=201)
+@router.post("/bulk", status_code=201, response_model_exclude_unset=True)
 async def create_nodes(data: OutlineBulk, store: WriteStore) -> list[TreeNode]:
     branches = await store.create_bulk(data)
     entities = await store.resolve_entities(
@@ -191,3 +240,10 @@ async def move_node(
     node_id: UUID, data: OutlineMoveRequest, store: WriteStore
 ) -> NodeDetail:
     return await detail(store, await store.move(node_id, data, revision=data.revision))
+
+
+@router.post("/{node_id}/restore", response_model_exclude_unset=True)
+async def restore_node(node_id: UUID, store: WriteStore) -> TreeNode:
+    """Restore a deletion by its root and return the subtree in its new location."""
+    branch = await store.restore(node_id)
+    return tree_node(branch, await store.resolve_entities(branch.walk()), bodies=True)
