@@ -6,12 +6,15 @@ STORED_TEXT = object()
 
 
 def reject_controls(value: object, info: ValidationInfo) -> object:
-    if (
-        info.context is not STORED_TEXT
-        and isinstance(value, str)
-        and any(ord(char) < 32 and char not in "\t\n\r" for char in value)
-    ):
-        raise ValueError("Text contains a disallowed control character")
+    if isinstance(value, str):
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError:
+            raise ValueError("Text contains an unpaired surrogate") from None
+        if info.context is not STORED_TEXT and any(
+            ord(char) < 32 and char not in "\t\n\r" for char in value
+        ):
+            raise ValueError("Text contains a disallowed control character")
     return value
 
 

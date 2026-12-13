@@ -1,4 +1,5 @@
 import asyncio
+import json
 from datetime import timedelta
 
 import pytest
@@ -25,6 +26,30 @@ async def login(
         "/api/auth/login", json={"email": email, "password": password}
     )
     assert response.status_code == 200, response.text
+
+
+async def test_auth_rejects_unpaired_surrogates(
+    client: AsyncClient, account_factory: AccountFactory
+) -> None:
+    user = await account_factory()
+    await login(client, user.email)
+    malformed = "Invented\ud800sample"
+    for path, body in (
+        ("/api/auth/login", {"email": user.email, "password": malformed}),
+        (
+            "/api/auth/password",
+            {"current_password": malformed, "new_password": SAMPLE_PASSWORD},
+        ),
+        (
+            "/api/auth/password",
+            {"current_password": SAMPLE_PASSWORD, "new_password": malformed},
+        ),
+    ):
+        response = await client.post(
+            path, content=json.dumps(body), headers={"Content-Type": "application/json"}
+        )
+        assert response.status_code == 422
+        assert response.json()["error"]["code"] == "validation_failed"
 
 
 async def test_login_cookie_me_and_profile(
