@@ -69,7 +69,7 @@ for (const locale of ["zh-CN", "en"] as const) {
     expect(
       (
         await page.request.post("/api/auth/login", {
-          data: { email, password },
+          data: { email: email.replace("@", "+adoption@"), password },
         })
       ).ok(),
     ).toBe(true);
