@@ -1,0 +1,50 @@
+.treePane {
+  max-block-size: calc(100dvh - var(--size-header));
+  overflow: auto;
+  padding: var(--space-1);
+}
+
+.unplaced {
+  border-block-start: var(--border-width) solid var(--color-tree-divider);
+  margin-block-start: var(--space-4);
+}
+
+.coverHeading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-block-end: var(--space-4);
+}
+
+.coverHeading strong {
+  font-family: var(--font-heading);
+  font-size: var(--text-heading);
+}
+
+.cards {
+  list-style: none;
+  padding: var(--space-0);
+}
+
+.cards li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-card);
+  padding-block: var(--space-3);
+  border-block-end: var(--border-width) solid var(--color-border);
+}
+
+.cardMark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: var(--size-card-mark);
+  block-size: var(--size-card-mark);
+  border-radius: var(--radius-card-mark);
+  font-family: var(--font-quotation);
+  font-size: var(--text-card-mark);
+  background: var(--color-card-surface);
+  color: var(--color-card-text);
+}

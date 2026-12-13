@@ -1,0 +1,130 @@
+import { useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { ApiError } from "../api/errors";
+import { Dialog } from "./Dialog";
+import { Notice } from "./Notice";
+import styles from "./ConflictDialog.module.css";
+
+export type ComparisonField = {
+  label: string;
+  mine: string;
+  current: string;
+};
+
+export function ConflictDialog({
+  fields,
+  onClose,
+  keepMine,
+  keepCurrent,
+}: {
+  fields: ComparisonField[];
+  onClose: () => void;
+  keepMine: () => Promise<void>;
+  keepCurrent?: () => void;
+}) {
+  const { t } = useTranslation();
+  const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false);
+  const [error, setError] = useState<string>();
+  const deleted = !keepCurrent;
+
+  async function act(action: () => void | Promise<void>) {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    setError(undefined);
+    try {
+      await action();
+      onClose();
+    } catch (failure) {
+      setError(
+        failure instanceof ApiError
+          ? failure.message
+          : t("drafts:actionFailed"),
+      );
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  }
+
+  function copy() {
+    return act(async () => {
+      try {
+        await navigator.clipboard.writeText(
+          fields.map(({ label, mine }) => `${label}\n${mine}`).join("\n\n"),
+        );
+      } catch {
+        throw new ApiError(0, "clipboard_failed", t("drafts:copyFailed"));
+      }
+      keepCurrent?.();
+    });
+  }
+
+  return (
+    <Dialog
+      open
+      wide
+      busy={busy}
+      title={deleted ? t("drafts:deleted") : t("drafts:conflict")}
+      description={deleted ? t("drafts:deletedHelp") : t("drafts:conflictHelp")}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      actions={
+        <>
+          <button type="button" disabled={busy} onClick={onClose}>
+            {t("patterns:cancel")}
+          </button>
+          {keepCurrent && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void act(keepCurrent)}
+            >
+              {t("drafts:keepCurrent")}
+            </button>
+          )}
+          <button type="button" disabled={busy} onClick={() => void copy()}>
+            {deleted ? t("drafts:copy") : t("drafts:copyKeepCurrent")}
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void act(keepMine)}
+          >
+            {deleted ? t("drafts:saveUnplaced") : t("drafts:keepMine")}
+          </button>
+        </>
+      }
+    >
+      <div className={styles.compare}>
+        <section>
+          <h3>{t("drafts:mine")}</h3>
+          <dl>
+            {fields.map(({ label, mine }) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>{mine}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+        {!deleted && (
+          <section>
+            <h3>{t("drafts:current")}</h3>
+            <dl>
+              {fields.map(({ label, current }) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>{current}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        )}
+      </div>
+      {error && <Notice tone="warning">{error}</Notice>}
+    </Dialog>
+  );
+}
