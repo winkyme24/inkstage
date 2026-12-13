@@ -238,7 +238,9 @@ def test_failed_pre_migration_copy_and_crash(
     config = configure()
     database = config.database
     assert database is not None
-    database.touch()
+    migration, _ = launch_backup.migration_scripts(config.settings)
+    launch_backup.command.upgrade(migration, "0011")
+    before = database.read_bytes()
     folder = config.settings.data_dir / "backups"
     good = launch_backup.write_backup(database, folder)
     original = good.read_bytes()
@@ -256,7 +258,7 @@ def test_failed_pre_migration_copy_and_crash(
             launch_backup.prepare_database(config.settings, database)
     assert set(folder.iterdir()) == {good}
     assert good.read_bytes() == original
-    assert database.stat().st_size == 0
+    assert database.read_bytes() == before
 
     class Crash(BaseException):
         pass
@@ -269,7 +271,7 @@ def test_failed_pre_migration_copy_and_crash(
         with pytest.raises(Crash):
             launch_backup.prepare_database(config.settings, database)
     assert len(list(folder.glob("*.db"))) == 2
-    assert database.stat().st_size == 0
+    assert database.read_bytes() == before
 
     def fail_migration(*_args: Any) -> None:
         raise RuntimeError("dummy migration failure")
@@ -280,10 +282,10 @@ def test_failed_pre_migration_copy_and_crash(
             launch_backup.prepare_database(config.settings, database)
         copy = failed.value.values["path"]
         assert isinstance(copy, Path) and copy.is_file() and copy != good
-        assert database.stat().st_size == 0 and good.read_bytes() == original
+        assert database.read_bytes() == before and good.read_bytes() == original
 
     launch_backup.prepare_database(config.settings, database)
-    assert database.stat().st_size > 0 and good.read_bytes() == original
+    assert database.read_bytes() != before and good.read_bytes() == original
 
 
 def test_prune_retains_seven_valid_copies(home: Path) -> None:

@@ -17,6 +17,7 @@ from alembic.script import ScriptDirectory
 from sqlalchemy.engine import make_url
 
 from app.core.config import Settings
+from app.db.base import Base
 from app.db.session import make_engine
 from app.launch_files import private_temp, sync_directory
 from app.launch_messages import LaunchError, say
@@ -39,8 +40,12 @@ def sqlite_path(settings: Settings) -> Path | None:
     return Path(url.database).resolve()
 
 
-def _read_database(path: Path, *, immutable: bool = False) -> sqlite3.Connection:
-    options = "mode=ro&immutable=1" if immutable else "mode=ro"
+def _read_database(
+    path: Path, *, immutable: bool = False, recover: bool = False
+) -> sqlite3.Connection:
+    options = "mode=rw" if recover else "mode=ro"
+    if immutable:
+        options += "&immutable=1"
     return sqlite3.connect(f"{path.as_uri()}?{options}", uri=True, timeout=2)
 
 
@@ -94,28 +99,33 @@ def _verify(path: Path, *, stopping: Callable[[], bool] | None = None) -> Verifi
         )
 
 
+def snapshot_database(
+    database: Path, destination: Path, *, recover: bool = False
+) -> None:
+    with (
+        closing(_read_database(database, recover=recover)) as source,
+        closing(sqlite3.connect(destination)) as copy,
+    ):
+        # Retain one consistent view even if another connection commits to WAL.
+        source.execute("BEGIN")
+        source.execute("SELECT name FROM sqlite_master").fetchone()
+        deadline = time.monotonic() + 20
+
+        def check_progress(status: int, _left: int, _total: int) -> None:
+            if status != sqlite3.SQLITE_DONE and time.monotonic() >= deadline:
+                raise sqlite3.OperationalError("Backup timed out")
+
+        source.backup(copy, pages=128, progress=check_progress)
+        copy.execute("PRAGMA journal_mode=DELETE")
+
+
 def write_backup(database: Path, folder: Path, *, automatic: bool = True) -> Path:
     try:
         folder.mkdir(parents=True, exist_ok=True)
         prefix = ".inkstage-auto-" if automatic else ".inkstage-"
         with private_temp(folder, prefix=prefix) as (temporary, stream):
             stream.close()
-            with (
-                closing(_read_database(database)) as source,
-                closing(sqlite3.connect(temporary)) as copy,
-            ):
-                # An established read snapshot prevents concurrent WAL commits
-                # from restarting the backup from its first page.
-                source.execute("BEGIN")
-                source.execute("SELECT name FROM sqlite_master").fetchone()
-                deadline = time.monotonic() + 20
-
-                def check_progress(status: int, _left: int, _total: int) -> None:
-                    if status != sqlite3.SQLITE_DONE and time.monotonic() >= deadline:
-                        raise sqlite3.OperationalError("Backup timed out")
-
-                source.backup(copy, pages=128, progress=check_progress)
-                copy.execute("PRAGMA journal_mode=DELETE")
+            snapshot_database(database, temporary)
             revisions = _verify(temporary).revisions
             label = "_".join(sorted(revisions)) or "base"
             if not re.fullmatch(r"[a-zA-Z0-9_]{1,160}", label):
@@ -249,14 +259,32 @@ def _sqlite_problem(exc: sqlite3.Error) -> str:
     return "db_access"
 
 
-def _inspect_current(database: Path) -> tuple[str, ...]:
+def _inspect_current(
+    database: Path, *, retry_first_start: bool
+) -> tuple[tuple[str, ...], bool]:
     # A write reservation detects external writers even when WAL permits reads.
     uri = f"{database.as_uri()}?mode=rw"
     with closing(sqlite3.connect(uri, uri=True, timeout=2)) as connection:
         connection.execute("BEGIN EXCLUSIVE")
         if connection.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
             raise LaunchError("db_damaged", path=database)
-        return _revisions(connection)
+        try:
+            return _revisions(connection), False
+        except LaunchError:
+            tables = _tables(connection)
+            known = set(Base.metadata.tables) | {"alembic_version"}
+            # Only discard an unfinished Inkstage schema with no stored rows.
+            if (
+                not retry_first_start
+                or "alembic_version" not in tables
+                or tables - known
+            ):
+                raise
+            for table in tables:
+                quoted = table.replace('"', '""')
+                if connection.execute(f'SELECT 1 FROM "{quoted}" LIMIT 1').fetchone():
+                    raise
+            return (), True
 
 
 async def _postgres_heads(settings: Settings) -> tuple[str, ...]:
@@ -289,18 +317,31 @@ def prepare_database(
     *,
     initialize: Callable[[], None] | None = None,
     archive_empty: Callable[[], None] | None = None,
-    key_file: Path | None = None,
+    confirm_empty: Callable[[], bool] | None = None,
+    has_safety_copy: Callable[[], bool] | None = None,
     start_empty: bool = False,
 ) -> None:
     config, scripts = migration_scripts(settings)
     existing = database is not None and database.exists()
     current: tuple[str, ...] = ()
     folder = settings.data_dir / "backups"
+    earlier_copies = (
+        bool(copies(folder)) if database is not None and archive_empty else False
+    )
+    side_files = database is not None and any(
+        (path := database.with_name(database.name + suffix)).exists()
+        or path.is_symlink()
+        for suffix in ("-wal", "-shm", "-journal")
+    )
+    partial_first_start = False
     if database is None:
         current = asyncio.run(_postgres_heads(settings))
-    elif existing and database.stat().st_size:
+    elif existing and (database.stat().st_size or side_files):
         try:
-            current = _inspect_current(database)
+            current, partial_first_start = _inspect_current(
+                database,
+                retry_first_start=archive_empty is not None and not earlier_copies,
+            )
         except (sqlite3.Error, LaunchError) as exc:
             reason = exc.key if isinstance(exc, LaunchError) else _sqlite_problem(exc)
             if reason == "db_damaged":
@@ -313,31 +354,30 @@ def prepare_database(
         raise LaunchError("newer", path=database)
     if start_empty and (database is None or current):
         raise LaunchError("empty_refused")
-    if database is not None and not current and key_file is not None:
-        artifacts = (
-            settings.master_keys is not None
-            or key_file.exists()
-            or key_file.is_symlink()
-            or bool(copies(folder))
-            or any(
-                database.with_name(database.name + suffix).exists()
-                for suffix in ("-wal", "-shm", "-journal")
-            )
-        )
-        if artifacts or start_empty:
+    if database is not None and not current and archive_empty is not None:
+        earlier_safety = has_safety_copy is not None and has_safety_copy()
+        if (
+            earlier_copies
+            or earlier_safety
+            or (not existing and side_files)
+            or start_empty
+        ):
             say("empty_database" if existing else "missing_database", path=database)
             report_backups(folder)
-            if not start_empty:
+            if earlier_safety:
+                say("safety_available")
+            if not start_empty and (confirm_empty is None or not confirm_empty()):
                 raise LaunchError("choose_empty")
             _pin_backup(folder)
-            if archive_empty is not None:
-                archive_empty()
+            archive_empty()
             say("empty_confirmed")
+        elif partial_first_start:
+            archive_empty()
     if initialize is not None:
         initialize()
     pending = set(current) != set(scripts.get_heads())
     copy = None
-    if existing:
+    if existing and current:
         assert database is not None
         if pending:
             copy = write_backup(database, folder)
