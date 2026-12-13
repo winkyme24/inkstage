@@ -1,10 +1,11 @@
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, configure, render } from "@testing-library/react";
 import type { RenderOptions } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router";
-import { afterAll, afterEach, beforeAll, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, expect, vi } from "vitest";
+import { axe } from "vitest-axe";
 import type { components } from "../../src/api/schema";
 import { initializeI18n } from "../../src/locales/i18n";
 import { App } from "../../src/shell/App";
@@ -31,6 +32,30 @@ export const meta = {
 
 export const url = (path: string) => window.location.origin + path;
 
+type Project = components["schemas"]["ProjectOutput"];
+export const project = {
+  id: "00000000-0000-4000-8000-000000000003",
+  name: "Sample project",
+  writing_language: "en",
+  created_at: "2025-01-01T00:00:00Z",
+  updated_at: "2025-01-01T00:00:00Z",
+} satisfies Project;
+
+export function mockProject(sample: Project = project) {
+  mockSignedIn();
+  const load = vi.fn(() => HttpResponse.json<Project>(sample));
+  server.use(http.get(url(`/api/projects/${sample.id}`), load));
+  return load;
+}
+
+export async function accessible(container: HTMLElement = document.body) {
+  // jsdom has no layout or canvas implementation for colour contrast.
+  expect(
+    (await axe(container, { rules: { "color-contrast": { enabled: false } } }))
+      .violations,
+  ).toEqual([]);
+}
+
 type ErrorBody = {
   error: { code: string; message: string; params: Record<string, unknown> };
 };
@@ -55,6 +80,8 @@ export const server = setupServer(
 );
 
 export function useTestServer() {
+  configure({ asyncUtilTimeout: 5000 });
+  vi.setConfig({ testTimeout: 15_000 });
   beforeAll(() => {
     // Node also exposes localStorage, so use the browser storage from jsdom.
     vi.stubGlobal("localStorage", jsdom.window.localStorage);

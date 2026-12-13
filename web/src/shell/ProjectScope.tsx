@@ -18,7 +18,11 @@ export function ProjectScope({
 }: {
   projectId: string;
   children: ReactNode;
-  frame: (content: ReactNode, title?: ReactNode) => ReactNode;
+  frame: (
+    content: ReactNode,
+    title?: ReactNode,
+    projectMissing?: boolean,
+  ) => ReactNode;
 }) {
   const api = useApi();
   const { t } = useTranslation();
@@ -34,7 +38,9 @@ export function ProjectScope({
         })
       ).data,
   });
-  const missing = error instanceof ApiError && error.code === "not_found";
+  const malformed = error instanceof ApiError && error.status === 422;
+  const missing =
+    malformed || (error instanceof ApiError && error.code === "not_found");
 
   useEffect(() => {
     if (missing) forgetProject(userId, projectId);
@@ -44,13 +50,15 @@ export function ProjectScope({
   if (error && (!data || missing)) {
     return frame(
       <ErrorState
-        message={error.message}
+        message={malformed ? t("shell:projectNotFound") : error.message}
         retry={missing ? undefined : () => void refetch()}
       >
         <p>
           <Link to="/projects">{t("shell:projects")}</Link>
         </p>
       </ErrorState>,
+      undefined,
+      missing,
     );
   }
   if (!data) return frame(<LoadingState />);

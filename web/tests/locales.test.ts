@@ -30,6 +30,12 @@ const expected = sortedKeys([
 ]);
 
 describe("locale coverage", () => {
+  it("leaves registered core navigation ungated", () => {
+    const entries = navigationEntries();
+    expect(entries.length).toBeGreaterThan(0);
+    expect(entries.every((entry) => !("feature" in entry))).toBe(true);
+  });
+
   it("includes every namespace in both locales", () => {
     expect(Object.keys(resources["zh-CN"]).sort()).toEqual(
       Object.keys(resources.en).sort(),

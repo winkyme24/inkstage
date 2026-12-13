@@ -43,6 +43,10 @@ for reads within a project and `keys.projectScope(id)` to invalidate them as a
 group. Register the list and its
 selected-card view under one pattern if they share an editor.
 
+After deleting a project, call `forgetProject(user.id, project.id)` to clear
+that account's remembered project. Project headers refresh on invalidation
+within the current tab. Reload to see a rename made in another tab.
+
 Use `useNotify().saved()` for a saved notice and `useNotify().adopted(undo)` for
 adoption with undo. `useNotify().couldNotSave(error)` owns the failure message
 when there is no in-place feedback. The API handler leaves unexpected errors

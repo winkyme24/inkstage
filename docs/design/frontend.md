@@ -268,7 +268,7 @@ No global state library: server state lives in the query cache, the rest in the 
 Every non-2xx answer is parsed into one `ApiError {status, code, message, params}`. A response that is not the envelope (a proxy page, a network failure) becomes `code: "network"` or `"unexpected"` with a local message.
 
 - **Behaviour is chosen by `code`, text by `message`.** The server's message is already in the user's language and is shown as it is. The client holds its own text only for what the server cannot say: network failure; the field-level `type` values in `validation_failed` (`params.errors[{field, type}]`); and the provider causes inside `ai.all_credentials_failed` (`params.errors`), which are class names. These are mapped in `locales/*/errors.json` with a general fallback.
-- Where an error is shown: field errors on the field; a failed save beside the save control, with the draft kept; a failed load in the region that failed, with retry; anything unexpected as a toast plus the error boundary for render failures. A `404` on a project or node shows "not found" in place and a way back; it is also what another user's record answers, and the client treats the two alike.
+- Show field errors on the field, a failed save beside the control with the draft kept, and a failed load in its region with retry. Unexpected errors use the same placement. Use a notice when it is the only feedback and the error boundary for render failures. A `404` on a project or node shows "not found" in place and a way back; it is also what another user's record answers, and the client treats the two alike.
 - Codes with their own handling: the three `auth.*` codes above, `revision_conflict` (6.7), `assist.outline_changed`, `assist.anchor_changed`, `assist.already_adopted`, `assist.not_adoptable`, `assist.adoption_edited`, `assist.too_many_runs` (the start button explains that two runs are already going), `ai.no_credential_for_tier` and `ai.no_usable_credentials` (a link to the keys screen), `ai.all_credentials_failed` (4.5), `import.too_large`, `import.unsupported_version`.
 - Model calls skip unreadable keys. If no key is usable, `ai.no_usable_credentials` reports their count in `params.unreadable`. The keys screen identifies them by their `unreadable` flag.
 - Nothing the author wrote is put into an error report, a console log or an analytics call. There is no telemetry.
@@ -447,7 +447,7 @@ Both halves of G11 are required for this section's promise. Until G11 is merged 
 
 **Nothing here blocks hosting.** A hosted server sets `INKSTAGE_PUBLIC_URL=https://…`, runs behind a proxy, uses PostgreSQL through `INKSTAGE_DATABASE_URL`, takes its master key from its secret store instead of a file, and configures no setup token. The web app has no address built in. What hosting still needs is already listed elsewhere and unchanged: the login rate limit and lockout redesign, the admin console API, API tokens.
 
-**Development.** `pnpm dev` runs Vite with `/api` proxied to the server. The browser's origin is then the Vite address, so the developer's `.env` adds it to `INKSTAGE_ALLOWED_ORIGINS`. The web README says so.
+**Development.** Develop screens against the built app served by FastAPI so the API and the frontend share an origin. `pnpm dev` starts Vite for frontend tooling without an API proxy.
 
 ### 9.6 Backup, upgrade, migration
 

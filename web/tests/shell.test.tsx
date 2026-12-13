@@ -7,7 +7,6 @@ import {
 } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import {
-  configure,
   fireEvent,
   renderHook,
   screen,
@@ -17,20 +16,22 @@ import {
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { useLocation } from "react-router";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { axe } from "vitest-axe";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Api } from "../src/api/client";
 import type { components } from "../src/api/schema";
-import "../src/register-features";
+import { EmptyState } from "../src/shared/RegionStates";
 import { useApi } from "../src/shell/api-context";
-import * as navigation from "../src/shell/navigation";
+import { registerNavigation } from "../src/shell/navigation";
 import { registerShellRoute } from "../src/shell/routes";
 import { useFeatures } from "../src/shell/useFeatures";
 
 import {
   account,
+  accessible,
   error,
   meta,
+  mockProject,
+  project,
   renderWithProviders,
   server,
   url,
@@ -44,8 +45,47 @@ const otherAccount = {
 };
 
 const initiallyOnline = onlineManager.isOnline();
-configure({ asyncUtilTimeout: 5000 });
-vi.setConfig({ testTimeout: 15_000 });
+
+const registry = vi.hoisted(() => ({
+  routes: new Map<string, Parameters<typeof registerShellRoute>[0]>(),
+  navigation: new Map<string, Parameters<typeof registerNavigation>[0]>(),
+}));
+
+vi.mock("../src/shell/routes", async () => {
+  const { matchRoutes } = await import("react-router");
+  const shellRoutes = () => [...registry.routes.values()];
+  return {
+    shellRoutes,
+    registerShellRoute: (route: Parameters<typeof registerShellRoute>[0]) =>
+      registry.routes.set(route.path, route),
+    screenPattern: (path: string) =>
+      matchRoutes(shellRoutes(), path)?.[0]?.route.path ?? "*",
+  };
+});
+
+vi.mock("../src/shell/navigation", () => ({
+  navigationEntries: () => [...registry.navigation.values()],
+  registerNavigation: (entry: Parameters<typeof registerNavigation>[0]) =>
+    registry.navigation.set(entry.id, entry),
+}));
+
+beforeEach(() => {
+  registry.routes.clear();
+  registry.navigation.clear();
+  registerShellRoute({
+    path: "/projects",
+    Component: () => (
+      <EmptyState title="Projects" description="Test project list" />
+    ),
+  });
+  registerNavigation({
+    id: "projects",
+    area: "account",
+    route: "/projects",
+    labelKey: "shell:projects",
+    order: 10,
+  });
+});
 
 type Observed = {
   api?: Api;
@@ -98,14 +138,6 @@ async function login(email = account.email) {
     target: { value: "invented-initial-value" },
   });
   await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
-}
-
-async function accessible(container: HTMLElement) {
-  // jsdom has no layout or canvas implementation for colour contrast.
-  expect(
-    (await axe(container, { rules: { "color-contrast": { enabled: false } } }))
-      .violations,
-  ).toEqual([]);
 }
 
 describe("shell session and route guards", () => {
@@ -182,17 +214,8 @@ describe("shell session and route guards", () => {
   it.each(["sign-out", "session expiry"])(
     "drops the first account's return address after %s and signs the second account in at Projects",
     async (reason) => {
+      mockProject();
       server.use(
-        http.get(url("/api/auth/me"), () => HttpResponse.json(account)),
-        http.get(url("/api/projects/example"), () =>
-          HttpResponse.json({
-            id: "example",
-            name: "Sample project",
-            writing_language: "en",
-            created_at: "2025-01-01T00:00:00Z",
-            updated_at: "2025-01-01T00:00:00Z",
-          }),
-        ),
         http.post(
           url("/api/auth/logout"),
           () => new HttpResponse(null, { status: 204 }),
@@ -201,7 +224,7 @@ describe("shell session and route guards", () => {
           HttpResponse.json(otherAccount),
         ),
       );
-      await show("/p/example?node=9#note");
+      await show(`/p/${project.id}/unknown-test-screen?node=9#note`);
       await screen.findByRole("heading", { name: "Page not found" });
       if (reason === "sign-out") {
         await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
@@ -573,42 +596,28 @@ describe("authentication form errors", () => {
   });
 });
 
-it("leaves core navigation ungated and reports no registered features", () => {
-  const entries = navigation.navigationEntries();
-  expect(entries.length).toBeGreaterThan(0);
-  expect(entries.every((entry) => !("feature" in entry))).toBe(true);
+it("reports no registered features", () => {
   expect(renderHook(useFeatures).result.current).toEqual({});
 });
 
 it("renders registered project links in the header beside account navigation", async () => {
-  const registry = vi.spyOn(navigation, "navigationEntries").mockReturnValue([
-    ...navigation.navigationEntries(),
-    {
-      id: "outline",
-      area: "project",
-      route: "/p/:project",
-      labelKey: "common:title",
-      order: 10,
-    },
-  ]);
-  try {
-    server.use(
-      http.get(url("/api/auth/me"), () => HttpResponse.json(account)),
-      http.get(url("/api/projects/example"), () => error(404, "not_found")),
-    );
-    await show("/p/example");
-    const header = within(await screen.findByRole("banner"));
-    const project = header.getByRole("navigation", {
-      name: "Project navigation",
-    });
-    expect(within(project).getByRole("link")).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
-    expect(
-      header.getByRole("navigation", { name: "Account navigation" }),
-    ).toBeVisible();
-  } finally {
-    registry.mockRestore();
-  }
+  registerNavigation({
+    id: "outline",
+    area: "project",
+    route: "/p/:project",
+    labelKey: "common:title",
+    order: 10,
+  });
+  mockProject();
+  await show(`/p/${project.id}`);
+  const header = within(await screen.findByRole("banner"));
+  const projectNav = header.getByRole("navigation", {
+    name: "Project navigation",
+  });
+  expect(
+    within(projectNav).getByRole("link", { name: "Inkstage" }),
+  ).toHaveAttribute("aria-current", "page");
+  expect(
+    header.getByRole("navigation", { name: "Account navigation" }),
+  ).toBeVisible();
 });

@@ -19,6 +19,7 @@ import { EmptyState, ErrorState, LoadingState } from "../shared/RegionStates";
 import { WarningMark } from "../shared/WarningMark";
 import { AccountHeader, AppFrame } from "./AppFrame";
 import { AuthScreen } from "./AuthScreen";
+import { Notices } from "./Notices";
 import { ProjectScope } from "./ProjectScope";
 import "./ProjectsLanding";
 import { RenderBoundary } from "./RenderBoundary";
@@ -36,6 +37,11 @@ const publicPaths = new Set(["/login", "/password", "/setup", "/"]);
 
 function routePath(pathname: string) {
   return pathname.replace(/\/+$/u, "") || "/";
+}
+
+function noticeScreen(pathname: string) {
+  const project = matchPath("/p/:project/*", pathname)?.params.project;
+  return `${project ?? ""}:${screenPattern(pathname)}`;
 }
 
 function focusMain() {
@@ -181,11 +187,23 @@ function Shell({
   const currentLocation = useRef(location);
   currentLocation.current = location;
   const [originMismatch, setOriginMismatch] = useState(false);
-  const [toast, setToast] = useState<Notice>();
-  const notify = useMemo<Notify>(
-    () => ({
-      saved: () => setToast({ message: t("shell:saved") }),
-      adopted: (undo) => setToast({ message: t("shell:adopted"), undo }),
+  const [notices, setNotices] = useState<Notice[]>([]);
+  const noticeId = useRef(0);
+  const notify = useMemo<Notify>(() => {
+    function publish(details: Omit<Notice, "id">) {
+      const notice = { ...details, id: ++noticeId.current };
+      setNotices((current) => [
+        ...(notice.undo ? current : current.filter((item) => item.undo)),
+        notice,
+      ]);
+    }
+    return {
+      saved: () =>
+        publish({
+          message: t("shell:saved"),
+          savedOn: noticeScreen(currentLocation.current.pathname),
+        }),
+      adopted: (undo) => publish({ message: t("shell:adopted"), undo }),
       // Calls throw to their caller. A notice is opt-in when it owns the error.
       couldNotSave: (error) => {
         if (
@@ -194,14 +212,13 @@ function Shell({
           error?.code === "auth.origin_not_allowed"
         )
           return;
-        setToast({
+        publish({
           message: error?.message ?? t("shell:couldNotSave"),
           failure: true,
         });
       },
-    }),
-    [t],
-  );
+    };
+  }, [t]);
   const [attempt, setAttempt] = useState(0);
   const [startupError, setStartupError] = useState<ApiError>();
   const [ready, setReady] = useState(false);
@@ -219,7 +236,7 @@ function Shell({
     cache.clear();
     identity.current = nextUser;
     setUser(nextUser);
-    setToast(undefined);
+    setNotices([]);
   }
 
   const [api] = useState(() =>
@@ -440,9 +457,17 @@ function Shell({
       ) : (
         <RegisteredScreen pattern={pattern} />
       );
-    function frame(region: ReactNode, title?: ReactNode) {
+    function frame(
+      region: ReactNode,
+      title?: ReactNode,
+      projectMissing = false,
+    ) {
       return (
-        <AppFrame projectLabel={title} signOut={<SignOut perform={signOut} />}>
+        <AppFrame
+          projectLabel={title}
+          projectMissing={projectMissing}
+          signOut={<SignOut perform={signOut} />}
+        >
           <Main pattern={pattern} account={pathname === "/password"}>
             {region}
           </Main>
@@ -463,16 +488,30 @@ function Shell({
     );
   }
 
-  function dismissNotice() {
-    focusMain();
-    setToast(undefined);
+  const activeNoticeScreen = noticeScreen(location.pathname);
+  useEffect(() => {
+    setNotices((current) =>
+      current.some(
+        (notice) => notice.savedOn && notice.savedOn !== activeNoticeScreen,
+      )
+        ? current.filter(
+            (notice) =>
+              !notice.savedOn || notice.savedOn === activeNoticeScreen,
+          )
+        : current,
+    );
+  }, [activeNoticeScreen]);
+
+  function dismissNotice(id: number) {
+    document.getElementById("main")?.focus({ preventScroll: true });
+    setNotices((current) => current.filter((notice) => notice.id !== id));
   }
 
-  async function undoNotice(undo: NonNullable<Notice["undo"]>) {
+  async function undoNotice(notice: Notice) {
     const signal = session.current?.signal;
-    dismissNotice();
+    dismissNotice(notice.id);
     try {
-      await undo();
+      await notice.undo?.();
     } catch (error) {
       if (
         signal?.aborted ||
@@ -486,19 +525,13 @@ function Shell({
   return (
     <ApiContext.Provider value={api}>
       <NotifyContext.Provider value={notify}>{screen()}</NotifyContext.Provider>
-      {toast && !originMismatch && (
-        <aside className={styles.toast} aria-label={t("shell:notice")}>
-          <p role={toast.failure ? "alert" : "status"}>{toast.message}</p>
-          {toast.undo && (
-            <button type="button" onClick={() => void undoNotice(toast.undo!)}>
-              {t("shell:undo")}
-            </button>
-          )}
-          <button type="button" onClick={dismissNotice}>
-            {t("common:dismiss")}
-          </button>
-        </aside>
-      )}
+      <Notices
+        notices={
+          user && !user.must_change_password && !originMismatch ? notices : []
+        }
+        dismiss={dismissNotice}
+        undo={(notice) => void undoNotice(notice)}
+      />
     </ApiContext.Provider>
   );
 }

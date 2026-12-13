@@ -2,9 +2,11 @@ import { createContext, useContext } from "react";
 import type { ApiError } from "../api/errors";
 
 export type Notice = {
+  id: number;
   message: string;
   failure?: boolean;
   undo?: () => Promise<void> | void;
+  savedOn?: string;
 };
 
 export interface Notify {
