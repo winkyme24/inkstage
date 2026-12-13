@@ -94,8 +94,8 @@ describe.each(["en", "zh-CN"] as const)("shared patterns in %s", (locale) => {
     );
     const regular = screen.getByRole("region", { name: "Default" });
     const compact = screen.getByRole("region", { name: "Compact" });
-    expect(regular).not.toHaveAttribute("data-density");
-    expect(compact).toHaveAttribute("data-density", "compact");
+    expect(within(regular).getByRole("list")).toHaveAttribute("data-density", "regular");
+    expect(within(compact).getByRole("list")).toHaveAttribute("data-density", "compact");
     expect(within(compact).getByText("A")).toHaveAttribute(
       "aria-hidden",
       "true",

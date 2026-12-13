@@ -2,6 +2,7 @@ import * as RadixDialog from "@radix-ui/react-dialog";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement, ReactNode, RefObject } from "react";
 import { useTranslation } from "react-i18next";
+import { PrimaryAction, QuietAction } from "./Actions";
 import styles from "./ScreenPatterns.module.css";
 
 type DialogProps = {
@@ -102,11 +103,13 @@ export function Dialog({
 export function ConfirmDialog({
   confirmLabel,
   destructive,
+  beforeConfirm,
   onConfirm,
   ...dialog
 }: Omit<DialogProps, "actions"> & {
   confirmLabel: string;
   destructive?: boolean;
+  beforeConfirm?: ReactNode;
   onConfirm: () => void | false | Promise<void | false>;
 }) {
   const { t } = useTranslation();
@@ -145,24 +148,23 @@ export function ConfirmDialog({
       initialFocus={cancel}
       actions={
         <>
-          <button
-            type="button"
+          <QuietAction
             ref={cancel}
             disabled={busy}
             onClick={() => dialog.onOpenChange(false)}
           >
             {t("patterns:cancel")}
-          </button>
-          <button
-            type="button"
-            className={destructive ? styles.danger : styles.primary}
+          </QuietAction>
+          {beforeConfirm}
+          <PrimaryAction
+            destructive={destructive}
             aria-disabled={busy || undefined}
             onClick={(event) => {
               if (event.detail <= 1) void confirm();
             }}
           >
             {confirmLabel}
-          </button>
+          </PrimaryAction>
         </>
       }
     />
