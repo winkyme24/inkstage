@@ -437,7 +437,11 @@ function Shell({
         <>
           <AccountHeader />
           <Main flush>
-            <AuthScreen mode="login" submit={signIn} />
+            <AuthScreen
+              mode="login"
+              submit={signIn}
+              sessionEnded={Boolean(address.current?.userId)}
+            />
           </Main>
         </>
       ) : (
