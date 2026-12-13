@@ -126,7 +126,9 @@ export function ArrangeResult({
   const name = (nodeId: string) =>
     preview.titles.get(nodeId) ?? t("assist:unknownEffect");
   const leftovers = new Map(
-    (ordering.leftover ?? []).map(({ node_id, reason }) => [node_id, reason]),
+    (ordering.leftover ?? [])
+      .filter(({ node_id }) => live.get(node_id)?.position === null)
+      .map(({ node_id, reason }) => [node_id, reason]),
   );
   for (const node of live.values()) {
     if (
@@ -270,6 +272,9 @@ export function ArrangeResult({
                         data-move={Boolean(move) || undefined}
                       >
                         <strong lang={language}>{title}</strong>
+                        {move && "gap" in move && (
+                          <span> · {t("assist:proposedGap")}</span>
+                        )}
                         {move && (
                           <p lang={language}>
                             {"gap" in move ? move.purpose : move.reason}
