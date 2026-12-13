@@ -114,7 +114,7 @@ export function SceneRunPreview({
     confirmation?: string,
   ) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const api = useApi();
   const project = useProject();
   const [size, setSize] = useState<SendScope>();
@@ -196,6 +196,33 @@ export function SceneRunPreview({
   );
   const name = (context: SendScope) =>
     context === "wide" ? t("scenes:runWide") : t("scenes:runStandard");
+  const alternate = selected?.context_size === "wide" ? standard : wide;
+  const selectedCuts =
+    selected?.cut_details.filter(
+      ({ omitted, shortened }) => omitted || shortened,
+    ) ?? [];
+  const cut =
+    selectedCuts.find(({ kind }) => kind === "earlier_text") ?? selectedCuts[0];
+  const list = new Intl.ListFormat(i18n.language, { style: "short" });
+  const cutSummary = cut
+    ? t("scenes:runContextCut", {
+        scope: t(`common:codes.ContextCutKind.${cut.kind}`),
+        title: list.format(
+          (cut.ids ?? []).flatMap((id) => {
+            const title = names.get(id);
+            return title ? [t("scenes:runContextCutTitle", { title })] : [];
+          }),
+        ),
+        changes: list.format([
+          ...(cut.shortened
+            ? [t("scenes:runContextShortened", { count: cut.shortened })]
+            : []),
+          ...(cut.omitted
+            ? [t("scenes:runContextOmitted", { count: cut.omitted })]
+            : []),
+        ]),
+      })
+    : t("scenes:runNoCuts");
   const blocks = [
     t("scenes:runBlock.0"),
     t("scenes:runBlock.1"),
@@ -224,6 +251,7 @@ export function SceneRunPreview({
     return (
       <Dialog
         open
+        scrollBody
         busy={submitting}
         title={t("scenes:runBudgetQuestion")}
         onOpenChange={(open) => {
@@ -231,6 +259,7 @@ export function SceneRunPreview({
         }}
         actions={
           <>
+            <p className={styles.budgetRule}>{t("scenes:runBudgetRule")}</p>
             <QuietAction disabled={submitting} onClick={close}>
               {t("patterns:cancel")}
             </QuietAction>
@@ -342,20 +371,6 @@ export function SceneRunPreview({
           {preview.price_unavailable && (
             <Notice tone="warning">{t("scenes:runNoPrice")}</Notice>
           )}
-          {standard && wide && (
-            <p>
-              {t("scenes:runContextSummary", {
-                common: standard.common_characters,
-                extra: Math.max(
-                  0,
-                  wide.common_characters - standard.common_characters,
-                ),
-              })}{" "}
-              {selected.cut_details.length
-                ? t("scenes:runContextHasCuts")
-                : t("scenes:runNoCuts")}
-            </p>
-          )}
           <Estimate size={selected} />
           <fieldset disabled={submitting}>
             <legend>{t("scenes:runContextSize")}</legend>
@@ -377,6 +392,28 @@ export function SceneRunPreview({
           {!selected.available && (
             <Notice tone="warning">{t("scenes:runTooLarge")}</Notice>
           )}
+          <div className={styles.contextSummary}>
+            <p>
+              {t("scenes:runContextSummary", {
+                name: name(selected.context_size),
+                common: selected.common_characters,
+                calls: list.format(
+                  selected.per_call_characters.map((count, index) =>
+                    t("scenes:runCallMaterial", { count, index: index + 1 }),
+                  ),
+                ),
+              })}
+            </p>
+            <p>
+              {alternate
+                ? t("scenes:runContextAlternative", {
+                    cut: cutSummary,
+                    name: name(alternate.context_size),
+                    common: alternate.common_characters,
+                  })
+                : cutSummary}
+            </p>
+          </div>
           <div className={styles.materialScroll}>
             <table className={styles.materials}>
               <thead>
@@ -445,11 +482,6 @@ export function SceneRunPreview({
               </tbody>
             </table>
           </div>
-          {selected.per_call_characters.map((count, index) => (
-            <p key={index}>
-              {t("scenes:runCallMaterial", { count, index: index + 1 })}
-            </p>
-          ))}
           {selected.pov_shortened && <p>{t("scenes:runPovShortened")}</p>}
           {preview.includes_earlier_reveals && (
             <p>{t("scenes:runEarlierReveals")}</p>

@@ -163,6 +163,20 @@ for (const locale of ["en", "zh-CN"] as const) {
       ).toBeInViewport({ ratio: 1 });
       await capture(page, locale + "-01-preview");
       if (locale === "zh-CN") {
+        const standardSummary = dialog.getByText(
+          /够用共用 9362 字，第 1 次调用另带 \d+ 字/u,
+        );
+        await expect(standardSummary).toHaveCSS("font-size", "14px");
+        await expect(
+          dialog.getByText(
+            "前文「院外的脚步」截短 1 处，多给一些共用 15824 字。",
+          ),
+        ).toBeVisible();
+        await dialog.getByRole("radio", { name: /多给一些/u }).check();
+        await expect(
+          dialog.getByText(/多给一些共用 15824 字，第 1 次调用另带 \d+ 字/u),
+        ).toBeVisible();
+        await dialog.getByRole("radio", { name: /够用/u }).check();
         const table = dialog.getByRole("table");
         const cut = table.getByText(/截短 [1-9]/u);
         await cut.scrollIntoViewIfNeeded();
@@ -427,6 +441,8 @@ for (const locale of ["en", "zh-CN"] as const) {
           ({ tool }) => tool === "scene_approaches",
         );
         expect(firstApproaches).toBeDefined();
+        const historyPage = (url: URL) =>
+          url.pathname === runApi && url.searchParams.has("offset");
         for (const note of ["拒绝这组写法", "给我一组新写法"]) {
           await openRunDetails();
           await page
@@ -436,6 +452,12 @@ for (const locale of ["en", "zh-CN"] as const) {
             .getByRole("textbox", { name: "给写手的备注（可不填）" })
             .fill(note);
           await reviewInput();
+          if (note === "给我一组新写法") {
+            const before = await (await page.request.get(history)).json();
+            await page.route(historyPage, async (route) => {
+              await route.fulfill({ json: before });
+            });
+          }
           await sendReviewed();
           await raiseBudget();
           await expect
@@ -472,12 +494,26 @@ for (const locale of ["en", "zh-CN"] as const) {
         await expect(
           reviewDialog.getByRole("heading", { name: copy.preview }),
         ).toBeVisible();
+        const oldApproachAdmission = page.waitForResponse(
+          (response) =>
+            new URL(response.url()).pathname === runApi &&
+            response.request().method() === "POST",
+        );
         await sendReviewed();
-        await raiseBudget();
+        const admission = await oldApproachAdmission;
+        if (admission.status() === 409) {
+          expect((await admission.json()).error.code).toBe(
+            "scenes.budget_reached",
+          );
+          await raiseBudget();
+        } else {
+          expect(admission.ok()).toBe(true);
+        }
         await expect
           .poll(async () => (await loadVersions()).length, { timeout: 20_000 })
           .toBe(3);
         expect((await loadVersions())[0]?.title).toBe("窗板的响声");
+        await page.unroute(historyPage);
 
         for (const [direction, expected] of [
           ["灯下长断", 1],
@@ -533,6 +569,36 @@ for (const locale of ["en", "zh-CN"] as const) {
               : "zh-CN-09-broken-under-200",
           );
         }
+
+        const writing = await page.request.get(api + "/writing");
+        await expect(writing).toBeOK();
+        await expect(
+          await page.request.put(api + "/writing", {
+            data: { ...(await writing.json()), scene_budget_usd: "0" },
+          }),
+        ).toBeOK();
+        const zeroBudgetScene = await page.request.post(api + "/scenes", {
+          data: { title: "零额度的场" },
+        });
+        await expect(zeroBudgetScene).toBeOK();
+        const zeroId = ((await zeroBudgetScene.json()) as Schema["SceneDetail"])
+          .id;
+        await page.goto(`/p/${id}/scenes/${zeroId}`);
+        await page
+          .getByRole("button", { name: copy.approaches, exact: true })
+          .click();
+        await reviewInput();
+        await sendReviewed();
+        const budgetRule = reviewDialog.getByText(
+          "额度只在开始前检查，本次费用可能超过新额度，写作不会中途停止。",
+        );
+        await expect(budgetRule).toHaveCSS("font-size", "14px");
+        await expect(budgetRule).toBeInViewport({ ratio: 1 });
+        await expect(
+          reviewDialog.getByText("每次开始前都询问，这次仍可能收费。"),
+        ).toBeVisible();
+        await capture(page, "zh-CN-02-zero-budget");
+        await reviewDialog.getByRole("button", { name: "取消" }).click();
       }
     } finally {
       await page.request.delete(`/api/me/credentials/${credentialId}`);

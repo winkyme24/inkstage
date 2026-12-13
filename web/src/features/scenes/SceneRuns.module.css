@@ -93,6 +93,24 @@
   padding-block: var(--scene-table-pad);
 }
 
+.budgetRule,
+.contextSummary {
+  font-size: var(--scene-small-label);
+}
+
+.budgetRule {
+  flex-basis: 100%;
+  margin: var(--space-0);
+}
+
+.contextSummary {
+  margin-block: var(--space-2);
+}
+
+.contextSummary p {
+  margin-block: var(--space-0);
+}
+
 .materials dd,
 .approach dd {
   margin-inline-start: var(--space-0);

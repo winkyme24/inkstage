@@ -32,7 +32,7 @@ import styles from "./SceneRuns.module.css";
 
 type Receipt = { session: string; previous: string | null };
 type Review = { request: SceneRunRequest; receipt: Receipt };
-type SentRun = Pick<SceneRun, "id" | "input" | "tool">;
+type SentRun = Pick<SceneRun, "id" | "created_at" | "input" | "tool">;
 const historyPageSize = 50;
 
 function loadReceipt(key: string): Receipt | undefined {
@@ -102,6 +102,7 @@ export function SceneRuns({
   const [stopping, setStopping] = useState(false);
   const submittingNow = useRef(false);
   const stoppingNow = useRef(false);
+  const lastAccepted = useRef<SentRun>(undefined);
 
   const historyKey = sceneKeys.runs(project.id, scene.id);
   const history = useInfiniteQuery({
@@ -244,6 +245,7 @@ export function SceneRuns({
   }
 
   const acceptRecoveredRun = useEffectEvent((run: SentRun) => {
+    lastAccepted.current = run;
     clearAcceptedInstruction(run);
     setSelected(run.id);
     remember();
@@ -261,6 +263,15 @@ export function SceneRuns({
     setFailure(undefined);
     setBudgetQuestion(undefined);
     setIntent(undefined);
+    // A paid submission can be accepted before the history query catches up.
+    const accepted = lastAccepted.current;
+    const newestKnown =
+      !accepted ||
+      historyRows.some(({ id }) => id === accepted.id) ||
+      (newest &&
+        Date.parse(newest.created_at) > Date.parse(accepted.created_at))
+        ? newest
+        : accepted;
     setReview({
       request,
       receipt:
@@ -268,7 +279,7 @@ export function SceneRuns({
           ? receipt
           : {
               session: newReceiptId(),
-              previous: newest?.id ?? null,
+              previous: newestKnown?.id ?? null,
             },
     });
   }
@@ -294,6 +305,7 @@ export function SceneRuns({
         digest,
         confirmation,
       );
+      lastAccepted.current = run;
       clearAcceptedInstruction(run);
       remember();
       setSelected(run.id);
