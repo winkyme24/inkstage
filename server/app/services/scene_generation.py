@@ -236,6 +236,7 @@ class SceneGeneration:
     erased_base_remark: str = field(repr=False)
     revise_cut_remark: str = field(default="", repr=False)
     continuation_repeat_remark: str = field(default="", repr=False)
+    continuation_limit_remark: str = field(default="", repr=False)
     output_cap_tokens: int | None = None
     adaptation_cut_remark: str = field(default="", repr=False)
 
@@ -404,7 +405,9 @@ class SceneGeneration:
                     )
                     if repeated:
                         remarks.append(
-                            self.continuation_repeat_remark.format(count=repeated)
+                            self.continuation_repeat_remark.format(
+                                base_count=len(original)
+                            )
                         )
             keep_prose = bool(prose.strip()) and not (
                 partial and len(prose) < PARTIAL_MINIMUM
@@ -441,6 +444,8 @@ class SceneGeneration:
                 call_id=call.id,
             )
             joined = original + prose
+            if self.tool == "scene_continue" and len(joined) > PROSE_LIMIT:
+                remarks.append(self.continuation_limit_remark)
             if len(joined) > PROSE_LIMIT and stop is None:
                 stop = "max_tokens"
             if self.tool == "scene_revise" and stop == "max_tokens":
@@ -501,7 +506,7 @@ class SceneGeneration:
         try:
             trace = (
                 self.prepared.manifest_for_call(0)
-                if self.tool == "scene_approaches"
+                if self.tool in {"scene_approaches", "scene_revise", "scene_continue"}
                 else self.prepared.trace
             )
             if not await self.assist.start_scene(
@@ -677,6 +682,7 @@ async def prepare_scene_generation(
     *,
     revise_cut_remark: str,
     continuation_repeat_remark: str,
+    continuation_limit_remark: str,
     context_digest_expected: str | None = None,
 ) -> SceneGeneration:
     project = await project_repository(session, run.owner_id).get(run.project_id)
@@ -736,5 +742,6 @@ async def prepare_scene_generation(
         erased_base_remark,
         revise_cut_remark=revise_cut_remark,
         continuation_repeat_remark=continuation_repeat_remark,
+        continuation_limit_remark=continuation_limit_remark,
         output_cap_tokens=cap,
     )
