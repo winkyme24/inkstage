@@ -173,7 +173,7 @@ def replaced_nodes(
         gap = record.effects.gap_replaced
         if gap is None or (node := nodes.get(gap.node_id)) is None:
             continue
-        if node.deleted_at is None:
+        if node.deleted_at is None or "batch" in (node.deletion or {}):
             continue
         report = record.report
         if record.row.undone_at is None or (
@@ -573,6 +573,7 @@ async def plan_undo(
                     OutlineNode.revision,
                     OutlineNode.same_as_revision,
                     OutlineNode.deleted_at,
+                    OutlineNode.deletion,
                     OutlineNode.entity_ids,
                     raiseload=True,
                 ),

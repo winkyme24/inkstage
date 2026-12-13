@@ -327,7 +327,7 @@ async def adopt_nodes(
         prepared, placement, origin_item_id=item.id, unplaced=unplaced
     )
     if replaced is not None:
-        await store.delete(replaced.id)
+        await store.delete(replaced.id, for_adoption=True)
     effects.nodes_created = [
         NodeCreated(
             id=node.id,

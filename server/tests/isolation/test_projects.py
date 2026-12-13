@@ -1,18 +1,58 @@
+import asyncio
 from collections.abc import Callable
 from datetime import datetime
 from uuid import UUID
 
+from fastapi import FastAPI
 from httpx import AsyncClient
-from sqlalchemy import Column
+from sqlalchemy import Column, event
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.core.ownership import unscoped
 from app.db.models import Project
 from app.db.session import make_session_factory
+from app.services.projects import project_repository
 from tests.accounts.conftest import AccountFactory
 from tests.accounts.test_auth import login
 
 from .test_isolation import create_project
+
+
+async def test_rename_waits_for_the_current_writer(
+    app: FastAPI, client: AsyncClient, account_factory: AccountFactory
+) -> None:
+    owner = await account_factory()
+    await login(client, owner.email)
+    project_id = await create_project(client)
+    path = f"/api/projects/{project_id}"
+    writer = app.state.write_session_factory
+    engine = writer.kw["bind"]
+    started = asyncio.Event()
+
+    def observe_write(*args: object) -> None:
+        statement = str(args[2]).upper()
+        if statement.startswith("BEGIN IMMEDIATE") or (
+            engine.dialect.name == "postgresql"
+            and statement.startswith("UPDATE PROJECTS")
+        ):
+            started.set()
+
+    async with asyncio.timeout(10), asyncio.TaskGroup() as tasks:
+        async with writer.begin() as blocker:
+            await project_repository(blocker, owner.id).update(
+                project_id, name="First edit"
+            )
+            event.listen(engine.sync_engine, "before_cursor_execute", observe_write)
+            try:
+                rename = tasks.create_task(
+                    client.patch(path, json={"name": "Second edit"})
+                )
+                await started.wait()
+                assert not rename.done()
+            finally:
+                event.remove(engine.sync_engine, "before_cursor_execute", observe_write)
+    assert rename.result().status_code == 200, rename.result().text
+    assert (await client.get(path)).json()["name"] == "Second edit"
 
 
 async def test_project_crud_and_pagination(
