@@ -487,6 +487,44 @@
         "title": "ArrangeAdoption",
         "type": "object"
       },
+      "AssemblyReport": {
+        "properties": {
+          "draft_differs": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Draft Differs",
+            "type": "array"
+          },
+          "not_chosen": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Not Chosen",
+            "type": "array"
+          },
+          "unfinished": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Unfinished",
+            "type": "array"
+          },
+          "unplaced": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Unplaced",
+            "type": "array"
+          }
+        },
+        "title": "AssemblyReport",
+        "type": "object"
+      },
       "Body": {
         "maxLength": 4000,
         "type": "string"
@@ -554,6 +592,32 @@
       "CardText": {
         "maxLength": 2000,
         "type": "string"
+      },
+      "CastEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "character_id": {
+            "format": "uuid",
+            "title": "Character Id",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "required": [
+          "character_id"
+        ],
+        "title": "CastEntry",
+        "type": "object"
       },
       "CauseKind": {
         "enum": [
@@ -636,6 +700,345 @@
           "url"
         ],
         "title": "CitationOutput",
+        "type": "object"
+      },
+      "ConflictReplacement": {
+        "additionalProperties": false,
+        "properties": {
+          "archived_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived Version Id"
+          },
+          "parent_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Parent Ids",
+            "type": "array"
+          },
+          "revision": {
+            "$ref": "#/components/schemas/DraftRevision"
+          },
+          "text": {
+            "$ref": "#/components/schemas/ProseText"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "text",
+          "revision",
+          "updated_at",
+          "archived_version_id"
+        ],
+        "title": "ConflictReplacement",
+        "type": "object"
+      },
+      "ContextBlockSize": {
+        "additionalProperties": false,
+        "properties": {
+          "block": {
+            "title": "Block",
+            "type": "integer"
+          },
+          "cache": {
+            "title": "Cache",
+            "type": "boolean"
+          },
+          "characters": {
+            "title": "Characters",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "block",
+          "characters",
+          "cache"
+        ],
+        "title": "ContextBlockSize",
+        "type": "object"
+      },
+      "ContextCut": {
+        "additionalProperties": false,
+        "properties": {
+          "ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Ids",
+            "type": "array"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ContextCutKind"
+          },
+          "omitted": {
+            "default": 0,
+            "title": "Omitted",
+            "type": "integer"
+          },
+          "shortened": {
+            "default": 0,
+            "title": "Shortened",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "ContextCut",
+        "type": "object"
+      },
+      "ContextCutKind": {
+        "enum": [
+          "style_notes",
+          "style_samples",
+          "outline",
+          "cast",
+          "earlier_text",
+          "picked_text",
+          "surroundings",
+          "next_text",
+          "reveal_lines"
+        ],
+        "type": "string"
+      },
+      "ContextPreview": {
+        "additionalProperties": false,
+        "properties": {
+          "budget_usd": {
+            "title": "Budget Usd",
+            "type": "string"
+          },
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "includes_earlier_reveals": {
+            "title": "Includes Earlier Reveals",
+            "type": "boolean"
+          },
+          "known_cost_usd": {
+            "title": "Known Cost Usd",
+            "type": "string"
+          },
+          "output_cap_tokens": {
+            "title": "Output Cap Tokens",
+            "type": "integer"
+          },
+          "selected_size": {
+            "$ref": "#/components/schemas/Size"
+          },
+          "sizes": {
+            "items": {
+              "$ref": "#/components/schemas/ContextSizePreview"
+            },
+            "title": "Sizes",
+            "type": "array"
+          },
+          "unknown_cost_calls": {
+            "title": "Unknown Cost Calls",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "selected_size",
+          "sizes",
+          "calls",
+          "output_cap_tokens",
+          "known_cost_usd",
+          "unknown_cost_calls",
+          "budget_usd",
+          "includes_earlier_reveals"
+        ],
+        "title": "ContextPreview",
+        "type": "object"
+      },
+      "ContextRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "approach_item_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 3,
+            "title": "Approach Item Ids",
+            "type": "array"
+          },
+          "author_note": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author Note"
+          },
+          "base_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Version Id"
+          },
+          "context_size": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Size"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "direction": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Direction"
+          },
+          "draft_revision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DraftRevision"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "earlier_scene_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 3,
+            "title": "Earlier Scene Ids",
+            "type": "array"
+          },
+          "instruction": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instruction"
+          },
+          "target_length": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SceneLength"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tool": {
+            "$ref": "#/components/schemas/SceneTool"
+          }
+        },
+        "required": [
+          "tool"
+        ],
+        "title": "ContextRequest",
+        "type": "object"
+      },
+      "ContextSizePreview": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "common_blocks": {
+            "items": {
+              "$ref": "#/components/schemas/ContextBlockSize"
+            },
+            "title": "Common Blocks",
+            "type": "array"
+          },
+          "common_characters": {
+            "title": "Common Characters",
+            "type": "integer"
+          },
+          "context_size": {
+            "$ref": "#/components/schemas/Size"
+          },
+          "cut_details": {
+            "items": {
+              "$ref": "#/components/schemas/ContextCut"
+            },
+            "title": "Cut Details",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "per_call_characters": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Per Call Characters",
+            "type": "array"
+          },
+          "pov_shortened": {
+            "title": "Pov Shortened",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "context_size",
+          "available",
+          "common_characters",
+          "limit",
+          "common_blocks",
+          "per_call_characters",
+          "cut_details",
+          "pov_shortened"
+        ],
+        "title": "ContextSizePreview",
         "type": "object"
       },
       "CredentialCreate": {
@@ -1323,6 +1726,14 @@
             "title": "Revision",
             "type": "integer"
           },
+          "scene_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Scene Ids",
+            "type": "array"
+          },
           "state": {
             "$ref": "#/components/schemas/State"
           },
@@ -1353,6 +1764,115 @@
         "title": "DeletedTreeNode",
         "type": "object"
       },
+      "Digest": {
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+      },
+      "DraftResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "parent_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Parent Ids",
+            "type": "array"
+          },
+          "revision": {
+            "$ref": "#/components/schemas/DraftRevision"
+          },
+          "text": {
+            "$ref": "#/components/schemas/ProseText"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "text",
+          "revision",
+          "updated_at"
+        ],
+        "title": "DraftResponse",
+        "type": "object"
+      },
+      "DraftRevision": {
+        "maximum": 2147483647.0,
+        "minimum": 0.0,
+        "type": "integer"
+      },
+      "DraftRevisionRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "draft_revision": {
+            "$ref": "#/components/schemas/DraftRevision"
+          }
+        },
+        "required": [
+          "draft_revision"
+        ],
+        "title": "DraftRevisionRequest",
+        "type": "object"
+      },
+      "DraftTextSource": {
+        "additionalProperties": false,
+        "properties": {
+          "parent_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Parent Ids",
+            "type": "array"
+          },
+          "resolve_conflict": {
+            "default": false,
+            "title": "Resolve Conflict",
+            "type": "boolean"
+          },
+          "revision": {
+            "$ref": "#/components/schemas/DraftRevision"
+          },
+          "text": {
+            "$ref": "#/components/schemas/ProseText"
+          }
+        },
+        "required": [
+          "text",
+          "revision"
+        ],
+        "title": "DraftTextSource",
+        "type": "object"
+      },
+      "DraftVersionSource": {
+        "additionalProperties": false,
+        "properties": {
+          "revision": {
+            "$ref": "#/components/schemas/DraftRevision"
+          },
+          "version_id": {
+            "format": "uuid",
+            "title": "Version Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision",
+          "version_id"
+        ],
+        "title": "DraftVersionSource",
+        "type": "object"
+      },
       "DroppedReference": {
         "additionalProperties": false,
         "properties": {
@@ -1377,6 +1897,27 @@
           "target"
         ],
         "title": "DroppedReference",
+        "type": "object"
+      },
+      "EarlierText": {
+        "additionalProperties": false,
+        "properties": {
+          "characters": {
+            "minimum": 0.0,
+            "title": "Characters",
+            "type": "integer"
+          },
+          "version_id": {
+            "format": "uuid",
+            "title": "Version Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version_id",
+          "characters"
+        ],
+        "title": "EarlierText",
         "type": "object"
       },
       "EffectIds": {
@@ -1497,6 +2038,17 @@
           "gone"
         ],
         "type": "string"
+      },
+      "EmptyConflictArchive": {
+        "additionalProperties": false,
+        "properties": {
+          "archived_version_id": {
+            "title": "Archived Version Id",
+            "type": "null"
+          }
+        },
+        "title": "EmptyConflictArchive",
+        "type": "object"
       },
       "EntityContent": {
         "additionalProperties": false,
@@ -1910,7 +2462,8 @@
         "enum": [
           "project",
           "node",
-          "entities"
+          "entities",
+          "scenes"
         ],
         "type": "string"
       },
@@ -2141,6 +2694,13 @@
           "hard",
           "soft",
           "minor"
+        ],
+        "type": "string"
+      },
+      "Flavour": {
+        "enum": [
+          "expected",
+          "surprise"
         ],
         "type": "string"
       },
@@ -2979,6 +3539,31 @@
         "title": "JustifyContent",
         "type": "object"
       },
+      "KeepConflictText": {
+        "additionalProperties": false,
+        "properties": {
+          "draft_revision": {
+            "$ref": "#/components/schemas/DraftRevision"
+          },
+          "parent_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Parent Ids",
+            "type": "array"
+          },
+          "text": {
+            "$ref": "#/components/schemas/ProseText"
+          }
+        },
+        "required": [
+          "text",
+          "draft_revision"
+        ],
+        "title": "KeepConflictText",
+        "type": "object"
+      },
       "KeptEffect": {
         "additionalProperties": false,
         "properties": {
@@ -3157,6 +3742,59 @@
           "id"
         ],
         "title": "MissingEntity",
+        "type": "object"
+      },
+      "MissingSceneCards": {
+        "additionalProperties": false,
+        "properties": {
+          "cast": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Cast",
+            "type": "array"
+          },
+          "extra_card_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Extra Card Ids",
+            "type": "array"
+          },
+          "place_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Id"
+          },
+          "pov_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pov Id"
+          }
+        },
+        "required": [
+          "place_id",
+          "pov_id",
+          "cast",
+          "extra_card_ids"
+        ],
+        "title": "MissingSceneCards",
         "type": "object"
       },
       "ModelPreset": {
@@ -3387,6 +4025,14 @@
             "title": "Revision",
             "type": "integer"
           },
+          "scene_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Scene Ids",
+            "type": "array"
+          },
           "state": {
             "$ref": "#/components/schemas/State"
           },
@@ -3420,6 +4066,39 @@
       "Note": {
         "maxLength": 500,
         "type": "string"
+      },
+      "NotePatch": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_note": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Note"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SceneNote"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "note",
+          "expected_note"
+        ],
+        "title": "NotePatch",
+        "type": "object"
       },
       "OptionContent": {
         "additionalProperties": false,
@@ -3540,6 +4219,15 @@
         ],
         "title": "Ordering",
         "type": "object"
+      },
+      "Origin": {
+        "enum": [
+          "generated",
+          "author",
+          "edited",
+          "mixed"
+        ],
+        "type": "string"
       },
       "OutlineBulk": {
         "additionalProperties": false,
@@ -3896,6 +4584,30 @@
           "reason"
         ],
         "title": "PieceMove",
+        "type": "object"
+      },
+      "Placement": {
+        "additionalProperties": false,
+        "properties": {
+          "before_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before Id"
+          },
+          "placed": {
+            "default": false,
+            "title": "Placed",
+            "type": "boolean"
+          }
+        },
+        "title": "Placement",
         "type": "object"
       },
       "PlaygroundInput": {
@@ -4355,6 +5067,10 @@
         },
         "title": "ProjectSettings",
         "type": "object"
+      },
+      "ProseText": {
+        "maxLength": 30000,
+        "type": "string"
       },
       "Provenance": {
         "enum": [
@@ -5183,6 +5899,793 @@
         ],
         "type": "string"
       },
+      "SaveDraft": {
+        "additionalProperties": false,
+        "properties": {
+          "parent_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Parent Ids",
+            "type": "array"
+          },
+          "revision": {
+            "$ref": "#/components/schemas/DraftRevision"
+          },
+          "text": {
+            "$ref": "#/components/schemas/ProseText"
+          }
+        },
+        "required": [
+          "text",
+          "revision"
+        ],
+        "title": "SaveDraft",
+        "type": "object"
+      },
+      "SavedAs": {
+        "enum": [
+          "generated",
+          "kept",
+          "chosen",
+          "before_replace",
+          "conflict",
+          "base"
+        ],
+        "type": "string"
+      },
+      "SceneBrief-Input": {
+        "additionalProperties": false,
+        "properties": {
+          "extra_card_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Extra Card Ids",
+            "type": "array"
+          },
+          "notes": {
+            "default": "",
+            "title": "Notes",
+            "type": "string"
+          },
+          "pov_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pov Id"
+          },
+          "reveals": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Reveals",
+            "type": "string"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "target_length": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SceneLength"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "SceneBrief",
+        "type": "object"
+      },
+      "SceneBrief-Output": {
+        "additionalProperties": false,
+        "properties": {
+          "extra_card_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Extra Card Ids",
+            "type": "array"
+          },
+          "notes": {
+            "default": "",
+            "title": "Notes",
+            "type": "string"
+          },
+          "pov_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pov Id"
+          },
+          "reveals": {
+            "default": "",
+            "pattern": "^[^\\r\\n]*$",
+            "title": "Reveals",
+            "type": "string"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "target_length": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SceneLength"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "SceneBrief",
+        "type": "object"
+      },
+      "SceneCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "brief": {
+            "$ref": "#/components/schemas/SceneBrief-Input"
+          },
+          "cast": {
+            "items": {
+              "$ref": "#/components/schemas/CastEntry"
+            },
+            "title": "Cast",
+            "type": "array"
+          },
+          "outline_node_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Outline Node Ids",
+            "type": "array"
+          },
+          "place_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Id"
+          },
+          "placement": {
+            "$ref": "#/components/schemas/Placement"
+          },
+          "title": {
+            "$ref": "#/components/schemas/SceneTitle"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "SceneCreate",
+        "type": "object"
+      },
+      "SceneDetail": {
+        "properties": {
+          "brief": {
+            "$ref": "#/components/schemas/SceneBrief-Output"
+          },
+          "budget_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget Usd"
+          },
+          "cast": {
+            "items": {
+              "$ref": "#/components/schemas/CastEntry"
+            },
+            "title": "Cast",
+            "type": "array"
+          },
+          "chosen_unfinished": {
+            "default": false,
+            "title": "Chosen Unfinished",
+            "type": "boolean"
+          },
+          "chosen_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chosen Version Id"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "deleted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deleted At"
+          },
+          "draft_differs": {
+            "default": false,
+            "title": "Draft Differs",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "missing_cards": {
+            "$ref": "#/components/schemas/MissingSceneCards"
+          },
+          "narrative_pos": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Narrative Pos"
+          },
+          "outline_node_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Outline Node Ids",
+            "type": "array"
+          },
+          "place_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Id"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SceneStatus"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "narrative_pos",
+          "status",
+          "chosen_version_id",
+          "revision",
+          "created_at",
+          "updated_at",
+          "deleted_at",
+          "place_id",
+          "brief",
+          "cast",
+          "missing_cards",
+          "budget_usd"
+        ],
+        "title": "SceneDetail",
+        "type": "object"
+      },
+      "SceneFromNode": {
+        "additionalProperties": false,
+        "properties": {
+          "node_id": {
+            "format": "uuid",
+            "title": "Node Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "node_id"
+        ],
+        "title": "SceneFromNode",
+        "type": "object"
+      },
+      "SceneLength": {
+        "maximum": 8000.0,
+        "minimum": 1.0,
+        "type": "integer"
+      },
+      "SceneManifest": {
+        "additionalProperties": false,
+        "properties": {
+          "approach_item_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approach Item Id"
+          },
+          "base_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Version Id"
+          },
+          "call_id": {
+            "format": "uuid",
+            "title": "Call Id",
+            "type": "string"
+          },
+          "context_size": {
+            "$ref": "#/components/schemas/Size"
+          },
+          "cut_details": {
+            "items": {
+              "$ref": "#/components/schemas/ContextCut"
+            },
+            "title": "Cut Details",
+            "type": "array"
+          },
+          "earlier_text": {
+            "items": {
+              "$ref": "#/components/schemas/EarlierText"
+            },
+            "title": "Earlier Text",
+            "type": "array"
+          },
+          "entity_revisions": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Entity Revisions",
+            "type": "object"
+          },
+          "instruction_hash": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Digest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "model": {
+            "pattern": "^[a-zA-Z0-9_./:-]{1,255}$",
+            "title": "Model",
+            "type": "string"
+          },
+          "next_text": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EarlierText"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "node_revisions": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "title": "Node Revisions",
+            "type": "object"
+          },
+          "outline_map": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SceneOutlineMap"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "prompt_versions": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Prompt Versions",
+            "type": "array"
+          },
+          "provider": {
+            "pattern": "^[a-zA-Z0-9_.:-]{1,64}$",
+            "title": "Provider",
+            "type": "string"
+          },
+          "reveal_scene_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Reveal Scene Ids",
+            "type": "array"
+          },
+          "rule_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Rule Ids",
+            "type": "array"
+          },
+          "scene_revision": {
+            "title": "Scene Revision",
+            "type": "integer"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "style_hash": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Digest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "style_lengths": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Style Lengths",
+            "type": "array"
+          }
+        },
+        "required": [
+          "scene_revision",
+          "context_size",
+          "provider",
+          "model",
+          "call_id"
+        ],
+        "title": "SceneManifest",
+        "type": "object"
+      },
+      "SceneMove": {
+        "additionalProperties": false,
+        "properties": {
+          "before_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before Id"
+          },
+          "placed": {
+            "title": "Placed",
+            "type": "boolean"
+          },
+          "revision": {
+            "$ref": "#/components/schemas/RevisionNumber"
+          }
+        },
+        "required": [
+          "revision",
+          "placed"
+        ],
+        "title": "SceneMove",
+        "type": "object"
+      },
+      "SceneNote": {
+        "maxLength": 200,
+        "type": "string"
+      },
+      "SceneOutlineMap": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "minimum": 0.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "depth": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Depth"
+          },
+          "hash": {
+            "$ref": "#/components/schemas/Digest"
+          }
+        },
+        "required": [
+          "hash",
+          "depth",
+          "count"
+        ],
+        "title": "SceneOutlineMap",
+        "type": "object"
+      },
+      "ScenePatch": {
+        "additionalProperties": false,
+        "properties": {
+          "brief": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SceneBrief-Input"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cast": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/CastEntry"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cast"
+          },
+          "outline_node_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outline Node Ids"
+          },
+          "place_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place Id"
+          },
+          "revision": {
+            "$ref": "#/components/schemas/RevisionNumber"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SceneTitle"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "revision"
+        ],
+        "title": "ScenePatch",
+        "type": "object"
+      },
+      "SceneRevision": {
+        "additionalProperties": false,
+        "properties": {
+          "revision": {
+            "$ref": "#/components/schemas/RevisionNumber"
+          }
+        },
+        "required": [
+          "revision"
+        ],
+        "title": "SceneRevision",
+        "type": "object"
+      },
+      "SceneStatus": {
+        "enum": [
+          "idea",
+          "draft"
+        ],
+        "type": "string"
+      },
+      "SceneSummary": {
+        "properties": {
+          "chosen_unfinished": {
+            "default": false,
+            "title": "Chosen Unfinished",
+            "type": "boolean"
+          },
+          "chosen_version_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chosen Version Id"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "deleted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deleted At"
+          },
+          "draft_differs": {
+            "default": false,
+            "title": "Draft Differs",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "narrative_pos": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Narrative Pos"
+          },
+          "outline_node_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Outline Node Ids",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SceneStatus"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "narrative_pos",
+          "status",
+          "chosen_version_id",
+          "revision",
+          "created_at",
+          "updated_at",
+          "deleted_at"
+        ],
+        "title": "SceneSummary",
+        "type": "object"
+      },
+      "SceneTitle": {
+        "maxLength": 200,
+        "minLength": 1,
+        "type": "string"
+      },
+      "SceneTool": {
+        "enum": [
+          "scene_approaches",
+          "scene_write",
+          "scene_revise",
+          "scene_continue"
+        ],
+        "type": "string"
+      },
       "SetupInput": {
         "properties": {
           "display_name": {
@@ -5230,6 +6733,13 @@
         "minLength": 1,
         "type": "string"
       },
+      "Size": {
+        "enum": [
+          "standard",
+          "wide"
+        ],
+        "type": "string"
+      },
       "SourceList": {
         "items": {
           "$ref": "#/components/schemas/Citation"
@@ -5253,6 +6763,15 @@
         ],
         "type": "string"
       },
+      "Stop": {
+        "enum": [
+          "max_tokens",
+          "cancelled",
+          "failed",
+          "interrupted"
+        ],
+        "type": "string"
+      },
       "StopReason": {
         "enum": [
           "end",
@@ -5261,6 +6780,25 @@
           "refusal"
         ],
         "type": "string"
+      },
+      "StyleSample": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "text"
+        ],
+        "title": "StyleSample",
+        "type": "object"
       },
       "Tag": {
         "maxLength": 50,
@@ -5464,6 +7002,14 @@
           "revision": {
             "title": "Revision",
             "type": "integer"
+          },
+          "scene_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Scene Ids",
+            "type": "array"
           },
           "state": {
             "$ref": "#/components/schemas/State"
@@ -6217,6 +7763,320 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "VersionChoice": {
+        "additionalProperties": false,
+        "properties": {
+          "version_id": {
+            "format": "uuid",
+            "title": "Version Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version_id"
+        ],
+        "title": "VersionChoice",
+        "type": "object"
+      },
+      "VersionDetail": {
+        "properties": {
+          "char_count": {
+            "title": "Char Count",
+            "type": "integer"
+          },
+          "content": {
+            "$ref": "#/components/schemas/VersionText"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "flavour": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Flavour"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "manifest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SceneManifest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/Origin"
+          },
+          "parent_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Parent Ids",
+            "type": "array"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "saved_as": {
+            "$ref": "#/components/schemas/SavedAs"
+          },
+          "scene_id": {
+            "format": "uuid",
+            "title": "Scene Id",
+            "type": "string"
+          },
+          "stop": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Stop"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "id",
+          "scene_id",
+          "origin",
+          "saved_as",
+          "parent_ids",
+          "flavour",
+          "title",
+          "char_count",
+          "stop",
+          "note",
+          "created_at",
+          "run_id",
+          "content",
+          "manifest"
+        ],
+        "title": "VersionDetail",
+        "type": "object"
+      },
+      "VersionSummary": {
+        "properties": {
+          "char_count": {
+            "title": "Char Count",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "flavour": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Flavour"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/Origin"
+          },
+          "parent_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Parent Ids",
+            "type": "array"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "saved_as": {
+            "$ref": "#/components/schemas/SavedAs"
+          },
+          "scene_id": {
+            "format": "uuid",
+            "title": "Scene Id",
+            "type": "string"
+          },
+          "stop": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Stop"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "id",
+          "scene_id",
+          "origin",
+          "saved_as",
+          "parent_ids",
+          "flavour",
+          "title",
+          "char_count",
+          "stop",
+          "note",
+          "created_at",
+          "run_id"
+        ],
+        "title": "VersionSummary",
+        "type": "object"
+      },
+      "VersionText": {
+        "additionalProperties": false,
+        "properties": {
+          "remarks": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remarks"
+          },
+          "text": {
+            "$ref": "#/components/schemas/ProseText"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "VersionText",
+        "type": "object"
+      },
+      "Writing": {
+        "additionalProperties": false,
+        "properties": {
+          "context_size": {
+            "$ref": "#/components/schemas/Size",
+            "default": "standard"
+          },
+          "revealed_before": {
+            "default": "",
+            "maxLength": 1000,
+            "title": "Revealed Before",
+            "type": "string"
+          },
+          "revision": {
+            "default": 1,
+            "minimum": 1.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "scene_budget_usd": {
+            "default": "2",
+            "pattern": "^(0|[1-9][0-9]{0,8})(\\.[0-9]{1,9})?$",
+            "title": "Scene Budget Usd",
+            "type": "string"
+          },
+          "scene_length": {
+            "$ref": "#/components/schemas/SceneLength",
+            "default": 2500
+          },
+          "style_notes": {
+            "default": "",
+            "title": "Style Notes",
+            "type": "string"
+          },
+          "style_samples": {
+            "items": {
+              "$ref": "#/components/schemas/StyleSample"
+            },
+            "maxItems": 3,
+            "title": "Style Samples",
+            "type": "array"
+          }
+        },
+        "title": "Writing",
         "type": "object"
       }
     }
@@ -8459,6 +10319,27 @@
           },
           {
             "in": "query",
+            "name": "scene_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "maxItems": 5000,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Scene Id"
+            }
+          },
+          {
+            "in": "query",
             "name": "history",
             "required": false,
             "schema": {
@@ -9689,6 +11570,1236 @@
         "summary": "Restore Project Rule"
       }
     },
+    "/api/projects/{project_id}/scenes": {
+      "get": {
+        "operationId": "list_scenes_api_projects__project_id__scenes_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "deleted",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Deleted",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SceneSummary"
+                  },
+                  "title": "Response List Scenes Api Projects  Project Id  Scenes Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Scenes"
+      },
+      "post": {
+        "operationId": "create_scene_api_projects__project_id__scenes_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/SceneCreate"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SceneFromNode"
+                  }
+                ],
+                "title": "Data"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SceneDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Scene"
+      }
+    },
+    "/api/projects/{project_id}/scenes/assembly": {
+      "get": {
+        "operationId": "assembly_report_api_projects__project_id__scenes_assembly_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scene_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Scene Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssemblyReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Assembly Report"
+      }
+    },
+    "/api/projects/{project_id}/scenes/{scene_id}": {
+      "delete": {
+        "operationId": "delete_scene_api_projects__project_id__scenes__scene_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "revision",
+            "required": true,
+            "schema": {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "title": "Revision",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Scene"
+      },
+      "get": {
+        "operationId": "get_scene_api_projects__project_id__scenes__scene_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "deleted",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Deleted",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SceneDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Scene"
+      },
+      "patch": {
+        "operationId": "patch_scene_api_projects__project_id__scenes__scene_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScenePatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SceneDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Scene"
+      }
+    },
+    "/api/projects/{project_id}/scenes/{scene_id}/chosen": {
+      "delete": {
+        "operationId": "clear_choice_api_projects__project_id__scenes__scene_id__chosen_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "deleted",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Deleted",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SceneDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Clear Choice"
+      },
+      "put": {
+        "operationId": "choose_version_api_projects__project_id__scenes__scene_id__chosen_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/VersionChoice"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DraftRevisionRequest"
+                  }
+                ],
+                "title": "Data"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SceneDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Choose Version"
+      }
+    },
+    "/api/projects/{project_id}/scenes/{scene_id}/context-preview": {
+      "post": {
+        "operationId": "preview_scene_context_api_projects__project_id__scenes__scene_id__context_preview_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContextRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContextPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Scene Context"
+      }
+    },
+    "/api/projects/{project_id}/scenes/{scene_id}/draft": {
+      "get": {
+        "operationId": "get_draft_api_projects__project_id__scenes__scene_id__draft_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "deleted",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Deleted",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Draft"
+      },
+      "put": {
+        "operationId": "save_draft_api_projects__project_id__scenes__scene_id__draft_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Draft"
+      }
+    },
+    "/api/projects/{project_id}/scenes/{scene_id}/draft/replace": {
+      "post": {
+        "operationId": "replace_draft_api_projects__project_id__scenes__scene_id__draft_replace_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/DraftVersionSource"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DraftTextSource"
+                  }
+                ],
+                "title": "Data"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ConflictReplacement"
+                    },
+                    {
+                      "$ref": "#/components/schemas/DraftResponse"
+                    }
+                  ],
+                  "title": "Response Replace Draft Api Projects  Project Id  Scenes  Scene Id  Draft Replace Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Replace Draft"
+      }
+    },
+    "/api/projects/{project_id}/scenes/{scene_id}/erase": {
+      "post": {
+        "operationId": "erase_scene_api_projects__project_id__scenes__scene_id__erase_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SceneRevision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Erase Scene"
+      }
+    },
+    "/api/projects/{project_id}/scenes/{scene_id}/move": {
+      "post": {
+        "operationId": "move_scene_api_projects__project_id__scenes__scene_id__move_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SceneMove"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SceneDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Move Scene"
+      }
+    },
+    "/api/projects/{project_id}/scenes/{scene_id}/restore": {
+      "post": {
+        "operationId": "restore_scene_api_projects__project_id__scenes__scene_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SceneRevision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SceneDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Scene"
+      }
+    },
+    "/api/projects/{project_id}/scenes/{scene_id}/versions": {
+      "get": {
+        "operationId": "list_versions_api_projects__project_id__scenes__scene_id__versions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "deleted",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Deleted",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/VersionSummary"
+                  },
+                  "title": "Response List Versions Api Projects  Project Id  Scenes  Scene Id  Versions Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Versions"
+      },
+      "post": {
+        "operationId": "keep_version_api_projects__project_id__scenes__scene_id__versions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/DraftRevisionRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/KeepConflictText"
+                  }
+                ],
+                "title": "Data"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyConflictArchive"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/VersionSummary"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EmptyConflictArchive"
+                    }
+                  ],
+                  "title": "Response Keep Version Api Projects  Project Id  Scenes  Scene Id  Versions Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Keep Version"
+      }
+    },
+    "/api/projects/{project_id}/scenes/{scene_id}/versions/{version_id}": {
+      "delete": {
+        "operationId": "erase_version_api_projects__project_id__scenes__scene_id__versions__version_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Erase Version"
+      },
+      "get": {
+        "operationId": "get_version_api_projects__project_id__scenes__scene_id__versions__version_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "deleted",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Deleted",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Version"
+      },
+      "patch": {
+        "operationId": "patch_version_note_api_projects__project_id__scenes__scene_id__versions__version_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "scene_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Scene Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Version Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotePatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Version Note"
+      }
+    },
     "/api/projects/{project_id}/settings": {
       "get": {
         "operationId": "get_project_settings_api_projects__project_id__settings_get",
@@ -9775,6 +12886,94 @@
           }
         },
         "summary": "Replace Project Settings"
+      }
+    },
+    "/api/projects/{project_id}/writing": {
+      "get": {
+        "operationId": "get_writing_api_projects__project_id__writing_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Writing"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Writing"
+      },
+      "put": {
+        "operationId": "put_writing_api_projects__project_id__writing_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Writing"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Writing"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Writing"
       }
     },
     "/api/setup": {

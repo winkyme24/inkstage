@@ -16,8 +16,12 @@ from app.services.bundle_data import (
 )
 from app.services.bundle_export import export_project
 from app.services.bundle_import import import_project, parse_bundle
-from app.services.bundle_markdown import markdown
+from app.services.bundle_markdown import markdown, scene_markdown
+from app.services.entity_data import invalid_field
 from app.services.project_data import Name
+from app.services.projects import project_repository
+from app.services.scene_assembly import assemble_scenes
+from app.services.scenes import SceneStore
 
 router = APIRouter(prefix="/api/projects")
 type ExportFormat = Literal["markdown", "bundle"]
@@ -33,30 +37,61 @@ async def download(
     scope: Annotated[ExportScope, Query()] = "project",
     node_id: UUID | None = None,
     entity_id: Annotated[list[UUID] | None, Query()] = None,
+    scene_id: Annotated[
+        list[UUID] | None, Query(max_length=BUNDLE_LIST_LIMITS["scenes"])
+    ] = None,
     history: bool = False,
     omit_unchosen_generated: bool = False,
 ) -> Response:
-    export = await export_project(
-        session,
-        user.id,
-        project_id,
-        scope=scope,
-        node_id=node_id,
-        entity_ids=entity_id or [],
-        history=history and format == "bundle",
-        omit_unchosen_generated=omit_unchosen_generated,
-        include_scenes=format == "bundle",
-    )
+    messages = request.app.state.messages
+    export = None
+    if scope == "scenes":
+        if format != "markdown":
+            raise invalid_field("query.scope", "export_scope")
+        if not scene_id:
+            raise invalid_field("query.scene_id", "missing")
+        if node_id is not None or entity_id:
+            raise invalid_field("query.scope", "export_scope")
+    else:
+        if scene_id is not None:
+            raise invalid_field("query.scene_id", "export_scope")
+        export = await export_project(
+            session,
+            user.id,
+            project_id,
+            scope=scope,
+            node_id=node_id,
+            entity_ids=entity_id or [],
+            history=history and format == "bundle",
+            omit_unchosen_generated=omit_unchosen_generated,
+            include_scenes=format == "bundle",
+        )
+    assembly = None
+    if format == "markdown" and scope in {"project", "scenes"}:
+        project = await project_repository(session, user.id).get(
+            project_id, for_update=True
+        )
+        assembly = await assemble_scenes(
+            SceneStore(session, project),
+            selected=set(scene_id) if scene_id is not None else None,
+            include_text=True,
+        )
     await session.commit()
     if format == "markdown":
-        content = await run_in_threadpool(
-            markdown,
-            export,
-            request.app.state.messages,
-            user.locale,
+        content = (
+            await run_in_threadpool(markdown, export, messages, user.locale)
+            if export is not None
+            else ""
         )
+        if assembly is not None:
+            scenes = await run_in_threadpool(
+                scene_markdown, assembly, messages, user.locale
+            )
+            if scenes:
+                content = f"{content}\n{scenes}" if content else scenes
         media_type, extension = "text/markdown", "md"
     else:
+        assert export is not None
         skipped = {"settings"} if export.bundle.settings is None else set()
         if export.bundle.entity_revisions is None:
             skipped.add("entity_revisions")
@@ -76,6 +111,7 @@ async def download(
         },
     )
     if format == "bundle":
+        assert export is not None
         exceeds = ["bytes"] if len(response.body) > MAX_BUNDLE_BYTES else []
         exceeds.extend(
             field
