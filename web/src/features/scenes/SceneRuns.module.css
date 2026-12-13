@@ -208,13 +208,14 @@
   display: none;
 }
 
-.compareSwitch button {
+.compareSwitch button[aria-pressed] {
   border-block-end: var(--scene-tab-border) solid transparent;
 }
 
 .compareSwitch button[aria-pressed="true"] {
   border-block-end-color: var(--color-header-divider);
   font-weight: var(--weight-strong);
+  text-decoration: none;
 }
 
 .comparison[data-mixing] .compareSwitch {
