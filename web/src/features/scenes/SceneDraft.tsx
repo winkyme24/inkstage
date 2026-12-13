@@ -37,7 +37,7 @@ import { ChosenMark, ErasureWarning, VersionHistory } from "./VersionHistory";
 import { SceneCompare } from "./SceneCompare";
 import { CompareInvolved } from "./CompareInvolved";
 import { SceneRuns } from "./SceneRuns";
-import type { SceneRun } from "./run-data";
+import type { SceneEdit, SceneEditTool, SceneRun } from "./run-data";
 import type { SceneSummary } from "./scene-data";
 import styles from "./SceneDraft.module.css";
 
@@ -61,6 +61,7 @@ type Props = {
   sceneRefreshNotice?: ReactNode;
   comparing?: boolean;
   onWrite?: () => void;
+  onCompare?: () => void;
   readingOrder?: SceneSummary[];
   onCompareScene?: (id: string) => void;
 };
@@ -146,6 +147,7 @@ function DraftEditor({
   sceneRefreshNotice,
   comparing,
   onWrite,
+  onCompare,
   readingOrder,
   onCompareScene,
 }: Props & { record: ProseDraft; backgroundNotice: ReactNode }) {
@@ -170,6 +172,10 @@ function DraftEditor({
   const [useCursor, setUseCursor] = useState(true);
   const [mixFailure, setMixFailure] = useState<string>();
   const [live, setLive] = useState<SceneRun>();
+  const [edit, setEdit] = useState<SceneEdit>();
+  const [editOpening, setEditOpening] = useState(false);
+  const [editFailure, setEditFailure] = useState<string>();
+  const openingEdit = useRef(false);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const comparePanel = useRef<HTMLElement>(null);
   const cursor = useRef<number | undefined>(undefined);
@@ -264,6 +270,40 @@ function DraftEditor({
 
   function rememberCursor(event: SyntheticEvent<HTMLTextAreaElement>) {
     cursor.current = event.currentTarget.selectionEnd;
+  }
+
+  async function startDraftEdit(tool: SceneEditTool) {
+    if (openingEdit.current) return;
+    openingEdit.current = true;
+    setEditOpening(true);
+    setEditFailure(undefined);
+    try {
+      const confirmed = await editor.flushDraft();
+      if (confirmed.status !== "confirmed") {
+        setEditFailure(t("scenes:saveBeforeActing"));
+        if (confirmed.reason === "conflict") void editor.save();
+        return;
+      }
+      const latest = newestProse(
+        confirmed.record,
+        await loadProse(api, project.id, scene.id),
+      );
+      remember(latest);
+      if (!latest.text.trim()) return;
+      setEdit({
+        tool,
+        title: t("scenes:workingDraft"),
+        text: latest.text,
+        reference: { draft_revision: latest.revision },
+      });
+    } catch (error) {
+      setEditFailure(
+        error instanceof ApiError ? error.message : t("drafts:actionFailed"),
+      );
+    } finally {
+      openingEdit.current = false;
+      setEditOpening(false);
+    }
   }
 
   async function takeParagraph(version: SceneVersion, paragraph: string) {
@@ -526,6 +566,8 @@ function DraftEditor({
                 <SceneRuns
                   scene={scene}
                   compare
+                  edit={edit}
+                  onEditClose={() => setEdit(undefined)}
                   onWriting={setLive}
                   hasVersions={Boolean(versions.data?.length)}
                 />
@@ -568,10 +610,12 @@ function DraftEditor({
             {mixFailure && <Notice tone="warning">{mixFailure}</Notice>}
             {versions.data && (
               <SceneCompare
+                key={versions.data.find(({ run_id }) => run_id)?.id}
                 scene={scene}
                 versions={versions.data}
                 mixing={mixing}
                 live={mixing ? undefined : live}
+                startEdit={mixing || live ? undefined : setEdit}
                 destination={
                   useCursor && cursor.current !== undefined
                     ? t("scenes:runCursor")
@@ -589,6 +633,22 @@ function DraftEditor({
       )}
       {!comparing && !mixing && mixFailure && (
         <Notice tone="warning">{mixFailure}</Notice>
+      )}
+      {!comparing && editFailure && (
+        <Notice tone="warning">{editFailure}</Notice>
+      )}
+      {!comparing && (
+        <SceneRuns
+          scene={scene}
+          edit={edit}
+          editOnly
+          onEditClose={() => setEdit(undefined)}
+          onEditAccepted={onCompare}
+          onEditRefresh={
+            edit ? () => void startDraftEdit(edit.tool) : undefined
+          }
+          editRefreshing={editOpening}
+        />
       )}
       {history ? (
         <VersionHistory
@@ -617,6 +677,22 @@ function DraftEditor({
           secondarySave
           actions={
             <>
+              {!mixing && (
+                <>
+                  <QuietAction
+                    disabled={tooLong || !length || editOpening}
+                    onClick={() => void startDraftEdit("scene_revise")}
+                  >
+                    {t("scenes:reviseText")}
+                  </QuietAction>
+                  <QuietAction
+                    disabled={tooLong || !length || editOpening}
+                    onClick={() => void startDraftEdit("scene_continue")}
+                  >
+                    {t("scenes:continueText")}
+                  </QuietAction>
+                </>
+              )}
               {!mixing && (
                 <QuietAction
                   onClick={() => {

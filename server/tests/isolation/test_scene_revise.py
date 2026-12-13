@@ -86,7 +86,8 @@ async def test_revise_requires_room_before_snapshot_and_uses_the_first_model_tha
     preview = await send(client, "POST", preview_path, json=preview_body)
     assert preview["output_cap_tokens"] == 15_400
     run = await enqueue_scene(client, project, scene_id, inputs, tool="scene_revise")
-    assert (await terminal(client, run))["status"] == "succeeded"
+    detail = await terminal(client, run)
+    assert detail["status"] == "succeeded"
     assert fake.models == ["sample", "roomy"]
     assert (
         fake.requests[-1].max_tokens == fake.requests[-1].needs_output_tokens == 15_400
@@ -97,6 +98,9 @@ async def test_revise_requires_room_before_snapshot_and_uses_the_first_model_tha
         if row["origin"] == "generated"
     ]
     assert child["stop"] is None
+    assert (
+        detail["manifest"]["scene_context"]["base_version_id"] == child["parent_ids"][0]
+    )
     saved = await send(client, "GET", f"{scene_url}/versions/{child['id']}")
     assert saved["content"]["text"] == draft_text
 
@@ -156,7 +160,10 @@ async def test_continuation_only_stores_new_words_after_a_repeated_base(
     continuation = ending if removed else " \n" + copied + ending
     assert saved["content"] == {
         "text": base_text + continuation,
-        "remarks": f"Removed {removed} characters that repeated the base."
+        "remarks": (
+            f"Kept all {len(base_text)} characters of the base "
+            "and removed the writer's repeated opening."
+        )
         if removed
         else None,
     }
@@ -306,7 +313,11 @@ async def test_continue_keeps_the_prefix_and_cuts_only_new_text_at_the_limit(
     versions = await send(client, "GET", f"{scene_url}/versions")
     [row] = [version for version in versions if version["id"] != base["id"]]
     child = await send(client, "GET", f"{scene_url}/versions/{row['id']}")
-    assert child["content"] == {"text": base_text + "abcd", "remarks": "A note."}
+    limit_remark = "The continuation was cut at the version limit. The base is intact."
+    assert child["content"] == {
+        "text": base_text + "abcd",
+        "remarks": f"A note.\n{limit_remark}",
+    }
     assert child["stop"] == "max_tokens"
     assert (
         "Target length for the continuation: 4 characters."
