@@ -23,6 +23,29 @@
   --pattern-editor-gap: 15px;
   --pattern-editor-columns: repeat(2, minmax(0, 1fr));
   --pattern-editor-placeholder: 8rem;
+  --pattern-editor-meta-height: 40px;
+  --pattern-editor-meta-gap: 9px;
+  --pattern-editor-text-top: 4.6vh;
+  --pattern-editor-text-bottom: 2vh;
+  --pattern-outline-title-size: clamp(34px, 2.5vw, 48px);
+  --pattern-outline-title-top: 2.2vh;
+  --pattern-outline-title-bottom: 3vh;
+  --pattern-outline-title-tracking: 2px;
+  --pattern-ruled-label-gap: 10px;
+  --pattern-ruled-pen-size: 17px;
+  --pattern-ruled-pen-stroke: 1.5;
+  --pattern-ruled-font: clamp(21px, 1.45vw, 25px);
+  --pattern-ruled-leading: 2.05;
+  --pattern-ruled-step: 2.05em;
+  --pattern-ruled-stroke: 0.32px;
+  --pattern-ruled-background: repeating-linear-gradient(
+    transparent 0 calc(var(--pattern-ruled-step) - var(--border-width)),
+    var(--color-manuscript-rule)
+      calc(var(--pattern-ruled-step) - var(--border-width))
+      var(--pattern-ruled-step)
+  );
+  --pattern-ruled-inline-end: max(0px, 100% - var(--measure-story));
+  --pattern-ruled-section-gap: 3vh;
   --pattern-form-column-gap: 22px;
   --pattern-field-size: 96px;
   --pattern-field-columns: var(--pattern-field-size) minmax(0, 1fr);
@@ -75,6 +98,7 @@
 
 @media (--breakpoint-wide-inline) and (--breakpoint-wide-block) {
   :root {
+    --pattern-ruled-section-gap: 5vh;
     --pattern-page-size: min(1340px, 88vw);
     --pattern-page-title: 37px;
     --pattern-list-block: 24px;

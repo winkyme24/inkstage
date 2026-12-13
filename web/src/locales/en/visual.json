@@ -1,5 +1,7 @@
 {
   "pinned": "Pinned",
+  "pin": "Pin",
+  "nodeState": "Node state",
   "surprising": "Unexpected",
   "expected": "Expected",
   "nodeCount_one": "{{count}} node",

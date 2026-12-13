@@ -49,6 +49,47 @@
   font-size: var(--text-pin);
 }
 
+.stateSelect {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.stateSelect :is(.mark, .gapMark) {
+  box-sizing: border-box;
+  inline-size: var(--size-tree-status);
+  block-size: var(--size-tree-status);
+}
+
+.stateSelect select {
+  position: absolute;
+  inset: var(--space-0);
+  inline-size: 100%;
+  opacity: 0;
+}
+
+.stateSelect:has(select:focus-visible) {
+  outline: var(--width-focus) solid var(--color-focus);
+  outline-offset: var(--offset-focus);
+}
+
+.pinToggle,
+.pinToggle:hover {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-status-mark);
+  padding: var(--space-0);
+  border: none;
+  background: var(--fill-transparent);
+  color: var(--color-text-muted);
+  font-size: var(--text-result);
+  font-weight: var(--weight-normal);
+}
+
+.pinToggle:hover {
+  text-decoration: underline;
+}
+
 .option {
   display: flex;
   flex-direction: column;

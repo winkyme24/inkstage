@@ -112,3 +112,11 @@ published labels for the group. For plurals, use the base key with i18next's
 - Keep project shortcuts registered through `registerProjectHeaderAction`.
   Use `HeaderAction` for their trigger and include the plus sign in the
   translated idea-capture label. Keep account navigation in the right group.
+- Use `Field variant="compact"` with `GrowingTextarea variant="compact"` for
+  quick entry. The label stays available to assistive technology. Use
+  `variant="ruled"` on both for outline manuscript fields, with `rows={4}` for
+  body and `rows={3}` for purpose.
+- Set `EditorFrame metadata={{ path, state, pin }}` for an outline editor.
+  Pass the current title as `title` for the page heading and render its
+  editable control as a compact field with a `variant="title"` textarea.
+  Use `StateSelect` and `PinToggle` for the two independent controls.

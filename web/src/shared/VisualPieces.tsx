@@ -4,7 +4,10 @@ import { useTranslation } from "react-i18next";
 import { WarningMark } from "./WarningMark";
 import styles from "./VisualPieces.module.css";
 
-export function StateMark({ state }: { state: "fixed" | "rough" | "open" }) {
+const states = ["fixed", "rough", "open"] as const;
+type NodeState = (typeof states)[number];
+
+export function StateMark({ state }: { state: NodeState }) {
   const { t } = useTranslation();
   return (
     <span className={styles.state} data-state={state}>
@@ -20,12 +23,77 @@ export function StateMark({ state }: { state: "fixed" | "rough" | "open" }) {
   );
 }
 
+export function StateSelect({
+  state,
+  onChange,
+  disabled,
+}: {
+  state: NodeState;
+  onChange: (state: NodeState) => void;
+  disabled?: boolean;
+}) {
+  const { t } = useTranslation();
+  return (
+    <span className={styles.stateSelect}>
+      <span aria-hidden="true">
+        <StateMark state={state} />
+      </span>
+      <select
+        aria-label={t("visual:nodeState")}
+        value={state}
+        disabled={disabled}
+        onChange={(event) => {
+          const choice = states.find(
+            (candidate) => candidate === event.target.value,
+          );
+          if (choice) onChange(choice);
+        }}
+      >
+        {states.map((candidate) => (
+          <option key={candidate} value={candidate}>
+            {t(`common:codes.State.${candidate}`)}
+          </option>
+        ))}
+      </select>
+    </span>
+  );
+}
+
 export function PinMark() {
   const { t } = useTranslation();
   return (
     <span className={styles.pin} role="img" aria-label={t("visual:pinned")}>
       ★
     </span>
+  );
+}
+
+export function PinToggle({
+  pinned,
+  onChange,
+  disabled,
+}: {
+  pinned: boolean;
+  onChange: (pinned: boolean) => void;
+  disabled?: boolean;
+}) {
+  const { t } = useTranslation();
+  return (
+    <button
+      className={styles.pinToggle}
+      type="button"
+      aria-label={t("visual:pin")}
+      aria-pressed={pinned}
+      disabled={disabled}
+      onClick={() => onChange(!pinned)}
+    >
+      {pinned && (
+        <span className={styles.pin} aria-hidden="true">
+          ★
+        </span>
+      )}
+      {pinned ? t("visual:pinned") : t("visual:pin")}
+    </button>
   );
 }
 
