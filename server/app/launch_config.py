@@ -231,7 +231,12 @@ def save_port(config: LaunchConfig, port: int) -> None:
     _save_local_setting(config.directory / "launch.toml", "port", port)
 
 
-def save_outbound_proxy(address: str) -> None:
+def save_outbound_proxy(address: str) -> str | None:
+    address = address.replace("：", ":").replace("／", "/").strip()
+    if address.lower().startswith("socks"):
+        raise LaunchError("proxy_socks")
+    if address and "://" not in address:
+        address = "http://" + address
     try:
         proxy = Settings.model_validate(
             {"outbound_proxy": address or None}
@@ -243,6 +248,9 @@ def save_outbound_proxy(address: str) -> None:
     _save_local_setting(
         directory / "launch.toml", "outbound_proxy", str(proxy) if proxy else ""
     )
+    if proxy is None:
+        return None
+    return f"{proxy.scheme}://{proxy.host}:{proxy.port}"
 
 
 def _save_local_setting(path: Path, name: str, value: str | int) -> None:

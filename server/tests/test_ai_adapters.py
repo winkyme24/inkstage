@@ -1,5 +1,6 @@
 import asyncio
 import json
+import ssl
 from importlib import import_module
 
 import httpcore
@@ -51,9 +52,10 @@ TEXT = TextRequest(
     ],
 )
 @pytest.mark.parametrize("scheme", ["http", "https"])
-@pytest.mark.parametrize("failure", ["connect", "proxy", "provider"])
+@pytest.mark.parametrize("failure", ["connect", "proxy", "tls", "provider"])
+@pytest.mark.parametrize("stream", [False, True])
 async def test_provider_proxy_handshake_and_failures(
-    settings, monkeypatch, adapter_type, core, target, scheme, failure
+    settings, monkeypatch, adapter_type, core, target, scheme, failure, stream
 ) -> None:
     calls = []
     sent = []
@@ -68,6 +70,8 @@ async def test_provider_proxy_handshake_and_failures(
         ):
             assert ssl_context.check_hostname
             tls_names.append(server_hostname)
+            if failure == "tls" and server_hostname == target:
+                raise core.ConnectError() from ssl.SSLCertVerificationError()
             return self
 
     async def connect(_backend, host, port, **_options):
@@ -107,10 +111,16 @@ async def test_provider_proxy_handshake_and_failures(
     expected = {
         "connect": ProxyConnectionFailed,
         "proxy": ProxyTunnelRefused,
+        "tls": ProviderUnavailable,
         "provider": AuthFailed,
     }
+    adapter = adapter_type(settings)
     with pytest.raises(expected[failure]) as error:
-        await adapter_type(settings).generate_text(TEXT, credential)
+        if stream:
+            async for _ in adapter.stream_text(TEXT, credential):
+                pytest.fail("A failed handshake must not yield text")
+        else:
+            await adapter.generate_text(TEXT, credential)
     assert not str(error.value)
     assert calls == [("proxy.example.test", 7890)]
     assert credential.proxy_reached is (failure != "connect")
@@ -119,7 +129,7 @@ async def test_provider_proxy_handshake_and_failures(
         assert b"invented-key" not in sent[0]
         assert tls_names == (
             (["proxy.example.test"] if scheme == "https" else [])
-            + ([target] if failure == "provider" else [])
+            + ([target] if failure in {"tls", "provider"} else [])
         )
 
 

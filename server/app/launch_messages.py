@@ -187,10 +187,16 @@ MESSAGES = {
             "it off. Your input is hidden: "
         ),
         "proxy_terminal": "Use a terminal that can hide the proxy address.",
-        "proxy_invalid": (
-            "Enter an HTTP or HTTPS proxy address without a path or query."
+        "proxy_socks": (
+            "A SOCKS address cannot be used. Enter the HTTP port of your proxy "
+            "program; most programs show one, often called the HTTP or mixed port."
         ),
-        "proxy_saved": "Proxy setting saved. Restart Inkstage to apply it.",
+        "proxy_invalid": (
+            "This is not a proxy address. It should look like http://127.0.0.1:7890, "
+            "without anything after the port."
+        ),
+        "proxy_saved": "Saved: {address}. Restart Inkstage to apply it.",
+        "proxy_off": "The proxy is turned off. Restart Inkstage to apply it.",
         "reset_failed": "The administrator password could not be reset.",
     },
     "zh": {
@@ -325,8 +331,13 @@ MESSAGES = {
             "直接按回车可关闭代理。输入内容不会显示："
         ),
         "proxy_terminal": "请使用能够隐藏代理地址输入的终端。",
-        "proxy_invalid": "请输入不含路径或查询参数的 HTTP 或 HTTPS 代理地址。",
-        "proxy_saved": "代理设置已保存。重启墨台后生效。",
+        "proxy_socks": (
+            "不能使用 SOCKS 地址。请填写代理程序的 HTTP 端口，"
+            "多数代理程序会显示这个端口，常称为“HTTP 端口”或“混合端口”。"
+        ),
+        "proxy_invalid": "这不是有效的代理地址。应类似 http://127.0.0.1:7890，端口后面不要再有内容。",
+        "proxy_saved": "已保存：{address}。重启墨台后生效。",
+        "proxy_off": "已关闭代理。重启墨台后生效。",
         "reset_failed": "无法重置管理员密码，请确认数据文件夹正确后重试。",
     },
 }

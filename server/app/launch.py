@@ -88,11 +88,14 @@ def _set_proxy() -> None:
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", getpass.GetPassWarning)
-            address = getpass.getpass(message("proxy_prompt")).strip()
+            address = getpass.getpass(message("proxy_prompt"))
     except (getpass.GetPassWarning, EOFError):
         raise LaunchError("proxy_terminal") from None
-    save_outbound_proxy(address)
-    say("proxy_saved")
+    saved = save_outbound_proxy(address)
+    if saved is None:
+        say("proxy_off")
+    else:
+        say("proxy_saved", address=saved)
 
 
 async def _reset(config: LaunchConfig) -> None:

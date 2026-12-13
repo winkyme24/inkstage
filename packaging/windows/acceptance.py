@@ -603,6 +603,7 @@ def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) ->
                 cookie=fresh.login(),
             )
             assert fresh.entry(current, RESET, "--help").wait(timeout=TIMEOUT) == 0
+            assert fresh.entry(current, PROXY, "--help").wait(timeout=TIMEOUT) == 0
             fresh.stop(restarted, next_instance["pid"])
             assert (
                 fresh.entry(current, RESTORE, f'--from "{backup}"').wait(

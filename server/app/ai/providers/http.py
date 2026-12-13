@@ -1,6 +1,7 @@
 import json
 import logging
 import re
+import ssl
 from collections.abc import AsyncIterator, Iterator
 from contextlib import contextmanager
 from typing import Any
@@ -139,6 +140,12 @@ def transport_failure(
             if isinstance(cause, (httpx.ProxyError, httpx2.ProxyError)):
                 credential.proxy_reached = True
                 return ProxyTunnelRefused()
+            tls_cause = cause
+            while tls_cause is not None:
+                if isinstance(tls_cause, ssl.SSLError):
+                    credential.proxy_reached = True
+                    return ProviderUnavailable()
+                tls_cause = tls_cause.__cause__
             if isinstance(
                 cause,
                 (
