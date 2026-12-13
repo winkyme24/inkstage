@@ -332,6 +332,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{project_id}/assist/adoptions/{adoption_id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Undo */
+        post: operations["undo_api_projects__project_id__assist_adoptions__adoption_id__undo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{project_id}/assist/runs": {
         parameters: {
             query?: never;
@@ -752,6 +769,8 @@ export interface components {
             nodes_created: number;
             /** Pieces Placed */
             pieces_placed: number;
+            preview: components["schemas"]["UndoPreview"] | null;
+            report: components["schemas"]["UndoReport"] | null;
             /** Run Id */
             run_id: string | null;
             /** Tool */
@@ -846,6 +865,8 @@ export interface components {
             /** Parent Id */
             parent_id?: string | null;
         };
+        /** @enum {string} */
+        AnchorOutcome: "restored" | "shared" | "kept" | "gone";
         /** ArrangeAdoption */
         ArrangeAdoption: {
             /**
@@ -985,11 +1006,25 @@ export interface components {
             anchor_id: string | null;
             /** Cards Created */
             cards_created: string[];
-            gap_replaced: components["schemas"]["GapReplaced"] | null;
+            gap_replaced: components["schemas"]["GapDetail"] | null;
             /** Nodes Created */
             nodes_created: string[];
             /** Pieces Placed */
             pieces_placed: string[];
+        };
+        /** EffectPreview */
+        EffectPreview: {
+            /** Id */
+            id: string | null;
+            kind: components["schemas"]["UndoEffectKind"];
+            reason?: components["schemas"]["UndoEffectReason"] | null;
+            /** Replacing Adoption Id */
+            replacing_adoption_id?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "untouched" | "changed" | "gone";
         };
         /** EntityContent */
         EntityContent: {
@@ -1028,6 +1063,36 @@ export interface components {
             sources?: components["schemas"]["SourceList"] | null;
             summary?: components["schemas"]["CardText"] | null;
         };
+        /** GapDestination */
+        GapDestination: {
+            /** After Id */
+            after_id: string | null;
+            /** Before Id */
+            before_id: string | null;
+            /** Parent Id */
+            parent_id: string | null;
+            /** Unplaced */
+            unplaced: boolean;
+        };
+        /** GapDetail */
+        GapDetail: {
+            /** Next Sibling Id */
+            next_sibling_id: string | null;
+            /** Next Sibling Status */
+            next_sibling_status: ("untouched" | "changed" | "gone") | null;
+            /**
+             * Node Id
+             * Format: uuid
+             */
+            node_id: string;
+            /** Parent Id */
+            parent_id: string | null;
+            parent_status: components["schemas"]["GapParent"];
+            /** Previous Sibling Id */
+            previous_sibling_id: string | null;
+            /** Previous Sibling Status */
+            previous_sibling_status: ("untouched" | "changed" | "gone") | null;
+        };
         GapKey: string;
         /** GapMove */
         GapMove: {
@@ -1039,20 +1104,10 @@ export interface components {
             purpose: string;
             title: components["schemas"]["Title"];
         };
-        /** GapReplaced */
-        GapReplaced: {
-            /** Next Sibling Id */
-            next_sibling_id: string | null;
-            /**
-             * Node Id
-             * Format: uuid
-             */
-            node_id: string;
-            /** Parent Id */
-            parent_id: string | null;
-            /** Previous Sibling Id */
-            previous_sibling_id: string | null;
-        };
+        /** @enum {string} */
+        GapOutcome: "restored" | "restored_elsewhere" | "kept" | "gone";
+        /** @enum {string} */
+        GapParent: "root" | "present" | "gone" | "unplaced" | "depth_limit";
         /** @enum {string} */
         Genre: "wuxia" | "xianxia" | "xuanhuan" | "fantasy" | "scifi" | "apocalypse" | "infinite_flow" | "system" | "suspense" | "mystery" | "thriller" | "horror" | "supernatural" | "crime" | "history" | "alt_history" | "intrigue" | "palace" | "military" | "espionage" | "urban" | "workplace" | "business" | "family" | "youth" | "literary" | "biography" | "romance" | "sweet_romance" | "angst" | "lgbtq" | "comedy" | "time_travel" | "rebirth" | "esports" | "sports" | "light_novel" | "children" | "other";
         /** HTTPValidationError */
@@ -1168,6 +1223,18 @@ export interface components {
         };
         /** @enum {string} */
         ItemState: "open" | "picked" | "dismissed" | "ignored" | "fixed" | "answered";
+        /** KeptEffect */
+        KeptEffect: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            kind: components["schemas"]["UndoEffectKind"];
+            reason: components["schemas"]["UndoEffectReason"];
+            /** Replacing Adoption Id */
+            replacing_adoption_id?: string | null;
+        };
         LocalCard: string;
         /** LoginInput */
         LoginInput: {
@@ -1729,6 +1796,45 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /** @enum {string} */
+        UndoEffectKind: "node" | "card" | "piece" | "anchor" | "gap";
+        /** @enum {string} */
+        UndoEffectReason: "edited" | "moved" | "has_children" | "referenced" | "replaced";
+        /** UndoPreview */
+        UndoPreview: {
+            anchor: components["schemas"]["AnchorOutcome"] | null;
+            /** Complete */
+            complete: boolean;
+            /** Effects */
+            effects: components["schemas"]["EffectPreview"][];
+            gap: components["schemas"]["GapOutcome"] | null;
+            gap_destination?: components["schemas"]["GapDestination"] | null;
+            gap_parent: components["schemas"]["GapParent"] | null;
+        };
+        /** UndoReport */
+        UndoReport: {
+            anchor: components["schemas"]["AnchorOutcome"] | null;
+            /** Complete */
+            complete: boolean;
+            gap: components["schemas"]["GapOutcome"] | null;
+            gap_destination?: components["schemas"]["GapDestination"] | null;
+            /** Kept */
+            kept: components["schemas"]["KeptEffect"][];
+            /** Removed Entity Ids */
+            removed_entity_ids: string[];
+            /** Removed Node Ids */
+            removed_node_ids: string[];
+            /** Unplaced Node Ids */
+            unplaced_node_ids: string[];
+        };
+        /** UndoRequest */
+        UndoRequest: {
+            /**
+             * Keep Edited
+             * @default false
+             */
+            keep_edited: boolean;
         };
         /** UserOutput */
         UserOutput: {
@@ -2479,6 +2585,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdoptionDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    undo_api_projects__project_id__assist_adoptions__adoption_id__undo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                adoption_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["UndoRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UndoReport"];
                 };
             };
             /** @description Validation Error */
