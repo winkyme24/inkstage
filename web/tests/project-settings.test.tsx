@@ -7,6 +7,12 @@ import { expect, it, vi } from "vitest";
 import type { components } from "../src/api/schema";
 import "../src/features/project-settings/project-settings.route";
 import {
+  projectFields,
+  settingsResource,
+} from "../src/features/project-settings/settings-data";
+import { DraftStore } from "../src/shared/draft-store";
+import {
+  account,
   accessible,
   error,
   mockProject,
@@ -41,6 +47,43 @@ function mockSettings() {
     http.get(rulesUrl, () => HttpResponse.json([])),
   );
 }
+
+it("saves a copy of a draft from another window with its source intact", async () => {
+  mockSettings();
+  let saved = original;
+  server.use(
+    http.get(settingsUrl, () => HttpResponse.json(saved)),
+    http.put(settingsUrl, async ({ request }) => {
+      saved = (await request.json()) as Settings;
+      return HttpResponse.json(saved);
+    }),
+  );
+  const other = new DraftStore("another-window", localStorage);
+  const scope = {
+    accountId: account.id,
+    projectId: project.id,
+    resource: settingsResource,
+    resourceId: project.id,
+  };
+  const before = projectFields(project, original);
+  const after = { ...before, theme: "The promise behind a garden" };
+  const { draft } = other.write(scope, 0, project.name, { before, after });
+  await renderWithProviders({ path });
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Open draft" }),
+  );
+  expect(screen.getByRole("textbox", { name: "Theme" })).toHaveValue(
+    after.theme,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Save settings" }));
+  await vi.waitFor(() => expect(saved.theme).toBe(after.theme));
+  await vi.waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "Save settings" }),
+    ).toBeDisabled(),
+  );
+  expect(other.list(account.id, scope)).toEqual([draft]);
+}, 30_000);
 
 it("keeps the project settings frame available during loading and retries a failed read", async () => {
   mockSettings();

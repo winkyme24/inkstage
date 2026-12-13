@@ -163,7 +163,7 @@ for (const locale of ["en", "zh-CN"] as const) {
               response.request().method() === "PUT",
           );
           await other.getByRole("button", { name: words.save }).click();
-          await expect(await saved).toBeOK();
+          expect((await saved).ok()).toBe(true);
         } finally {
           await other.close();
         }
