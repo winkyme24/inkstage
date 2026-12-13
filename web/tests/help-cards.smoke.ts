@@ -297,6 +297,16 @@ test("reuses a matched figure, writes a hidden field and follows a finding", asy
   await expect(
     page.getByRole("region", { name: labels.anchor }).getByText(excerpt),
   ).toBeVisible();
+  await expect(
+    page
+      .getByRole("region", { name: labels.anchor })
+      .getByText("渡口只剩一盏灯。"),
+  ).toBeVisible();
+  await expect(
+    page
+      .getByRole("region", { name: labels.anchor })
+      .getByText("没有交代船为什么在天黑前停航。", { exact: true }),
+  ).toHaveCount(2);
   await capture("follow-finding");
   await page.goto(`/p/${project.id}?help=history`);
   await expect(page.getByRole("table")).toBeVisible();
