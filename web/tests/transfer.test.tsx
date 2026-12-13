@@ -53,9 +53,11 @@ test("downloads Markdown from the GET address and points to both import screens"
 
 test("checks the headers without reading the export and still offers an oversized file", async () => {
   const probe = vi.fn(({ request }: { request: Request }) => {
-    expect(new URL(request.url).search).toBe(
-      "?format=bundle&scope=project&history=true",
-    );
+    expect(Object.fromEntries(new URL(request.url).searchParams)).toEqual({
+      format: "bundle",
+      scope: "project",
+      history: "true",
+    });
     return HttpResponse.text("invented stream", {
       headers: { "Inkstage-Import-Exceeds": "bytes" },
     });

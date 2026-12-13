@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { expect } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import type { components } from "../src/api/schema";
-import en from "../src/locales/en/transfer.json";
-import zh from "../src/locales/zh-CN/transfer.json";
+import en from "../src/locales/en/transfer.json" with { type: "json" };
+import zh from "../src/locales/zh-CN/transfer.json" with { type: "json" };
 import { test } from "./support/smoke";
 
 const screenshotDirectory = process.env.INKSTAGE_TRANSFER_SCREENSHOTS;
