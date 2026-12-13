@@ -97,8 +97,8 @@ it("shows a load error and lets the author retry the region", async () => {
   expect(load).toHaveBeenCalledTimes(2);
 });
 
-it.each(["rejected", "model"] as const)(
-  "saves first and handles a %s failure without repeating it",
+it.each(["rejected", "model", "passed"] as const)(
+  "saves and tests once with the %s outcome",
   async (failure) => {
     recordList([]);
     presets();
@@ -119,7 +119,7 @@ it.each(["rejected", "model"] as const)(
         expect(body.credential_id).toBe(key.id);
         expect(body).not.toHaveProperty("key");
         calls.push(body.model!);
-        if (body.model === "sample-fast") {
+        if (body.model === "sample-fast" && failure !== "passed") {
           return failure === "rejected"
             ? error(502, "ai.all_credentials_failed", "Generic failure.", {
                 errors: ["AuthFailed"],
@@ -154,11 +154,36 @@ it.each(["rejected", "model"] as const)(
     await userEvent.click(
       dialog.getByRole("button", { name: "Save and test" }),
     );
+    if (failure === "passed") {
+      await waitFor(() =>
+        expect(dialog.getAllByText(/Passed · \$0\.001200/u)).toHaveLength(2),
+      );
+      const done = dialog.getByRole("button", { name: "Done" });
+      expect(done.className).toContain("primaryAction");
+      expect(
+        dialog.getByRole("button", { name: "Save and test" }).className,
+      ).toContain("quietAction");
+      await userEvent.click(done);
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(calls).toEqual(["save", "sample-fast", "sample-strong"]);
+      return;
+    }
     if (failure === "rejected") {
       expect(
         await dialog.findByText(/service rejected the key/u),
       ).toBeVisible();
       expect(dialog.getByText("Not tested")).toBeVisible();
+      expect(dialog.getByLabelText("API key")).toHaveAttribute(
+        "aria-invalid",
+        "true",
+      );
+      expect(dialog.getByLabelText("API key")).toHaveAccessibleDescription(
+        /service rejected the key/u,
+      );
+      expect(dialog.getByLabelText("Fast tier")).not.toHaveAttribute(
+        "aria-invalid",
+        "true",
+      );
       expect(
         dialog.queryByRole("button", { name: "Save and test" }),
       ).not.toBeInTheDocument();
@@ -166,6 +191,10 @@ it.each(["rejected", "model"] as const)(
     } else {
       expect(await dialog.findByText(/Passed · \$0\.001200/u)).toBeVisible();
       expect(dialog.getByText(/check the model name/iu)).toBeVisible();
+      expect(dialog.getByLabelText("Fast tier")).toHaveAttribute(
+        "aria-invalid",
+        "true",
+      );
       expect(calls).toEqual(["save", "sample-fast", "sample-strong"]);
     }
     expect(

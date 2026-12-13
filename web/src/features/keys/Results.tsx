@@ -6,7 +6,7 @@ import type { Tier } from "./model";
 
 export type TestResult =
   | { state: "passed"; cost: string | null }
-  | { state: "failed"; reason: string }
+  | { state: "failed"; reason: string; rejected: boolean }
   | { state: "pending" | "skipped" };
 
 export function testFailure(error: ApiError, language: i18n) {

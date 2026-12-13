@@ -112,9 +112,15 @@ export function CredentialForm({
   const [results, setResults] = useState<Partial<Record<Tier, TestResult>>>({});
   const [testModels, setTestModels] = useState(models);
 
+  const bothPassed =
+    testFinished && tiers.every((tier) => results[tier]?.state === "passed");
+  const rejectedTier = tiers.find((tier) => {
+    const result = results[tier];
+    return result?.state === "failed" && result.rejected;
+  });
   const needsKey = !saved || replacing;
   const setup = presentation === "setup";
-  const TestAction = setup ? "button" : PrimaryAction;
+  const TestAction = setup ? "button" : bothPassed && onClose ? QuietAction : PrimaryAction;
   const canTest =
     enabled && (needsKey || (saved.status !== "invalid" && !saved.unreadable));
   const hasUnpricedModel =
@@ -267,7 +273,11 @@ export function CredentialForm({
         const failure = testFailure(error, i18n);
         setResults((current) => ({
           ...current,
-          [tier]: { state: "failed", reason: failure.reason },
+          [tier]: {
+            state: "failed",
+            reason: failure.reason,
+            rejected: failure.rejected,
+          },
         }));
         if (failure.rejected) resultRow = { ...row, status: "invalid" };
         if (failure.stop) break;
@@ -602,6 +612,10 @@ export function CredentialForm({
                       className={styles.readOnly}
                       value={saved.masked_key}
                       readOnly
+                      aria-invalid={rejectedTier ? true : undefined}
+                      aria-describedby={
+                        rejectedTier ? id + rejectedTier : undefined
+                      }
                     />
                     <span className={styles.success}>
                       <span aria-hidden="true">✓ </span>
@@ -628,6 +642,7 @@ export function CredentialForm({
               const result = results[tier];
               const failed =
                 result?.state === "failed" &&
+                !result.rejected &&
                 models[tier].trim() === testModels[tier];
               const resultId = id + tier;
               return (
@@ -666,10 +681,11 @@ export function CredentialForm({
                           .join(" ") || undefined
                       }
                       onChange={(event) => {
-                        setResults((current) => ({
-                          ...current,
-                          [tier]: undefined,
-                        }));
+                        if (tier !== rejectedTier)
+                          setResults((current) => ({
+                            ...current,
+                            [tier]: undefined,
+                          }));
                         setInvalidModels((current) => ({
                           ...current,
                           [tier]: undefined,
@@ -793,7 +809,7 @@ export function CredentialForm({
           })}
         </div>
         <div className={styles.actions}>
-          {onClose && (
+          {onClose && !bothPassed && (
             <QuietAction onClick={onClose} disabled={busy}>
               {testFinished ? t("keys:done") : t("patterns:cancel")}
             </QuietAction>
@@ -815,6 +831,11 @@ export function CredentialForm({
             >
               {t("keys:saveTest")}
             </TestAction>
+          )}
+          {onClose && bothPassed && (
+            <PrimaryAction onClick={onClose} disabled={busy}>
+              {t("keys:done")}
+            </PrimaryAction>
           )}
           {(saved || presetIndex !== "") && canTest && (
             <span>{t("keys:billing")}</span>
