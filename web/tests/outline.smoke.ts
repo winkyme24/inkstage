@@ -9,6 +9,7 @@ type Node = components["schemas"]["NodeDetail"];
 
 const languages = {
   en: {
+    stateField: "State",
     project: "Sample lighthouse",
     title: "Sample arrival",
     addFirst: "Add the first node",
@@ -33,6 +34,7 @@ const languages = {
     showCover: "Show cover",
   },
   "zh-CN": {
+    stateField: "状态",
     project: "回水镇的夜信",
     title: "第一部 · 封航令",
     addFirst: "添加第一个节点",
@@ -383,6 +385,9 @@ for (const [locale, strings] of Object.entries(languages)) {
     await expect(conflict).toBeVisible();
     await expect(conflict.getByText(strings.change)).toBeVisible();
     await expect(conflict.getByText(strings.remote)).toBeVisible();
+    await expect(
+      conflict.getByText(strings.stateField, { exact: true }),
+    ).toHaveCount(0);
     for (const width of widths) {
       await page.setViewportSize({
         width,

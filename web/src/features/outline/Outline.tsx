@@ -383,6 +383,7 @@ export function Outline() {
   async function prepare(
     node: TreeNode,
     includeChildren = false,
+    moving = false,
   ): Promise<number> {
     if (!store)
       throw new ApiError(
@@ -422,6 +423,8 @@ export function Outline() {
       savedRevisions.current.get(node.id) ?? 0,
     );
     if (!draft) return revision;
+    if (moving && draft.retryRequired && draft.revision === revision)
+      return revision;
     if (draft.retryRequired || draft.failed) throw structureError();
     await store.save(draft, async () => {
       const confirmed = await patchNode(api, draft);
@@ -431,6 +434,37 @@ export function Outline() {
     });
     if (ownDraft(scope)) throw structureError();
     return revision;
+  }
+
+  async function moveWithDraft(
+    node: TreeNode,
+    placement: Placement,
+    unplace = false,
+  ) {
+    if (!store)
+      throw new ApiError(
+        0,
+        "draft_unavailable",
+        t("outline:saveBeforeStructure"),
+      );
+    const revision = await prepare(node, false, true);
+    return store.changeRevision(
+      nodeScope(account.id, project.id, node.id),
+      revision,
+      async () => {
+        const result = await moveNode(
+          api,
+          project.id,
+          node.id,
+          revision,
+          placement,
+          unplace,
+        );
+        savedRevisions.current.set(node.id, result.revision);
+        cache.setQueryData(outlineKeys.node(project.id, node.id), result);
+        return result;
+      },
+    );
   }
 
   function complete(id: string | undefined) {
@@ -567,25 +601,12 @@ export function Outline() {
     }
     setMessage(undefined);
     try {
-      const revision = await prepare({
-        ...node,
-        revision: undo?.revision ?? node.revision,
-      });
-      const moved = await store.changeRevision(
-        nodeScope(account.id, project.id, node.id),
-        revision,
-        async () => {
-          const result = await moveNode(
-            api,
-            project.id,
-            node.id,
-            revision,
-            placement,
-          );
-          savedRevisions.current.set(node.id, result.revision);
-          cache.setQueryData(outlineKeys.node(project.id, node.id), result);
-          return result;
+      const moved = await moveWithDraft(
+        {
+          ...node,
+          revision: undo?.revision ?? node.revision,
         },
+        placement,
       );
       keyboardUndo.current = undo
         ? undefined
@@ -1144,6 +1165,7 @@ export function Outline() {
             complete={complete}
             restoreFocus={operationFocus}
             prepare={prepare}
+            move={moveWithDraft}
             close={() => setAction(undefined)}
           />
         )}

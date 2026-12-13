@@ -110,6 +110,10 @@ function legacyKey(draft: Pick<Draft, "scope" | "tabId" | "revision">) {
   return `${editorKey(draft)}:${draft.revision}`;
 }
 
+function cleanupKey(scope: DraftScope, source: DraftSource) {
+  return `inkstage:draft-cleanup:${scopeKey(scope)}:${source.tabId}`;
+}
+
 function browserStorage(name: "localStorage" | "sessionStorage") {
   try {
     return window[name];
@@ -125,6 +129,7 @@ export class DraftStore {
     Pick<Draft, "retryRequired" | "failed" | "source" | "manualOnly">
   >();
   private readonly listeners = new Set<(event: DraftEvent) => void>();
+  private readonly cleanupReceipts = new Map<string, string>();
   private flushing = 0;
   private readonly revisionChanges = new Map<string, Promise<void>>();
   private readonly pending = new Map<
@@ -228,8 +233,11 @@ export class DraftStore {
     if (draft.tabId === this.tabId) return "open";
     if (!this.withClosedOwner || !draft.lockedOwner) return "unknown";
     return (
-      (await this.withClosedOwner(draft.tabId, () => "closed" as const)) ??
-      "open"
+      (await this.withClosedOwner(draft.tabId, () => {
+        if (this.cleanupReceipt(draft.scope, draft) === draft.version)
+          this.removeClosedVersion(draft.scope, draft);
+        return "closed" as const;
+      })) ?? "open"
     );
   }
 
@@ -244,18 +252,65 @@ export class DraftStore {
     )
       return false;
     return (
-      (await this.withClosedOwner(source.tabId, () => {
-        const version = { ...source, scope };
-        for (const key of [draftKey(version), legacyKey(version)]) {
-          const draft = this.read(key);
-          if (draft?.version !== source.version) continue;
-          if (!this.remove(key)) return false;
-          this.emit({ kind: "discarded", draft });
-          return true;
-        }
-        return false;
-      })) ?? false
+      (await this.withClosedOwner(source.tabId, () =>
+        this.removeClosedVersion(scope, source),
+      )) ?? false
     );
+  }
+
+  private removeClosedVersion(scope: DraftScope, source: DraftSource) {
+    const version = { ...source, scope };
+    for (const key of [draftKey(version), legacyKey(version)]) {
+      const draft = this.read(key);
+      if (draft?.version !== source.version) continue;
+      if (!this.remove(key)) return false;
+      this.clearCleanupReceipt(scope, source);
+      this.emit({ kind: "discarded", draft });
+      return true;
+    }
+    this.clearCleanupReceipt(scope, source);
+    return false;
+  }
+
+  private cleanupReceipt(scope: DraftScope, source: DraftSource) {
+    const key = cleanupKey(scope, source);
+    try {
+      return this.cleanupReceipts.get(key) ?? this.storage?.getItem(key);
+    } catch {
+      return this.cleanupReceipts.get(key);
+    }
+  }
+
+  private clearCleanupReceipt(scope: DraftScope, source: DraftSource) {
+    if (this.cleanupReceipt(scope, source) !== source.version) return;
+    const key = cleanupKey(scope, source);
+    this.cleanupReceipts.delete(key);
+    try {
+      this.storage?.removeItem(key);
+    } catch {
+      // The exact version check keeps an old receipt safe to retry.
+    }
+  }
+
+  private async cleanConfirmedSource(scope: DraftScope, source: DraftSource) {
+    if (
+      !source.lockedOwner ||
+      !this.withClosedOwner ||
+      source.tabId === this.tabId
+    )
+      return;
+    if (!this.findKey({ ...source, scope })) return;
+    const key = cleanupKey(scope, source);
+    this.cleanupReceipts.set(key, source.version);
+    try {
+      if (this.storage) {
+        this.storage.setItem(key, source.version);
+        this.cleanupReceipts.delete(key);
+      }
+    } catch {
+      // This window can still retry cleanup when it checks ownership again.
+    }
+    await this.discardClosed(scope, source);
   }
 
   isStored(draft: Draft): boolean {
@@ -286,7 +341,9 @@ export class DraftStore {
     return true;
   }
 
-  private findKey(draft: Draft) {
+  private findKey(
+    draft: Pick<Draft, "scope" | "tabId" | "version" | "revision">,
+  ) {
     return [draftKey(draft), legacyKey(draft)].find(
       (key) => this.read(key)?.version === draft.version,
     );
@@ -301,7 +358,7 @@ export class DraftStore {
     this.complete(draft, key, revision);
     const cleared = !this.findKey(draft);
     if (cleared && draft.source)
-      void this.discardClosed(draft.scope, draft.source);
+      void this.cleanConfirmedSource(draft.scope, draft.source);
     return cleared;
   }
 
@@ -371,7 +428,8 @@ export class DraftStore {
       .then(async (revision) => {
         const confirmed = typeof revision === "number" ? revision : undefined;
         this.complete(draft, key, confirmed);
-        if (draft.source) await this.discardClosed(draft.scope, draft.source);
+        if (draft.source)
+          await this.cleanConfirmedSource(draft.scope, draft.source);
         if (confirmed !== undefined && confirmed > 0) {
           try {
             this.publishReceipt?.({
@@ -428,11 +486,12 @@ export class DraftStore {
       .then((confirmed) => {
         const key = draftKey({ scope, tabId: this.tabId });
         const draft = this.read(key);
+        // A confirmed move at the draft's base revision proves an earlier
+        // unknown save did not advance that revision. Keep explicit retry required.
         if (
           confirmed.revision > revision &&
           draft?.revision === revision &&
-          !draft.failed &&
-          !draft.retryRequired
+          (!draft.failed || draft.retryRequired)
         ) {
           const rebased = { ...draft, revision: confirmed.revision };
           this.persist(key, rebased);
@@ -466,7 +525,11 @@ export class DraftStore {
           const pending = this.pending.get(owner);
           if (pending) return pending.work;
           const change = this.pendingRevisionChange(draft.scope);
-          if (change) await change;
+          if (change) {
+            await change;
+            const saving = this.pending.get(owner);
+            if (saving) return saving.work;
+          }
           const latest = change ? this.read(draftKey(draft)) : draft;
           const writer = writers.get(draft.scope.resource);
           if (
@@ -582,7 +645,9 @@ const withClosedOwner: ClosedOwner = async (id, action) => {
   try {
     return await navigator.locks.request(
       `inkstage:draft-tab:${id}`,
-      { ifAvailable: true },
+      // Probes and exact-version cleanup can run together. The editor's
+      // exclusive ownership still prevents either from touching a live draft.
+      { ifAvailable: true, mode: "shared" },
       (lock) => (lock ? action() : undefined),
     );
   } catch {

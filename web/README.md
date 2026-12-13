@@ -141,6 +141,108 @@ answer when a later read confirms the submitted fields.
 | Discard or cancel                         | Only the chosen draft is removed after explicit intent.                                           | A failed removal leaves its text available.                                                |
 | Refuse local storage                      | The latest text stays in memory.                                                                  | The editor shows the failure and the page vetoes reload.                                   |
 
+### Prose editor example
+
+The parent loads the record and store before mounting this editor, and passes
+its modal state as `suspended`. The archive operation revision-checks the
+current record, saves the losing text as a version, and returns the confirmed
+winner. Keep both choices on that path. Call `flushDraft()` in the current
+render's event handler so it sees the latest conflict state.
+
+```tsx
+import { ConflictDialog } from "./src/shared/ConflictDialog";
+import { DraftRecovery } from "./src/shared/DraftRecovery";
+import type { DraftScope, DraftStore } from "./src/shared/draft-store";
+import { useDraftedRecord } from "./src/shared/useDraftedRecord";
+
+type Prose = { body: string; revision: number };
+type Choice = "mine" | "other";
+type Labels = Record<
+  "title" | "body" | "useAsBase" | "storageFailed" | "saveBlocked",
+  string
+>;
+
+type ProseEditorProps = {
+  record: Prose;
+  scope: DraftScope;
+  store: DraftStore;
+  suspended: boolean;
+  labels: Labels;
+  load(): Promise<Prose>;
+  write(body: string, revision: number): Promise<Prose>;
+  archive(winner: Choice, mine: string, current: Prose): Promise<Prose>;
+  useAsBase(confirmed: Prose): void;
+  report(reason: string): void;
+};
+
+function ProseEditor(props: ProseEditorProps) {
+  const { record, scope, store, suspended, labels } = props;
+  const editor = useDraftedRecord({
+    record,
+    scope,
+    store,
+    suspended,
+    load: props.load,
+    fields: ({ body }: Prose) => ({ body }),
+    revision: (prose) => prose.revision,
+    title: () => labels.title,
+    merge: (prose, edited, revision) => ({
+      ...prose,
+      ...edited,
+      revision: revision ?? prose.revision,
+    }),
+    write: (draft) =>
+      props.write(draft.fields.body ?? record.body, draft.revision),
+  });
+  const { current, open, close, resolve } = editor.conflict;
+  async function keep(winner: Choice, other: Prose) {
+    if (
+      !(await resolve((draft) =>
+        props.archive(winner, draft.fields.body ?? editor.values.body, other),
+      ))
+    )
+      throw new Error(labels.saveBlocked);
+  }
+  return (
+    <>
+      {!editor.draft && <DraftRecovery {...editor.recovery} />}
+      {!editor.stored && <p role="alert">{labels.storageFailed}</p>}
+      <label {...editor.fieldEvents}>
+        {labels.body}
+        <textarea
+          value={editor.values.body}
+          onChange={(event) => editor.update("body", event.target.value)}
+        />
+      </label>
+      <button
+        type="button"
+        onClick={async () => {
+          const result = await editor.flushDraft();
+          if (result.status === "confirmed") props.useAsBase(result.record);
+          else props.report(result.reason);
+        }}
+      >
+        {labels.useAsBase}
+      </button>
+      {open && current && current !== "deleted" && (
+        <ConflictDialog
+          fields={[
+            {
+              label: labels.body,
+              mine: editor.values.body,
+              current: current.body,
+            },
+          ]}
+          onClose={close}
+          keepMine={() => keep("mine", current)}
+          keepCurrent={() => keep("other", current)}
+        />
+      )}
+    </>
+  );
+}
+```
+
 ## Browser smoke tests
 
 With uv and Python 3.12 available, run `uv sync --locked` from `server/` first.

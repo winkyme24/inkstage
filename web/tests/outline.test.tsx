@@ -228,6 +228,82 @@ it.each(["blur", "close", "reopen"])(
   },
 );
 
+it("offers only edited fields when a newer version also changed other fields", async () => {
+  mockOutline();
+  let current = first;
+  server.use(
+    http.get(`${endpoint}/${first.id}`, () => HttpResponse.json(current)),
+    http.patch(`${endpoint}/${first.id}`, () => {
+      current = { ...first, body: "Other body", state: "fixed", revision: 2 };
+      return error(409, "revision_conflict", "The node changed");
+    }),
+  );
+  await renderWithProviders({ path: `${root}?node=${first.id}` });
+  fireEvent.change(await screen.findByRole("textbox", { name: "Body" }), {
+    target: { value: "My body" },
+  });
+  await userEvent.click(
+    screen.getByRole("button", { name: "Save", exact: true }),
+  );
+  const dialog = await screen.findByRole("dialog", { name: /Two versions of/ });
+  expect(within(dialog).getByText("My body")).toBeVisible();
+  expect(within(dialog).getByText("Other body")).toBeVisible();
+  expect(
+    within(dialog).queryByText("State", { exact: true }),
+  ).not.toBeInTheDocument();
+});
+
+it("rebases a draft with an unknown save outcome after a confirmed move", async () => {
+  mockOutline();
+  const store = await getDraftStore();
+  const scope = nodeScope(account.id, project.id, first.id);
+  const text = "An edit whose reply was lost";
+  store.write(scope, first.revision, first.title, { body: text }, true);
+  let current = first;
+  const move = vi.fn(async ({ request }: { request: Request }) => {
+    expect(await request.json()).toMatchObject({ revision: 1 });
+    current = { ...current, revision: 2 };
+    return HttpResponse.json(current);
+  });
+  const write = vi.fn(async ({ request }: { request: Request }) => {
+    expect(await request.json()).toEqual({ body: text, revision: 2 });
+    current = { ...current, body: text, revision: 3 };
+    return HttpResponse.json(current);
+  });
+  server.use(
+    http.get(`${endpoint}/${first.id}`, () => HttpResponse.json(current)),
+    http.post(`${endpoint}/${first.id}/move`, move),
+    http.patch(`${endpoint}/${first.id}`, write),
+  );
+  await renderWithProviders({ path: `${root}?node=${first.id}` });
+  expect(await screen.findByRole("textbox", { name: "Body" })).toHaveValue(
+    text,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Node actions" }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "Move node" }));
+  const dialog = screen.getByRole("dialog", { name: "Move node" });
+  await userEvent.selectOptions(
+    within(dialog).getByRole("combobox", { name: "Destination" }),
+    "$root",
+  );
+  await userEvent.click(
+    within(dialog).getByRole("button", { name: "Move node" }),
+  );
+  await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  expect(move).toHaveBeenCalledTimes(1);
+  expect(write).not.toHaveBeenCalled();
+  expect(store.list(account.id, scope)[0]).toMatchObject({
+    revision: 2,
+    retryRequired: true,
+  });
+  await userEvent.click(
+    screen.getByRole("button", { name: "Save", exact: true }),
+  );
+  await waitFor(() => expect(store.list(account.id, scope)).toEqual([]));
+  expect(write).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
 it("saves text before requesting a move and reports a later stale revision", async () => {
   mockOutline();
   let saved = first;
