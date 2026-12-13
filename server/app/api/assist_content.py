@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field
 from pydantic.json_schema import models_json_schema
 
 from app.api.entities import EntitySnapshot
+from app.services.assist.adoption import LocalCard
 from app.services.assist.arrange import Ordering
 from app.services.assist.tools import (
     Answer,
@@ -22,6 +23,10 @@ class ResolvedProposal(ProposedNode):
     entity_ids: list[UUID]
 
 
+class ResolvedFigureProposal(ProposedNode):
+    entity_ids: list[UUID | LocalCard]
+
+
 class OptionContent(Option):
     nodes: list[ResolvedProposal] = Field(min_length=1, max_length=30)
 
@@ -35,7 +40,7 @@ class JustifyContent(JustifyOption):
 
 
 class FigureContent(Figure):
-    nodes: list[ResolvedProposal] = Field(min_length=2, max_length=4)
+    nodes: list[ResolvedFigureProposal] = Field(min_length=2, max_length=4)
     cards: list[EntitySnapshot]
 
 

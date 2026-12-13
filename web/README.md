@@ -12,8 +12,35 @@ pnpm test
 pnpm build
 ```
 
-Vite prints the URL for the bilingual placeholder page. The build is written to
-`dist/`.
+Vite writes the build to `dist/`. Run the built shell through FastAPI with
+web serving enabled so cookies, history routing and the relative API share an
+origin. The shell requires the server's `GET /api/meta` endpoint. Component
+tests use MSW and run independently of a local server.
+
+`pnpm test` expects the full suite and fails if a test file is missing or
+unfinished. For a focused run, use `pnpm exec vitest run tests/api.test.ts`.
+
+Register new authenticated screens with `registerShellRoute` in a
+`src/features/**/*.route.tsx` module. The app loads those modules automatically.
+
+For a component stylesheet that uses shared media queries, import
+`styles/breakpoints.css` with the appropriate relative path and use
+`@media (--breakpoint-details)` or one of the other names declared there.
+The build expands these into standard media queries.
+
+## Browser smoke tests
+
+With uv and Python 3.12 available, run these commands from `web/`.
+
+```sh
+pnpm exec playwright install --only-shell chromium
+pnpm smoke
+```
+
+The smoke command builds and serves the app through FastAPI on loopback. It
+uses a temporary SQLite database and a generated test account. The tests cover
+sign-in, sign-out and recovery from a missing asset, and fail on browser CSP
+violations or off-origin requests.
 
 ## After changing the backend API
 
