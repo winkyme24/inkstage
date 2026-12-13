@@ -7,10 +7,14 @@ export type DraftScope = {
   resourceId: string;
 };
 
-export type DraftFields = Record<
-  string,
-  string | number | boolean | null | readonly string[]
->;
+export type DraftValue =
+  | string
+  | number
+  | boolean
+  | null
+  | readonly DraftValue[]
+  | { [key: string]: DraftValue };
+export type DraftFields = Record<string, DraftValue>;
 
 export type Draft<Fields extends DraftFields = DraftFields> = {
   scope: DraftScope;
@@ -31,6 +35,15 @@ export function registerDraftWriter(resource: string, writer: DraftWriter) {
 
 const prefix = "inkstage:draft:v1:";
 const tabKey = "inkstage:draft-tab";
+
+function randomId() {
+  return (
+    crypto.randomUUID?.() ??
+    Array.from(crypto.getRandomValues(new Uint8Array(16)), (value) =>
+      value.toString(16).padStart(2, "0"),
+    ).join("")
+  );
+}
 
 function scopeKey(scope: DraftScope) {
   return [scope.accountId, scope.projectId, scope.resource, scope.resourceId]
@@ -96,7 +109,7 @@ export class DraftStore {
       revision,
       title,
       fields,
-      version: crypto.randomUUID(),
+      version: randomId(),
       retryRequired: previous?.retryRequired ?? false,
     };
     return { draft, stored: this.persist(key, draft) };
@@ -110,11 +123,11 @@ export class DraftStore {
     const key = draftKey(draft);
     if (this.read(key)?.version !== draft.version) return false;
     this.volatile.delete(key);
-    this.removed.add(key);
     try {
       this.storage?.removeItem(key);
     } catch {
       // The suppressed record is ignored for the rest of this document.
+      this.removed.add(key);
     }
     return true;
   }
@@ -196,7 +209,7 @@ async function claimTabId() {
   } catch {
     // A new identity keeps drafts isolated if session storage is blocked.
   }
-  const fresh = crypto.randomUUID();
+  const fresh = randomId();
   function reserve(candidate: string) {
     return new Promise<boolean>((resolve) => {
       void navigator.locks
@@ -213,12 +226,16 @@ async function claimTabId() {
     });
   }
   let id: string = fresh;
+  let locked = false;
   if (navigator.locks) {
-    if (remembered && (await reserve(remembered))) id = remembered;
-    else await reserve(fresh);
+    if (remembered && (await reserve(remembered))) {
+      id = remembered;
+      locked = true;
+    } else locked = await reserve(fresh);
   }
   try {
-    storage?.setItem(tabKey, id);
+    if (locked) storage?.setItem(tabKey, id);
+    else storage?.removeItem(tabKey);
   } catch {
     // The identity remains valid in this document.
   }
