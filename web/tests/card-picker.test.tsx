@@ -223,10 +223,10 @@ it(
     const search = screen.getByRole("searchbox");
     search.focus();
     fireEvent.keyDown(search, { key: "ArrowDown" });
-    const first = screen.getByRole("button", { name: "Figure 0", exact: true });
+    const first = screen.getByRole("button", { name: "Figure 0" });
     expect(first).toHaveFocus();
     fireEvent.keyDown(first, { key: "End" });
-    const last = screen.getByRole("button", { name: "Figure 49", exact: true });
+    const last = screen.getByRole("button", { name: "Figure 49" });
     expect(last).toHaveFocus();
     fireEvent.click(last);
     const next = screen.getByRole("button", { name: "Next page" });
