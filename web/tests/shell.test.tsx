@@ -63,7 +63,8 @@ vi.mock("../src/shell/routes", async () => {
   };
 });
 
-vi.mock("../src/shell/navigation", () => ({
+vi.mock("../src/shell/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/shell/navigation")>()),
   navigationEntries: () => [...registry.navigation.values()],
   registerNavigation: (entry: Parameters<typeof registerNavigation>[0]) =>
     registry.navigation.set(entry.id, entry),
