@@ -15,6 +15,7 @@ type DialogProps = {
   children?: ReactNode;
   actions?: ReactNode;
   wide?: boolean;
+  scrollBody?: boolean;
   busy?: boolean;
   restoreFocus?: () => HTMLElement | null | undefined;
 };
@@ -28,6 +29,7 @@ export function Dialog({
   children,
   actions,
   wide,
+  scrollBody,
   busy,
   initialFocus,
   restoreFocus,
@@ -50,6 +52,7 @@ export function Dialog({
             {...(description ? {} : { "aria-describedby": undefined })}
             className={styles.dialog}
             data-wide={wide || undefined}
+            data-scroll-body={scrollBody || undefined}
             aria-modal="true"
             aria-busy={busy || undefined}
             onPointerDownOutside={(event) => event.preventDefault()}
@@ -95,7 +98,11 @@ export function Dialog({
             {description && (
               <RadixDialog.Description>{description}</RadixDialog.Description>
             )}
-            {children}
+            {scrollBody ? (
+              <div className={styles.dialogBody}>{children}</div>
+            ) : (
+              children
+            )}
             {actions && <div className={styles.dialogActions}>{actions}</div>}
           </RadixDialog.Content>
         </div>

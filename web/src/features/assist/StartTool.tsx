@@ -106,6 +106,7 @@ export function StartTool({
   reason,
   projectId,
   previous,
+  draftSource,
   onStart,
   onCancel,
   onHistory,
@@ -115,6 +116,7 @@ export function StartTool({
   reason?: string;
   projectId: string;
   previous?: RunCreate["input"];
+  draftSource?: string;
   onStart: (run: Run) => void;
   onCancel: () => void;
   onHistory: () => void;
@@ -129,7 +131,11 @@ export function StartTool({
       accountId: user.id,
       projectId,
       resource: "assist-start",
-      resourceId: tool.tool + ":" + JSON.stringify(anchor),
+      resourceId:
+        tool.tool +
+        ":" +
+        JSON.stringify(anchor) +
+        (draftSource ? ":" + draftSource : ""),
     },
     t(`common:codes.ToolCode.${tool.tool}`),
   );

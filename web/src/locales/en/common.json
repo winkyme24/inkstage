@@ -6,6 +6,8 @@
   "title": "Inkstage",
   "officialPricingBasis": "Estimates use official prices as of {{date}}. Very long prompts, Fast mode selected in your provider’s project, and regional endpoints can cost more. The provider’s bill is final.",
   "codes": {
+    "FindingGapKind": { "gap": "Open gap" },
+    "FindingRuleKind": { "rule": "Project rule" },
     "EstimateSource": {
       "scene_calls": "Earlier scene calls",
       "outline_runs": "Earlier outline runs"
