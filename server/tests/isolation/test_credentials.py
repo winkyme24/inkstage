@@ -108,10 +108,15 @@ async def test_proxy_credential_url_validation_without_local_dns(
     monkeypatch.setattr(settings, "outbound_proxy", HttpUrl("http://127.0.0.1:7890"))
     monkeypatch.setattr(settings, "allow_private_base_urls", True)
 
-    async def reserved_dns(*_args: object, **_kwargs: object) -> list[tuple]:
-        return [(2, 1, 6, "", ("192.0.2.1", 443))]
+    loop = asyncio.get_running_loop()
+    resolve = loop.getaddrinfo
 
-    monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", reserved_dns)
+    async def reserved_dns(host, port, **options):
+        if host == "sample.example.test":
+            return [(2, 1, 6, "", ("192.0.2.1", 443))]
+        return await resolve(host, port, **options)
+
+    monkeypatch.setattr(loop, "getaddrinfo", reserved_dns)
     collection = "/api/me/credentials"
     data = {"provider": "openai_compatible", "label": "Sample", "key": "invented"}
     for url in (
