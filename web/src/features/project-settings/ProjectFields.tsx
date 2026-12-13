@@ -1,30 +1,34 @@
 import { QuietAction } from "../../shared/Actions";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Field, GrowingTextarea } from "../../shared/Fields";
-import type { ProjectFields as Values, TargetForm } from "./settings-data";
+import { Field } from "../../shared/Fields";
+import type {
+  Genre,
+  ProjectFields as Values,
+  TargetForm,
+} from "./settings-data";
 import { genres, rigours, targetForms } from "./settings-data";
 import styles from "./Settings.module.css";
+
+const languages = ["zh-CN", "en", "ja", "ko", "es", "fr"];
 
 export function ProjectFields({
   value,
   update,
   errors,
-  disabled,
 }: {
   value: Values;
   update: <Key extends keyof Values>(field: Key, next: Values[Key]) => void;
   errors: Record<string, string>;
-  disabled: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const [extraTargets, setExtraTargets] = useState(() =>
     value.target_forms.some((item) => targetForms.indexOf(item) >= 3),
   );
+  const [genreChoice, setGenreChoice] = useState<Genre | "">("");
   const [editingLanguageTag, setEditingLanguageTag] = useState(false);
   const customLanguage =
-    editingLanguageTag ||
-    (value.writing_language !== "zh-CN" && value.writing_language !== "en");
+    editingLanguageTag || !languages.includes(value.writing_language);
   const languageLabels = new Intl.DisplayNames(
     i18n.resolvedLanguage ?? i18n.language,
     { type: "language" },
@@ -44,13 +48,10 @@ export function ProjectFields({
     medium: t("project-settings:rigourMedium"),
     low: t("project-settings:rigourLow"),
   };
-  const optionLabel = value.genres
-    .map((code) => t(`common:codes.Genre.${code}`))
-    .join(t("project-settings:separator"));
   const chosenTargets = extraTargets ? targetForms : targetForms.slice(0, 3);
   return (
     <>
-      <fieldset className={styles.fields} disabled={disabled}>
+      <fieldset className={styles.fields}>
         <legend className={styles.sectionTitle}>
           {t("project-settings:work")}
         </legend>
@@ -69,6 +70,7 @@ export function ProjectFields({
         />
         <Field
           label={t("project-settings:language")}
+          hint={t("project-settings:languageHelp")}
           error={!customLanguage ? errors.writing_language : undefined}
           control={(props) => (
             <select
@@ -80,8 +82,14 @@ export function ProjectFields({
                 update("writing_language", next === "other" ? "" : next);
               }}
             >
-              <option value="zh-CN">{languageLabels.of("zh-CN")}</option>
-              <option value="en">{languageLabels.of("en")}</option>
+              {(i18n.language.startsWith("zh")
+                ? languages
+                : ["en", "zh-CN", ...languages.slice(2)]
+              ).map((code) => (
+                <option key={code} value={code}>
+                  {languageLabels.of(code)}
+                </option>
+              ))}
               <option value="other">
                 {t("project-settings:otherLanguage")}
               </option>
@@ -110,58 +118,85 @@ export function ProjectFields({
           label={t("project-settings:theme")}
           error={errors.theme}
           control={(props) => (
-            <GrowingTextarea
+            <textarea
               {...props}
-              variant="compact"
+              className={styles.theme}
+              rows={2}
               name="theme"
               lang={value.writing_language}
               value={value.theme}
-              onChange={(theme) => update("theme", theme)}
+              onChange={(event) => update("theme", event.target.value)}
             />
           )}
         />
         <Field
           label={t("project-settings:genres")}
           error={errors.genres}
+          hint={t("project-settings:genresHint")}
           control={(props) => (
-            <select
-              {...props}
-              value=""
-              title={t("project-settings:genresHint")}
-              onChange={(event) => {
-                const code = genres.find(
-                  (entry) => entry === event.target.value,
-                );
-                if (!code) return;
-                if (value.genres.includes(code)) {
-                  update(
-                    "genres",
-                    value.genres.filter((entry) => entry !== code),
-                  );
-                } else if (value.genres.length < 5) {
-                  update("genres", [...value.genres, code]);
-                }
-              }}
-            >
-              <option value="" disabled>
-                {optionLabel || t("project-settings:chooseGenres")}
-              </option>
-              {genres.map((code) => (
-                <option
-                  key={code}
-                  value={code}
-                  disabled={
-                    value.genres.length >= 5 && !value.genres.includes(code)
+            <div className={styles.genreControls}>
+              <div className={styles.genreChoices}>
+                <select
+                  {...props}
+                  value={genreChoice}
+                  onChange={(event) =>
+                    setGenreChoice(
+                      genres.find((entry) => entry === event.target.value) ??
+                        "",
+                    )
                   }
                 >
-                  {value.genres.includes(code)
-                    ? t("project-settings:removeGenre", {
-                        genre: t(`common:codes.Genre.${code}`),
-                      })
-                    : t(`common:codes.Genre.${code}`)}
-                </option>
-              ))}
-            </select>
+                  <option value="">{t("project-settings:chooseGenres")}</option>
+                  {genres
+                    .filter((code) => !value.genres.includes(code))
+                    .map((code) => (
+                      <option key={code} value={code}>
+                        {t(`common:codes.Genre.${code}`)}
+                      </option>
+                    ))}
+                </select>
+                <QuietAction
+                  type="button"
+                  disabled={!genreChoice || value.genres.length >= 5}
+                  onClick={() => {
+                    if (!genreChoice || value.genres.includes(genreChoice))
+                      return;
+                    update("genres", [...value.genres, genreChoice]);
+                    setGenreChoice("");
+                  }}
+                >
+                  {t("project-settings:addGenre")}
+                </QuietAction>
+              </div>
+              {value.genres.length > 0 && (
+                <ul
+                  className={styles.genreChoices}
+                  aria-label={t("project-settings:chosenGenres")}
+                >
+                  {value.genres.map((code) => {
+                    const genre = t(`common:codes.Genre.${code}`);
+                    return (
+                      <li key={code}>
+                        <QuietAction
+                          type="button"
+                          aria-label={t("project-settings:removeGenre", {
+                            genre,
+                          })}
+                          onClick={() =>
+                            update(
+                              "genres",
+                              value.genres.filter((entry) => entry !== code),
+                            )
+                          }
+                        >
+                          {genre} <span aria-hidden="true">?</span>
+                        </QuietAction>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
           )}
         />
         {value.genres.includes("other") && (
@@ -172,7 +207,6 @@ export function ProjectFields({
               <input
                 {...props}
                 name="genre_other"
-                required
                 lang={value.writing_language}
                 value={value.genre_other}
                 onChange={(event) => update("genre_other", event.target.value)}
@@ -230,7 +264,7 @@ export function ProjectFields({
           </div>
         </div>
       </fieldset>
-      <fieldset className={styles.fields} disabled={disabled}>
+      <fieldset className={styles.fields}>
         <legend className={styles.sectionTitle}>
           {t("project-settings:rigour")}
         </legend>
@@ -243,7 +277,8 @@ export function ProjectFields({
                   ? t("project-settings:logic")
                   : t("project-settings:setting")
               }
-              error={errors[`rigour.${field}`]}
+              error={errors[`rigour.${field}`] || errors[field]}
+              hint={rigourDescriptions[value[field]]}
               control={(props) => (
                 <select
                   {...props}
@@ -275,7 +310,6 @@ export function ProjectFields({
         <summary>{t("project-settings:settingsGuide")}</summary>
         <ul>
           <li>{t("project-settings:nameHelp")}</li>
-          <li>{t("project-settings:languageHelp")}</li>
           <li>{t("project-settings:themeHelp")}</li>
           <li>{t("project-settings:genreHelp")}</li>
           <li>{t("project-settings:tagsHelp")}</li>

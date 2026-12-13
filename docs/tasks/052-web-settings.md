@@ -14,9 +14,9 @@
 
 ## Scope
 
-1. Edit the project identity and save the complete settings document. Limit genres to five and require a name for Other. Explain what the tools do with each setting and rule scope in the author's language.
+1. Edit the project identity and combine changed settings with a fresh server document before saving. Genre choices require an explicit Add. Explain invalid values at the field, including a missing name for Other. Explain what the tools do with each setting and rule scope in the author's language.
 2. Show rules in the order returned by the server, newest first. Add, edit, delete, and restore rules with an optional check scope. Keep Recently Deleted separate from active rules. The rule API has no author-defined reorder operation.
-3. Store settings and rule drafts from the first keystroke and support opening drafts from other windows. On save, compare a fresh server snapshot with the draft's starting values. Show detected differences in the shared comparison dialog, with the draft retained until the author chooses. Explain that settings and rules have no server-side revision check and that simultaneous saves can still overwrite each other. Keep form and dialog failures in place.
+3. Store settings and rule drafts from the first keystroke and support opening drafts from other windows. On save, compare only edited fields with a fresh server snapshot and preserve typing that arrives during the save. Show detected differences in the shared comparison dialog, with the draft retained until the author chooses. Explain that settings and rules have no server-side revision check and that simultaneous saves from separate browsers can still overwrite each other. Browser tabs share a write lock where Web Locks are available. Keep form and dialog failures in place.
 
 ## Tests and acceptance
 

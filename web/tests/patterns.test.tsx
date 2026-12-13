@@ -221,7 +221,6 @@ it.each(["Cancel", "Escape", "Close"])(
   },
 );
 
-
 it("applies compact account and table layouts only when requested", async () => {
   await show(
     "en",

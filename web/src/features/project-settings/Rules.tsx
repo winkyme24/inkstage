@@ -1,11 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { QuietAction, QuietLink } from "../../shared/Actions";
 import { Pagination } from "../../shared/Collection";
 import { ConfirmDialog, Dialog } from "../../shared/Dialog";
-import type { Draft, DraftStore } from "../../shared/draft-store";
+import type { DraftStore } from "../../shared/draft-store";
 import { Notice } from "../../shared/Notice";
 import {
   EmptyState,
@@ -20,6 +20,7 @@ import { RuleEditor, ruleScopeName } from "./RuleEditor";
 import { visibleError } from "./editor-draft";
 import { settingsKeys } from "./keys";
 import {
+  emptyRule,
   findRule,
   loadRules,
   newRuleId,
@@ -27,10 +28,8 @@ import {
   ruleResource,
   settingsPath,
 } from "./settings-data";
-import type { Change, Rule, RuleFields } from "./settings-data";
+import type { Rule } from "./settings-data";
 import styles from "./Settings.module.css";
-
-const blank: RuleFields = { text: "", applies_to: null };
 
 function RuleRow({
   rule,
@@ -144,7 +143,7 @@ function SelectedRule({
   ruleId: string;
   store: DraftStore;
   close: () => void;
-  saved: () => void;
+  saved: (pendingRule?: string) => void;
   refresh: () => void;
 }) {
   const { t } = useTranslation();
@@ -157,19 +156,19 @@ function SelectedRule({
     enabled: ruleId !== newRuleId,
     refetchOnMount: "always",
   });
-  const drafts = store.list(accountId, {
-    accountId,
-    projectId: id,
-    resource: ruleResource,
-    resourceId: ruleId,
-  }) as Draft<Change<RuleFields>>[];
-  const fromDraft = drafts.find((draft) => draft.tabId === store.tabId)?.fields
-    .before;
+  const hasDraft =
+    store.list(accountId, {
+      accountId,
+      projectId: id,
+      resource: ruleResource,
+      resourceId: ruleId,
+    }).length > 0;
   const initial =
     ruleId === newRuleId
-      ? blank
+      ? emptyRule
       : query.isFetchedAfterMount
-        ? (query.data ?? fromDraft)
+        ? (query.data ??
+          (query.data === null && hasDraft ? emptyRule : undefined))
         : undefined;
   if (initial) {
     return (
@@ -230,6 +229,10 @@ export function Rules({ store }: { store: DraftStore | undefined }) {
     queryFn: ({ signal }) => loadRules(api, id, offset, deleted, signal),
   });
   const failure = visibleError(query.error);
+  useEffect(() => {
+    if (!query.isFetching && query.data?.length === 0 && offset > 0)
+      setOffset(offset - pageSize);
+  }, [offset, query.data, query.isFetching, setOffset]);
   const rows = query.data?.slice(0, pageSize) ?? [];
   function refresh() {
     void cache.invalidateQueries({ queryKey: settingsKeys.rules(id) });
@@ -320,9 +323,9 @@ export function Rules({ store }: { store: DraftStore | undefined }) {
           store={store}
           refresh={refresh}
           close={() => void navigate(base, { replace: true })}
-          saved={() => {
+          saved={(pendingRule) => {
             receipt.saved();
-            void navigate(base, { replace: true });
+            void navigate(settingsPath(id, pendingRule), { replace: true });
           }}
         />
       )}

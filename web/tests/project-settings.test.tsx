@@ -70,7 +70,8 @@ it("updates an open editor after a background save and keeps the source of its c
   };
   const before = projectFields(project, original);
   const after = { ...before, theme: "The promise behind a garden" };
-  const { draft } = other.write(scope, 0, project.name, { before, after });
+  const edits = { theme: { before: before.theme, value: after.theme } };
+  const { draft } = other.write(scope, 0, project.name, edits);
   await renderWithProviders({ path });
   await userEvent.click(
     await screen.findByRole("button", { name: "Open draft" }),
@@ -87,7 +88,7 @@ it("updates an open editor after a background save and keeps the source of its c
   if (!own) throw new Error("The manual draft was not retained");
   await act(async () => {
     await store.save(own, async () => {
-      await writeProject(api, project.id, { before, after });
+      await writeProject(api, project.id, edits);
     });
   });
   await vi.waitFor(() => expect(saved.theme).toBe(after.theme));
@@ -254,7 +255,7 @@ it("creates and edits a scoped rule, keeps the server order, and deletes and res
     http.patch(`${rulesUrl}/${nextId}`, async ({ request }) => {
       const body = (await request.json()) as Pick<Rule, "text" | "applies_to">;
       patch(body);
-      added = { ...sample, id: nextId, ...body };
+      added = { ...added!, ...body };
       return HttpResponse.json(added);
     }),
     http.delete(`${rulesUrl}/${nextId}`, () => {
@@ -313,7 +314,6 @@ it("creates and edits a scoped rule, keeps the server order, and deletes and res
   );
   expect(patch).toHaveBeenCalledWith({
     text: updated.textContent,
-    applies_to: "setting",
   });
   await userEvent.click(
     within(updated.closest("li")!).getByRole("button", { name: "Delete" }),
@@ -361,3 +361,133 @@ it("sign-out lists project settings still waiting for the author's save", async 
   await screen.findByRole("heading", { name: "Sign in" });
   expect(write).not.toHaveBeenCalled();
 });
+
+it("commits a genre only after Add and explains each invalid field", async () => {
+  mockSettings();
+  await renderWithProviders({ path });
+  const genre = await screen.findByRole("combobox", { name: "Genres" });
+  fireEvent.change(genre, { target: { value: "other" } });
+  const save = screen.getByRole("button", { name: "Save settings" });
+  expect(save).toBeDisabled();
+  expect(
+    screen.queryByRole("textbox", { name: "Other genre" }),
+  ).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Add genre" }));
+  expect(screen.getByRole("textbox", { name: "Other genre" })).toBeInvalid();
+  const name = screen.getByRole("textbox", { name: "Project name" });
+  const theme = screen.getByRole("textbox", { name: "Theme" });
+  const tags = screen.getByRole("textbox", { name: "Tags" });
+  for (const [field, value] of [
+    [name, ""],
+    [theme, "x".repeat(4001)],
+    [tags, "x".repeat(51)],
+  ] as const) {
+    fireEvent.change(field, { target: { value } });
+    expect(field).toBeInvalid();
+    expect(field).toHaveAccessibleDescription();
+  }
+  expect(save).toBeDisabled();
+});
+
+it("preserves a different field saved elsewhere and typing while a write is pending", async () => {
+  mockSettings();
+  let settings = original;
+  let finish!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const write = vi.fn();
+  server.use(
+    http.get(settingsUrl, () => HttpResponse.json(settings)),
+    http.put(settingsUrl, async ({ request }) => {
+      const next = (await request.json()) as Settings;
+      write(next);
+      await wait;
+      settings = next;
+      return HttpResponse.json(next);
+    }),
+  );
+  await renderWithProviders({ path });
+  const theme = await screen.findByRole("textbox", { name: "Theme" });
+  fireEvent.change(theme, { target: { value: "An unfamiliar trail" } });
+  settings = { ...settings, tags: ["changed elsewhere"] };
+  const save = screen.getByRole("button", { name: "Save settings" });
+  await userEvent.click(save);
+  await vi.waitFor(() => expect(write).toHaveBeenCalledOnce());
+  expect(write).toHaveBeenLastCalledWith(
+    expect.objectContaining({ tags: ["changed elsewhere"] }),
+  );
+  expect(theme).not.toBeDisabled();
+  fireEvent.change(theme, {
+    target: { value: "A trail that appears at dawn" },
+  });
+  finish();
+  await vi.waitFor(() => expect(save).toBeEnabled());
+  expect(theme).toHaveValue("A trail that appears at dawn");
+  await userEvent.click(save);
+  await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(2));
+  expect(write).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      theme: "A trail that appears at dawn",
+      tags: ["changed elsewhere"],
+    }),
+  );
+}, 30_000);
+
+it("moves typing during a new rule save to the created rule without another POST", async () => {
+  mockSettings();
+  let finish!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const post = vi.fn();
+  const patch = vi.fn();
+  let rule: Rule | undefined;
+  server.use(
+    http.get(rulesUrl, () => HttpResponse.json(rule ? [rule] : [])),
+    http.post(rulesUrl, async ({ request }) => {
+      const body = (await request.json()) as Pick<Rule, "text" | "applies_to">;
+      post(body);
+      await wait;
+      rule = {
+        id: "5f35e9dd-13a4-4c71-ab47-f6229682f124",
+        project_id: project.id,
+        ...body,
+        created_at: "2026-01-01T00:00:00Z",
+      };
+      return HttpResponse.json(rule, { status: 201 });
+    }),
+    http.patch(rulesUrl + "/:ruleId", async ({ request }) => {
+      const body = (await request.json()) as Partial<Rule>;
+      patch(body);
+      rule = { ...rule!, ...body };
+      return HttpResponse.json(rule);
+    }),
+  );
+  await renderWithProviders({ path });
+  await userEvent.click(await screen.findByRole("link", { name: "Add rule" }));
+  const input = await screen.findByRole("textbox", { name: "Rule" });
+  expect(input).toHaveFocus();
+  fireEvent.change(input, {
+    target: { value: "Leave a lantern by the bridge." },
+  });
+  await userEvent.click(screen.getByRole("button", { name: "Save rule" }));
+  await vi.waitFor(() => expect(post).toHaveBeenCalledOnce());
+  fireEvent.change(input, {
+    target: { value: "Leave two lanterns by the bridge." },
+  });
+  finish();
+  await vi.waitFor(() =>
+    expect(screen.getByRole("button", { name: "Save rule" })).toBeEnabled(),
+  );
+  expect(screen.getByRole("textbox", { name: "Rule" })).toHaveValue(
+    "Leave two lanterns by the bridge.",
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Save rule" }));
+  await vi.waitFor(() =>
+    expect(patch).toHaveBeenCalledWith({
+      text: "Leave two lanterns by the bridge.",
+    }),
+  );
+  expect(post).toHaveBeenCalledOnce();
+}, 30_000);

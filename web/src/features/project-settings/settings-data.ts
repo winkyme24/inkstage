@@ -1,6 +1,7 @@
 import type { Api } from "../../api/client";
 import type { components } from "../../api/schema";
-import type { Draft, DraftValue } from "../../shared/draft-store";
+import { ApiError } from "../../api/errors";
+import type { DraftValue } from "../../shared/draft-store";
 
 type Schema = components["schemas"];
 type Settings = Schema["ProjectSettings"];
@@ -92,18 +93,71 @@ export const checks = [
   "providence",
 ] as const satisfies readonly ReviewCheck[];
 
-export type Change<T extends DraftValue> = { before: T; after: T };
+export type Edits<T> = { [K in keyof T]: { before: T[K]; value: T[K] } };
 
-export class SettingsConflict extends Error {
-  constructor(readonly latest: ProjectFields) {
-    super("Project settings changed");
-  }
+export function fieldEdit<T, Key extends keyof T>(
+  base: T,
+  edits: Partial<Edits<T>> | undefined,
+  key: Key,
+  value: T[Key],
+): Edits<T>[Key] {
+  const previous = edits?.[key];
+  return {
+    before: previous ? previous.before : base[key],
+    value,
+  } as Edits<T>[Key];
 }
 
-export class RuleConflict extends Error {
-  constructor(readonly latest: RuleFields | null) {
-    super("Project rule changed");
-  }
+export function track<T extends Record<string, DraftValue>>(
+  record: T,
+): Edits<T> {
+  return Object.fromEntries(
+    Object.entries(record).map(([key, value]) => [
+      key,
+      { before: value, value },
+    ]),
+  ) as Edits<T>;
+}
+
+export function applyEdits<T extends Record<string, DraftValue>>(
+  record: T,
+  edits: Partial<Edits<T>>,
+): T {
+  return {
+    ...record,
+    ...Object.fromEntries(
+      Object.entries(edits).map(([key, edit]) => [key, edit.value]),
+    ),
+  };
+}
+
+export function conflictingFields<T extends Record<string, DraftValue>>(
+  latest: T,
+  edits: Partial<Edits<T>>,
+  compared?: T,
+  ownSave?: Partial<T>,
+) {
+  return (Object.keys(edits) as (keyof T)[]).filter((key) => {
+    const edit = edits[key];
+    return (
+      edit &&
+      !equal(latest[key], edit.value) &&
+      !equal(latest[key], compared ? compared[key] : edit.before) &&
+      !equal(latest[key], ownSave?.[key])
+    );
+  });
+}
+
+async function withProjectWrite<T>(id: string, write: () => Promise<T>) {
+  // Settings are a whole-document PUT. Serialize this screen's browser tabs
+  // so each writer reads the document after the previous writer commits.
+  return navigator.locks
+    ? navigator.locks.request(`inkstage:project-settings:${id}`, write)
+    : write();
+}
+
+function revisionConflict() {
+  return new ApiError(409, "revision_conflict", "Record changed");
 }
 
 export function settingsPath(id: string, ruleId?: string) {
@@ -111,7 +165,10 @@ export function settingsPath(id: string, ruleId?: string) {
   return ruleId ? `${base}/${ruleId}` : base;
 }
 
-export function equal(left: DraftValue, right: DraftValue) {
+export function equal(
+  left: DraftValue | undefined,
+  right: DraftValue | undefined,
+) {
   return JSON.stringify(left) === JSON.stringify(right);
 }
 
@@ -119,19 +176,18 @@ export function hasText(value: string, limit: number) {
   return Boolean(value.trim()) && Array.from(value).length <= limit;
 }
 
-export function validProject(form: ProjectFields) {
-  return (
-    hasText(form.name, 200) &&
-    hasText(form.writing_language, 255) &&
-    Array.from(form.theme).length <= 4000 &&
-    form.genres.length <= 5 &&
-    (!form.genres.includes("other") || hasText(form.genre_other, 100)) &&
-    tagsOf(form.tags).length <= 20 &&
-    tagsOf(form.tags).every((tag) => hasText(tag, 50))
-  );
+export const withoutRevision = () => 0;
+
+export function acceptedFields<T extends Record<string, DraftValue>>(
+  fields: Partial<Edits<T>>,
+  confirmed: T,
+): Partial<T> {
+  return Object.fromEntries(
+    Object.keys(fields).map((key) => [key, confirmed[key]]),
+  ) as Partial<T>;
 }
 
-function tagsOf(text: string) {
+export function tagsOf(text: string) {
   return text
     .split(/[,，、]/u)
     .map((tag) => tag.trim())
@@ -180,7 +236,7 @@ export async function loadSettings(api: Api, id: string, signal?: AbortSignal) {
   return response.data;
 }
 
-async function latestProject(api: Api, id: string) {
+export async function latestProject(api: Api, id: string) {
   const [project, settings] = await Promise.all([
     api.GET("/api/projects/{identifier}", {
       params: { path: { identifier: id } },
@@ -194,45 +250,42 @@ async function latestProject(api: Api, id: string) {
 export async function writeProject(
   api: Api,
   id: string,
-  change: Change<ProjectFields>,
+  edits: Partial<Edits<ProjectFields>>,
   compared?: ProjectFields,
+  ownSave?: Partial<ProjectFields>,
 ) {
-  const { before, after } = change;
-  const latest = await latestProject(api, id);
-  const known = compared ?? before;
-  const currentIdentity = identity(latest);
-  const currentDocument = document(latest);
-  const identityChanged = !equal(identity(before), identity(after));
-  const documentChanged = !equal(document(before), document(after));
-  const writeIdentity =
-    identityChanged && !equal(currentIdentity, identity(after));
-  const writeDocument =
-    documentChanged && !equal(currentDocument, document(after));
-  if (
-    (writeIdentity && !equal(currentIdentity, identity(known))) ||
-    (writeDocument && !equal(currentDocument, document(known)))
-  ) {
-    throw new SettingsConflict(latest);
-  }
-  let confirmedIdentity = currentIdentity;
-  let confirmedDocument = currentDocument;
-  if (writeIdentity) {
-    const { data } = await api.PATCH("/api/projects/{identifier}", {
-      params: { path: { identifier: id } },
-      body: identity(after),
-    });
-    if (!data) throw new Error("Missing saved project");
-    confirmedIdentity = data;
-  }
-  if (writeDocument) {
-    const { data } = await api.PUT("/api/projects/{project_id}/settings", {
-      params: { path: { project_id: id } },
-      body: document(after),
-    });
-    if (!data) throw new Error("Missing saved settings");
-    confirmedDocument = data;
-  }
-  return projectFields(confirmedIdentity, confirmedDocument);
+  return withProjectWrite(id, async () => {
+    const latest = await latestProject(api, id);
+    if (conflictingFields(latest, edits, compared, ownSave).length)
+      throw revisionConflict();
+    const next = applyEdits(latest, edits);
+    const identityPatch = {
+      ...(equal(latest.name, next.name) ? {} : { name: next.name }),
+      ...(equal(latest.writing_language, next.writing_language)
+        ? {}
+        : { writing_language: next.writing_language }),
+    };
+    let confirmedIdentity = identity(latest);
+    let confirmedDocument = document(latest);
+    if (Object.keys(identityPatch).length) {
+      const { data } = await api.PATCH("/api/projects/{identifier}", {
+        params: { path: { identifier: id } },
+        body: identityPatch,
+      });
+      if (!data) throw new Error("Missing saved project");
+      confirmedIdentity = data;
+    }
+    const nextDocument = document(next);
+    if (!equal(confirmedDocument, nextDocument)) {
+      const { data } = await api.PUT("/api/projects/{project_id}/settings", {
+        params: { path: { project_id: id } },
+        body: nextDocument,
+      });
+      if (!data) throw new Error("Missing saved settings");
+      confirmedDocument = data;
+    }
+    return projectFields(confirmedIdentity, confirmedDocument);
+  });
 }
 
 export function ruleFields(rule: Rule): RuleFields {
@@ -276,33 +329,50 @@ export async function findRule(api: Api, projectId: string, ruleId: string) {
   }
 }
 
+export const emptyRule: RuleFields = { text: "", applies_to: null };
+
+export async function createRule(
+  api: Api,
+  projectId: string,
+  values: RuleFields,
+) {
+  const { data } = await api.POST("/api/projects/{project_id}/rules", {
+    params: { path: { project_id: projectId } },
+    body: values,
+  });
+  if (!data) throw new Error("Missing saved rule");
+  return data;
+}
+
 export async function writeRule(
   api: Api,
   projectId: string,
   ruleId: string,
-  change: Change<RuleFields>,
+  edits: Partial<Edits<RuleFields>>,
   compared?: RuleFields,
+  ownSave?: Partial<RuleFields>,
 ) {
-  if (ruleId === newRuleId) {
-    await api.POST("/api/projects/{project_id}/rules", {
-      params: { path: { project_id: projectId } },
-      body: change.after,
-    });
-    return;
-  }
-  const latest = await findRule(api, projectId, ruleId);
-  if (latest && equal(latest, change.after)) return;
-  if (!latest || !equal(latest, compared ?? change.before))
-    throw new RuleConflict(latest);
-  await api.PATCH("/api/projects/{project_id}/rules/{rule_id}", {
-    params: { path: { project_id: projectId, rule_id: ruleId } },
-    body: change.after,
+  return withProjectWrite(projectId, async () => {
+    const latest = await findRule(api, projectId, ruleId);
+    if (!latest) throw new ApiError(404, "not_found", "Rule removed");
+    if (conflictingFields(latest, edits, compared, ownSave).length)
+      throw revisionConflict();
+    const next = applyEdits(latest, edits);
+    const body = {
+      ...(equal(latest.text, next.text) ? {} : { text: next.text }),
+      ...(equal(latest.applies_to, next.applies_to)
+        ? {}
+        : { applies_to: next.applies_to }),
+    };
+    if (!Object.keys(body).length) return latest;
+    const { data } = await api.PATCH(
+      "/api/projects/{project_id}/rules/{rule_id}",
+      {
+        params: { path: { project_id: projectId, rule_id: ruleId } },
+        body,
+      },
+    );
+    if (!data) throw new Error("Missing saved rule");
+    return ruleFields(data);
   });
-}
-
-export function readChange<T extends DraftValue>(draft: Draft<Change<T>>) {
-  const { before, after } = draft.fields;
-  if (before === undefined || after === undefined)
-    throw new Error("Incomplete settings draft");
-  return { before, after };
 }

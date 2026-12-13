@@ -1,32 +1,38 @@
-import { PrimaryAction, QuietAction } from "../../shared/Actions";
-import { useRef, useState } from "react";
+import { PrimaryAction, QuietAction, QuietLink } from "../../shared/Actions";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { ApiError, fieldErrors } from "../../api/errors";
 import { ConflictDialog } from "../../shared/ConflictDialog";
+import { DraftRecovery } from "../../shared/DraftRecovery";
+import { useDraftedRecord } from "../../shared/useDraftedRecord";
 import { DraftDialog } from "../../shared/Dialog";
-import type { DraftStore } from "../../shared/draft-store";
+import type { Draft, DraftStore } from "../../shared/draft-store";
 import { Field, GrowingTextarea } from "../../shared/Fields";
 import { Notice } from "../../shared/Notice";
 import { useApi } from "../../shell/api-context";
 import { useProject } from "../../shell/project-context";
 import { useSignedInUser } from "../../shell/user-context";
+import { visibleError } from "./editor-draft";
 import {
-  aborted,
-  DraftFeedback,
-  useEditorDraft,
-  visibleError,
-} from "./editor-draft";
-import {
+  acceptedFields,
+  applyEdits,
   checks,
+  conflictingFields,
+  fieldEdit,
+  createRule,
+  emptyRule,
+  findRule,
   hasText,
   newRuleId,
-  readChange,
-  RuleConflict,
+  ruleFields,
   ruleResource,
+  settingsPath,
+  track,
+  withoutRevision,
   writeRule,
 } from "./settings-data";
-import type { RuleFields } from "./settings-data";
+import type { Edits, RuleFields } from "./settings-data";
 import styles from "./Settings.module.css";
 
 export function ruleScopeName(t: TFunction, scope: RuleFields["applies_to"]) {
@@ -51,52 +57,103 @@ export function RuleEditor({
   store: DraftStore;
   close: () => void;
   refresh: () => void;
-  saved: () => void;
+  saved: (pendingRule?: string) => void;
 }) {
   const { t, i18n } = useTranslation();
   const api = useApi();
   const { id, name, writing_language: language } = useProject();
   const { id: accountId } = useSignedInUser();
-  const saving = useRef(false);
-  const editor = useEditorDraft(
-    store,
-    { accountId, projectId: id, resource: ruleResource, resourceId: ruleId },
-    initial,
-    name,
-    (settled) => {
-      if (!saving.current) {
-        refresh();
-        if (settled) setFailed(undefined);
-      }
-    },
-  );
-  const form = useRef<HTMLFormElement>(null);
-  const composing = useRef(false);
   const [pending, setPending] = useState(false);
-  const [failed, setFailed] = useState<unknown>();
-  const [conflict, setConflict] = useState<RuleFields>();
-  const [removed, setRemoved] = useState(missing);
-  const [unknownCreate, setUnknownCreate] = useState(
-    ruleId === newRuleId && Boolean(editor.draft?.retryRequired),
+  const [copyFailed, setCopyFailed] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const saving = useRef(false);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const form = useRef<HTMLFormElement>(null);
+  const textInput = useRef<HTMLTextAreaElement>(null);
+  const composing = useRef(false);
+  const accepted = useRef<Partial<RuleFields>>({});
+  const created = useRef<string>(undefined);
+  const scope = useMemo(
+    () => ({
+      accountId,
+      projectId: id,
+      resource: ruleResource,
+      resourceId: ruleId,
+    }),
+    [accountId, id, ruleId],
   );
-  const value = editor.value;
+  const editor = useDraftedRecord<Edits<RuleFields>, RuleFields>({
+    store,
+    scope,
+    record: initial,
+    fields: track,
+    revision: withoutRevision,
+    title: () => name,
+    merge: applyEdits,
+    automatic: false,
+    deleted: missing,
+    async load() {
+      if (ruleId === newRuleId) return emptyRule;
+      const latest = await findRule(api, id, ruleId);
+      if (!latest)
+        throw new ApiError(404, "not_found", t("project-settings:ruleGone"));
+      return latest;
+    },
+    async write(draft, compared) {
+      let confirmed;
+      if (ruleId === newRuleId && !created.current) {
+        const rule = await createRule(
+          api,
+          id,
+          applyEdits(emptyRule, draft.fields),
+        );
+        created.current = rule.id;
+        confirmed = ruleFields(rule);
+      } else {
+        confirmed = await writeRule(
+          api,
+          id,
+          created.current ?? ruleId,
+          draft.fields,
+          compared,
+          accepted.current,
+        );
+      }
+      accepted.current = {
+        ...accepted.current,
+        ...acceptedFields(draft.fields, confirmed),
+      };
+      return confirmed;
+    },
+    describeError(error, draft) {
+      if (
+        ruleId === newRuleId &&
+        (draft.retryRequired || failureMayHaveCommitted(error))
+      )
+        return t("project-settings:unknownCreate");
+      return visibleError(error)?.message;
+    },
+    errorFields(error) {
+      const failure = visibleError(error);
+      return failure ? fieldErrors(failure, i18n, ["text", "applies_to"]) : {};
+    },
+    reviewUnknown: async () => (ruleId === newRuleId ? undefined : "retry"),
+    onSaved: refresh,
+  });
+  const value = applyEdits(editor.base, editor.values);
+  const removed = missing || editor.conflict === "deleted";
+  const conflict = editor.conflict === "deleted" ? undefined : editor.conflict;
+  const unknownCreate =
+    ruleId === newRuleId && Boolean(editor.draft?.retryRequired);
   const ready =
-    !removed &&
-    !unknownCreate &&
-    !pending &&
-    Boolean(editor.draft) &&
-    hasText(value.text, 500);
-  const failure = visibleError(failed);
-  const errors = failure
-    ? fieldErrors(failure, i18n, ["text", "applies_to"])
-    : {};
-  const message =
-    failure?.message ??
-    (failed instanceof Error &&
-    !(failed instanceof ApiError) &&
-    !aborted(failed)
-      ? t("drafts:actionFailed")
-      : undefined);
+    !removed && !pending && Boolean(editor.draft) && hasText(value.text, 500);
+  const errors = editor.errors;
   const scopeDescriptions = {
     all: t("project-settings:scopeAllHelp"),
     logic: t("project-settings:scopeLogicHelp"),
@@ -108,39 +165,53 @@ export function RuleEditor({
   function scopeName(scope: RuleFields["applies_to"]) {
     return ruleScopeName(t, scope);
   }
-  function update(next: RuleFields) {
-    editor.write(next);
-    setFailed(undefined);
+  function update<Key extends keyof RuleFields>(
+    field: Key,
+    value: RuleFields[Key],
+  ) {
+    editor.update(
+      field,
+      fieldEdit(editor.base, editor.draft?.fields, field, value),
+    );
+    setCopied(false);
+    setCopyFailed(false);
   }
+
   async function save(compared?: RuleFields) {
-    const draft = editor.draft;
-    if (!draft || !ready || saving.current || composing.current) return;
+    if (!ready || saving.current || composing.current) return;
     saving.current = true;
     setPending(true);
-    setFailed(undefined);
     try {
-      await store.save(draft, () =>
-        writeRule(api, id, ruleId, readChange(draft), compared),
-      );
-      editor.confirm(value);
-      saved();
-    } catch (error) {
-      if (error instanceof RuleConflict) {
-        if (error.latest) setConflict(error.latest);
-        else {
-          setConflict(undefined);
-          setRemoved(true);
-        }
-      } else if (!compared) {
-        setFailed(error);
+      if (!(await editor.save(true, compared))) return;
+      const remaining = (
+        store.list(accountId, scope) as Draft<Edits<RuleFields>>[]
+      ).find((draft) => draft.tabId === store.tabId);
+      const newId = created.current;
+      if (newId && remaining) {
+        const fields = { ...remaining.fields };
+        if (fields.text && accepted.current.text !== undefined)
+          fields.text = { ...fields.text, before: accepted.current.text };
+        if (fields.applies_to && accepted.current.applies_to !== undefined)
+          fields.applies_to = {
+            ...fields.applies_to,
+            before: accepted.current.applies_to,
+          };
+        store.write(
+          { ...scope, resourceId: newId },
+          0,
+          name,
+          fields,
+          false,
+          undefined,
+          true,
+        );
+        store.discard(remaining);
       }
-      if (ruleId === newRuleId && failureMayHaveCommitted(error))
-        setUnknownCreate(true);
-      if (compared) throw error;
+      if (mounted.current && (newId || !remaining))
+        saved(remaining ? newId : undefined);
     } finally {
       saving.current = false;
-      setPending(false);
-      refresh();
+      if (mounted.current) setPending(false);
     }
   }
 
@@ -154,15 +225,14 @@ export function RuleEditor({
         }}
         busy={pending}
         dirty={Boolean(editor.draft)}
-        discard={() => editor.discard(initial)}
+        discard={() => editor.discard()}
+        initialFocus={textInput}
         actions={
           unknownCreate ? (
             <QuietAction
               type="button"
-              onClick={() => {
-                setUnknownCreate(false);
-                setFailed(undefined);
-              }}
+              disabled={!ready}
+              onClick={() => void save(editor.base).catch(() => undefined)}
             >
               {t("project-settings:confirmedMissing")}
             </QuietAction>
@@ -182,7 +252,7 @@ export function RuleEditor({
           className={styles.ruleForm}
           onSubmit={(event) => {
             event.preventDefault();
-            void save();
+            if (!unknownCreate) void save();
           }}
           onCompositionStart={() => {
             composing.current = true;
@@ -207,19 +277,24 @@ export function RuleEditor({
               !composingNow
             ) {
               event.preventDefault();
-              if (!event.repeat) void save();
+              if (!event.repeat && !unknownCreate) void save();
             }
           }}
         >
-          <DraftFeedback
-            editor={editor}
-            busy={pending}
-            failureMessage={
-              failed || unknownCreate
-                ? undefined
-                : t("project-settings:rulePaused")
-            }
-          />
+          {!editor.draft && (
+            <DraftRecovery
+              candidates={editor.candidates}
+              currentTab={store.tabId}
+              owner={editor.owner}
+              openDraft={editor.openDraft}
+              discardSource={editor.discardSource}
+            />
+          )}
+          {!editor.stored && (
+            <Notice tone="warning">
+              {t("project-settings:localDraftFailed")}
+            </Notice>
+          )}
           <Field
             label={t("project-settings:ruleText")}
             error={errors.text}
@@ -238,8 +313,8 @@ export function RuleEditor({
                 variant="compact"
                 lang={language}
                 value={value.text}
-                readOnly={pending}
-                onChange={(text) => update({ ...value, text })}
+                ref={textInput}
+                onChange={(text) => update("text", text)}
               />
             )}
           />
@@ -251,15 +326,13 @@ export function RuleEditor({
               <select
                 {...props}
                 name="applies_to"
-                disabled={pending}
                 value={value.applies_to ?? ""}
                 onChange={(event) =>
-                  update({
-                    ...value,
-                    applies_to:
-                      checks.find((option) => option === event.target.value) ??
+                  update(
+                    "applies_to",
+                    checks.find((option) => option === event.target.value) ??
                       null,
-                  })
+                  )
                 }
               >
                 <option value="">{scopeName(null)}</option>
@@ -276,31 +349,77 @@ export function RuleEditor({
             )}
           />
           {removed && (
-            <Notice tone="warning">{t("project-settings:ruleGone")}</Notice>
+            <Notice
+              tone="warning"
+              action={
+                value.text && (
+                  <QuietAction
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(value.text);
+                        setCopied(true);
+                        setCopyFailed(false);
+                      } catch {
+                        setCopyFailed(true);
+                      }
+                    }}
+                  >
+                    {t("project-settings:copyRule")}
+                  </QuietAction>
+                )
+              }
+            >
+              {t("project-settings:ruleGone")}
+            </Notice>
           )}
-          {message && !Object.keys(errors).length && (
-            <Notice tone="warning">{message}</Notice>
+          {copied && <p role="status">{t("project-settings:copiedRule")}</p>}
+          {copyFailed && (
+            <Notice tone="warning">
+              {t("project-settings:copyRuleFailed")}
+            </Notice>
           )}
-          {unknownCreate && (
-            <p className={styles.note}>{t("project-settings:unknownCreate")}</p>
+          {unknownCreate ? (
+            <Notice
+              tone="warning"
+              action={
+                <QuietLink to={settingsPath(id)} target="_blank" rel="noopener">
+                  {t("project-settings:checkRuleList")}
+                </QuietLink>
+              }
+            >
+              {t("project-settings:unknownCreate")}
+            </Notice>
+          ) : (
+            editor.status.state === "failed" &&
+            !removed &&
+            !Object.values(errors).some(Boolean) && (
+              <Notice tone="warning">{editor.status.reason}</Notice>
+            )
           )}
         </form>
       </DraftDialog>
       {conflict && (
         <ConflictDialog
-          fields={[
-            {
-              label: t("project-settings:ruleText"),
-              mine: value.text,
-              current: conflict.text,
-            },
-            {
-              label: t("project-settings:appliesTo"),
-              mine: scopeName(value.applies_to),
-              current: scopeName(conflict.applies_to),
-            },
-          ]}
-          onClose={() => setConflict(undefined)}
+          fields={conflictingFields(
+            conflict,
+            editor.draft?.fields ?? {},
+            undefined,
+            accepted.current,
+          ).map((field) =>
+            field === "text"
+              ? {
+                  label: t("project-settings:ruleText"),
+                  mine: value.text,
+                  current: conflict.text,
+                }
+              : {
+                  label: t("project-settings:appliesTo"),
+                  mine: scopeName(value.applies_to),
+                  current: scopeName(conflict.applies_to),
+                },
+          )}
+          onClose={() => editor.setConflict(undefined)}
           keepCurrent={() => {
             if (!editor.discard(conflict))
               throw new Error("Draft could not be discarded");

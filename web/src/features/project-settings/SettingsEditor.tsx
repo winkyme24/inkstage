@@ -1,12 +1,14 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useId, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { ApiError, fieldErrors } from "../../api/errors";
+import { fieldErrors } from "../../api/errors";
 import { keys } from "../../api/keys";
-import { PrimaryAction } from "../../shared/Actions";
+import { PrimaryAction, QuietAction } from "../../shared/Actions";
 import { ConflictDialog } from "../../shared/ConflictDialog";
 import type { DraftStore } from "../../shared/draft-store";
+import { ConfirmDraftDiscard, DraftRecovery } from "../../shared/DraftRecovery";
+import { useDraftedRecord } from "../../shared/useDraftedRecord";
 import { Notice } from "../../shared/Notice";
 import { SavedReceipt, useSavedReceipt } from "../../shared/SavedReceipt";
 import { ProjectPage } from "../../shared/ScreenLayout";
@@ -14,22 +16,22 @@ import { useApi } from "../../shell/api-context";
 import { useProject } from "../../shell/project-context";
 import { useSignedInUser } from "../../shell/user-context";
 import { ProjectFields } from "./ProjectFields";
-import {
-  DraftFeedback,
-  aborted,
-  useEditorDraft,
-  visibleError,
-} from "./editor-draft";
+import { visibleError } from "./editor-draft";
 import { settingsKeys } from "./keys";
 import {
-  equal,
-  readChange,
-  SettingsConflict,
+  acceptedFields,
+  applyEdits,
+  conflictingFields,
+  fieldEdit,
+  hasText,
+  latestProject,
   settingsResource,
-  validProject,
+  tagsOf,
+  track,
+  withoutRevision,
   writeProject,
 } from "./settings-data";
-import type { ProjectFields as Values } from "./settings-data";
+import type { Edits, ProjectFields as Values } from "./settings-data";
 import styles from "./Settings.module.css";
 
 export function SettingsEditor({
@@ -49,27 +51,59 @@ export function SettingsEditor({
   const form = useId();
   const composing = useRef(false);
   const saving = useRef(false);
-  const receipt = useSavedReceipt();
-  const editor = useEditorDraft(
-    store,
-    { accountId, projectId: id, resource: settingsResource, resourceId: id },
-    initial,
-    name,
-    (settled) => {
-      if (!saving.current) {
-        refresh();
-        if (settled) {
-          setFailed(undefined);
-          setConflict(undefined);
-          receipt.saved();
-        }
-      }
-    },
-  );
   const [pending, setPending] = useState(false);
-  const [failed, setFailed] = useState<unknown>();
-  const [conflict, setConflict] = useState<Values>();
+  const [discarding, setDiscarding] = useState(false);
   const [resetVersion, setResetVersion] = useState(0);
+  const receipt = useSavedReceipt();
+  const accepted = useRef<Partial<Values>>({});
+  const scope = useMemo(
+    () => ({
+      accountId,
+      projectId: id,
+      resource: settingsResource,
+      resourceId: id,
+    }),
+    [accountId, id],
+  );
+  const editor = useDraftedRecord<Edits<Values>, Values>({
+    store,
+    scope,
+    record: initial,
+    fields: track,
+    revision: withoutRevision,
+    title: () => name,
+    merge: applyEdits,
+    automatic: false,
+    load: () => latestProject(api, id),
+    async write(draft, compared) {
+      const confirmed = await writeProject(
+        api,
+        id,
+        draft.fields,
+        compared,
+        accepted.current,
+      );
+      accepted.current = {
+        ...accepted.current,
+        ...acceptedFields(draft.fields, confirmed),
+      };
+      return confirmed;
+    },
+    errorFields(error) {
+      const failure = visibleError(error);
+      return failure
+        ? fieldErrors(failure, i18n, [
+            ...Object.keys(initial),
+            "rigour.logic",
+            "rigour.setting",
+          ])
+        : {};
+    },
+    reviewUnknown: async () => "retry",
+    onSaved: refresh,
+  });
+  const value = applyEdits(editor.base, editor.values);
+  const conflict = editor.conflict === "deleted" ? undefined : editor.conflict;
   const labels = {
     name: t("project-settings:name"),
     writing_language: t("project-settings:language"),
@@ -81,48 +115,41 @@ export function SettingsEditor({
     logic: t("project-settings:logic"),
     setting: t("project-settings:setting"),
   };
-  const fields = Object.keys(labels) as (keyof Values)[];
-  const failure = visibleError(failed);
-  const errors = failure
-    ? fieldErrors(failure, i18n, [...fields, "rigour.logic", "rigour.setting"])
-    : {};
-  const message =
-    failure?.message ??
-    (failed instanceof Error &&
-    !(failed instanceof ApiError) &&
-    !aborted(failed)
-      ? t("drafts:actionFailed")
-      : undefined);
-  const ready = Boolean(editor.draft && validProject(editor.value) && !pending);
+  const validation: Record<string, string> = {};
+  if (!hasText(value.name, 200))
+    validation.name = t("project-settings:invalidName");
+  if (!hasText(value.writing_language, 255))
+    validation.writing_language = t("project-settings:invalidLanguage");
+  if (Array.from(value.theme).length > 4000)
+    validation.theme = t("project-settings:invalidTheme");
+  if (value.genres.includes("other") && !hasText(value.genre_other, 100))
+    validation.genre_other = t("project-settings:invalidOtherGenre");
+  if (
+    tagsOf(value.tags).length > 20 ||
+    tagsOf(value.tags).some((tag) => !hasText(tag, 50))
+  )
+    validation.tags = t("project-settings:invalidTags");
+  const errors = { ...editor.errors, ...validation };
+  const ready = Boolean(
+    editor.draft && !Object.keys(validation).length && !pending,
+  );
 
   function refresh() {
     void cache.invalidateQueries({ queryKey: keys.project(id) });
     void cache.invalidateQueries({ queryKey: keys.projects });
     void cache.invalidateQueries({ queryKey: settingsKeys.document(id) });
+    receipt.saved();
   }
 
   async function save(compared?: Values) {
-    const draft = editor.draft;
-    if (!draft || !ready || composing.current || saving.current) return;
+    if ((!ready && !compared) || composing.current || saving.current) return;
     saving.current = true;
     setPending(true);
-    setFailed(undefined);
     try {
-      let confirmed = editor.value;
-      await store.save(draft, async () => {
-        confirmed = await writeProject(api, id, readChange(draft), compared);
-      });
-      editor.confirm(confirmed);
-      setConflict(undefined);
-      receipt.saved();
-    } catch (error) {
-      if (error instanceof SettingsConflict) setConflict(error.latest);
-      else if (!compared) setFailed(error);
-      if (compared) throw error;
+      await editor.save(true, compared);
     } finally {
       saving.current = false;
       setPending(false);
-      refresh();
     }
   }
 
@@ -152,6 +179,11 @@ export function SettingsEditor({
             </span>
           ) : (
             <SavedReceipt revision={receipt.revision} />
+          )}
+          {editor.draft && (
+            <QuietAction onClick={() => setDiscarding(true)} disabled={pending}>
+              {t("project-settings:discard")}
+            </QuietAction>
           )}
           <PrimaryAction type="submit" form={form} disabled={!ready}>
             {t("project-settings:saveSettings")}
@@ -195,44 +227,66 @@ export function SettingsEditor({
             }
           }}
         >
-          <DraftFeedback
-            editor={editor}
-            busy={pending}
-            failureMessage={
-              failed ? undefined : t("project-settings:settingsPaused")
-            }
-          />
+          {!editor.draft && (
+            <DraftRecovery
+              candidates={editor.candidates}
+              currentTab={store.tabId}
+              owner={editor.owner}
+              openDraft={editor.openDraft}
+              discardSource={editor.discardSource}
+            />
+          )}
+          {!editor.stored && (
+            <Notice tone="warning">
+              {t("project-settings:localDraftFailed")}
+            </Notice>
+          )}
           <ProjectFields
             key={resetVersion}
-            value={editor.value}
+            value={value}
             update={(field, next) => {
-              editor.write({ ...editor.value, [field]: next });
+              editor.update(
+                field,
+                fieldEdit(editor.base, editor.draft?.fields, field, next),
+              );
               receipt.clear();
-              setFailed(undefined);
             }}
             errors={errors}
-            disabled={pending}
           />
-          {message && !Object.keys(errors).length && (
-            <Notice tone="warning">{message}</Notice>
-          )}
+          {editor.status.state === "failed" &&
+            !Object.values(errors).some(Boolean) && (
+              <Notice tone="warning">{editor.status.reason}</Notice>
+            )}
           <p className={styles.note}>{t("project-settings:simultaneous")}</p>
         </form>
         <div className={styles.ruleColumn}>{rules}</div>
       </div>
+      <ConfirmDraftDiscard
+        open={discarding}
+        onOpenChange={setDiscarding}
+        onDiscard={() => {
+          if (!editor.discard()) return false;
+          setResetVersion((version) => version + 1);
+          receipt.clear();
+        }}
+      />
       {conflict && (
         <ConflictDialog
-          fields={fields
-            .filter((field) => !equal(editor.value[field], conflict[field]))
-            .map((field) => ({
-              label: labels[field],
-              mine: compareLabel(editor.value, field),
-              current: compareLabel(conflict, field),
-            }))}
-          onClose={() => setConflict(undefined)}
+          fields={conflictingFields(
+            conflict,
+            editor.draft?.fields ?? {},
+            undefined,
+            accepted.current,
+          ).map((field) => ({
+            label: labels[field],
+            mine: compareLabel(value, field),
+            current: compareLabel(conflict, field),
+          }))}
+          onClose={() => editor.setConflict(undefined)}
           keepCurrent={() => {
             if (!editor.discard(conflict))
               throw new Error("Draft could not be discarded");
+            editor.setConflict(undefined);
             setResetVersion((version) => version + 1);
           }}
           keepMine={() => save(conflict)}
