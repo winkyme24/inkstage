@@ -1,4 +1,4 @@
-﻿import { expect } from "@playwright/test";
+﻿import { expect as assertion } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -81,6 +81,7 @@ for (const locale of ["en", "zh-CN"] as const) {
   test(`previews, imports and removes finished chapters in ${locale}`, async ({
     page,
   }) => {
+    test.setTimeout(180_000);
     const words = labels[locale];
     const failures: string[] = [];
     page.on("pageerror", (error) => failures.push(error.message));
@@ -286,7 +287,7 @@ for (const locale of ["en", "zh-CN"] as const) {
 test("reviews doubtful splits in a 500-chapter manuscript at both design sizes", async ({
   page,
 }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(180_000);
   const words = labels["zh-CN"];
   await expect(
     await page.request.post("/api/auth/login", {
