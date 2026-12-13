@@ -468,7 +468,7 @@ it("creates and edits a scoped rule, keeps the server order, and deletes and res
   await userEvent.click(await screen.findByRole("button", { name: "Restore" }));
   expect(await screen.findByText("No recently deleted rules")).toBeVisible();
   expect(
-    screen.getByRole("heading", { name: "Recently deleted", exact: true }),
+    screen.getByRole("heading", { name: /^Recently deleted$/u }),
   ).toHaveFocus();
   await userEvent.click(screen.getByRole("link", { name: "Back to rules" }));
   try {
