@@ -2853,9 +2853,7 @@
         "additionalProperties": false,
         "properties": {
           "kind": {
-            "const": "gap",
-            "title": "Kind",
-            "type": "string"
+            "$ref": "#/components/schemas/FindingGapKind"
           },
           "placement": {
             "$ref": "#/components/schemas/FindingGapPlacement"
@@ -2873,6 +2871,10 @@
         ],
         "title": "FindingGap",
         "type": "object"
+      },
+      "FindingGapKind": {
+        "const": "gap",
+        "type": "string"
       },
       "FindingGapPlacement": {
         "additionalProperties": false,
@@ -2921,9 +2923,7 @@
         "additionalProperties": false,
         "properties": {
           "kind": {
-            "const": "rule",
-            "title": "Kind",
-            "type": "string"
+            "$ref": "#/components/schemas/FindingRuleKind"
           },
           "text": {
             "$ref": "#/components/schemas/TrimmedText",
@@ -2937,6 +2937,10 @@
         ],
         "title": "FindingRule",
         "type": "object"
+      },
+      "FindingRuleKind": {
+        "const": "rule",
+        "type": "string"
       },
       "FindingSeverity": {
         "enum": [

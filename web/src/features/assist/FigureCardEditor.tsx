@@ -314,11 +314,9 @@ function ExistingTies({
           <div key={index} className={styles.figureReadRow}>
             <dt lang={language}>
               {byId.get(id)?.data?.name ??
-                t(
-                  byId.get(id)?.isPending
-                    ? "common:loading"
-                    : "assist:unknownEffect",
-                )}
+                (byId.get(id)?.isPending
+                  ? t("common:loading")
+                  : t("assist:unknownEffect"))}
             </dt>
             <dd lang={language}>{label}</dd>
           </div>

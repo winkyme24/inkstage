@@ -169,19 +169,6 @@ export function AdoptOption(props: Options) {
       readOnly
     />
   );
-  const controls = (
-    <ItemControls
-      projectId={projectId}
-      item={entry ? { ...item, adoption_id: entry } : item}
-      title={props.title}
-      ideaText={ideaText(
-        item,
-        props.title,
-        draft.fields.nodes,
-        localCard ?? props.figureCard,
-      )}
-    />
-  );
   const receipt = accepted?.id === entry ? accepted : undefined;
   const written = useQuery({
     queryKey: outlineKeys.contents(projectId),
@@ -203,6 +190,7 @@ export function AdoptOption(props: Options) {
   useEffect(() => {
     if (receiptId) receiptFocus.current?.focus();
   }, [receiptId]);
+  let readOnlyBody: ReactNode;
   if (entry && draft.ready) {
     const all = written.data ? outlineIndex(written.data) : undefined;
     const saved =
@@ -225,7 +213,7 @@ export function AdoptOption(props: Options) {
     const displayed = different
       ? comparison
       : (local ?? actual ?? (receipt?.elsewhere ? original : undefined));
-    return (
+    readOnlyBody = (
       <>
         <Notice
           tone={
@@ -271,21 +259,18 @@ export function AdoptOption(props: Options) {
             retry={() => void written.refetch()}
           />
         )}
-        {controls}
       </>
     );
-  }
-  if (active.isPending || !draft.ready)
-    return (
+  } else if (active.isPending || !draft.ready) {
+    readOnlyBody = (
       <>
         {readOnly}
         {cardDraft}
         <LoadingState />
-        {controls}
       </>
     );
-  if (active.error && !active.data) {
-    return (
+  } else if (active.error && !active.data) {
+    readOnlyBody = (
       <>
         {draft.fields.nodes ? (
           <WrittenNodes nodes={draft.fields.nodes} language={props.language} />
@@ -297,16 +282,14 @@ export function AdoptOption(props: Options) {
           retry={() => void active.refetch()}
         />
         {cardDraft}
-        {controls}
       </>
     );
-  }
-  if (
+  } else if (
     !props.original.length ||
     (run.tool === "enrich_cast" && !props.figureCard) ||
     (!adoptionLanding(run, index, false) && !draft.changed && !draft.other)
   )
-    return (
+    readOnlyBody = (
       <>
         {readOnly}
         <p>
@@ -314,14 +297,15 @@ export function AdoptOption(props: Options) {
             ? t("assist:optionNoLanding")
             : t("assist:placeUnavailable")}
         </p>
-        {controls}
       </>
     );
   return (
     <AdoptionEditor
       {...props}
+      item={entry ? { ...item, adoption_id: entry } : item}
       draft={draft}
       cardDraft={cardDraft}
+      readOnlyBody={readOnlyBody}
       restoreFocus={() => receiptFocus.current}
       complete={(receipt) =>
         setAccepted({ ...receipt, at: active.dataUpdatedAt })
@@ -342,12 +326,14 @@ function AdoptionEditor({
   figureCard,
   figureTies,
   cardDraft,
+  readOnlyBody,
   draft,
   restoreFocus,
   complete,
 }: Options & {
   draft: ReturnType<typeof useHelpDraft<AdoptionDraft>>;
   cardDraft?: ReactNode;
+  readOnlyBody?: ReactNode;
   restoreFocus: () => HTMLElement | null;
   complete: (receipt: Receipt) => void;
 }) {
@@ -377,7 +363,12 @@ function AdoptionEditor({
           (id): id is string => typeof id === "string",
         )
       : [];
-  const matches = useFigureMatches(projectId, card, refusedCards);
+  const editing = !readOnlyBody;
+  const matches = useFigureMatches(
+    projectId,
+    editing ? card : undefined,
+    refusedCards,
+  );
   const existing = matches.data?.find(({ id }) => chosen === id);
   const cardBlocked = Boolean(
     card &&
@@ -498,82 +489,88 @@ function AdoptionEditor({
   const issue = issueContent && <Notice tone="warning">{issueContent}</Notice>;
   return (
     <>
-      <div className={styles.columns}>
-        <section>
-          <h3 className={styles.heading}>
-            {t("assist:writingNodes", { count })}
-          </h3>
-          {landing ? (
-            <Placement landing={landing} language={language} />
-          ) : (
-            <p>{t("assist:placeUnavailable")}</p>
-          )}
-          <fieldset className={styles.editor} disabled={!draft.ready}>
-            <AdoptNodes
-              nodes={nodes}
-              originals={baseline}
-              projectId={projectId}
-              language={language}
-              figureName={existing?.name ?? card?.name}
-              change={(nodes) => draft.change({ nodes })}
-            />
-            {selectionFromRun(run.anchor).kind === "node" && (
-              <label>
-                <input
-                  type="checkbox"
-                  checked={fixAnchor}
-                  onChange={(event) =>
-                    draft.change({ fixAnchor: event.target.checked })
-                  }
-                />{" "}
-                {t("assist:fixAnchor")}
-              </label>
-            )}
-          </fieldset>
-          {draft.other && (
-            <p>
-              {t("assist:otherDraft")}{" "}
-              <QuietAction onClick={draft.recover}>
-                {t("assist:recover")}
-              </QuietAction>
-            </p>
-          )}
-          {!draft.stored && (
-            <Notice tone="warning">{t("assist:storageFailed")}</Notice>
-          )}
-          {blocked && (
-            <Notice tone="warning">{t("assist:adoptionAnchorHelp")}</Notice>
-          )}
-          {!valid && <p>{t("assist:invalidAdoptionDraft")}</p>}
-        </section>
-        {reasons}
-      </div>
-      {cardDraft}
+      {readOnlyBody ?? (
+        <>
+          <div className={styles.columns}>
+            <section>
+              <h3 className={styles.heading}>
+                {t("assist:writingNodes", { count })}
+              </h3>
+              {landing ? (
+                <Placement landing={landing} language={language} />
+              ) : (
+                <p>{t("assist:placeUnavailable")}</p>
+              )}
+              <fieldset className={styles.editor} disabled={!draft.ready}>
+                <AdoptNodes
+                  nodes={nodes}
+                  originals={baseline}
+                  projectId={projectId}
+                  language={language}
+                  figureName={existing?.name ?? card?.name}
+                  change={(nodes) => draft.change({ nodes })}
+                />
+                {selectionFromRun(run.anchor).kind === "node" && (
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={fixAnchor}
+                      onChange={(event) =>
+                        draft.change({ fixAnchor: event.target.checked })
+                      }
+                    />{" "}
+                    {t("assist:fixAnchor")}
+                  </label>
+                )}
+              </fieldset>
+              {draft.other && (
+                <p>
+                  {t("assist:otherDraft")}{" "}
+                  <QuietAction onClick={draft.recover}>
+                    {t("assist:recover")}
+                  </QuietAction>
+                </p>
+              )}
+              {!draft.stored && (
+                <Notice tone="warning">{t("assist:storageFailed")}</Notice>
+              )}
+              {blocked && (
+                <Notice tone="warning">{t("assist:adoptionAnchorHelp")}</Notice>
+              )}
+              {!valid && <p>{t("assist:invalidAdoptionDraft")}</p>}
+            </section>
+            {reasons}
+          </div>
+          {cardDraft}
+        </>
+      )}
       <ItemControls
         projectId={projectId}
         item={item}
         title={title}
         ideaText={ideaText(item, title, draft.fields.nodes, card)}
         trailing={
-          <div className={styles.adoptActions}>
-            {draft.changed && (
-              <QuietAction onClick={() => setDiscarding(true)}>
-                {t("assist:discard")}
-              </QuietAction>
-            )}
-            <span>{t("assist:adoptionUndoHelp")}</span>
-            <PrimaryAction
-              className={styles.adoptButton}
-              disabled={!draft.ready || !valid || !landing || blocked}
-              onClick={() => void openConfirmation()}
-            >
-              <span aria-hidden="true">✓</span>
-              {t("assist:adopt")}
-            </PrimaryAction>
-          </div>
+          editing && (
+            <div className={styles.adoptActions}>
+              {draft.changed && (
+                <QuietAction onClick={() => setDiscarding(true)}>
+                  {t("assist:discard")}
+                </QuietAction>
+              )}
+              <span>{t("assist:adoptionUndoHelp")}</span>
+              <PrimaryAction
+                className={styles.adoptButton}
+                disabled={!draft.ready || !valid || !landing || blocked}
+                onClick={() => void openConfirmation()}
+              >
+                <span aria-hidden="true">✓</span>
+                {t("assist:adopt")}
+              </PrimaryAction>
+            </div>
+          )
         }
       />
-      {confirm && (
+      {editing && confirm && (
         <ConfirmDialog
           open
           wide={Boolean(card)}
@@ -677,7 +674,7 @@ function AdoptionEditor({
           )}
         </ConfirmDialog>
       )}
-      {discarding && (
+      {editing && discarding && (
         <ConfirmDialog
           open
           destructive

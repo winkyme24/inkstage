@@ -2076,6 +2076,8 @@ export interface components {
             placement: components["schemas"]["FindingGapPlacement"];
             text: components["schemas"]["TrimmedText"];
         };
+        /** @constant */
+        FindingGapKind: "gap";
         /** FindingGapPlacement */
         FindingGapPlacement: {
             /** After Id */
@@ -2094,6 +2096,8 @@ export interface components {
             kind: "rule";
             text: components["schemas"]["TrimmedText"];
         };
+        /** @constant */
+        FindingRuleKind: "rule";
         /** @enum {string} */
         FindingSeverity: "hard" | "soft" | "minor";
         /** @enum {string} */

@@ -14,6 +14,8 @@ from app.services.project_data import ProjectRuleCreate
 from app.services.projects import ProjectChildRepository
 
 type TrimmedText = Annotated[UserText, StringConstraints(strip_whitespace=True)]
+type FindingGapKind = Literal["gap"]
+type FindingRuleKind = Literal["rule"]
 
 
 class FindingGapPlacement(Placement):
@@ -21,13 +23,13 @@ class FindingGapPlacement(Placement):
 
 
 class FindingGap(Fields):
-    kind: Literal["gap"]
+    kind: FindingGapKind
     text: Annotated[TrimmedText, Field(min_length=1, max_length=200)]
     placement: FindingGapPlacement
 
 
 class FindingRule(Fields):
-    kind: Literal["rule"]
+    kind: FindingRuleKind
     text: Annotated[TrimmedText, Field(min_length=1, max_length=500)]
 
 

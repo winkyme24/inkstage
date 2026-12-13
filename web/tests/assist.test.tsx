@@ -638,3 +638,55 @@ it.each(viewCases)(
     }
   },
 );
+
+it("keeps an open idea dialog and its text when a cast result finishes loading", async () => {
+  mount();
+  const run = runDetail(project.id, {
+    id: "loading-cast",
+    tool: "enrich_cast",
+    items: [
+      item("loading-cast", {
+        content: {
+          ...viewCases[0]!.content,
+          cards: [{ kind: "character", name: "The night keeper" }],
+        },
+      }),
+    ],
+  });
+  let finish!: () => void;
+  const loaded = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  server.use(
+    http.get(runsPath + "/" + run.id, () => HttpResponse.json(run)),
+    http.get(url("/api/projects/" + project.id + "/entities"), () =>
+      HttpResponse.json<Schema["EntityOutput"][]>([]),
+    ),
+    http.get(
+      url("/api/projects/" + project.id + "/assist/adoptions"),
+      async () => {
+        await loaded;
+        return HttpResponse.json<Schema["AdoptionEntry"][]>([]);
+      },
+    ),
+  );
+  const user = userEvent.setup();
+  try {
+    await renderWithProviders({ path: root + "?run=" + run.id });
+    await user.click(
+      await screen.findByRole("button", { name: "Send to the idea pool" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    const text = within(dialog).getByRole("textbox", { name: "Idea text" });
+    await waitFor(() => expect(text).toBeEnabled());
+    await user.clear(text);
+    await user.type(text, "A bridge keeper");
+    finish();
+    await screen.findByText("Adopt", { exact: true });
+    expect(screen.getByRole("dialog")).toBe(dialog);
+    await user.type(text, " in the rain.");
+    expect(text).toHaveValue("A bridge keeper in the rain.");
+  } finally {
+    finish();
+  }
+});

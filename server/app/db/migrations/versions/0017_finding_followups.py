@@ -18,6 +18,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    with op.batch_alter_table("assist_items") as batch:
-        batch.drop_column("finding_rule_created")
-        batch.drop_column("finding_gap_created")
+    # Both columns are independent. Keep the referenced parent table in place.
+    op.drop_column("assist_items", "finding_rule_created")
+    op.drop_column("assist_items", "finding_gap_created")

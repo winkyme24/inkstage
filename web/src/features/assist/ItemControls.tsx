@@ -508,11 +508,11 @@ function SendIdea({
     <ConfirmDialog
       open
       title={t("assist:sendIdea")}
-      description={t(
+      description={
         item.kind === "finding"
-          ? "assist:sendFindingIdeaHelp"
-          : "assist:sendIdeaHelp",
-      )}
+          ? t("assist:sendFindingIdeaHelp")
+          : t("assist:sendIdeaHelp")
+      }
       confirmLabel={t("assist:sendIdea")}
       confirmDisabled={unknown || dismissFailed || tooLong}
       onOpenChange={(open) => {

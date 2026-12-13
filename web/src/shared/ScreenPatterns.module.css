@@ -886,8 +886,8 @@
 .dialog[data-scroll-body="true"] {
   display: flex;
   flex-direction: column;
-  inline-size: min(890px, calc(100vw - var(--space-4) * 2));
-  max-block-size: calc(100dvh - 64px);
+  inline-size: var(--pattern-dialog-wide);
+  max-block-size: var(--pattern-dialog-height);
   overflow: hidden;
 }
 
