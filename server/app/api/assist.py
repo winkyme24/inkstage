@@ -7,12 +7,12 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
-from app.ai.metering import load_usage, summary_total
 from app.ai.types import Tier
+from app.ai.usage_totals import CostTotals, action_cost_totals
 from app.api.outline import TreeNode, tree_node
 from app.core.auth import CurrentUser
 from app.core.errors import error_message
-from app.db.models import AssistAdoption, AssistItem, AssistRun, ModelCall
+from app.db.models import AssistAdoption, AssistItem, AssistRun
 from app.db.session import SessionDependency
 from app.services.assist.adoption import Adoption, adopt_item
 from app.services.assist.adoption_records import project_adoptions
@@ -172,11 +172,28 @@ class RunOutput(BaseModel):
         return cls.model_validate(values)
 
 
-class RunDetail(RunOutput):
-    items: list[ItemOutput]
+class RunWithCost(RunOutput):
     cost_usd: str | None
     known_cost_usd: str
     unknown_cost_calls: int
+
+
+class RunDetail(RunWithCost):
+    items: list[ItemOutput]
+
+
+class RunListEntry(RunWithCost):
+    anchor_title: str | None
+
+
+def anchor_node_id(run: AssistRun) -> UUID | None:
+    value = run.anchor.get("node_id")
+    if isinstance(value, str):
+        try:
+            return UUID(value)
+        except ValueError:
+            return None
+    return None
 
 
 def service(request: Request) -> AssistService:
@@ -217,8 +234,8 @@ async def list_runs(
     session_id: UUID | None = None,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
-) -> list[RunOutput]:
-    await project_repository(session, user.id).get(project_id)
+) -> list[RunListEntry]:
+    project = await project_repository(session, user.id).get(project_id)
     filters: list[ColumnElement[bool]] = []
     if tool is not None:
         filters.append(AssistRun.tool == tool)
@@ -229,7 +246,23 @@ async def list_runs(
     rows = await project_runs(session, user.id, project_id).list(
         limit=limit, offset=offset, newest_first=True, extra=tuple(filters)
     )
-    return [RunOutput.from_run(row, request) for row in rows]
+    costs = await action_cost_totals(session, user.id, [row.action_id for row in rows])
+    anchors = {row.id: anchor_node_id(row) for row in rows}
+    titles = await OutlineStore(session, project).node_titles(
+        {node_id for node_id in anchors.values() if node_id is not None}
+    )
+    return [
+        RunListEntry.model_validate(
+            {
+                **RunOutput.from_run(row, request).model_dump(),
+                **costs.get(row.action_id, CostTotals()).fields(),
+                "anchor_title": titles.get(node_id)
+                if (node_id := anchors[row.id])
+                else None,
+            }
+        )
+        for row in rows
+    ]
 
 
 @router.get("/{run_id}")
@@ -244,11 +277,11 @@ async def show(
     items = await run_items(session, run).list(
         limit=None, order_by=(AssistItem.position.asc(),)
     )
-    records = await load_usage(session, user.id, ModelCall.action_id == run.action_id)
+    costs = await action_cost_totals(session, user.id, [run.action_id])
     return RunDetail.model_validate(
         {
             **RunOutput.from_run(run, request).model_dump(),
-            **summary_total(records),
+            **costs.get(run.action_id, CostTotals()).fields(),
             "items": await item_outputs(session, run, items),
         }
     )

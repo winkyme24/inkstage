@@ -187,7 +187,9 @@ async def test_playground_metering_and_no_content_leaks(
     ).json()
     assert summary == {
         "month": month,
-        "credentials": [{**costs, "credential_id": str(key)}],
+        "known_cost_usd": "0.000000004",
+        "unknown_cost_calls": 0,
+        "credentials": [{**costs, "credential_id": str(key), "label": "anthropic"}],
         "models": [{**costs, "provider": "anthropic", "model": "sample"}],
     }
     async with engine.connect() as connection:
@@ -436,6 +438,7 @@ async def test_cap_uses_utc_completion_month(
     assert summary.json()["credentials"] == [
         {
             "credential_id": str(credential_id),
+            "label": "anthropic",
             "call_count": 1,
             "cost_usd": "0.000000004",
             "known_cost_usd": "0.000000004",

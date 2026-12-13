@@ -11,15 +11,16 @@ from app.ai.metering import (
     CallUsage,
     actions,
     load_usage,
-    monthly_usage,
     summary_total,
     usd,
 )
 from app.ai.types import Unit
+from app.ai.usage_totals import monthly_cost_totals
 from app.core.auth import CurrentUser
 from app.core.errors import AppError
 from app.db.models import Action, ModelCall
 from app.db.session import SessionDependency
+from app.db.types import nusd_to_usd_str
 
 router = APIRouter(prefix="/api/me/usage")
 type ActionStatus = Literal["running", "succeeded", "failed", "interrupted"]
@@ -76,6 +77,7 @@ class UsageActionDetail(UsageAction):
 
 class CredentialUsage(CostSummary):
     credential_id: UUID
+    label: str
 
 
 class ModelUsage(CostSummary):
@@ -85,6 +87,8 @@ class ModelUsage(CostSummary):
 
 class MonthlyUsage(BaseModel):
     month: str
+    known_cost_usd: str
+    unknown_cost_calls: int
     credentials: list[CredentialUsage]
     models: list[ModelUsage]
 
@@ -173,7 +177,7 @@ async def summary(
     try:
         year, number = map(int, month.split("-"))
         when = datetime(year, number, 1, tzinfo=UTC)
-        records = await monthly_usage(session, user.id, when)
+        totals = await monthly_cost_totals(session, user.id, when)
     except (ValueError, OverflowError):
         raise AppError(
             "validation_failed",
@@ -182,20 +186,26 @@ async def summary(
                 "errors": [{"field": "query.month", "type": "invalid_month"}],
             },
         ) from None
-    by_credential: dict[UUID, list[CallUsage]] = defaultdict(list)
-    by_model: dict[tuple[str, str], list[CallUsage]] = defaultdict(list)
-    for record in records:
-        row = record.call
-        by_credential[row.credential_id].append(record)
-        by_model[row.provider, row.model].append(record)
     return {
         "month": month,
+        "known_cost_usd": nusd_to_usd_str(totals.total.known_nusd),
+        "unknown_cost_calls": totals.total.unknown_cost_calls,
         "credentials": [
-            {"credential_id": identifier, **summary_total(group)}
-            for identifier, group in by_credential.items()
+            {
+                "credential_id": identifier,
+                "label": totals.labels[identifier],
+                "call_count": cost.call_count,
+                **cost.fields(),
+            }
+            for identifier, cost in totals.credentials.items()
         ],
         "models": [
-            {"provider": provider, "model": model, **summary_total(group)}
-            for (provider, model), group in by_model.items()
+            {
+                "provider": provider,
+                "model": model,
+                "call_count": cost.call_count,
+                **cost.fields(),
+            }
+            for (provider, model), cost in totals.models.items()
         ],
     }

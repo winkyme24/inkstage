@@ -105,6 +105,17 @@ class OutlineStore:
     async def get(self, node_id: UUID) -> OutlineNode:
         return await self._nodes.get(node_id)
 
+    async def node_titles(self, ids: set[UUID]) -> dict[UUID, str]:
+        if not ids:
+            return {}
+        statement = self._nodes.select_visible(
+            OutlineNode.id.in_(ids)
+        ).with_only_columns(OutlineNode.id, OutlineNode.title)
+        return {
+            identifier: title
+            for identifier, title in await self._nodes.session.execute(statement)
+        }
+
     async def _for_edit(self, node_id: UUID, revision: int | None) -> OutlineNode:
         self._require_lock()
         node = await self.get(node_id)

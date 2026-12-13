@@ -1,0 +1,197 @@
+from dataclasses import dataclass
+from datetime import datetime
+from typing import TypedDict
+from uuid import UUID
+
+from sqlalchemy import BigInteger, Integer, and_, case, func, literal, select, true
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
+from sqlalchemy.sql.selectable import Subquery
+
+from app.ai.metering import calls, month_bounds, usage
+from app.core.ownership import OwnedRepository
+from app.db.models import Credential, ModelCall, UsageEvent
+from app.db.types import nusd_to_usd_str
+
+
+class CostFields(TypedDict):
+    cost_usd: str | None
+    known_cost_usd: str
+    unknown_cost_calls: int
+
+
+@dataclass(frozen=True)
+class CostTotals:
+    call_count: int = 0
+    known_nusd: int = 0
+    unknown_cost_calls: int = 0
+
+    def __add__(self, other: "CostTotals") -> "CostTotals":
+        return CostTotals(
+            self.call_count + other.call_count,
+            self.known_nusd + other.known_nusd,
+            self.unknown_cost_calls + other.unknown_cost_calls,
+        )
+
+    def fields(self) -> CostFields:
+        known = nusd_to_usd_str(self.known_nusd)
+        return {
+            "cost_usd": known if self.unknown_cost_calls == 0 else None,
+            "known_cost_usd": known,
+            "unknown_cost_calls": self.unknown_cost_calls,
+        }
+
+
+@dataclass(frozen=True)
+class MonthlyTotals:
+    total: CostTotals
+    credentials: dict[UUID, CostTotals]
+    models: dict[tuple[str, str], CostTotals]
+    labels: dict[UUID, str]
+
+
+WORD_BITS = 32
+# A call has at most four billable lines. A bucket of 2**28 calls keeps
+# even the sum of the unsigned low words within SQLite's signed BIGINT.
+BUCKET_BITS = 28
+
+
+def _call_costs(
+    session: AsyncSession, owner: UUID, *filters: ColumnElement[bool]
+) -> Subquery:
+    position = func.row_number().over(order_by=(ModelCall.created_at, ModelCall.id))
+    selected = (
+        calls(session, owner)
+        .select_visible(*filters)
+        .with_only_columns(
+            ModelCall.id,
+            ModelCall.action_id,
+            ModelCall.credential_id,
+            ModelCall.provider,
+            ModelCall.model,
+            ModelCall.usage_complete,
+            position.label("position"),
+        )
+        .subquery()
+    )
+    lines = (
+        usage(session, owner)
+        .select_visible()
+        .with_only_columns(UsageEvent.id, UsageEvent.call_id, UsageEvent.cost_nusd)
+        .subquery()
+    )
+    cost = lines.c.cost_nusd
+    call = selected.c
+    return (
+        select(
+            call.action_id,
+            call.credential_id,
+            call.provider,
+            call.model,
+            call.position,
+            func.coalesce(
+                func.sum(cost.bitwise_rshift(literal(WORD_BITS, Integer))), 0
+            ).label("high"),
+            func.coalesce(
+                func.sum(cost.bitwise_and(literal(2**WORD_BITS - 1, BigInteger))), 0
+            ).label("low"),
+            and_(
+                call.usage_complete,
+                func.count(lines.c.id) == func.count(cost),
+            ).label("known"),
+        )
+        .select_from(selected.outerjoin(lines, lines.c.call_id == call.id))
+        .group_by(
+            call.id,
+            call.action_id,
+            call.credential_id,
+            call.provider,
+            call.model,
+            call.position,
+            call.usage_complete,
+        )
+        .subquery()
+    )
+
+
+async def _group_totals(
+    session: AsyncSession, call_costs: Subquery, *groups: ColumnElement[object]
+) -> dict[tuple[object, ...], CostTotals]:
+    call = call_costs.c
+    bucket = call.position.bitwise_rshift(literal(BUCKET_BITS, Integer))
+    # Both inputs to call_costs come from owner-scoped repositories.
+    statement = (
+        select(
+            *groups,
+            func.count().label("calls"),
+            func.sum(case((call.known, call.high), else_=0)).label("high"),
+            func.sum(case((call.known, call.low), else_=0)).label("low"),
+            func.sum(case((call.known, 0), else_=1)).label("unknown"),
+        )
+        .select_from(call_costs)
+        .group_by(*groups, bucket)
+        .order_by(func.min(call.position))
+        .execution_options(owner_scope=True)
+    )
+    totals: dict[tuple[object, ...], CostTotals] = {}
+    for row in (await session.execute(statement)).mappings():
+        group = tuple(row[column] for column in groups)
+        partial = CostTotals(
+            int(row["calls"]),
+            (int(row["high"]) << WORD_BITS) + int(row["low"]),
+            int(row["unknown"]),
+        )
+        totals[group] = totals.get(group, CostTotals()) + partial
+    return totals
+
+
+async def action_cost_totals(
+    session: AsyncSession, owner: UUID, action_ids: list[UUID]
+) -> dict[UUID, CostTotals]:
+    if not action_ids:
+        return {}
+    costs = _call_costs(session, owner, ModelCall.action_id.in_(action_ids))
+    totals = await _group_totals(session, costs, costs.c.action_id)
+    by_action: dict[UUID, CostTotals] = {}
+    for (action,), total in totals.items():
+        assert isinstance(action, UUID)
+        by_action[action] = total
+    return by_action
+
+
+async def monthly_cost_totals(
+    session: AsyncSession, owner: UUID, when: datetime
+) -> MonthlyTotals:
+    start, end = month_bounds(when)
+    costs = _call_costs(
+        session, owner, ModelCall.created_at >= start, ModelCall.created_at < end
+    )
+    # Group by the finest grain once, then combine the disjoint SQL subtotals.
+    groups = await _group_totals(
+        session, costs, costs.c.credential_id, costs.c.provider, costs.c.model
+    )
+    total = CostTotals()
+    credentials: dict[UUID, CostTotals] = {}
+    models: dict[tuple[str, str], CostTotals] = {}
+    for (credential, provider, model), subtotal in groups.items():
+        assert isinstance(credential, UUID)
+        assert isinstance(provider, str) and isinstance(model, str)
+        total += subtotal
+        credentials[credential] = credentials.get(credential, CostTotals()) + subtotal
+        key = (provider, model)
+        models[key] = models.get(key, CostTotals()) + subtotal
+
+    # Revocation retains the row for usage history. Project only the label.
+    repository = OwnedRepository(session, Credential, owner, true())
+    labels: dict[UUID, str] = {}
+    identifiers = list(credentials)
+    for start_index in range(0, len(identifiers), 400):
+        batch = identifiers[start_index : start_index + 400]
+        statement = repository.select_visible(
+            Credential.id.in_(batch)
+        ).with_only_columns(Credential.id, Credential.label)
+        labels.update(
+            (identifier, label)
+            for identifier, label in await session.execute(statement)
+        )
+    return MonthlyTotals(total, credentials, models, labels)

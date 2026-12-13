@@ -3,7 +3,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from uuid import UUID
 
-from sqlalchemy import ForeignKey, Uuid, event, insert, inspect, select, update
+from sqlalchemy import ForeignKey, Select, Uuid, event, insert, inspect, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, ORMExecuteState, Session, mapped_column
 from sqlalchemy.sql import visitors
@@ -106,13 +106,20 @@ class OwnedRepository[Model: OwnedMixin]:
         self.filters = (model.owner_id == owner_id, visible)
 
     async def get(self, identifier: UUID, *, for_update: bool = False) -> Model:
-        statement = select(self.model).where(*self.filters, self.model.id == identifier)
+        statement = self.select_visible(self.model.id == identifier)
         if for_update:
             statement = statement.with_for_update()
-        row = await self.session.scalar(statement.execution_options(owner_scope=True))
+        row = await self.session.scalar(statement)
         if row is None:
             raise AppError("not_found", 404)
         return row
+
+    def select_visible(self, *extra: ColumnElement[bool]) -> Select[Model]:
+        return (
+            select(self.model)
+            .where(*self.filters, *extra)
+            .execution_options(owner_scope=True)
+        )
 
     async def list(
         self,
@@ -130,12 +137,10 @@ class OwnedRepository[Model: OwnedMixin]:
             else (created_at.asc(), identifier.asc())
         )
         rows = await self.session.scalars(
-            select(self.model)
-            .where(*self.filters, *extra)
+            self.select_visible(*extra)
             .order_by(*(order_by or order))
             .offset(offset)
             .limit(limit)
-            .execution_options(owner_scope=True)
         )
         return list(rows)
 
