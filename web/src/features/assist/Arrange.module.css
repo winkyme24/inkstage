@@ -64,6 +64,37 @@
   color: var(--color-error-text);
 }
 
+.changeSummary {
+  margin-block: var(--space-3);
+  border-inline-start: var(--border-tree-current-in-range) solid
+    var(--color-field-marker);
+  padding-inline: var(--space-3);
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.changeSummary > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.changeSummary p {
+  margin-block: 0;
+}
+
+.choiceLink {
+  font-size: 14px;
+  text-underline-offset: var(--space-1);
+}
+
+.moveLabel {
+  margin-inline-start: var(--space-2);
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+
 @media (--breakpoint-stacked) {
   .comparison {
     grid-template-columns: minmax(0, 1fr);

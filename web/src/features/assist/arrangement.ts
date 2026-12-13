@@ -116,3 +116,12 @@ export function compareOrdering(
     titles,
   };
 }
+export function orderingCounts(moves: Iterable<Move>) {
+  let pieces = 0;
+  let gaps = 0;
+  for (const move of moves) {
+    if ("gap" in move) gaps++;
+    else pieces++;
+  }
+  return { pieces, gaps };
+}

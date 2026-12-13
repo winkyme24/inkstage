@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../api/errors";
@@ -12,7 +12,7 @@ import { useApi } from "../../shell/api-context";
 import { useSignedInUser } from "../../shell/user-context";
 import { outlineKeys } from "../outline/keys";
 import type { OutlineData } from "../outline/outline-data";
-import { compareOrdering, moveKey } from "./arrangement";
+import { compareOrdering, moveKey, orderingCounts } from "./arrangement";
 import type { Move, Ordering } from "./arrangement";
 import { refreshAdoption } from "./adoption-data";
 import type { NodeIndex } from "./adoption-data";
@@ -61,6 +61,8 @@ export function ArrangeResult({
   index,
   language,
   openAdoption,
+  startAgain,
+  onCounts,
 }: {
   projectId: string;
   run: Run;
@@ -68,11 +70,14 @@ export function ArrangeResult({
   index: NodeIndex;
   language: string;
   openAdoption: (id: string) => void;
+  startAgain?: () => void;
+  onCounts: (id: string, counts: ReturnType<typeof orderingCounts>) => void;
 }) {
   const { t } = useTranslation();
   const api = useApi();
   const cache = useQueryClient();
   const account = useSignedInUser();
+  const choices = useId();
   const ordering = item.content as Ordering;
   const proposals = ordering.moves ?? [];
   const draft = useHelpDraft<{ omitted: string[] }>(
@@ -113,6 +118,11 @@ export function ArrangeResult({
     () => compareOrdering(live, moves, run.manifest),
     [live, moves, run.manifest],
   );
+  const counts = useMemo(
+    () => orderingCounts(preview.placedMoves.values()),
+    [preview.placedMoves],
+  );
+  useEffect(() => onCounts(item.id, counts), [item.id, counts, onCounts]);
   const id =
     active.data?.[0]?.id ??
     (active.dataUpdatedAt <= (receipt?.readAt ?? 0) ? receipt?.id : undefined);
@@ -235,10 +245,10 @@ export function ArrangeResult({
     }
   }
 
-  const counts = moves.reduce(
-    (total, move) => total + Number("gap" in move),
-    0,
-  );
+  function omit(key: string) {
+    draft.change({ omitted: [...(omitted ?? []), key] });
+  }
+
   return (
     <>
       {id ? (
@@ -254,6 +264,52 @@ export function ArrangeResult({
         </Notice>
       ) : (
         <>
+          {(preview.refused.size > 0 || knownChanges.size > 0) && (
+            <section
+              className={styles.changeSummary}
+              aria-label={t("assist:arrangeChangedTitle")}
+            >
+              {moves
+                .filter((move) => preview.refused.has(moveKey(move)))
+                .map((move) => {
+                  const key = moveKey(move);
+                  return (
+                    <div key={key}>
+                      <p>
+                        <strong lang={language}>
+                          {"gap" in move ? move.title : name(key)}
+                        </strong>
+                        {" · "}
+                        {refusal(move)}
+                      </p>
+                      <QuietAction
+                        disabled={!draft.ready}
+                        onClick={() => omit(key)}
+                      >
+                        {t("assist:arrangeOmit")}
+                      </QuietAction>
+                    </div>
+                  );
+                })}
+              {[...knownChanges]
+                .filter((node) => !preview.refused.has(node))
+                .map((node) => (
+                  <p key={node}>
+                    <strong lang={language}>{name(node)}</strong>
+                    {" · "}
+                    {t("assist:arrangeDestinationChanged")}
+                  </p>
+                ))}
+              {startAgain && (
+                <QuietAction onClick={startAgain}>
+                  {t("assist:startAgain")}
+                </QuietAction>
+              )}
+            </section>
+          )}
+          <a className={styles.choiceLink} href={`#${choices}`}>
+            {t("assist:arrangeAdjust")} <span aria-hidden="true">↓</span>
+          </a>
           <div className={styles.comparison}>
             {[preview.before, preview.after].map((rows, column) => (
               <section key={column}>
@@ -272,8 +328,17 @@ export function ArrangeResult({
                         data-move={Boolean(move) || undefined}
                       >
                         <strong lang={language}>{title}</strong>
-                        {move && "gap" in move && (
-                          <span> · {t("assist:proposedGap")}</span>
+                        {move && (
+                          <span className={styles.moveLabel}>
+                            {"gap" in move
+                              ? t("assist:proposedGap")
+                              : t("assist:arrangePlaced")}
+                          </span>
+                        )}
+                        {column === 0 && knownChanges.has(rowId) && (
+                          <p className={styles.refusal}>
+                            {t("assist:arrangeDestinationChanged")}
+                          </p>
                         )}
                         {move && (
                           <p lang={language}>
@@ -289,7 +354,7 @@ export function ArrangeResult({
               </section>
             ))}
           </div>
-          <section className={styles.section}>
+          <section id={choices} tabIndex={-1} className={styles.section}>
             <h3>{t("assist:ordering")}</h3>
             <PagedRows
               rows={proposals}
@@ -422,8 +487,7 @@ export function ArrangeResult({
         >
           <p>
             {t("assist:arrangeEffects", {
-              pieces: moves.length - counts,
-              gaps: counts,
+              ...counts,
             })}
           </p>
           {error && <Notice tone="warning">{error.message}</Notice>}

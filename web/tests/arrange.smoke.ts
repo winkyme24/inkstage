@@ -108,6 +108,16 @@ test("compares, adopts and undoes an ordering while protecting a changed piece",
   await page.goto(`/p/${project.id}?run=${runId}`);
   const proposed = page.getByRole("heading", { name: labels.arrangeProposed });
   await expect(proposed).toBeVisible({ timeout: 20_000 });
+  await expect(
+    page.getByText(
+      labels.arrangeCardCount
+        .replace("{{pieces}}", "2")
+        .replace("{{gaps}}", "1"),
+    ),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: labels.arrangeAdjust }),
+  ).toBeVisible();
   await capture("ordering");
   expect((await tree()).unplaced.map(({ id }) => id)).toEqual([
     first.id,
@@ -120,9 +130,21 @@ test("compares, adopts and undoes an ordering while protecting a changed piece",
     }),
   ).toBeOK();
   await page.reload();
-  await expect(page.getByText(labels.arrangePieceChanged)).toBeVisible();
+  const changes = page.getByRole("region", {
+    name: labels.arrangeChangedTitle,
+  });
+  await expect(
+    changes.getByText(labels.arrangePieceChanged, { exact: false }),
+  ).toBeVisible();
   await capture("changed-piece");
   await page.getByRole("checkbox", { name: "到船铺认票" }).uncheck();
+  await expect(
+    page.getByText(
+      labels.arrangeCardCount
+        .replace("{{pieces}}", "1")
+        .replace("{{gaps}}", "1"),
+    ),
+  ).toBeVisible();
   await page.getByRole("button", { name: labels.adopt, exact: true }).click();
   const confirm = page.getByRole("dialog");
   await expect(
@@ -135,6 +157,11 @@ test("compares, adopts and undoes an ordering while protecting a changed piece",
     .getByRole("button", { name: labels.adopt, exact: true })
     .click();
   await page.getByRole("button", { name: labels.undoReview }).click();
+  const adoption = page.getByRole("button", {
+    name: labels.undoAdoption,
+    exact: true,
+  });
+  await expect(adoption).toBeVisible();
   await expect(
     page.getByText(first.title, { exact: true }).last(),
   ).toBeVisible();
@@ -145,9 +172,7 @@ test("compares, adopts and undoes an ordering while protecting a changed piece",
     last.id,
   ]);
   await capture("undo-preview");
-  await page
-    .getByRole("button", { name: labels.undoAdoption, exact: true })
-    .click();
+  await adoption.click();
   await page
     .getByRole("dialog")
     .getByRole("button", { name: labels.undoAdoption, exact: true })

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { components } from "../../api/schema";
 import { EmptyState } from "../../shared/RegionStates";
@@ -11,6 +11,8 @@ import {
 import type { TreeNode } from "../outline/outline-data";
 import { AdoptOption } from "./AdoptOption";
 import { ArrangeResult } from "./ArrangeResult";
+import { orderingCounts } from "./arrangement";
+import type { Move } from "./arrangement";
 import { supportsAdoption } from "./adoption-data";
 import type { AdoptionNode } from "./adoption-data";
 import { ItemControls } from "./ItemControls";
@@ -297,6 +299,7 @@ function ImportedNodes({
 }
 
 type ResultProps = {
+  startAgain?: () => void;
   run: Run;
   items: Item[];
   projectId: string;
@@ -316,9 +319,23 @@ export function RunResults({
   selectNode,
   openAdoption,
   anchorText,
+  startAgain,
 }: ResultProps) {
   const { t } = useTranslation();
   const [optionId, setOptionId] = useState<string>();
+  const [arrangedCounts, setArrangedCounts] = useState<
+    Record<string, ReturnType<typeof orderingCounts>>
+  >({});
+  const reportCounts = useCallback(
+    (id: string, counts: ReturnType<typeof orderingCounts>) =>
+      setArrangedCounts((previous) =>
+        previous[id]?.gaps === counts.gaps &&
+        previous[id]?.pieces === counts.pieces
+          ? previous
+          : { ...previous, [id]: counts },
+      ),
+    [],
+  );
   const [pointed, setPointed] = useState<{ item: string; node: string }>();
   const options = items.filter(
     ({ kind, content }) =>
@@ -487,6 +504,17 @@ export function RunResults({
                       ? undefined
                       : option.flavour === "surprise"
                   }
+                  countLabel={
+                    run.tool === "arrange"
+                      ? t(
+                          "assist:arrangeCardCount",
+                          arrangedCounts[item.id] ??
+                            orderingCounts(
+                              (item.content.moves as Move[]) ?? [],
+                            ),
+                        )
+                      : undefined
+                  }
                   selected={item.id === selectedOption?.id}
                   onSelect={() => setOptionId(item.id)}
                 />
@@ -504,6 +532,8 @@ export function RunResults({
                   index={index}
                   language={language}
                   openAdoption={openAdoption}
+                  startAgain={startAgain}
+                  onCounts={reportCounts}
                 />
               ) : supportsAdoption(run.tool) ? (
                 <AdoptOption

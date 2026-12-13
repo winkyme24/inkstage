@@ -139,6 +139,7 @@ export function OptionCard({
   ordinal,
   summary,
   count,
+  countLabel,
   surprising,
   selected,
   onSelect,
@@ -147,6 +148,7 @@ export function OptionCard({
   ordinal?: string;
   summary: string;
   count: number;
+  countLabel?: string;
   surprising?: boolean;
   selected: boolean;
   onSelect: () => void;
@@ -184,7 +186,9 @@ export function OptionCard({
           )}
           <span className={styles.optionCount}>
             {surprising !== undefined && <span aria-hidden="true">· </span>}
-            <span id={id + "-count"}>{t("visual:nodeCount", { count })}</span>
+            <span id={id + "-count"}>
+              {countLabel ?? t("visual:nodeCount", { count })}
+            </span>
           </span>
         </span>
       </span>

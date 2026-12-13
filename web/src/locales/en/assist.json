@@ -261,5 +261,11 @@
   "arrangeTooDeep": "This would put a node deeper than the outline allows.",
   "arrangeChanged": "These destinations changed since the run. Review the new order before adopting.",
   "arrangeConfirm": "Adopt this ordering?",
-  "arrangeEffects": "Place {{pieces}} pieces and add {{gaps}} open gaps."
+  "arrangeEffects": "Place {{pieces}} pieces and add {{gaps}} open gaps.",
+  "arrangeCardCount": "Place {{pieces}} pieces · Add {{gaps}} gaps",
+  "arrangePlaced": "Placed here",
+  "arrangeAdjust": "Adjust the suggested order",
+  "arrangeOmit": "Omit this move",
+  "arrangeChangedTitle": "Changes since this suggestion",
+  "arrangeDestinationChanged": "This destination has changed since the suggestion."
 }
