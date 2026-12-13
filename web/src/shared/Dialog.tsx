@@ -1,7 +1,8 @@
 import * as RadixDialog from "@radix-ui/react-dialog";
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement, ReactNode, RefObject } from "react";
 import { useTranslation } from "react-i18next";
+import { PrimaryAction, QuietAction } from "./Actions";
 import styles from "./ScreenPatterns.module.css";
 
 type DialogProps = {
@@ -105,16 +106,19 @@ export function Dialog({
 export function ConfirmDialog({
   confirmLabel,
   destructive,
+  beforeConfirm,
   onConfirm,
   ...dialog
 }: Omit<DialogProps, "actions"> & {
   confirmLabel: string;
   destructive?: boolean;
+  beforeConfirm?: ReactNode;
   onConfirm: () => void | false | Promise<void | false>;
 }) {
   const { t } = useTranslation();
   const cancel = useRef<HTMLButtonElement>(null);
   const locked = useRef<symbol | undefined>(undefined);
+  const wasBusy = useRef(dialog.busy);
   const [confirming, setConfirming] = useState(false);
   const busy = dialog.busy || confirming;
 
@@ -123,9 +127,10 @@ export function ConfirmDialog({
     setConfirming(false);
   }
 
-  useEffect(() => {
-    if (!dialog.open) unlock();
-  }, [dialog.open]);
+  useLayoutEffect(() => {
+    if (!dialog.open || (wasBusy.current && !dialog.busy)) unlock();
+    wasBusy.current = dialog.busy;
+  }, [dialog.open, dialog.busy]);
 
   async function confirm() {
     if (locked.current || dialog.busy) return;
@@ -146,24 +151,23 @@ export function ConfirmDialog({
       initialFocus={cancel}
       actions={
         <>
-          <button
-            type="button"
+          <QuietAction
             ref={cancel}
             disabled={busy}
             onClick={() => dialog.onOpenChange(false)}
           >
             {t("patterns:cancel")}
-          </button>
-          <button
-            type="button"
-            className={destructive ? styles.danger : styles.primary}
+          </QuietAction>
+          {beforeConfirm}
+          <PrimaryAction
+            destructive={destructive}
             aria-disabled={busy || undefined}
             onClick={(event) => {
               if (event.detail <= 1) void confirm();
             }}
           >
             {confirmLabel}
-          </button>
+          </PrimaryAction>
         </>
       }
     />

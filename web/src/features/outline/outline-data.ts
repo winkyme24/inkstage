@@ -5,7 +5,9 @@ import type { Placement } from "./structure";
 
 export type NodeDetail = components["schemas"]["NodeDetail"];
 export type TreeNode = components["schemas"]["TreeNode"];
+export type DeletedTreeNode = components["schemas"]["DeletedTreeNode"];
 export type OutlineData = components["schemas"]["OutlineTree"];
+export const states = ["fixed", "rough", "open"] as const;
 export type Editable = Pick<
   NodeDetail,
   "title" | "body" | "purpose" | "state" | "pinned"
@@ -18,7 +20,6 @@ export const editableFields = [
   "pinned",
   "entity_ids",
 ] as const;
-export const states = ["fixed", "rough", "open"] as const;
 export const nodeResource = "outline-node";
 
 export function nodeScope(

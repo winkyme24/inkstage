@@ -1,23 +1,8 @@
-@import "../../styles/breakpoints.css";
-
-.workspace {
-  display: grid;
-  grid-template-columns: var(--size-tree-panel) minmax(0, 1fr);
-  min-block-size: calc(100dvh - var(--size-header));
-  margin: calc(-1 * var(--space-main));
-}
-
-.sidebar {
-  min-inline-size: 0;
-  background: var(--color-tree-surface);
-  border-inline-end: var(--border-width) solid var(--color-border);
-}
-
 .work {
   display: flex;
   flex-direction: column;
   min-inline-size: 0;
-  padding-inline: var(--space-workspace);
+  min-block-size: 100%;
 }
 
 .detailsFrame {
@@ -28,7 +13,6 @@
 .treePane {
   max-block-size: calc(100dvh - var(--size-header));
   overflow: auto;
-  padding: var(--space-details-inline) var(--space-3);
 }
 
 .heading,
@@ -40,8 +24,8 @@
   gap: var(--space-2);
 }
 
-.heading h1,
-.heading h2 {
+.heading h2,
+.heading h3 {
   margin: var(--space-0);
   font-family: var(--font-heading);
   font-size: var(--text-heading);
@@ -93,20 +77,14 @@
   margin-block: var(--space-2);
 }
 
-@media (--breakpoint-stacked) {
-  .workspace {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .sidebar {
-    border-inline-end: none;
-    border-block-end: var(--border-width) solid var(--color-border);
-  }
-}
-
 .unplaced {
   border-block-start: var(--border-width) solid var(--color-tree-divider);
-  margin-block-start: var(--space-4);
+  margin-block-start: var(--space-tree-divider-block);
+  padding-block-start: var(--space-tree-divider-block);
+}
+
+.unplaced h3 {
+  padding-inline: var(--space-tree-heading-inline);
 }
 
 .coverHeading {
@@ -115,7 +93,7 @@
   align-items: baseline;
   justify-content: space-between;
   gap: var(--space-2);
-  margin-block-end: var(--space-4);
+  margin-block-end: var(--space-tree-heading-inline);
 }
 
 .coverHeading strong {
@@ -123,8 +101,35 @@
   font-size: var(--text-heading);
 }
 
+.coverHeading strong:lang(en) {
+  font-family: var(--font-heading-latin);
+}
+
+.involved {
+  margin-block-start: var(--space-details-block);
+}
+
+.involved h2 {
+  display: flex;
+  align-items: center;
+  gap: var(--pattern-editor-meta-gap);
+  margin-block-end: var(--space-2);
+  color: var(--color-action);
+  font-family: var(--font-body);
+  font-size: var(--pattern-section-title);
+}
+
+.involved h2::before {
+  content: "";
+  flex: none;
+  inline-size: var(--border-field-marker);
+  block-size: var(--pattern-section-title);
+  background: var(--color-field-marker);
+}
+
 .cards {
   list-style: none;
+  margin: var(--space-0);
   padding: var(--space-0);
 }
 
@@ -132,19 +137,17 @@
   display: flex;
   align-items: center;
   gap: var(--space-card);
-  padding-block: var(--space-3);
+  padding-block: var(--pattern-section-title);
   border-block-end: var(--border-width) solid var(--color-border);
 }
 
-.cardMark {
-  display: grid;
-  place-items: center;
-  flex: none;
-  inline-size: var(--size-card-mark);
-  block-size: var(--size-card-mark);
-  border-radius: var(--radius-card-mark);
-  font-family: var(--font-quotation);
-  font-size: var(--text-card-mark);
-  background: var(--color-card-surface);
-  color: var(--color-card-text);
+.cards strong {
+  display: block;
+  margin-block-end: var(--pattern-quiet-block);
+  font-size: var(--pattern-section-title);
+}
+
+.cards li > div > div {
+  color: var(--color-text-muted);
+  font-size: var(--text-result);
 }

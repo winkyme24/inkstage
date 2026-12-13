@@ -6,6 +6,8 @@ export const outlineKeys = {
   contents: (projectId: string) =>
     keys.projectData(projectId, "outline", "contents"),
   trash: (projectId: string) => keys.projectData(projectId, "trash", "outline"),
+  trashPage: (projectId: string, page: number) =>
+    keys.projectData(projectId, "trash", "outline", page),
   cards: (projectId: string, query: string, page: number) =>
     keys.projectData(projectId, "cards", "outline-picker", query, page),
   node: (projectId: string, nodeId: string) =>

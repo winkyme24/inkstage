@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -510,6 +511,107 @@ describe.each(["en", "zh-CN"] as const)("shared patterns in %s", (locale) => {
     await vi.waitFor(() => expect(remove).toHaveFocus());
     expect(confirmAction).not.toHaveBeenCalled();
   });
+});
+
+it("labels a section table and its collapsed detail table", async () => {
+  const columns = [
+    {
+      id: "name",
+      label: "Name",
+      kind: "rowHeader" as const,
+      cell: (name: string) => name,
+    },
+  ];
+  await show(
+    "en",
+    <>
+      <DataTable
+        caption="By model"
+        captionStyle="section"
+        columns={columns}
+        rows={["Sample model"]}
+        rowId={(name) => name}
+        rowHeaderWeight="normal"
+      />
+      <CollapsibleSection title="Run details" emphasis>
+        <DataTable
+          caption="Individual calls"
+          captionStyle="hidden"
+          columns={columns}
+          rows={["First call"]}
+          rowId={(name) => name}
+        />
+      </CollapsibleSection>
+    </>,
+  );
+  expect(
+    within(screen.getByRole("table", { name: "By model" })).getByRole(
+      "rowheader",
+      { name: "Sample model" },
+    ),
+  ).toBeVisible();
+  const summary = screen.getByText("Run details");
+  const disclosure = summary.closest("details");
+  expect(disclosure).not.toHaveAttribute("open");
+  await userEvent.click(summary);
+  expect(disclosure).toHaveAttribute("open");
+  expect(screen.getByRole("table", { name: "Individual calls" })).toBeVisible();
+});
+
+it("unlocks confirmation after a void handler's request fails", async () => {
+  let failRequest = () => {};
+  const attempt = vi.fn();
+  function RequestDialog() {
+    const [open, setOpen] = useState(true);
+    const [busy, setBusy] = useState(false);
+    const [failed, setFailed] = useState(false);
+    function submit() {
+      attempt();
+      setFailed(false);
+      setBusy(true);
+      void new Promise<void>((_, reject) => {
+        failRequest = () => reject(new Error("Request failed"));
+      }).catch(() => {
+        setFailed(true);
+        setBusy(false);
+      });
+    }
+    return (
+      <ConfirmDialog
+        open={open}
+        onOpenChange={setOpen}
+        title="Remove record?"
+        confirmLabel="Remove"
+        busy={busy}
+        onConfirm={submit}
+      >
+        {failed && <p role="alert">Request failed</p>}
+      </ConfirmDialog>
+    );
+  }
+
+  await show("en", <RequestDialog />);
+  const user = userEvent.setup();
+  const dialog = screen.getByRole("dialog");
+  const confirm = within(dialog).getByRole("button", { name: "Remove" });
+  const cancel = within(dialog).getByRole("button", { name: "Cancel" });
+  const close = within(dialog).getByRole("button", { name: "Close" });
+  await user.click(confirm);
+  expect(cancel).toBeDisabled();
+  expect(close).toBeDisabled();
+  await user.keyboard("{Escape}");
+  expect(dialog).toBeVisible();
+
+  await act(async () => failRequest());
+  expect(screen.getByRole("alert")).toHaveTextContent("Request failed");
+  expect(cancel).toBeEnabled();
+  expect(close).toBeEnabled();
+  expect(confirm).not.toHaveAttribute("aria-disabled");
+  await user.click(confirm);
+  expect(attempt).toHaveBeenCalledTimes(2);
+  await act(async () => failRequest());
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
 // The server's minimum-length validation should name the specific password field.

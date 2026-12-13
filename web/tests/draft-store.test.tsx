@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { I18nextProvider } from "react-i18next";
 import { expect, it, vi } from "vitest";
+import { ApiError } from "../src/api/errors";
 import { initializeI18n } from "../src/locales/i18n";
 import { ConflictDialog } from "../src/shared/ConflictDialog";
 import { DraftStore, getDraftStore } from "../src/shared/draft-store";
@@ -78,6 +79,63 @@ it("keeps a failed save and removes only a confirmed snapshot", async () => {
   ]);
   await store.save(draft, async () => {});
   expect(store.list(scope.accountId)).toEqual([]);
+});
+
+it.each([
+  new ApiError(422, "validation_failed", "Invalid"),
+  new ApiError(409, "revision_conflict", "Conflict"),
+])("clears the explicit retry flag on a confirmed refusal", async (failure) => {
+  const store = new DraftStore("first", localStorage);
+  const { draft } = store.write(scope, 1, "Sample", { body: "A draft" });
+  await expect(
+    store.save(draft, async () => {
+      throw failure;
+    }),
+  ).rejects.toBe(failure);
+  expect(
+    new DraftStore("first", localStorage).list(scope.accountId)[0]
+      ?.retryRequired,
+  ).toBe(false);
+  const read = vi.spyOn(Storage.prototype, "getItem");
+  store.write(scope, 1, "Sample", { body: "A newer draft" });
+  expect(read).not.toHaveBeenCalled();
+  read.mockRestore();
+});
+
+it("keeps the conflict open if keeping the current version fails after copying", async () => {
+  const user = userEvent.setup();
+  vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  const language = await initializeI18n("en");
+  const onClose = vi.fn();
+  render(
+    <I18nextProvider i18n={language}>
+      <ConflictDialog
+        fields={[
+          { label: "Body", mine: "Sample draft", current: "Current text" },
+        ]}
+        keepMine={async () => {}}
+        keepCurrent={async () => {
+          throw new ApiError(
+            500,
+            "discard_failed",
+            "Draft could not be removed.",
+          );
+        }}
+        onClose={onClose}
+      />
+    </I18nextProvider>,
+  );
+  await user.click(
+    screen.getByRole("button", {
+      name: "Copy my draft and keep the current version",
+    }),
+  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Draft could not be removed.",
+  );
+  expect(screen.getByText("Sample draft")).toBeVisible();
+  expect(onClose).not.toHaveBeenCalled();
+  vi.restoreAllMocks();
 });
 
 it("vetoes reload on storage failure and asks before signing out without dropping the draft", async () => {

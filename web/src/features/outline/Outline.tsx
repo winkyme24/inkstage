@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../api/errors";
+import { PrimaryAction } from "../../shared/Actions";
 import { ActionMenu } from "../../shared/ActionMenu";
 import { Notice } from "../../shared/Notice";
 import {
@@ -10,7 +11,12 @@ import {
   ErrorState,
   LoadingState,
 } from "../../shared/RegionStates";
-import { FoldingDetails } from "../../shared/VisualPieces";
+import { ProjectPage } from "../../shared/ScreenLayout";
+import {
+  CardStamp,
+  CoverSwitch,
+  FoldingDetails,
+} from "../../shared/VisualPieces";
 import { getDraftStore } from "../../shared/draft-store";
 import type { DraftStore } from "../../shared/draft-store";
 import { useApi } from "../../shell/api-context";
@@ -39,6 +45,17 @@ import { readOutlineSelection, writeOutlineSelection } from "./selection";
 import styles from "./Outline.module.css";
 
 type Position = { collapsed: string[]; node?: string; scroll: number };
+
+function ancestors(
+  nodes: readonly TreeNode[],
+  selected: string,
+): TreeNode[] | undefined {
+  for (const node of nodes) {
+    if (node.id === selected) return [];
+    const parents = ancestors(node.children, selected);
+    if (parents) return [node, ...parents];
+  }
+}
 
 function positionKey(account: string, project: string) {
   return `inkstage:outline-position:${account}:${project}`;
@@ -71,7 +88,7 @@ function InvolvedCards({
 }) {
   const { t } = useTranslation();
   return (
-    <section>
+    <section className={styles.involved}>
       <h2>{t("outline:involved")}</h2>
       {node?.entities?.length ? (
         <ul className={styles.cards}>
@@ -81,9 +98,7 @@ function InvolvedCards({
                 <p>{t("outline:missingCard")}</p>
               ) : (
                 <>
-                  <span className={styles.cardMark} aria-hidden="true">
-                    {Array.from(entity.name)[0]}
-                  </span>
+                  <CardStamp>{Array.from(entity.name)[0]}</CardStamp>
                   <div>
                     <strong lang={language}>{entity.name}</strong>
                     <div>{t(`common:codes.EntityKind.${entity.kind}`)}</div>
@@ -133,29 +148,29 @@ export function Outline() {
   const nextFocus = useRef<string | null | undefined>(undefined);
   const sidebar = useRef<HTMLDivElement>(null);
   const didRestoreScroll = useRef(false);
+  async function loadTree(signal: AbortSignal, bodies = false) {
+    const { data } = await api.GET("/api/projects/{project_id}/outline/nodes", {
+      params: { path: { project_id: project.id }, query: { bodies } },
+      signal,
+    });
+    if (!data || Array.isArray(data))
+      throw new ApiError(0, "unexpected", t("errors:unexpected"));
+    return data;
+  }
   const tree = useQuery({
     queryKey: outlineKeys.tree(project.id),
-    queryFn: async ({ signal }) =>
-      (
-        await api.GET("/api/projects/{project_id}/outline/nodes", {
-          params: { path: { project_id: project.id } },
-          signal,
-        })
-      ).data,
+    queryFn: ({ signal }) => loadTree(signal),
   });
   const first = tree.data?.tree[0]?.id ?? tree.data?.unplaced[0]?.id;
-  const selected = params.get("node") ?? view.current.node ?? first;
   const index = useMemo(() => indexOutline(tree.data), [tree.data]);
+  const remembered = view.current.node;
+  const selected =
+    params.get("node") ??
+    (remembered && index.has(remembered) ? remembered : first);
   const contents = useQuery({
     queryKey: outlineKeys.contents(project.id),
     enabled: Boolean(filter.text.trim()),
-    queryFn: async ({ signal }) =>
-      (
-        await api.GET("/api/projects/{project_id}/outline/nodes", {
-          params: { path: { project_id: project.id }, query: { bodies: true } },
-          signal,
-        })
-      ).data,
+    queryFn: ({ signal }) => loadTree(signal, true),
   });
   const textIndex = useMemo(() => indexOutline(contents.data), [contents.data]);
   const filtered = Boolean(filter.text.trim() || filter.state || filter.pinned);
@@ -492,9 +507,9 @@ export function Outline() {
       }}
     >
       <div className={styles.heading}>
-        <h1 tabIndex={-1} ref={heading}>
+        <h2 tabIndex={-1} ref={heading}>
           {t("outline:navigation")}
-        </h1>
+        </h2>
         <button
           className={styles.quiet}
           type="button"
@@ -583,7 +598,7 @@ export function Outline() {
       {tree.data && (
         <section className={styles.unplaced}>
           <div className={styles.heading}>
-            <h2>{t("outline:unplaced")}</h2>
+            <h3>{t("outline:unplaced")}</h3>
             <button
               className={styles.quiet}
               type="button"
@@ -594,6 +609,7 @@ export function Outline() {
           </div>
           {unplaced.length > 0 && (
             <OutlineTree
+              unplaced
               nodes={unplaced}
               label={t("outline:unplaced")}
               selected={selected}
@@ -630,9 +646,9 @@ export function Outline() {
           description={t("outline:emptyHelp")}
           illustrated
           actions={
-            <button type="button" onClick={() => begin({ kind: "create" })}>
+            <PrimaryAction onClick={() => begin({ kind: "create" })}>
               {t("outline:addFirst")}
-            </button>
+            </PrimaryAction>
           }
         />
       );
@@ -697,6 +713,10 @@ export function Outline() {
         />
       );
     if (!node.data) return <LoadingState />;
+    const trail =
+      ancestors(tree.data?.tree ?? [], selected) ??
+      ancestors(tree.data?.unplaced ?? [], selected) ??
+      [];
     return (
       <NodeEditor
         key={selected}
@@ -704,6 +724,12 @@ export function Outline() {
         scope={scope}
         store={store}
         language={project.writing_language}
+        path={trail.map((parent) => (
+          <span key={parent.id}>
+            <span lang={project.writing_language}>{parent.title}</span>{" "}
+            <span aria-hidden="true">›</span>
+          </span>
+        ))}
         select={select}
         editIntent={editIntent?.id === selected ? editIntent : undefined}
         actions={index.get(selected) && nodeActions(index.get(selected)!)}
@@ -712,8 +738,11 @@ export function Outline() {
   }
 
   return (
-    <div className={styles.workspace} aria-busy={tree.isFetching || undefined}>
-      <aside className={styles.sidebar}>{side}</aside>
+    <ProjectPage
+      layout="outline"
+      sidebar={side}
+      state={tree.isFetching && tree.data ? "refreshing" : "ready"}
+    >
       <div className={styles.work}>
         {tree.data && !trash && (
           <div className={styles.controls}>
@@ -793,6 +822,7 @@ export function Outline() {
         ) : (
           <div className={styles.detailsFrame}>
             <FoldingDetails
+              layout="outline"
               showCover={cover}
               details={
                 <>
@@ -800,13 +830,7 @@ export function Outline() {
                     <strong lang={project.writing_language}>
                       {project.name}
                     </strong>
-                    <button
-                      type="button"
-                      className={styles.quiet}
-                      onClick={() => setCover((previous) => !previous)}
-                    >
-                      {cover ? t("outline:hideCover") : t("outline:showCover")}
-                    </button>
+                    <CoverSwitch visible={cover} onChange={setCover} />
                   </div>
                   <InvolvedCards
                     node={node.data}
@@ -831,6 +855,6 @@ export function Outline() {
           />
         )}
       </div>
-    </div>
+    </ProjectPage>
   );
 }

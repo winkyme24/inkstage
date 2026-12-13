@@ -79,9 +79,13 @@
 }
 
 .selection {
-  margin-block-start: var(--space-3);
-  padding-block-start: var(--space-2);
-  border-block-start: var(--border-width) solid var(--color-border);
+  position: sticky;
+  inset-block-start: var(--space-0);
+  z-index: 1;
+  margin-block-end: var(--space-2);
+  padding-block: var(--space-2);
+  border-block-end: var(--border-width) solid var(--color-border);
+  background: var(--color-surface);
 }
 
 .selection p {
@@ -95,6 +99,8 @@
   flex-wrap: wrap;
   gap: var(--space-1);
   margin-block-end: var(--space-2);
+  max-block-size: calc(100dvh / 3 - var(--size-control));
+  overflow-y: auto;
 }
 
 .chips li {
@@ -123,4 +129,11 @@
 .missing {
   color: var(--color-error-text);
   font-size: var(--text-result);
+}
+
+.description {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: var(--text-result);
+  font-weight: var(--weight-normal);
 }

@@ -83,6 +83,98 @@ async function capture(page: Page, name: string, fullPage = true) {
     });
 }
 
+test("project paper starts at the header and fills the viewport", async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const violations = await openFixture(page, request, "?look&lang=en");
+  const header = page.getByRole("banner");
+  const sidebar = page
+    .getByRole("complementary")
+    .filter({ hasText: "Outline" });
+  const [bar, paper] = await Promise.all([
+    header.boundingBox(),
+    sidebar.boundingBox(),
+  ]);
+  expect(paper?.x).toBe(0);
+  expect(paper?.y).toBe(bar?.height);
+  expect((paper?.y ?? 0) + (paper?.height ?? 0)).toBeGreaterThanOrEqual(768);
+  const captureAction = page.getByRole("button", { name: "+ Add idea" });
+  const account = page.getByRole("button", { name: "Sign out" });
+  expect((await captureAction.boundingBox())?.x).toBeLessThan(
+    (await account.boundingBox())?.x ?? 0,
+  );
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "The ferry landing",
+  );
+  const body = page.getByRole("textbox", { name: "Body" });
+  await expect(body).toHaveCSS(
+    "background-image",
+    /repeating-linear-gradient/u,
+  );
+  const initialBody = await body.boundingBox();
+  expect(initialBody?.height).toBeGreaterThanOrEqual(172);
+  const counter = page.getByText(/4000/u);
+  await expect(counter).toBeHidden();
+  await body.focus();
+  await expect(counter).toBeVisible();
+  await body.fill("A line of manuscript.\n".repeat(12));
+  expect((await body.boundingBox())?.height).toBeGreaterThan(
+    initialBody?.height ?? 0,
+  );
+  // Keep the screenshot a short document at both desktop sizes.
+  await body.fill("The ferry returned after the rain.");
+  await page
+    .getByRole("combobox", { name: "Node state" })
+    .selectOption("rough");
+  const pin = page.getByRole("button", { name: "Pin", exact: true });
+  await expect(pin).toHaveAttribute("aria-pressed", "true");
+  await pin.click();
+  await expect(pin).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByRole("combobox", { name: "Node state" })).toHaveValue(
+    "rough",
+  );
+  await page
+    .getByRole("combobox", { name: "Node state" })
+    .selectOption("fixed");
+  await pin.click();
+  await body.blur();
+  await capture(page, "look-1366x768");
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await capture(page, "look-1920x1080");
+  expect(violations).toEqual([]);
+});
+
+test("project list separates language and time and the landing carries its heading", async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const violations = await openFixture(page, request, "?look-account&lang=en");
+  const row = page.getByRole("listitem");
+  const [title, language, time] = await Promise.all([
+    row.getByText("River Notes").boundingBox(),
+    row.getByText("English").boundingBox(),
+    row.getByText("1 January 2026").boundingBox(),
+  ]);
+  expect(title?.x).toBeLessThan(language?.x ?? 0);
+  expect(language?.x).toBeLessThan(time?.x ?? 0);
+  await row.getByRole("button", { name: "Rename" }).click();
+  await expect(page.getByRole("main").getByRole("status")).toHaveText(
+    "✓ Saved",
+  );
+  await capture(page, "look-project-list-1366x768");
+  await page.goto(fixturePath + "?look-account&empty&lang=en");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Projects");
+  await expect(page.getByRole("link", { name: "New project" })).toBeVisible();
+  await expect(page.locator('img[src="/assets/lighthouse.svg"]')).toBeVisible();
+  await capture(page, "look-project-empty-1366x768");
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await capture(page, "look-project-empty-1920x1080");
+  expect(violations).toEqual([]);
+});
+
 async function checkContrast(page: Page) {
   const pairs = await page.evaluate(() => {
     const pairs = [
@@ -475,5 +567,115 @@ test("card picker keeps long names, missing selections and keyboard order under 
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
+  expect(violations).toEqual([]);
+});
+
+test("keeps card selections and the limit visible while scrolling a 50-result dialog", async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const violations = await openFixture(page, request, "?lang=en&picker-dialog");
+  await page
+    .getByRole("button", { name: "Open the card picker" })
+    .press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Choose cards for a scene" });
+  const search = dialog.getByRole("searchbox");
+  const first = dialog.getByRole("button", {
+    name: "Fixture card 1",
+    exact: true,
+  });
+  const last = dialog.getByRole("button", {
+    name: "Fixture card 50",
+    exact: true,
+  });
+  const selected = dialog.getByRole("list", { name: "Selected cards" });
+  await search.press("ArrowDown");
+  await expect(first).toBeFocused();
+  await first.press("Space");
+  await first.press("End");
+  await expect(last).toBeFocused();
+  await last.press("Space");
+  await expect(last).toBeInViewport();
+  await expect(
+    selected.getByText("Fixture card 1", { exact: true }),
+  ).toBeInViewport();
+  await expect(
+    selected.getByText("Fixture card 50", { exact: true }),
+  ).toBeInViewport();
+  await expect(
+    dialog.getByText("2 of 2 cards selected.", { exact: false }),
+  ).toBeInViewport();
+  await expect(
+    dialog.getByText("Remove a card before adding another."),
+  ).toBeInViewport();
+  await expect(
+    dialog.getByRole("button", { name: "Fixture card 49", exact: true }),
+  ).toHaveAttribute("aria-disabled", "true");
+  expect(violations).toEqual([]);
+});
+
+test("keeps results reachable with 30 long card selections on a desktop", async ({
+  page,
+  request,
+}) => {
+  const viewport = { width: 1366, height: 768 };
+  await page.setViewportSize(viewport);
+  const violations = await openFixture(
+    page,
+    request,
+    "?lang=en&picker-dialog&picker-many",
+  );
+  await page.getByRole("button", { name: "Open the card picker" }).click();
+  const dialog = page.getByRole("dialog", { name: "Choose cards for a scene" });
+  const selected = dialog.getByRole("list", { name: "Selected cards" });
+  await expect(selected.getByRole("listitem")).toHaveCount(30);
+  const dimensions = await selected.evaluate(
+    ({ clientHeight, scrollHeight }) => ({
+      clientHeight,
+      scrollHeight,
+    }),
+  );
+  expect(dimensions.clientHeight).toBeLessThan(viewport.height / 3);
+  expect(dimensions.scrollHeight).toBeGreaterThan(dimensions.clientHeight);
+  const lastSelected = selected.getByRole("button", {
+    name: /^Remove Fixture card 30 /u,
+  });
+  await lastSelected.focus();
+  await expect(lastSelected).toBeInViewport();
+  await expect(
+    dialog.getByText("Remove a card before adding another."),
+  ).toBeInViewport();
+
+  const search = dialog.getByRole("searchbox");
+  await search.press("ArrowDown");
+  await page.keyboard.press("End");
+  const lastResult = dialog.getByRole("button", { name: "Fixture card 50" });
+  await expect(lastResult).toBeFocused();
+  await expect(lastResult).toBeInViewport();
+  await expect(
+    dialog.getByText("30 of 30 cards selected.", { exact: false }),
+  ).toBeInViewport();
+  expect(violations).toEqual([]);
+});
+
+test("keeps conflict actions reachable with 30,000 characters at 1366 by 768", async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const violations = await openFixture(page, request, "?lang=en&long-conflict");
+  const dialog = page.getByRole("dialog", { name: "This version has changed" });
+  await expect(dialog).toBeVisible();
+  const mine = dialog.locator("dd").first();
+  expect((await mine.textContent())?.length).toBe(30_000);
+  const scrolls = await dialog.evaluate(
+    (element) => element.scrollHeight > element.clientHeight,
+  );
+  expect(scrolls).toBe(true);
+  const keep = dialog.getByRole("button", { name: "Keep my draft" });
+  await keep.focus();
+  await expect(keep).toBeFocused();
+  await expect(keep).toBeInViewport();
   expect(violations).toEqual([]);
 });
