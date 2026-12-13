@@ -121,6 +121,8 @@ MESSAGES = {
         "migration": "The data upgrade failed at {path}. Keep the file and retry.",
         "migration_copy": "The data upgrade failed. Keep the verified copy at {path}.",
         "backup_ok": "A verified database backup was written to {path}.",
+        "backup_picker": "Choose a folder for the backup.",
+        "backup_cancelled": "Nothing was saved. Open {backup} to try again.",
         "backup_failed": (
             "Could not verify a copy in {path}. "
             "Check free space, folder access and the source."
@@ -163,6 +165,14 @@ MESSAGES = {
             "Close other programs using the data, then retry."
         ),
         "restore_ok": "The replacement is in place. The previous files are in {path}.",
+        "restore_password_before": (
+            "Restoring a copy also restores its passwords. "
+            "If you no longer know the admin password, use {reset} after restoring."
+        ),
+        "restore_password_after": (
+            "The passwords from the copy are active. "
+            "Use {reset} if you need a new admin password."
+        ),
         "no_admin": "There is no administrator account to reset.",
         "password": "New administrator password: ",
         "signin_email": "Sign in with {email}.",
@@ -250,6 +260,8 @@ MESSAGES = {
         "migration": "升级 {path} 时出错，请保留文件并重试。",
         "migration_copy": "升级数据时出错，请保留校验通过的副本 {path}。",
         "backup_ok": "备份已保存至 {path}，并已验证可以读取。",
+        "backup_picker": "选择保存备份的文件夹",
+        "backup_cancelled": "没有保存备份。要重试，请重新打开「{backup}」。",
         "backup_failed": (
             "无法在 {path} 保存校验通过的副本，请检查空间、文件夹和源文件。"
         ),
@@ -282,6 +294,13 @@ MESSAGES = {
         "restore_failed": "无法在 {path} 准备恢复，请检查空间及文件夹是否可写。",
         "restore_pending": "恢复尚未完成，文件在 {path}。请关闭占用数据的程序后重试。",
         "restore_ok": "恢复完成，可以启动墨台。恢复前的文件保存在 {path}。",
+        "restore_password_before": (
+            "密码也会回到备份时的密码。如果忘记了当时的管理员密码，"
+            "恢复后可以运行「{reset}」。"
+        ),
+        "restore_password_after": (
+            "现在使用备份时的密码。如需重设管理员密码，请运行「{reset}」。"
+        ),
         "no_admin": "找不到管理员，请先完成首次设置。",
         "password": "新的管理员密码：",
         "signin_email": "请使用 {email} 登录。",

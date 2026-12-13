@@ -17,7 +17,7 @@ from email.parser import BytesParser
 from pathlib import Path
 from typing import Any
 
-from layout import BUILD, ENTRIES, FILES, METADATA
+from layout import BUILD, ENTRIES, FILES, METADATA, PAYLOAD_PREFIX
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -212,7 +212,9 @@ def build_web(package: Path) -> None:
         raise SystemExit(f"Use {expected} to build the web application.")
     run(pnpm, "install", "--frozen-lockfile", cwd=web)
     run(pnpm, "build", cwd=web)
-    shutil.copytree(web / "dist", package / "server/web")
+    shutil.copytree(
+        web / "dist", package / "server/web", ignore=shutil.ignore_patterns("*.map")
+    )
 
     trees = json.loads(
         run(
@@ -272,7 +274,15 @@ def trim_python(package: Path) -> None:
     python = package / "python"
     lib = python / "Lib"
     site = lib / "site-packages"
-    folders = [lib / "ensurepip", lib / "idlelib", lib / "test", site / "pip"]
+    folders = [
+        lib / "ensurepip",
+        lib / "idlelib",
+        lib / "test",
+        lib / "turtledemo",
+        site / "pip",
+        python / "include",
+        python / "libs",
+    ]
     folders.extend(site.glob("pip-*.dist-info"))
     folders.extend((python / "tcl").glob("tk*/demos"))
     folders.extend(path for path in lib.rglob("tests") if path.is_dir())
@@ -286,6 +296,9 @@ def trim_python(package: Path) -> None:
     (python / "DLLs/_ctypes_test.pyd").unlink(missing_ok=True)
     for path in (python / "Scripts").glob("pip*.exe"):
         path.unlink()
+    for pattern in ("*.pyi", "*.pyc"):
+        for path in lib.rglob(pattern):
+            path.unlink()
 
 
 def compile_python(package: Path) -> None:
@@ -305,8 +318,95 @@ def compile_python(package: Path) -> None:
         str(package),
         str(package / "python/Lib"),
         str(package / "server/app"),
-        str(package / "entry.py"),
     )
+
+
+def archive_modules(source: Path, output: Path, on_disk: set[str]) -> None:
+    """Pack modules next to their importable bytecode. ZIP_STORED permits early boot."""
+    with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_STORED) as bundle:
+        for item in sorted(source.iterdir()):
+            if item.name in on_disk:
+                continue
+            if item.is_dir() and (item / "__init__.py").is_file():
+                for file in sorted(item.rglob("*")):
+                    if "__pycache__" in file.parts:
+                        continue
+                    relative = file.relative_to(source).as_posix()
+                    bundle.write(file, relative)
+                    if file.suffix == ".py":
+                        cache = (
+                            file.parent / "__pycache__" / f"{file.stem}.cpython-312.pyc"
+                        )
+                        bundle.write(
+                            cache, str(Path(relative).with_suffix(".pyc").as_posix())
+                        )
+                if not item.resolve().is_relative_to(source.resolve()):
+                    raise SystemExit(f"Cannot pack outside the package: {item.name}")
+                shutil.rmtree(item)
+            elif item.is_file() and item.suffix == ".py":
+                cache = source / "__pycache__" / f"{item.stem}.cpython-312.pyc"
+                bundle.write(item, item.name)
+                bundle.write(cache, item.with_suffix(".pyc").name)
+                item.unlink()
+                cache.unlink()
+
+
+def compact_python(package: Path) -> None:
+    python = package / "python"
+    lib = python / "Lib"
+    site = lib / "site-packages"
+    # Native extensions, CA certificates and Alembic templates need real paths.
+    native = {
+        path.relative_to(site).parts[0]
+        for path in site.rglob("*")
+        if path.suffix.lower() in {".pyd", ".dll"}
+    }
+    archive_modules(site, site / "packages.zip", native | {"alembic", "certifi"})
+    with (site / "inkstage.pth").open("a", encoding="ascii") as pth:
+        pth.write("packages.zip\n")
+    archive_modules(
+        lib, python / "python312.zip", {"site-packages", "os.py", "tkinter", "venv"}
+    )
+
+
+def write_wrappers(root: Path, payload: Path) -> None:
+    essentials = (
+        "python/python.exe",
+        "python/python312.dll",
+        "python/python312.zip",
+        "python/vcruntime140.dll",
+        "python/vcruntime140_1.dll",
+        "entry.py",
+        METADATA,
+    )
+    guard = [f'set "INKSTAGE_PAYLOAD=%~dp0{payload.name}"']
+    for name in essentials:
+        windows = name.replace("/", "\\")
+        size = (payload / name).stat().st_size
+        guard += [
+            f'if not exist "%INKSTAGE_PAYLOAD%\\{windows}" goto incomplete',
+            f'for %%I in ("%INKSTAGE_PAYLOAD%\\{windows}") '
+            f'do if not "%%~zI"=="{size}" goto incomplete',
+        ]
+    failure = (
+        "\n:incomplete\nchcp 65001 >nul\n"
+        'echo 墨台文件夹不完整："%~dp0"\n'
+        "echo 请先把整个压缩包解压到一个新文件夹，再双击启动。\n"
+        'echo This Inkstage folder is incomplete: "%~dp0"\n'
+        "echo Extract the ZIP to a new folder first, then double-click Start.\n"
+        "pause\nexit /b 1\n"
+    )
+    for source, name in FILES.items():
+        if not source.endswith(".cmd"):
+            shutil.copyfile(HERE / source, root / name)
+            continue
+        wrapper = (HERE / source).read_text(encoding="utf-8")
+        wrapper = wrapper.replace("%~dp0python", r"%INKSTAGE_PAYLOAD%\python")
+        wrapper = wrapper.replace("%~dp0entry.py", r"%INKSTAGE_PAYLOAD%\entry.py")
+        wrapper = wrapper.replace(
+            "setlocal\n", "setlocal\n" + "\n".join(guard) + "\n", 1
+        )
+        (root / name).write_text(wrapper + failure, encoding="utf-8", newline="\r\n")
 
 
 def build(output: Path, cache: Path) -> Path:
@@ -318,8 +418,9 @@ def build(output: Path, cache: Path) -> Path:
     revision = run("git", "rev-parse", "HEAD", capture=True).decode("ascii").strip()
     with tempfile.TemporaryDirectory(prefix="inkstage-build-") as scratch_path:
         scratch = Path(scratch_path)
-        package = scratch / "Inkstage"
-        package.mkdir()
+        root = scratch / "Inkstage"
+        package = root / f"{PAYLOAD_PREFIX}{revision[:12]}"
+        package.mkdir(parents=True)
         unpack_python(cache, package)
         install_python_dependencies(package, scratch)
         trim_python(package)
@@ -328,18 +429,30 @@ def build(output: Path, cache: Path) -> Path:
         )
         copy_tracked_server(package)
         build_web(package)
-        for source, name in FILES.items():
-            shutil.copyfile(HERE / source, package / name)
-        (package / METADATA).write_text(
-            json.dumps({"build_id": revision, "entries": ENTRIES}, ensure_ascii=False),
-            encoding="utf-8",
-        )
-        (package / BUILD).write_text(
-            f"Inkstage {version}\n{revision}\n", encoding="utf-8"
-        )
+        shutil.copyfile(HERE / "entry.py", package / "entry.py")
+        (root / BUILD).write_text(f"Inkstage {version}\n{revision}\n", encoding="utf-8")
         native_licenses(package, cache, wheels)
         compile_python(package)
-        shutil.copyfile(ROOT / "LICENSE", package / "LICENSE")
+        compact_python(package)
+        shutil.copyfile(ROOT / "LICENSE", root / "LICENSE")
+        files = {
+            path.relative_to(package).as_posix(): path.stat().st_size
+            for path in sorted(package.rglob("*"))
+            if path.is_file()
+        }
+        (package / METADATA).write_text(
+            json.dumps(
+                {"build_id": revision, "entries": ENTRIES, "files": files},
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        write_wrappers(root, package)
+        count = sum(path.is_file() for path in root.rglob("*"))
+        if count >= 3000:
+            raise SystemExit(
+                f"The Windows package has {count} files. Keep it under 3000."
+            )
         print(
             "Runtime Python SHA-256:",
             PYTHON_SHA256,

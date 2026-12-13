@@ -3,6 +3,7 @@
 import ctypes
 import json
 import msvcrt
+import re
 import sys
 from ctypes import wintypes
 from pathlib import Path
@@ -29,41 +30,69 @@ def disable_quick_edit() -> None:
         pass
 
 
-def backup_folder() -> str:
+def backup_folder(title: str) -> str:
     import tkinter
     from tkinter import filedialog
 
     root = tkinter.Tk()
     root.withdraw()
     try:
-        return filedialog.askdirectory(parent=root, title="Inkstage", mustexist=True)
+        return filedialog.askdirectory(parent=root, title=title, mustexist=True)
     finally:
         root.destroy()
 
 
 def main() -> int:
-    from app.launch import main as launch
-    from app.launch_messages import EntryNames, say
-
-    try:
-        package = json.loads(
-            Path(__file__)
-            .with_name("inkstage-package.json")
-            .read_text(encoding="utf-8")
+    payload = Path(__file__).resolve().parent
+    root = payload.parent
+    manifest = payload / "inkstage-package.json"
+    other_payloads = any(
+        path != payload and re.fullmatch(r"build-[a-f0-9]{12}", path.name)
+        for path in root.iterdir()
+    )
+    if other_payloads or (root / "python").exists() or (root / "server").exists():
+        print(f"此文件夹里有其他版本的墨台：{root}。请把压缩包解压到新的空文件夹。")
+        print(
+            f"This folder contains another Inkstage build: {root}. "
+            "Extract to a new empty folder."
         )
-        entries = EntryNames(**package["entries"])
-        build_id = package["build_id"]
-    except (OSError, ValueError, KeyError, TypeError):
-        say("build_missing")
         return 1
 
+    incomplete = manifest
+    try:
+        package = json.loads(manifest.read_text(encoding="utf-8"))
+        build_id = package["build_id"]
+        if payload.name != f"build-{build_id[:12]}":
+            raise ValueError
+        for name, size in package["files"].items():
+            incomplete = payload / name
+            if incomplete.stat().st_size != size:
+                raise ValueError
+    except (OSError, ValueError, KeyError, TypeError):
+        print(
+            f"墨台文件夹不完整：{root}，缺少或未完整解压 {incomplete.name}。"
+            "请重新解压到新的空文件夹。"
+        )
+        print(
+            f"This Inkstage folder is incomplete: {root}. "
+            "Extract the whole ZIP into a new empty folder."
+        )
+        return 1
+
+    from app.launch import main as launch
+    from app.launch_messages import EntryNames, message, say, use_entry_names
+
+    entries = EntryNames(**package["entries"])
     args = sys.argv[1:]
     if args[:1] == ["start"]:
         disable_quick_edit()
     if args == ["backup"]:
-        folder = backup_folder()
-        if not folder:
-            return 0
+        with use_entry_names(entries):
+            say("backup_picker")
+            folder = backup_folder(message("backup_picker"))
+            if not folder:
+                say("backup_cancelled")
+                return 0
         args.extend(("--to", folder))
     return launch(args, build_id=build_id, entries=entries)
 

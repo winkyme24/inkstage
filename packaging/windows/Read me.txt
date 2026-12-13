@@ -14,25 +14,29 @@ Inkstage on Windows
    drive. You can do this while working. Automatic backups are made only
    when you start Inkstage. Each copy contains the whole database.
    The key file stays on this computer, so on a new computer enter your
-   model keys again. Double-click “重置密码 (Reset password).cmd” to set a new admin password.
+   model keys again. Double-click “重设密码 (Reset password).cmd” to set a new admin password.
 
 4. To restore, close Inkstage, double-click “恢复墨台 (Restore Inkstage).cmd”, and choose a
    copy. If your copy is elsewhere, paste the address of its folder when
    asked. If the Start window says the database is missing, check whether
    you moved the folder or disconnected its drive before starting empty.
+   Restoring a copy also restores its passwords. Use
+   “重设密码 (Reset password).cmd” if you no longer know the admin password.
    To undo a restore, choose the dated pre-restore state in that same
    list. Keep the database and its side files together. Kept copies and
    safety folders stay until you remove them by hand.
 
-5. To upgrade, close Inkstage, extract the new ZIP to a new folder, and
+5. To upgrade, close Inkstage, extract the new ZIP to a new, empty folder, and
    start it there. Your work and settings stay in the same Inkstage folder.
    Keep a backup before upgrading.
    Inkstage also keeps its three latest verified pre-upgrade copies under
    %LOCALAPPDATA%\Inkstage\data\backups with names starting “inkstage-upgrade-”.
    “版本信息 (Build).txt” shows the build installed in each folder.
 
-Windows may warn that this ZIP or its programs are unsigned. Confirm that
-you obtained the ZIP from the Inkstage project and verify the published
-checksum if one is supplied. For that trusted copy, Windows may offer
-“More info” and then “Run anyway”. You can decline a firewall prompt for
-the default local installation.
+Windows may show “Open File – Security Warning” with “Run” and “Cancel”,
+or a SmartScreen warning with “More info” and “Run anyway”. Confirm that
+the ZIP came from the Inkstage project and check the published checksum.
+For a trusted ZIP, right-click it before extracting and choose “Properties”,
+“Unblock”, then “OK”. If the first warning still appears, “Run” opens the
+trusted copy and “Cancel” closes the prompt. You can decline a firewall
+prompt for the default local installation.

@@ -349,6 +349,35 @@ def test_prune_keeps_upgrades_separate(home: Path) -> None:
     }
 
 
+@pytest.mark.parametrize("pin", [False, True])
+def test_last_backup_with_work_survives_empty_upgrades(
+    tmp_path: Path, pin: bool
+) -> None:
+    database = tmp_path / "inkstage.db"
+    folder = tmp_path / "backups"
+    with closing(sqlite3.connect(database)) as connection, connection:
+        connection.execute("CREATE TABLE alembic_version (version_num TEXT)")
+        connection.execute("INSERT INTO alembic_version VALUES ('0015')")
+        connection.execute("CREATE TABLE projects (deleted_at TEXT)")
+        connection.execute("INSERT INTO projects VALUES ('2020-01-01')")
+    if pin:
+        launch_backup.write_backup(database, folder)
+    work = launch_backup.write_backup(database, folder, kind="upgrade")
+    with closing(sqlite3.connect(database)) as connection, connection:
+        connection.execute("DELETE FROM projects")
+    launch_backup.write_backup(database, folder)
+    if pin:
+        launch_backup._pin_backup(folder)
+        assert not work.exists()
+        work = work.with_name(work.name.replace("-upgrade-", "-kept-", 1))
+    upgrades = [
+        launch_backup.write_backup(database, folder, kind="upgrade") for _ in range(3)
+    ]
+    launch_backup.prune(folder)
+    assert work.is_file() and launch_backup._verify(work).has_work
+    assert all(path.exists() for path in upgrades)
+
+
 def test_launcher_filenames_are_supplied_by_the_caller(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

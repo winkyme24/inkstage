@@ -21,9 +21,12 @@ runtime binary or a native wheel file with no named licence fails the build.
 The build also includes the [bundled wheel component inventory](wheel-licenses/README.md)
 and adds the supplemental notices to each affected DLL or PYD's entry.
 
-The ZIP includes precompiled Python bytecode and the corresponding source.
-The builder strips staging paths from the bytecode and omits pip, ensurepip,
-IDLE, test modules, and Tk demos. CI logs the ZIP size, file count, and cold start.
+The ZIP contains fewer than 3,000 files. Python imports the standard library and
+pure Python wheel modules from two internal ZIPs in place. Source and compiled
+bytecode are both retained inside those archives. Native extensions, runtime
+data, and server files needed on disk live beside them in a build-specific
+folder. Each entry checks for an incomplete or mixed folder before starting.
+CI logs the ZIP size, file count, Explorer extraction time, and cold start.
 
 For a first release with no prior ZIP, the upgrade test uses a second unpacked
 folder at the previous schema revision and checks the automatic pre-upgrade

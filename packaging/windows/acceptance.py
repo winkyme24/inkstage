@@ -26,11 +26,31 @@ from pathlib import Path
 from urllib.error import URLError
 from urllib.parse import urljoin, urlsplit
 
-from layout import BACKUP, BUILD, METADATA, README_EN, README_ZH, RESET, RESTORE, START
+from build import write_wrappers
+from layout import (
+    BACKUP,
+    BUILD,
+    METADATA,
+    PAYLOAD_PREFIX,
+    README_EN,
+    README_ZH,
+    RESET,
+    RESTORE,
+    START,
+)
 
 TIMEOUT = 180
 ROOT = Path(os.environ["SystemRoot"]) if os.name == "nt" else Path()
 CMD = ROOT / "System32/cmd.exe"
+
+
+def payload(program: Path) -> Path:
+    marker = program / BUILD
+    if not marker.is_file():
+        return program
+    revision = marker.read_text(encoding="utf-8").splitlines()[1]
+    return program / f"{PAYLOAD_PREFIX}{revision[:12]}"
+
 
 _BROWSER_RECORDER = """
 import hashlib
@@ -125,7 +145,8 @@ def offline(programs: list[Path], enabled: bool) -> Iterator[None]:
     if enabled:
         source = Path(__file__).with_name("network_guard.py")
         for program in programs:
-            site = program / "python/Lib/site-packages"
+            runtime = payload(program)
+            site = runtime / "python/Lib/site-packages"
             shutil.copyfile(source, site / "_inkstage_test_offline.py")
             (site / "inkstage-test-offline.pth").write_text(
                 "import _inkstage_test_offline\n", encoding="ascii"
@@ -133,7 +154,7 @@ def offline(programs: list[Path], enabled: bool) -> Iterator[None]:
             # Exercise the guard with a synthetic event. It never creates a socket.
             subprocess.run(
                 [
-                    str(program / "python/python.exe"),
+                    str(runtime / "python/python.exe"),
                     "-I",
                     "-B",
                     "-c",
@@ -208,7 +229,7 @@ class Installation:
         startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
         startup.wShowWindow = subprocess.SW_HIDE
         log = self.scratch / f"entry-{len(self.processes)}.log"
-        python = (program / "python/python.exe").as_posix()
+        python = (payload(program) / "python/python.exe").as_posix()
         browser = f'"{python}" -I -B "{self.recorder.as_posix()}" %s'
         with log.open("wb") as stream:
             process = subprocess.Popen(
@@ -299,16 +320,17 @@ class Installation:
 
     def backup_from_picker(self, program: Path, folder: Path | None = None) -> str:
         # Drive the launcher around the modal dialog using the shipped Tk runtime.
+        runtime = payload(program)
         return subprocess.run(
             [
-                str(program / "python/python.exe"),
+                str(runtime / "python/python.exe"),
                 "-I",
                 "-B",
                 "-X",
                 "utf8",
                 "-c",
                 _BACKUP_PICKER,
-                str(program / "entry.py"),
+                str(runtime / "entry.py"),
                 str(folder) if folder else "",
             ],
             cwd=program,
@@ -435,7 +457,8 @@ def row(path: Path, sql: str, args: tuple[str, ...] = ()) -> tuple:
 
 def migration_fixture(program: Path) -> tuple[str, str]:
     """Create the pre-release upgrade fixture. B8 has no previous published ZIP."""
-    migrations = program / "server/app/db/migrations/versions"
+    runtime = payload(program)
+    migrations = runtime / "server/app/db/migrations/versions"
     previous = {}
     for file in migrations.glob("*.py"):
         assignments = {
@@ -452,12 +475,16 @@ def migration_fixture(program: Path) -> tuple[str, str]:
     assert old_revision
     removed.unlink()
     build_file = program / BUILD
-    version = build_file.read_text(encoding="utf-8").splitlines()[0]
-    build_file.write_text(f"{version}\n{'0' * 40}\n", encoding="utf-8")
-    manifest = program / METADATA
+    version, revision = build_file.read_text(encoding="utf-8").splitlines()
+    # Distinct full build IDs, with the same on-disk prefix in separate test folders.
+    old_build = revision[:12] + "0" * 28
+    build_file.write_text(f"{version}\n{old_build}\n", encoding="utf-8")
+    manifest = runtime / METADATA
     metadata = json.loads(manifest.read_bytes())
-    metadata["build_id"] = "0" * 40
+    metadata["build_id"] = old_build
+    del metadata["files"][removed.relative_to(runtime).as_posix()]
     manifest.write_text(json.dumps(metadata), encoding="utf-8")
+    write_wrappers(program, runtime)
     return old_revision, head
 
 
@@ -468,30 +495,37 @@ def files(program: Path) -> set[Path]:
 def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) -> None:
     for name in (START, BACKUP, RESTORE, RESET, README_EN, README_ZH, BUILD):
         assert (current / name).is_file(), f"Explorer did not preserve {name}"
+    runtime = payload(current)
     for omitted in ("ensurepip", "idlelib", "site-packages/pip", "test"):
-        assert not (current / "python/Lib" / omitted).exists()
-    assert not list((current / "python/tcl").glob("tk*/demos"))
-    assert not list((current / "python/DLLs").glob("_test*.pyd"))
-    assert (current / "server/app/__pycache__/launch.cpython-312.pyc").is_file()
-    licences = current / "Licenses"
+        assert not (runtime / "python/Lib" / omitted).exists()
+    assert not list((runtime / "python/tcl").glob("tk*/demos"))
+    assert not list((runtime / "python/DLLs").glob("_test*.pyd"))
+    assert (runtime / "server/app/__pycache__/launch.cpython-312.pyc").is_file()
+    with zipfile.ZipFile(runtime / "python/python312.zip") as stdlib:
+        assert "encodings/__init__.pyc" in stdlib.namelist()
+    with zipfile.ZipFile(runtime / "python/Lib/site-packages/packages.zip") as wheels:
+        assert "anthropic/__init__.pyc" in wheels.namelist()
+        assert "openai/__init__.pyc" in wheels.namelist()
+    licences = runtime / "Licenses"
     inventory = dict(
         line.split(": ", 1)
         for line in (licences / "Native files.txt").read_text("utf-8").splitlines()
     )
     assert inventory.keys() == {
         path.as_posix()
-        for path in files(current)
+        for path in files(runtime)
         if path.suffix.lower() in {".dll", ".pyd"}
     }
     for notices in inventory.values():
         assert all((licences / notice).stat().st_size for notice in notices.split(", "))
-    assert (current / "server/web/index.html").is_file()
+    index = runtime / "server/web/index.html"
+    assert index.is_file()
     assert {
         "policy.yaml",
         "models.example.yaml",
         "pricing.example.yaml",
         "presets.yaml",
-    } <= {file.name for file in (current / "server/config").iterdir()}
+    } <= {file.name for file in (runtime / "server/config").iterdir()}
     old_revision, head_revision = migration_fixture(older)
     fresh = Installation(scratch / "新用户 home")
     upgrade = Installation(scratch / "升级 home")
@@ -500,8 +534,26 @@ def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) ->
         unextracted.mkdir()
         shutil.copyfile(current / START, unextracted / START)
         warning = fresh.verify_error_pause(unextracted, START, "")
-        assert "请先把压缩包解压到一个文件夹，再双击启动" in warning
-        assert "Extract the ZIP to a folder first" in warning
+        assert (
+            "墨台文件夹不完整" in warning
+            and "This Inkstage folder is incomplete" in warning
+        )
+        kept = index.rename(index.with_suffix(".held"))
+        try:
+            warning = fresh.verify_error_pause(current, START, "")
+            assert (
+                "This Inkstage folder is incomplete" in warning
+                and str(current) in warning
+            )
+        finally:
+            kept.rename(index)
+        leftover = current / "server"
+        leftover.mkdir()
+        try:
+            warning = fresh.verify_error_pause(current, START, "")
+            assert "contains another Inkstage build" in warning
+        finally:
+            leftover.rmdir()
         with offline([current, older], block_outbound):
             originals = {program: files(program) for program in (current, older)}
             primary, instance, elapsed = fresh.start(current)
@@ -538,7 +590,8 @@ def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) ->
             assert fresh.json("/api/auth/me", cookie=fresh.login())["id"] == owner
             backup_dir = fresh.scratch / "备份 copies"
             backup_dir.mkdir()
-            assert fresh.backup_from_picker(current) == ""
+            cancellation = fresh.backup_from_picker(current)
+            assert "Nothing was saved" in cancellation or "没有保存备份" in cancellation
             assert not list(backup_dir.iterdir())
             fresh.backup_from_picker(current, backup_dir)
             (backup,) = backup_dir.glob("*.db")
@@ -625,6 +678,10 @@ def main() -> None:
             current = scratch / "墨台 新版"
             older = scratch / "墨台 旧版"
             members = [member for member in archive.infolist() if not member.is_dir()]
+            assert len(members) < 3000, (
+                "The Windows ZIP exceeds the Explorer file limit for this package."
+            )
+            unpacking = time.perf_counter()
             subprocess.run(
                 [
                     str(ROOT / "System32/WindowsPowerShell/v1.0/powershell.exe"),
@@ -639,6 +696,10 @@ def main() -> None:
                 ],
                 check=True,
                 timeout=TIMEOUT + 30,
+            )
+            print(
+                f"Explorer extraction: {time.perf_counter() - unpacking:.2f} seconds",
+                flush=True,
             )
             archive.extractall(older)
         exercise(current / "Inkstage", older / "Inkstage", scratch, args.block_outbound)

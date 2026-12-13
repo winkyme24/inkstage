@@ -79,6 +79,7 @@ class VerifiedCopy:
     revisions: tuple[str, ...]
     projects: int
     used_bytes: int
+    has_work: bool = False
 
 
 def _verify(path: Path, *, stopping: Callable[[], bool] | None = None) -> VerifiedCopy:
@@ -88,15 +89,19 @@ def _verify(path: Path, *, stopping: Callable[[], bool] | None = None) -> Verifi
         if copy.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
             raise sqlite3.DatabaseError("Backup integrity check failed")
         projects = 0
+        has_work = False
         if "projects" in _tables(copy):
             projects = copy.execute(
                 "SELECT count(*) FROM projects WHERE deleted_at IS NULL"
             ).fetchone()[0]
+            has_work = bool(
+                projects or copy.execute("SELECT 1 FROM projects LIMIT 1").fetchone()
+            )
         pages = copy.execute("PRAGMA page_count").fetchone()[0]
         unused = copy.execute("PRAGMA freelist_count").fetchone()[0]
         page_size = copy.execute("PRAGMA page_size").fetchone()[0]
         return VerifiedCopy(
-            _revisions(copy), int(projects), int((pages - unused) * page_size)
+            _revisions(copy), int(projects), int((pages - unused) * page_size), has_work
         )
 
 
@@ -198,24 +203,34 @@ def report_backups(folder: Path) -> None:
 
 
 def _pin_backup(folder: Path) -> None:
-    newest = next(
-        (
-            entry
-            for entry in copies(folder)
-            if entry.kind == "-auto" and _is_good(entry.path)
-        ),
-        None,
-    )
+    newest: Backup | None = None
+    for entry in copies(folder):
+        if entry.kind not in {"-auto", "-upgrade", "-kept"}:
+            continue
+        try:
+            snapshot = _verify(entry.path)
+        except (OSError, sqlite3.Error, LaunchError):
+            continue
+        if newest is None or snapshot.has_work:
+            newest = entry
+        if snapshot.has_work:
+            break
     if newest:
         path = newest.path
-        path.rename(path.with_name(path.name.replace("-auto-", "-kept-", 1)))
-        sync_directory(folder)
+        if newest.kind != "-kept":
+            path.rename(
+                path.with_name(
+                    path.name.replace(f"inkstage{newest.kind}-", "inkstage-kept-", 1)
+                )
+            )
+            sync_directory(folder)
 
 
 def prune(folder: Path, *, stopping: Callable[[], bool] | None = None) -> None:
     try:
         retained: list[tuple[int, int]] = []
         upgrades = 0
+        retained_work = False
         for entry in copies(folder):
             if stopping is not None and stopping():
                 return
@@ -227,10 +242,13 @@ def prune(folder: Path, *, stopping: Callable[[], bool] | None = None) -> None:
                 snapshot = _verify(entry.path, stopping=stopping)
             except (OSError, sqlite3.Error, LaunchError):
                 continue
+            protect = snapshot.has_work and not retained_work
             if entry.kind == "-upgrade":
                 upgrades += 1
-                if upgrades > 3:
+                if upgrades > 3 and not protect:
                     entry.path.unlink()
+                else:
+                    retained_work |= snapshot.has_work
                 continue
             if (
                 sum(
@@ -238,10 +256,12 @@ def prune(folder: Path, *, stopping: Callable[[], bool] | None = None) -> None:
                     for projects, size in retained
                 )
                 >= 7
+                and not protect
             ):
                 entry.path.unlink()
             else:
                 retained.append((snapshot.projects, snapshot.used_bytes))
+                retained_work |= snapshot.has_work
     except OSError:
         say("prune", path=folder)
 
