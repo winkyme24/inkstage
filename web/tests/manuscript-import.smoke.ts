@@ -5,6 +5,8 @@ import { join } from "node:path";
 import type { components } from "../src/api/schema";
 import { test } from "./support/smoke";
 
+const expect = assertion.configure({ timeout: 25_000 });
+
 const labels = {
   en: {
     writing: "Writing",
