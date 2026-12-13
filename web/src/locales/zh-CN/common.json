@@ -224,6 +224,7 @@
       "author": "我写的",
       "edited": "改过的",
       "generated": "生成的",
+      "imported": "导入的",
       "mixed": "拼稿"
     },
     "SavedAs": {
@@ -232,7 +233,29 @@
       "chosen": "已选定",
       "conflict": "冲突时存档",
       "generated": "生成",
+      "imported": "导入时存档",
       "kept": "已留存"
+    },
+    "LayoutChangeCode": {
+      "break_added": "已添加场景分隔",
+      "chapter_changed": "场景的章节归属已改变",
+      "chapter_transferred": "章节起点已移动",
+      "marks_restored": "已恢复分组标记",
+      "scene_joined": "场景已并入章节",
+      "start_retained": "章或卷的起点保持不变",
+      "volume_changed": "章节的卷归属已改变",
+      "volume_closed": "卷已关闭",
+      "volume_empty": "此卷没有章节",
+      "volume_moved": "本卷随章节移动",
+      "volume_transferred": "卷的起点已移动"
+    },
+    "OutputForm": {
+      "novel": "小说",
+      "screenplay": "剧本"
+    },
+    "VersionFormat": {
+      "prose": "正文",
+      "screenplay": "剧本"
     },
     "ContextCutKind": {
       "cast": "人物与设定",

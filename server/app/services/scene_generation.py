@@ -310,7 +310,7 @@ class SceneGeneration:
                 call_id=call.id,
             )
             block = self.prepared.calls[index]
-            versions = SceneVersions(SceneStore(session, project))
+            versions = SceneVersions(SceneStore(session, project), "prose")
             parent_ids = []
             if block.base_version_id is not None:
                 base = await versions.generation_base(
