@@ -429,7 +429,7 @@ it("makes adding the first node primary without a usable model key", async () =>
           tool: "import_outline",
           ready: false,
           tier: "fast",
-          anchors: ["project"],
+          anchors: ["outline"],
         },
       ]),
     ),
