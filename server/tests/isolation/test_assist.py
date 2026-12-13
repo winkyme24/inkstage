@@ -347,7 +347,7 @@ async def run_timeout_details(client: AsyncClient, path: str) -> str:
 
 async def test_finish_waits_for_project_before_locking_run(app, configured):
     owner, project_id, _, ai = configured
-    engine = app.state.session_factory.kw["bind"]
+    engine = app.state.write_session_factory.kw["bind"]
     if engine.dialect.name != "postgresql":
         pytest.skip("PostgreSQL row locking")
     async with ai.meter.write.begin() as session:

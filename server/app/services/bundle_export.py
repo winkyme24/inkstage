@@ -71,11 +71,8 @@ async def export_project(
     omit_unchosen_generated: bool = False,
     include_scenes: bool = True,
 ) -> Export:
-    # Keep the current card rows and their append-only revisions consistent
-    # while ordinary project writers are active.
-    project = await project_repository(session, owner_id).get(
-        project_id, for_update=True
-    )
+    # The caller's snapshot keeps card rows and their revisions consistent.
+    project = await project_repository(session, owner_id).get(project_id)
     if scope == "node" and node_id is None:
         raise invalid_field("query.node_id", "missing")
     if scope == "entities" and not entity_ids:
