@@ -14,7 +14,8 @@
     "AnchorKind": {
       "outline": "整个脉络",
       "node": "节点",
-      "span": "一段脉络"
+      "span": "一段脉络",
+      "scene": "场景"
     },
     "AnchorOutcome": {
       "gone": "锚点已不存在",
