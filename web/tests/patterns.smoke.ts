@@ -109,6 +109,14 @@ test("project paper starts at the header and fills the viewport", async ({
     "The ferry landing",
   );
   const body = page.getByRole("textbox", { name: "Body" });
+  await expect(body).toHaveCSS("font-family", /^Georgia,/u);
+  const related = page.getByRole("complementary", { name: "Related cards" });
+  const [stamp, cardName] = await Promise.all([
+    related.getByText("R", { exact: true }).boundingBox(),
+    related.getByText("Ferry", { exact: true }).boundingBox(),
+  ]);
+  expect(cardName?.x).toBeGreaterThan(stamp?.x ?? 0);
+  expect(cardName?.y).toBeLessThan((stamp?.y ?? 0) + (stamp?.height ?? 0));
   await expect(body).toHaveCSS(
     "background-image",
     /repeating-linear-gradient/u,
@@ -656,5 +664,26 @@ test("keeps results reachable with 30 long card selections on a desktop", async 
   await expect(
     dialog.getByText("30 of 30 cards selected.", { exact: false }),
   ).toBeInViewport();
+  expect(violations).toEqual([]);
+});
+
+test("keeps conflict actions reachable with 30,000 characters at 1366 by 768", async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const violations = await openFixture(page, request, "?lang=en&long-conflict");
+  const dialog = page.getByRole("dialog", { name: "This version has changed" });
+  await expect(dialog).toBeVisible();
+  const mine = dialog.locator("dd").first();
+  expect((await mine.textContent())?.length).toBe(30_000);
+  const scrolls = await dialog.evaluate(
+    (element) => element.scrollHeight > element.clientHeight,
+  );
+  expect(scrolls).toBe(true);
+  const keep = dialog.getByRole("button", { name: "Keep my draft" });
+  await keep.focus();
+  await expect(keep).toBeFocused();
+  await expect(keep).toBeInViewport();
   expect(violations).toEqual([]);
 });

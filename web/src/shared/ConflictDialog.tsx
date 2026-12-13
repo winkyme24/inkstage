@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../api/errors";
+import { PrimaryAction, QuietAction } from "./Actions";
 import { Dialog } from "./Dialog";
 import { Notice } from "./Notice";
 import styles from "./ConflictDialog.module.css";
@@ -16,17 +17,25 @@ export function ConflictDialog({
   onClose,
   keepMine,
   keepCurrent,
+  deleted,
+  title,
+  note,
+  lang,
 }: {
   fields: ComparisonField[];
   onClose: () => void;
   keepMine: () => Promise<void>;
-  keepCurrent?: () => void;
+  keepCurrent?: () => void | Promise<void>;
+  deleted?: { title: string; description: string; restoreLabel: string };
+  title?: string;
+  note?: string;
+  lang?: string;
 }) {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
+  const cancel = useRef<HTMLButtonElement>(null);
   const [error, setError] = useState<string>();
-  const deleted = !keepCurrent;
 
   async function act(action: () => void | Promise<void>) {
     if (inFlight.current) return;
@@ -57,7 +66,7 @@ export function ConflictDialog({
       } catch {
         throw new ApiError(0, "clipboard_failed", t("drafts:copyFailed"));
       }
-      keepCurrent?.();
+      await keepCurrent?.();
     });
   }
 
@@ -66,46 +75,40 @@ export function ConflictDialog({
       open
       wide
       busy={busy}
-      title={deleted ? t("drafts:deleted") : t("drafts:conflict")}
-      description={deleted ? t("drafts:deletedHelp") : t("drafts:conflictHelp")}
+      initialFocus={cancel}
+      title={deleted?.title ?? title ?? t("drafts:conflict")}
+      description={deleted?.description ?? t("drafts:conflictHelp")}
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
       actions={
         <>
-          <button type="button" disabled={busy} onClick={onClose}>
+          <QuietAction ref={cancel} disabled={busy} onClick={onClose}>
             {t("patterns:cancel")}
-          </button>
+          </QuietAction>
           {keepCurrent && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void act(keepCurrent)}
-            >
+            <QuietAction disabled={busy} onClick={() => void act(keepCurrent)}>
               {t("drafts:keepCurrent")}
-            </button>
+            </QuietAction>
           )}
-          <button type="button" disabled={busy} onClick={() => void copy()}>
+          <QuietAction disabled={busy} onClick={() => void copy()}>
             {deleted ? t("drafts:copy") : t("drafts:copyKeepCurrent")}
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void act(keepMine)}
-          >
-            {deleted ? t("drafts:saveUnplaced") : t("drafts:keepMine")}
-          </button>
+          </QuietAction>
+          <PrimaryAction disabled={busy} onClick={() => void act(keepMine)}>
+            {deleted?.restoreLabel ?? t("drafts:keepMine")}
+          </PrimaryAction>
         </>
       }
     >
+      {note && <p>{note}</p>}
       <div className={styles.compare}>
         <section>
           <h3>{t("drafts:mine")}</h3>
           <dl>
-            {fields.map(({ label, mine }) => (
-              <div key={label}>
+            {fields.map(({ label, mine }, index) => (
+              <div key={index}>
                 <dt>{label}</dt>
-                <dd>{mine}</dd>
+                <dd lang={lang}>{mine}</dd>
               </div>
             ))}
           </dl>
@@ -114,10 +117,10 @@ export function ConflictDialog({
           <section>
             <h3>{t("drafts:current")}</h3>
             <dl>
-              {fields.map(({ label, current }) => (
-                <div key={label}>
+              {fields.map(({ label, current }, index) => (
+                <div key={index}>
                   <dt>{label}</dt>
-                  <dd>{current}</dd>
+                  <dd lang={lang}>{current}</dd>
                 </div>
               ))}
             </dl>

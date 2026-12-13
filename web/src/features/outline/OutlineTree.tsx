@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef } from "react";
 import type { KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { PinMark, StateMark } from "../../shared/VisualPieces";
@@ -29,6 +29,8 @@ export function OutlineTree({
   toggle,
   select,
   language,
+  unplaced,
+  failed = [],
 }: {
   nodes: TreeNode[];
   label: string;
@@ -37,13 +39,16 @@ export function OutlineTree({
   toggle: (id: string) => void;
   select: (id: string, edit?: EditTarget) => void;
   language: string;
+  unplaced?: boolean;
+  failed?: readonly string[];
 }) {
   const { t } = useTranslation();
   const rows = useMemo(() => visibleRows(nodes, closed), [nodes, closed]);
   const items = useRef(new Map<string, HTMLElement>());
-  const [focused, setFocused] = useState<string>();
+  const focused = useRef<string>(undefined);
+  const failedIds = useMemo(() => new Set(failed), [failed]);
   const tabStop =
-    rows.find(({ node }) => node.id === focused)?.node.id ??
+    rows.find(({ node }) => node.id === focused.current)?.node.id ??
     rows.find(({ node }) => node.id === selected)?.node.id ??
     rows[0]?.node.id;
 
@@ -105,7 +110,12 @@ export function OutlineTree({
   }
 
   return (
-    <div role="tree" aria-label={label} className={styles.tree}>
+    <div
+      role="tree"
+      aria-label={label}
+      className={styles.tree}
+      data-unplaced={unplaced || undefined}
+    >
       {rows.map((row, index) => {
         const { node } = row;
         const branch = node.children.length > 0;
@@ -125,7 +135,15 @@ export function OutlineTree({
             aria-posinset={row.position}
             aria-expanded={branch ? !closed.has(node.id) : undefined}
             data-state={node.state}
-            onFocus={() => setFocused(node.id)}
+            onFocus={(event) => {
+              const previous = items.current.get(
+                focused.current ?? tabStop ?? "",
+              );
+              if (previous && previous !== event.currentTarget)
+                previous.tabIndex = -1;
+              event.currentTarget.tabIndex = 0;
+              focused.current = node.id;
+            }}
             onClick={(event) => {
               if (
                 event.target instanceof Element &&
@@ -136,21 +154,26 @@ export function OutlineTree({
             }}
             onKeyDown={(event) => handleKey(event, row, index)}
           >
-            <span
-              className={styles.branch}
-              aria-hidden="true"
-              data-branch={branch || undefined}
-            >
-              {branch && (closed.has(node.id) ? "›" : "⌄")}
+            {branch && (
+              <span className={styles.branch} aria-hidden="true" data-branch>
+                {closed.has(node.id) ? "›" : "⌄"}
+              </span>
+            )}
+            <span className={styles.titleGroup}>
+              <span className={styles.title} lang={language}>
+                {node.title}
+              </span>
+              {node.pinned && <PinMark />}
             </span>
-            <span className={styles.title} lang={language}>
-              {node.title}
-            </span>
-            {node.pinned && <PinMark />}
             {node.origin_item_id && (
               <span aria-label={t("outline:adopted")}>✓</span>
             )}
             <StateMark state={node.state} />
+            {failedIds.has(node.id) && (
+              <span className={styles.draftMark}>
+                {t("outline:failedMark")}
+              </span>
+            )}
           </div>
         );
       })}

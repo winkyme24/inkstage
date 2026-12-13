@@ -1,4 +1,12 @@
 import type { Api } from "../api/client";
+import { ApiError } from "../api/errors";
+
+export function isConfirmedDraftRefusal(error: unknown) {
+  return (
+    error instanceof ApiError &&
+    (error.status === 422 || error.code === "revision_conflict")
+  );
+}
 
 export type DraftScope = {
   accountId: string;
@@ -24,10 +32,33 @@ export type Draft<Fields extends DraftFields = DraftFields> = {
   fields: Partial<Fields>;
   version: string;
   retryRequired: boolean;
+  failed?: true;
 };
 
-type DraftWriter = (api: Api, draft: Draft) => Promise<void>;
+type DraftWriter = (api: Api, draft: Draft) => Promise<void | number>;
 const writers = new Map<string, DraftWriter>();
+
+type DraftEvent =
+  | {
+      kind: "saved";
+      draft: Draft;
+      revision?: number;
+      current?: Draft;
+      previousVersion?: string;
+    }
+  | { kind: "remote"; draft: Draft; revision: number }
+  | { kind: "failed" | "discarded" | "storage"; draft: Draft };
+
+type DraftReceipt = Pick<Draft, "scope" | "tabId" | "revision">;
+
+function sameValue(
+  left: DraftValue | undefined,
+  right: DraftValue | undefined,
+) {
+  return (
+    Object.is(left, right) || JSON.stringify(left) === JSON.stringify(right)
+  );
+}
 
 export function registerDraftWriter(resource: string, writer: DraftWriter) {
   writers.set(resource, writer);
@@ -51,8 +82,16 @@ function scopeKey(scope: DraftScope) {
     .join(":");
 }
 
-function draftKey(draft: Pick<Draft, "scope" | "tabId" | "revision">) {
-  return `${prefix}${scopeKey(draft.scope)}:${draft.tabId}:${draft.revision}`;
+function editorKey(draft: Pick<Draft, "scope" | "tabId">) {
+  return `${prefix}${scopeKey(draft.scope)}:${draft.tabId}`;
+}
+
+function draftKey(draft: Pick<Draft, "scope" | "tabId">) {
+  return editorKey(draft) + ":latest";
+}
+
+function legacyKey(draft: Pick<Draft, "scope" | "tabId" | "revision">) {
+  return `${editorKey(draft)}:${draft.revision}`;
 }
 
 function browserStorage(name: "localStorage" | "sessionStorage") {
@@ -65,7 +104,12 @@ function browserStorage(name: "localStorage" | "sessionStorage") {
 
 export class DraftStore {
   private readonly volatile = new Map<string, Draft>();
-  private readonly removed = new Set<string>();
+  private readonly status = new Map<
+    string,
+    Pick<Draft, "retryRequired" | "failed">
+  >();
+  private readonly listeners = new Set<(event: DraftEvent) => void>();
+  private flushing = 0;
   private readonly pending = new Map<
     string,
     { version: string; work: Promise<void> }
@@ -74,7 +118,23 @@ export class DraftStore {
   constructor(
     readonly tabId: string,
     private readonly storage?: Storage,
+    private readonly publishReceipt?: (receipt: DraftReceipt) => void,
   ) {}
+
+  subscribe(listener: (event: DraftEvent) => void, scope?: DraftScope) {
+    const match = scope && scopeKey(scope);
+    const receive = (event: DraftEvent) => {
+      if (!match || scopeKey(event.draft.scope) === match) listener(event);
+    };
+    this.listeners.add(receive);
+    return () => {
+      this.listeners.delete(receive);
+    };
+  }
+
+  private emit(event: DraftEvent) {
+    for (const listener of this.listeners) listener(event);
+  }
 
   list(accountId: string, scope?: DraftScope): Draft[] {
     if (scope && scope.accountId !== accountId) return [];
@@ -85,7 +145,7 @@ export class DraftStore {
     try {
       for (let index = 0; index < (this.storage?.length ?? 0); index += 1) {
         const key = this.storage?.key(index);
-        if (!key?.startsWith(search) || this.removed.has(key)) continue;
+        if (!key?.startsWith(search)) continue;
         const draft = this.read(key);
         if (draft) records.set(key, draft);
       }
@@ -95,7 +155,14 @@ export class DraftStore {
     for (const [key, draft] of this.volatile) {
       if (key.startsWith(search)) records.set(key, draft);
     }
-    return [...records.values()];
+    return [...records.entries()]
+      .sort(
+        ([left, a], [right, b]) =>
+          Number(right.endsWith(":latest")) -
+            Number(left.endsWith(":latest")) ||
+          (left.endsWith(":latest") ? 0 : b.revision - a.revision),
+      )
+      .map(([, draft]) => draft);
   }
 
   write<Fields extends DraftFields>(
@@ -103,9 +170,10 @@ export class DraftStore {
     revision: number,
     title: string,
     fields: Partial<Fields>,
+    requireRetry = false,
   ): { draft: Draft<Fields>; stored: boolean } {
-    const key = draftKey({ scope, tabId: this.tabId, revision });
-    const previous = this.read(key);
+    const key = draftKey({ scope, tabId: this.tabId });
+    const previous = this.status.get(key) ?? this.read(key);
     const draft = {
       scope,
       tabId: this.tabId,
@@ -113,9 +181,13 @@ export class DraftStore {
       title,
       fields,
       version: randomId(),
-      retryRequired: previous?.retryRequired ?? false,
+      retryRequired: requireRetry || (previous?.retryRequired ?? false),
+      ...(previous?.failed ? { failed: previous.failed } : {}),
     };
-    return { draft, stored: this.persist(key, draft) };
+    const wasVolatile = this.volatile.has(key);
+    const stored = this.persist(key, draft);
+    if (wasVolatile === stored) this.emit({ kind: "storage", draft });
+    return { draft, stored };
   }
 
   isStored(draft: Draft): boolean {
@@ -123,53 +195,167 @@ export class DraftStore {
   }
 
   discard(draft: Draft): boolean {
-    const key = draftKey(draft);
-    if (this.read(key)?.version !== draft.version) return false;
-    this.volatile.delete(key);
-    try {
-      this.storage?.removeItem(key);
-    } catch {
-      // The suppressed record is ignored for the rest of this document.
-      this.removed.add(key);
-    }
+    if (draft.tabId !== this.tabId || this.pending.has(editorKey(draft)))
+      return false;
+    const key = this.findKey(draft);
+    if (!key || !this.remove(key)) return false;
+    this.emit({ kind: "discarded", draft });
     return true;
   }
 
-  async save(draft: Draft, write: () => Promise<void>): Promise<void> {
-    const key = draftKey(draft);
-    const active = this.pending.get(key);
+  private remove(key: string) {
+    try {
+      this.storage?.removeItem(key);
+    } catch {
+      return false;
+    }
+    this.volatile.delete(key);
+    this.status.delete(key);
+    return true;
+  }
+
+  private findKey(draft: Draft) {
+    return [draftKey(draft), legacyKey(draft)].find(
+      (key) => this.read(key)?.version === draft.version,
+    );
+  }
+
+  /** Reconcile a write whose exact submitted fields have been verified by a read. */
+  acknowledge(draft: Draft, revision: number): boolean {
+    if (draft.tabId !== this.tabId || this.pending.has(editorKey(draft)))
+      return false;
+    const key = this.findKey(draft);
+    if (!key) return false;
+    this.complete(draft, key, revision);
+    return !this.findKey(draft);
+  }
+
+  receiveReceipt(receipt: DraftReceipt) {
+    if (
+      !this.listeners.size ||
+      !receipt?.scope ||
+      receipt.tabId === this.tabId ||
+      receipt.revision <= 0
+    )
+      return;
+    const draft = this.list(receipt.scope.accountId, receipt.scope).find(
+      ({ tabId }) => tabId === this.tabId,
+    );
+    if (draft && draft.revision < receipt.revision)
+      this.emit({ kind: "remote", draft, revision: receipt.revision });
+  }
+
+  private complete(draft: Draft, key: string, revision?: number) {
+    if (this.read(key)?.version === draft.version) this.remove(key);
+    const latestKey = draftKey(draft);
+    let current = this.read(latestKey);
+    const previousVersion = current?.version;
+    if (current && current.version !== draft.version) {
+      if (revision !== undefined && current.revision === draft.revision) {
+        const fields = Object.fromEntries(
+          Object.entries(current.fields).filter(
+            ([name, value]) => !sameValue(draft.fields[name], value),
+          ),
+        );
+        if (Object.keys(fields).length === 0 && this.remove(latestKey))
+          current = undefined;
+        else {
+          current = {
+            ...current,
+            fields,
+            revision,
+            retryRequired: false,
+            failed: undefined,
+          };
+          this.persist(latestKey, current);
+        }
+      } else if (current.retryRequired && !current.failed) {
+        current = { ...current, retryRequired: false };
+        this.persist(latestKey, current);
+      }
+    }
+    this.emit({ kind: "saved", draft, revision, current, previousVersion });
+  }
+
+  async save(draft: Draft, write: () => Promise<void | number>): Promise<void> {
+    if (draft.tabId !== this.tabId)
+      throw new Error("Open this draft as a copy before saving it");
+    const owner = editorKey(draft);
+    const active = this.pending.get(owner);
     if (active?.version === draft.version) return active.work;
     if (active)
       throw new Error("A different version of this draft is being saved");
-    if (this.read(key)?.version !== draft.version)
-      throw new Error("Draft changed before save");
+    const key = this.findKey(draft);
+    if (!key) throw new Error("Draft changed before save");
     // A reload after a sent write may leave its outcome unknown.
     this.persist(key, { ...draft, retryRequired: true });
     const work = Promise.resolve()
       .then(write)
-      .then(() => {
-        this.discard(draft);
+      .then((revision) => {
+        const confirmed = typeof revision === "number" ? revision : undefined;
+        this.complete(draft, key, confirmed);
+        if (confirmed !== undefined && confirmed > 0) {
+          try {
+            this.publishReceipt?.({
+              scope: draft.scope,
+              tabId: this.tabId,
+              revision: confirmed,
+            });
+          } catch {
+            // The confirmation is valid even if another window cannot receive it.
+          }
+        }
+      })
+      .catch((error: unknown) => {
+        const latestKey = draftKey(draft);
+        const failureKey = this.read(latestKey) ? latestKey : key;
+        const current = this.read(failureKey);
+        if (current) {
+          const failed = {
+            ...current,
+            failed: true as const,
+            retryRequired: !isConfirmedDraftRefusal(error),
+          };
+          this.persist(failureKey, failed);
+          this.emit({ kind: "failed", draft: failed });
+        }
+        throw error;
       })
       .finally(() => {
-        this.pending.delete(key);
+        this.pending.delete(owner);
       });
-    this.pending.set(key, { version: draft.version, work });
+    this.pending.set(owner, { version: draft.version, work });
     return work;
   }
 
   async flush(accountId: string, api: Api): Promise<Draft[]> {
-    const initial = this.list(accountId);
-    await Promise.allSettled(
-      initial.map(async (draft) => {
-        const pending = this.pending.get(draftKey(draft));
-        if (pending) return pending.work;
-        const writer = writers.get(draft.scope.resource);
-        if (draft.tabId === this.tabId && writer && !draft.retryRequired) {
-          await this.save(draft, () => writer(api, draft));
-        }
-      }),
-    );
-    return this.list(accountId);
+    this.flushing += 1;
+    try {
+      const initial = this.list(accountId).filter(
+        ({ tabId }) => tabId === this.tabId,
+      );
+      const visited = new Set<string>();
+      await Promise.allSettled(
+        initial.map(async (draft) => {
+          const owner = editorKey(draft);
+          if (visited.has(owner)) return;
+          visited.add(owner);
+          const pending = this.pending.get(owner);
+          if (pending) return pending.work;
+          const writer = writers.get(draft.scope.resource);
+          if (writer && !draft.retryRequired && !draft.failed) {
+            await this.save(draft, () => writer(api, draft));
+          }
+        }),
+      );
+      return this.list(accountId).filter(({ tabId }) => tabId === this.tabId);
+    } finally {
+      this.flushing -= 1;
+    }
+  }
+
+  isFlushing() {
+    return this.flushing > 0;
   }
 
   isUnsafe() {
@@ -178,12 +364,16 @@ export class DraftStore {
 
   private read(key: string): Draft | undefined {
     const local = this.volatile.get(key);
-    if (local || this.removed.has(key)) return local;
+    if (local) return local;
     try {
       const raw = this.storage?.getItem(key);
       if (!raw) return undefined;
       const draft = JSON.parse(raw) as Draft;
-      if (draft.version && draft.fields && key === draftKey(draft))
+      if (
+        draft.version &&
+        draft.fields &&
+        (key === draftKey(draft) || key === legacyKey(draft))
+      )
         return draft;
     } catch {
       // An unreadable record is left untouched.
@@ -191,7 +381,10 @@ export class DraftStore {
   }
 
   private persist(key: string, draft: Draft): boolean {
-    this.removed.delete(key);
+    this.status.set(key, {
+      retryRequired: draft.retryRequired,
+      failed: draft.failed,
+    });
     try {
       if (this.storage) {
         this.storage.setItem(key, JSON.stringify(draft));
@@ -251,7 +444,21 @@ let opening: Promise<DraftStore> | undefined;
 
 export function getDraftStore() {
   opening ??= claimTabId().then((id) => {
-    const store = new DraftStore(id, browserStorage("localStorage"));
+    const channel =
+      typeof window.BroadcastChannel === "function"
+        ? new window.BroadcastChannel("inkstage:draft-receipts")
+        : undefined;
+    const store = new DraftStore(
+      id,
+      browserStorage("localStorage"),
+      (receipt) => channel?.postMessage(receipt),
+    );
+    channel?.addEventListener(
+      "message",
+      (event: MessageEvent<DraftReceipt>) => {
+        store.receiveReceipt(event.data);
+      },
+    );
     window.addEventListener("inkstage:before-asset-reload", (event) => {
       if (store.isUnsafe()) event.preventDefault();
     });
