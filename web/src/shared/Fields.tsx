@@ -33,6 +33,7 @@ export function Field({
   hint,
   error,
   manuscript,
+  variant,
   className,
   control,
 }: {
@@ -40,6 +41,7 @@ export function Field({
   hint?: string;
   error?: string;
   manuscript?: boolean;
+  variant?: "compact" | "ruled";
   className?: string;
   control: (props: FieldControlProps) => ReactNode;
 }) {
@@ -51,8 +53,16 @@ export function Field({
     <div
       className={className ? `${styles.field} ${className}` : styles.field}
       data-manuscript={manuscript || undefined}
+      data-variant={variant}
     >
-      <label htmlFor={id}>{label}</label>
+      <label htmlFor={id}>
+        {label}
+        {variant === "ruled" && (
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m4 20 4-.8L20 7l-3-3L5 16zM14.5 6.5l3 3" />
+          </svg>
+        )}
+      </label>
       <div className={styles.fieldControl}>
         {control({
           id,
@@ -211,14 +221,20 @@ export function CollapsibleSection({
   summary,
   children,
   defaultOpen,
+  emphasis = false,
 }: {
   title: string;
   summary?: ReactNode;
   children: ReactNode;
   defaultOpen?: boolean;
+  emphasis?: boolean;
 }) {
   return (
-    <details className={styles.disclosure} open={defaultOpen}>
+    <details
+      className={styles.disclosure}
+      open={defaultOpen}
+      data-emphasis={emphasis || undefined}
+    >
       <summary>
         <span className={styles.disclosureMark} aria-hidden="true" />
         <span>{title}</span>
@@ -233,6 +249,12 @@ export function GrowingTextarea({
   value,
   onChange,
   limit,
+  variant = "standard",
+  rows = variant === "compact" || variant === "title"
+    ? 1
+    : variant === "ruled"
+      ? 3
+      : 2,
   "aria-describedby": description,
   ...props
 }: Omit<
@@ -242,17 +264,24 @@ export function GrowingTextarea({
   value: string;
   onChange: (value: string) => void;
   limit?: number;
+  variant?: "standard" | "compact" | "ruled" | "title";
+  rows?: 1 | 2 | 3 | 4;
 }) {
   const { t } = useTranslation();
   const counter = useId();
   const count = Array.from(value).length;
   return (
     <>
-      <div className={styles.growingField}>
+      <div
+        className={styles.growingField}
+        data-variant={variant}
+        data-rows={rows}
+        lang={props.lang}
+      >
         <textarea
           {...props}
           value={value}
-          rows={2}
+          rows={rows}
           aria-describedby={
             [description, limit === undefined ? undefined : counter]
               .filter(Boolean)
@@ -266,7 +295,12 @@ export function GrowingTextarea({
         </div>
       </div>
       {limit !== undefined && (
-        <p id={counter} data-over-limit={count > limit || undefined}>
+        <p
+          id={counter}
+          className={styles.counter}
+          data-near-limit={count >= limit * 0.9 || undefined}
+          data-over-limit={count > limit || undefined}
+        >
           {t("patterns:characterCount", { length: count, limit })}
         </p>
       )}
