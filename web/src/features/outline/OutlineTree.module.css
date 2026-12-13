@@ -139,3 +139,7 @@
   text-align: center;
   font-size: var(--size-tree-toggle);
 }
+.draftMark {
+  color: var(--color-error-text);
+  font-size: var(--text-small);
+}

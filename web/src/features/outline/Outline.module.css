@@ -1,6 +1,14 @@
+@import "../../styles/breakpoints.css";
+
 .treePane {
   max-block-size: calc(100dvh - var(--size-header));
   overflow: auto;
+}
+
+@media (--breakpoint-form-labels) {
+  .treePane {
+    max-block-size: calc((100dvh - var(--size-header)) / 3);
+  }
 }
 
 .treeTitle {
