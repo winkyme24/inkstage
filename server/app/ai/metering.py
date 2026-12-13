@@ -50,6 +50,7 @@ class MeteredResult:
     action_id: UUID
     call_id: UUID
     cost_nusd: int | None
+    proxy_reached: bool | None = None
 
 
 @dataclass
