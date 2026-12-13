@@ -3,10 +3,12 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router";
 import { initializeI18n } from "./locales/i18n";
 import { App } from "./shell/App";
+import { captureSetupToken } from "./shell/setup-token";
 import "./register-features";
 import "./styles/tokens.css";
 import "./styles/base.css";
 
+const setupToken = captureSetupToken(window.location, window.history);
 const i18n = await initializeI18n(navigator.language);
 
 function updateDocumentLanguage(language: string) {
@@ -20,7 +22,7 @@ updateDocumentLanguage(i18n.language);
 createRoot(document.getElementById("root")!, { onCaughtError() {} }).render(
   <StrictMode>
     <BrowserRouter>
-      <App language={i18n} />
+      <App language={i18n} setupToken={setupToken} />
     </BrowserRouter>
   </StrictMode>,
 );

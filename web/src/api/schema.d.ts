@@ -2123,7 +2123,7 @@ export interface components {
             agreement: string | null;
             /**
              * Content
-             * @description See Answer or OptionContent for free_question, OptionContent for bridge and ground_emotion, JustifyContent for justify, GapReading or FigureContent for enrich_cast, FindingContent for stress_test, FleshOutContent for flesh_out, Ordering for arrange, and ImportedOutlineContent for import_outline. Erased items can contain an empty object.
+             * @description See Answer or OptionContent for free_question, OptionContent for bridge and ground_emotion, JustifyContent for justify, GapReading or FigureContent for enrich_cast, FindingContent for stress_test, FleshOutContent for flesh_out, Ordering for arrange, and ImportedOutlineContent for import_outline, and SceneApproach for scene_approaches and SceneWriteRemarks for scene_write. Erased items can contain an empty object.
              */
             content: {
                 [key: string]: unknown;
@@ -2800,6 +2800,7 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+            writing?: components["schemas"]["SceneWriteProgress"] | null;
         };
         /** RunListEntry */
         RunListEntry: {
@@ -2957,6 +2958,16 @@ export interface components {
         };
         /** @enum {string} */
         SavedAs: "generated" | "kept" | "chosen" | "before_replace" | "conflict" | "base" | "imported";
+        /** SceneApproach */
+        SceneApproach: {
+            carried_by: components["schemas"]["Sentence"];
+            ends_on: components["schemas"]["Sentence"];
+            flavour: components["schemas"]["Flavour"];
+            leaves_out: components["schemas"]["Sentence"];
+            opens_on: components["schemas"]["Sentence"];
+            risk: components["schemas"]["Sentence"];
+            title: components["schemas"]["SceneTitle"];
+        };
         /** SceneBrief */
         "SceneBrief-Input": {
             /** Extra Card Ids */
@@ -3205,6 +3216,23 @@ export interface components {
         SceneTitle: string;
         /** @enum {string} */
         SceneTool: "scene_approaches" | "scene_write" | "scene_revise" | "scene_continue";
+        /** SceneWriteProgress */
+        SceneWriteProgress: {
+            /** Position */
+            position: number;
+            /** Text */
+            text: string;
+            /** Total */
+            total: number;
+        };
+        /** SceneWriteRemarks */
+        SceneWriteRemarks: {
+            /** Position */
+            position: number;
+            /** Text */
+            text: string;
+        };
+        Sentence: string;
         /** SetupInput */
         SetupInput: {
             /** Display Name */
@@ -3254,7 +3282,7 @@ export interface components {
         Tier: "fast" | "strong";
         Title: string;
         /** @enum {string} */
-        ToolCode: "arrange" | "import_outline" | "free_question" | "bridge" | "justify" | "ground_emotion" | "enrich_cast" | "stress_test" | "flesh_out";
+        ToolCode: "arrange" | "import_outline" | "free_question" | "bridge" | "justify" | "ground_emotion" | "enrich_cast" | "stress_test" | "flesh_out" | "scene_approaches" | "scene_write";
         /** ToolOutput */
         ToolOutput: {
             /** Anchors */
@@ -3533,6 +3561,8 @@ export interface components {
             /** Char Count */
             char_count: number;
             content: components["schemas"]["VersionText"];
+            /** Cost Usd */
+            cost_usd?: string | null;
             /**
              * Created At
              * Format: date-time
@@ -3545,6 +3575,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Known Cost Usd */
+            known_cost_usd?: string | null;
             manifest: components["schemas"]["SceneManifest"] | null;
             /** Note */
             note: string | null;
@@ -3564,6 +3596,8 @@ export interface components {
             stop: components["schemas"]["Stop"] | null;
             /** Title */
             title: string | null;
+            /** Unknown Cost Calls */
+            unknown_cost_calls?: number | null;
         };
         /** @enum {string} */
         VersionFormat: "prose" | "screenplay";
@@ -3571,6 +3605,8 @@ export interface components {
         VersionSummary: {
             /** Char Count */
             char_count: number;
+            /** Cost Usd */
+            cost_usd?: string | null;
             /**
              * Created At
              * Format: date-time
@@ -3583,6 +3619,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Known Cost Usd */
+            known_cost_usd?: string | null;
             /** Note */
             note: string | null;
             origin: components["schemas"]["Origin"];
@@ -3601,6 +3639,8 @@ export interface components {
             stop: components["schemas"]["Stop"] | null;
             /** Title */
             title: string | null;
+            /** Unknown Cost Calls */
+            unknown_cost_calls?: number | null;
         };
         /** VersionText */
         VersionText: {

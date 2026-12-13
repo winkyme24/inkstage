@@ -5,6 +5,7 @@ import re
 import shutil
 import sqlite3
 import stat
+import sys
 import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
@@ -86,9 +87,11 @@ def finish_restore(database: Path) -> None:
         # remains available even if shutdown happens immediately after this.
         pending.rename(destination)
         sync_directory(database.parent)
+        restored_data = database.stat().st_size > 0
     except (OSError, ValueError):
         raise LaunchError("restore_pending", path=pending) from None
-    say("restore_ok", path=destination / archive.name)
+    if restored_data:
+        say("restore_ok", path=destination / archive.name)
 
 
 def _source_set(source: Path) -> dict[Path, tuple[int, int, int, int]]:
@@ -158,7 +161,7 @@ def has_safety_copy(database: Path | None) -> bool:
     return False
 
 
-def _choose(folder: Path, database: Path) -> Path | None:
+def _choose(folder: Path, database: Path, *, browse: bool = False) -> Path | None:
     candidates: list[Path] = []
     for entry in copies(folder):
         try:
@@ -187,18 +190,46 @@ def _choose(folder: Path, database: Path) -> Path | None:
             date=date.astimezone().isoformat(timespec="seconds"),
         )
     if not candidates:
-        raise LaunchError("no_recovery_copy", path=folder)
+        if not browse or sys.stdin is None or not sys.stdin.isatty():
+            raise LaunchError("no_recovery_copy", path=folder)
+        say("no_recovery_copy", path=folder)
+        return _choose_other_folder(database)
     try:
-        choice = input(message("restore_choose")).strip()
+        prompt = "restore_choose_or_browse" if browse else "restore_choose"
+        choice = input(message(prompt)).strip()
     except EOFError:
         return None
     if not choice:
         return None
+    if browse and choice.casefold() == "f":
+        return _choose_other_folder(database)
     if choice.isascii() and choice.isdecimal() and len(choice) <= 9:
         number = int(choice)
         if 1 <= number <= len(candidates):
             return candidates[number - 1]
     raise LaunchError("restore_choice_invalid")
+
+
+def _choose_other_folder(database: Path) -> Path | None:
+    try:
+        folder = input(message("restore_folder_prompt")).strip().strip('"')
+    except EOFError:
+        return None
+    if not folder:
+        return None
+    path = Path(folder)
+    if not path.is_dir():
+        raise LaunchError("restore_folder_missing", path=path)
+    database_copy = path / database.name
+    if _regular(database_copy):
+        # A moved data folder can hold the original database rather than a named copy.
+        say("restore_found_database", path=database_copy)
+        try:
+            confirmed = input(message("restore_moved_copy")).strip().casefold() == "y"
+        except EOFError:
+            return None
+        return database_copy if confirmed else None
+    return _choose(path, database)
 
 
 def restore(config: LaunchConfig, source: Path | None, folder: Path | None) -> None:
@@ -212,7 +243,11 @@ def restore(config: LaunchConfig, source: Path | None, folder: Path | None) -> N
             finish_restore(database)
             return
         if source is None:
-            source = _choose(folder or config.settings.data_dir / "backups", database)
+            source = _choose(
+                folder or config.settings.data_dir / "backups",
+                database,
+                browse=folder is None,
+            )
         if source is None:
             say("restore_cancelled")
             return

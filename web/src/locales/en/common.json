@@ -319,6 +319,8 @@
       "strong": "Strong tier"
     },
     "ToolCode": {
+      "scene_approaches": "Plan approaches",
+      "scene_write": "Write scene",
       "import_outline": "Import outline",
       "free_question": "Free question",
       "bridge": "Bridge",

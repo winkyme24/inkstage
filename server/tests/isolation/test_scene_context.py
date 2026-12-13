@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy import event
 
 from app.ai.metering import actions
+from app.core.errors import AppError
 from app.db.base import utc_now
 from app.db.models import OutlineNode, ProjectRule, Scene
 from app.services.assist.runs import project_runs, run_items
@@ -304,13 +305,16 @@ def test_nodes_in_between_are_marked_and_pinned_survive_trimming():
     child = node("Child", parent=own.id)
     gap = node("Other thread", "g" * 1000, state="fixed")
     pin = node("Pinned other thread", "p" * 1000, pinned=True)
-    last = node("Second own")
+    chapter = node("Second chapter")
+    last = node("Second own", parent=chapter.id)
     downstream = node("Later", "l" * 1000, state="fixed")
     tree = [
-        (row, int(row is child)) for row in (own, child, gap, pin, last, downstream)
+        (row, int(row in (child, last)))
+        for row in (own, child, gap, pin, chapter, last, downstream)
     ]
     nearby = outline_neighbours(tree, {own.id, last.id})
     assert nearby.between == (gap, pin)
+    assert nearby.ancestors == (chapter,)
     block = surroundings_block(nearby, 10000)
     packed = json.loads(block.content.split("\n", 1)[1])
     assert [row["group"] for row in packed] == [
@@ -320,6 +324,7 @@ def test_nodes_in_between_are_marked_and_pinned_survive_trimming():
         "between",
         "between",
         "downstream_fixed",
+        "ancestor",
     ]
     cramped = surroundings_block(nearby, 450)
     rows = json.loads(cramped.content.split("\n", 1)[1])
@@ -637,7 +642,19 @@ async def test_call_templates_and_draft_snapshot_are_ready_before_dispatch(
         scene = await store.create(ScenePlan(title="River crossing"))
         versions = SceneVersions(store)
         await versions.save_draft(scene.id, 0, DraftText(text="The gate is closed."))
+        screenplays = SceneVersions(store, "screenplay")
+        screenplay = await screenplays.save_draft(
+            scene.id, 0, DraftText(text="Screenplay sample.")
+        )
+        screenplay_version = await screenplays.snapshot_draft(
+            scene.id, screenplay.revision, "kept"
+        )
         prompts = load_scene_prompts()
+        wrong_base = ContextRequest(
+            tool="scene_continue", base_version_id=screenplay_version.id
+        )
+        with pytest.raises(AppError, match="not_found"):
+            await prepare_context(store, scene.id, wrong_base, prompts)
         direction = ContextRequest(
             tool="scene_write", direction="At the gate", target_length=731
         )
@@ -657,6 +674,12 @@ async def test_call_templates_and_draft_snapshot_are_ready_before_dispatch(
         )
         (base,) = await versions.history(scene.id)
         assert base.saved_as == "base"
+        assert base.format == "prose"
+        assert base.content["text"] == "The gate is closed."
+        assert [row.id for row in await screenplays.history(scene.id)] == [
+            screenplay_version.id
+        ]
+        assert (await screenplays.get_draft(scene.id)).text == "Screenplay sample."
         assert run["standard"].manifest_for_call(0).base_version_id == base.id
         assert read["standard"].calls[0].block == run["standard"].calls[0].block
         assert (
@@ -740,7 +763,7 @@ async def test_writer_card_references_keep_names_without_ids_or_unselected_card_
             row["data"]
             for row in json.loads(plans["standard"].common[4].content.split("\n", 1)[1])
         ]
-        assert values[0]["relations"] == [{"name": None}]
+        assert values[0].get("relations", []) == []
         assert values[2]["initial_holder"] is None
 
 
