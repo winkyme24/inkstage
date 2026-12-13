@@ -52,7 +52,8 @@ export function NodeSelection({
           signal,
         },
       );
-      if (!data) throw new Error("Missing outline");
+      if (!data || Array.isArray(data))
+        throw new ApiError(0, "unexpected", t("errors:unexpected"));
       return data;
     },
   });
