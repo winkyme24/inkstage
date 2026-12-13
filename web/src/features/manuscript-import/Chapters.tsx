@@ -396,8 +396,8 @@ export function Chapters({
                             count: entry.figures.source,
                           })}
                         </div>
-                        <meter
-                          className={styles.meter}
+                        <progress
+                          className={styles.lengthBar}
                           aria-hidden="true"
                           data-nonempty={entry.figures.source > 0 || undefined}
                           max={max}

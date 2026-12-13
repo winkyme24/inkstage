@@ -167,28 +167,29 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.meter {
+.lengthBar {
   display: block;
   inline-size: 100%;
   block-size: var(--border-indicator);
   appearance: none;
-}
-.meter::-webkit-meter-bar {
   border: 0;
   background: transparent;
 }
-.meter::-webkit-meter-optimum-value {
+.lengthBar::-webkit-progress-bar {
+  background: transparent;
+}
+.lengthBar::-webkit-progress-value {
   background: var(--pattern-import-length-fill);
   border-radius: 0;
 }
-.meter::-moz-meter-bar {
+.lengthBar::-moz-progress-bar {
   background: var(--pattern-import-length-fill);
   border-radius: 0;
 }
-.meter[data-nonempty]::-webkit-meter-optimum-value {
+.lengthBar[data-nonempty]::-webkit-progress-value {
   min-inline-size: var(--pattern-import-length-min);
 }
-.meter[data-nonempty]::-moz-meter-bar {
+.lengthBar[data-nonempty]::-moz-progress-bar {
   min-inline-size: var(--pattern-import-length-min);
 }
 .caution {
