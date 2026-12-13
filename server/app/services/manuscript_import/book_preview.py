@@ -55,9 +55,7 @@ async def fill_book_headings(store: SceneStore, prepared: Prepared) -> None:
             "novel",
             layout.settings,
             tuple(marks),
-            OutputScenes(
-                tuple(placed), AssemblyReport(), placed_ids, placed_ids
-            ),
+            OutputScenes(tuple(placed), AssemblyReport(), placed_ids, placed_ids),
             {},
         )
     )
