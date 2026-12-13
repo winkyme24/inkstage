@@ -150,8 +150,11 @@ Per key: provider, label, masked key, base URL (compatible providers only), the 
 **Adding and testing.** A key can only be tested once it is stored, because the test call names the credential. The one button is therefore **"Save and test"**:
 
 1. `POST /api/me/credentials` saves the key.
-2. Two small calls follow through `POST /api/playground/generate`, one for each model (`credential_id` + `model`, a fixed prompt, a few output tokens). The fast and strong ids can fail separately, so each gets its own result line: passed with the measured cost, or failed with the reason.
-3. A failed call answers `502 ai.all_credentials_failed` with the cause in `params.errors` (for a rejected key: `AuthFailed`). The screen maps those causes to plain sentences — key rejected, model name not known to the provider, provider unreachable, rate limited — and never shows the generic "no credential could complete the call".
+2. Small calls follow through `POST /api/playground/generate`, one for each model in turn, fast then strong (`credential_id` + `model`, a fixed prompt, a few output tokens). The two ids can fail separately, so each gets its own result line: passed with the measured cost, failed with the reason, or not tested.
+3. A failed call answers in one of two ways, and the screen handles each:
+   - `502 ai.all_credentials_failed`, with the cause in `params.errors` — the provider refused the key, limited the rate, or failed (for a rejected key: `AuthFailed`). The screen maps those causes to plain sentences — key rejected, rate limited, provider unreachable or failing — and never shows the generic "no credential could complete the call".
+   - `422 ai.invalid_request`, with empty `params` — the provider did not accept the request. This is what an unknown model name produces, but the server cannot tell that case from any other rejected request, so the screen claims no more than is known: "the provider did not accept this request; check that the model name is right". It does not mark the key as bad.
+   **If the first call shows that the key was rejected, the second call is not made**: it could only answer `ai.no_usable_credentials`. Its line reads "not tested". After an `ai.invalid_request` on the first model the second is still tested, because the key itself may be fine.
 4. A rejected key is marked `invalid` by the server. The screen shows it as "did not pass" and offers **"Replace the key"**, not "test again": pressing test on an invalid key can only answer `ai.no_usable_credentials`.
 
 The button says that it makes two small billed calls. Nothing is tested without the author pressing it.
@@ -207,7 +210,7 @@ No placeholder screen and no disabled menu entry is shipped before the workbench
 | `stress_test` | A stretch or the whole outline | Up to 12 findings | Nothing; findings lead to a hole or to another tool |
 | `arrange` | Whole outline, when unplaced nodes exist | 1–3 orderings | Positions for unplaced nodes, plus the gaps as `open` nodes |
 
-An empty outline offers exactly two starts: "paste an outline" and "add the first node". `guide` joins them when it is built. Because cutting pasted text into nodes is itself an adoption, an author who starts before F9 adds nodes by hand; section 13 keeps that interval short.
+An empty outline offers exactly two starts: "paste an outline" and "add the first node". `guide` joins them when it is built. Cutting pasted text into nodes is itself an adoption, so **until F9 "paste an outline" is not offered as a start**: it would be a billed run whose result cannot be written yet. Before F9 the empty outline offers "add the first node" alone, and `import_outline` does not appear among the tools; section 13 keeps that interval short.
 
 ## 6. The shell
 
@@ -283,7 +286,7 @@ Every non-2xx answer is parsed into one `ApiError {status, code, message, params
 
 **The draft store.** Unsaved drafts are kept in the browser's `localStorage` so that a reload, a crash or an expired session does not lose text.
 
-- **Key:** user id, resource, the revision the draft was based on, and an id of the tab that wrote it. Two tabs editing the same node therefore keep two drafts and neither overwrites the other. A tab's id lives in `sessionStorage`, so it survives a reload of that tab.
+- **Key:** user id, resource, the revision the draft was based on, and an id of the tab that wrote it. Two tabs editing the same node therefore keep two drafts and neither overwrites the other. A tab's id lives in `sessionStorage`, so it survives a reload of that tab. Duplicating a tab copies `sessionStorage`, so two tabs could start with the same id; each tab announces its id to the others when it opens and takes a new one if another tab already holds it.
 - **Lifetime:** a draft is removed only when it has been saved, or when the author discards it in its editor. Nothing else removes drafts: not sign-out (6.3), not an expired session, not an upgrade.
 - **Reopening:** on opening a resource the editor looks for drafts of it from any tab. One of its own is shown as unsaved work, never as the saved content. A draft left by another or a closed tab is offered: "unsaved text from an earlier window" — open it, or leave it.
 - **A failed write** (storage full or switched off) is shown at once as "not saved, and could not be kept on this computer", with the text still in the field and a copy button. The editor then blocks navigation away until the author saves or chooses to leave.
@@ -320,17 +323,17 @@ One poller for every run:
 
 ## 7. Backend gaps and the smallest answer to each
 
-Each is a backend task. None changes a hard rule; three need a line in `AGENTS.md` (section 15).
+Each is a backend task. None changes a hard rule; three needed a line in `AGENTS.md`, amended with this design (section 15).
 
 | # | Gap | Smallest answer | Review |
 | --- | --- | --- | --- |
 | G1 | The server does not serve the web app. | Serve the built files (`INKSTAGE_WEB_DIR`) as a **static mount**, not as a route: a route would run the global request dependency and lock the app out for an account that must change its password. Paths that are not files answer `index.html`; unknown `/api/*` paths keep the JSON `404` envelope. Hashed assets are cached for long, `index.html` never. Security headers on these responses: a content security policy allowing only same-origin scripts, styles, images and connections, `frame-ancestors 'none'`, `X-Content-Type-Options`. `/docs` keeps working. | final (exposure) |
 | G2 | A browser cannot tell the server's version or whether setup is needed. | `GET /api/meta`, public: `{version, setup_required, public_url, supported_locales, default_locale}`, nothing else. `setup_required` is true only while **no account of any role exists**. The path joins the three that stay reachable while a password change is pending, or it would answer `403` exactly when the shell needs it. | with G3 |
-| G3 | The first account is created only from the CLI. | `POST /api/setup` `{token, email, password, display_name, locale}` creates the `admin` through the same service as `create-admin`, with its audit entry, and signs in. Conditions: (1) **no account exists** — the same test as `setup_required`; a database that already holds any account, for example the `user` created by the trial guide, answers `404`; (2) a **setup token** is configured for this start. The launcher creates a random token per start while setup is required, passes it to the server through the environment, and puts it in the address it opens (in the URL fragment, which is not sent to the server or logged). With no token configured the route is `404` and the CLI is used; that is the hosted case. The token is compared in constant time **before** any password hashing, is excluded from the settings `repr`, and is never logged. A token from before a restart is refused with its own code, and the setup screen says "this page is from an earlier start; use the window the program just opened". | final (accounts) |
+| G3 | The first account is created only from the CLI. | `POST /api/setup` `{token, email, password, display_name, locale}` creates the `admin` through the same service as `create-admin`, with its audit entry, and signs in. Conditions: (1) **no account exists** — the same test as `setup_required`; a database that already holds any account, for example the `user` created by the trial guide, answers `404`; (2) a **setup token** is configured for this start. The launcher creates a random token per start while setup is required, passes it to the server through the environment, and puts it in the address it opens (in the URL fragment, which is not sent to the server or logged). While setup is required the launcher also keeps the token in its lock file, readable by the current user only, so that a second start can reopen setup (9.1 step 4); it removes the token from the file when setup is done or the server stops. With no token configured the route is `404` and the CLI is used; that is the hosted case. The token is compared in constant time **before** any password hashing, is excluded from the settings `repr`, and is never logged. A token from before a restart is refused with its own code, and the setup screen says "this page is from an earlier start; use the window the program just opened". | final (accounts) |
 | G4 | "Choosing models" looks like hand-editing `models.yaml` (rule 11). | It does not have to be: a credential's own `tier_models` already names the model for each tier and is tried before the catalogue, and a key with both tiers set works while every catalogue entry is still a placeholder. The keys screen writes that field (both tiers required, 4.5), so no file is edited. What is missing is knowing what to type. Bring forward the backlog item **provider presets**: `server/config/presets.yaml`, read at startup and read-only, served by `GET /api/model-presets` to signed-in users: per preset a name, provider, base URL, suggested fast and strong model ids, and known gaps. A preset's base URL passes the same validation as a typed one. The screen fills the form from a preset and the author can overwrite every field. | final (credentials, outbound URLs) |
 | G5a | API types cannot be generated for every route. | Response models for entities, usage and playground; the per-tool item content models published as named schemas in the OpenAPI document; `python -m app.cli openapi` prints the document. | coordinator |
 | G5b | The usage summary has no grand total and no key labels. | Add the month's total (`known_cost_usd`, `unknown_cost_calls`, as elsewhere) so the client never adds money, and each credential's label, because revoked credentials are not returned by the credentials list. | final (money) |
-| G6 | Cost is unknown for any model without a line in `pricing.yaml`, and a monthly cap ignores calls of unknown cost. | Keep unknown as unknown (rule 7). Prices are **not** put into presets: a stale price shown as a cost is worse than "unknown". The launcher copies the pricing example into the config folder on first start; editing it stays an operator act. For the cap, `GET /api/model-presets` and the credentials list need not change: the keys screen needs one fact per key, whether each of its two models has a price, so the credentials list gains `priced: {text.fast: bool, text.strong: bool}`. With it the screen can say that the limit cannot work (4.5). | with G10 |
+| G6 | Cost is unknown for any model without a line in `pricing.yaml`, and a monthly cap ignores calls of unknown cost. | Keep unknown as unknown (rule 7). Prices are **not** put into presets: a stale price shown as a cost is worse than "unknown". The launcher copies the pricing example into the config folder on first start; editing it stays an operator act. For the cap, `GET /api/model-presets` and the credentials list need not change: the keys screen needs one fact per key, whether each of its two models has a price, so the credentials list gains `priced: {text.fast: bool, text.strong: bool}`. A tier is priced only when its model has a price for **both** input and output tokens; an empty price map, as in the shipped example, does not count. With it the screen can say that the limit cannot work (4.5). | with G10 |
 | G7 | Outline changes carry no revision. | In progress in another PR (`revision` on PATCH, move, delete; `409 revision_conflict`). | — |
 | G8a | A deleted outline node or subtree cannot be restored. | `POST …/outline/nodes/{id}/restore` (the subtree comes back at its old place, or unplaced when the place is gone) and a `deleted=true` filter on the list. Ships with F7. | coordinator |
 | G8b | Nothing else deleted can be restored. | Restore for entities (with the place-cycle check from the backlog), ideas, rules and projects, plus list filters. Last. | coordinator, unless it changes scoping |
@@ -370,13 +373,13 @@ One entry point, `python -m app.launch <command>`, in the server package. It is 
 
 `start` then continues:
 
-4. **Already running?** If this home folder's server answers on its address (the launcher keeps a lock file with the process id and address, and checks `GET /api/meta`), open the browser there and exit. A second double-click is therefore harmless. If the port is held by something else, see 9.5.
+4. **Already running?** If this home folder's server answers on its address (the launcher keeps a lock file with the process id and address, and checks `GET /api/meta`), open the browser there and exit. While setup is still required, the address it opens is `/setup#token=…`, with the token read from the lock file (G3): an author who closed the tab before creating the account and double-clicks *Start* again lands on a setup page that works, not on one that tells them to use a window they no longer have. A second double-click is therefore harmless at every stage. If the port is held by something else, see 9.5.
 5. Back up the database when a migration is pending or the newest backup is more than a day old (9.6), then migrate. If the database is **ahead** of the code (an older program started on newer data), stop with a message saying so; never run.
 6. Start the server (single process) and wait for `GET /api/health`.
 7. Open the browser at the public URL — at `/setup#token=…` while setup is required — unless told not to (`--no-browser`, and always in Docker).
 8. On stop (window closed, Ctrl+C, container stop) shut down cleanly so running runs are recorded as interrupted. On Windows this needs a handler for the console's close event.
 
-Everything the launcher says to a local user is one plain sentence per event, in Simplified Chinese when the operating system's language is Chinese, else English, from the launcher's own two-language message file: port in use, data folder not writable, database newer than the program, a new master key was created, backup written. `AGENTS.md` rule 8 says CLI output is English; this needs the amendment in section 15, and until it is merged an implementer must not guess.
+Everything the launcher says to a local user is one plain sentence per event, in Simplified Chinese when the operating system's language is Chinese, else English, from the launcher's own two-language message file: port in use, data folder not writable, database newer than the program, a new master key was created, backup written. `AGENTS.md` rule 8 allows exactly this exception and no other CLI output.
 
 ### 9.2 Where things live
 
@@ -468,8 +471,6 @@ Both halves of G11 are required for this section's promise. Until G11 is merged 
 
 Why later: nothing in this phase is an extension. Text outputs are core and no closed module exists, so both endpoints would return empty lists and the shell would behave identically. The loader is built with the first thing that needs it (the hosted service, or the first closed module); the hook is then switched to the endpoints and `feature.locked` gets its place in the error handler, with no screen changing.
 
-Two texts still say the loader is built with the shell and are to be brought into line (section 16): the build order in `extension-points.md` section 8 with the backlog entry "Extension points", and the line in PR #51 that describes the shell as coming "with the extension loader".
-
 ## 11. Accessibility, keyboard, Chinese text, large outlines
 
 ### 11.1 Accessibility
@@ -533,7 +534,7 @@ Fixtures are short invented samples. CI gains one web job (install, lint, type c
 - **F2a (shell):** 401 at load and mid-session; forced password change locks every other route while `meta` still answers; origin mismatch page; error envelope and non-envelope answers; validation errors land on fields; no core navigation entry names a feature.
 - **F6 (draft store and conflict dialog):** a draft survives a reload and a re-sign-in; two tabs on one node keep two drafts; a failed storage write is shown as not saved and blocks leaving; **sign-out with an unsavable draft asks and deletes nothing**; a draft is removed only by a save or an explicit discard; the conflict dialog never merges.
 - **F8 (poller):** start, slow-down, hidden tab, every terminal state, pickup after reload.
-- **F4 (keys):** save-then-test order; separate results for the two models; the mapping of `params.errors`; an `invalid` key offers replace and not test; unreadable keys are marked; the cap warning appears when a model has no price and when `cap_unreliable` is true.
+- **F4 (keys):** save-then-test order; separate results for the two models; the mapping of `params.errors`; `ai.invalid_request` on one model shows the "request not accepted, check the model name" sentence on that model's line, leaves the key usable and still tests the other model; a rejected key on the first call means the second call is **not made** and its line reads "not tested"; an `invalid` key offers replace and not test; unreadable keys are marked; the cap warning appears when a model has no price and when `cap_unreliable` is true.
 - **F9 (adoption):** no adopt control without an undo endpoint in the API types; the not-adoptable cases show no control; `assist.adoption_edited` leads to the keep-edited question and never to removal.
 
 ### 12.3 Terms (Chinese interface)
@@ -576,10 +577,10 @@ One line is one PR. **Review** follows `docs/workflow.md` rule 2: "final" means 
 | B2 | Money read models: usage grand total and key labels (G5b); cost and anchor title on the run list (G13) | — | **final** |
 | B3 | Serve the web app as a mount, security headers, `GET /api/meta`, `INKSTAGE_PUBLIC_URL` and the derived origin and cookie settings (G1, G2, 9.5) | — | **final** |
 | B4 | Setup endpoint with the setup token (G3) | B3 | **final** |
-| B5 | Credentials: replace a key (G10), unreadable keys skipped by the router and marked in the list (G11), `priced` in the list (G6) | — | **final** |
-| B6 | Provider presets and `GET /api/model-presets` (G4) | the `AGENTS.md` amendment for rule 11 | **final** |
-| B7 | Launcher: shared configuration step, home folder, master key cases, already-running check, port question, daily and pre-migration copies with pruning, `backup`, `reset-password`, two-language messages (9.1, 9.4–9.6) | B3, B4; the `AGENTS.md` amendment for rule 8 | **final** |
-| B8 | Windows package built in CI, with the four acceptance tests of 9.3 | B7, B5, F1, F3; the `AGENTS.md` amendment for the Deploy row | **final** |
+| B5 | Credentials: replace a key (G10), unreadable keys skipped by the router and marked in the list (G11), `priced` in the list (G6): true only with both an input and an output token price, an empty price map counting as none | — | **final** |
+| B6 | Provider presets and `GET /api/model-presets` (G4) | — | **final** |
+| B7 | Launcher: shared configuration step, home folder, master key cases, already-running check that reopens setup with its token from the lock file, port question, daily and pre-migration copies with pruning, `backup`, `reset-password`, two-language messages (9.1, 9.4–9.6) | B3, B4 | **final** |
+| B8 | Windows package built in CI, with the four acceptance tests of 9.3 | B7, B5, F1, F3 | **final** |
 | B9 | Restore a deleted outline node or subtree (G8a) | B0 | coordinator |
 | B10 | Outbound proxy (G15) — only if the owner needs one; then before F4 | — | **final** |
 | B11 | Docker image and local compose file | B7, B8 merged first | **final** |
@@ -596,10 +597,10 @@ One line is one PR. **Review** follows `docs/workflow.md` rule 2: "final" means 
 | F4 | Model keys: form with presets, save and test, replace, unreadable keys, cap warnings | F2a, B5 (B6 for presets) | coordinator |
 | F3 | Setup screens: account, key (the F4 form), first project | F2a, F4, B3, B4 | coordinator |
 | F5 | Usage | F2a, B2 | coordinator |
-| F6 | Outline I: tree (keyboard, ARIA), unplaced list, node region with editing; **the draft store and the conflict dialog** | F2a, B0 | coordinator |
+| F6 | Outline I: tree (keyboard, ARIA), unplaced list, node region with editing; **the draft store and the conflict dialog**; a duplicated tab gets a new tab id | F2a, B0 | coordinator |
 | F7 | Outline II: create, move, delete **with restore**, stretch selection, filter | F6, B9 | coordinator |
-| F8 | Help I: start a tool from an anchor, **the run poller**, run status and history, reading results of every existing tool (options with the D3 fields, answers, findings, orderings), item state and note, send to idea pool | F6, B1 | coordinator |
-| F9 | Help II: adoption with editing, the adoption list and **undo**, for `import_outline`, `free_question`, `bridge`, `justify`, `flesh_out`, `ground_emotion`; the changed-outline, changed-anchor and not-adoptable paths | F8, **U2 merged** | coordinator |
+| F8 | Help I: start a tool from an anchor, **the run poller**, run status and history, reading results of every existing tool (options with the D3 fields, answers, findings, orderings), item state and note, send to idea pool. `import_outline` is not offered as a start until F9 | F6, B1 | coordinator |
+| F9 | Help II: adoption with editing, the adoption list and **undo**; "paste an outline" appears as a start; for `import_outline`, `free_question`, `bridge`, `justify`, `flesh_out`, `ground_emotion`; the changed-outline, changed-anchor and not-adoptable paths | F8, **U2 merged** | coordinator |
 | F10 | Help III: `enrich_cast` figures adopted with their cards; `stress_test` findings and what follows from them | F9, F7 | coordinator |
 | F11 | Help IV: `arrange` preview, adoption and undo | F9 | coordinator |
 | F12 | Cards: list, search, editor per kind, history and restore | F2a | coordinator |
@@ -674,7 +675,7 @@ A novelist who writes long fiction in Chinese and is not a programmer. They will
 **Screen 3 — 第一次使用：添加模型密钥.** Step 2 of three in first-run setup, **after a test that failed for one of the two models**:
 - progress through the three steps (账号 · 模型密钥 · 第一个项目), the first done;
 - the form, filled with the sample data of 14.7: service, address, key (masked), 快档 model, 强档 model;
-- the key is already saved; the two test results are shown one per line: 「快档 qinghe-swift-2：通过，费用 $0.0001」 and 「强档 qinghe-deep-3：没有通过——服务方不认识这个模型名，请检查拼写」;
+- the key is already saved; the two test results are shown one per line: 「快档 qinghe-swift-2：通过，费用 $0.0001」 and 「强档 qinghe-deep-3：没有通过——服务方没有接受这次请求，请检查模型名是否正确」;
 - the note 「密钥加密后保存在这台电脑上。主密钥文件丢失时，只需要把模型密钥重新填一遍，稿子不受影响。」;
 - the actions 「保存并测试」 with the hint 「会产生两次很小的计费调用」, 「更换密钥」, 「下一步」 and 「先跳过」.
 
@@ -787,7 +788,7 @@ The designers should know how their work will be judged; the owner should use th
 6. **The visual direction,** after the three mockups arrive (section 14). Only task F2c waits for it.
 7. **Whether the owner reaches model providers through a proxy.** If yes, B10 is built before F4; if no, it stays in the backlog.
 
-**Amendments this design needs in `AGENTS.md`.** Not made in this PR; the exact wording is in the PR description. Three lines:
+**Amendments this design needs in `AGENTS.md`.** Made in this PR, as their own commit. Three lines:
 
 - the **Deploy** row of the tech-stack table, to name the launcher and the Windows package beside Docker (before B8);
 - **rule 8**, to allow the launcher's messages to a local user in English and Simplified Chinese (before B7);
@@ -796,8 +797,6 @@ The designers should know how their work will be judged; the owner should use th
 ## 16. Follow-ups (not in this design)
 
 To bring other texts into line once this is approved:
-- `extension-points.md` section 8 step 1 ("built together with the frontend shell"), the backlog entry "Extension points", and the line in PR #51's sequence that says the shell comes "with the extension loader": all three should say the loader is built with the first extension, and the shell ships the two seams.
-- PR #51 describes the visual design as worked out by three models "together"; section 14.1 is the procedure (independent proposals, the owner chooses, parts may be combined).
 - Backlog entries to update: "Frontend shell and Docker", "Allowed origins" (closed by 9.5), "Trash and restore" (split into G8a and G8b), "Provider presets" (brought forward as G4), "Outbound proxy" (G15).
 - `server/app/locales/zh-CN.json`: the export heading 大纲 → 脉络, and any word the owner changes in 12.3.
 - `server/README.md`: the trial guide creates only a `user` account; say how that work moves into the package (section 8).
