@@ -1,3 +1,4 @@
+import { keepNewestRevision } from "../../shared/record-cache";
 import { QuietAction } from "../../shared/Actions";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -17,6 +18,7 @@ function useReferenceName(project: string, id: string, missing?: boolean) {
   const api = useApi();
   const target = useQuery({
     queryKey: cardKeys.detail(project, id),
+    structuralSharing: keepNewestRevision,
     queryFn: ({ signal }) => loadCard(api, project, id, signal),
     enabled: Boolean(id) && !missing,
   });

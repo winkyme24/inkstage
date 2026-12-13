@@ -25,7 +25,7 @@ from app.services.credentials import CredentialRepository
 from app.services.scene_data import ScenePlan
 from app.services.scenes import SceneStore
 from tests.accounts.test_auth import login
-from tests.isolation.test_assist import PREFIX, terminal
+from tests.isolation.test_assist import PREFIX, run_timeout_details, terminal
 from tests.isolation.test_assist import configured as configured
 from tests.isolation.test_scene_api import make_scene, path, send
 from tests.isolation.test_scenes import generated, writer
@@ -38,6 +38,7 @@ class Shot:
     failure: Exception | None = None
     pause: asyncio.Event | None = None
     tail: str = ""
+    token_per_character: bool = False
 
 
 class ScenesFake(FakeAdapter):
@@ -47,6 +48,7 @@ class ScenesFake(FakeAdapter):
         self.app = app
         self.shots = shots
         self.requests = []
+        self.models = []
         self.planner_requests = []
         self.planner_text = None
         self.checked_out = {}
@@ -92,6 +94,19 @@ class ScenesFake(FakeAdapter):
         assert asyncio.current_task() not in self.checked_out.values()
         shot = self.shots[len(self.requests)]
         self.requests.append(request)
+        self.models.append(credential.model)
+        if shot.token_per_character:
+            output = (shot.text + shot.tail)[: request.max_tokens]
+            if output:
+                yield TextDelta(text=output)
+            yield TextResult(
+                text=output,
+                stop_reason="max_tokens"
+                if len(output) < len(shot.text + shot.tail)
+                else "end",
+                usage=Usage(token_in=7, token_out=len(output)),
+            )
+            return
         credential.usage = Usage(token_in=7, token_out=1)
         if shot.text:
             yield TextDelta(text=shot.text)
@@ -129,17 +144,21 @@ async def enqueue_scene(
 
 
 async def see_progress(client, url, position):
-    async with asyncio.timeout(10):
-        while True:
-            run = await send(client, "GET", url)
-            assert run["status"] in ("queued", "running")
-            if (
-                (progress := run["writing"])
-                and progress["position"] == position
-                and progress["text"]
-            ):
-                return progress
-            await asyncio.sleep(0.01)
+    try:
+        async with asyncio.timeout(10):
+            while True:
+                run = await send(client, "GET", url)
+                assert run["status"] in ("queued", "running")
+                if (
+                    (progress := run["writing"])
+                    and progress["position"] == position
+                    and progress["text"]
+                ):
+                    return progress
+                await asyncio.sleep(0.01)
+    except TimeoutError as exc:
+        exc.add_note(await run_timeout_details(client, url))
+        raise
 
 
 async def get_options(client, project, scene_id):
@@ -153,7 +172,14 @@ def test_runtime_prompts_match_the_appendix():
     design = (SERVER_DIR.parent / "docs/design/scene-workbench.md").read_text(
         encoding="utf-8"
     )
-    for file in ("_writer.md", "_planner.md", "scene_approaches.md", "scene_write.md"):
+    for file in (
+        "_writer.md",
+        "_planner.md",
+        "scene_approaches.md",
+        "scene_write.md",
+        "scene_revise.md",
+        "scene_continue.md",
+    ):
         found = re.search(
             rf"\*\*`{re.escape(file)}`\*\*[^\n]*\n```\n(.*?)\n```", design, re.S
         )
@@ -514,7 +540,8 @@ async def test_project_trash_keeps_dispatched_version_on_restore(
 ):
     project = configured[1]
     held = asyncio.Event()
-    fake = setup(app, configured, [Shot("The cart waited.", pause=held)])
+    text = ("The cart waited. " * 15).strip()
+    fake = setup(app, configured, [Shot(text, pause=held)])
     scene_id = (await make_scene(client, project))["id"]
     scene_url = f"{path(project)}/{scene_id}"
     screenplay = {"format": "screenplay"}
@@ -540,19 +567,22 @@ async def test_project_trash_keeps_dispatched_version_on_restore(
         await see_progress(client, url, 1)
         await send(client, "DELETE", project_url, status=204)
         await send(client, "GET", url, status=404)
+        async with asyncio.timeout(10):
+            with pytest.raises(asyncio.CancelledError):
+                await asyncio.shield(task)
     finally:
         held.set()
-    with pytest.raises(asyncio.CancelledError):
-        await task
     await send(client, "POST", f"{project_url}/restore")
     result = await terminal(client, url)
     assert result["status"] == "interrupted" and result["partial"]
-    assert result["cost_usd"] == "0.000000012"
+    assert result["cost_usd"] is None
+    assert result["known_cost_usd"] == "0.000000007"
     versions_url = f"{path(project)}/{scene_id}/versions"
     [row] = await send(client, "GET", versions_url)
+    assert row["stop"] == "interrupted"
     assert (await send(client, "GET", f"{versions_url}/{row['id']}"))["content"][
         "text"
-    ] == "The cart waited."
+    ] == text
     assert row["format"] == "prose"
     assert await send(client, "GET", versions_url, params=screenplay) == [
         screenplay_version
@@ -595,12 +625,14 @@ async def test_writer_keeps_second_body_and_remarks_with_padded_delimiters(
     )
     scene_id = (await make_scene(client, project))["id"]
     url = await enqueue_scene(client, project, scene_id, {"direction": "Begin."})
+    task = app.state.runner._tasks[UUID(url.rsplit("/", 1)[1])]
     try:
         progress = await see_progress(client, url, 1)
         assert "===REM" not in progress["text"]
     finally:
         held.set()
-    assert (await terminal(client, url))["status"] == "succeeded"
+    await task
+    assert (await send(client, "GET", url))["status"] == "succeeded"
     versions_url = f"{path(project)}/{scene_id}/versions"
     [row] = await send(client, "GET", versions_url)
     version = await send(client, "GET", f"{versions_url}/{row['id']}")

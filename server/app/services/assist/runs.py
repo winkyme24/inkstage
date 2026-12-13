@@ -30,6 +30,7 @@ from app.db.models import (
     Entity,
     ModelCall,
     OutlineNode,
+    Project,
     User,
 )
 from app.services.assist.adoption_records import already_adopted, project_adoptions
@@ -44,6 +45,10 @@ from app.services.assist.context import (
     validate_scene_anchor,
 )
 from app.services.assist.figures import figure_card, match_card
+from app.services.assist.finding_followups import (
+    FindingFollowup,
+    apply_finding_followup,
+)
 from app.services.assist.import_outline import import_nodes
 from app.services.assist.measurements import (
     CallMeasurement,
@@ -62,7 +67,7 @@ from app.services.assist.tools import (
 from app.services.entity_data import entity_validation_error, invalid_field
 from app.services.outline import OutlineStore
 from app.services.outline_data import EntityIds
-from app.services.projects import project_repository
+from app.services.projects import project_repository, project_writer
 from app.services.runner import Runner
 from app.services.scene_context_data import SCENE_RUN_TOOLS, ContextRequest
 
@@ -95,6 +100,7 @@ class RunCreate(Fields):
 class ItemPatch(Fields):
     state: ItemState | None = None
     note: Annotated[UserText, Field(max_length=500)] | None = None
+    followup: FindingFollowup | None = None
 
     @model_validator(mode="after")
     def reject_null_state(self) -> "ItemPatch":
@@ -357,7 +363,11 @@ async def interrupt_project_runs(
 
 
 async def item_patch(
-    session: AsyncSession, run: AssistRun, item_id: UUID, data: ItemPatch
+    session: AsyncSession,
+    project: Project,
+    run: AssistRun,
+    item_id: UUID,
+    data: ItemPatch,
 ) -> AssistItem:
     repo = run_items(session, run)
     item = await repo.get(item_id)
@@ -373,7 +383,11 @@ async def item_patch(
             raise already_adopted(active[0])
     if data.state is not None and data.state not in ITEM_STATES[item.kind]:
         raise invalid_field("body.state", "assist_item_state")
-    values = data.model_dump(exclude_unset=True)
+    values = data.model_dump(exclude_unset=True, exclude={"followup"})
+    if data.followup is not None:
+        values.update(
+            await apply_finding_followup(session, project, item, data.followup)
+        )
     return (
         await repo.update(item.id, updated_at=utc_now(), **values) if values else item
     )
@@ -430,19 +444,16 @@ def enrich_items(
     items: list[tuple[str, BaseModel]], cards: list[Entity], map_nodes: object
 ) -> tuple[list[tuple[str, dict[str, object]]], bool]:
     assert isinstance(map_nodes, dict)
-    existing = {
-        name.casefold() for card in cards for name in (card.name, *card.aliases)
-    }
     gaps: list[tuple[str, dict[str, object]]] = []
     figures: list[tuple[str, dict[str, object]]] = []
     for kind, content in items:
         if isinstance(content, Figure):
-            if content.name.casefold() in existing:
-                continue
             details = resolve_names(content, cards, new_name=content.name)
             if content.enters_at not in map_nodes:
                 details["enters_at"] = None
-            details["cards"] = [figure_card(content, cards).model_dump(mode="json")]
+            card, targets = figure_card(content, cards)
+            details["cards"] = [card.model_dump(mode="json")]
+            details["tie_targets"] = targets
             figures.append((kind, details))
         else:
             gaps.append((kind, content.model_dump(mode="json")))
@@ -582,7 +593,9 @@ class AssistService:
         measurement: CallMeasurement | None = None,
         preserve_interrupted: bool = False,
     ) -> None:
-        async with self.ai.meter.write.begin() as session:
+        async with project_writer(
+            self.ai.meter.write, owner, project_id, include_deleted=True
+        ) as (session, _):
             repo = project_runs(session, owner, project_id)
             try:
                 run = await repo.get(run_id, for_update=True)

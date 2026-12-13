@@ -1,11 +1,19 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient } from "@tanstack/react-query";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { expect, it, vi } from "vitest";
 import type { components } from "../src/api/schema";
 import "../src/features/scenes/scenes.route";
+import { sceneKeys } from "../src/features/scenes/keys";
 import { sceneResource, scopeFor } from "../src/features/scenes/scene-data";
 import { getDraftStore } from "../src/shared/draft-store";
 import {
@@ -61,6 +69,48 @@ function fixture(scenes: Scene[] = [sample]) {
   );
 }
 useTestServer();
+
+it("keeps writing settings mounted and editable through a failed refresh", async () => {
+  mockProject();
+  const mount = vi.spyOn(QueryClient.prototype, "mount");
+  const writing = {
+    context_size: "standard",
+    revealed_before: "",
+    revision: 1,
+    scene_budget_usd: "2",
+    scene_length: 2500,
+    style_notes: "",
+  } satisfies components["schemas"]["Writing"];
+  let offline = false;
+  server.use(
+    http.get(url(`/api/projects/${project.id}/writing`), () =>
+      offline
+        ? error(503, "unexpected", "Temporarily offline")
+        : HttpResponse.json(writing),
+    ),
+  );
+  await renderWithProviders({ path: `/p/${project.id}/settings/writing` });
+  const cache = mount.mock.contexts[0] as QueryClient;
+  mount.mockRestore();
+  const notes = await screen.findByRole("textbox", { name: "Style notes" });
+  fireEvent.change(notes, { target: { value: "Use short lines." } });
+  offline = true;
+  await act(async () => {
+    await cache.invalidateQueries({
+      queryKey: sceneKeys.writing(project.id),
+      exact: true,
+    });
+  });
+  expect(cache.getQueryState(sceneKeys.writing(project.id))?.status).toBe(
+    "error",
+  );
+  expect(screen.getByRole("textbox", { name: "Style notes" })).toBe(notes);
+  fireEvent.change(notes, {
+    target: { value: "Use short lines and simple verbs." },
+  });
+  expect(notes).toHaveValue("Use short lines and simple verbs.");
+  expect(screen.getByRole("button", { name: "Save settings" })).toBeEnabled();
+});
 
 it("shows loading before the empty scene welcome", async () => {
   fixture([]);

@@ -51,7 +51,7 @@ export function CardSelection({
         signal,
       });
       if (!data) throw new Error("Missing card search results");
-      return data;
+      return data.filter((card) => "aliases" in card);
     },
   });
   const failure =

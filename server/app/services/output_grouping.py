@@ -113,6 +113,70 @@ def _affected_scenes(
     ]
 
 
+def leave_out_without_group_changes(
+    form: OutputForm,
+    order: list[ReadingScene],
+    marks: dict[UUID, LayoutMark],
+    records: dict[UUID, ActRecord],
+    toggled: dict[UUID, bool],
+) -> bool:
+    # Keep the sequential rules when a toggle may restore or move a chapter,
+    # transfer a volume, or break a continuation.
+    if any(
+        not left_out
+        or (
+            (record := records.get(identifier)) is not None
+            and record.act == "bring_back"
+        )
+        for identifier, left_out in toggled.items()
+    ):
+        return False
+
+    active = included(order, marks)
+    groups = chapters(active, marks, form)
+    origins: dict[UUID, Neighbours | None] = {}
+    left = None
+    for index, scene in enumerate(active):
+        identifier = scene.id
+        if identifier not in toggled:
+            left = identifier
+            continue
+        right = active[index + 1].id if index + 1 < len(active) else None
+        original = marks.get(identifier, LayoutMark(scene_id=identifier))
+        following = marks.get(right) if right is not None else None
+        group = groups[identifier]
+        if (
+            original.start in {"volume", "continue"}
+            or (following is not None and following.start == "continue")
+            or (
+                group.first == identifier
+                and right is not None
+                and groups[right] == group
+            )
+        ):
+            return False
+        # Earlier toggles have run, while the scene on the right is still present.
+        origins[identifier] = Neighbours(left=left, right=right)
+
+    for identifier in toggled:
+        origins.setdefault(identifier, None)
+    for identifier, origin in origins.items():
+        before = marks.get(identifier)
+        after = (before or LayoutMark(scene_id=identifier)).model_copy(
+            update={"left_out": True}
+        )
+        marks[identifier] = after
+        records.pop(identifier, None)
+        records[identifier] = ActRecord(
+            scene_id=identifier,
+            act="leave_out",
+            before=origin,
+            after=None,
+            marks=[MarkChange(scene_id=identifier, before=before, after=after)],
+        )
+    return True
+
+
 def revise_grouping(
     form: OutputForm,
     scene_id: UUID,
