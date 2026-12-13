@@ -190,9 +190,12 @@ for (const [locale, strings] of Object.entries(languages)) {
     ).not.toBeFocused();
     await initial.focus();
     await page.keyboard.press("ArrowRight");
-    await expect(
-      page.getByRole("treeitem", { name: new RegExp(strings.child) }),
-    ).toBeFocused();
+    const childRow = page.getByRole("treeitem", {
+      name: new RegExp(strings.child),
+    });
+    await expect(childRow).toBeFocused();
+    await page.keyboard.press("ArrowLeft");
+    await expect(childRow).toHaveAttribute("aria-expanded", "false");
     await page.keyboard.press("ArrowLeft");
     await expect(initial).toBeFocused();
     await page.keyboard.press("F2");
@@ -201,10 +204,9 @@ for (const [locale, strings] of Object.entries(languages)) {
       page.getByRole("tree", { name: strings.unplaced }),
     ).toBeVisible();
     await expect(page.getByText(strings.card, { exact: true })).toBeVisible();
-    const childRow = page.getByRole("treeitem", {
-      name: new RegExp(strings.child),
-    });
     await childRow.click();
+    await childRow.press("ArrowRight");
+    await expect(childRow).toHaveAttribute("aria-expanded", "true");
     await expect(page.getByLabel(strings.field, { exact: true })).toHaveValue(
       strings.child,
     );
