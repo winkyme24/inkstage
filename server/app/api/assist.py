@@ -4,6 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 from starlette.concurrency import run_in_threadpool
@@ -14,6 +15,7 @@ from app.api.outline import TreeNode, tree_node
 from app.api.scenes import ReadStore
 from app.core.auth import CurrentUser
 from app.core.errors import error_message
+from app.core.ownership import read_from_visible
 from app.db.models import AssistAdoption, AssistItem, AssistRun, Entity, Scene
 from app.db.session import SessionDependency
 from app.services.assist.adoption import Adoption, adopt_item
@@ -29,6 +31,7 @@ from app.services.assist.runs import (
     ItemState,
     RunCreate,
     RunStatus,
+    check_scene_submission,
     create_run,
     erase,
     finding_anchors,
@@ -259,6 +262,7 @@ class SceneWriteProgress(BaseModel):
 class RunDetail(RunWithCost):
     items: list[ItemOutput]
     writing: SceneWriteProgress | None = None
+    unsettled_calls: int = 0
 
 
 class RunListEntry(RunWithCost):
@@ -306,6 +310,9 @@ async def enqueue(
         else None
     )
     async with assist.ai.meter.write.begin() as writer:
+        previous = await check_scene_submission(writer, user.id, project_id, data)
+        if previous is not None:
+            return RunOutput.from_run(previous, request)
         run = await create_run(writer, user.id, project_id, data)
         scene = (
             await prepare_scene_generation(
@@ -322,6 +329,9 @@ async def enqueue(
                     else "scenes.base_erased",
                 ),
                 data.budget_confirmation,
+                context_digest_expected=data.scene_submission.context_digest
+                if data.scene_submission is not None
+                else None,
                 revise_cut_remark=error_message(request, "scenes.revise_cut"),
                 continuation_repeat_remark=error_message(
                     request, "scenes.continuation_repeat_removed"
@@ -371,6 +381,8 @@ async def list_runs(
     tool: Annotated[ToolCode | str | None, Query()] = None,
     status: RunStatus | None = None,
     session_id: UUID | None = None,
+    scene_id: UUID | None = None,
+    has_options: bool = False,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> list[RunListEntry]:
@@ -382,7 +394,28 @@ async def list_runs(
         filters.append(AssistRun.status == status)
     if session_id is not None:
         filters.append(AssistRun.session_id == session_id)
-    rows = await project_runs(session, user.id, project_id).list(
+    if scene_id is not None:
+        filters.append(AssistRun.anchor["scene_id"].as_string() == str(scene_id))
+    repository = project_runs(session, user.id, project_id)
+    if has_options:
+        options = ProjectChildRepository(
+            session, AssistItem, project, AssistItem.kind == "option"
+        )
+        matching = await read_from_visible(
+            session,
+            lambda runs, items: (
+                select(runs.c.id)
+                .where(select(items.c.id).where(items.c.run_id == runs.c.id).exists())
+                .order_by(runs.c.created_at.desc(), runs.c.id.desc())
+                .offset(offset)
+                .limit(limit)
+            ),
+            repository.visible_rows(*filters),
+            options.visible_rows(),
+        )
+        filters.append(AssistRun.id.in_(matching.scalars().all()))
+        offset = 0
+    rows = await repository.list(
         limit=limit, offset=offset, newest_first=True, extra=tuple(filters)
     )
     costs = await action_cost_totals(session, user.id, [row.action_id for row in rows])
@@ -432,6 +465,15 @@ async def show(
         limit=None, order_by=(AssistItem.position.asc(),)
     )
     costs = await action_cost_totals(session, user.id, [run.action_id])
+    totals = costs.get(run.action_id, CostTotals())
+    pending = run.manifest.get("pending_attempt")
+    unsettled = (
+        run.status in ACTIVE
+        and run.tool in SCENE_RUN_TOOLS
+        and isinstance(pending, dict)
+        and type(number := pending.get("number")) is int
+        and number > totals.call_count
+    )
     progress = (
         service(request).runner.progress(run.id) if run.status in ACTIVE else None
     )
@@ -447,7 +489,8 @@ async def show(
     return RunDetail.model_validate(
         {
             **RunOutput.from_run(run, request).model_dump(),
-            **costs.get(run.action_id, CostTotals()).fields(),
+            **totals.fields(),
+            "unsettled_calls": int(unsettled),
             "items": await item_outputs(session, run, items),
             "writing": (
                 SceneWriteProgress(

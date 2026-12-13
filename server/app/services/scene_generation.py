@@ -54,7 +54,6 @@ from app.services.scene_data import (
     SceneTitle,
     Stop,
     VersionText,
-    hash_text,
 )
 from app.services.scene_estimate import revise_quote, scene_pricing
 from app.services.scene_versions import SceneVersions
@@ -642,6 +641,7 @@ async def prepare_scene_generation(
     *,
     revise_cut_remark: str,
     continuation_repeat_remark: str,
+    context_digest_expected: str | None = None,
 ) -> SceneGeneration:
     project = await project_repository(session, run.owner_id).get(run.project_id)
     request = ContextRequest.model_validate({**run.input, "tool": run.tool})
@@ -655,6 +655,12 @@ async def prepare_scene_generation(
         save_draft_base=request.tool != "scene_revise",
     )
     context = select_context(source, request, prepared)
+    context_digest = context.preview.context_digest
+    if (
+        context_digest_expected is not None
+        and context_digest != context_digest_expected
+    ):
+        raise AppError("scenes.preview_changed", 409)
     cap = None
     screenplay = request.format == "screenplay"
     if request.tool == "scene_revise":
@@ -672,15 +678,6 @@ async def prepare_scene_generation(
         _, pricing_status = await scene_pricing(
             assist.ai, store, request.tool, screenplay=screenplay
         )
-    context_digest = hash_text(
-        ":".join(hash_text(block.content) for block in context.common)
-        + ":"
-        + ":".join(
-            hash_text(block.content)
-            for call in context.calls
-            for block in call.blocks or (call.block,)
-        )
-    )
     await confirm_scene_budget(
         store,
         source.scene,
