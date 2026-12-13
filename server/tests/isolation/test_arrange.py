@@ -1,5 +1,6 @@
 import json
 from datetime import UTC, datetime, timedelta
+from itertools import pairwise
 from pathlib import Path
 from uuid import uuid4
 
@@ -7,7 +8,7 @@ import pytest
 from sqlalchemy import true
 
 from app.core.errors import AppError
-from app.db.models import Idea
+from app.db.models import Idea, OutlineNode
 from app.services.assist.tools import TOOLS, read_prompt
 from app.services.outline import OutlineStore
 from app.services.projects import ProjectChildRepository, project_writer
@@ -150,8 +151,9 @@ async def test_arrange_applies_moves_and_preserves_content(client, configured, c
         pending,
     ]
     assert nearby["here"][0]["body"] == BODY
-    assert [row["id"] for row in nearby["downstream"]] == [fixed, pinned]
-    assert nearby["downstream"][0]["body"] == BODY
+    assert [row["id"] for row in nearby["placed"]] == [fixed, pinned]
+    assert nearby["placed"][0]["body"] == BODY
+    assert "downstream" not in nearby
 
     endpoint = item_path(path, run["items"][0])
     url = outline_url(project_id)
@@ -198,6 +200,105 @@ async def test_arrange_applies_moves_and_preserves_content(client, configured, c
         value not in caplog.text
         for value in (BODY, PURPOSE, REASON, "An idea for the seal")
     )
+
+
+async def test_arrange_caps_here_and_can_adopt_a_piece_from_the_map(client, configured):
+    owner, project_id, fake, ai = configured
+    async with project_writer(ai.meter.write, owner, project_id) as (session, project):
+        repo = ProjectChildRepository(session, OutlineNode, project, true())
+        # Insert in reverse list order to exercise ordering by unplaced_order.
+        rows = [
+            await repo.create(
+                title=f"Fragment {index}",
+                body=BODY,
+                entity_ids=[],
+                unplaced_order=index,
+            )
+            for index in range(201, 0, -1)
+        ]
+    ids = [str(row.id) for row in reversed(rows)]
+    moves = [piece(ids[-1])]
+    proposed = ordering(moves)
+    path, run = await run_arrange(client, configured, [proposed])
+    assert run["status"] == "succeeded" and not run["partial"], run
+    assert run["items"][0]["content"] == proposed["content"]
+
+    here = sent_surroundings(fake)["here"]
+    assert [row["id"] for row in here] == ids[:200]
+    assert all(row["body"] == BODY for row in here)
+    outline = json.loads(
+        next(
+            message.content.split("\n", 1)[1]
+            for message in fake.request.messages
+            if message.content.startswith("OUTLINE\n")
+        )
+    )
+    assert outline["unplaced"] == [
+        f"{node_id} [rough] Fragment {index}"
+        for index, node_id in enumerate(ids, start=1)
+    ]
+    assert run["manifest"]["nodes"] == dict.fromkeys(ids, 1)
+    assert run["manifest"]["surroundings"] == ids[:200]
+
+    response = await client.post(
+        item_path(path, run["items"][0]), json={"moves": moves}
+    )
+    assert response.status_code == 201, response.text
+    assert response.json()["item"]["state"] == "picked"
+    fresh = (await client.get(outline_url(project_id))).json()
+    assert [row["id"] for row in fresh["tree"]] == ids[-1:]
+    assert [row["id"] for row in fresh["unplaced"]] == ids[:200]
+
+
+async def test_arrange_spreads_fixed_nodes_in_tree_order_and_includes_pins(
+    client, configured
+):
+    _, project_id, fake, _ = configured
+    fragment = await make_node(client, project_id, "Loose fragment", unplaced=True)
+    fixed = {"state": "fixed", "body": BODY}
+    response = await client.post(
+        f"{outline_url(project_id)}/bulk",
+        json={
+            "nodes": [
+                {
+                    "title": f"Chapter {chapter}",
+                    **fixed,
+                    "children": [
+                        {"title": f"Scene {scene}", **fixed} for scene in range(19)
+                    ]
+                    + [
+                        {
+                            "title": f"Destination {chapter}",
+                            "pinned": True,
+                            "body": BODY,
+                            "state": "rough" if chapter == 0 else "fixed",
+                        }
+                    ],
+                }
+                for chapter in range(3)
+            ]
+        },
+    )
+    assert response.status_code == 201, response.text
+    tree = [row for root in response.json() for row in [root, *root["children"]]]
+    fixed_ids = [row["id"] for row in tree if not row["pinned"]]
+    pinned_ids = {row["id"] for row in tree if row["pinned"]}
+
+    _, run = await run_arrange(client, configured, [ordering([piece(fragment)])])
+    assert run["status"] == "succeeded" and not run["partial"], run
+    placed = sent_surroundings(fake)["placed"]
+    sent_ids = [row["id"] for row in placed]
+    assert [row["id"] for row in placed if row["pinned"]] == [
+        row["id"] for row in tree if row["pinned"]
+    ]
+    assert all(row["body"] == BODY for row in placed)
+    assert sent_ids == [row["id"] for row in tree if row["id"] in sent_ids]
+    indices = [
+        fixed_ids.index(node_id) for node_id in sent_ids if node_id not in pinned_ids
+    ]
+    assert len(indices) == 20
+    assert (indices[0], indices[-1]) == (0, 59)
+    assert all(right - left in {3, 4} for left, right in pairwise(indices))
 
 
 async def test_arrange_ideas_context_is_scoped_capped_and_optional(client, configured):
