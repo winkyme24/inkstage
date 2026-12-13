@@ -23,6 +23,7 @@ import { ActionMenu } from "../src/shared/ActionMenu";
 import {
   DataTable,
   LabelValueList,
+  Pagination,
   ReadOnlyList,
   SelectionList,
 } from "../src/shared/Collection";
@@ -45,6 +46,23 @@ import {
 } from "../src/shared/ScreenLayout";
 
 afterEach(cleanup);
+
+it("opts in to compact account spacing and quiet pagination", async () => {
+  const { container } = await show(
+    "en",
+    <>
+      <AccountPage title="Regular" />
+      <AccountPage title="Compact" compact>
+        <Pagination page={2} quiet onPrevious={() => {}} />
+      </AccountPage>
+    </>,
+  );
+  const pages = container.querySelectorAll('[data-kind="account"]');
+  expect(pages[0]).not.toHaveAttribute("data-compact");
+  expect(pages[1]).toHaveAttribute("data-compact", "true");
+  expect(screen.getByRole("navigation")).toHaveAttribute("data-quiet", "true");
+  expect(screen.getByRole("button", { name: "Previous page" })).toBeEnabled();
+});
 
 it("can return focus to a replacement after a dialog closes", async () => {
   function Surface() {

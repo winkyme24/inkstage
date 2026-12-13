@@ -9,6 +9,18 @@
   padding-block-start: var(--space-0);
 }
 
+.page[data-kind="account"][data-compact] {
+  padding-block-start: var(--space-4);
+}
+
+.page[data-kind="account"][data-compact] .pageHeading {
+  margin-block-end: var(--space-3);
+}
+
+.paging[data-quiet] {
+  margin-block-start: 0;
+}
+
 .page[data-sidebar="true"] {
   display: grid;
   grid-template-columns: var(--pattern-project-columns);
