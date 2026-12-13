@@ -1,4 +1,5 @@
-.page[data-kind="account"] {
+.page[data-kind="account"],
+.page[data-layout="centered"] {
   inline-size: var(--pattern-page-size);
   max-inline-size: 100%;
   margin-inline: auto;
@@ -21,7 +22,7 @@
   background: var(--color-tree-surface);
 }
 
-.page[data-kind="project"] .pageContent {
+.page[data-kind="project"]:where(:not([data-layout="centered"])) .pageContent {
   min-inline-size: var(--space-0);
   padding: var(--pattern-sidebar-block) var(--space-workspace);
 }
@@ -79,8 +80,14 @@
   font-size: var(--pattern-page-title);
 }
 
-.page[data-kind="project"] .pageHeading h1 {
+.page[data-kind="project"]:where(:not([data-layout="centered"]))
+  .pageHeading
+  h1 {
   font-size: var(--text-setup-heading);
+}
+
+.page[data-layout="centered"] .pageHeading h1 {
+  line-height: var(--leading-heading);
 }
 
 .headerActions,
@@ -200,6 +207,29 @@
 
 .listTitle:lang(en) {
   font-family: var(--font-heading-latin);
+}
+
+.list[data-layout="outline"] .listRow {
+  padding-block: var(--space-0);
+}
+
+.list[data-layout="outline"] .listTitle {
+  display: flex;
+  align-items: center;
+  inline-size: 100%;
+  min-block-size: var(--pattern-disclosure-row-height);
+  color: var(--color-text);
+  font: inherit;
+  font-weight: var(--weight-normal);
+  overflow-wrap: anywhere;
+}
+
+.list[data-layout="outline"] .listTitle[aria-current="true"] {
+  font-weight: var(--weight-strong);
+}
+
+.listIndent {
+  flex: 0 1 calc(var(--space-tree-indent) / 2);
 }
 
 .listMeta,
