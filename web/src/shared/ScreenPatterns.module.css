@@ -56,6 +56,18 @@
   border-inline-end: var(--border-width) solid var(--color-border);
 }
 
+@media (--breakpoint-details) {
+  .page[data-layout="scenes"] {
+    block-size: calc(100dvh - var(--size-header));
+    grid-template-rows: minmax(0, 1fr);
+    overflow: hidden;
+  }
+
+  .page[data-layout="scenes"] .pageContent {
+    overflow: hidden;
+  }
+}
+
 @media (--breakpoint-scene-sidebar) {
   .page[data-layout="scenes"] {
     grid-template-columns: minmax(0, 1fr);

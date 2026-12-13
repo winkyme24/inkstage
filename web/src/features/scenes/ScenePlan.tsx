@@ -1,5 +1,5 @@
 ﻿import { useQueries, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { fieldErrors } from "../../api/errors";
@@ -88,6 +88,8 @@ export function ScenePlan({
   const [saved, setSaved] = useState(false);
   const [showCover, setShowCover] = useState(true);
   const [involvedOpen, setInvolvedOpen] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const involvedTrigger = useRef<HTMLButtonElement>(null);
   const ids = Array.from(
     new Set([
       ...cast.map(({ character_id }) => character_id),
@@ -181,8 +183,65 @@ export function ScenePlan({
           ? extra_card_ids
           : cast.map((member) => member.character_id);
 
+  function involvedCards() {
+    return (
+      <div className={styles.involvedCards}>
+        {showCover && (
+          <img
+            className={styles.cover}
+            src="/assets/lighthouse.svg"
+            alt=""
+            width={340}
+            height={218}
+          />
+        )}
+        <div className={styles.titleLine}>
+          <strong lang={project.writing_language}>{project.name}</strong>
+          <CoverSwitch visible={showCover} onChange={setShowCover} />
+        </div>
+        {ids.length === 0 ? (
+          <p>{t("scenes:none")}</p>
+        ) : (
+          <section>
+            <h3>{t("scenes:linkedCards")}</h3>
+            <ul className={styles.cards}>
+              {ids.map((id) => (
+                <li key={id}>
+                  {byId.has(id) && (
+                    <CardStamp>{Array.from(byId.get(id)!.name)[0]}</CardStamp>
+                  )}
+                  <div>
+                    <strong lang={project.writing_language}>
+                      {byId.get(id)?.name ?? t("scenes:cardUnavailable")}
+                    </strong>
+                    {byId.has(id) && (
+                      <span className={styles.cardKind}>
+                        {t(`common:codes.EntityKind.${byId.get(id)!.kind}`)}
+                      </span>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {cards.some(({ isError }) => isError) && (
+          <QuietAction
+            onClick={() => {
+              cards
+                .filter(({ isError }) => isError)
+                .forEach(({ refetch }) => void refetch());
+            }}
+          >
+            {t("scenes:retry")}
+          </QuietAction>
+        )}
+      </div>
+    );
+  }
+
   return (
-    <div className={styles.planColumns}>
+    <div className={styles.planColumns} data-expanded={expanded || undefined}>
       <section className={styles.plan} aria-labelledby="scene-title">
         <div className={styles.titleLine}>
           <h1 id="scene-title" lang={project.writing_language}>
@@ -200,10 +259,11 @@ export function ScenePlan({
                     : ""}
             </span>
             <QuietAction
+              ref={involvedTrigger}
               className={styles.involvedToggle}
               aria-expanded={involvedOpen}
-              aria-controls="scene-involved"
-              onClick={() => setInvolvedOpen((open) => !open)}
+              aria-haspopup="dialog"
+              onClick={() => setInvolvedOpen(true)}
             >
               {t("scenes:involved")}
             </QuietAction>
@@ -221,6 +281,7 @@ export function ScenePlan({
           }}
         >
           <Field
+            className={styles.notes}
             variant="ruled"
             label={t("scenes:notes")}
             error={errors["brief.notes"]}
@@ -255,7 +316,10 @@ export function ScenePlan({
               {t("scenes:reviewRequired")}
             </Notice>
           )}
-          <details className={styles.details}>
+          <details
+            className={styles.details}
+            onToggle={(event) => setExpanded(event.currentTarget.open)}
+          >
             <summary>{t("scenes:more")}</summary>
             <Field
               variant="scene"
@@ -399,64 +463,18 @@ export function ScenePlan({
           </div>
         </form>
       </section>
-      <aside
-        className={styles.involved}
-        id="scene-involved"
-        data-open={involvedOpen || undefined}
-        aria-label={t("scenes:involved")}
-      >
-        {showCover && (
-          <img
-            className={styles.cover}
-            src="/assets/lighthouse.svg"
-            alt=""
-            width={340}
-            height={218}
-          />
-        )}
-        <div className={styles.titleLine}>
-          <strong lang={project.writing_language}>{project.name}</strong>
-          <CoverSwitch visible={showCover} onChange={setShowCover} />
-        </div>
+      <aside className={styles.involved} aria-label={t("scenes:involved")}>
         <h2>{t("scenes:involved")}</h2>
-        {ids.length === 0 ? (
-          <p>{t("scenes:none")}</p>
-        ) : (
-          <section aria-labelledby="scene-involved-cards">
-            <h3 id="scene-involved-cards">{t("scenes:linkedCards")}</h3>
-            <ul className={styles.cards}>
-              {ids.map((id) => (
-                <li key={id}>
-                  {byId.has(id) && (
-                    <CardStamp>{Array.from(byId.get(id)!.name)[0]}</CardStamp>
-                  )}
-                  <div>
-                    <strong lang={project.writing_language}>
-                      {byId.get(id)?.name ?? t("scenes:cardUnavailable")}
-                    </strong>
-                    {byId.has(id) && (
-                      <span className={styles.cardKind}>
-                        {t(`common:codes.EntityKind.${byId.get(id)!.kind}`)}
-                      </span>
-                    )}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-        {cards.some(({ isError }) => isError) && (
-          <QuietAction
-            onClick={() => {
-              cards
-                .filter(({ isError }) => isError)
-                .forEach(({ refetch }) => void refetch());
-            }}
-          >
-            {t("scenes:retry")}
-          </QuietAction>
-        )}
+        {involvedCards()}
       </aside>
+      <Dialog
+        open={involvedOpen}
+        onOpenChange={setInvolvedOpen}
+        title={t("scenes:involved")}
+        restoreFocus={() => involvedTrigger.current}
+      >
+        {involvedCards()}
+      </Dialog>
       {picker && picker !== "nodes" && (
         <SceneCardPicker
           project={project.id}
