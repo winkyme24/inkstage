@@ -506,9 +506,7 @@ it("leaves an unconfirmed creation in drafts without sending a second request", 
   const save = screen.getByRole("button", { name: "Save" });
   fireEvent.click(save);
 
-  expect(
-    await screen.findByText(/This card may already exist/u),
-  ).toBeVisible();
+  expect(await screen.findByText(/This card may already exist/u)).toBeVisible();
   expect(name).toHaveValue("Unconfirmed card");
   expect(save).toBeDisabled();
   expect(create).toHaveBeenCalledTimes(1);
