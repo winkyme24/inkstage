@@ -406,6 +406,42 @@ def test_ordinary_return_joins_instead_of_splitting_someone_elses_chapter():
     assert marks[e.id].volume_heading == "V"
 
 
+def test_return_checks_both_neighbours():
+    a, b, c, d, inserted = reading()
+    original = [a, b, c, d]
+    marks = by_id(
+        mark(a, "volume", volume_heading="V1"),
+        mark(b, "volume", volume_heading="V2"),
+    )
+    records = {}
+    moved = [a, c, d, b]
+    revise_grouping("novel", b.id, original, moved, marks, records)
+    with_insert = [a, inserted, c, d, b]
+    revise_grouping("novel", inserted.id, moved, with_insert, marks, records)
+    changes = revise_grouping(
+        "novel", b.id, with_insert, [a, inserted, b, c, d], marks, records
+    )
+    assert "marks_restored" not in codes(changes)
+    assert "start_retained" in codes(changes)
+    assert marks[c.id].volume_heading == "V2"
+
+
+def test_a_moved_one_chapter_volume_keeps_its_edited_heading():
+    a, b = original = reading(2)
+    marks = by_id(
+        mark(a, "volume", volume_heading="First"),
+        mark(b, "volume", volume_heading="Second"),
+    )
+    records = {}
+    moved = [b, a]
+    assert codes(revise_grouping("novel", b.id, original, moved, marks, records)) == [
+        "volume_moved"
+    ]
+    marks[b.id] = marks[b.id].model_copy(update={"volume_heading": "Renamed"})
+    revise_grouping("novel", b.id, moved, original, marks, records)
+    assert marks[b.id].volume_heading == "Renamed"
+
+
 @pytest.mark.parametrize("act", ["delete", "move", "leave_out", "insert"])
 def test_exact_reverse_repairs_all_continuation_marks(act):
     a, b, c, d = original = reading(4)
