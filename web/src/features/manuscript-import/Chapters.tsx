@@ -24,25 +24,45 @@ export function useImportLabels() {
     if (entry.kind === "volume_head") return t("manuscript-import:volumeHead");
     return t("manuscript-import:chapterNumber", { number: number(entry.id) });
   }
-  function place({ line, paragraph, end, part }: SourcePlace) {
-    if (line != null) {
-      return end != null && end !== line
-        ? t("manuscript-import:lineRange", {
-            start: number(line),
-            end: number(end),
-          })
-        : t("manuscript-import:line", { number: number(line) });
-    }
-    if (paragraph != null) {
-      return end != null && end !== paragraph
-        ? t("manuscript-import:paragraphRange", {
-            part,
-            start: number(paragraph),
-            end: number(end),
-          })
-        : t("manuscript-import:paragraph", { part, number: number(paragraph) });
-    }
-    return part;
+  function place({ line, paragraph, end, part, column }: SourcePlace) {
+    const name =
+      part === "word/document.xml" || part === "document"
+        ? t("manuscript-import:mainDocument")
+        : part === "word/footnotes.xml"
+          ? t("manuscript-import:footnotePart")
+          : part === "word/endnotes.xml"
+            ? t("manuscript-import:endnotePart")
+            : part === "word/comments.xml"
+              ? t("manuscript-import:commentPart")
+              : part === "text"
+                ? t("manuscript-import:textPart")
+                : part;
+    const coordinates =
+      line != null
+        ? end != null && end !== line
+          ? t("manuscript-import:lineRange", {
+              start: number(line),
+              end: number(end),
+            })
+          : t("manuscript-import:line", { number: number(line) })
+        : paragraph == null
+          ? name
+          : end != null && end !== paragraph
+            ? t("manuscript-import:paragraphRange", {
+                part: name,
+                start: number(paragraph),
+                end: number(end),
+              })
+            : t("manuscript-import:paragraph", {
+                part: name,
+                number: number(paragraph),
+              });
+    return column == null
+      ? coordinates
+      : t("manuscript-import:withColumn", {
+          place: coordinates,
+          number: number(column),
+        });
   }
   return { number, heading, place };
 }
@@ -115,11 +135,13 @@ export function Chapters({
     1,
     ...preview.entries.map(({ figures }) => figures.source),
   );
-  const contents = new Set(
-    preview.report.findings
-      .filter(({ kind }) => kind === "contents")
-      .map(({ entry_id }) => entry_id),
-  );
+  const contents = new Set<number>();
+  const doubtful = new Set<number>();
+  for (const finding of preview.report.findings) {
+    if (finding.entry_id == null) continue;
+    if (finding.kind === "contents") contents.add(finding.entry_id);
+    if (finding.kind === "doubtful_heading") doubtful.add(finding.entry_id);
+  }
   const entryRules = selection.rules;
   function changeRules(rules: Selection["rules"]) {
     change({ ...selection, rules });
@@ -302,6 +324,11 @@ export function Chapters({
                         {contents.has(entry.id) && (
                           <p className={styles.caution}>
                             {t("manuscript-import:looksLikeContents")}
+                          </p>
+                        )}
+                        {doubtful.has(entry.id) && (
+                          <p className={styles.caution}>
+                            {t("manuscript-import:doubtfulHeading")}
                           </p>
                         )}
                         {entry.kind === "volume_head" && (

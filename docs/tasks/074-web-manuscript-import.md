@@ -11,7 +11,7 @@
 1. Open the import from the empty scene list or its menu. Use the existing scene route and navigation entry.
 2. Show decoded text and encoding, then proposed chapters with their original location, length, first line and any doubtful split. Preserve the file and choices when going back.
 3. Show and download the report with the three source character totals. Refresh it after edits and require explicit acceptance of the current difference if the totals disagree.
-4. Preview the insertion position and confirm with the same file and options. Preserve choices when the answer is lost or the preview is stale. Show what was created and allow removing the import.
+4. Show the planned scenes, their source positions and continuation parts before confirming with the same file and options. Preserve choices when the answer is lost or the preview is stale. Let the author recover the matching confirmation explicitly and show what was created. Show earlier project imports with their dates, chapter counts and remaining scene counts before a new confirmation, and offer to remove an earlier import.
 5. Test the steps with typed API fixtures and run browser smoke in both languages with invented text.
 
 ## Frontend contract
@@ -23,7 +23,7 @@
 
 ## Tab recovery
 
-The tab keeps only the import choices, scoped to the signed-in account, project and file digest. Reopening asks the author to reselect the file. The file bytes, decoded sample and report stay out of browser storage. A storage failure leaves the current choices available in the open wizard and is shown beside the preview.
+The tab keeps the import choices and the ID of a confirmation awaiting a result, scoped to the signed-in account, project and file digest. Reopening asks the author to reselect the file. Recovery uses the token from a matching fresh preview. The file bytes, decoded sample, report and token stay out of browser storage. A storage failure leaves the current choices available in the open wizard and is shown beside the preview.
 
 ## Out of scope
 

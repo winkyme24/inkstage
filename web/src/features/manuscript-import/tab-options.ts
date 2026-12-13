@@ -1,11 +1,15 @@
 ﻿import type { ImportOptions } from "./api";
 
+function prefix(account: string, project: string) {
+  return `inkstage:manuscript-options:v1:${account}:${project}:`;
+}
+
 export function importOptionsKey(
   account: string,
   project: string,
   fileHash: string,
 ) {
-  return `inkstage:manuscript-options:v1:${account}:${project}:${fileHash}`;
+  return prefix(account, project) + fileHash;
 }
 
 export async function importFileHash(file: File) {
@@ -57,5 +61,43 @@ export function keepImportOptions(
     return true;
   } catch {
     return false;
+  }
+}
+
+export function readPendingImport(key: string): string | undefined {
+  try {
+    return window.sessionStorage.getItem(`${key}:confirmation`) ?? undefined;
+  } catch {
+    // The current wizard also holds the pending confirmation in memory.
+  }
+}
+
+export function storePendingImport(key: string, importId?: string) {
+  try {
+    if (importId)
+      window.sessionStorage.setItem(`${key}:confirmation`, importId);
+    else window.sessionStorage.removeItem(`${key}:confirmation`);
+    return true;
+  } catch {
+    // The report and file are never persisted with confirmation metadata.
+    return false;
+  }
+}
+
+export function clearRemovedImport(
+  account: string,
+  project: string,
+  importId: string,
+) {
+  try {
+    const suffix = ":confirmation";
+    const scope = prefix(account, project);
+    for (const key of Object.keys(window.sessionStorage)) {
+      if (!key.startsWith(scope) || !key.endsWith(suffix)) continue;
+      const base = key.slice(0, -suffix.length);
+      if (readPendingImport(base) === importId) storePendingImport(base);
+    }
+  } catch {
+    // An unavailable tab store cannot be cleaned until it is accessible again.
   }
 }

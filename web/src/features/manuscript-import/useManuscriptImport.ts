@@ -1,9 +1,11 @@
-﻿import { useCallback, useEffect, useRef, useState } from "react";
+﻿import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "../../api/errors";
 import { useApi } from "../../shell/api-context";
 import { useSignedInUser } from "../../shell/user-context";
 import {
   confirmManuscript,
+  listManuscriptImports,
   previewManuscript,
   removeManuscript,
   sessionError,
@@ -11,11 +13,16 @@ import {
 import type { Preview, Receipt, Removal, Selection } from "./api";
 
 import {
+  clearRemovedImport,
   importFileHash,
   importOptionsKey,
   keepImportOptions,
   readImportOptions,
+  readPendingImport,
+  storePendingImport,
 } from "./tab-options";
+
+import { importKeys } from "./keys";
 
 type Checked = { selection: Selection; preview: Preview; attempt: number };
 
@@ -25,6 +32,15 @@ export function useManuscriptImport(
 ) {
   const api = useApi();
   const { id: accountId } = useSignedInUser();
+  const cache = useQueryClient();
+  const history = useQuery({
+    queryKey: importKeys.history(projectId),
+    queryFn: ({ signal }) => listManuscriptImports(api, projectId, signal),
+  });
+  function refresh() {
+    refreshScenes();
+    void cache.invalidateQueries({ queryKey: importKeys.history(projectId) });
+  }
   const [selection, setSelection] = useState<Selection>();
   const [checked, setChecked] = useState<Checked>();
   const [checking, setChecking] = useState(false);
@@ -32,7 +48,8 @@ export function useManuscriptImport(
   const [attempt, setAttempt] = useState(0);
   const [writeError, setWriteError] = useState<ApiError>();
   const [receipt, setReceipt] = useState<Receipt>();
-  const [removal, setRemoval] = useState<Removal>();
+  const [removal, setRemoval] = useState<Removal & { importId: string }>();
+  const pendingWrites = useRef(new Map<string, string>());
   const [busy, setBusy] = useState(false);
   const [uncertain, setUncertain] = useState<"confirm" | "remove">();
   const activeWrite = useRef(false);
@@ -44,6 +61,19 @@ export function useManuscriptImport(
     checked?.selection === selection && checked?.attempt === attempt
       ? checked
       : undefined;
+
+  const pendingKey =
+    current &&
+    importOptionsKey(accountId, projectId, current.preview.file_hash);
+  const pendingId = pendingKey
+    ? (pendingWrites.current.get(pendingKey) ?? readPendingImport(pendingKey))
+    : undefined;
+  const pendingMatches =
+    pendingId !== undefined && pendingId === current?.preview.import_id;
+  const differentPending =
+    Boolean(pendingId) &&
+    !pendingMatches &&
+    !history.data?.some(({ import_id }) => import_id === pendingId);
 
   useEffect(() => {
     if (!selection || !enabled) return;
@@ -150,9 +180,13 @@ export function useManuscriptImport(
     kind: "confirm" | "remove",
     dispatch: () => Promise<T>,
     done: (value: T) => void,
-    reviewAgain?: () => void,
+    rejected?: (error: ApiError) => void,
   ) {
-    if (activeWrite.current || uncertain) return false;
+    if (
+      activeWrite.current ||
+      (uncertain && (kind !== "confirm" || !pendingMatches))
+    )
+      return false;
     activeWrite.current = true;
     setBusy(true);
     setWriteError(undefined);
@@ -160,11 +194,12 @@ export function useManuscriptImport(
       const response = await dispatch();
       if (!response) {
         setUncertain(kind);
-        refreshScenes();
+        refresh();
         return false;
       }
       done(response);
-      refreshScenes();
+      setUncertain(undefined);
+      refresh();
       return true;
     } catch (error) {
       if (sessionError(error)) return false;
@@ -175,19 +210,11 @@ export function useManuscriptImport(
         (error.status >= 200 && error.status < 300)
       ) {
         setUncertain(kind);
-        refreshScenes();
+        refresh();
       }
       if (error instanceof ApiError) {
         setWriteError(error);
-        if (
-          kind === "confirm" &&
-          ["import.preview_changed", "import.difference_unaccepted"].includes(
-            error.code,
-          )
-        ) {
-          retryPreview();
-          reviewAgain?.();
-        }
+        if (error.status >= 400 && error.status < 500) rejected?.(error);
       }
       return false;
     } finally {
@@ -196,23 +223,59 @@ export function useManuscriptImport(
     }
   }
 
+  function clearPending(key: string) {
+    pendingWrites.current.delete(key);
+    storePendingImport(key);
+  }
+
   function confirm(reviewAgain: () => void) {
-    if (!current || receipt) return Promise.resolve(false);
+    if (
+      !current ||
+      !pendingKey ||
+      receipt ||
+      activeWrite.current ||
+      uncertain === "remove" ||
+      differentPending
+    )
+      return Promise.resolve(false);
+    const { preview } = current;
+    pendingWrites.current.set(pendingKey, preview.import_id);
+    const savedChoices = keepImportOptions(pendingKey, current.selection);
+    const savedConfirmation = storePendingImport(pendingKey, preview.import_id);
+    setOptionsStored(savedChoices && savedConfirmation);
     return write(
       "confirm",
-      () =>
-        confirmManuscript(api, projectId, current.selection, current.preview),
-      setReceipt,
-      reviewAgain,
+      () => confirmManuscript(api, projectId, current.selection, preview),
+      (result) => {
+        clearPending(pendingKey);
+        setReceipt(result);
+      },
+      (error) => {
+        if (!pendingMatches) clearPending(pendingKey);
+        if (
+          ["import.preview_changed", "import.difference_unaccepted"].includes(
+            error.code,
+          )
+        ) {
+          setUncertain(undefined);
+          retryPreview();
+          reviewAgain();
+        }
+      },
     );
   }
 
-  function remove() {
-    if (!receipt || removal) return Promise.resolve(false);
+  function remove(importId: string) {
     return write(
       "remove",
-      () => removeManuscript(api, projectId, receipt.import_id),
-      setRemoval,
+      () => removeManuscript(api, projectId, importId),
+      (result) => {
+        clearRemovedImport(accountId, projectId, importId);
+        for (const [key, pendingId] of pendingWrites.current) {
+          if (pendingId === importId) pendingWrites.current.delete(key);
+        }
+        setRemoval({ ...result, importId });
+      },
     );
   }
 
@@ -229,8 +292,12 @@ export function useManuscriptImport(
     removal,
     busy,
     optionsStored,
+    history,
+    differentPending,
+    pendingMatches,
     uncertain,
     writeError,
+    refresh,
     confirm,
     remove,
   };

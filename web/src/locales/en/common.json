@@ -299,7 +299,14 @@
       "paragraph_cut": "Long paragraph cut",
       "corrected_heading": "Original heading",
       "excluded": "Left out by choice",
-      "sections": "Sections kept in their chapters"
+      "sections": "Sections kept in their chapters",
+      "encoding_mark": "Encoding marker",
+      "encoding_unreadable": "Unreadable bytes",
+      "encoding_replacement": "Replacement characters",
+      "markdown_marker": "Markdown heading marks",
+      "doubtful_heading": "Possible heading",
+      "heading_break": "Heading line break",
+      "undefined_symbol": "Unsupported symbol"
     },
     "OutputForm": {
       "novel": "Novel",

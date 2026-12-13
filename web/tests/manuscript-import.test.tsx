@@ -80,6 +80,15 @@ function preview({
     sample: ["The bridge was quiet.", "A bell rang."],
     file_hash: fileHash,
     token,
+    import_id: "import-1",
+    scenes: entries.map((entry, index) => ({
+      entry_id: entry.id,
+      title: entry.heading ?? "Untitled",
+      part: 1,
+      parts: 1,
+      position: index + 1,
+      place: entry.place,
+    })),
     entries,
     choices,
     report: {
@@ -91,7 +100,7 @@ function preview({
       findings: [
         {
           kind: "footnote",
-          place: { part: "text", line: 3 },
+          place: { part: "text", line: 3, end: 4, column: 7 },
           text: "Wind marks",
           characters: 3,
           occurrences: 1,
@@ -105,6 +114,9 @@ function preview({
 function setup(rows: Schema["SceneSummary"][] = []) {
   mockProject();
   server.use(
+    http.get(endpoint, () =>
+      HttpResponse.json([] satisfies Schema["ManuscriptImportSummary"][]),
+    ),
     http.get(scenesEndpoint, () => HttpResponse.json(rows)),
     http.get(`${scenesEndpoint}/:id`, () => error(404, "not_found")),
     http.get(url(`/api/projects/${project.id}/outline/nodes`), () =>
@@ -201,6 +213,11 @@ it(
     expect(screen.getByText(/cannot be assigned/u)).toBeVisible();
     await accessible(container);
     await click("Choose position");
+    const plan = screen.getByRole("table", { name: "Planned scenes" });
+    expect(
+      within(plan).getByRole("rowheader", { name: scene.title }),
+    ).toBeVisible();
+    expect(within(plan).getByText("Line 2")).toBeVisible();
     expect(seen).toHaveLength(0);
     expect(
       screen.getByRole("button", { name: "Confirm import" }),
@@ -225,7 +242,51 @@ it(
   },
 );
 
-it("repreviews rejected tokens with retained edits and blocks a second uncertain write", async () => {
+it("retries import history and offers removal of an earlier import", async () => {
+  setup();
+  let loads = 0;
+  const remove = vi.fn(() =>
+    HttpResponse.json({
+      removed_scene_ids: [scene.id],
+      kept_scene_ids: [],
+      layout_changes: [],
+    } satisfies Schema["RemovedManuscript"]),
+  );
+  server.use(
+    http.get(endpoint, () =>
+      ++loads === 1
+        ? error(503, "unavailable", "Import history could not be loaded.")
+        : HttpResponse.json([
+            {
+              import_id: "earlier-import",
+              created_at: "2026-01-01T00:00:00Z",
+              chapter_count: 2,
+              scene_count: 3,
+              remaining_scene_count: 1,
+            },
+          ] satisfies Schema["ManuscriptImportSummary"][]),
+    ),
+    http.delete(`${endpoint}/earlier-import`, remove),
+  );
+  await renderWithProviders({ path });
+  await click("Import finished chapters");
+  expect(
+    await screen.findByText("Import history could not be loaded."),
+  ).toBeVisible();
+  await click("Try again");
+  const history = await screen.findByRole("region", {
+    name: "Earlier imports",
+  });
+  expect(within(history).getByText(/2 chapters imported/u)).toBeVisible();
+  expect(within(history).getByText("1 of 3 scenes remain")).toBeVisible();
+  await accessible();
+  await click("Remove this import");
+  await click("Remove unchanged scenes");
+  expect(await screen.findByText("1 unchanged scene removed.")).toBeVisible();
+  expect(remove).toHaveBeenCalledTimes(1);
+});
+
+it("repreviews rejected tokens and recovers an uncertain confirmation with the same choices", async () => {
   setup([scene]);
   let previews = 0;
   let confirms = 0;
@@ -238,18 +299,27 @@ it("repreviews rejected tokens with retained edits and blocks a second uncertain
       ) as Schema["ImportChoices"];
       sent.push(choices);
       return HttpResponse.json(
-        preview({ choices, token: `preview-${++previews}` }),
+        preview({ choices, token: `preview-${Math.min(++previews, 3)}` }),
       );
     }),
-    http.post(endpoint, () =>
-      ++confirms === 1
-        ? error(
-            409,
-            "import.preview_changed",
-            "The file or choices have changed.",
-          )
-        : HttpResponse.error(),
-    ),
+    http.post(endpoint, async ({ request }) => {
+      confirms++;
+      if (confirms === 1)
+        return error(
+          409,
+          "import.preview_changed",
+          "The file or choices have changed.",
+        );
+      const form = await request.formData();
+      expect(form.get("token")).toBe("preview-3");
+      if (confirms === 2) return HttpResponse.error();
+      return HttpResponse.json({
+        import_id: "import-1",
+        scene_ids: [scene.id],
+        report: preview().report,
+        layout_changes: [],
+      } satisfies Schema["ImportedManuscript"]);
+    }),
   );
   await renderWithProviders({ path });
   await click("Scene list actions");
@@ -274,12 +344,28 @@ it("repreviews rejected tokens with retained edits and blocks a second uncertain
   await click("Choose position");
   await click("Confirm import");
   expect(await screen.findByText(/server’s answer was lost/u)).toBeVisible();
-  expect(screen.getByRole("button", { name: "Confirm import" })).toBeDisabled();
+  expect(screen.queryByRole("button", { name: "Confirm import" })).toBeNull();
   await click("Refresh scene list");
   expect(confirms).toBe(2);
   expect(sent.at(-1)?.entries).toEqual([
     { id: 1, heading: "Bell in fog", merge: false, placement: "scene" },
   ]);
+  expect(Object.values(sessionStorage).join("\n")).not.toContain("preview-3");
+  await click("Back to scenes");
+  await click("Leave import");
+  await click("Scene list actions");
+  await userEvent.click(
+    await screen.findByRole("menuitem", { name: "Import finished chapters" }),
+  );
+  await throughSample();
+  await click("Read the import report");
+  await click("Choose position");
+  expect(confirms).toBe(2);
+  await click("Recover import result");
+  expect(
+    await screen.findByRole("heading", { name: "1 scene imported" }),
+  ).toBeVisible();
+  expect(confirms).toBe(3);
 });
 
 it("keeps five hundred chapter entries paginated and retries a failed preview", async () => {

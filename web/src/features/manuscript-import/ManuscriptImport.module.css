@@ -305,3 +305,13 @@
 .figures dl {
   margin: 0;
 }
+
+.history {
+  padding: var(--space-2) var(--space-option);
+  border-inline-start: var(--width-focus) solid var(--color-border);
+  background: var(--color-tree-surface);
+}
+
+.history :is(h2, p) {
+  margin: 0;
+}

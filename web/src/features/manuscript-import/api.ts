@@ -8,6 +8,8 @@ export type EntryChoice = Schema["EntryChoice"];
 export type Entry = Schema["EntryPreview"];
 export type Encoding = Schema["ManuscriptEncoding"];
 export type Preview = Schema["ManuscriptPreview"];
+export type ImportSummary = Schema["ManuscriptImportSummary"];
+export type PlannedScene = Schema["PlannedScene"];
 export type Receipt = Schema["ImportedManuscript"];
 export type Removal = Schema["RemovedManuscript"];
 export type Report = Schema["ImportReport"];
@@ -150,4 +152,19 @@ export function sessionError(error: unknown) {
       "auth.origin_not_allowed",
     ].includes(error.code)
   );
+}
+
+export async function listManuscriptImports(
+  api: Api,
+  project: string,
+  signal: AbortSignal,
+) {
+  const { data } = await api.GET(
+    "/api/projects/{project_id}/manuscript-import",
+    {
+      params: { path: { project_id: project } },
+      signal,
+    },
+  );
+  return data!;
 }

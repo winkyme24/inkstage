@@ -23,6 +23,10 @@ const labels = {
     download: "Save report as text",
     back: "Back to scenes",
     leave: "Leave import",
+    recover: "Recover import result",
+    earlier: "Earlier imports",
+    menu: "Scene list actions",
+    plan: "Planned scenes",
     ending: "Include Chapter 2 South jetty",
     text: "Mira closed the blue gate.",
   },
@@ -43,6 +47,10 @@ const labels = {
     download: "保存报告为文本",
     back: "返回正文",
     leave: "离开导入",
+    recover: "取回导入结果",
+    earlier: "此前的导入",
+    menu: "场列表操作",
+    plan: "将创建的场",
     ending: "收录 第二章 南码头",
     text: "雨停后，林岚合上了蓝色的大门。",
   },
@@ -151,13 +159,41 @@ for (const locale of ["en", "zh-CN"] as const) {
       await page.getByRole("button", { name: words.download }).click();
       expect((await downloading).suggestedFilename()).toMatch(/\.txt$/u);
       await page.getByRole("button", { name: words.position }).click();
+      await expect(
+        page.getByRole("table", { name: words.plan }).getByRole("row"),
+      ).toHaveCount(2);
       await capture(page, locale, "05-position");
+      let firstReceipt: components["schemas"]["ImportedManuscript"] | undefined;
+      let replayReceipt:
+        components["schemas"]["ImportedManuscript"] | undefined;
+      await page.route(`**${path}/manuscript-import`, async (route) => {
+        if (route.request().method() !== "POST") return route.continue();
+        const response = await route.fetch();
+        await expect(response).toBeOK();
+        const receipt =
+          (await response.json()) as components["schemas"]["ImportedManuscript"];
+        if (!firstReceipt) {
+          firstReceipt = receipt;
+          return route.abort("failed");
+        }
+        replayReceipt = receipt;
+        await route.fulfill({ response });
+      });
       await page
         .getByRole("button", { name: words.confirm, exact: true })
         .click();
       await expect(
+        page.getByRole("button", { name: words.recover, exact: true }),
+      ).toBeEnabled();
+      expect(firstReceipt?.scene_ids).toHaveLength(1);
+      await capture(page, locale, "08-lost-answer");
+      await page
+        .getByRole("button", { name: words.recover, exact: true })
+        .click();
+      await expect(
         page.getByRole("heading", { name: words.done }),
       ).toBeVisible();
+      expect(replayReceipt).toEqual(firstReceipt);
       await expect(page.getByRole("table").getByRole("row")).toHaveCount(2);
       const after = await page.request.get(`${path}/scenes`);
       await expect(after).toBeOK();
@@ -166,6 +202,18 @@ for (const locale of ["en", "zh-CN"] as const) {
       expect(scenes).toHaveLength(1);
       expect(scenes[0]?.chosen_version_id).toBeTruthy();
       await capture(page, locale, "06-done");
+      await page
+        .getByRole("button", { name: words.back, exact: true })
+        .last()
+        .click();
+      await page.getByRole("button", { name: words.menu, exact: true }).click();
+      await page
+        .getByRole("menuitem", { name: words.entry, exact: true })
+        .click();
+      await expect(
+        page.getByRole("region", { name: words.earlier }),
+      ).toBeVisible();
+      await capture(page, locale, "09-earlier-imports");
       await page
         .getByRole("button", { name: words.remove, exact: true })
         .click();
