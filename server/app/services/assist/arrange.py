@@ -197,7 +197,11 @@ async def apply_ordering(
         if isinstance(move, PieceMove):
             key = str(move.node_id)
             node = live.get(key)
-            if node is None or key in placed or node.revision != snapshot.nodes[key]:
+            if (
+                node is None
+                or key in placed
+                or node.effective_revision != snapshot.nodes[key]
+            ):
                 raise AppError("assist.anchor_changed", 409)
         for field, reference in (
             ("parent_id", str(move.parent_id) if move.parent_id is not None else None),
@@ -211,7 +215,7 @@ async def apply_ordering(
             if (
                 reference not in placed
                 or placed[reference] != snapshot.placed[reference]
-                or node.revision != snapshot.nodes[reference]
+                or node.effective_revision != snapshot.nodes[reference]
             ):
                 changed.add(reference)
     if changed and not data.accept_changes:
@@ -231,7 +235,8 @@ async def apply_ordering(
         placement = await store.arrange_placement(move.parent_id, after)
         if isinstance(move, PieceMove):
             piece = live[str(move.node_id)]
-            revision_before, order_before = piece.revision, piece.unplaced_order
+            revision_before = piece.effective_revision
+            order_before = piece.unplaced_order
             node = await store.move(move.node_id, OutlineMove(**placement.model_dump()))
             ids[str(node.id)] = node.id
             applied.append(OutlineBranch(node))

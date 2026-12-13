@@ -161,6 +161,7 @@ async def action_detail(
 ) -> dict[str, object]:
     row = await actions(session, user.id).get(identifier)
     records = await load_usage(session, user.id, ModelCall.action_id == row.id)
+    records.sort(key=lambda record: (record.call.created_at, record.call.attempt))
     total = await call_cost_total(
         session, user.id, [record.call.id for record in records]
     )

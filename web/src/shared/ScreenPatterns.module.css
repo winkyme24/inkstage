@@ -139,7 +139,7 @@
 }
 
 .listContent {
-  flex: 1 1 var(--space-0);
+  flex: 1 1 var(--pattern-list-title-basis);
   min-inline-size: var(--space-0);
 }
 
