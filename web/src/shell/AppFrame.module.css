@@ -7,6 +7,7 @@
 .frame > main {
   flex: auto;
   min-inline-size: var(--space-0);
+  scroll-margin-block-start: var(--size-header);
 }
 
 .frame > main:has(> [data-page-frame]:only-child) {
