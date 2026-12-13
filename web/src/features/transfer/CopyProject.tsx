@@ -16,7 +16,13 @@ import {
   isSessionError,
 } from "./api";
 
-export function CopyProject({ projectId }: { projectId: string }) {
+export function CopyProject({
+  projectId,
+  projectName,
+}: {
+  projectId: string;
+  projectName: string;
+}) {
   const { t, i18n } = useTranslation();
   const api = useApi();
   const cache = useQueryClient();
@@ -25,6 +31,7 @@ export function CopyProject({ projectId }: { projectId: string }) {
   const [error, setError] = useState<string>();
   const [nameError, setNameError] = useState<string>();
   const [unknown, setUnknown] = useState(false);
+  const [copying, setCopying] = useState(false);
   const [result, setResult] = useState<components["schemas"]["ImportResult"]>();
 
   useEffect(() => {
@@ -54,8 +61,13 @@ export function CopyProject({ projectId }: { projectId: string }) {
       setNameError(t("transfer:copyNameLength"));
       return false as const;
     }
+    if (title === projectName.trim()) {
+      setNameError(t("transfer:copyNameDifferent"));
+      return false as const;
+    }
     setError(undefined);
     setNameError(undefined);
+    setCopying(true);
     try {
       const copied = await copyProject(api, projectId, title);
       setResult(copied);
@@ -78,6 +90,8 @@ export function CopyProject({ projectId }: { projectId: string }) {
         setError(t("errors:unexpected"));
       }
       return false as const;
+    } finally {
+      setCopying(false);
     }
   }
 
@@ -99,6 +113,7 @@ export function CopyProject({ projectId }: { projectId: string }) {
             <input
               {...props}
               value={name}
+              disabled={copying}
               onChange={(event) => {
                 setName(event.target.value);
                 setNameError(undefined);
@@ -106,6 +121,7 @@ export function CopyProject({ projectId }: { projectId: string }) {
             />
           )}
         />
+        {copying && <p role="status">{t("transfer:copying")}</p>}
         {error && (
           <Notice
             tone="warning"

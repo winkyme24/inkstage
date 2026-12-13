@@ -228,10 +228,17 @@ test("creates a named copy through the import route", async () => {
   await user.click(screen.getByRole("button", { name: /Make a copy/ }));
   const dialog = within(await screen.findByRole("dialog"));
   await accessible();
-  await user.type(
-    dialog.getByRole("textbox", { name: "New project name" }),
-    "Another plot",
-  );
+  const copyName = dialog.getByRole("textbox", { name: "New project name" });
+  await user.type(copyName, project.name);
+  await user.click(dialog.getByRole("button", { name: "Create copy" }));
+  expect(
+    await dialog.findByText(
+      "Give the copy a different name from this project.",
+    ),
+  ).toBeVisible();
+  expect(upload).not.toHaveBeenCalled();
+  await user.clear(copyName);
+  await user.type(copyName, "Another plot");
   await user.click(dialog.getByRole("button", { name: "Create copy" }));
   expect(
     await screen.findByRole("link", { name: "Open the copy" }),

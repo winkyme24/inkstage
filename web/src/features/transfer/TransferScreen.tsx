@@ -98,15 +98,21 @@ function BundleDownload({
 
 export function TransferScreen() {
   const { t } = useTranslation();
-  const { id } = useProject();
+  const { id, name } = useProject();
   return (
     <ProjectPage title={t("transfer:title")}>
-      <TransferContent key={id} projectId={id} />
+      <TransferContent key={id} projectId={id} projectName={name} />
     </ProjectPage>
   );
 }
 
-function TransferContent({ projectId }: { projectId: string }) {
+function TransferContent({
+  projectId,
+  projectName,
+}: {
+  projectId: string;
+  projectName: string;
+}) {
   const { t } = useTranslation();
   const radioName = useId();
   const scopeName = useId();
@@ -226,7 +232,7 @@ function TransferContent({ projectId }: { projectId: string }) {
           </h3>
           <p>{t("transfer:outlineImportHelp")}</p>
         </div>
-        <CopyProject projectId={projectId} />
+        <CopyProject projectId={projectId} projectName={projectName} />
       </section>
     </div>
   );
