@@ -1,4 +1,4 @@
-﻿@import "../../styles/breakpoints.css";
+@import "../../styles/breakpoints.css";
 
 .sidebar {
   max-block-size: calc(100dvh - var(--size-header-row));
@@ -47,6 +47,36 @@
 .cardKind,
 .sampleCount {
   font-size: var(--scene-small-label);
+}
+
+.writingAvailability {
+  color: var(--color-text-muted);
+  font-size: var(--scene-small-label);
+}
+
+.reviewField {
+  border-block-start: var(--border-width) solid var(--color-border);
+  padding-block-start: var(--space-2);
+}
+
+.reviewField h3 {
+  font-family: var(--font-body);
+  font-size: var(--pattern-section-title);
+}
+
+.reviewField dl {
+  display: grid;
+  grid-template-columns: var(--pattern-editor-columns);
+  gap: var(--space-2);
+}
+
+.reviewField dt {
+  font-weight: var(--weight-strong);
+}
+
+.reviewField dd {
+  margin-inline: var(--space-0);
+  white-space: pre-wrap;
 }
 
 .rowStatus {
@@ -212,7 +242,7 @@
   inline-size: 100%;
   block-size: auto;
   max-block-size: var(--size-cover);
-  object-fit: cover;
+  object-fit: contain;
   border-radius: var(--radius-control);
   margin-block-end: var(--space-2);
 }

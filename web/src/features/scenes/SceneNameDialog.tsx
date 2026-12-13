@@ -10,7 +10,12 @@ import type { DraftStore } from "../../shared/draft-store";
 import { useApi } from "../../shell/api-context";
 import { useSignedInUser } from "../../shell/user-context";
 import { sceneKeys } from "./keys";
-import { loadScene, patchScene, scopeFor } from "./scene-data";
+import {
+  changeSceneRevision,
+  loadScene,
+  patchScene,
+  scopeFor,
+} from "./scene-data";
 import type { loadOutline, Scene, SceneSummary } from "./scene-data";
 import { useRevisionForm } from "./useRevisionForm";
 import styles from "./Scenes.module.css";
@@ -72,7 +77,14 @@ export function SceneNameDialog({
         const title = form.values.title.trim();
         const { position, node } = form.values;
         result = existing
-          ? await patchScene(api, project, existing.id, { title, revision })
+          ? await changeSceneRevision(
+              store,
+              accountId,
+              project,
+              existing.id,
+              revision,
+              () => patchScene(api, project, existing.id, { title, revision }),
+            )
           : (
               await api.POST("/api/projects/{project_id}/scenes", {
                 params: { path: { project_id: project } },
@@ -137,7 +149,8 @@ export function SceneNameDialog({
                 !form.draft ||
                 form.draft.retryRequired ||
                 form.busy ||
-                form.error?.code === "revision_conflict"
+                form.error?.code === "revision_conflict" ||
+                !form.values.title.trim()
               }
             >
               {form.busy

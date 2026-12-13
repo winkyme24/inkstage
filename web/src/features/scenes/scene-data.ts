@@ -1,6 +1,11 @@
 import type { Api } from "../../api/client";
 import type { components } from "../../api/schema";
-import type { Draft, DraftFields, DraftScope } from "../../shared/draft-store";
+import type {
+  Draft,
+  DraftFields,
+  DraftScope,
+  DraftStore,
+} from "../../shared/draft-store";
 
 export type Scene = components["schemas"]["SceneDetail"];
 export type SceneSummary = components["schemas"]["SceneSummary"];
@@ -20,6 +25,19 @@ export type PlanFields = {
 };
 
 export const sceneResource = "scene-plan";
+
+export async function changeSceneRevision(
+  store: DraftStore,
+  account: string,
+  project: string,
+  id: string,
+  revision: number,
+  change: () => Promise<Scene>,
+) {
+  const scope = scopeFor(account, project, sceneResource, id);
+  await store.waitForSave(scope);
+  return store.changeRevision(scope, revision, change);
+}
 export const scenePath = (project: string, id?: string) =>
   id ? `/p/${project}/scenes/${id}` : `/p/${project}/scenes`;
 

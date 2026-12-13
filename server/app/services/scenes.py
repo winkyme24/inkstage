@@ -94,10 +94,10 @@ class SceneStore:
         self._links = ProjectChildRepository(session, SceneNode, project, true())
         self._nodes = OutlineStore(session, project)
 
-    async def lock(self) -> Project:
-        return await project_repository(self.session, self.project.owner_id).get(
-            self.project.id, for_update=True
-        )
+    async def lock(self, *, include_deleted: bool = False) -> Project:
+        return await project_repository(
+            self.session, self.project.owner_id, include_deleted=include_deleted
+        ).get(self.project.id, for_update=True)
 
     async def list_scenes(self, *, deleted: bool = False) -> list[Scene]:
         return await (self.trash if deleted else self.live).list(

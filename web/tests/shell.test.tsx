@@ -56,6 +56,7 @@ vi.mock("../src/shell/routes", async () => {
   const shellRoutes = () => [...registry.routes.values()];
   return {
     shellRoutes,
+    shellHeaderStatuses: () => [],
     setupRoute: () => undefined,
     registerShellRoute: (route: Parameters<typeof registerShellRoute>[0]) =>
       registry.routes.set(route.path, route),

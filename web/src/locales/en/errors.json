@@ -12,6 +12,11 @@
     "string_too_long": "Enter fewer characters.",
     "string_pattern_mismatch": "Check the format of this value.",
     "value_error": "Check the characters in this value.",
+    "assist_anchor_shape": "Choose a place in the outline that this tool can use.",
+    "assist_anchor_order": "Choose the start of the stretch before its end.",
+    "assist_purpose_required": "The outline node needs a purpose for this tool.",
+    "assist_nothing_to_arrange": "Add an unplaced outline node before asking for an arrangement.",
+    "reference_missing": "The selected item is gone or no longer belongs in this place.",
     "other": "Check the value in this field."
   },
   "provider": {

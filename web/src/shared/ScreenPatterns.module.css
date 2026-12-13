@@ -21,6 +21,19 @@
   grid-template-columns: var(--pattern-project-columns);
 }
 
+.page[data-layout="centered"][data-fill="true"] {
+  min-block-size: calc(100dvh - var(--size-header));
+  padding-block: var(--space-0);
+  display: flex;
+}
+
+.page[data-layout="centered"][data-fill="true"] .pageContent {
+  display: flex;
+  flex: auto;
+  flex-direction: column;
+  padding: var(--pattern-page-top) var(--space-0);
+}
+
 .sidebar {
   min-inline-size: var(--space-0);
   padding: var(--pattern-sidebar-block) var(--pattern-sidebar-inline);
@@ -973,6 +986,7 @@
   background: var(--pattern-danger-hover);
 }
 
+.primaryAction:disabled,
 .headerActions button:disabled,
 .fieldControl button:disabled,
 .dialog button:disabled {

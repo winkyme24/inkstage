@@ -6,19 +6,21 @@ from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
+from starlette.concurrency import run_in_threadpool
 
 from app.ai.types import Tier
 from app.ai.usage_totals import CostTotals, action_cost_totals
 from app.api.outline import TreeNode, tree_node
 from app.core.auth import CurrentUser
 from app.core.errors import error_message
-from app.db.models import AssistAdoption, AssistItem, AssistRun
+from app.db.models import AssistAdoption, AssistItem, AssistRun, Scene
 from app.db.session import SessionDependency
 from app.services.assist.adoption import Adoption, adopt_item
 from app.services.assist.adoption_records import project_adoptions
 from app.services.assist.arrange import ArrangeAdoption
 from app.services.assist.runs import (
     ACTIVE,
+    CONFIRMATION_RECEIPT,
     AssistService,
     ItemPatch,
     ItemState,
@@ -33,7 +35,14 @@ from app.services.assist.runs import (
 )
 from app.services.assist.tools import TOOLS, AnchorKind, ItemKind, ToolCode
 from app.services.outline import OutlineStore
-from app.services.projects import project_repository, project_writer
+from app.services.projects import (
+    ProjectChildRepository,
+    project_repository,
+    project_writer,
+)
+from app.services.scene_context import load_scene_prompts
+from app.services.scene_context_data import SCENE_RUN_TOOLS
+from app.services.scene_generation import prepare_scene_generation
 
 router = APIRouter(prefix="/api/projects/{project_id}/assist/runs")
 tools_router = APIRouter(prefix="/api/assist")
@@ -54,7 +63,8 @@ async def list_tools(
     readiness = {
         (tier, role): await ai.has_usable_pair(session, user.id, tier, role)
         for tier, role in dict.fromkeys(
-            (tool.tier, tool.role) for tool in TOOLS.values()
+            [(tool.tier, tool.role) for tool in TOOLS.values()]
+            + list(SCENE_RUN_TOOLS.values())
         )
     }
     return [
@@ -65,6 +75,14 @@ async def list_tools(
             ready=readiness[tool.tier, tool.role],
         )
         for code, tool in TOOLS.items()
+    ] + [
+        ToolOutput(
+            tool=cast(ToolCode, code),
+            anchors=["scene"],
+            tier=tier,
+            ready=readiness[tier, role],
+        )
+        for code, (tier, role) in SCENE_RUN_TOOLS.items()
     ]
 
 
@@ -80,8 +98,9 @@ class ItemOutput(BaseModel):
         "bridge and ground_emotion, JustifyContent for justify, GapReading or "
         "FigureContent for enrich_cast, FindingContent for stress_test, "
         "FleshOutContent for flesh_out, Ordering for arrange, and "
-        "ImportedOutlineContent for import_outline. Erased items can contain "
-        "an empty object."
+        "ImportedOutlineContent for import_outline, and SceneApproach for "
+        "scene_approaches and SceneWriteRemarks for scene_write. Erased items can "
+        "contain an empty object."
     )
     state: ItemState
     note: str | None
@@ -164,6 +183,11 @@ class RunOutput(BaseModel):
         }
         payload = dict(run.input)
         values.update(input=payload, entity_ids=payload.pop("entity_ids", []))
+        values["manifest"] = {
+            key: value
+            for key, value in run.manifest.items()
+            if key not in {"pending_attempt", "measurements", CONFIRMATION_RECEIPT}
+        }
         values["error_message"] = (
             error_message(request, run.error_code)
             if run.error_code is not None
@@ -178,16 +202,23 @@ class RunWithCost(RunOutput):
     unknown_cost_calls: int
 
 
+class SceneWriteProgress(BaseModel):
+    position: int
+    total: int
+    text: str
+
+
 class RunDetail(RunWithCost):
     items: list[ItemOutput]
+    writing: SceneWriteProgress | None = None
 
 
 class RunListEntry(RunWithCost):
     anchor_title: str | None
 
 
-def anchor_node_id(run: AssistRun) -> UUID | None:
-    value = run.anchor.get("node_id")
+def anchor_id(run: AssistRun, field: str) -> UUID | None:
+    value = run.anchor.get(field)
     if isinstance(value, str):
         try:
             return UUID(value)
@@ -217,9 +248,32 @@ async def enqueue(
 ) -> RunOutput:
     assist = service(request)
     await session.commit()
+    prompts = (
+        await run_in_threadpool(load_scene_prompts)
+        if data.tool in SCENE_RUN_TOOLS
+        else None
+    )
     async with assist.ai.meter.write.begin() as writer:
         run = await create_run(writer, user.id, project_id, data)
-    assist.runner.spawn(run.id, assist.execute(user.id, project_id, run.id))
+        scene = (
+            await prepare_scene_generation(
+                assist,
+                writer,
+                run,
+                prompts,
+                error_message(request, "scenes.controls_replaced"),
+                error_message(request, "scenes.extra_remarks_delimiter"),
+                data.budget_confirmation,
+            )
+            if prompts is not None
+            else None
+        )
+    assist.runner.spawn(
+        run.id,
+        scene.execute()
+        if scene is not None
+        else assist.execute(user.id, project_id, run.id),
+    )
     return RunOutput.from_run(run, request)
 
 
@@ -247,9 +301,22 @@ async def list_runs(
         limit=limit, offset=offset, newest_first=True, extra=tuple(filters)
     )
     costs = await action_cost_totals(session, user.id, [row.action_id for row in rows])
-    anchors = {row.id: anchor_node_id(row) for row in rows}
+    anchors = {row.id: anchor_id(row, "node_id") for row in rows}
     titles = await OutlineStore(session, project).node_titles(
         {node_id for node_id in anchors.values() if node_id is not None}
+    )
+    scene_ids = {
+        identifier for row in rows if (identifier := anchor_id(row, "scene_id"))
+    }
+    scene_titles = (
+        {
+            scene.id: scene.title
+            for scene in await ProjectChildRepository(
+                session, Scene, project, Scene.deleted_at.is_(None)
+            ).list(limit=None, extra=(Scene.id.in_(scene_ids),))
+        }
+        if scene_ids
+        else {}
     )
     return [
         RunListEntry.model_validate(
@@ -258,6 +325,8 @@ async def list_runs(
                 **costs.get(row.action_id, CostTotals()).fields(),
                 "anchor_title": titles.get(node_id)
                 if (node_id := anchors[row.id])
+                else scene_titles.get(scene_id)
+                if (scene_id := anchor_id(row, "scene_id"))
                 else None,
             }
         )
@@ -278,11 +347,23 @@ async def show(
         limit=None, order_by=(AssistItem.position.asc(),)
     )
     costs = await action_cost_totals(session, user.id, [run.action_id])
+    progress = (
+        service(request).runner.progress(run.id)
+        if run.status in ACTIVE and run.tool == "scene_write"
+        else None
+    )
     return RunDetail.model_validate(
         {
             **RunOutput.from_run(run, request).model_dump(),
             **costs.get(run.action_id, CostTotals()).fields(),
             "items": await item_outputs(session, run, items),
+            "writing": (
+                SceneWriteProgress(
+                    position=progress[0], total=progress[1], text=progress[2]
+                )
+                if progress is not None
+                else None
+            ),
         }
     )
 

@@ -825,6 +825,18 @@
       "ContextPreview": {
         "additionalProperties": false,
         "properties": {
+          "active_runs": {
+            "title": "Active Runs",
+            "type": "integer"
+          },
+          "budget_every_run": {
+            "title": "Budget Every Run",
+            "type": "boolean"
+          },
+          "budget_unreliable": {
+            "title": "Budget Unreliable",
+            "type": "boolean"
+          },
           "budget_usd": {
             "title": "Budget Usd",
             "type": "string"
@@ -844,6 +856,10 @@
           "output_cap_tokens": {
             "title": "Output Cap Tokens",
             "type": "integer"
+          },
+          "price_unavailable": {
+            "title": "Price Unavailable",
+            "type": "boolean"
           },
           "selected_size": {
             "$ref": "#/components/schemas/Size"
@@ -867,6 +883,10 @@
           "output_cap_tokens",
           "known_cost_usd",
           "unknown_cost_calls",
+          "active_runs",
+          "budget_unreliable",
+          "price_unavailable",
+          "budget_every_run",
           "budget_usd",
           "includes_earlier_reveals"
         ],
@@ -1011,6 +1031,16 @@
             },
             "title": "Cut Details",
             "type": "array"
+          },
+          "estimate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SceneCostEstimate"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "limit": {
             "title": "Limit",
@@ -2446,6 +2476,13 @@
         "title": "EntitySnapshot",
         "type": "object"
       },
+      "EstimateSource": {
+        "enum": [
+          "scene_calls",
+          "outline_runs"
+        ],
+        "type": "string"
+      },
       "ExplanatoryText": {
         "maxLength": 4000,
         "minLength": 1,
@@ -3347,7 +3384,7 @@
           },
           "content": {
             "additionalProperties": true,
-            "description": "See Answer or OptionContent for free_question, OptionContent for bridge and ground_emotion, JustifyContent for justify, GapReading or FigureContent for enrich_cast, FindingContent for stress_test, FleshOutContent for flesh_out, Ordering for arrange, and ImportedOutlineContent for import_outline. Erased items can contain an empty object.",
+            "description": "See Answer or OptionContent for free_question, OptionContent for bridge and ground_emotion, JustifyContent for justify, GapReading or FigureContent for enrich_cast, FindingContent for stress_test, FleshOutContent for flesh_out, Ordering for arrange, and ImportedOutlineContent for import_outline, and SceneApproach for scene_approaches and SceneWriteRemarks for scene_write. Erased items can contain an empty object.",
             "title": "Content",
             "type": "object"
           },
@@ -5297,6 +5334,18 @@
           "anchor": {
             "$ref": "#/components/schemas/Anchor"
           },
+          "budget_confirmation": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{1,12}\\.[a-f0-9]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget Confirmation"
+          },
           "entity_ids": {
             "$ref": "#/components/schemas/EntityIds"
           },
@@ -5491,6 +5540,16 @@
             "format": "date-time",
             "title": "Updated At",
             "type": "string"
+          },
+          "writing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SceneWriteProgress"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -5935,6 +5994,43 @@
         ],
         "type": "string"
       },
+      "SceneApproach": {
+        "additionalProperties": false,
+        "properties": {
+          "carried_by": {
+            "$ref": "#/components/schemas/Sentence"
+          },
+          "ends_on": {
+            "$ref": "#/components/schemas/Sentence"
+          },
+          "flavour": {
+            "$ref": "#/components/schemas/Flavour"
+          },
+          "leaves_out": {
+            "$ref": "#/components/schemas/Sentence"
+          },
+          "opens_on": {
+            "$ref": "#/components/schemas/Sentence"
+          },
+          "risk": {
+            "$ref": "#/components/schemas/Sentence"
+          },
+          "title": {
+            "$ref": "#/components/schemas/SceneTitle"
+          }
+        },
+        "required": [
+          "title",
+          "flavour",
+          "opens_on",
+          "ends_on",
+          "carried_by",
+          "leaves_out",
+          "risk"
+        ],
+        "title": "SceneApproach",
+        "type": "object"
+      },
       "SceneBrief-Input": {
         "additionalProperties": false,
         "properties": {
@@ -6041,6 +6137,34 @@
           }
         },
         "title": "SceneBrief",
+        "type": "object"
+      },
+      "SceneCostEstimate": {
+        "additionalProperties": false,
+        "properties": {
+          "high_usd": {
+            "title": "High Usd",
+            "type": "string"
+          },
+          "low_usd": {
+            "title": "Low Usd",
+            "type": "string"
+          },
+          "measured_calls": {
+            "title": "Measured Calls",
+            "type": "integer"
+          },
+          "source": {
+            "$ref": "#/components/schemas/EstimateSource"
+          }
+        },
+        "required": [
+          "source",
+          "low_usd",
+          "high_usd",
+          "measured_calls"
+        ],
+        "title": "SceneCostEstimate",
         "type": "object"
       },
       "SceneCreate": {
@@ -6708,6 +6832,53 @@
         ],
         "type": "string"
       },
+      "SceneWriteProgress": {
+        "properties": {
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "position",
+          "total",
+          "text"
+        ],
+        "title": "SceneWriteProgress",
+        "type": "object"
+      },
+      "SceneWriteRemarks": {
+        "additionalProperties": false,
+        "properties": {
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "position",
+          "text"
+        ],
+        "title": "SceneWriteRemarks",
+        "type": "object"
+      },
+      "Sentence": {
+        "maxLength": 280,
+        "minLength": 1,
+        "type": "string"
+      },
       "SetupInput": {
         "properties": {
           "display_name": {
@@ -6894,7 +7065,9 @@
           "ground_emotion",
           "enrich_cast",
           "stress_test",
-          "flesh_out"
+          "flesh_out",
+          "scene_approaches",
+          "scene_write"
         ],
         "type": "string"
       },
@@ -7811,6 +7984,17 @@
           "content": {
             "$ref": "#/components/schemas/VersionText"
           },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -7830,6 +8014,17 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "known_cost_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Known Cost Usd"
           },
           "manifest": {
             "anyOf": [
@@ -7903,6 +8098,17 @@
               }
             ],
             "title": "Title"
+          },
+          "unknown_cost_calls": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unknown Cost Calls"
           }
         },
         "required": [
@@ -7930,6 +8136,17 @@
             "title": "Char Count",
             "type": "integer"
           },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Usd"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -7949,6 +8166,17 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "known_cost_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Known Cost Usd"
           },
           "note": {
             "anyOf": [
@@ -8012,6 +8240,17 @@
               }
             ],
             "title": "Title"
+          },
+          "unknown_cost_calls": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unknown Cost Calls"
           }
         },
         "required": [

@@ -1,5 +1,6 @@
+import asyncio
 import logging
-from collections.abc import AsyncGenerator, Callable, Mapping
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from time import monotonic
 from typing import Literal, cast
@@ -18,7 +19,14 @@ from app.ai.errors import (
     OutcomeUnknown,
     ProviderError,
 )
-from app.ai.metering import Attempt, MeteredResult, Metering, actions
+from app.ai.metering import (
+    Attempt,
+    MeteredResult,
+    Metering,
+    PendingAttempt,
+    actions,
+    calls,
+)
 from app.ai.types import (
     CallContext,
     Capability,
@@ -32,7 +40,7 @@ from app.ai.types import (
 from app.ai.usage_totals import CostTotals, monthly_credential_totals
 from app.core.errors import AppError
 from app.db.base import utc_now
-from app.db.models import Credential
+from app.db.models import Credential, ModelCall
 from app.services.credentials import CredentialRepository, decrypt_key
 
 logger = logging.getLogger(__name__)
@@ -189,6 +197,12 @@ class AiRouter:
     async def has_usable_pair(
         self, session: AsyncSession, owner: UUID, tier: Tier, role: str
     ) -> bool:
+        return await self.estimate_pair(session, owner, tier, role) is not None
+
+    async def estimate_pair(
+        self, session: AsyncSession, owner: UUID, tier: Tier, role: str
+    ) -> Pair | None:
+        # Resolve the same first usable route without sending a request.
         rows = await CredentialRepository(session, owner).list(limit=None)
         try:
             pairs, _ = resolve(
@@ -196,15 +210,15 @@ class AiRouter:
             )
         except AppError as exc:
             if exc.code in {"ai.no_credential_for_tier", "ai.no_usable_credentials"}:
-                return False
+                return None
             raise
         checked: set[UUID] = set()
         for pair in pairs:
             if pair.credential_id not in checked:
                 checked.add(pair.credential_id)
                 if isinstance(await self._prepare_pair(session, owner, pair), tuple):
-                    return True
-        return False
+                    return pair
+        return None
 
     @staticmethod
     def _failed(errors: list[str], reasons: Mapping[UUID, Unavailable]) -> AppError:
@@ -229,6 +243,7 @@ class AiRouter:
         *,
         explicit: ExplicitModel | None = None,
         can_start: Callable[[], bool] | None = None,
+        before_attempt: Callable[[PendingAttempt], Awaitable[None]] | None = None,
     ) -> MeteredResult:
         errors: list[str] = []
         number = 0
@@ -257,6 +272,10 @@ class AiRouter:
                 encrypted_key=ciphertext,
             )
             failure: ProviderError | None = None
+            if before_attempt is not None:
+                await before_attempt(attempt.pending())
+                if can_start is not None and not can_start():
+                    raise InvalidRequest().as_app_error()
             try:
                 adapter = self.adapters[pair.provider]
                 payload = request
@@ -274,7 +293,7 @@ class AiRouter:
                 raise
             finally:
                 with CancelScope(shield=True):
-                    call_id, cost = await self.meter.record(attempt)
+                    call_id, cost = await self._record_attempt(attempt)
             if failure is None:
                 return MeteredResult(result, ctx.action_id, call_id, cost)
             if credential.response_completed or not isinstance(
@@ -292,10 +311,23 @@ class AiRouter:
         request: TextRequest,
         *,
         explicit: ExplicitModel | None = None,
+        can_start: Callable[[], bool] | None = None,
+        on_record: Callable[[UUID], None] | None = None,
+        before_attempt: Callable[[PendingAttempt], Awaitable[None]] | None = None,
     ) -> AsyncGenerator[TextDelta | MeteredResult, None]:
         errors: list[str] = []
-        number = 0
         pairs, reasons = await self._pairs(ctx, capability, tier, explicit)
+        number = 0
+        if on_record is not None:
+            # Scene versions make successive calls within the same action.
+            async with self.meter.read() as session:
+                previous = await calls(session, ctx.user).list(
+                    limit=1,
+                    extra=(ModelCall.action_id == ctx.action_id,),
+                    order_by=(ModelCall.attempt.desc(),),
+                )
+                if previous:
+                    number = previous[0].attempt
         for pair in pairs:
             if pair.credential_id in reasons:
                 continue
@@ -305,6 +337,8 @@ class AiRouter:
                 continue
             if prepared is None:
                 continue
+            if can_start is not None and not can_start():
+                raise InvalidRequest().as_app_error()
             credential, ciphertext = prepared
             number += 1
             attempt = Attempt(
@@ -317,6 +351,10 @@ class AiRouter:
                 monotonic(),
                 encrypted_key=ciphertext,
             )
+            if before_attempt is not None:
+                await before_attempt(attempt.pending())
+                if can_start is not None and not can_start():
+                    raise InvalidRequest().as_app_error()
             stream = self.adapters[pair.provider].stream_text(request, credential)
             sent = False
             failure: ProviderError | None = None
@@ -345,16 +383,43 @@ class AiRouter:
                     try:
                         await stream.aclose()
                     finally:
-                        call_id, cost = await self.meter.record(attempt)
+                        observation = credential.usage
+                        if (
+                            on_record is not None
+                            and result is None
+                            and observation is not None
+                            and not credential.response_completed
+                        ):
+                            credential.usage = observation.model_copy(
+                                update={"token_out": None, "token_reasoning": None}
+                            )
+                        call_id, cost = await self._record_attempt(attempt, on_record)
             if failure is None and result is not None:
                 yield MeteredResult(result, ctx.action_id, call_id, cost)
                 return
             assert failure is not None
             if (
                 sent
+                or credential.response_has_content
                 or credential.response_completed
                 or not isinstance(failure, RETRYABLE_ERRORS)
             ):
                 raise failure.as_app_error()
             errors.append(type(failure).__name__)
         raise self._failed(errors, reasons)
+
+    async def _record_attempt(
+        self, attempt: Attempt, on_record: Callable[[UUID], None] | None = None
+    ) -> tuple[UUID, int | None]:
+        # asyncio.Task.cancel() can arrive while the metering commit is in flight.
+        task = asyncio.create_task(self.meter.record(attempt))
+        try:
+            call_id, cost = await asyncio.shield(task)
+        except asyncio.CancelledError:
+            call_id, _ = await task
+            if on_record is not None:
+                on_record(call_id)
+            raise
+        if on_record is not None:
+            on_record(call_id)
+        return call_id, cost

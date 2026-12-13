@@ -3,9 +3,7 @@ import { registerNavigation } from "../../shell/navigation";
 import { registerShellRoute } from "../../shell/routes";
 import { Scenes } from "./Scenes";
 import { WritingSettings } from "./WritingSettings";
-import { sceneResource, writeSceneDraft } from "./scene-data";
 import { proseResource, writeProse } from "./draft-data";
-import { writeSettings, writingResource } from "./writing-data";
 
 registerNavigation({
   id: "scenes",
@@ -20,14 +18,6 @@ registerShellRoute({
   Component: WritingSettings,
 });
 registerDraftWriter(
-  sceneResource,
-  async (api, draft) => (await writeSceneDraft(api, draft)).revision,
-);
-registerDraftWriter(
   proseResource,
   async (api, draft) => (await writeProse(api, draft)).revision,
-);
-registerDraftWriter(
-  writingResource,
-  async (api, draft) => (await writeSettings(api, draft)).revision,
 );

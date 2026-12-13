@@ -200,7 +200,13 @@ export function LookShellExample({ crowded = false }: { crowded?: boolean }) {
   registerProjectHeaderAction({
     id: "review-capture",
     order: 1,
-    Component: () => <HeaderAction>{label("记点子", "Add idea")}</HeaderAction>,
+    Component: () => (
+      <HeaderAction>
+        {crowded
+          ? label("+ 记点子", "+ Add idea")
+          : label("记点子", "Add idea")}
+      </HeaderAction>
+    ),
   });
   if (crowded) {
     const entries = [
@@ -243,7 +249,16 @@ export function LookShellExample({ crowded = false }: { crowded?: boolean }) {
         <AppFrame
           projectLabel={project.name}
           savedRevision={receipt.revision}
-          signOut={<button type="button">{label("退出", "Sign out")}</button>}
+          accountHint={
+            crowded
+              ? () => label("还没有模型密钥", "No model keys yet")
+              : undefined
+          }
+          signOut={
+            <button type="button">
+              {label(crowded ? "退出登录" : "退出", "Sign out")}
+            </button>
+          }
         >
           <main id="main">
             <h1>Unframed screen</h1>

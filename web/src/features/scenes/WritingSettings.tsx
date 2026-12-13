@@ -16,6 +16,9 @@ import { useSignedInUser } from "../../shell/user-context";
 import { sceneKeys } from "./keys";
 import { scenePath, scopeFor } from "./scene-data";
 import { useRevisionForm } from "./useRevisionForm";
+import { ReviewFieldsDialog } from "./ReviewFieldsDialog";
+import type { ReviewField } from "./ReviewFieldsDialog";
+import { WritingAvailability } from "./WritingAvailability";
 import {
   loadWriting,
   writeSettings,
@@ -142,6 +145,55 @@ function SettingsForm({
     }
   }
 
+  function reviewSettings(latest: Writing): ReviewField[] {
+    const saved = writingFields(latest);
+    const mine = form.values;
+    const rows: ReviewField[] = [];
+    const samples = (values: typeof style_samples) =>
+      values
+        .map(({ label, text }) => [label, text].filter(Boolean).join("\n"))
+        .join("\n\n");
+    if (
+      JSON.stringify(mine.style_samples) !== JSON.stringify(saved.style_samples)
+    )
+      rows.push({
+        label: t("scenes:styleSamples"),
+        mine: samples(mine.style_samples),
+        saved: samples(saved.style_samples),
+      });
+    if (mine.style_notes !== saved.style_notes)
+      rows.push({
+        label: t("scenes:styleNotes"),
+        mine: mine.style_notes,
+        saved: saved.style_notes,
+      });
+    if (mine.scene_length !== saved.scene_length)
+      rows.push({
+        label: t("scenes:targetLength"),
+        mine: String(mine.scene_length),
+        saved: String(saved.scene_length),
+      });
+    if (mine.context_size !== saved.context_size)
+      rows.push({
+        label: t("scenes:context"),
+        mine: t(`common:codes.Size.${mine.context_size}`),
+        saved: t(`common:codes.Size.${saved.context_size}`),
+      });
+    if (mine.scene_budget_usd !== saved.scene_budget_usd)
+      rows.push({
+        label: t("scenes:sceneBudget"),
+        mine: mine.scene_budget_usd,
+        saved: saved.scene_budget_usd,
+      });
+    if (mine.revealed_before !== saved.revealed_before)
+      rows.push({
+        label: t("scenes:revealedBefore"),
+        mine: mine.revealed_before,
+        saved: saved.revealed_before,
+      });
+    return rows;
+  }
+
   return (
     <>
       <form
@@ -181,6 +233,7 @@ function SettingsForm({
             </PrimaryAction>
           </div>
         </div>
+        <WritingAvailability />
         {form.error && <Notice tone="warning">{form.error.message}</Notice>}
         {!form.stored && (
           <Notice tone="warning">{t("scenes:storageFailure")}</Notice>
@@ -374,29 +427,14 @@ function SettingsForm({
         </div>
       </form>
       {latest && (
-        <ConfirmDialog
-          open
+        <ReviewFieldsDialog
           title={t("scenes:latestSettings")}
-          description={t("scenes:settingsConflict")}
-          onOpenChange={(open) => {
-            if (!open) setLatest(undefined);
-          }}
-          confirmLabel={t("scenes:keepEdits")}
-          onConfirm={() => {
-            if (!form.review(writingFields(latest), latest.revision)) {
-              setDiscardFailed(true);
-              return false;
-            }
-            setLatest(undefined);
-          }}
-        >
-          {latest.style_notes && (
-            <p lang={project.writing_language}>{latest.style_notes}</p>
-          )}
-          {latest.revealed_before && (
-            <p lang={project.writing_language}>{latest.revealed_before}</p>
-          )}
-        </ConfirmDialog>
+          language={project.writing_language}
+          fields={reviewSettings(latest)}
+          close={() => setLatest(undefined)}
+          keepEdits={() => form.review(writingFields(latest), latest.revision)}
+          useSaved={form.discard}
+        />
       )}
       {discard && (
         <ConfirmDialog

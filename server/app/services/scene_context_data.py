@@ -4,6 +4,7 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
+from app.ai.types import Tier
 from app.core.user_text import UserText
 from app.services.entity_data import StrictFields
 from app.services.scene_data import ContextCut, DraftRevision, SceneLength, Size
@@ -11,6 +12,13 @@ from app.services.scene_data import ContextCut, DraftRevision, SceneLength, Size
 type SceneTool = Literal[
     "scene_approaches", "scene_write", "scene_revise", "scene_continue"
 ]
+type EstimateSource = Literal["scene_calls", "outline_runs"]
+
+# The remaining scene tools can be previewed but do not enqueue runs yet.
+SCENE_RUN_TOOLS: dict[str, tuple[Tier, str]] = {
+    "scene_approaches": ("fast", "scene.approaches"),
+    "scene_write": ("strong", "scene.writer"),
+}
 
 
 class ContextRequest(StrictFields):
@@ -61,6 +69,13 @@ class ContextBlockSize(StrictFields):
     cache: bool
 
 
+class SceneCostEstimate(StrictFields):
+    source: EstimateSource
+    low_usd: str
+    high_usd: str
+    measured_calls: int
+
+
 class ContextSizePreview(StrictFields):
     context_size: Size
     available: bool
@@ -70,6 +85,7 @@ class ContextSizePreview(StrictFields):
     per_call_characters: list[int]
     cut_details: list[ContextCut]
     pov_shortened: bool
+    estimate: SceneCostEstimate | None = None
 
 
 class ContextPreview(StrictFields):
@@ -79,6 +95,10 @@ class ContextPreview(StrictFields):
     output_cap_tokens: int
     known_cost_usd: str
     unknown_cost_calls: int
+    active_runs: int
+    budget_unreliable: bool
+    price_unavailable: bool
+    budget_every_run: bool
     budget_usd: str
     includes_earlier_reveals: bool
 
