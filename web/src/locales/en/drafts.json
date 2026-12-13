@@ -1,5 +1,8 @@
 {
   "conflict": "This version has changed",
+  "discardChangesTitle": "Discard these changes?",
+  "continueEditing": "Keep editing",
+  "discardChanges": "Discard changes",
   "conflictHelp": "Choose which version to keep. Inkstage keeps your draft if you close this window.",
   "mine": "My draft",
   "current": "Current version",
