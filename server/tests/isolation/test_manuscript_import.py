@@ -765,7 +765,7 @@ async def test_removal_tracks_identical_front_matter_from_separate_imports(
 
 
 async def test_stalled_uploads_leave_processing_slots_free(
-    app, client, manuscript_project
+    app, client, manuscript_project, inline_manuscript_reader
 ):
     path = f"{manuscript_project[2]}/manuscript-import"
     release = asyncio.Event()
@@ -797,6 +797,7 @@ async def test_stalled_uploads_leave_processing_slots_free(
         try:
             async with asyncio.timeout(8):
                 await asyncio.gather(*(started.wait() for started in ready))
+                assert not app.state.manuscript_slots.locked()
                 assert (await post_preview(client, path, "Working sample"))[
                     "kind"
                 ] == "text"
