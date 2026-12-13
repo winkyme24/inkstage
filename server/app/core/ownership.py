@@ -1,6 +1,7 @@
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import ForeignKey, Select, Uuid, event, insert, inspect, select, update
@@ -37,6 +38,39 @@ def unscoped(reason: str) -> Iterator[None]:
         _scope_bypass.reset(token)
 
 
+def _owned_tables() -> set[ClauseElement]:
+    return {
+        mapper.local_table
+        for mapper in Base.registry.mappers
+        if issubclass(mapper.class_, OwnedMixin)
+    }
+
+
+def select_from_visible[*Columns](
+    build: Callable[..., Select[*Columns]], *sources: Select[*tuple[Any, ...]]
+) -> Select[*Columns]:
+    """Compose a read whose owned rows come exclusively from scoped subqueries."""
+    if not sources or any(
+        source.get_execution_options().get("owner_scope") is not True
+        for source in sources
+    ):
+        raise RuntimeError("Composed read requires scoped sources")
+    subqueries = tuple(source.subquery() for source in sources)
+    statement = build(*subqueries)
+    owned_tables = _owned_tables()
+    visited: set[ClauseElement] = set(subqueries)
+    pending: list[ClauseElement] = [statement]
+    while pending:
+        node = pending.pop()
+        if node in visited:
+            continue
+        if node in owned_tables or getattr(node, "table", None) in owned_tables:
+            raise RuntimeError("Composed read references an unscoped owned table")
+        visited.add(node)
+        pending.extend(node.get_children())
+    return statement.execution_options(owner_scope=True)
+
+
 @event.listens_for(Session, "do_orm_execute")
 def require_owner_scope(state: ORMExecuteState) -> None:
     if _scope_bypass.get() is not None:
@@ -54,11 +88,7 @@ def require_owner_scope(state: ORMExecuteState) -> None:
         or state.execution_options.get("owner_scope") is True
     ):
         return
-    owned_tables = {
-        mapper.local_table
-        for mapper in Base.registry.mappers
-        if issubclass(mapper.class_, OwnedMixin)
-    }
+    owned_tables = _owned_tables()
     # Check both ORM entities and SQL expression nodes (joins, aliases and subqueries).
     if any(issubclass(mapper.class_, OwnedMixin) for mapper in state.all_mappers):
         raise RuntimeError("Owned statement requires an owner scope")

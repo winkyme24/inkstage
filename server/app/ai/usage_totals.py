@@ -1,15 +1,25 @@
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TypedDict
+from typing import Any, TypedDict
 from uuid import UUID
 
-from sqlalchemy import BigInteger, Integer, and_, case, func, literal, select, true
+from sqlalchemy import (
+    BigInteger,
+    Integer,
+    Select,
+    and_,
+    case,
+    func,
+    literal,
+    select,
+    true,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.sql.selectable import Subquery
 
 from app.ai.metering import calls, month_bounds, usage
-from app.core.ownership import OwnedRepository
+from app.core.ownership import OwnedRepository, select_from_visible
 from app.db.models import Credential, ModelCall, UsageEvent
 from app.db.types import nusd_to_usd_str
 
@@ -58,7 +68,7 @@ BUCKET_BITS = 28
 
 def _call_costs(
     session: AsyncSession, owner: UUID, *filters: ColumnElement[bool]
-) -> Subquery:
+) -> Select[Any]:
     position = func.row_number().over(order_by=(ModelCall.created_at, ModelCall.id))
     selected = (
         calls(session, owner)
@@ -72,14 +82,16 @@ def _call_costs(
             ModelCall.usage_complete,
             position.label("position"),
         )
-        .subquery()
     )
     lines = (
         usage(session, owner)
         .select_visible()
         .with_only_columns(UsageEvent.id, UsageEvent.call_id, UsageEvent.cost_nusd)
-        .subquery()
     )
+    return select_from_visible(_cost_projection, selected, lines)
+
+
+def _cost_projection(selected: Subquery, lines: Subquery) -> Select[Any]:
     cost = lines.c.cost_nusd
     call = selected.c
     return (
@@ -110,32 +122,33 @@ def _call_costs(
             call.position,
             call.usage_complete,
         )
-        .subquery()
     )
 
 
 async def _group_totals(
-    session: AsyncSession, call_costs: Subquery, *groups: ColumnElement[object]
+    session: AsyncSession, call_costs: Select[Any], *group_names: str
 ) -> dict[tuple[object, ...], CostTotals]:
-    call = call_costs.c
-    bucket = call.position.bitwise_rshift(literal(BUCKET_BITS, Integer))
-    # Both inputs to call_costs come from owner-scoped repositories.
-    statement = (
-        select(
-            *groups,
-            func.count().label("calls"),
-            func.sum(case((call.known, call.high), else_=0)).label("high"),
-            func.sum(case((call.known, call.low), else_=0)).label("low"),
-            func.sum(case((call.known, 0), else_=1)).label("unknown"),
+    def grouped(costs: Subquery) -> Select[Any]:
+        call = costs.c
+        groups = [call[name] for name in group_names]
+        bucket = call.position.bitwise_rshift(literal(BUCKET_BITS, Integer))
+        return (
+            select(
+                *groups,
+                func.count().label("calls"),
+                func.sum(case((call.known, call.high), else_=0)).label("high"),
+                func.sum(case((call.known, call.low), else_=0)).label("low"),
+                func.sum(case((call.known, 0), else_=1)).label("unknown"),
+            )
+            .select_from(costs)
+            .group_by(*groups, bucket)
+            .order_by(func.min(call.position))
         )
-        .select_from(call_costs)
-        .group_by(*groups, bucket)
-        .order_by(func.min(call.position))
-        .execution_options(owner_scope=True)
-    )
+
+    statement = select_from_visible(grouped, call_costs)
     totals: dict[tuple[object, ...], CostTotals] = {}
     for row in (await session.execute(statement)).mappings():
-        group = tuple(row[column] for column in groups)
+        group = tuple(row[name] for name in group_names)
         partial = CostTotals(
             int(row["calls"]),
             (int(row["high"]) << WORD_BITS) + int(row["low"]),
@@ -151,7 +164,7 @@ async def action_cost_totals(
     if not action_ids:
         return {}
     costs = _call_costs(session, owner, ModelCall.action_id.in_(action_ids))
-    totals = await _group_totals(session, costs, costs.c.action_id)
+    totals = await _group_totals(session, costs, "action_id")
     by_action: dict[UUID, CostTotals] = {}
     for (action,), total in totals.items():
         assert isinstance(action, UUID)
@@ -167,9 +180,7 @@ async def monthly_cost_totals(
         session, owner, ModelCall.created_at >= start, ModelCall.created_at < end
     )
     # Group by the finest grain once, then combine the disjoint SQL subtotals.
-    groups = await _group_totals(
-        session, costs, costs.c.credential_id, costs.c.provider, costs.c.model
-    )
+    groups = await _group_totals(session, costs, "credential_id", "provider", "model")
     total = CostTotals()
     credentials: dict[UUID, CostTotals] = {}
     models: dict[tuple[str, str], CostTotals] = {}
