@@ -4,6 +4,8 @@ import re
 import socket
 from urllib.parse import urlsplit
 
+import httpx
+
 from app.core.errors import AppError
 
 NAT64 = ipaddress.IPv6Network("64:ff9b::/96")
@@ -96,6 +98,13 @@ def _validate_addresses(
 def validate_outbound_url_offline(url: str, *, allow_private: bool = False) -> None:
     """Check syntax, literal addresses, and known loopback names without DNS."""
     _inspect_outbound_url(url, allow_private)
+    try:
+        canonical = str(httpx.URL(url))
+    except httpx.InvalidURL:
+        raise AppError("credentials.invalid_base_url", 422) from None
+    # HTTPX normalizes Unicode domain separators before the proxy sees the host.
+    if canonical != url:
+        _inspect_outbound_url(canonical, allow_private)
 
 
 async def validate_outbound_url(

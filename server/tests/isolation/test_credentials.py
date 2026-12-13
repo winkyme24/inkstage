@@ -118,6 +118,8 @@ async def test_proxy_credential_url_validation_without_local_dns(
         "http://sample.example.test/v1",
         "https://127.1/v1",
         "https://localhost/v1",
+        "https://127\u30020\u30020\u30021/v1",
+        "https://localhost\u3002/v1",
     ):
         invalid = await client.post(collection, json={**data, "base_url": url})
         assert invalid.status_code == 422
