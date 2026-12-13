@@ -1,11 +1,25 @@
 import { useState } from "react";
 import { MemoryRouter } from "react-router";
+import { PrimaryLink, QuietAction } from "../../src/shared/Actions";
+import { SelectionList } from "../../src/shared/Collection";
 import { AppFrame, HeaderAction } from "../../src/shell/AppFrame";
 import { registerProjectHeaderAction } from "../../src/shell/navigation";
 import { ProjectContext } from "../../src/shell/project-context";
 import { Field, GrowingTextarea } from "../../src/shared/Fields";
-import { EditorFrame, ProjectPage } from "../../src/shared/ScreenLayout";
-import { PinToggle, StateSelect } from "../../src/shared/VisualPieces";
+import { EmptyState } from "../../src/shared/RegionStates";
+import { SavedReceipt, useSavedReceipt } from "../../src/shared/SavedReceipt";
+import {
+  AccountPage,
+  EditorFrame,
+  ProjectPage,
+} from "../../src/shared/ScreenLayout";
+import {
+  CardStamp,
+  CoverSwitch,
+  FoldingDetails,
+  PinToggle,
+  StateSelect,
+} from "../../src/shared/VisualPieces";
 
 export function LookExample({ english }: { english: boolean }) {
   const label = (zh: string, en: string) => (english ? en : zh);
@@ -15,6 +29,7 @@ export function LookExample({ english }: { english: boolean }) {
   );
   const [state, setState] = useState<"fixed" | "rough" | "open">("fixed");
   const [pinned, setPinned] = useState(true);
+  const [cover, setCover] = useState(true);
   const project = {
     id: "example",
     name: label("河岸笔记", "River Notes"),
@@ -41,58 +56,124 @@ export function LookExample({ english }: { english: boolean }) {
               layout="outline"
               sidebar={<h2>{label("脉络", "Outline")}</h2>}
             >
-              <EditorFrame
-                title={title}
-                status={{ state: "saved" }}
-                metadata={{
-                  path: <span>{label("第二卷 ›", "Volume two ›")}</span>,
-                  state: <StateSelect state={state} onChange={setState} />,
-                  pin: <PinToggle pinned={pinned} onChange={setPinned} />,
-                }}
+              <FoldingDetails
+                layout="outline"
+                showCover={cover}
+                details={
+                  <>
+                    <h2>{project.name}</h2>
+                    <CoverSwitch visible={cover} onChange={setCover} />
+                    <p>
+                      <CardStamp>{label("河", "R")}</CardStamp>
+                      {label("渡船", "Ferry")}
+                    </p>
+                  </>
+                }
               >
-                <Field
-                  label={label("标题", "Title")}
-                  variant="compact"
-                  control={(props) => (
-                    <GrowingTextarea
-                      {...props}
-                      value={title}
-                      onChange={setTitle}
-                      variant="title"
-                    />
-                  )}
-                />
-                <Field
-                  label={label("正文", "Body")}
-                  variant="ruled"
-                  control={(props) => (
-                    <GrowingTextarea
-                      {...props}
-                      value={body}
-                      onChange={setBody}
-                      variant="ruled"
-                      rows={4}
-                      limit={4000}
-                    />
-                  )}
-                />
-                <Field
-                  label={label("用意", "Purpose")}
-                  variant="ruled"
-                  control={(props) => (
-                    <GrowingTextarea
-                      {...props}
-                      value=""
-                      onChange={() => {}}
-                      variant="ruled"
-                    />
-                  )}
-                />
-              </EditorFrame>
+                <EditorFrame
+                  title={title}
+                  status={{ state: "saved" }}
+                  metadata={{
+                    path: <span>{label("第二卷 ›", "Volume two ›")}</span>,
+                    state: <StateSelect state={state} onChange={setState} />,
+                    pin: <PinToggle pinned={pinned} onChange={setPinned} />,
+                  }}
+                >
+                  <Field
+                    label={label("标题", "Title")}
+                    variant="compact"
+                    control={(props) => (
+                      <GrowingTextarea
+                        {...props}
+                        value={title}
+                        onChange={setTitle}
+                        variant="title"
+                      />
+                    )}
+                  />
+                  <Field
+                    label={label("正文", "Body")}
+                    variant="ruled"
+                    control={(props) => (
+                      <GrowingTextarea
+                        {...props}
+                        value={body}
+                        onChange={setBody}
+                        variant="ruled"
+                        rows={4}
+                        limit={4000}
+                      />
+                    )}
+                  />
+                  <Field
+                    label={label("用意", "Purpose")}
+                    variant="ruled"
+                    control={(props) => (
+                      <GrowingTextarea
+                        {...props}
+                        value=""
+                        onChange={() => {}}
+                        variant="ruled"
+                      />
+                    )}
+                  />
+                </EditorFrame>
+              </FoldingDetails>
             </ProjectPage>
           </main>
         </AppFrame>
       </ProjectContext.Provider>
+    </MemoryRouter>
+  );
+}
+
+export function LookAccountExample({ empty }: { empty: boolean }) {
+  const receipt = useSavedReceipt();
+  return (
+    <MemoryRouter>
+      <AppFrame signOut={<button type="button">Sign out</button>}>
+        <main id="main" tabIndex={-1}>
+          {empty ? (
+            <AccountPage>
+              <EmptyState
+                illustrated
+                standalone
+                title="Projects"
+                description="Create a project or import a bundle to start writing."
+                actions={
+                  <PrimaryLink to="/projects/new">New project</PrimaryLink>
+                }
+                afterActions={
+                  <details>
+                    <summary>Recently deleted projects</summary>
+                  </details>
+                }
+              />
+            </AccountPage>
+          ) : (
+            <AccountPage title="Projects">
+              <SelectionList
+                label="Projects"
+                layout="project"
+                density="compact"
+                rows={[
+                  {
+                    id: "one",
+                    stamp: "R",
+                    title: "River Notes",
+                    description: "English",
+                    time: <time dateTime="2026-01-01">1 January 2026</time>,
+                    actions: (
+                      <QuietAction onClick={receipt.saved}>Rename</QuietAction>
+                    ),
+                  },
+                ]}
+              />
+              <SavedReceipt revision={receipt.revision} />
+            </AccountPage>
+          )}
+        </main>
+      </AppFrame>
     </MemoryRouter>
   );
 }

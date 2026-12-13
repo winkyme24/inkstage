@@ -3,6 +3,12 @@
   --pattern-empty-layout: 38% minmax(0, 1fr);
   --pattern-empty-size: 880px;
   --pattern-empty-gap: 48px;
+  --pattern-empty-top: 13vh;
+  --pattern-empty-title: 32px;
+  --pattern-empty-title-after: 14px;
+  --pattern-empty-description: 19px;
+  --pattern-empty-description-leading: 1.9;
+  --pattern-empty-description-after: 26px;
   --pattern-page-top: 4.6vh;
   --pattern-page-title: 32px;
   --pattern-heading-gap: 14px;
@@ -23,6 +29,18 @@
   --pattern-compact-stamp-inline: 31px;
   --pattern-compact-stamp-block: 34px;
   --pattern-list-title-basis: 9rem;
+  --pattern-project-title-basis: 210px;
+  --pattern-project-title-max: 48%;
+  --pattern-project-list-leading: 1.5;
+  --pattern-list-compact-block: 5px;
+  --pattern-list-compact-title: 18px;
+  --pattern-stamp-compact-width: 31px;
+  --pattern-stamp-compact-height: 34px;
+  --pattern-quiet-block: 3px;
+  --pattern-quiet-inline: 6px;
+  --pattern-quiet-height: 28px;
+  --pattern-quiet-offset: 4px;
+  --pattern-quiet-color: #573e58;
   --pattern-list-hover: #f6f1ea;
   --pattern-selected-small: #594951;
   --pattern-search-gap: 14px;
@@ -43,6 +61,7 @@
   --pattern-ruled-font: clamp(21px, 1.45vw, 25px);
   --pattern-ruled-leading: 2.05;
   --pattern-ruled-step: 2.05em;
+  --pattern-ruled-attachment: local;
   --pattern-ruled-stroke: 0.32px;
   --pattern-ruled-background: repeating-linear-gradient(
     transparent 0 calc(var(--pattern-ruled-step) - var(--border-width)),
@@ -77,6 +96,8 @@
   --pattern-compact-table-body-block: var(--space-icon);
   --pattern-compact-table-heading-block: var(--space-2);
   --pattern-disclosure-text: #513753;
+  --pattern-disclosure-mark-width: 24px;
+  --pattern-disclosure-row-height: 42px;
   --pattern-menu-size: 18rem;
   --pattern-menu-height: min(70dvh, 24rem);
   --pattern-menu-start-area: block-end span-inline-end;
@@ -99,12 +120,21 @@
   --pattern-dialog-close: 32px;
   --pattern-dialog-actions-margin: 20px;
   --pattern-dialog-actions-padding: 17px;
+  --pattern-dialog-action-inline: 19px;
+  --pattern-cover-after: 19px;
+  --pattern-cover-toggle-block: 2px;
+  --pattern-cover-toggle-inline: 3px;
+  --pattern-cover-toggle-offset: 3px;
   --pattern-danger: #8b301a;
   --pattern-danger-hover: #71220f;
   --pattern-notice-block: 13px;
   --pattern-notice-marker: #917e89;
   --pattern-notice-text: #594751;
   --pattern-notice-leading: 1.8;
+  --pattern-notice-compact-block: 11px;
+  --pattern-notice-compact-inline: 12px;
+  --pattern-notice-compact-gap: 6px;
+  --pattern-notice-compact-leading: 1.6;
 }
 
 @media (--breakpoint-wide-inline) and (--breakpoint-wide-block) {
@@ -114,6 +144,7 @@
     --pattern-page-title: 37px;
     --pattern-list-block: 24px;
     --pattern-compact-list-block: 13px;
+    --pattern-list-compact-block: 13px;
     --pattern-editor-gap: 20px;
     --pattern-table-text: 16px;
     --pattern-table-block: 17px;

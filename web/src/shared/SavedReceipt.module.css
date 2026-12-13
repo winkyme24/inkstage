@@ -1,0 +1,13 @@
+.savedReceipt {
+  color: var(--color-success-text);
+  font-size: var(--text-result);
+  font-weight: var(--weight-normal);
+}
+
+.savedReceipt:empty {
+  position: absolute;
+}
+
+.savedReceipt[data-on-header="true"] {
+  color: var(--color-brand);
+}
