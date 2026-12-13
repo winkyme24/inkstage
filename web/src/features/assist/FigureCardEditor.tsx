@@ -53,6 +53,7 @@ export function useFigureMatches(
           );
           for (const candidate of data ?? [])
             if (
+              "aliases" in candidate &&
               [candidate.name, ...candidate.aliases].some((name) =>
                 wanted.has(comparable(name)),
               )
