@@ -1,0 +1,21 @@
+# Task 064 — Text output tables and bundle v3
+
+> 中文摘要：为小说与剧本加入各自的布局、分组标记和版本选择。移动、删除、排除或恢复场景时，保留其他场景的章节归属并返回相应提示。项目包升级到完整的第三版，仍可导入第一版和第二版。
+
+**Review:** Coordinator review, then architect final review (tables, bundle, grouping rules).
+
+## Scope
+
+Implement T0 in [Text outputs](../design/text-outputs.md), including T1 in section 2 and the relevant rules in sections 5–9, 12 and 14.
+
+- Add one reversible migration for the output layouts and scene adaptations, the second scene format, and version provenance. Preserve owner-scoped foreign keys and the established immutability and erasure rules.
+- Store layouts and adaptations through scoped repositories. Keep every version query format-aware and check the format of both kinds of chosen pointer. Apply the T1 transitions with the scene operation and return their notices.
+- Freeze project bundle version 3 with layouts, adaptations, both formats and remapped provenance. Preserve import of versions 1 and 2 and keep the dependencies of chosen versions in smaller bundles.
+
+## Verification
+
+Test every T1 transition and its notice, unchanged grouping, format and owner boundaries, migration downgrade and upgrade with rows, and the grouping and bundle cases in section 14. Run the suite and migration checks on SQLite and PostgreSQL.
+
+## Out of scope
+
+Output modules, manuscript import, and model calls.
