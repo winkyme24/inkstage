@@ -67,6 +67,25 @@ describe.each(["en", "zh-CN"] as const)("shared patterns in %s", (locale) => {
   const long = "这是一段需要在较窄的窗口自然折行并保留全部内容的中文说明文字";
   const rows = [{ id: "one", title: long }];
 
+  it("opts only the compact list into compact presentation", async () => {
+    const stamped = [{ ...rows[0]!, stamp: "A" }];
+    await show(
+      locale,
+      <>
+        <SelectionList label="Default" rows={stamped} />
+        <SelectionList label="Compact" rows={stamped} density="compact" />
+      </>,
+    );
+    const regular = screen.getByRole("region", { name: "Default" });
+    const compact = screen.getByRole("region", { name: "Compact" });
+    expect(regular).not.toHaveAttribute("data-density");
+    expect(compact).toHaveAttribute("data-density", "compact");
+    expect(within(compact).getByText("A")).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+  });
+
   it("keeps selection separate from row actions and shows real page directions", async () => {
     const choose = vi.fn();
     const remove = vi.fn();

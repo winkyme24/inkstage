@@ -60,6 +60,7 @@ export function SelectionList({
   onSelect,
   paging,
   state = "ready",
+  density,
   empty,
 }: {
   label: string;
@@ -68,11 +69,17 @@ export function SelectionList({
   onSelect?: (id: string) => void;
   paging?: Paging;
   state?: "loading" | "refreshing" | "ready";
+  density?: "compact";
   empty?: ReactNode;
 }) {
   const { t } = useTranslation();
   return (
-    <section aria-label={label} aria-busy={state === "refreshing" || undefined}>
+    <section
+      aria-label={label}
+      aria-busy={state === "refreshing" || undefined}
+      data-density={density}
+      className={density === "compact" ? styles.compactList : undefined}
+    >
       {state === "loading" ? (
         <div
           role="status"
