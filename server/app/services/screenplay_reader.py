@@ -7,8 +7,13 @@ from typing import Literal
 type ScreenplayLineKind = Literal["scene", "action", "speech", "transition"]
 
 COLON = re.compile(r"[:：]")
-ASIDE = re.compile(r"^(?:（([^）]*)）|\(([^)]*)\))")
-SIGN = re.compile(r"^(?:墙上|门上|牌上|纸上|屏幕上).*(?:写着|贴着|印着|刻着|显示)$")
+PARENTHESES = r"(?:（([^（）]*)）|\(([^()]*)\))"
+ASIDE = re.compile(PARENTHESES)
+SPEAKER_ASIDE = re.compile(PARENTHESES + r"\s*[:：]")
+LINES = re.compile(r"[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$")
+SIGN = re.compile(
+    r"^(?:墙上|门上|牌上|纸上|屏幕上|告示上|信上).*(?:写着|写道|贴着|印着|刻着|显示)$"
+)
 
 
 @dataclass(frozen=True)
@@ -30,16 +35,24 @@ def read_screenplay(text: str, people: Iterable[str] = ()) -> ScreenplayReading:
     known = set(people)
     lines: list[ScreenplayLine] = []
     doubtful = []
-    for number, raw in enumerate(text.splitlines(keepends=True), start=1):
+    for number, physical_line in enumerate(LINES.finditer(text), start=1):
+        raw = physical_line[0]
         line = raw.strip()
-        if line.startswith(("场景：", "场景:")):
+        if re.match(r"^场景\s*[:：]", line):
             lines.append(ScreenplayLine("scene", raw))
         elif line.startswith("【") and line.endswith("】"):
             lines.append(ScreenplayLine("transition", raw))
         elif line.startswith("△") or not (colon := COLON.search(line)):
             lines.append(ScreenplayLine("action", raw))
         else:
+            direction = SPEAKER_ASIDE.search(line)
+            aside = None
             name = line[: colon.start()].strip()
+            words = line[colon.end() :]
+            if direction is not None and direction.start() < colon.start():
+                name = line[: direction.start()].strip()
+                aside = direction[1] if direction[1] is not None else direction[2]
+                words = line[direction.end() :]
             if name not in known:
                 doubtful.append(number)
             short_name = (
@@ -50,9 +63,7 @@ def read_screenplay(text: str, people: Iterable[str] = ()) -> ScreenplayReading:
             if name not in known and not short_name:
                 lines.append(ScreenplayLine("action", raw))
                 continue
-            words = line[colon.end() :]
-            aside = None
-            if match := ASIDE.match(words):
+            if aside is None and (match := ASIDE.match(words)):
                 aside = next(group for group in match.groups() if group is not None)
                 words = words[match.end() :]
             known.add(name)

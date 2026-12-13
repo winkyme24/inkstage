@@ -575,9 +575,13 @@ async def adaptation_state(store: SceneStore, scene_id: UUID) -> ScreenplayState
         for name in (card.name, *card.aliases)
     )
     reading = read_screenplay(text, people)
-    unchanged = scene.chosen_version_id == version.source_version_id or (
-        choice.checked_version_id is not None
-        and choice.checked_version_id == scene.chosen_version_id
+    unchanged = (
+        (version.source_version_id is None and choice.checked_version_id is None)
+        or scene.chosen_version_id == version.source_version_id
+        or (
+            choice.checked_version_id is not None
+            and choice.checked_version_id == scene.chosen_version_id
+        )
     )
     return ScreenplayState(
         chosen_version_id=version.id,

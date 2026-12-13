@@ -87,35 +87,63 @@ def price_available(pricing: EstimatePricing) -> bool:
 async def revise_quote(
     ai: AiRouter, store: SceneStore, length: int, *, screenplay: bool = False
 ) -> tuple[int, EstimateRates | None, ScenePricingStatus]:
-    priced_tool: SceneRunTool = "screenplay_adapt" if screenplay else "scene_revise"
-    tier, role = SCENE_RUN_TOOLS[priced_tool]
+    tool: SceneRunTool = "screenplay_adapt" if screenplay else "scene_revise"
+    (quote,) = await output_quotes(ai, store, tool, [length])
+    if length > quote.limit:
+        raise AppError(
+            "scenes.revise_no_room", 409, {"limit": quote.limit, "length": length}
+        )
+    return quote.tokens, quote.rates, quote.pricing_status
+
+
+@dataclass(frozen=True)
+class OutputQuote:
+    tokens: int
+    limit: int
+    rates: EstimateRates | None = None
+    pricing_status: ScenePricingStatus = "no_usable_key"
+
+
+async def output_quotes(
+    ai: AiRouter, store: SceneStore, tool: SceneRunTool, lengths: list[int]
+) -> list[OutputQuote]:
+    if not lengths:
+        return []
+    tier, role = SCENE_RUN_TOOLS[tool]
     pairs = [
         pair
         async for pair in ai.usable_pairs(
             store.session, store.project.owner_id, tier, role
         )
     ]
-    rates = (
-        await rates_for_scene(store, pair_pricing(ai, priced_tool, pairs[0]))
-        if pairs
-        else None
-    )
+    measured: dict[tuple[str, str], EstimateRates | None] = {}
+
+    async def samples(pair: Pair) -> EstimateRates | None:
+        key = (pair.provider, pair.model)
+        if key not in measured:
+            measured[key] = await rates_for_scene(store, pair_pricing(ai, tool, pair))
+        return measured[key]
+
+    rates = await samples(pairs[0]) if pairs else None
     rate = max(row.output_rate for row in rates.samples) if rates else Fraction(3, 2)
     buffered_rate = rate * Fraction(6, 5)
-    needed = ceil(length * buffered_rate) + 1000
-    largest = max((ai.output_limit(pair) for pair in pairs), default=0)
-    if needed > largest:
-        limit = max(0, floor((largest - 1000) / buffered_rate))
-        raise AppError("scenes.revise_no_room", 409, {"limit": limit, "length": length})
-    pair = next(pair for pair in pairs if ai.output_limit(pair) >= needed)
-    pricing = pair_pricing(ai, priced_tool, pair)
-    if not price_available(pricing):
-        return needed, None, "missing_price"
-    if (pair.provider, pair.model) != (pairs[0].provider, pairs[0].model):
-        # Keep the cap computed from the primary route's observations. A cost
-        # estimate for the selected model needs that model's own measurements.
-        rates = await rates_for_scene(store, pricing)
-    return needed, rates, "priced"
+    candidates = [(pair, ai.output_limit(pair)) for pair in pairs]
+    largest = max((cap for _, cap in candidates), default=0)
+    limit = max(0, floor((largest - 1000) / buffered_rate))
+    quotes = []
+    for length in lengths:
+        needed = ceil(length * buffered_rate) + 1000
+        pair = next((pair for pair, cap in candidates if cap >= needed), None)
+        quote = OutputQuote(needed, limit)
+        if pair is not None:
+            pricing = pair_pricing(ai, tool, pair)
+            quote = (
+                OutputQuote(needed, limit, await samples(pair), "priced")
+                if price_available(pricing)
+                else OutputQuote(needed, limit, pricing_status="missing_price")
+            )
+        quotes.append(quote)
+    return quotes
 
 
 async def rates_for_scene(

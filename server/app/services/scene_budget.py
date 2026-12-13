@@ -138,6 +138,10 @@ async def confirm_screenplay_budget(
     confirmation: str | None,
     skip_over_budget: bool,
     pricing_status: ScenePricingStatus,
+    *,
+    selection: list[str],
+    no_room: list[dict[str, object]],
+    skip_no_room: bool,
 ) -> set[UUID]:
     increment = project_budget(writing)
     limits: dict[UUID, int | None] = {}
@@ -174,7 +178,7 @@ async def confirm_screenplay_budget(
                     "new_budget_usd": nusd_to_usd_str(new) if new is not None else None,
                 }
             )
-    if not questions:
+    if not questions and not no_room:
         if confirmation is not None:
             raise AppError("scenes.budget_confirmation_stale", 409)
         return set()
@@ -187,11 +191,15 @@ async def confirm_screenplay_budget(
         "writing_revision": writing.revision,
         "increment": increment,
         "scenes": snapshots,
+        "selection": selection,
+        "no_room": no_room,
     }
     if confirmation is not None:
         timestamp = int(confirmation.split(".", 1)[0])
-        if 0 <= now - timestamp <= CONFIRMATION_SECONDS and hmac.compare_digest(
-            confirmation, signature(timestamp, snapshot)
+        if (
+            (not no_room or skip_no_room)
+            and 0 <= now - timestamp <= CONFIRMATION_SECONDS
+            and hmac.compare_digest(confirmation, signature(timestamp, snapshot))
         ):
             if not skip_over_budget:
                 for scene_id, new_limit in limits.items():
@@ -206,7 +214,10 @@ async def confirm_screenplay_budget(
             )
             return set(limits) if skip_over_budget else set()
     suffixes = []
-    if not increment:
+    budget_code = "scenes.screenplay_budget_reached"
+    if no_room and questions:
+        suffixes.append(budget_code)
+    if not increment and questions:
         suffixes.append("scenes.budget_every_run")
     if unknown_cost_calls:
         suffixes.append("scenes.budget_unknown_calls")
@@ -215,10 +226,11 @@ async def confirm_screenplay_budget(
     elif pricing_status == "no_usable_key":
         suffixes.append("scenes.budget_no_usable_key")
     raise AppError(
-        "scenes.screenplay_budget_reached",
+        "scenes.adaptation_no_room" if no_room else budget_code,
         409,
         {
             "scenes": questions,
+            "no_room": no_room,
             "confirmation": signature(now, snapshot),
             "budget_every_run": not increment,
             "unknown_cost_calls": unknown_cost_calls,

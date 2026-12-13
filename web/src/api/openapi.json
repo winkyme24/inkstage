@@ -6150,6 +6150,17 @@
             ],
             "title": "Session Id"
           },
+          "skip_no_room": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skip No Room"
+          },
           "skip_over_budget": {
             "anyOf": [
               {
@@ -7811,6 +7822,42 @@
         "title": "ScreenplayLayoutSettings",
         "type": "object"
       },
+      "ScreenplayNoRoom": {
+        "additionalProperties": false,
+        "properties": {
+          "length": {
+            "title": "Length",
+            "type": "integer"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "needed_output_tokens": {
+            "title": "Needed Output Tokens",
+            "type": "integer"
+          },
+          "scene_id": {
+            "format": "uuid",
+            "title": "Scene Id",
+            "type": "string"
+          },
+          "source_version_id": {
+            "format": "uuid",
+            "title": "Source Version Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scene_id",
+          "source_version_id",
+          "length",
+          "limit",
+          "needed_output_tokens"
+        ],
+        "title": "ScreenplayNoRoom",
+        "type": "object"
+      },
       "ScreenplayPreview": {
         "additionalProperties": false,
         "properties": {
@@ -7835,6 +7882,13 @@
                 "type": "null"
               }
             ]
+          },
+          "no_room": {
+            "items": {
+              "$ref": "#/components/schemas/ScreenplayNoRoom"
+            },
+            "title": "No Room",
+            "type": "array"
           },
           "output_cap_tokens": {
             "title": "Output Cap Tokens",
@@ -7862,6 +7916,7 @@
         "required": [
           "scenes",
           "skipped_scene_ids",
+          "no_room",
           "calls",
           "output_cap_tokens",
           "estimate",
@@ -7905,6 +7960,10 @@
             "title": "Known Cost Usd",
             "type": "string"
           },
+          "output_cap_tokens": {
+            "title": "Output Cap Tokens",
+            "type": "integer"
+          },
           "scene_id": {
             "format": "uuid",
             "title": "Scene Id",
@@ -7924,6 +7983,7 @@
           "scene_id",
           "source_version_id",
           "input_characters",
+          "output_cap_tokens",
           "estimate",
           "known_cost_usd",
           "unknown_cost_calls",

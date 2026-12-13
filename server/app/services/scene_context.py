@@ -85,7 +85,6 @@ OUTPUT_CAPS: dict[SceneRunTool, int] = {
     "scene_write": 8192,
     "scene_revise": 8192,
     "scene_continue": 8192,
-    "screenplay_adapt": 8192,
 }
 CACHE_MARKS = {3, 4, 5, 8}
 SCENE_NOTES_LIMIT = 4000
@@ -98,7 +97,7 @@ class Prompt:
 
 
 def load_scene_prompts() -> dict[str, Prompt]:
-    names = ["_planner", "_writer", "_screenwriter", *OUTPUT_CAPS]
+    names = ["_planner", "_writer", "_screenwriter", "screenplay_adapt", *OUTPUT_CAPS]
     result = {}
     for name in names:
         version, text = read_prompt(f"{name}.md")
@@ -115,6 +114,7 @@ class CallBlock:
     title: str | None = field(default=None, repr=False)
     flavour: Flavour | None = None
     output_characters: int | None = None
+    output_cap_tokens: int | None = None
     scene_id: UUID | None = None
     source_version_id: UUID | None = None
     screenplay: bool = False

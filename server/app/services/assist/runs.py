@@ -1,5 +1,6 @@
 import logging
 from asyncio import CancelledError
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from hashlib import sha256
 from typing import Annotated, Literal
@@ -30,6 +31,7 @@ from app.db.models import (
     Entity,
     ModelCall,
     OutlineNode,
+    Project,
     User,
 )
 from app.services.assist.adoption_records import already_adopted, project_adoptions
@@ -91,6 +93,7 @@ class RunCreate(Fields):
         Annotated[str, Field(pattern=r"^[0-9]{1,12}\.[a-f0-9]{64}$")] | None
     ) = None
     skip_over_budget: bool | None = None
+    skip_no_room: bool | None = None
 
 
 class ItemPatch(Fields):
@@ -201,9 +204,15 @@ async def create_run(
         raise invalid_field("body.budget_confirmation", "value_error")
     if data.anchor.kind not in (tool.anchors if tool is not None else {"scene"}):
         raise invalid_field("body.anchor", "assist_anchor_shape")
-    if (data.anchor.scene_ids or data.skip_over_budget) and not is_screenplay:
+    if (
+        data.anchor.scene_ids or data.skip_over_budget or data.skip_no_room
+    ) and not is_screenplay:
         raise invalid_field("body.anchor", "assist_anchor_shape")
-    if is_screenplay and data.skip_over_budget and data.budget_confirmation is None:
+    if (
+        is_screenplay
+        and (data.skip_over_budget or data.skip_no_room)
+        and data.budget_confirmation is None
+    ):
         raise invalid_field("body.budget_confirmation", "value_error")
     if data.budget_confirmation is not None:
         used = await project_runs(session, owner, project_id).list(
@@ -498,8 +507,14 @@ class AssistService:
         pending: PendingAttempt,
         *,
         scene_id: UUID | None = None,
+        check_scene: Callable[[AsyncSession, Project], Awaitable[None]] | None = None,
     ) -> None:
         async with self.ai.meter.write.begin() as session:
+            if check_scene is not None:
+                project = await project_repository(session, owner).get(
+                    project_id, for_update=True
+                )
+                await check_scene(session, project)
             repo = project_runs(session, owner, project_id)
             run = await repo.get(run_id, for_update=True)
             if run.status not in ACTIVE or self.runner.is_stopping(run_id):

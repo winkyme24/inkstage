@@ -307,9 +307,11 @@ async def enqueue(
                 adaptation_prompts,
                 data.budget_confirmation,
                 data.skip_over_budget is True,
+                data.skip_no_room is True,
                 error_message(request, "scenes.controls_replaced"),
                 error_message(request, "scenes.extra_remarks_delimiter"),
                 error_message(request, "scenes.base_erased"),
+                error_message(request, "scenes.adaptation_cut"),
             )
     assist.runner.spawn(
         run.id,

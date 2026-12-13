@@ -32,7 +32,7 @@ from app.services.scene_budget import (
     project_budget,
     scene_spend,
 )
-from app.services.scene_context import OUTPUT_CAPS, CallBlock, PreparedScene, Prompt
+from app.services.scene_context import CallBlock, PreparedScene, Prompt
 from app.services.scene_context_data import (
     ContextBlock,
     ContextSizePreview,
@@ -47,7 +47,7 @@ from app.services.scene_data import (
     Writing,
     hash_text,
 )
-from app.services.scene_estimate import estimate_cost, rates_for_scene, scene_pricing
+from app.services.scene_estimate import OutputQuote, estimate_cost, output_quotes
 from app.services.scene_generation import SceneGeneration
 from app.services.scene_versions import SceneVersions
 from app.services.scenes import SceneStore
@@ -67,6 +67,7 @@ class ScreenplayScenePreview(StrictFields):
     scene_id: UUID
     source_version_id: UUID
     input_characters: int
+    output_cap_tokens: int
     estimate: SceneCostEstimate | None
     known_cost_usd: str
     unknown_cost_calls: int
@@ -75,9 +76,18 @@ class ScreenplayScenePreview(StrictFields):
     budget_reached: bool
 
 
+class ScreenplayNoRoom(StrictFields):
+    scene_id: UUID
+    source_version_id: UUID
+    length: int
+    limit: int
+    needed_output_tokens: int
+
+
 class ScreenplayPreview(StrictFields):
     scenes: list[ScreenplayScenePreview]
     skipped_scene_ids: list[UUID]
+    no_room: list[ScreenplayNoRoom]
     calls: int
     output_cap_tokens: int
     estimate: SceneCostEstimate | None
@@ -117,8 +127,11 @@ def people_block(
     matches = [
         card
         for card in cards
-        if card.id in cast
-        or any(name and name in prose for name in (card.name, *card.aliases))
+        if not (card.kind == "lore" and card.secret)
+        and (
+            card.id in cast
+            or any(name and name in prose for name in (card.name, *card.aliases))
+        )
     ]
     matches.sort(key=lambda card: card.id not in cast)
     people: list[dict[str, object]] = []
@@ -289,6 +302,48 @@ async def prepare_screenplay_calls(
     return result, [scene.id for scene in selected if scene.id in omitted]
 
 
+async def quote_screenplay_calls(
+    ai: AiRouter, store: SceneStore, prepared: list[ScreenplayCall]
+) -> tuple[list[tuple[ScreenplayCall, OutputQuote]], list[ScreenplayNoRoom]]:
+    lengths = [item.call.output_characters or 0 for item in prepared]
+    quotes = await output_quotes(ai, store, "screenplay_adapt", lengths)
+    available = []
+    no_room = []
+    for item, length, quote in zip(prepared, lengths, quotes, strict=True):
+        if length <= quote.limit:
+            available.append((item, quote))
+        else:
+            assert item.call.source_version_id is not None
+            no_room.append(
+                ScreenplayNoRoom(
+                    scene_id=item.scene.id,
+                    source_version_id=item.call.source_version_id,
+                    length=length,
+                    limit=quote.limit,
+                    needed_output_tokens=quote.tokens,
+                )
+            )
+    if no_room and not available:
+        raise AppError(
+            "scenes.adaptation_no_room",
+            409,
+            {
+                "no_room": [issue.model_dump(mode="json") for issue in no_room],
+            },
+        )
+    return available, no_room
+
+
+def batch_pricing(
+    available: list[tuple[ScreenplayCall, OutputQuote]],
+) -> ScenePricingStatus:
+    return (
+        "missing_price"
+        if any(quote.pricing_status == "missing_price" for _, quote in available)
+        else "priced"
+    )
+
+
 async def screenplay_preview(
     store: SceneStore,
     scene_ids: list[UUID],
@@ -296,12 +351,12 @@ async def screenplay_preview(
     ai: AiRouter,
 ) -> ScreenplayPreview:
     prepared, omitted = await prepare_screenplay_calls(store, scene_ids, prompts)
-    pricing, status = await scene_pricing(ai, store, "screenplay_adapt")
-    rates = await rates_for_scene(store, pricing) if pricing is not None else None
+    available, no_room = await quote_screenplay_calls(ai, store, prepared)
+    status = batch_pricing(available)
     writing = Writing.model_validate(store.project.writing, context=STORED_TEXT)
     every_run = project_budget(writing) == 0
     scenes = []
-    for item in prepared:
+    for item, quote in available:
         scene, call = item.scene, item.call
         assert call.source_version_id is not None and call.output_characters is not None
         spend = await scene_spend(store, scene.id)
@@ -311,14 +366,15 @@ async def screenplay_preview(
                 scene_id=scene.id,
                 source_version_id=call.source_version_id,
                 input_characters=item.preview.limit,
+                output_cap_tokens=quote.tokens,
                 estimate=estimate_cost(
                     item.preview,
-                    rates,
+                    quote.rates,
                     "screenplay_adapt",
                     call.output_characters,
-                    OUTPUT_CAPS["screenplay_adapt"],
+                    quote.tokens,
                 )
-                if rates is not None
+                if quote.rates is not None
                 else None,
                 known_cost_usd=nusd_to_usd_str(spend.totals.known_nusd),
                 unknown_cost_calls=spend.totals.unknown_cost_calls,
@@ -330,7 +386,10 @@ async def screenplay_preview(
     estimates = [item.estimate for item in scenes if item.estimate is not None]
     estimate = None
     if estimated := len(estimates):
-        if estimated == len(scenes):
+        # Per-scene estimates still apply if the selected models use different samples.
+        if estimated == len(scenes) and all(
+            quote.rates is available[0][1].rates for _, quote in available
+        ):
             estimate = SceneCostEstimate(
                 source=estimates[0].source,
                 measured_calls=estimates[0].measured_calls,
@@ -344,8 +403,9 @@ async def screenplay_preview(
     return ScreenplayPreview(
         scenes=scenes,
         skipped_scene_ids=omitted,
+        no_room=no_room,
         calls=len(scenes),
-        output_cap_tokens=OUTPUT_CAPS["screenplay_adapt"],
+        output_cap_tokens=max((quote.tokens for _, quote in available), default=0),
         estimate=estimate,
         pricing_status=status,
         budget_unreliable=status != "priced"
@@ -361,14 +421,18 @@ async def prepare_screenplay_generation(
     prompts: tuple[Prompt, Prompt],
     confirmation: str | None,
     skip_over_budget: bool,
+    skip_no_room: bool,
     cleanup_remark: str,
     delimiter_remark: str,
     erased_base_remark: str,
+    cut_remark: str,
 ) -> SceneGeneration:
+    selection = anchored_scene_ids(run.anchor)
     prepared, omitted = await prepare_screenplay_calls(
-        store, [UUID(value) for value in anchored_scene_ids(run.anchor)], prompts
+        store, [UUID(value) for value in selection], prompts
     )
-    _, pricing_status = await scene_pricing(assist.ai, store, "screenplay_adapt")
+    available, no_room = await quote_screenplay_calls(assist.ai, store, prepared)
+    pricing_status = batch_pricing(available)
     writing = Writing.model_validate(store.project.writing, context=STORED_TEXT)
     skipped = await confirm_screenplay_budget(
         store,
@@ -378,27 +442,32 @@ async def prepare_screenplay_generation(
             (
                 item.scene,
                 hash_text(
-                    str(item.call.source_version_id)
+                    f"{item.call.source_version_id}:{quote.tokens}"
                     + ":"
                     + ":".join(hash_text(part.content) for part in item.call.blocks)
                 ),
             )
-            for item in prepared
+            for item, quote in available
         ],
         confirmation,
         skip_over_budget,
         pricing_status,
+        selection=selection,
+        no_room=[issue.model_dump(mode="json") for issue in no_room],
+        skip_no_room=skip_no_room,
     )
-    selected = [item for item in prepared if item.scene.id not in skipped]
+    selected = [
+        (item, quote) for item, quote in available if item.scene.id not in skipped
+    ]
     if not selected:
         raise AppError("scenes.adaptation_no_scenes", 409)
     await record_screenplay_selection(
         store.session,
         run,
-        [item.scene.id for item in selected],
-        [*omitted, *sorted(skipped)],
+        [item.scene.id for item, _ in selected],
+        [*omitted, *(issue.scene_id for issue in no_room), *sorted(skipped)],
     )
-    first = selected[0]
+    first, _ = selected[0]
     trace = first.call.trace
     assert trace is not None
     return SceneGeneration(
@@ -409,8 +478,17 @@ async def prepare_screenplay_generation(
         first.scene.id,
         run.action_id,
         "screenplay_adapt",
-        PreparedScene((), tuple(item.call for item in selected), first.preview, trace),
+        PreparedScene(
+            (),
+            tuple(
+                replace(item.call, output_cap_tokens=quote.tokens)
+                for item, quote in selected
+            ),
+            first.preview,
+            trace,
+        ),
         cleanup_remark,
         delimiter_remark,
         erased_base_remark,
+        adaptation_cut_remark=cut_remark,
     )

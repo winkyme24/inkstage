@@ -52,6 +52,32 @@ def test_reader_classifies_without_discarding_any_line():
     assert not read_screenplay("").lines
 
 
+def test_reader_preserves_directions_before_and_after_the_colon():
+    text = (
+        "船工（低声）：等等。\r\n客人(V.O.)：那年。\n"
+        "船工：（看向门口）来了。\n船工（语气:平静）：走。"
+    )
+    reading = read_screenplay(text, ["船工", "客人"])
+    assert reading.doubtful_lines == ()
+    assert [line.kind for line in reading.lines] == ["speech"] * 4
+    assert [line.aside for line in reading.lines] == [
+        "低声",
+        "V.O.",
+        "看向门口",
+        "语气:平静",
+    ]
+    assert [line.words for line in reading.lines] == [
+        "等等。",
+        "那年。",
+        "来了。",
+        "走。",
+    ]
+    assert "".join(line.raw for line in reading.lines) == text
+    assert read_screenplay(
+        "△ 河面\u2028仍在下雨。\n未知的很长名字：谁？"
+    ).doubtful_lines == (2,)
+
+
 def test_screenplay_prompts_match_the_appendix():
     design = (SERVER_DIR.parent / "docs/design/text-outputs.md").read_text(
         encoding="utf-8"
@@ -100,6 +126,162 @@ async def adapt(client, project, ids, **options):
 
 async def versions(client, url):
     return await send(client, "GET", f"{url}/versions", params={"format": "screenplay"})
+
+
+async def test_handwritten_screenplay_tracks_prose_after_the_author_checks_it(
+    client, configured
+):
+    _, url, source = await with_prose(client, configured[1], "A light burned.")
+    await send(
+        client,
+        "PUT",
+        f"{url}/draft",
+        params={"format": "screenplay"},
+        json={"revision": 0, "text": "△ A light burned."},
+    )
+    route = f"{url}/adaptations/screenplay"
+    choice = await send(client, "PUT", f"{route}/chosen", json={"draft_revision": 1})
+    assert choice["source_version_id"] is None and choice["status"] == "adapted"
+    await send(
+        client,
+        "POST",
+        f"{route}/checked",
+        json={
+            "screenplay_version_id": choice["chosen_version_id"],
+            "prose_version_id": source,
+        },
+    )
+    await choose_prose(client, url, "The light went out.")
+    assert (await send(client, "GET", route))["status"] == "prose_changed"
+
+
+async def test_adaptation_quotes_output_room_and_requires_explicit_permission_to_skip(
+    app, client, configured
+):
+    _, project, _, ai = configured
+    long, long_url, source = await with_prose(client, project, "灯" * 12_000)
+    short, short_url, _ = await with_prose(client, project, "The bell rings.")
+    fake = setup(
+        app,
+        configured,
+        [Shot("△ The bell rings."), Shot("△ 灯亮了。", stop="max_tokens")],
+    )
+    endpoint = PREFIX.format(project_id=project)
+    issue = {
+        "scene_id": long,
+        "source_version_id": source,
+        "length": 12_000,
+        "limit": 3995,
+        "needed_output_tokens": 22_600,
+    }
+    for route, body in (
+        (endpoint + "/screenplay-preview", {"scene_ids": [long]}),
+        (endpoint, adaptation_body([long])),
+    ):
+        error = (await send(client, "POST", route, status=409, json=body))["error"]
+        assert error["code"] == "scenes.adaptation_no_room"
+        assert error["params"]["no_room"] == [issue]
+    mixed = await send(
+        client,
+        "POST",
+        endpoint + "/screenplay-preview",
+        json={"scene_ids": [long, short]},
+    )
+    assert mixed["calls"] == 1 and mixed["no_room"] == [issue]
+    assert mixed["scenes"][0]["output_cap_tokens"] == 1027
+    rejected = await send(
+        client, "POST", endpoint, status=409, json=adaptation_body([long, short])
+    )
+    token = rejected["error"]["params"]["confirmation"]
+    for ids, opts in (([long, short], {}), ([short, long], {"skip_no_room": True})):
+        await send(
+            client,
+            "POST",
+            endpoint,
+            status=409,
+            json=adaptation_body(ids, budget_confirmation=token, **opts),
+        )
+    assert not fake.requests and await send(client, "GET", endpoint) == []
+
+    run = await adapt(
+        client, project, [long, short], budget_confirmation=token, skip_no_room=True
+    )
+    assert (await terminal(client, run))["anchor"]["skipped_scene_ids"] == [long]
+    assert (
+        await versions(client, long_url) == []
+        and len(await versions(client, short_url)) == 1
+    )
+    assert fake.requests[0].max_tokens == fake.requests[0].needs_output_tokens == 1027
+
+    ai.catalogue = Catalogue(
+        tiers=ai.catalogue.tiers,
+        roles={
+            "screenplay.writer": {
+                "text.strong": (Candidate(provider="anthropic", model="ample"),)
+            }
+        },
+        output_limits={"anthropic": {"ample": 32_000}},
+    )
+    # Remove the measurement from the first call to exercise the default rate.
+    await send(client, "DELETE", run, status=204)
+    preview = await send(
+        client, "POST", endpoint + "/screenplay-preview", json={"scene_ids": [long]}
+    )
+    assert preview["output_cap_tokens"] == 22_600
+    result = await terminal(client, await adapt(client, project, [long]))
+    assert result["status"] == "succeeded" and result["partial"]
+    assert fake.models == ["sample", "ample"] and fake.requests[1].max_tokens == 22_600
+    [script] = await versions(client, long_url)
+    detail = await send(
+        client,
+        "GET",
+        f"{long_url}/versions/{script['id']}",
+        params={"format": "screenplay"},
+    )
+    assert (
+        script["stop"] == "max_tokens"
+        and "output limit" in detail["content"]["remarks"]
+    )
+
+
+async def test_batch_skips_deleted_scenes_and_erased_prose_before_dispatch(
+    app, client, configured
+):
+    project = configured[1]
+    first, _, _ = await with_prose(client, project, "A bell rings.")
+    erased, erased_url, source = await with_prose(
+        client, project, "Erase this invented source."
+    )
+    deleted, deleted_url, _ = await with_prose(
+        client, project, "Trash this invented scene."
+    )
+    last, last_url, _ = await with_prose(client, project, "Rain stops.")
+    held = asyncio.Event()
+    fake = setup(
+        app, configured, [Shot("△ A bell rings.", pause=held), Shot("△ Rain stops.")]
+    )
+    run = await adapt(client, project, [first, erased, deleted, last])
+    try:
+        await see_progress(client, run, 1)
+        await choose_prose(client, erased_url, "Replacement prose.")
+        await send(client, "DELETE", f"{erased_url}/versions/{source}", status=204)
+        scene = await send(client, "GET", deleted_url)
+        await send(
+            client, "DELETE", deleted_url, params={"revision": scene["revision"]}
+        )
+    finally:
+        held.set()
+    result = await terminal(client, run)
+    assert result["status"] == "succeeded" and result["partial"]
+    assert len(fake.requests) == 2 and result["cost_usd"] == "0.000000024"
+    assert not await versions(client, erased_url)
+    assert len(await versions(client, last_url)) == 1
+    assert not await send(
+        client,
+        "GET",
+        f"{deleted_url}/versions",
+        params={"deleted": True, "format": "screenplay"},
+    )
 
 
 async def test_screenplay_revision_uses_the_screenwriter_model_output_limit(
@@ -173,7 +355,22 @@ async def test_batch_captures_source_and_public_people_without_overwriting_draft
     first, first_url, first_source = await with_prose(
         client, project, "小程说：灯还亮着。"
     )
-    second, second_url, second_source = await with_prose(client, project, "雨还没停。")
+    await send(
+        client,
+        "POST",
+        card_url,
+        status=201,
+        json={
+            "name": "雨约",
+            "aliases": ["Hidden lore alias"],
+            "kind": "lore",
+            "secret": True,
+            "data": {"content": "An invented note."},
+        },
+    )
+    second, second_url, second_source = await with_prose(
+        client, project, "按雨约等着，雨还没停。"
+    )
     held = asyncio.Event()
     one = "场景：河边　夜　外\n程禾：灯还亮着。"
     fake = setup(
@@ -232,7 +429,10 @@ async def test_batch_captures_source_and_public_people_without_overwriting_draft
         and "Secret invented marker" not in caplog.text
     )
     assert all(not message.cache for message in first_request.messages)
-    assert preview["scenes"][0]["input_characters"] == 2680
+    assert "Hidden lore alias" not in "\n".join(
+        message.content for message in fake.requests[1].messages
+    )
+    assert preview["scenes"][0]["input_characters"] == 2677
     assert preview["scenes"][0]["input_characters"] == (
         len(first_request.system_block().content)
         + sum(len(message.content) for message in first_request.messages)

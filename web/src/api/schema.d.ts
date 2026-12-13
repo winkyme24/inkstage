@@ -3117,6 +3117,8 @@ export interface components {
             options?: components["schemas"]["RunOptions"];
             /** Session Id */
             session_id?: string | null;
+            /** Skip No Room */
+            skip_no_room?: boolean | null;
             /** Skip Over Budget */
             skip_over_budget?: boolean | null;
             /** Tool */
@@ -3709,6 +3711,25 @@ export interface components {
             /** Title */
             title?: string | null;
         };
+        /** ScreenplayNoRoom */
+        ScreenplayNoRoom: {
+            /** Length */
+            length: number;
+            /** Limit */
+            limit: number;
+            /** Needed Output Tokens */
+            needed_output_tokens: number;
+            /**
+             * Scene Id
+             * Format: uuid
+             */
+            scene_id: string;
+            /**
+             * Source Version Id
+             * Format: uuid
+             */
+            source_version_id: string;
+        };
         /** ScreenplayPreview */
         ScreenplayPreview: {
             /** Budget Every Run */
@@ -3718,6 +3739,8 @@ export interface components {
             /** Calls */
             calls: number;
             estimate: components["schemas"]["SceneCostEstimate"] | null;
+            /** No Room */
+            no_room: components["schemas"]["ScreenplayNoRoom"][];
             /** Output Cap Tokens */
             output_cap_tokens: number;
             pricing_status: components["schemas"]["ScenePricingStatus"];
@@ -3739,6 +3762,8 @@ export interface components {
             input_characters: number;
             /** Known Cost Usd */
             known_cost_usd: string;
+            /** Output Cap Tokens */
+            output_cap_tokens: number;
             /**
              * Scene Id
              * Format: uuid

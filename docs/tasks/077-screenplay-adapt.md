@@ -19,4 +19,4 @@ Screenplay file export and the workbench UI.
 
 ## Measurement
 
-The invented bridge scene in the fake-adapter test sends 2,680 characters in eight blocks, including nine characters of chosen prose. The adapter reports seven input and five output tokens. At the test catalogue's prices, the stored cost is 12 nano-USD. Those token counts and prices are fixtures. The preview makes no provider request and labels its range as an estimate when measured calls are available.
+The invented bridge scene in the fake-adapter test sends 2,677 characters in eight blocks, including nine characters of chosen prose. The adapter reports seven input and five output tokens. At the test catalogue's prices, the stored cost is 12 nano-USD. Those token counts and prices are fixtures. The preview makes no provider request and labels its range as an estimate when measured calls are available.
