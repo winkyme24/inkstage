@@ -35,13 +35,13 @@ function ProjectList({
   actions,
   empty,
   onOpen,
-  toolbar,
+  frame,
 }: {
   deleted?: boolean;
   actions: (project: ListedProject) => ReactNode;
   empty: ReactNode;
   onOpen?: (id: string) => void;
-  toolbar?: ReactNode;
+  frame?: (content: ReactNode, showActions: boolean) => ReactNode;
 }) {
   const { t, i18n } = useTranslation();
   const api = useApi();
@@ -106,11 +106,8 @@ function ProjectList({
   }
 
   const failure = list.error && visibleError(list.error);
-  return (
+  const content = (
     <>
-      {toolbar && (rows.length > 0 || failure) && (
-        <div className={styles.toolbar}>{toolbar}</div>
-      )}
       {failure && (
         <div className={styles.loadRegion}>
           <ErrorState
@@ -151,6 +148,7 @@ function ProjectList({
       )}
     </>
   );
+  return frame ? frame(content, rows.length > 0 || Boolean(failure)) : content;
 }
 
 export function ProjectsScreen() {
@@ -240,68 +238,73 @@ export function ProjectsScreen() {
 
   return (
     <div className={styles.list}>
-      <AccountPage title={t("projects:title")}>
-        <ProjectList
-          onOpen={open}
-          toolbar={starts}
-          actions={(project) => (
-            <div className={styles.rowActions}>
-              <button
-                type="button"
-                aria-label={t("projects:renameNamed", { name: project.name })}
-                onClick={() => setAction({ kind: "rename", project })}
-              >
-                {t("projects:renameAction")}
-              </button>
-              <button
-                type="button"
-                aria-label={t("projects:deleteNamed", { name: project.name })}
-                onClick={() => setAction({ kind: "delete", project })}
-              >
-                {t("projects:deleteAction")}
-              </button>
-            </div>
-          )}
-          empty={
-            <EmptyState
-              heading="h2"
-              illustrated
-              title={t("projects:empty.title")}
-              description={t("projects:empty.description")}
-              actions={starts}
-            />
-          }
-        />
-        <section className={styles.deleted}>
-          <button
-            type="button"
-            aria-controls={deletedId}
-            aria-expanded={showDeleted}
-            onClick={() => setShowDeleted((open) => !open)}
+      <ProjectList
+        onOpen={open}
+        frame={(list, showActions) => (
+          <AccountPage
+            title={t("projects:title")}
+            actions={showActions ? starts : undefined}
           >
-            {t("projects:trash")}
-          </button>
-          <div id={deletedId}>
-            {showDeleted && (
-              <ProjectList
-                deleted
-                empty={<p>{t("projects:trashEmpty")}</p>}
-                actions={(project) => (
-                  <button
-                    type="button"
-                    aria-label={t("projects:restoreNamed", {
-                      name: project.name,
-                    })}
-                    onClick={() => setAction({ kind: "restore", project })}
-                  >
-                    {t("projects:restore")}
-                  </button>
+            {list}
+            <section className={styles.deleted}>
+              <button
+                type="button"
+                aria-controls={deletedId}
+                aria-expanded={showDeleted}
+                onClick={() => setShowDeleted((open) => !open)}
+              >
+                {t("projects:trash")}
+              </button>
+              <div id={deletedId}>
+                {showDeleted && (
+                  <ProjectList
+                    deleted
+                    empty={<p>{t("projects:trashEmpty")}</p>}
+                    actions={(project) => (
+                      <button
+                        type="button"
+                        aria-label={t("projects:restoreNamed", {
+                          name: project.name,
+                        })}
+                        onClick={() => setAction({ kind: "restore", project })}
+                      >
+                        {t("projects:restore")}
+                      </button>
+                    )}
+                  />
                 )}
-              />
-            )}
+              </div>
+            </section>
+          </AccountPage>
+        )}
+        actions={(project) => (
+          <div className={styles.rowActions}>
+            <button
+              type="button"
+              aria-label={t("projects:renameNamed", { name: project.name })}
+              onClick={() => setAction({ kind: "rename", project })}
+            >
+              {t("projects:renameAction")}
+            </button>
+            <button
+              type="button"
+              aria-label={t("projects:deleteNamed", { name: project.name })}
+              onClick={() => setAction({ kind: "delete", project })}
+            >
+              {t("projects:deleteAction")}
+            </button>
           </div>
-        </section>
-      </AccountPage>
+        )}
+        empty={
+          <EmptyState
+            heading="h2"
+            illustrated
+            title={t("projects:empty.title")}
+            description={t("projects:empty.description")}
+            actions={starts}
+          />
+        }
+      />
       {action?.kind === "create" && (
         <ProjectNameDialog close={close} save={save} />
       )}

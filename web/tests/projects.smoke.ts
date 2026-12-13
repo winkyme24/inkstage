@@ -14,6 +14,7 @@ async function picture(page: Page, name: string) {
 
 test("uses the project and account screens against the SQLite-backed server", async ({
   page,
+  baseURL,
 }) => {
   const email = process.env.INKSTAGE_SMOKE_EMAIL;
   const password = process.env.INKSTAGE_SMOKE_PASSWORD;
@@ -131,11 +132,42 @@ test("uses the project and account screens against the SQLite-backed server", as
     page.getByRole("button", { name: "雨声记录", exact: true }),
   ).toBeVisible();
 
+  for (let number = 1; number <= 9; number++) {
+    const seeded = await page.request.post("/api/projects", {
+      headers: { Origin: baseURL ?? "" },
+      data: { name: `练习册 ${number}`, writing_language: "zh-CN" },
+    });
+    expect(seeded.status()).toBe(201);
+  }
+  await page.reload();
+  const projects = page.getByRole("region", { name: "现有项目" });
+  await expect(projects.getByRole("listitem")).toHaveCount(10);
+  await expect(projects.getByRole("button", { name: "上一页" })).toHaveCount(0);
+  await picture(page, "zh-1366-projects-first-page");
+  await projects.getByRole("button", { name: "下一页" }).press("Enter");
+  await expect(projects.getByRole("listitem")).toHaveCount(1);
+  await expect(projects.getByRole("button", { name: "下一页" })).toHaveCount(0);
+  await picture(page, "zh-1366-projects-last-page");
+
   await page.getByRole("link", { name: "账号", exact: true }).press("Enter");
   await picture(page, "zh-1366-account");
   await page.getByRole("link", { name: "修改密码" }).press("Enter");
   await expect(page.getByRole("heading", { name: "修改密码" })).toBeVisible();
   await picture(page, "zh-1366-password");
+  async function changePassword(current: string, next: string) {
+    await page.getByLabel("当前密码").fill(current);
+    await page.getByLabel("新密码", { exact: true }).fill(next);
+    const response = page.waitForResponse(
+      (result) => new URL(result.url()).pathname === "/api/auth/password",
+    );
+    await page.getByRole("button", { name: "修改密码" }).press("Enter");
+    expect((await response).status()).toBe(204);
+    await expect(page).not.toHaveURL(/\/password$/u);
+  }
+  const changedPassword = password + "z";
+  await changePassword(password, changedPassword);
+  await page.goto("/password");
+  await changePassword(changedPassword, password);
   await page.getByRole("link", { name: "账号", exact: true }).click();
   await page
     .getByRole("combobox", { name: "语言", exact: true })

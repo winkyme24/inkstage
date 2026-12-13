@@ -27,12 +27,6 @@
   justify-content: end;
 }
 
-.toolbar {
-  display: flex;
-  justify-content: end;
-  margin-block-end: var(--space-3);
-}
-
 .dialogForm {
   display: grid;
   gap: var(--space-3);
