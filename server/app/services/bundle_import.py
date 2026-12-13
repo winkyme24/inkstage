@@ -3,13 +3,13 @@ from collections import defaultdict
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
-from app.db.base import utc_now
+from app.db.base import ordered_uuids
 from app.db.models import Idea, Project, ProjectRule
 from app.services.bundle_data import (
     FORMAT,
@@ -107,7 +107,13 @@ def validate_unique_ids(bundle: Bundle) -> None:
 
 class Remap:
     def __init__(self, bundle: Bundle) -> None:
-        self.entity_ids = {entity.id: uuid4() for entity in bundle.entities}
+        self.entity_ids = dict(
+            zip(
+                (entity.id for entity in bundle.entities),
+                ordered_uuids(len(bundle.entities)),
+                strict=True,
+            )
+        )
         self.dropped: list[DroppedReference] = []
 
     def reference(
@@ -387,7 +393,7 @@ async def import_project(
             {
                 "text": row.text,
                 "applies_to": row.applies_to,
-                "created_at": row.created_at or utc_now(),
+                "created_at": row.created_at,
             }
             for row in bundle.rules
         ]
@@ -405,7 +411,7 @@ async def import_project(
                 "text": idea.text,
                 "tags": idea.tags,
                 "status": idea.status,
-                "created_at": idea.created_at or utc_now(),
+                "created_at": idea.created_at,
             }
             for idea in bundle.ideas
         ]

@@ -7,6 +7,7 @@ from sqlalchemy import true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.user_text import STORED_TEXT
+from app.db.base import batch_created_times, ordered_uuids
 from app.db.models import (
     OutlineNode,
     Project,
@@ -265,8 +266,17 @@ async def import_scenes(
 
     imported = await store.import_scenes(plans)
     for record, row in zip(records, imported, strict=True):
-        identifiers = {version.id: uuid4() for version in record.versions}
-        for index, version in enumerate(record.versions):
+        identifiers = dict(
+            zip(
+                (version.id for version in record.versions),
+                ordered_uuids(len(record.versions)),
+                strict=True,
+            )
+        )
+        times = batch_created_times(len(record.versions))
+        for index, (version, timestamp) in enumerate(
+            zip(record.versions, times, strict=True)
+        ):
             await versions.import_version(
                 row,
                 identifiers[version.id],
@@ -290,7 +300,7 @@ async def import_scenes(
                 title=version.title,
                 stop=version.stop,
                 note=version.note,
-                created_at=version.created_at,
+                created_at=version.created_at or timestamp,
                 ever_chosen=version.ever_chosen,
             )
             version_count += 1

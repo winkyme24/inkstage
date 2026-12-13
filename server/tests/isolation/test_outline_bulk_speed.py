@@ -2,6 +2,7 @@
 
 import os
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from time import perf_counter
 from uuid import UUID, uuid4
 
@@ -9,7 +10,7 @@ import pytest
 from sqlalchemy import event, true
 
 from app.core.errors import AppError
-from app.db.models import OutlineNode, SceneNode
+from app.db.models import OutlineNode, SceneCast, SceneNode
 from app.services.outline_order import POSITION_GAP
 from app.services.projects import (
     ProjectChildRepository,
@@ -23,7 +24,7 @@ from .test_adoption import item_path, outline_url, proposal
 from .test_adoption_undo import detail_url
 from .test_arrange import ordering, piece, run_arrange
 from .test_assist import configured as configured
-from .test_bundles import IMPORT, empty_bundle
+from .test_bundles import IMPORT, download, empty_bundle
 
 PERFORMANCE_SIZES = pytest.mark.skipif(
     not os.getenv("INKSTAGE_OUTLINE_BENCHMARK"), reason="opt-in timing"
@@ -158,9 +159,14 @@ async def test_outline_statement_budget(app, client, configured, size, scene_lin
         status=201,
         json={"nodes": [{"title": f"Proposed scene {index}"} for index in range(190)]},
     )
+    created = adopt.json()["nodes"]
+    assert [node["title"] for node in created] == [
+        f"Proposed scene {index}" for index in range(190)
+    ]
+    created_times = [datetime.fromisoformat(node["created_at"]) for node in created]
+    assert created_times == sorted(set(created_times))
     protected = set()
     if scene_links:
-        created = adopt.json()["nodes"]
         assert all(item["parent_id"] == str(anchor_parent) for item in created)
         protected = {item["id"] for item in created[:95]}
         async with project_writer(writer, owner, project) as (session, row):
@@ -175,8 +181,13 @@ async def test_outline_statement_budget(app, client, configured, size, scene_lin
         json={"keep_edited": scene_links},
     )
     removed = set(undone.json()["removed_node_ids"])
-    assert removed == {node["id"] for node in adopt.json()["nodes"]} - protected
+    assert removed == {node["id"] for node in created} - protected
     if scene_links:
+        refreshed = await client.get(path)
+        assert refreshed.status_code == 200, refreshed.text
+        assert [item["id"] for item in refreshed.json()["items"]] == [
+            item["id"] for item in items
+        ]
         async with project_writer(writer, owner, project) as (session, row):
             visible = await SceneStore(session, row).outline_node_ids(scene_id)
             assert set(visible) == linked_nodes | {UUID(node) for node in protected}
@@ -346,3 +357,101 @@ async def test_batch_writes_keep_the_repository_owner_and_project(
     async with writer.begin() as session:
         repo = ProjectChildRepository(session, OutlineNode, project, true())
         assert (await repo.get(own.id)).title == "Sample piece"
+
+
+@pytest.mark.parametrize("with_dates", [False, True], ids=["undated", "tied-dates"])
+async def test_bundle_copy_preserves_record_order_with_a_frozen_clock(
+    app, client, configured, monkeypatch, with_dates
+):
+    class FrozenClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 1, 2, tzinfo=UTC)
+
+    monkeypatch.setattr("app.db.base.datetime", FrozenClock)
+    bundle = empty_bundle()
+    bundle["format_version"] = 2
+    dates = {"created_at": "2026-01-01T00:00:00Z"} if with_dates else {}
+
+    def row(**values):
+        return {"id": str(uuid4()), **dates, **values}
+
+    cards = [row(name=f"Sample card {i}", kind="character") for i in range(5)]
+    outline = [row(title=f"Sample beat {i}", position=i + 1) for i in range(3)]
+    versions = [
+        row(text=f"Sample version {i}", origin="author", saved_as="kept")
+        for i in range(4)
+    ]
+    versions[-1]["parent_ids"] = [versions[0]["id"]]
+    cast_orders = [cards[::-1], cards[2:] + cards[:2]]
+    bundle.update(
+        rules=[row(text=f"Sample rule {i}") for i in range(5)],
+        ideas=[row(text=f"Sample idea {i}") for i in range(5)],
+        entities=cards,
+        outline_nodes=outline,
+        scenes=[
+            row(
+                title=f"Sample scene {i}",
+                narrative_pos=i + 1,
+                cast=[
+                    {"character_id": card["id"], "note": card["name"]} for card in order
+                ],
+                outline_node_ids=[beat["id"] for beat in reversed(outline)],
+                versions=versions if i == 0 else [],
+                chosen_version_id=versions[-1]["id"] if i == 0 else None,
+            )
+            for i, order in enumerate(cast_orders)
+        ],
+    )
+
+    async def copy(source):
+        response = await client.post(IMPORT, json=source)
+        assert response.status_code == 201, response.text
+        assert response.json()["dropped_references"] == []
+        project_id = UUID(response.json()["project_id"])
+        async with project_writer(
+            app.state.write_session_factory, configured[0], project_id
+        ) as (session, project):
+            for model in (SceneCast, SceneNode):
+                rows = await ProjectChildRepository(
+                    session, model, project, true()
+                ).list(limit=None)
+                timestamps = [record.created_at for record in rows]
+                assert timestamps == sorted(set(timestamps))
+                assert len(rows) > 1
+        return (await download(client, project_id)).json()
+
+    first = await copy(bundle)
+    second = await copy(first)
+    for result in (first, second):
+        for group, label in (
+            ("rules", "text"),
+            ("ideas", "text"),
+            ("entities", "name"),
+        ):
+            rows = result[group]
+            assert [record[label] for record in rows] == [
+                record[label] for record in bundle[group]
+            ]
+            times = [datetime.fromisoformat(record["created_at"]) for record in rows]
+            if with_dates:
+                assert set(times) == {datetime.fromisoformat(dates["created_at"])}
+            else:
+                assert times == sorted(set(times))
+
+        names = {record["id"]: record["name"] for record in result["entities"]}
+        beats = {record["id"]: record["title"] for record in result["outline_nodes"]}
+        for index, scene in enumerate(result["scenes"]):
+            assert scene["title"] == f"Sample scene {index}"
+            assert [names[member["character_id"]] for member in scene["cast"]] == [
+                card["name"] for card in cast_orders[index]
+            ]
+            assert [beats[node_id] for node_id in scene["outline_node_ids"]] == [
+                beat["title"] for beat in reversed(outline)
+            ]
+        history = result["scenes"][0]["versions"]
+        assert [entry["text"] for entry in history] == [
+            entry["text"] for entry in versions
+        ]
+        assert history[-1]["parent_ids"] == [history[0]["id"]]
+        assert result["scenes"][0]["chosen_version_id"] == history[-1]["id"]

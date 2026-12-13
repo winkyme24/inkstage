@@ -341,9 +341,7 @@ class SceneStore:
             validate_plan_shape(record.plan)
         scenes = await self.all.create_many(
             [
-                scene_values(
-                    row.plan, row.position, row.created_at or utc_now(), row.deleted_at
-                )
+                scene_values(row.plan, row.position, row.created_at, row.deleted_at)
                 for row in records
             ]
         )

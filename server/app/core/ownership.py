@@ -3,7 +3,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from sqlalchemy import (
     ForeignKey,
@@ -44,7 +44,7 @@ from sqlalchemy.sql.sqltypes import ARRAY
 from sqlalchemy.sql.visitors import ExternallyTraversible
 
 from app.core.errors import AppError
-from app.db.base import Base, RecordMixin
+from app.db.base import Base, RecordMixin, batch_created_times, ordered_uuids
 
 _scope_bypass: ContextVar[str | None] = ContextVar("scope_bypass", default=None)
 _MAX_WRITE_IDS = 800
@@ -326,16 +326,26 @@ class OwnedRepository[Model: OwnedMixin]:
         if not rows:
             return []
         # Correlate returned rows by ID so SQLite can use multi-row RETURNING.
+        generated = iter(ordered_uuids(sum(row.get("id") is None for row in rows)))
+        times = batch_created_times(len(rows))
         ids: list[UUID] = []
         values: list[dict[str, object]] = []
-        for row in rows:
+        for row, timestamp in zip(rows, times, strict=True):
             identifier = row.get("id")
             if identifier is None:
-                identifier = uuid4()
+                identifier = next(generated)
             if not isinstance(identifier, UUID):
                 raise ValueError("An owned record requires a UUID")
             ids.append(identifier)
-            values.append({**row, "id": identifier, "owner_id": self.owner_id})
+            created_at = row.get("created_at")
+            values.append(
+                {
+                    **row,
+                    "id": identifier,
+                    "owner_id": self.owner_id,
+                    "created_at": timestamp if created_at is None else created_at,
+                }
+            )
         result = await self.session.scalars(
             insert(self.model).returning(self.model),
             values,

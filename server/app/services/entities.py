@@ -309,7 +309,7 @@ class EntityStore:
                     **snapshot,
                     "id": identifier,
                     "revision": revision,
-                    "created_at": created_at or utc_now(),
+                    "created_at": created_at,
                 }
             )
         return await self._entities.create_many(values)
@@ -326,7 +326,7 @@ class EntityStore:
                     "revision": revision,
                     "snapshot": snapshot.model_dump(mode="json"),
                     "note": note,
-                    "created_at": created_at or utc_now(),
+                    "created_at": created_at,
                 }
                 for entity_id, snapshot, revision, note, created_at in entries
             ]

@@ -41,3 +41,9 @@ Repeated the same HTTP measurements with the batched implementation. These are s
 Deletion reads descendants in levels and only looks up siblings of the deletion root. Restore and undo use scoped multi-row updates. Bulk adoption allocates a sibling range in one pass. Arrange applies its validated sequence to an in-memory sibling order and writes the final placements in batches. Bundle import writes parent-first nodes and batches its other records, including append-only card revision inserts. The serializer validates each node once before building the response.
 
 The default tests check SQL budgets for the public operations, including a mixed bundle and an Arrange adoption that fills a tight sibling interval, plus transaction rollback for both owner and project scope. Set `INKSTAGE_OUTLINE_BENCHMARK=1` and run `uv run pytest -s tests/isolation/test_outline_bulk_speed.py` from `server/` to include the full-size cases.
+
+## Ordering after review
+
+Batch creation gives undated rows distinct ascending UTC timestamps, ending at the write time. Explicit dates stay intact. When imported records have equal dates and fresh IDs, their IDs preserve the file order used by the repository's tie-break. Bundle tests freeze the clock and round-trip cards, rules, ideas, scene cast, outline links and scene versions. Outline nodes use placement order in the tree. Assist items still use their explicit item position. Adoption and undo keep existing creation times.
+
+An adopted group occupies evenly spaced positions within its gap. A restored node with an old position can land at a different point among nodes added while it was deleted. Later restores can follow that new order. Undo can report an already-kept node as edited if its position matches again. The editor renders the resulting order and keeps the same work and revision history. Placement and portable bundles carry the numeric position keys.

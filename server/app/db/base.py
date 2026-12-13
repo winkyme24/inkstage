@@ -1,4 +1,5 @@
-from datetime import UTC, datetime
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 from sqlalchemy import MetaData, Uuid
@@ -21,6 +22,17 @@ class Base(DeclarativeBase):
 
 def utc_now() -> datetime:
     return datetime.now(UTC)
+
+
+def ordered_uuids(count: int) -> list[UUID]:
+    """Keep input order when created_at ties and the imported IDs are new."""
+    return sorted(uuid4() for _ in range(count))
+
+
+def batch_created_times(count: int) -> Iterator[datetime]:
+    # End at the current time so an immediate export can be imported again.
+    now = utc_now()
+    return (now - timedelta(microseconds=offset) for offset in range(count - 1, -1, -1))
 
 
 class RecordMixin:

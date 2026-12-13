@@ -413,7 +413,7 @@ class OutlineStore:
             values.append(
                 {
                     **node_values(row.data),
-                    "created_at": row.created_at or utc_now(),
+                    "created_at": row.created_at,
                     "id": row.id,
                     "parent_id": row.parent_id,
                     "position": row.position,
