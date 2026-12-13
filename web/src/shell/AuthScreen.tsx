@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, fieldErrors } from "../api/errors";
+import { WarningMark } from "../shared/WarningMark";
 import styles from "./AuthScreen.module.css";
 
 const loginFields = ["email", "password"] as const;
@@ -79,80 +80,90 @@ export function AuthScreen({ mode, submit, signOut }: AuthScreenProps) {
   }
 
   return (
-    <section className={styles.panel}>
-      <h1>{login ? t("auth:signIn") : t("auth:changePassword")}</h1>
-      {!login && <p>{t("auth:passwordHint")}</p>}
-      <form
-        ref={form}
-        className={styles.form}
-        noValidate
-        onSubmit={(event) => void onSubmit(event)}
-        onCompositionStart={() => {
-          composing.current = true;
-        }}
-        onCompositionEnd={() => {
-          composing.current = false;
-        }}
-        onKeyDown={(event) => {
-          if (
-            event.key === "Enter" &&
-            (composing.current ||
-              event.nativeEvent.isComposing ||
-              event.keyCode === 229)
-          ) {
-            event.preventDefault();
-          }
-        }}
-      >
-        <label htmlFor={first}>
-          {login ? t("auth:email") : t("auth:currentPassword")}
-        </label>
-        <input
-          id={first}
-          name={first}
-          type={login ? "email" : "password"}
-          autoComplete={login ? "username" : "current-password"}
-          required
-          aria-invalid={Boolean(fields[first])}
-          aria-describedby={fields[first] ? first + "-error" : undefined}
-        />
-        {fields[first] && (
-          <p id={first + "-error"} role="alert">
-            {fields[first]}
-          </p>
-        )}
-        <label htmlFor={second}>
-          {login ? t("auth:password") : t("auth:newPassword")}
-        </label>
-        <input
-          id={second}
-          name={second}
-          type="password"
-          autoComplete={login ? "current-password" : "new-password"}
-          required
-          aria-invalid={Boolean(fields[second])}
-          aria-describedby={fields[second] ? second + "-error" : undefined}
-        />
-        {fields[second] && (
-          <p id={second + "-error"} role="alert">
-            {fields[second]}
-          </p>
-        )}
-        {error && Object.keys(fields).length === 0 && (
-          <p role="alert">{error.message}</p>
-        )}
-        {failures >= 2 && <p>{t("auth:lockHint")}</p>}
-        <div className={styles.actions}>
-          <button type="submit" aria-disabled={pending}>
-            {pending
-              ? t("auth:submitting")
-              : login
-                ? t("auth:signIn")
-                : t("auth:changePassword")}
-          </button>
-          {signOut}
+    <div className={styles.setup}>
+      <section className={styles.panel}>
+        <div className={styles.intro}>
+          <h1>{login ? t("auth:signIn") : t("auth:changePassword")}</h1>
+          {!login && <p>{t("auth:passwordHint")}</p>}
+          <img className={styles.art} src="/assets/lighthouse.svg" alt="" />
         </div>
-      </form>
-    </section>
+        <form
+          ref={form}
+          className={styles.form}
+          noValidate
+          onSubmit={(event) => void onSubmit(event)}
+          onCompositionStart={() => {
+            composing.current = true;
+          }}
+          onCompositionEnd={() => {
+            composing.current = false;
+          }}
+          onKeyDown={(event) => {
+            if (
+              event.key === "Enter" &&
+              (composing.current ||
+                event.nativeEvent.isComposing ||
+                event.keyCode === 229)
+            ) {
+              event.preventDefault();
+            }
+          }}
+        >
+          <label htmlFor={first}>
+            {login ? t("auth:email") : t("auth:currentPassword")}
+          </label>
+          <input
+            id={first}
+            name={first}
+            type={login ? "email" : "password"}
+            autoComplete={login ? "username" : "current-password"}
+            required
+            aria-invalid={Boolean(fields[first])}
+            aria-describedby={fields[first] ? first + "-error" : undefined}
+          />
+          {fields[first] && (
+            <p id={first + "-error"} role="alert">
+              <WarningMark />
+              {fields[first]}
+            </p>
+          )}
+          <label htmlFor={second}>
+            {login ? t("auth:password") : t("auth:newPassword")}
+          </label>
+          <input
+            id={second}
+            name={second}
+            type="password"
+            autoComplete={login ? "current-password" : "new-password"}
+            required
+            aria-invalid={Boolean(fields[second])}
+            aria-describedby={fields[second] ? second + "-error" : undefined}
+          />
+          {fields[second] && (
+            <p id={second + "-error"} role="alert">
+              <WarningMark />
+              {fields[second]}
+            </p>
+          )}
+          {error && Object.keys(fields).length === 0 && (
+            <p role="alert">
+              <WarningMark />
+              {error.message}
+            </p>
+          )}
+          {failures >= 2 && <p>{t("auth:lockHint")}</p>}
+          <div className={styles.actions}>
+            {signOut}
+            <button type="submit" aria-disabled={pending}>
+              {pending
+                ? t("auth:submitting")
+                : login
+                  ? t("auth:signIn")
+                  : t("auth:changePassword")}
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>
   );
 }
