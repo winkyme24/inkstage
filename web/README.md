@@ -62,56 +62,67 @@ The build expands these into standard media queries.
 
 ## Drafts for editors
 
-Import `getDraftStore` and `registerDraftWriter` from `src/shared/draft-store.ts`.
-Follow these rules for every editor.
+Use `useDraftedRecord` from `src/shared/useDraftedRecord.ts` for a record editor.
+Await `getDraftStore()` and load the record before mounting the editor. Key the
+editor by the resource ID so changing records closes the previous editor.
+Use a stable scope that includes the account, project, resource and record IDs.
 
-- **A.** Await `getDraftStore()` before accepting input. Register a writer only
-  for an editor that already saves automatically. Sign-out lists manual-save
-  drafts and asks whether to keep them for the next sign-in.
-- **B.** Pass only fields the author changed to
-  `store.write(scope, revision, title, changedFields)`, on every keystroke.
-  Use the signed-in account ID, project ID, resource and resource ID in scope.
-- **C.** Send the loaded revision on each versioned write. Pass `0` for a
-  resource without a revision. A zero revision gives no conflict protection.
-- **D.** After a failed save, pause automatic saving and show that pause next
-  to Save. A definite server refusal allows another edit to resume it. An
-  unknown outcome requires the author to reload the resource and decide when
-  to save again.
-- **E.** Use `store.save(draft, write)` and allow one save at a time per editor.
-  Return the confirmed revision from the callback and registered writer for
-  versioned resources. The store clears that exact snapshot and rebases any
-  later edits without replacing their text. Existing unversioned callbacks
-  can continue to return nothing.
-- **F.** Use `store.discard(draft)` only for an explicit author discard, check
-  the result, and keep the text visible if storage refuses the removal.
-- **G.** Pass prose as one field per document or prose input. Conflict resolution
-  saves or discards an entire edited field.
-- **H.** Show a local-storage failure if `store.write()` returns `stored: false`.
-  Keep accepting changes in memory while the store vetoes reload.
-- **I.** Use `DraftDialog` when a dialog edits text. Cancel, Escape and the close
-  button ask whether to keep editing or discard unsaved changes. Discard
-  removes this dialog's draft. Leaving or reloading the page keeps it for
-  recovery, and sign-out lists it for the author to decide.
+- Supply the current `record`, a `fields` projection, the `revision` accessor,
+  a `title` for draft listings, and a pure `merge` for applying a confirmed
+  snapshot received from another editor. Supply `load` for a fresh read and
+  `write(draft, current?)` to send just the changed fields and the loaded
+  revision or the confirmed conflict revision. Return the confirmed record.
+  Use `onSaved` to invalidate the resource and its list. Map validation errors
+  through `errorFields` and display them beside the corresponding controls.
+- Bind inputs to `values` and call `update` on each change. Spread `fieldEvents`
+  on the fields container for focus and composition handling. Point
+  `discardButton` at the discard control and bind its blur to
+  `resumeAfterDiscardFocus`. Pass fields that should save immediately via
+  `immediate`. The hook handles the pause timer and editor close.
+- Use `stage({})` to persist a deliberately added empty row under a stable
+  local ID before it has any values. Include that row among the drafts when
+  reconstructing a list. Use `stage(changes)` for edits involving several
+  fields at once. One prose document is one field, including long documents.
+- For an explicit-save dialog pass `automatic: false`. Call `save()` on Save
+  and close after it returns true. Route Escape, Cancel and outside dismissal
+  through `requestCancel()`. If it returns false, consult `confirmCancel` and
+  use `ConfirmDraftDiscard` to ask before discarding. A pending write cannot
+  be discarded. Explicit-save drafts also skip the sign-out flush.
+- For automatically saved records, register a writer in the route module so
+  sign-out can save eligible drafts after an editor has closed. Writers
+  return the confirmed revision. Pass revision zero for an unversioned
+  resource. An unknown unversioned outcome cannot be retried unless
+  `reviewUnknown` confirms what happened or establishes that retry is safe.
+- Render `status`, `errors` and `stored`. If local storage refuses a write,
+  keep the editor usable and show that the text is only in memory. Show
+  `conflict` with the shared conflict dialog. For versioned writes, pass the
+  current record to `save(true, current)` to keep the edited fields at that
+  revision. Keep-current may use `discard(current)`. If prose must archive
+  the losing side on the server, run the archive operation as the
+  `save(true, current, writeResolution)` callback and return the record the
+  server confirmed. A callback failure keeps the local draft.
+- Use `DraftRecovery` with the hook's candidates and recovery actions.
+  Opening another window's draft makes a copy. Discarding a closed source
+  requires confirmation and repeats the ownership and exact-version checks
+  at the time of removal. Browsers that cannot prove ownership can still
+  offer recovery. Their foreign drafts remain available.
 
-List candidates with `store.list(accountId, scope)`. Restore drafts from this
-tab as unsaved input, using the store's order. Opening another window's draft
-means copying its fields through `store.write()` in the current tab. Subscribe
-with `store.subscribe(listener, scope)` so an open editor sees a confirmed save
-even when sign-out or an earlier editor made the request. A `remote` event
-reports only the scope and revision. Reload the resource and call
-`store.acknowledge(snapshot, revision)` only when every edited field matches
-what the server has now. Do the same after an unknown outcome with an exact
-match. A failed or missing read leaves the draft in place.
+The hook listens for store events. `written` reports a new local draft,
+`storage` reports a change in durability, and `failed` supplies the draft
+that remains. `saved` reports the submitted snapshot and, when there is
+newer input, its previous version and the rebased current snapshot.
+`remote` supplies a revision hint. The hook reads the record and acknowledges
+an exact match before clearing its own draft. This also reconciles a lost
+answer when a later read confirms the submitted fields.
 
-| Event                                               | What is stored afterwards                                                                      | What the author sees                                                                                                 |
-| --------------------------------------------------- | ---------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| Type or reopen a node                               | One latest draft for the resource in this tab. Older-format copies can still be opened.        | The newest text returns after reopening or reloading.                                                                |
-| Copy a draft from another window or duplicate a tab | Each open editor keeps its own copy. Saving or discarding the copy cannot remove the original. | The other editor keeps its text. It can reconcile a confirmed save after checking the server.                        |
-| Save succeeds while more text is typed              | The saved snapshot is cleared. New text stays in the current draft at the confirmed revision.  | Saved text is reflected in the editor and newer input stays unsaved.                                                 |
-| Save fails or the answer is unknown                 | The latest text stays. A definite refusal allows another edit to resume saving.                | The failure stays visible when moving away. An unknown outcome requires checking the resource before trying again.   |
-| Explicit discard                                    | This editor's exact snapshot is removed if storage permits.                                    | The current server text returns. A failed removal leaves the draft visible.                                          |
-| Storage refuses a write                             | The latest text remains in memory.                                                             | The editor says it was not saved and vetoes reload while the text only exists in memory.                             |
-| Sign out, or return from the sign-out dialog        | This tab tries its registered writers for eligible drafts. Unconfirmed drafts are kept.        | A successful write clears the matching editor immediately. Unstored text prompts the author to keep the window open. |
+| Event                                     | What is stored afterwards                                                                         | What the author sees                                                                       |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Type, navigate away or reopen             | The latest edits are stored at each input. An eligible draft is sent on blur, close or reopen.    | The outline marks unsent drafts, including those of closed nodes.                          |
+| Confirm a save while more text is typed   | The store removes the confirmed snapshot and rebases the newer changes.                           | Later typing remains visible and unsaved until its own confirmation.                       |
+| Save is refused or its outcome is unknown | The latest text is kept. A definite validation refusal permits a later change to resume autosave. | An unknown outcome pauses autosave and requires checking before retrying.                  |
+| Save a copy from another window           | A confirmed save removes the exact source only if its owning window is closed.                    | A live editor keeps its own text. Once a closed source is removed it is no longer offered. |
+| Discard or cancel                         | Only the chosen draft is removed after explicit intent.                                           | A failed removal leaves its text available.                                                |
+| Refuse local storage                      | The latest text stays in memory.                                                                  | The editor shows the failure and the page vetoes reload.                                   |
 
 ## Browser smoke tests
 
