@@ -165,6 +165,7 @@ it("keeps the model text through randomized edits, conflicts and window changes 
           operation === 2 &&
           draft &&
           !draft.failed &&
+          !draft.retryRequired &&
           !slot.pending &&
           slot.signedIn
         ) {
@@ -228,7 +229,7 @@ it("keeps the model text through randomized edits, conflicts and window changes 
       for (const window of slots) {
         expect(
           own(window.store)?.fields.body,
-          `seed ${seed}, step ${step}, ${window.store.tabId}`,
+          `seed ${seed}, step ${step}, operation ${operation}, ${window.store.tabId}`,
         ).toBe(window.body);
         expect(window.store.list("another-account", scope)).toEqual([]);
         if (window.signedIn && window.body !== undefined)
@@ -286,6 +287,26 @@ it("keeps a staged empty record through cancel and skips explicit drafts at sign
   expect(write).toHaveBeenCalledTimes(1);
   expect(own(store)).toBeUndefined();
   reopened.unmount();
+});
+
+it("does not repeat an unversioned write whose outcome is unknown", async () => {
+  await initializeI18n("en");
+  const record = { body: "", revision: 0 };
+  const store = new DraftStore("current", backingStorage()().storage);
+  const write = vi.fn(async () => {
+    throw new ApiError(0, "network", "Unknown");
+  });
+  const view = editor(store, async () => record, write, record);
+  act(() =>
+    view.result.current.update("body", "Unsure whether this was saved."),
+  );
+  await act(async () => expect(await view.result.current.save()).toBe(false));
+  await act(async () => expect(await view.result.current.save()).toBe(false));
+  expect(write).toHaveBeenCalledTimes(1);
+  expect(view.result.current.values.body).toBe(
+    "Unsure whether this was saved.",
+  );
+  view.unmount();
 });
 
 it("keeps live or changed source drafts and removes an unchanged closed source after confirmation", async () => {

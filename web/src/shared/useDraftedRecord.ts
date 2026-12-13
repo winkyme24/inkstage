@@ -84,7 +84,12 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
   const [stored, setStored] = useState(() => !draft || store.isStored(draft));
   const [status, setStatus] = useState<SaveStatus>(
     draft?.retryRequired || draft?.failed
-      ? { state: "failed", reason: t("drafts:autosavePaused") }
+      ? {
+          state: "failed",
+          reason: draft.retryRequired
+            ? t("drafts:checkUnknown")
+            : t("drafts:autosavePaused"),
+        }
       : draft
         ? { state: "unsaved" }
         : { state: "idle" },
@@ -145,7 +150,12 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
           current.current = failed;
           setDraft(failed);
           setStored(store.isStored(failed));
-          setStatus({ state: "failed", reason: t("drafts:autosavePaused") });
+          setStatus({
+            state: "failed",
+            reason: failed.retryRequired
+              ? t("drafts:checkUnknown")
+              : t("drafts:autosavePaused"),
+          });
           autoBlocked.current = true;
           resumeOnEdit.current = !failed.retryRequired;
           return;
@@ -452,7 +462,7 @@ export function useDraftedRecord<Fields extends DraftFields, RecordType>({
     setStored(restored.stored);
     setStatus(
       candidate.retryRequired
-        ? { state: "failed", reason: t("drafts:autosavePaused") }
+        ? { state: "failed", reason: t("drafts:checkUnknown") }
         : { state: "unsaved" },
     );
     autoBlocked.current = true;

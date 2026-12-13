@@ -1,8 +1,6 @@
 import { expect, it, vi } from "vitest";
 import type { Api } from "../src/api/client";
-import { ApiError } from "../src/api/errors";
 import { DraftStore, registerDraftWriter } from "../src/shared/draft-store";
-import type { Draft } from "../src/shared/draft-store";
 
 const scope = {
   accountId: "sample-account",
