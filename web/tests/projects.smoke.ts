@@ -44,7 +44,7 @@ test("uses the project and account screens against the SQLite-backed server", as
     .first()
     .click();
   await expect(
-    page.getByRole("button", { name: "Paper Observatory" }),
+    page.getByRole("button", { name: "Paper Observatory", exact: true }),
   ).toBeVisible();
 
   await page.setViewportSize({ width: 1920, height: 1080 });
@@ -56,7 +56,7 @@ test("uses the project and account screens against the SQLite-backed server", as
   await rename.getByLabel("Project name").fill("Distant Lantern");
   await rename.getByRole("button", { name: "Save" }).press("Enter");
   await expect(
-    page.getByRole("button", { name: "Distant Lantern" }),
+    page.getByRole("button", { name: "Distant Lantern", exact: true }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Delete Distant Lantern" }).click();
   const deletion = page.getByRole("dialog", { name: "Delete Distant Lantern" });
@@ -82,7 +82,7 @@ test("uses the project and account screens against the SQLite-backed server", as
     .getByRole("button", { name: "Restore", exact: true })
     .press("Enter");
   await expect(
-    page.getByRole("button", { name: "Distant Lantern" }),
+    page.getByRole("button", { name: "Distant Lantern", exact: true }),
   ).toBeVisible();
 
   await page.getByRole("link", { name: "Account", exact: true }).click();
@@ -96,7 +96,7 @@ test("uses the project and account screens against the SQLite-backed server", as
 
   await page.getByRole("link", { name: "项目", exact: true }).click();
   await expect(
-    page.getByRole("button", { name: "Distant Lantern" }),
+    page.getByRole("button", { name: "Distant Lantern", exact: true }),
   ).toBeVisible();
   await picture(page, "zh-1920-projects");
   await page.setViewportSize({ width: 1366, height: 768 });
@@ -127,7 +127,9 @@ test("uses the project and account screens against the SQLite-backed server", as
   await expect(result.getByText(/窗边的雨.*22222222/u)).toBeVisible();
   await picture(page, "zh-1366-import-result");
   await result.getByRole("button", { name: "返回项目列表" }).press("Enter");
-  await expect(page.getByRole("button", { name: "雨声记录" })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "雨声记录", exact: true }),
+  ).toBeVisible();
 
   await page.getByRole("link", { name: "账号", exact: true }).press("Enter");
   await picture(page, "zh-1366-account");

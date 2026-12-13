@@ -3,6 +3,8 @@ import "@testing-library/jest-dom/vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
+import type { DefaultBodyType, PathParams } from "msw";
+import { File as NodeFile } from "node:buffer";
 import { expect, it, vi } from "vitest";
 import type { components } from "../src/api/schema";
 import { lastOpenedProject, rememberProject } from "../src/shell/last-project";
@@ -24,6 +26,13 @@ type Project = components["schemas"]["ProjectOutput"];
 type ListedProject = Project | components["schemas"]["DeletedProjectOutput"];
 type ImportResult = components["schemas"]["ImportResult"];
 const endpoint = url("/api/projects");
+
+function projectFile(contents = "{}") {
+  // MSW's Request reads Node Blob data, whereas jsdom's File is a DOM wrapper.
+  return new NodeFile([contents], "example.json", {
+    type: "application/json",
+  }) as unknown as File;
+}
 
 registerShellRoute({
   path: "/p/:project",
@@ -50,7 +59,7 @@ it("keeps the loading frame and illustrates the empty list", async () => {
   expect(
     await screen.findByRole("heading", { name: "Projects" }),
   ).toBeVisible();
-  expect(screen.getByRole("status", { name: "Loading" })).toBeVisible();
+  expect(screen.getByRole("status", { name: /^Loading/u })).toBeVisible();
   respond();
   expect(
     await screen.findByRole("heading", { name: "No projects yet" }),
@@ -102,15 +111,18 @@ it("retries a failed load and shows exactly ten projects before the last page", 
 it("preserves typed input on create failure and sends it to the outline after success", async () => {
   const create = vi.fn();
   server.use(
-    http.post(endpoint, async ({ request }) => {
-      create(await request.json());
-      return create.mock.calls.length === 1
-        ? error(422, "validation_failed", "Name rejected")
-        : HttpResponse.json<Project>(
-            { ...project, name: "Quiet harbor" },
-            { status: 201 },
-          );
-    }),
+    http.post<PathParams, DefaultBodyType, DefaultBodyType>(
+      endpoint,
+      async ({ request }) => {
+        create(await request.json());
+        return create.mock.calls.length === 1
+          ? error(422, "validation_failed", "Name rejected")
+          : HttpResponse.json<Project>(
+              { ...project, name: "Quiet harbor" },
+              { status: 201 },
+            );
+      },
+    ),
     http.get(url(`/api/projects/${project.id}`), () =>
       HttpResponse.json<Project>(project),
     ),
@@ -234,7 +246,7 @@ it.each([
       await screen.findByRole("button", { name: "Import project file" }),
     );
     const dialog = screen.getByRole("dialog");
-    const file = new File(["{}"], "example.json", { type: "application/json" });
+    const file = projectFile();
     const input =
       within(dialog).getByLabelText<HTMLInputElement>("Project file");
     await user.upload(input, file);
@@ -280,7 +292,7 @@ it("shows import counts and dropped references and refreshes the project list", 
   const dialog = screen.getByRole("dialog");
   await user.upload(
     within(dialog).getByLabelText("Project file"),
-    new File(["{}"], "example.json", { type: "application/json" }),
+    projectFile(),
   );
   await user.type(
     within(dialog).getByRole("textbox", { name: "Project name (optional)" }),
@@ -308,15 +320,18 @@ it("applies account language only on a successful save and reuses the password r
   let accept = false;
   const patch = vi.fn();
   server.use(
-    http.patch(url("/api/me"), async ({ request }) => {
-      patch(await request.json());
-      return accept
-        ? HttpResponse.json<components["schemas"]["UserOutput"]>({
-            ...account,
-            locale: "zh-CN",
-          })
-        : error(500, "internal_error", "Could not save language");
-    }),
+    http.patch<PathParams, DefaultBodyType, DefaultBodyType>(
+      url("/api/me"),
+      async ({ request }) => {
+        patch(await request.json());
+        return accept
+          ? HttpResponse.json<components["schemas"]["UserOutput"]>({
+              ...account,
+              locale: "zh-CN",
+            })
+          : error(500, "internal_error", "Could not save language");
+      },
+    ),
   );
   const { container, language } = await renderWithProviders({
     path: "/me/account",

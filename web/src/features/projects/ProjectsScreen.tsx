@@ -85,6 +85,7 @@ function ProjectList({
     return {
       id: project.id,
       title: project.name,
+      language: project.writing_language,
       stamp: Array.from(project.name.trim())[0]?.toLocaleUpperCase(),
       meta: (
         <>
@@ -107,7 +108,7 @@ function ProjectList({
   const failure = list.error && visibleError(list.error);
   return (
     <>
-      {(rows.length > 0 || failure) && (
+      {toolbar && (rows.length > 0 || failure) && (
         <div className={styles.toolbar}>{toolbar}</div>
       )}
       {failure && (

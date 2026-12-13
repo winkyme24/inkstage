@@ -19,11 +19,13 @@ type Close = () => void;
 function FormActions({
   form,
   busy,
+  disabled,
   label,
   close,
 }: {
   form: string;
   busy: boolean;
+  disabled?: boolean;
   label: string;
   close: Close;
 }) {
@@ -37,7 +39,7 @@ function FormActions({
         type="submit"
         form={form}
         className={styles.primary}
-        disabled={busy}
+        disabled={busy || disabled}
       >
         {busy ? t("patterns:saving") : label}
       </button>
@@ -234,6 +236,7 @@ export function ProjectImportDialog({
           <FormActions
             form={id}
             busy={form.busy}
+            disabled={!file}
             label={t("projects:import")}
             close={close}
           />
@@ -245,6 +248,7 @@ export function ProjectImportDialog({
       ) : (
         <form
           id={id}
+          noValidate
           className={styles.dialogForm}
           {...form.composition}
           onSubmit={form.submit(upload)}
