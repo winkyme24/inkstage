@@ -9,7 +9,7 @@
 ## Scope
 
 1. Add `deleted=true` to the project, entity, idea and rule collections. The filter returns restorable records only, with deletion times, newest deletion first and existing offset/limit paging. Entity search and kind filters also apply to trash. Idea trash includes both statuses by default and supports the existing filters.
-2. Add `POST …/{id}/restore` to all four resources. Restore the same row and return its live representation. Repeating a successful restoration returns 404. Access to child resources, including trash, requires a live project. Deleting and restoring a project changes only the project row, so its previously live children return and their own tombstones remain deleted.
+2. Add `POST …/{id}/restore` to all four resources. Restore the same row and return its live representation. Repeating a successful restoration returns 404. Access to child resources, including trash, requires a live project. Child deletion flags stay in place when a project is deleted or restored. Deleting a project interrupts pending assist runs so a late result cannot add children after the deletion.
 3. Restoring a card appends a revision using the existing snapshot format. Preserve its saved references and resolve unavailable targets as missing. Recheck the live parent chain when restoring a place and reject a cycle without restoring the place or adding a revision.
 4. Keep cards removed by adoption undo out of the trash. Undo removes only untouched, unreferenced adopted cards. Recovering those cards here could duplicate a card on readoption. A card explicitly deleted by the author remains recoverable. Its new revision protects the restored card during a later adoption undo, and its live references participate in the undo's existing checks.
 
