@@ -70,7 +70,6 @@ export function CardEditor({
   const [saving, setSaving] = useState(false);
   const pending = useRef(false);
   const composing = useRef(false);
-  const adopted = useRef<Draft | undefined>(undefined);
   const [blocked, setBlocked] = useState(Boolean(draft?.retryRequired));
   const [error, setError] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -139,12 +138,10 @@ export function CardEditor({
     setError("");
     setErrors({});
     setControlsRemoved(false);
-    adopted.current = undefined;
   }
 
   function confirmed(next: Card, snapshot: Draft) {
     const live = current.current;
-    if (adopted.current) store.discard(adopted.current);
     if (!live || live.version === snapshot.version) {
       accept(next);
       setSavedNotice(true);
@@ -262,7 +259,6 @@ export function CardEditor({
   }, [draft, creating, blocked, saving]);
 
   function openDraft(candidate: Draft) {
-    if (candidate.tabId !== store.tabId) adopted.current = candidate;
     publish(
       store.write(scope, candidate.revision, candidate.title, candidate.fields)
         .draft,
@@ -275,7 +271,6 @@ export function CardEditor({
 
   function discard(next = card) {
     if (current.current) store.discard(current.current);
-    if (adopted.current) store.discard(adopted.current);
     accept(next);
   }
 
