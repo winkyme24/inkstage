@@ -765,7 +765,7 @@ def test_book_sequence_recovers_300_headings_in_each_style(
     assert report.figures.difference == 0
 
 
-@pytest.mark.parametrize("separator", [" ", "：", ""])
+@pytest.mark.parametrize("separator", [" ", "：", "，", ""])
 def test_300_chapters_with_missing_repeated_swapped_and_misprinted_numbers(separator):
     numbers = list(range(1, 302))
     numbers.remove(31)

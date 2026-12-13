@@ -35,6 +35,7 @@ NUMBERED = re.compile(rf"^(?:第[{NUM}]+[章回]|Chapter\s+[0-9]+)", re.IGNORECA
 SPECIAL = re.compile(rf"^(?:楔子|引子|序章|序言|序|尾声|后记|番外[{NUM}]*)")
 SECTION = re.compile(rf"^(?:第[{NUM}]+节|[（(][{NUM}]+[）)]|[{NUM}]+、|[0-9]+\.)")
 DELIMITERS = "：:、.．·-—"
+CHAPTER_DELIMITERS = DELIMITERS + "，,｡–－"
 NUMBER_END = "。，,.．｡"
 NUMBER_PROSE = NUMBER_END + "“”‘’「」『』\"'"
 SENTENCE_END = "。．.，,！？!?｡"
@@ -82,7 +83,7 @@ def _literal_heading(text: str, *, styled: bool = False) -> tuple[Heading | None
         if pattern is NUMBERED:
             if len(text) > 40 or "\n" in text or text.endswith(tuple(NUMBER_END)):
                 return None, True
-            if separated:
+            if not rest or rest[0].isspace() or rest[0] in CHAPTER_DELIMITERS:
                 return kind, False
             if any(mark in rest for mark in NUMBER_PROSE) or (
                 match[0].endswith("回") and rest.startswith("合")
