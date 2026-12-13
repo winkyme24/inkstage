@@ -98,7 +98,7 @@ it("hides project header actions on account pages", async () => {
   server.use(http.get(url("/api/projects"), () => HttpResponse.json([])));
   await renderWithProviders({ path: "/projects" });
   expect(
-    await screen.findByRole("heading", { name: "Projects" }),
+    await screen.findByRole("heading", { name: "Project list" }),
   ).toBeVisible();
   expect(
     within(screen.getByRole("banner")).queryByRole("button", {
