@@ -3,7 +3,7 @@ import "@testing-library/jest-dom/vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import type { components } from "../src/api/schema";
 import "../src/features/outline/outline.route";
 import { nodeScope } from "../src/features/outline/outline-data";
@@ -63,20 +63,22 @@ function mockOutline(tree = outline) {
 }
 
 useTestServer();
+afterEach(() => sessionStorage.clear());
 
 it.each(["blur", "close", "reopen"])(
   "sends a waiting edit on %s without another keystroke",
   async (event) => {
     mockOutline();
     const text = "Finish this before moving on.";
+    const store = await getDraftStore();
+    const scope = nodeScope(account.id, project.id, first.id);
     const save = vi.fn(async ({ request }: { request: Request }) => {
       expect(await request.json()).toEqual({ body: text, revision: 1 });
       return HttpResponse.json<Detail>({ ...first, body: text, revision: 2 });
     });
     server.use(http.patch(`${endpoint}/${first.id}`, save));
     if (event === "reopen") {
-      const store = await getDraftStore();
-      store.write(nodeScope(account.id, project.id, first.id), 1, first.title, {
+      store.write(scope, 1, first.title, {
         body: text,
       });
     }
@@ -98,6 +100,7 @@ it.each(["blur", "close", "reopen"])(
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1), {
       timeout: 5000,
     });
+    await waitFor(() => expect(store.list(account.id, scope)).toEqual([]));
   },
 );
 

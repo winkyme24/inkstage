@@ -47,7 +47,7 @@ type DraftEvent =
       previousVersion?: string;
     }
   | { kind: "remote"; draft: Draft; revision: number }
-  | { kind: "failed" | "discarded" | "storage"; draft: Draft };
+  | { kind: "written" | "failed" | "discarded" | "storage"; draft: Draft };
 
 type DraftReceipt = Pick<Draft, "scope" | "tabId" | "revision">;
 
@@ -187,6 +187,7 @@ export class DraftStore {
     const wasVolatile = this.volatile.has(key);
     const stored = this.persist(key, draft);
     if (wasVolatile === stored) this.emit({ kind: "storage", draft });
+    else if (!previous) this.emit({ kind: "written", draft });
     return { draft, stored };
   }
 
