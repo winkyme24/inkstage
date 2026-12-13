@@ -221,6 +221,34 @@ it.each(["Cancel", "Escape", "Close"])(
   },
 );
 
+it("lets a controlled disclosure follow both external selection and activation", async () => {
+  function Controlled() {
+    const [open, setOpen] = useState(false);
+    return (
+      <>
+        <button type="button" onClick={() => setOpen(true)}>
+          Select item
+        </button>
+        <CollapsibleSection title="Item" open={open} onOpenChange={setOpen}>
+          Details
+        </CollapsibleSection>
+      </>
+    );
+  }
+
+  const user = userEvent.setup();
+  await show("en", <Controlled />);
+  const details = screen.getByText("Details").closest("details");
+  expect(details).not.toHaveAttribute("open");
+  await user.click(screen.getByRole("button", { name: "Select item" }));
+  expect(details).toHaveAttribute("open");
+  await user.tab();
+  const summary = details?.querySelector("summary");
+  expect(summary).toHaveFocus();
+  await user.click(summary!);
+  expect(details).not.toHaveAttribute("open");
+});
+
 it("applies compact account and table layouts only when requested", async () => {
   await show(
     "en",
