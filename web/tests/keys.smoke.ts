@@ -121,6 +121,10 @@ for (const sample of [
     await page.reload();
     const edit = page.getByRole("button", { name: sample.edit });
     await expect(edit).toBeVisible();
+    await expect(page.getByRole("columnheader").first()).toHaveCSS(
+      "padding-top",
+      sample.viewport.width === 1366 ? "8px" : "17px",
+    );
     await capture("list");
     await edit.click();
     dialog = page.getByRole("dialog");

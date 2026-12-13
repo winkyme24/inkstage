@@ -145,7 +145,7 @@ it.each(["rejected", "model"] as const)(
       dialog.getByLabelText("Provider preset"),
       "0",
     );
-    expect(dialog.getByText(preset.gaps[0])).toBeVisible();
+    expect(dialog.getByText(preset.gaps[0]!)).toBeVisible();
     await userEvent.type(
       dialog.getByLabelText("API key"),
       "invented-sample-only",
