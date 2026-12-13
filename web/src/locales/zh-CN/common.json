@@ -11,6 +11,8 @@
       "adapted": "已改编",
       "prose_changed": "正文已变更"
     },
+    "FindingGapKind": { "gap": "空缺" },
+    "FindingRuleKind": { "rule": "项目规则" },
     "EstimateSource": {
       "scene_calls": "以往的场景调用",
       "outline_runs": "以往的大纲运行"

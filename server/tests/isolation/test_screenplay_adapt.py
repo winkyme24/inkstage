@@ -365,6 +365,7 @@ async def test_batch_captures_source_and_public_people_without_overwriting_draft
             "aliases": ["Hidden lore alias"],
             "kind": "lore",
             "secret": True,
+            "provenance": "invented",
             "data": {"content": "An invented note."},
         },
     )

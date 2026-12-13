@@ -11,6 +11,8 @@
       "adapted": "Adapted",
       "prose_changed": "Prose changed"
     },
+    "FindingGapKind": { "gap": "Open gap" },
+    "FindingRuleKind": { "rule": "Project rule" },
     "EstimateSource": {
       "scene_calls": "Earlier scene calls",
       "outline_runs": "Earlier outline runs"

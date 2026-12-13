@@ -23,6 +23,7 @@ const spanTools: readonly Run["tool"][] = [
   "bridge",
   "free_question",
   "import_outline",
+  "enrich_cast",
 ];
 
 export function supportsAdoption(tool: Run["tool"]) {
@@ -31,6 +32,7 @@ export function supportsAdoption(tool: Run["tool"]) {
 
 export type Landing =
   | { gap: TreeNode }
+  | { unplaced: true }
   | { parent?: TreeNode; after?: TreeNode; before?: TreeNode };
 
 export function adoptionLanding(
@@ -40,6 +42,9 @@ export function adoptionLanding(
 ): Landing | undefined {
   const selection = selectionFromRun(run.anchor);
   if (!supportsAdoption(run.tool) || run.status !== "succeeded") return;
+  if (selection.kind === "outline" && run.tool === "enrich_cast") {
+    return { unplaced: true };
+  }
   if (selection.kind === "outline" && run.tool !== "import_outline") return;
   if (selection.kind === "node") {
     if (!beatTools.includes(run.tool) && run.tool !== "free_question") return;

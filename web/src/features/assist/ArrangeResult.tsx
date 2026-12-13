@@ -109,6 +109,7 @@ export function ArrangeResult({
     id: string;
     readAt: number;
     elsewhere?: boolean;
+    counts?: ReturnType<typeof orderingCounts>;
   }>();
   const [confirm, setConfirm] = useState(false);
   const [checking, setChecking] = useState(false);
@@ -119,14 +120,23 @@ export function ArrangeResult({
     () => compareOrdering(live, proposals, run.manifest, omitted),
     [live, proposals, run.manifest, omitted],
   );
-  const counts = useMemo(
+  const previewCounts = useMemo(
     () => orderingCounts(preview.placedMoves.values()),
     [preview.placedMoves],
   );
-  useEffect(() => onCounts(item.id, counts), [item.id, counts, onCounts]);
+  const adopted = active.data?.[0];
   const id =
-    active.data?.[0]?.id ??
+    adopted?.id ??
     (active.dataUpdatedAt <= (receipt?.readAt ?? 0) ? receipt?.id : undefined);
+  const counts = adopted
+    ? { pieces: adopted.pieces_placed, gaps: adopted.nodes_created }
+    : ((id ? receipt?.counts : undefined) ??
+      item.ordering_counts ??
+      previewCounts);
+  const { pieces, gaps } = counts;
+  useEffect(() => {
+    if (!id || adopted || receipt?.counts) onCounts(item.id, { pieces, gaps });
+  }, [item.id, pieces, gaps, id, adopted, receipt?.counts, onCounts]);
   const adoptedElsewhere =
     id === receipt?.id ? receipt?.elsewhere : id !== initialAdoptionId;
   const knownChanges = new Set(preview.changed);
@@ -223,7 +233,7 @@ export function ArrangeResult({
           throw new ApiError(0, "unexpected", t("errors:writeOutcomeUnknown"));
       });
       if (!adoptedId) return false as const;
-      setReceipt({ id: adoptedId, readAt: Date.now() });
+      setReceipt({ id: adoptedId, readAt: Date.now(), counts: previewCounts });
       setConfirm(false);
       void refreshAdoption(cache, projectId);
     } catch (failure) {
