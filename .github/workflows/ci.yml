@@ -86,6 +86,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Check generated API files
         run: |
+          git ls-files --error-unmatch -- src/api/openapi.json src/api/schema.d.ts
           pnpm export:api
           pnpm gen:api
           git diff --exit-code -- src/api/openapi.json src/api/schema.d.ts
