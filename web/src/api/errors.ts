@@ -86,6 +86,13 @@ export function fieldErrors(
       continue;
     const field = entry.field.replace(/^body\./u, "");
     if (!fields.includes(field) || messages[field]) continue;
+    if (
+      field === "new_password" &&
+      (entry.type === "too_short" || entry.type === "string_too_short")
+    ) {
+      messages[field] = language.t("auth:newPasswordTooShort");
+      continue;
+    }
     const key = lookup(validationKeys, "errors:validation.", entry.type);
     messages[field] = key
       ? language.getFixedT(language.language)(key)

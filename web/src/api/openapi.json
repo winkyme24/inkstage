@@ -5421,6 +5421,14 @@
                 "type": "null"
               }
             ]
+          },
+          "unplaced_elsewhere_node_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Unplaced Elsewhere Node Ids",
+            "type": "array"
           }
         },
         "required": [
@@ -5491,6 +5499,14 @@
               "type": "string"
             },
             "title": "Removed Node Ids",
+            "type": "array"
+          },
+          "unplaced_elsewhere_node_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Unplaced Elsewhere Node Ids",
             "type": "array"
           },
           "unplaced_node_ids": {

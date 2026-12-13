@@ -5,7 +5,6 @@ import socket
 import sqlite3
 import subprocess
 import sys
-import time
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from datetime import UTC, datetime, timedelta
@@ -18,7 +17,7 @@ import pytest
 from app import launch_backup
 from app.launch_config import configure
 from app.launch_files import open_private
-from tests.test_launch import _START, _database
+from tests.test_launch import _START, _database, _ready_instance
 from tests.test_launch import home as home
 
 _MAIN = """
@@ -85,23 +84,9 @@ def _running(home: Path, public: str, *args: str, answer: str = "") -> Iterator[
                 assert process.stdin is not None
                 process.stdin.write(answer)
                 process.stdin.flush()
-            deadline = time.monotonic() + 70
-            with httpx.Client(base_url=public, trust_env=False, timeout=0.5) as client:
-                while time.monotonic() < deadline and process.poll() is None:
-                    try:
-                        if (
-                            client.get("/api/health").status_code == 200
-                            and (home / "config" / "launch.lock").is_file()
-                        ):
-                            break
-                    except httpx.HTTPError:
-                        pass
-                    time.sleep(0.1)
-                else:
-                    log.seek(0)
-                    pytest.fail(f"The real launcher did not become ready: {log.read()}")
+            _ready_instance(home / "config" / "launch.lock", public, process)
             yield
-            process.communicate("stop\n", timeout=10)
+            process.communicate("stop\n", timeout=30)
             assert process.returncode == 0
         finally:
             if process.poll() is None:

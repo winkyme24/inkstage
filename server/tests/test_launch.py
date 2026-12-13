@@ -10,7 +10,7 @@ import subprocess
 import sys
 import time
 import tomllib
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import closing, suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -85,7 +85,10 @@ def test_master_key_cases(
     assert configure().settings.master_keys == original
     assert original not in capsys.readouterr().out
     assert config.database
-    config.database.touch()
+    database = _database(config)
+    with closing(sqlite3.connect(database)) as connection, connection:
+        connection.execute("CREATE TABLE sample_work (value TEXT)")
+        connection.execute("INSERT INTO sample_work VALUES ('invented')")
     path.unlink()
     other = configure().settings.master_keys
     assert other and other != original
@@ -97,6 +100,14 @@ def test_master_key_cases(
         configure()
     with open_private(path) as stream:
         assert stream.read() == b"invalid"
+    saved_key = path.rename(path.with_suffix(".saved"))
+    replacement = configure().settings.master_keys
+    assert replacement and replacement not in {original, other}
+    assert saved_key.read_bytes() == b"invalid"
+    with closing(sqlite3.connect(database)) as connection:
+        assert connection.execute("SELECT value FROM sample_work").fetchall() == [
+            ("invented",)
+        ]
 
     supplied = generate_master_key()
     monkeypatch.setenv("INKSTAGE_MASTER_KEYS", supplied)
@@ -386,14 +397,39 @@ sys.exit(main(["start"]))
 """
 
 
-def _wait(check: Any) -> Any:
-    limit = time.monotonic() + 45
+def _wait[T](
+    description: str, check: Callable[[], T | None], *processes: subprocess.Popen[str]
+) -> T:
+    # Windows can take substantially longer to import and migrate under load.
+    # Healthy children finish each wait as soon as the requested state is visible.
+    timeout = 240 if sys.platform == "win32" else 70
+    limit = time.monotonic() + timeout
     while time.monotonic() < limit:
+        exits = [process.poll() for process in processes]
+        if all(code is not None for code in exits):
+            pytest.fail(f"Launcher exited before {description}. Exit codes: {exits}")
         value = check()
-        if value:
+        if value is not None:
             return value
-        time.sleep(0.05)
-    pytest.fail("The launcher did not reach its expected state")
+        time.sleep(0.1)
+    pytest.fail(f"Launcher did not reach {description} within {timeout} seconds")
+
+
+def _ready_instance(
+    lock: Path, public: str, *processes: subprocess.Popen[str]
+) -> Instance:
+    pids = {process.pid for process in processes}
+    with httpx.Client(base_url=public, trust_env=False, timeout=2) as client:
+
+        def check() -> Instance | None:
+            state = launch_server._read_instance(lock)
+            if state is not None and state.pid in pids:
+                with suppress(httpx.HTTPError):
+                    if client.get("/api/health").status_code == 200:
+                        return state
+            return None
+
+        return _wait("HTTP readiness and instance publication", check, *processes)
 
 
 def test_simultaneous_starts_setup_and_restart(
@@ -434,7 +470,7 @@ def test_simultaneous_starts_setup_and_restart(
         return process
 
     def stop(process: subprocess.Popen[str]) -> str:
-        process.communicate("stop\n", timeout=6)
+        process.communicate("stop\n", timeout=30)
         assert process.returncode == 0
         assert not lock.exists()
         return processes[process].read_text("utf-8")
@@ -443,20 +479,12 @@ def test_simultaneous_starts_setup_and_restart(
         lock.write_text('{"pid": 4}', encoding="ascii")
         first, second = spawn(), spawn()
 
-        def initial_instance() -> Instance | None:
-            if all(process.poll() is not None for process in (first, second)):
-                pytest.fail(
-                    "Both launchers exited before startup. "
-                    f"Exit codes were {first.returncode} and {second.returncode}."
-                )
-            return launch_server._read_instance(lock)
-
-        instance = _wait(initial_instance)
+        instance = _ready_instance(lock, public, first, second)
         assert instance.setup_token and len(instance.setup_token) == 43
         primary, duplicate = (
             (first, second) if instance.pid == first.pid else (second, first)
         )
-        duplicate.communicate(timeout=20)
+        duplicate.communicate(timeout=90)
         duplicate_output = processes[duplicate].read_text("utf-8")
         assert duplicate.returncode == 0
         fragment = hashlib.sha256(f"token={instance.setup_token}".encode()).hexdigest()
@@ -476,7 +504,7 @@ def test_simultaneous_starts_setup_and_restart(
         assert instance.setup_token not in output
 
         restarted = spawn()
-        next_instance = _wait(lambda: launch_server._read_instance(lock))
+        next_instance = _ready_instance(lock, public, restarted)
         assert (
             next_instance.setup_token
             and next_instance.setup_token != instance.setup_token
@@ -495,18 +523,18 @@ def test_simultaneous_starts_setup_and_restart(
             assert signup.status_code in {200, 201}
             assert client.get("/api/meta").json()["setup_required"] is False
 
-        def token_cleared() -> bool:
+        def token_cleared() -> Instance | None:
             state = launch_server._read_instance(lock)
-            return state is not None and state.setup_token is None
+            return state if state is not None and state.setup_token is None else None
 
-        _wait(token_cleared)
+        _wait("setup token removal", token_cleared, restarted)
         output = stop(restarted)
         assert next_instance.setup_token not in output
         reset_value = secrets.token_urlsafe(16)
         monkeypatch.setattr("app.launch.getpass.getpass", lambda _: reset_value)
         assert launch.main(["reset-password"]) == 0
         migrated = spawn()
-        ready = _wait(lambda: launch_server._read_instance(lock))
+        ready = _ready_instance(lock, public, migrated)
         assert ready.setup_token is None
         with httpx.Client(base_url=public, trust_env=False) as client:
             assert (

@@ -121,7 +121,7 @@ def check_context(
     ):
         raise AppError("assist.not_adoptable", 409)
     nearby = surroundings(anchor, ordered, nodes, tool=tool)
-    current = {str(node.id): node.revision for node in nodes}
+    current = {str(node.id): node.effective_revision for node in nodes}
     anchors = {
         str(identifier)
         for identifier in (
@@ -294,7 +294,7 @@ async def adopt_nodes(
         if anchor.node_id is None:
             raise invalid_field("body.fix_anchor", "assist_anchor_shape")
         anchored = await store.get(anchor.node_id)
-        state_before, revision_before = anchored.state, anchored.revision
+        state_before, revision_before = anchored.state, anchored.effective_revision
         if state_before == "open" or state_before == "rough":
             fixed = await store.update(anchored.id, OutlinePatch(state="fixed"))
             effects.anchor_fix = AnchorFixed(
@@ -305,7 +305,7 @@ async def adopt_nodes(
             )
         else:
             effects.anchor_fix = AnchorAlreadyFixed(
-                node_id=anchored.id, revision_after=anchored.revision
+                node_id=anchored.id, revision_after=anchored.effective_revision
             )
 
     unplaced = run.tool == "enrich_cast" and anchor.kind == "outline"
