@@ -5,18 +5,44 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
+from pydantic import HttpUrl
 from sqlalchemy.exc import OperationalError
 
 from app.cli import main
+from app.core.config import Settings
 from app.core.errors import AppError
 from app.db.session import get_session
+from app.main import create_app
 from app.services.assist.tools import TOOLS
 
 
 async def test_health(client: AsyncClient) -> None:
     response = await client.get("/api/health")
     assert response.status_code == 200
+    assert response.headers["x-content-type-options"] == "nosniff"
     assert response.json() == {"status": "ok", "database": "ok"}
+
+
+@pytest.mark.parametrize("matches", [False, True])
+async def test_public_url_configuration_warnings(
+    settings: Settings, caplog: pytest.LogCaptureFixture, matches: bool
+) -> None:
+    settings.public_url = HttpUrl("https://inkstage.example")
+    settings.allowed_origins = ("https://inkstage.example",) if matches else ()
+    settings.cookie_secure = matches
+    app = create_app(settings)
+    async with app.router.lifespan_context(app):
+        pass
+    messages = [
+        record.message for record in caplog.records if record.name == "app.main"
+    ]
+    assert (
+        any("INKSTAGE_ALLOWED_ORIGINS" in message for message in messages)
+        is not matches
+    )
+    assert (
+        any("INKSTAGE_COOKIE_SECURE" in message for message in messages) is not matches
+    )
 
 
 async def test_health_database_failure(app: FastAPI, client: AsyncClient) -> None:
@@ -31,6 +57,7 @@ async def test_health_database_failure(app: FastAPI, client: AsyncClient) -> Non
     app.dependency_overrides[get_session] = broken_session
     response = await client.get("/api/health")
     assert response.status_code == 503
+    assert response.headers["x-content-type-options"] == "nosniff"
     assert response.json() == {
         "error": {
             "code": "database_unavailable",

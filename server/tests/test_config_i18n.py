@@ -90,7 +90,7 @@ def test_settings_error_hides_secret_inputs(monkeypatch: pytest.MonkeyPatch) -> 
         assert secret[-20:] not in message
 
 
-@pytest.mark.parametrize("token", ["", "z" * 31])
+@pytest.mark.parametrize("token", ["z", "z" * 31])
 def test_short_setup_token_invalid_at_startup(
     token: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -133,6 +133,20 @@ def test_explicit_public_url_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setenv("INKSTAGE_ALLOWED_ORIGINS", "[]")
     assert Settings(_env_file=None).allowed_origins == ()
+
+
+def test_empty_environment_uses_public_url_defaults(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for name in ("PUBLIC_URL", "ALLOWED_ORIGINS", "COOKIE_SECURE", "SETUP_TOKEN"):
+        monkeypatch.setenv(f"INKSTAGE_{name}", "")
+    configured = Settings(_env_file=None)
+    assert configured.public_origin is None
+    assert configured.setup_token is None
+    monkeypatch.setenv("INKSTAGE_PUBLIC_URL", "http://inkstage.example")
+    configured = Settings(_env_file=None)
+    assert configured.allowed_origins == ("http://inkstage.example",)
+    assert configured.cookie_secure is False
 
 
 @pytest.mark.parametrize(
