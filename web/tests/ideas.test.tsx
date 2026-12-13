@@ -2,6 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import { QueryClient } from "@tanstack/react-query";
 import {
+  act,
   createEvent,
   fireEvent,
   screen,
@@ -11,10 +12,15 @@ import {
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterEach, expect, it, vi } from "vitest";
+import { createApi } from "../src/api/client";
 import type { components } from "../src/api/schema";
 import "../src/features/ideas/ideas.route";
+import { captureResource } from "../src/features/ideas/idea-drafts";
+import { initializeI18n } from "../src/locales/i18n";
+import { DraftStore, getDraftStore } from "../src/shared/draft-store";
 import { registerShellRoute } from "../src/shell/routes";
 import {
+  account,
   accessible,
   error,
   mockProject,
@@ -60,6 +66,41 @@ function list(data: Idea[] = [idea]) {
     ),
   );
 }
+
+it("clears a saved capture after a background write and keeps its source draft", async () => {
+  list([]);
+  const save = vi.fn();
+  server.use(
+    http.post(ideasUrl, async ({ request }) => {
+      save(await request.json());
+      return HttpResponse.json(idea, { status: 201 });
+    }),
+  );
+  const other = new DraftStore("another-window", localStorage);
+  const scope = {
+    accountId: account.id,
+    projectId: project.id,
+    resource: captureResource,
+    resourceId: "page",
+  };
+  const source = other.write(scope, 0, "Capture an idea", {
+    text: idea.text,
+  }).draft;
+  await renderWithProviders({ path });
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Open draft" }),
+  );
+  const input = screen.getByRole("textbox", { name: "New idea" });
+  expect(input).toHaveValue(idea.text);
+  const store = await getDraftStore();
+  const api = createApi(await initializeI18n("en"), () => {});
+  await act(async () => {
+    await store.flush(account.id, api);
+  });
+  expect(save).toHaveBeenCalledOnce();
+  expect(input).toHaveValue("");
+  expect(other.list(account.id, scope)).toEqual([source]);
+});
 
 it("keeps the screen frame while loading, offers retry, and shows the empty state", async () => {
   list([]);

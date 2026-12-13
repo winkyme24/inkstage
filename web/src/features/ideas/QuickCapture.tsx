@@ -110,12 +110,11 @@ function CaptureForm({
       {save.isPending ? t("patterns:saving") : t("patterns:save")}
     </PrimaryAction>
   );
-  const message =
-    failure && !textError
-      ? failure.message
-      : !save.isPending && !save.isError && draft.draft?.retryRequired
-        ? t("ideas:checkLastSave")
-        : undefined;
+  let message = failure && !textError ? failure.message : undefined;
+  if (!save.isPending && !save.isError) {
+    if (draft.draft?.retryRequired) message = t("ideas:checkLastSave");
+    else if (draft.draft?.failed) message = t("drafts:autosavePaused");
+  }
   const count = Array.from(text).length;
   const form = (
     <form

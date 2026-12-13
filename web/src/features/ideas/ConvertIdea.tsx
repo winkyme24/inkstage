@@ -112,15 +112,18 @@ function ConversionForm({
         draft.write({ ...value, step: "update" });
         void refreshOutline();
       }
-      if (choice !== idea.status) {
-        await api.PATCH("/api/projects/{project_id}/ideas/{idea_id}", {
-          params: { path: { project_id: id, idea_id: idea.id } },
-          body: { status: choice },
-        });
-      }
+      const snapshot =
+        draft.current.current ?? draft.write({ ...value, step: "update" });
+      await draft.save(snapshot, async () => {
+        if (choice !== idea.status) {
+          await api.PATCH("/api/projects/{project_id}/ideas/{idea_id}", {
+            params: { path: { project_id: id, idea_id: idea.id } },
+            body: { status: choice },
+          });
+        }
+      });
     },
     onSuccess() {
-      draft.clear();
       close(false);
       saved();
     },

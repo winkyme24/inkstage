@@ -182,6 +182,9 @@ function EditForm({
         {failure && !Object.keys(errors).length && (
           <Notice tone="warning">{failure.message}</Notice>
         )}
+        {!save.isPending && !save.isError && draft.draft?.failed && (
+          <Notice tone="warning">{t("drafts:autosavePaused")}</Notice>
+        )}
       </form>
     </Dialog>
   );

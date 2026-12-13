@@ -7,7 +7,7 @@ import { getDraftStore, registerDraftWriter } from "../../shared/draft-store";
 import type { Draft, DraftFields, DraftStore } from "../../shared/draft-store";
 import { useProject } from "../../shell/project-context";
 import { useSignedInUser } from "../../shell/user-context";
-import { hasDraftText, ideaTextLimit } from "./idea-helpers";
+import { hasDraftText, ideaTextLimit, useRefreshIdeas } from "./idea-helpers";
 
 export const captureResource = "idea-capture";
 export const editResource = "idea-edit";
@@ -44,6 +44,9 @@ export function useIdeaDraft<T extends DraftFields>(
 ) {
   const { id: projectId } = useProject();
   const { id: accountId } = useSignedInUser();
+  const refresh = useRefreshIdeas();
+  const refreshCurrent = useRef(refresh);
+  refreshCurrent.current = refresh;
   const scope = { accountId, projectId, resource, resourceId };
   const list = () => store.list(accountId, scope) as Draft<T>[];
   const [draft, setDraft] = useState(() =>
@@ -53,8 +56,45 @@ export function useIdeaDraft<T extends DraftFields>(
     list().filter((record) => record.tabId !== store.tabId),
   );
   const current = useRef(draft);
-  const imported = useRef<Draft<T> | undefined>(undefined);
+  const saving = useRef(false);
   const [stored, setStored] = useState(() => !draft || store.isStored(draft));
+
+  useEffect(() => {
+    const scope = { accountId, projectId, resource, resourceId };
+    function refreshCandidates() {
+      const candidates = store.list(accountId, scope) as Draft<T>[];
+      setOthers(candidates.filter((entry) => entry.tabId !== store.tabId));
+    }
+    const unsubscribe = store.subscribe((event) => {
+      const own = current.current;
+      if (!own || event.draft.tabId !== store.tabId) return;
+      if (event.kind === "saved") {
+        if (
+          event.draft.version !== own.version &&
+          event.previousVersion !== own.version
+        )
+          return;
+        const next = event.current as Draft<T> | undefined;
+        current.current = next;
+        setDraft(next);
+        setStored(!next || store.isStored(next));
+        if (!saving.current) void refreshCurrent.current();
+      } else if (
+        event.kind === "failed" &&
+        event.draft.version === own.version
+      ) {
+        const failed = event.draft as Draft<T>;
+        current.current = failed;
+        setDraft(failed);
+        setStored(store.isStored(failed));
+      }
+    }, scope);
+    window.addEventListener("storage", refreshCandidates);
+    return () => {
+      unsubscribe();
+      window.removeEventListener("storage", refreshCandidates);
+    };
+  }, [accountId, projectId, resource, resourceId, store]);
 
   function write(fields: T) {
     const result = store.write<T>(scope, 0, title, fields);
@@ -65,34 +105,22 @@ export function useIdeaDraft<T extends DraftFields>(
   }
 
   function clear() {
-    if (current.current) store.discard(current.current);
+    if (current.current && !store.discard(current.current)) {
+      setStored(false);
+      return;
+    }
     current.current = undefined;
     setDraft(undefined);
     setStored(true);
   }
 
   async function save(snapshot: Draft<T>, send: () => Promise<void>) {
+    saving.current = true;
     try {
       await store.save(snapshot, send);
-    } catch (error) {
-      const retry = list().find(
-        (entry) => entry.version === current.current?.version,
-      );
-      if (retry) {
-        current.current = retry;
-        setDraft(retry);
-        setStored(store.isStored(retry));
-      }
-      throw error;
+    } finally {
+      saving.current = false;
     }
-    if (current.current?.version === snapshot.version) clear();
-    if (imported.current && store.discard(imported.current)) {
-      const version = imported.current.version;
-      setOthers((previous) =>
-        previous.filter((entry) => entry.version !== version),
-      );
-    }
-    imported.current = undefined;
   }
 
   return {
@@ -104,7 +132,6 @@ export function useIdeaDraft<T extends DraftFields>(
     clear,
     save,
     open(other: Draft<T>, fallback: T) {
-      imported.current = other;
       write({ ...fallback, ...other.fields });
     },
   };
