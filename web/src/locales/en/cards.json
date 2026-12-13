@@ -59,7 +59,7 @@
   "controlsRemoved": "Unsupported control characters were removed.",
   "history": "Version history",
   "discardDraft": "Discard draft",
-  "finishRows": "Choose a target for each named relation and give each extra value a field name.",
+  "finishRows": "Choose a target for each named relation and give each extra value a unique field name.",
   "draftNotStored": "The draft could not be kept on this device. Save or copy it before leaving the card.",
   "openDraft": "Open draft",
   "earlierWindow": "There is an unsaved draft from another window.",

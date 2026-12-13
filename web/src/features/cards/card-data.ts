@@ -37,13 +37,18 @@ export function clean(value: string) {
 }
 
 export function incompleteRows(fields: Partial<DraftFields>) {
+  const names = new Set<string>();
   return (
     rows(fields["data.relations"]).some(
       ({ entity_id, label }) => !entity_id && string(label).trim(),
     ) ||
-    rows(fields["data.extra_fields"]).some(
-      ({ key, value }) => !string(key).trim() && string(value).trim(),
-    )
+    rows(fields["data.extra_fields"]).some(({ key, value }) => {
+      const name = string(key);
+      if (!name.trim()) return Boolean(string(value).trim());
+      if (names.has(name)) return true;
+      names.add(name);
+      return false;
+    })
   );
 }
 
@@ -210,7 +215,9 @@ export async function saveCard(
   revision = draft.revision,
 ) {
   if (incompleteRows(draft.fields))
-    throw new Error("A relation or extra field is incomplete.");
+    throw new Error(
+      "A relation or extra field needs a target or a unique name.",
+    );
   if (!Object.keys(draft.fields).some((field) => field !== "note"))
     throw new Error("A revision note needs a card change.");
   const { projectId, resourceId } = draft.scope;

@@ -5,6 +5,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { expect, it, vi } from "vitest";
 import type { components } from "../src/api/schema";
+import { incompleteRows } from "../src/features/cards/card-data";
 import "../src/features/cards/cards.route";
 import {
   accessible,
@@ -46,6 +47,17 @@ const lookout: Card = {
 };
 
 useTestServer();
+
+it("keeps both extra values in the draft when their field names collide", () => {
+  expect(
+    incompleteRows({
+      "data.extra_fields": [
+        { key: "Keepsake", value: "Copper bell" },
+        { key: "Keepsake", value: "Glass bead" },
+      ],
+    }),
+  ).toBe(true);
+});
 
 function lists(cards: Card[] = [pilot, lookout]) {
   return http.get(url(collection), ({ request }) => {
