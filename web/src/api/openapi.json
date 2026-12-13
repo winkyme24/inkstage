@@ -6218,19 +6218,14 @@
             }
           },
           {
+            "description": "Defaults to all in the trash.",
             "in": "query",
             "name": "status",
             "required": false,
             "schema": {
-              "anyOf": [
-                {
-                  "$ref": "#/components/schemas/StatusFilter"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Status"
+              "$ref": "#/components/schemas/StatusFilter",
+              "default": "loose",
+              "description": "Defaults to all in the trash."
             }
           },
           {

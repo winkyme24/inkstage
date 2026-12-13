@@ -3462,7 +3462,8 @@ export interface operations {
     list_ideas_api_projects__project_id__ideas_get: {
         parameters: {
             query?: {
-                status?: components["schemas"]["StatusFilter"] | null;
+                /** @description Defaults to all in the trash. */
+                status?: components["schemas"]["StatusFilter"];
                 tag?: components["schemas"]["Tag"][] | null;
                 q?: string;
                 offset?: number;

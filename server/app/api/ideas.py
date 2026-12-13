@@ -67,8 +67,11 @@ WriteStore = Annotated[IdeaStore, Depends(write_store, scope="function")]
 
 @router.get("")
 async def list_ideas(
+    request: Request,
     store: ReadStore,
-    status: StatusFilter | None = None,
+    status: Annotated[
+        StatusFilter, Query(description="Defaults to all in the trash.")
+    ] = "loose",
     tag: Annotated[list[Tag] | None, Query()] = None,
     q: Annotated[UserText, Query(max_length=4000)] = "",
     offset: Offset = 0,
@@ -76,10 +79,12 @@ async def list_ideas(
     deleted: bool = False,
 ) -> list[DeletedIdeaOutput | IdeaOutput]:
     output = DeletedIdeaOutput if deleted else IdeaOutput
+    if deleted and "status" not in request.query_params:
+        status = "all"
     return [
         output.model_validate(row)
         for row in await store.list_ideas(
-            status or ("all" if deleted else "loose"),
+            status,
             tag or [],
             q,
             offset,
