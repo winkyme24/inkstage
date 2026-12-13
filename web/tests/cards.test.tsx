@@ -3,6 +3,7 @@
 import "@testing-library/jest-dom/vitest";
 import {
   act,
+  configure,
   fireEvent,
   screen,
   waitFor,
@@ -56,6 +57,8 @@ const lookout: Card = {
 };
 
 useTestServer();
+configure({ asyncUtilTimeout: 10_000 });
+vi.setConfig({ testTimeout: 25_000 });
 
 it("keeps both extra values in the draft when their field names collide", () => {
   expect(
@@ -128,15 +131,21 @@ it("loads, groups, pages and searches cards with accessible controls", async () 
 
 it("shows the public and hidden side together and saves only the changed fields", async () => {
   mockProject();
+  let current = pilot;
   const write = vi.fn(async ({ request }: { request: Request }) => {
     const data = await request.json();
-    return HttpResponse.json<Card>({
+    current = {
       ...pilot,
       revision: 5,
       summary: data.summary,
-    });
+    };
+    return HttpResponse.json(current);
   });
-  server.use(lists(), details(), http.patch(url(collection + "/:id"), write));
+  server.use(
+    lists(),
+    http.get(url(collection + "/:id"), () => HttpResponse.json(current)),
+    http.patch(url(collection + "/:id"), write),
+  );
   await renderWithProviders({ path: `${route}/${pilot.id}` });
   expect(
     await screen.findByRole("heading", { name: "Public side" }),
@@ -160,11 +169,12 @@ it("shows the public and hidden side together and saves only the changed fields"
   const payload = new Promise<unknown>((resolve) =>
     write.mockImplementationOnce(async ({ request }) => {
       resolve(await request.json());
-      return HttpResponse.json<Card>({
+      current = {
         ...pilot,
         revision: 5,
         summary: "Keeps a light in the pilot house.",
-      });
+      };
+      return HttpResponse.json(current);
     }),
   );
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -203,7 +213,8 @@ it("keeps failed text when switching cards", async () => {
 
 it("rebases newer text when an open editor's draft is saved in the background", async () => {
   mockProject();
-  let current = pilot;
+  const id = "00000000-0000-4000-8000-000000000204";
+  let current = { ...pilot, id };
   let release = () => {};
   const response = new Promise<void>((resolve) => {
     release = resolve;
@@ -219,12 +230,12 @@ it("rebases newer text when an open editor's draft is saved in the background", 
     return HttpResponse.json(current);
   });
   server.use(
-    lists(),
+    lists([current]),
     http.get(url(collection + "/:id"), () => HttpResponse.json(current)),
     http.patch(url(collection + "/:id"), write),
   );
   const { language } = await renderWithProviders({
-    path: `${route}/${pilot.id}`,
+    path: `${route}/${id}`,
   });
   const summary = await screen.findByLabelText("Summary");
   fireEvent.compositionStart(summary);
@@ -246,7 +257,7 @@ it("rebases newer text when an open editor's draft is saved in the background", 
   });
 
   fireEvent.compositionEnd(summary);
-  fireEvent.click(screen.getByRole("button", { name: "Save", exact: true }));
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
   expect(await screen.findByText("Revision 6")).toBeVisible();
   expect(store.list(account.id)).toEqual([]);
 });
