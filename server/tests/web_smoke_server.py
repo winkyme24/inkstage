@@ -3,6 +3,7 @@
 import asyncio
 import os
 import socket
+from importlib import import_module
 from tempfile import TemporaryDirectory
 
 import uvicorn
@@ -12,12 +13,17 @@ from alembic.config import Config
 from app.cli import execute, parser
 from app.core.config import SERVER_DIR, Settings
 from app.core.crypto import generate_master_key
+from tests.adoption_smoke_fixture import AdoptionSmokeAdapter
 
 
 class SmokeServer(uvicorn.Server):
     async def startup(self, sockets: list[socket.socket] | None = None) -> None:
         await super().startup(sockets)
         if self.started:
+            # Browser tests never reach any provider, even if they start a real run.
+            import_module("app.main").app.state.ai.adapters = {
+                "anthropic": AdoptionSmokeAdapter(),
+            }
             print(
                 f"Inkstage smoke ready at {os.environ['INKSTAGE_PUBLIC_URL']}",
                 flush=True,

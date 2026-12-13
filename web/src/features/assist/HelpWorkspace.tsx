@@ -21,6 +21,7 @@ import { runKeys } from "./keys";
 import { type RunEntry, type Tool, useToolCatalogue } from "./queries";
 import { outlineIndex, selectionContext } from "./selectionContext";
 import { StartTool } from "./StartTool";
+import { Adoptions } from "./Adoptions";
 import { RunPane, RunCost, RunStatus } from "./RunPane";
 import styles from "./Help.module.css";
 
@@ -151,7 +152,9 @@ function ToolMenu({
             }}
           >
             <span id={descriptionId + tool.tool + "-name"}>
-              {t(`common:codes.ToolCode.${tool.tool}`)}
+              {tool.tool === "import_outline"
+                ? t("assist:pasteOutline")
+                : t(`common:codes.ToolCode.${tool.tool}`)}
             </span>
             <small id={descriptionId + tool.tool}>
               {reason ?? summaries[tool.tool]}
@@ -368,9 +371,10 @@ export function HelpWorkspace({
   const index = useMemo(() => outlineIndex(outline), [outline]);
   const run = params.get("run");
   const view = params.get("help");
-  const tools = useToolCatalogue(!run && view !== "history");
-  const entries =
-    tools.data?.filter(({ tool }) => tool !== "import_outline") ?? [];
+  const tools = useToolCatalogue(
+    !run && view !== "history" && view !== "adoptions",
+  );
+  const entries = tools.data ?? [];
   const tool = entries.find((entry) => entry.tool === params.get("tool"));
   const reasonFor = useToolReason();
   const scopeTitle =
@@ -389,17 +393,30 @@ export function HelpWorkspace({
         const next = anchor
           ? writeOutlineSelection(current, anchor)
           : new URLSearchParams(current);
-        for (const key of ["help", "run", "tool", "page"]) next.delete(key);
+        for (const key of ["help", "run", "tool", "page", "adoption"])
+          next.delete(key);
         if (panel === "run" && value) next.set("run", value);
         else if (panel) {
           next.set("help", panel);
           if (panel === "start" && value) next.set("tool", value);
+          if (panel === "adoptions" && value) next.set("adoption", value);
         }
         return next;
       },
       { preventScrollReset: true },
     );
   }
+  if (view === "adoptions")
+    return (
+      <Adoptions
+        projectId={projectId}
+        selected={params.get("adoption")}
+        index={index}
+        language={language}
+        open={(id) => navigate("adoptions", id)}
+        back={() => navigate("tools")}
+      />
+    );
   if (run)
     return (
       <RunPane
@@ -411,6 +428,8 @@ export function HelpWorkspace({
         back={() => navigate("history")}
         outline={() => navigate()}
         start={(tool, anchor) => navigate("start", tool, anchor)}
+        adoptions={() => navigate("adoptions")}
+        openAdoption={(id) => navigate("adoptions", id)}
         selectNode={(nodeId) =>
           setParams(
             (current) =>
@@ -433,6 +452,13 @@ export function HelpWorkspace({
           {title}
         </h1>
         <nav className={styles.links} aria-label={t("assist:help")}>
+          <button
+            type="button"
+            className={styles.quiet}
+            onClick={() => navigate("adoptions")}
+          >
+            {t("assist:adoptionHistory")}
+          </button>
           {!history &&
             !tool &&
             selection.kind === "span" &&

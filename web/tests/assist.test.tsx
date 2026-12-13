@@ -51,6 +51,9 @@ function mount() {
     ),
     http.get(outlinePath + "/" + node.id, () => HttpResponse.json(node)),
     http.get(toolsPath, () => HttpResponse.json(tools)),
+    http.get(url("/api/projects/" + project.id + "/assist/adoptions"), () =>
+      HttpResponse.json<Schema["AdoptionEntry"][]>([]),
+    ),
   );
 }
 
@@ -95,8 +98,8 @@ it("shows blocked tools with reasons and starts an explicitly requested tool", a
     }),
   ).toHaveAttribute("aria-disabled", "true");
   expect(
-    within(menu).queryByRole("button", { name: /paste an outline/i }),
-  ).toBeNull();
+    within(menu).getByRole("button", { name: /paste an outline/i }),
+  ).toHaveAttribute("aria-disabled", "true");
   await accessible(container);
   const first = within(menu).getAllByRole("button")[0]!;
   first.focus();
@@ -167,7 +170,9 @@ it("loads an open run, shows all reasons, and leaves the note when its save fail
   ]) {
     expect(screen.getAllByText(text)[0]).toBeVisible();
   }
-  expect(screen.queryByRole("button", { name: /^adopt/i })).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: "Adopt", exact: true }),
+  ).toBeNull();
   const input = screen.getByRole("textbox", { name: "Note" });
   await waitFor(() => expect(input).toBeEnabled());
   await user.type(input, "Ask about the watchman.");
@@ -406,7 +411,16 @@ it.each(viewCases)(
     });
     server.use(http.get(runsPath + "/" + run.id, () => HttpResponse.json(run)));
     await renderWithProviders({ path: root + "?run=" + run.id });
-    expect(await screen.findByText(text)).toBeVisible();
-    expect(screen.queryByRole("button", { name: /^adopt/i })).toBeNull();
+    if (tool === "import_outline") {
+      expect(await screen.findByDisplayValue(text)).toBeVisible();
+      expect(
+        screen.getByRole("button", { name: "Adopt", exact: true }),
+      ).toBeEnabled();
+    } else {
+      expect(await screen.findByText(text)).toBeVisible();
+      expect(
+        screen.queryByRole("button", { name: "Adopt", exact: true }),
+      ).toBeNull();
+    }
   },
 );

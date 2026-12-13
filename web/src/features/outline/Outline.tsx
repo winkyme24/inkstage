@@ -367,9 +367,18 @@ export function Outline() {
           title={t("outline:empty")}
           description={t("outline:emptyHelp")}
           actions={
-            <PrimaryAction onClick={() => setAdding(true)}>
-              {t("outline:addFirst")}
-            </PrimaryAction>
+            <>
+              <PrimaryAction
+                onClick={() =>
+                  setParams({ help: "start", tool: "import_outline" })
+                }
+              >
+                {t("assist:pasteOutline")}
+              </PrimaryAction>
+              <QuietAction onClick={() => setAdding(true)}>
+                {t("outline:addFirst")}
+              </QuietAction>
+            </>
           }
         />
       );

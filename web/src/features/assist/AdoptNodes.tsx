@@ -1,0 +1,349 @@
+import { useState } from "react";
+import type { ReactNode } from "react";
+import { useQueries } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
+import { ApiError } from "../../api/errors";
+import { QuietAction } from "../../shared/Actions";
+import { Field } from "../../shared/Fields";
+import type { CardPickerSelection } from "../../shared/CardPicker";
+import { ErrorState, LoadingState } from "../../shared/RegionStates";
+import { useApi } from "../../shell/api-context";
+import type { AdoptionNode, NodeIndex } from "./adoption-data";
+import { assistCardKeys } from "./keys";
+import { ChooseCards } from "./StartTool";
+import styles from "./Adoption.module.css";
+
+export type DraftNode = {
+  key: string;
+  title: string;
+  body: string;
+  purpose: string;
+  state: AdoptionNode["state"];
+  pinned: boolean;
+  cards: (CardPickerSelection | { id: string })[];
+  names: string[];
+  children: DraftNode[];
+};
+
+export function draftNodes(
+  nodes: AdoptionNode[],
+  index: NodeIndex,
+  path = "",
+): DraftNode[] {
+  const cards = new Map(
+    [...index.values()].flatMap(({ entities }) =>
+      (entities ?? []).map((entity) => [entity.id, entity] as const),
+    ),
+  );
+  function prepare(items: AdoptionNode[], prefix: string): DraftNode[] {
+    return items.map((node, position) => {
+      const key = prefix + position;
+      return {
+        key,
+        title: node.title,
+        body: node.body ?? "",
+        purpose: node.purpose ?? "",
+        state: node.state,
+        pinned: node.pinned ?? false,
+        names: node.entity_names ?? [],
+        cards: (node.entity_ids ?? []).map<DraftNode["cards"][number]>((id) => {
+          const record = cards.get(id);
+          if (!record) return { id };
+          return "missing" in record
+            ? { id, missing: true }
+            : { id, name: record.name, kind: record.kind };
+        }),
+        children: prepare(node.children ?? [], key + "."),
+      };
+    });
+  }
+  return prepare(nodes, path);
+}
+
+export function adoptionNodes(nodes: DraftNode[]): AdoptionNode[] {
+  return nodes.map(
+    ({ title, body, purpose, state, pinned, cards, children }) => ({
+      title: title.trim(),
+      body: body || null,
+      purpose: purpose || null,
+      state,
+      pinned,
+      entity_ids: cards.map(({ id }) => id),
+      children: adoptionNodes(children),
+    }),
+  );
+}
+
+export function nodeCount(nodes: DraftNode[]): number {
+  return nodes.reduce((count, node) => count + 1 + nodeCount(node.children), 0);
+}
+
+export function validNodes(nodes: DraftNode[]): boolean {
+  return nodes.every(
+    ({ title, body, purpose, children }) =>
+      Boolean(title.trim()) &&
+      Array.from(title.trim()).length <= 200 &&
+      Array.from(body).length <= 4_000 &&
+      Array.from(purpose).length <= 1_000 &&
+      validNodes(children),
+  );
+}
+
+export function AdoptNodes({
+  nodes,
+  originals,
+  projectId,
+  language,
+  change,
+  showTitles,
+}: {
+  nodes: DraftNode[];
+  originals: DraftNode[];
+  projectId: string;
+  language: string;
+  change: (nodes: DraftNode[]) => void;
+  showTitles: boolean;
+}) {
+  const { t } = useTranslation();
+  function move(position: number, to: number) {
+    const updated = [...nodes];
+    const item = updated[position];
+    if (!item) return;
+    updated.splice(position, 1);
+    updated.splice(to, 0, item);
+    change(updated);
+  }
+  return (
+    <ol className={styles.nodes}>
+      {nodes.map((node, position) => {
+        const original = originals.find(({ key }) => key === node.key);
+        const changed =
+          !!original &&
+          (original.title !== node.title ||
+            original.body !== node.body ||
+            original.purpose !== node.purpose ||
+            original.state !== node.state ||
+            original.pinned !== node.pinned ||
+            original.cards.map(({ id }) => id).join() !==
+              node.cards.map(({ id }) => id).join());
+        function update(fields: Partial<DraftNode>) {
+          change(
+            nodes.map((entry) =>
+              entry.key === node.key ? { ...node, ...fields } : entry,
+            ),
+          );
+        }
+        return (
+          <li key={node.key} className={styles.node}>
+            <span aria-hidden="true" className={styles.number}>
+              {String(position + 1).padStart(2, "0")}
+            </span>
+            <div>
+              <NodeFields
+                node={node}
+                language={language}
+                changed={changed}
+                projectId={projectId}
+                update={update}
+                showTitle={showTitles}
+              >
+                <div className={styles.nodeActions}>
+                  {position > 0 && (
+                    <QuietAction onClick={() => move(position, position - 1)}>
+                      {t("assist:moveNodeUp")}
+                    </QuietAction>
+                  )}
+                  {position < nodes.length - 1 && (
+                    <QuietAction onClick={() => move(position, position + 1)}>
+                      {t("assist:moveNodeDown")}
+                    </QuietAction>
+                  )}
+                  <QuietAction
+                    destructive
+                    onClick={() =>
+                      change(nodes.filter(({ key }) => key !== node.key))
+                    }
+                  >
+                    {t("assist:removeDraftNode")}
+                  </QuietAction>
+                </div>
+              </NodeFields>
+              {node.children.length > 0 && (
+                <AdoptNodes
+                  nodes={node.children}
+                  originals={original?.children ?? []}
+                  projectId={projectId}
+                  language={language}
+                  showTitles={showTitles}
+                  change={(children) => update({ children })}
+                />
+              )}
+            </div>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function NodeFields({
+  node,
+  language,
+  changed,
+  projectId,
+  update,
+  showTitle,
+  children,
+}: {
+  node: DraftNode;
+  language: string;
+  changed: boolean;
+  projectId: string;
+  update: (fields: Partial<DraftNode>) => void;
+  showTitle: boolean;
+  children: ReactNode;
+}) {
+  const { t } = useTranslation();
+  const api = useApi();
+  const [cardsOpen, setCardsOpen] = useState(false);
+  const unresolved = node.cards.filter(
+    (card) => !("kind" in card) && !("missing" in card),
+  );
+  const records = useQueries({
+    queries: cardsOpen
+      ? unresolved.map(({ id }) => ({
+          queryKey: assistCardKeys.detail(projectId, id),
+          retry: false,
+          queryFn: async ({
+            signal,
+          }: {
+            signal: AbortSignal;
+          }): Promise<CardPickerSelection> => {
+            try {
+              const { data } = await api.GET(
+                "/api/projects/{project_id}/entities/{entity_id}",
+                {
+                  params: { path: { project_id: projectId, entity_id: id } },
+                  signal,
+                },
+              );
+              if (data) return { id, kind: data.kind, name: data.name };
+            } catch (failure) {
+              if (!(failure instanceof ApiError && failure.status === 404))
+                throw failure;
+            }
+            return { id, missing: true };
+          },
+        }))
+      : [],
+  });
+  const loadError = records.find(({ isError }) => isError);
+  const selected = node.cards.flatMap<CardPickerSelection>((card) => {
+    if ("kind" in card || "missing" in card)
+      return [card as CardPickerSelection];
+    const record = records[unresolved.indexOf(card)]?.data;
+    return record ? [record] : [];
+  });
+  const title = (
+    <Field
+      label={t("assist:draftNodeTitle")}
+      variant="compact"
+      control={(props) => (
+        <input
+          {...props}
+          lang={language}
+          value={node.title}
+          onChange={(event) => update({ title: event.target.value })}
+        />
+      )}
+    />
+  );
+  return (
+    <>
+      {showTitle && title}
+      <Field
+        label={t("assist:draftNodeBody", { title: node.title })}
+        variant="compact"
+        className={changed ? styles.changedNode : styles.nodeBody}
+        control={(props) => (
+          <textarea
+            {...props}
+            lang={language}
+            rows={2}
+            value={node.body}
+            onChange={(event) => update({ body: event.target.value })}
+          />
+        )}
+      />
+      {changed && (
+        <p className={styles.edited}>{t("assist:draftNodeEdited")}</p>
+      )}
+      <details className={styles.nodeDetails}>
+        <summary>{t("assist:draftNodeDetails")}</summary>
+        {!showTitle && title}
+        <Field
+          label={t("assist:purpose")}
+          variant="compact"
+          control={(props) => (
+            <textarea
+              {...props}
+              rows={2}
+              lang={language}
+              value={node.purpose}
+              onChange={(event) => update({ purpose: event.target.value })}
+            />
+          )}
+        />
+        <div className={styles.nodeActions}>
+          <label>
+            {t("assist:draftNodeState")}{" "}
+            <select
+              value={node.state}
+              onChange={(event) => {
+                const state = event.target.value;
+                if (state === "rough" || state === "fixed" || state === "open")
+                  update({ state });
+              }}
+            >
+              <option value="rough">{t("common:codes.State.rough")}</option>
+              <option value="fixed">{t("common:codes.State.fixed")}</option>
+              <option value="open">{t("common:codes.State.open")}</option>
+            </select>
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              checked={node.pinned}
+              onChange={(event) => update({ pinned: event.target.checked })}
+            />{" "}
+            {t("assist:draftNodePin")}
+          </label>
+        </div>
+        {node.names.length > 0 && (
+          <p>
+            {t("assist:suggestedCardNames", { names: node.names.join("、") })}
+          </p>
+        )}
+        <details onToggle={(event) => setCardsOpen(event.currentTarget.open)}>
+          <summary>{t("assist:cards")}</summary>
+          {cardsOpen &&
+            (loadError ? (
+              <ErrorState
+                message={loadError.error?.message ?? t("errors:unexpected")}
+                retry={() => void loadError.refetch()}
+              />
+            ) : records.some(({ isPending }) => isPending) ? (
+              <LoadingState />
+            ) : (
+              <ChooseCards
+                projectId={projectId}
+                selected={selected}
+                change={(cards) => update({ cards })}
+              />
+            ))}
+        </details>
+        {children}
+      </details>
+    </>
+  );
+}

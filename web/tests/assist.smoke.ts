@@ -25,7 +25,7 @@ const sample = {
     instruction:
       "Keep the crossing short. Let the crew hear the bell before they see the keeper.",
     running: "Running",
-    proposals: "Proposed nodes",
+    proposals: "1 node to write into the outline",
     bridge: "Bridge",
     findings: "The watch changes before the ferryman has time to cross.",
   },
@@ -44,7 +44,7 @@ const sample = {
     note: "补充说明",
     instruction: "过渡不要太长。先让船上的人听见钟，再见到守灯人。",
     running: "进行中",
-    proposals: "拟议节点",
+    proposals: "将写入脉络的节点 · 1 个",
     bridge: "接续",
     findings: "午夜交班来得太早，渡船还没有足够时间横过港口。",
   },
@@ -205,6 +205,10 @@ for (const locale of ["en", "zh-CN"] as const) {
     // outline excerpts, hosting and SQLite on the real server.
     await page.route("**/api/assist/tools", (route) =>
       route.fulfill({ json: tools }),
+    );
+    await page.route(
+      "**/api/projects/" + project.id + "/assist/adoptions?**",
+      (route) => route.fulfill({ json: [] }),
     );
     await page.route("**" + runPath + "**", async (route) => {
       const request = route.request();

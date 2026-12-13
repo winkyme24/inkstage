@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { ApiError, fieldErrors } from "../../api/errors";
-import { keys } from "../../api/keys";
 import { CardPicker } from "../../shared/CardPicker";
 import type { CardPickerSelection } from "../../shared/CardPicker";
 import { ConfirmDialog } from "../../shared/Dialog";
@@ -13,13 +12,14 @@ import { useApi } from "../../shell/api-context";
 import { useSignedInUser } from "../../shell/user-context";
 import { selectionAnchor } from "../outline/selection";
 import type { OutlineSelection } from "../outline/selection";
-import { runKeys } from "./keys";
+import { assistCardKeys, runKeys } from "./keys";
 import type { RunCreate, Tool } from "./queries";
 import { rememberRunProject } from "./RunningHelp";
 import { useHelpDraft } from "./useHelpDraft";
 import styles from "./Help.module.css";
 
 type Input = {
+  text: string;
   question: string;
   need: string;
   purpose: string;
@@ -31,7 +31,7 @@ type Input = {
 
 const cardPageSize = 12;
 
-function ChooseCards({
+export function ChooseCards({
   projectId,
   selected,
   change,
@@ -45,13 +45,7 @@ function ChooseCards({
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const results = useQuery({
-    queryKey: keys.projectData(
-      projectId,
-      "cards",
-      "assist-picker",
-      search,
-      page,
-    ),
+    queryKey: assistCardKeys.search(projectId, search, page),
     queryFn: async ({ signal }) =>
       (
         await api.GET("/api/projects/{project_id}/entities", {
@@ -165,6 +159,8 @@ export function StartTool({
     draft.retryRequired;
   const question = tool.tool === "free_question";
   const justify = tool.tool === "justify";
+  const importing = tool.tool === "import_outline";
+  const textLength = Array.from(draft.fields.text ?? "").length;
   const keyNeeded =
     !tool.ready ||
     error?.code === "ai.no_credential_for_tier" ||
@@ -174,7 +170,8 @@ export function StartTool({
     if (pending.current || !draft.ready || reason) return;
     if (
       (question && !draft.fields.question?.trim()) ||
-      (justify && !draft.fields.need?.trim())
+      (justify && !draft.fields.need?.trim()) ||
+      (importing && (!draft.fields.text?.trim() || textLength > 30_000))
     ) {
       setMissing(true);
       return;
@@ -192,7 +189,9 @@ export function StartTool({
             }
           : justify
             ? { need: fields.need, purpose: fields.purpose || null }
-            : { note: fields.note || null };
+            : importing
+              ? { text: fields.text }
+              : { note: fields.note || null };
         const { data } = await api.POST(
           "/api/projects/{project_id}/assist/runs",
           {
@@ -297,6 +296,31 @@ export function StartTool({
             {textField("need", t("assist:need"), 2000, true)}
             {textField("purpose", t("assist:purpose"), 2000)}
           </>
+        ) : importing ? (
+          <Field
+            label={t("assist:pasteOutline")}
+            hint={t("assist:pasteCount", { count: textLength })}
+            error={
+              textLength > 30_000
+                ? t("assist:pasteTooLong")
+                : missing
+                  ? t("assist:required")
+                  : undefined
+            }
+            control={(props) => (
+              <textarea
+                {...props}
+                required
+                rows={8}
+                value={draft.fields.text ?? ""}
+                onChange={(event) => {
+                  draft.change({ text: event.target.value });
+                  setMissing(false);
+                  setError(undefined);
+                }}
+              />
+            )}
+          />
         ) : (
           textField("note", t("assist:instructions"), 2000)
         )}
@@ -324,6 +348,9 @@ export function StartTool({
           )}
         </details>
       </fieldset>
+      {importing && textLength > 12_000 && textLength <= 30_000 && (
+        <Notice>{t("assist:pasteLong")}</Notice>
+      )}
       <p className={styles.metadata}>
         {t(`common:codes.Tier.${tool.tier}`)} · {t("assist:costAfter")}
       </p>
@@ -371,7 +398,7 @@ export function StartTool({
         <button
           type="button"
           className={styles.primary}
-          disabled={!draft.ready || busy}
+          disabled={!draft.ready || busy || (importing && textLength > 30_000)}
           onClick={() => void start()}
         >
           {busy ? t("assist:starting") : t("assist:start")}

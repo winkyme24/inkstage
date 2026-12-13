@@ -50,6 +50,8 @@ export function RunPane({
   outline,
   start,
   selectNode,
+  openAdoption,
+  adoptions,
 }: {
   projectId: string;
   runId: string;
@@ -59,6 +61,8 @@ export function RunPane({
   outline: () => void;
   start: (tool: string, anchor: OutlineSelection) => void;
   selectNode: (id: string) => void;
+  openAdoption: (id: string) => void;
+  adoptions: () => void;
 }) {
   const { t } = useTranslation();
   const api = useApi();
@@ -159,6 +163,9 @@ export function RunPane({
           {run ? t(`common:codes.ToolCode.${run.tool}`) : t("assist:help")}
         </h1>
         <div className={styles.links}>
+          <button type="button" className={styles.quiet} onClick={adoptions}>
+            {t("assist:adoptionHistory")}
+          </button>
           <button type="button" className={styles.quiet} onClick={back}>
             {t("assist:history")}
           </button>
@@ -223,10 +230,11 @@ export function RunPane({
               index={index}
               language={language}
               selectNode={selectNode}
+              openAdoption={openAdoption}
             />
           )}
           <div className={styles.actions}>
-            {!active && run.tool !== "import_outline" && selection && (
+            {!active && selection && (
               <button
                 type="button"
                 className={styles.quiet}
