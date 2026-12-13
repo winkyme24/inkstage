@@ -248,5 +248,18 @@
   "cancelRun": "Cancel run",
   "erase": "Erase run",
   "eraseHelp": "This erases the run and its results. Older backups may still contain this run.",
-  "activeRuns": "Active help runs"
+  "activeRuns": "Active help runs",
+  "arrangeCurrent": "Current order",
+  "arrangeProposed": "Proposed order",
+  "arrangeEmpty": "Nothing is placed here yet.",
+  "arrangeSkipped": "You left this move out.",
+  "arrangeRefused": "This piece stays unplaced because its move cannot be applied.",
+  "arrangeNoPlace": "This ordering did not suggest a place.",
+  "arrangePieceChanged": "This piece has changed, moved or been removed. Leave the move out or ask for a new ordering.",
+  "arrangeParentMissing": "The destination is unavailable. It may depend on a move you left out.",
+  "arrangeNeighbourMissing": "The preceding node is unavailable at this place. It may depend on a move you left out.",
+  "arrangeTooDeep": "This would put a node deeper than the outline allows.",
+  "arrangeChanged": "These destinations changed since the run. Review the new order before adopting.",
+  "arrangeConfirm": "Adopt this ordering?",
+  "arrangeEffects": "Place {{pieces}} pieces and add {{gaps}} open gaps."
 }

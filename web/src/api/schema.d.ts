@@ -1658,6 +1658,8 @@ export interface components {
              * Format: date-time
              */
             deleted_at: string;
+            /** Effective Revision */
+            effective_revision?: number | null;
             /** Entities */
             entities?: (components["schemas"]["ResolvedEntity"] | components["schemas"]["MissingEntity"])[];
             /**
@@ -3301,6 +3303,8 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Effective Revision */
+            effective_revision?: number | null;
             /** Entities */
             entities?: (components["schemas"]["ResolvedEntity"] | components["schemas"]["MissingEntity"])[];
             /**

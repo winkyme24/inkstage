@@ -1683,6 +1683,17 @@
             "title": "Deleted At",
             "type": "string"
           },
+          "effective_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective Revision"
+          },
           "entities": {
             "items": {
               "anyOf": [
@@ -7113,6 +7124,17 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "effective_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective Revision"
           },
           "entities": {
             "items": {

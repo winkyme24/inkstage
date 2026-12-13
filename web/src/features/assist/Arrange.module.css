@@ -1,0 +1,76 @@
+@import "../../styles/breakpoints.css";
+
+.comparison {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+  margin-block: var(--space-4);
+}
+
+.comparison > section + section {
+  border-inline-start: var(--border-width) solid var(--color-border);
+  padding-inline-start: var(--space-4);
+}
+
+.comparison h3,
+.section h3 {
+  border-inline-start: var(--border-field-marker) solid
+    var(--color-field-marker);
+  padding-inline-start: var(--space-2);
+  font-size: var(--pattern-section-title);
+}
+
+.section {
+  margin-block: var(--space-4);
+}
+
+.rows {
+  padding-inline-start: var(--space-4);
+}
+
+.rows li {
+  border-block-end: var(--border-width) solid var(--color-border);
+  padding: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.rows li[data-depth="1"] {
+  padding-inline-start: var(--space-4);
+}
+
+.rows li[data-depth="2"] {
+  padding-inline-start: calc(var(--space-4) + var(--space-3));
+}
+
+.rows li[data-depth="3"] {
+  padding-inline-start: calc(var(--space-4) + var(--space-3) * 2);
+}
+
+.rows li[data-move] {
+  background: var(--color-range-end);
+}
+
+.rows p {
+  margin-block: var(--space-1) 0;
+}
+
+.rows label {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.refusal {
+  color: var(--color-error-text);
+}
+
+@media (--breakpoint-stacked) {
+  .comparison {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .comparison > section + section {
+    border-inline-start: none;
+    padding-inline-start: 0;
+  }
+}

@@ -10,6 +10,7 @@ import {
 } from "../../shared/VisualPieces";
 import type { TreeNode } from "../outline/outline-data";
 import { AdoptOption } from "./AdoptOption";
+import { ArrangeResult } from "./ArrangeResult";
 import { supportsAdoption } from "./adoption-data";
 import type { AdoptionNode } from "./adoption-data";
 import { ItemControls } from "./ItemControls";
@@ -295,104 +296,6 @@ function ImportedNodes({
   );
 }
 
-function Ordering({
-  ordering,
-  index,
-  language,
-}: {
-  ordering: Schema["Ordering"];
-  index: NodeIndex;
-  language: string;
-}) {
-  const { t } = useTranslation();
-  const moveNames = new Map(
-    ordering.moves?.map((move) =>
-      "gap" in move
-        ? [move.gap, move.title]
-        : [move.node_id, index.get(move.node_id)?.title ?? ""],
-    ),
-  );
-  const name = (id: string) =>
-    moveNames.get(id) || index.get(id)?.title || t("assist:anchorMissing");
-  return (
-    <div className={styles.compare} data-results="true">
-      <section>
-        <h3 className={styles.section}>{t("assist:ordering")}</h3>
-        <ol className={styles.proposals}>
-          {ordering.moves?.map((move, position) => (
-            <li key={position}>
-              <strong lang={language}>
-                {"gap" in move ? move.title : name(move.node_id)}
-              </strong>
-              {"gap" in move && (
-                <span className={styles.metadata}>
-                  {" "}
-                  · {t("assist:proposedGap")}
-                </span>
-              )}
-              <p>
-                {move.parent_id
-                  ? t("assist:within", { title: name(move.parent_id) })
-                  : t("assist:topLevel")}{" "}
-                ·{" "}
-                {move.after_id
-                  ? t("assist:after", { title: name(move.after_id) })
-                  : t("assist:atStart")}
-              </p>
-              <p lang={language}>
-                {"gap" in move ? move.purpose : move.reason}
-              </p>
-            </li>
-          ))}
-        </ol>
-        {ordering.leftover?.length > 0 && (
-          <>
-            <h4>{t("assist:leftover")}</h4>
-            <ul>
-              {ordering.leftover.map(({ node_id, reason }) => (
-                <li key={node_id}>
-                  <strong lang={language}>{name(node_id)}</strong>
-                  <p lang={language}>{reason}</p>
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-        {ordering.ideas?.length > 0 && (
-          <>
-            <h4>{t("assist:ideaSuggestions")}</h4>
-            <ul>
-              {ordering.ideas.map((entry, position) => (
-                <li key={position}>
-                  <p lang={language}>{entry.reason}</p>
-                  {entry.after_id && (
-                    <p>{t("assist:after", { title: name(entry.after_id) })}</p>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-      </section>
-      <section>
-        <h3 className={styles.section}>{t("assist:reasoning")}</h3>
-        <dl className={styles.reasons}>
-          <Reason
-            label={t("assist:holds")}
-            values={[ordering.holds_because]}
-            language={language}
-          />
-          <Reason
-            label={t("assist:tradeoffs")}
-            values={[ordering.costs]}
-            language={language}
-          />
-        </dl>
-      </section>
-    </div>
-  );
-}
-
 type ResultProps = {
   run: Run;
   items: Item[];
@@ -589,10 +492,14 @@ export function RunResults({
           {selectedOption && (
             <>
               {run.tool === "arrange" ? (
-                <Ordering
-                  ordering={selectedOption.content as Schema["Ordering"]}
+                <ArrangeResult
+                  key={selectedOption.id}
+                  projectId={projectId}
+                  run={run}
+                  item={selectedOption}
                   index={index}
                   language={language}
+                  openAdoption={openAdoption}
                 />
               ) : supportsAdoption(run.tool) ? (
                 <AdoptOption
@@ -628,7 +535,7 @@ export function RunResults({
                   language={language}
                 />
               )}
-              {!supportsAdoption(run.tool) && (
+              {run.tool !== "arrange" && !supportsAdoption(run.tool) && (
                 <ItemControls
                   key={selectedOption.id}
                   projectId={projectId}

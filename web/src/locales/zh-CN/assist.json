@@ -236,5 +236,18 @@
   "cancelRun": "取消求助",
   "erase": "抹去求助记录",
   "eraseHelp": "这会抹去求助记录和结果。较早的备份可能仍有这次记录。",
-  "activeRuns": "进行中的求助"
+  "activeRuns": "进行中的求助",
+  "arrangeCurrent": "原顺序",
+  "arrangeProposed": "拟排顺序",
+  "arrangeEmpty": "这里还没有已安放的节点。",
+  "arrangeSkipped": "你已取消这项安放。",
+  "arrangeRefused": "这一步无法执行，请检查需要保留的安放步骤。",
+  "arrangeNoPlace": "这套顺序没有给出这个片段的位置。",
+  "arrangePieceChanged": "这个片段已改动、移动或移除。可取消这一步，或重新求助。",
+  "arrangeParentMissing": "目的位置已不可用，也可能依赖你取消的另一步。",
+  "arrangeNeighbourMissing": "这个位置找不到前一个节点，也可能依赖你取消的另一步。",
+  "arrangeTooDeep": "这里超出了脉络允许的层数。",
+  "arrangeChanged": "求助之后，这些目的位置有了变化。请看过更新后的顺序再采纳。",
+  "arrangeConfirm": "采纳这套顺序？",
+  "arrangeEffects": "将安放 {{pieces}} 个片段，新增 {{gaps}} 个空缺。"
 }
