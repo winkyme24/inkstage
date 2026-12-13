@@ -111,6 +111,7 @@ function BrokenCard(): never {
 }
 
 registerShellRoute({ path: "/p/:project", Component: Cards });
+registerShellRoute({ path: "/projects", Component: () => <h1>Projects</h1> });
 registerShellRoute({ path: "/p/:project/cards/:card?", Component: Cards });
 registerShellRoute({ path: "/p/:project/settings", Component: Settings });
 registerShellRoute({ path: "/p/:project/broken/:card", Component: BrokenCard });

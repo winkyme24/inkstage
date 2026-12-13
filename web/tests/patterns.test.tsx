@@ -23,6 +23,7 @@ import { ActionMenu } from "../src/shared/ActionMenu";
 import {
   DataTable,
   LabelValueList,
+  Pagination,
   ReadOnlyList,
   SelectionList,
 } from "../src/shared/Collection";
@@ -45,6 +46,23 @@ import {
 } from "../src/shared/ScreenLayout";
 
 afterEach(cleanup);
+
+it("opts in to compact account spacing and quiet pagination", async () => {
+  const { container } = await show(
+    "en",
+    <>
+      <AccountPage title="Regular" />
+      <AccountPage title="Compact" compact>
+        <Pagination page={2} quiet onPrevious={() => {}} />
+      </AccountPage>
+    </>,
+  );
+  const pages = container.querySelectorAll('[data-kind="account"]');
+  expect(pages[0]).not.toHaveAttribute("data-compact");
+  expect(pages[1]).toHaveAttribute("data-compact", "true");
+  expect(screen.getByRole("navigation")).toHaveAttribute("data-quiet", "true");
+  expect(screen.getByRole("button", { name: "Previous page" })).toBeEnabled();
+});
 
 it("can return focus to a replacement after a dialog closes", async () => {
   function Surface() {
@@ -260,6 +278,46 @@ describe.each(["en", "zh-CN"] as const)("shared patterns in %s", (locale) => {
   const label = (en: string, zh: string) => (locale === "en" ? en : zh);
   const long = "这是一段需要在较窄的窗口自然折行并保留全部内容的中文说明文字";
   const rows = [{ id: "one", title: long }];
+
+  it("can mark the writing language of a list title", async () => {
+    await show(
+      locale,
+      <SelectionList
+        label="Writing"
+        rows={[{ id: "one", title: long, language: "zh-CN" }]}
+        onSelect={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("button", { name: long })).toHaveAttribute(
+      "lang",
+      "zh-CN",
+    );
+  });
+
+  it("opts only the compact list into compact presentation", async () => {
+    const stamped = [{ ...rows[0]!, stamp: "A" }];
+    await show(
+      locale,
+      <>
+        <SelectionList label="Default" rows={stamped} />
+        <SelectionList label="Compact" rows={stamped} density="compact" />
+      </>,
+    );
+    const regular = screen.getByRole("region", { name: "Default" });
+    const compact = screen.getByRole("region", { name: "Compact" });
+    expect(within(regular).getByRole("list")).toHaveAttribute(
+      "data-density",
+      "regular",
+    );
+    expect(within(compact).getByRole("list")).toHaveAttribute(
+      "data-density",
+      "compact",
+    );
+    expect(within(compact).getByText("A")).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+  });
 
   it("keeps selection separate from row actions and shows real page directions", async () => {
     const choose = vi.fn();

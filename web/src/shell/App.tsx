@@ -30,7 +30,6 @@ import { AccountHeader, AppFrame } from "./AppFrame";
 import { AuthScreen } from "./AuthScreen";
 import { Notices } from "./Notices";
 import { ProjectScope } from "./ProjectScope";
-import "./ProjectsLanding";
 import { RenderBoundary } from "./RenderBoundary";
 import { ApiContext } from "./api-context";
 import { lastOpenedProject, projectPath } from "./last-project";
