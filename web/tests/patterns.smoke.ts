@@ -309,13 +309,18 @@ for (const language of ["en", "zh-CN"]) {
         await expect(header).toHaveCSS("height", "66px");
         await expect(outline).toBeVisible();
         await expect(writing).toBeVisible();
-        for (const item of await header.getByRole("link").all()) {
-          const box = await item.boundingBox();
-          expect(box?.x).toBeGreaterThanOrEqual(0);
-          expect((box?.x ?? width) + (box?.width ?? width)).toBeLessThanOrEqual(
-            width,
-          );
-        }
+        await expect
+          .poll(() =>
+            header.getByRole("link").evaluateAll(
+              (links, width) =>
+                links.every((link) => {
+                  const { left, right } = link.getBoundingClientRect();
+                  return left >= 0 && right <= width;
+                }),
+              width,
+            ),
+          )
+          .toBe(true);
       }
 
       await more.focus();
