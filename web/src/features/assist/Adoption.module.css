@@ -12,6 +12,14 @@
   min-inline-size: var(--space-0);
 }
 
+.columns > :only-child {
+  grid-column: 1 / -1;
+}
+
+.effects .columns {
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+}
+
 .columns > :nth-child(2) {
   border-inline-start: var(--border-width) solid var(--color-border);
   padding-inline-start: var(--space-4);
@@ -63,7 +71,6 @@
 .number {
   color: var(--color-action);
   padding-block-start: var(--space-2);
-  font-variant-numeric: tabular-nums;
 }
 
 .nodeBody textarea,
@@ -165,8 +172,9 @@
   font-size: var(--text-result);
 }
 
-@media (--breakpoint-details) {
-  .columns {
+@media (--breakpoint-stacked) {
+  .columns,
+  .effects .columns {
     grid-template-columns: minmax(0, 1fr);
   }
 

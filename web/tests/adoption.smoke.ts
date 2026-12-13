@@ -70,6 +70,7 @@ for (const locale of ["zh-CN", "en"] as const) {
             provider: "anthropic",
             label: "Browser fixture " + locale,
             key: "invented-key",
+            priority: 100,
             tier_models: { "text.strong": "sample", "text.fast": "sample" },
           } satisfies Schema["CredentialCreate"],
         })
@@ -166,8 +167,10 @@ for (const locale of ["zh-CN", "en"] as const) {
     expect(report.kept).toMatchObject([{ id, kind: "node", reason: "edited" }]);
     const outline = await page.request.get(api + "/outline/nodes");
     expect(await outline.json()).toMatchObject({
-      tree: [{ id, title: "河堤来信", body: edited }],
+      tree: [{ id, title: "河堤来信" }],
     });
+    const kept = await page.request.get(`${api}/outline/nodes/${id}`);
+    expect(await kept.json()).toMatchObject({ id, body: edited });
     await expect(
       page.getByText(labels.adoptionUndone, { exact: true }).last(),
     ).toBeVisible();
@@ -176,7 +179,12 @@ for (const locale of ["zh-CN", "en"] as const) {
     if (locale === "zh-CN") {
       const add = async (title: string, state: Schema["State"] = "rough") => {
         const response = await page.request.post(api + "/outline/nodes", {
-          data: { title, state } satisfies Schema["OutlineCreate"],
+          data: {
+            title,
+            state,
+            pinned: false,
+            unplaced: false,
+          } satisfies Schema["OutlineCreate"],
         });
         expect(response.status()).toBe(201);
         return (await response.json()) as Schema["NodeDetail"];

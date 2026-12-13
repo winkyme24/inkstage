@@ -74,6 +74,7 @@
   "undoAnchorGone": "The original node is no longer in the outline.",
   "originalGap": "Original gap",
   "undoGapKept": "“{{title}}” stays as it is.",
+  "undoGapFilled": "The nodes that stay still fill “{{title}}”, so the gap won’t return.",
   "undoGapStays": "The original gap stays as it is.",
   "undoGapGone": "“{{title}}” is no longer available to restore.",
   "undoGapElsewhere": "Restore “{{title}}” in a different place.",

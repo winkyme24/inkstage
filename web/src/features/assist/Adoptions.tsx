@@ -431,6 +431,12 @@ function UndoEffects({
   const later = (report ? result.kept : result.effects).find(
     ({ replacing_adoption_id }) => Boolean(replacing_adoption_id),
   )?.replacing_adoption_id;
+  const gapStillFilled =
+    result.gap === "kept" &&
+    !report &&
+    result.effects.some(
+      ({ kind, status }) => kind === "gap" && status === "untouched",
+    );
   const destination = result.gap_destination;
   const gapLabel = (gapId && titles.get(gapId)) || t("assist:originalGap");
   return (
@@ -506,7 +512,14 @@ function UndoEffects({
           <h3 className={styles.heading}>{t("assist:originalGap")}</h3>
           <p>
             {result.gap === "kept"
-              ? t("assist:undoGapKept", { title: gapLabel })
+              ? t(
+                  gapStillFilled
+                    ? "assist:undoGapFilled"
+                    : "assist:undoGapKept",
+                  {
+                    title: gapLabel,
+                  },
+                )
               : result.gap === "gone"
                 ? t("assist:undoGapGone", { title: gapLabel })
                 : result.gap === "restored_elsewhere"

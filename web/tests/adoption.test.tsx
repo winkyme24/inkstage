@@ -121,9 +121,7 @@ it("reports a place that cannot take an option and offers no adopt control", asy
   screenData([left], { ...bridge, tool: "free_question", anchor: {} });
   await renderWithProviders({ path: route + "?run=" + runId });
   expect(await screen.findByText(/no available place to write/u)).toBeVisible();
-  expect(
-    screen.queryByRole("button", { name: "Adopt", exact: true }),
-  ).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Adopt$/u })).toBeNull();
 });
 
 it("preserves an edited option and asks before accepting changed surroundings", async () => {
@@ -143,15 +141,13 @@ it("preserves an edited option and asks before accepting changed surroundings", 
   expect(await screen.findByText(/Replace the open gap/u)).toBeVisible();
   const text = screen.getByRole("textbox", { name: /Text for/u });
   fireEvent.change(text, { target: { value: "Keep the signal quiet." } });
-  fireEvent.click(screen.getByRole("button", { name: "Adopt", exact: true }));
+  fireEvent.click(screen.getByRole("button", { name: /^Adopt$/u }));
   const confirmation = within(
     await screen.findByRole("dialog", {
       name: "Write this option into the outline?",
     }),
   );
-  fireEvent.click(
-    confirmation.getByRole("button", { name: "Adopt", exact: true }),
-  );
+  fireEvent.click(confirmation.getByRole("button", { name: /^Adopt$/u }));
   const second = within(
     await screen.findByRole("dialog", { name: "Adopt anyway?" }),
   );
@@ -178,7 +174,7 @@ it("preserves an edited option and asks before accepting changed surroundings", 
     }),
     http.get(archive, () => HttpResponse.json(adopted ? [entry] : [])),
   );
-  fireEvent.click(second.getByRole("button", { name: "Adopt", exact: true }));
+  fireEvent.click(second.getByRole("button", { name: /^Adopt$/u }));
   expect(await screen.findByText("Adopted into the outline.")).toBeVisible();
   expect(posted).toHaveBeenLastCalledWith(
     expect.objectContaining({

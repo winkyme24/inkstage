@@ -170,9 +170,7 @@ it("loads an open run, shows all reasons, and leaves the note when its save fail
   ]) {
     expect(screen.getAllByText(text)[0]).toBeVisible();
   }
-  expect(
-    screen.queryByRole("button", { name: "Adopt", exact: true }),
-  ).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Adopt$/u })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Record" }));
   const dialog = await screen.findByRole("dialog", {
     name: "Record this result",
@@ -495,14 +493,10 @@ it.each(viewCases)(
     await renderWithProviders({ path: root + "?run=" + run.id });
     if (tool === "import_outline") {
       expect(await screen.findByDisplayValue(text)).toBeVisible();
-      expect(
-        screen.getByRole("button", { name: "Adopt", exact: true }),
-      ).toBeEnabled();
+      expect(screen.getByRole("button", { name: /^Adopt$/u })).toBeEnabled();
     } else {
       expect(await screen.findByText(text)).toBeVisible();
-      expect(
-        screen.queryByRole("button", { name: "Adopt", exact: true }),
-      ).toBeNull();
+      expect(screen.queryByRole("button", { name: /^Adopt$/u })).toBeNull();
     }
   },
 );
