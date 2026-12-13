@@ -140,6 +140,7 @@ for (const locale of ["en", "zh-CN"] as const) {
         await expect(
           page.getByRole("heading", { name: words.title }),
         ).toBeVisible();
+        await expect(page.getByRole("banner")).toHaveCSS("height", "66px");
         const name = page.getByRole("textbox", { name: words.name });
         await expect(name).toHaveValue(words.project);
         for (const rule of words.rules)
