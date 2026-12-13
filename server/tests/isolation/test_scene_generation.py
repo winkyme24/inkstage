@@ -25,7 +25,12 @@ from app.services.credentials import CredentialRepository
 from app.services.scene_data import ScenePlan
 from app.services.scenes import SceneStore
 from tests.accounts.test_auth import login
-from tests.isolation.test_assist import PREFIX, run_timeout_details, terminal
+from tests.isolation.test_assist import (
+    PREFIX,
+    run_poll_deadline,
+    run_timeout_details,
+    terminal,
+)
 from tests.isolation.test_assist import configured as configured
 from tests.isolation.test_scene_api import make_scene, path, send
 from tests.isolation.test_scenes import generated, writer
@@ -145,7 +150,7 @@ async def enqueue_scene(
 
 async def see_progress(client, url, position):
     try:
-        async with asyncio.timeout(10):
+        async with run_poll_deadline():
             while True:
                 run = await send(client, "GET", url)
                 assert run["status"] in ("queued", "running")

@@ -4,6 +4,8 @@ import inspect
 import json
 import logging
 import time
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -149,7 +151,7 @@ async def enqueue(client: AsyncClient, project_id: UUID, **values: object) -> di
 
 
 @dataclass
-class PollBudget:
+class _PollBudget:
     sleep_lag: float = 0.0
 
     async def expire(self, cancellation: asyncio.Timeout, seconds: float) -> None:
@@ -166,42 +168,51 @@ class PollBudget:
         cancellation.reschedule(loop.time())
 
 
-async def terminal(client: AsyncClient, path: str, *, seconds: float = 60) -> dict:
-    loop = asyncio.get_running_loop()
-    last_reply_at = loop.time()
-    polls = 0
-    last_status = None
-    budget = PollBudget()
+@asynccontextmanager
+async def run_poll_deadline(seconds: float = 60) -> AsyncIterator[None]:
+    budget = _PollBudget()
     try:
         async with asyncio.timeout(None) as timeout:
             timer = asyncio.create_task(budget.expire(timeout, seconds))
             try:
-                while True:
-                    reply = await client.get(path)
-                    assert reply.status_code == 200, reply.text
-                    data = reply.json()
-                    last_reply_at = loop.time()
-                    polls += 1
-                    last_status = data["status"]
-                    if last_status not in {"queued", "running"}:
-                        return data
-                    await asyncio.sleep(0.01)
+                yield
             finally:
                 timer.cancel()
                 await asyncio.gather(timer, return_exceptions=True)
     except TimeoutError as exc:
-        exc.add_note(
-            f"Completed polls: {polls}, last state: {last_status}, "
-            f"seconds since last response: {loop.time() - last_reply_at:.3f}, "
-            f"excluded sleep lag: {budget.sleep_lag:.3f}s"
-        )
-        exc.add_note(await run_timeout_details(client, path))
+        exc.add_note(f"Excluded event loop sleep lag: {budget.sleep_lag:.3f}s")
         raise
     finally:
         if budget.sleep_lag >= 0.1:
             logging.getLogger(__name__).warning(
                 "Run poll excluded %.3fs of event loop sleep lag", budget.sleep_lag
             )
+
+
+async def terminal(client: AsyncClient, path: str, *, seconds: float = 60) -> dict:
+    loop = asyncio.get_running_loop()
+    last_reply_at = loop.time()
+    polls = 0
+    last_status = None
+    try:
+        async with run_poll_deadline(seconds):
+            while True:
+                reply = await client.get(path)
+                assert reply.status_code == 200, reply.text
+                data = reply.json()
+                last_reply_at = loop.time()
+                polls += 1
+                last_status = data["status"]
+                if last_status not in {"queued", "running"}:
+                    return data
+                await asyncio.sleep(0.01)
+    except TimeoutError as exc:
+        exc.add_note(
+            f"Completed polls: {polls}, last state: {last_status}, "
+            f"seconds since last response: {loop.time() - last_reply_at:.3f}"
+        )
+        exc.add_note(await run_timeout_details(client, path))
+        raise
 
 
 async def test_poll_budget_excludes_sleep_lag(caplog: pytest.LogCaptureFixture) -> None:
@@ -224,15 +235,10 @@ async def test_poll_budget_excludes_sleep_lag(caplog: pytest.LogCaptureFixture) 
 
 
 async def test_poll_budget_times_out_while_waiting_for_a_reply() -> None:
-    budget = PollBudget()
     async with asyncio.timeout(2):
-        with pytest.raises(TimeoutError):
-            async with asyncio.timeout(None) as timeout:
-                timer = asyncio.create_task(budget.expire(timeout, 0.05))
-                try:
-                    await asyncio.Event().wait()
-                finally:
-                    await timer
+        with pytest.raises(TimeoutError, match="Excluded event loop sleep lag"):
+            async with run_poll_deadline(0.05):
+                await asyncio.Event().wait()
 
 
 def task_frames(task: asyncio.Task) -> list[str]:
