@@ -27,6 +27,7 @@ The test submits sign-ins, project and rule creation, ideas, cards, outline node
 | --- | ---: | --- |
 | Before, first run | 8.145 s | 36 successful requests and four HTTP 500 responses with SQLite `SQLITE_BUSY` |
 | Before, repeat | 5.173 s | 40 successful requests with no SQLite lock errors |
-| After | 4.651 s | 40 successful requests with no SQLite lock errors. The test confirmed the returned records and all 500 imported ideas. |
+| After, first run | 4.651 s | 40 successful requests with no SQLite lock errors |
+| After, repeat | 3.842 s | 40 successful requests with no SQLite lock errors |
 
-On SQLite, run `uv run --locked pytest -q -s tests/isolation/test_sqlite_lock_waits.py` from `server/`. These are local observations under shared machine load.
+On SQLite, run `uv run --locked pytest -q -s tests/isolation/test_sqlite_lock_waits.py` from `server/`. These are local observations under shared machine load. Both runs of the fix confirmed the returned records and all 500 imported ideas.
