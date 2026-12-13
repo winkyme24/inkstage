@@ -13,7 +13,7 @@ from app.core.user_text import UserText
 from app.services.assist.arrange import ArrangeOutput, Ordering
 from app.services.outline_data import Body, BulkNode, Purpose, State, Title
 
-type AnchorKind = Literal["outline", "node", "span"]
+type AnchorKind = Literal["outline", "node", "span", "scene"]
 # Stored runs outlive their tools. Keep codes here even if a tool is retired.
 type ToolCode = Literal[
     "arrange",

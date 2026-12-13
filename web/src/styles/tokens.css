@@ -158,6 +158,8 @@
   --size-header: 66px;
   --size-app-window: 100dvh;
   --size-header-action: 34px;
+  --size-header-receipt: 6rem;
+  --lines-header-project: 2;
   --space-header-action-inline: 10px;
   --space-header-actions: 1.55vw;
   --color-header-action-border: #b29bae;
@@ -176,6 +178,7 @@
   --size-cover: 21vh;
   --size-card-mark: 39px;
   --size-hidden: 1px;
+  --layer-header: 1;
   --layer-notices: 1;
   --clip-hidden: 50%;
   --radius-round-marker: 50%;

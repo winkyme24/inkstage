@@ -221,21 +221,37 @@ export function CollapsibleSection({
   summary,
   children,
   defaultOpen,
+  open,
+  onOpenChange,
   emphasis = false,
 }: {
   title: string;
   summary?: ReactNode;
   children: ReactNode;
-  defaultOpen?: boolean;
   emphasis?: boolean;
-}) {
+} & (
+  | { defaultOpen?: boolean; open?: never; onOpenChange?: never }
+  | {
+      defaultOpen?: never;
+      open: boolean;
+      onOpenChange: (open: boolean) => void;
+    }
+)) {
   return (
     <details
       className={styles.disclosure}
-      open={defaultOpen}
+      open={open ?? defaultOpen}
       data-emphasis={emphasis || undefined}
     >
-      <summary>
+      <summary
+        onClick={
+          onOpenChange &&
+          ((event) => {
+            event.preventDefault();
+            onOpenChange(!open);
+          })
+        }
+      >
         <span className={styles.disclosureMark} aria-hidden="true" />
         <span>{title}</span>
         {summary && <span className={styles.disclosureSummary}>{summary}</span>}

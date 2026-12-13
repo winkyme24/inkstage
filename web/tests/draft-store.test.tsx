@@ -38,6 +38,35 @@ it("keeps drafts from separate tabs and accounts isolated after reopening", () =
   expect(reopened.list("someone-else", scope)).toEqual([]);
 });
 
+it("rebases only this tab's draft based on the confirmed structural write", async () => {
+  const first = new DraftStore("first", localStorage);
+  const second = new DraftStore("second", localStorage);
+  let confirm!: (value: { revision: number }) => void;
+  const moved = first.changeRevision(
+    scope,
+    4,
+    () =>
+      new Promise<{ revision: number }>((resolve) => {
+        confirm = resolve;
+      }),
+  );
+  const own = first.write(scope, 4, "Sample", { body: "Local text" }).draft;
+  const other = second.write(scope, 4, "Sample", { body: "Other text" }).draft;
+  await Promise.resolve();
+  confirm({ revision: 5 });
+  await moved;
+  expect(first.list(scope.accountId, scope)).toEqual([
+    { ...own, revision: 5 },
+    other,
+  ]);
+
+  await first.changeRevision(scope, 6, async () => ({ revision: 7 }));
+  expect(first.list(scope.accountId, scope)[0]).toEqual({
+    ...own,
+    revision: 5,
+  });
+});
+
 it("keeps blocked drafts in memory and retains edits made during a save", async () => {
   const volatile = new DraftStore("first");
   const { draft: blocked, stored } = volatile.write(scope, 1, "Sample", {
@@ -54,13 +83,19 @@ it("keeps blocked drafts in memory and retains edits made during a save", async 
     finish = resolve;
   });
   const saved = store.save(draft, () => request);
+  let settled = false;
+  const idle = store.waitForSave(scope).then(() => {
+    settled = true;
+  });
   expect(store.isUnsafe()).toBe(true);
   const { draft: newer } = store.write(scope, 1, "Sample", { title: "After" });
   await expect(store.save(newer, async () => {})).rejects.toThrow(
     "A different version of this draft is being saved",
   );
+  expect(settled).toBe(false);
   finish();
-  await saved;
+  await Promise.all([saved, idle]);
+  expect(settled).toBe(true);
   expect(store.list(scope.accountId)).toEqual([
     { ...newer, retryRequired: false },
   ]);

@@ -2,8 +2,8 @@ import { useMemo, useRef } from "react";
 import type { KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { PinMark, StateMark } from "../../shared/VisualPieces";
-import type { RangePosition } from "../assist/selectionContext";
 import type { TreeNode } from "./outline-data";
+import type { MoveDirection } from "./structure";
 import styles from "./OutlineTree.module.css";
 
 type Row = { node: TreeNode; level: number; position: number; size: number };
@@ -21,6 +21,9 @@ export function visibleRows(
 }
 
 export type EditTarget = "title" | "body";
+export function rowId(id: string) {
+  return "outline-row-" + id;
+}
 
 export function OutlineTree({
   nodes,
@@ -30,9 +33,10 @@ export function OutlineTree({
   toggle,
   select,
   language,
+  shortcut,
+  range,
   unplaced,
   failed = [],
-  helpRange,
 }: {
   nodes: TreeNode[];
   label: string;
@@ -41,14 +45,13 @@ export function OutlineTree({
   toggle: (id: string) => void;
   select: (id: string, edit?: EditTarget) => void;
   language: string;
+  shortcut?: (id: string, action: MoveDirection | "after" | "under") => void;
+  range?: ReadonlyMap<string, "start" | "between" | "end">;
   unplaced?: boolean;
   failed?: readonly string[];
-  helpRange?: ReadonlyMap<string, RangePosition>;
 }) {
   const { t } = useTranslation();
   const rows = useMemo(() => visibleRows(nodes, closed), [nodes, closed]);
-  const rangeLevel =
-    helpRange && rows.find(({ node }) => helpRange.has(node.id))?.level;
   const items = useRef(new Map<string, HTMLElement>());
   const focused = useRef<string>(undefined);
   const failedIds = useMemo(() => new Set(failed), [failed]);
@@ -66,15 +69,30 @@ export function OutlineTree({
     row: Row,
     index: number,
   ) {
-    if (
-      event.nativeEvent.isComposing ||
-      event.keyCode === 229 ||
-      event.ctrlKey ||
-      event.altKey ||
-      event.metaKey
-    )
+    if (event.nativeEvent.isComposing || event.keyCode === 229 || event.metaKey)
       return;
     const { node } = row;
+    if (event.ctrlKey || event.altKey) {
+      const moves = {
+        ArrowUp: "up",
+        ArrowDown: "down",
+        ArrowRight: "in",
+        ArrowLeft: "out",
+      } as const;
+      const action =
+        event.ctrlKey && !event.altKey && event.key === "Enter"
+          ? event.shiftKey
+            ? "under"
+            : "after"
+          : event.altKey && !event.ctrlKey
+            ? moves[event.key as keyof typeof moves]
+            : undefined;
+      if (action && shortcut && !event.repeat) {
+        event.preventDefault();
+        shortcut(node.id, action);
+      }
+      return;
+    }
     switch (event.key) {
       case "ArrowDown":
         focus(rows[index + 1]?.node.id);
@@ -132,6 +150,7 @@ export function OutlineTree({
               else items.current.delete(node.id);
             }}
             role="treeitem"
+            id={rowId(node.id)}
             className={styles.row}
             tabIndex={node.id === tabStop ? 0 : -1}
             aria-selected={node.id === selected}
@@ -140,10 +159,7 @@ export function OutlineTree({
             aria-posinset={row.position}
             aria-expanded={branch ? !closed.has(node.id) : undefined}
             data-state={node.state}
-            data-help-range={helpRange?.get(node.id)}
-            data-help-range-level={
-              helpRange?.has(node.id) ? rangeLevel : undefined
-            }
+            data-range={range?.get(node.id)}
             onFocus={(event) => {
               const previous = items.current.get(
                 focused.current ?? tabStop ?? "",
@@ -163,8 +179,8 @@ export function OutlineTree({
             }}
             onKeyDown={(event) => handleKey(event, row, index)}
           >
-            {helpRange?.has(node.id) && (
-              <span className={styles.rangeConnector} aria-hidden="true" />
+            {range?.has(node.id) && (
+              <span className={styles.rangeLine} aria-hidden="true" />
             )}
             {branch && (
               <span className={styles.branch} aria-hidden="true" data-branch>

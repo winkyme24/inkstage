@@ -15,17 +15,21 @@ import {
 import { createApi } from "../api/client";
 import { ApiError } from "../api/errors";
 import type { components } from "../api/schema";
-import { EmptyState, ErrorState, LoadingState } from "../shared/RegionStates";
 import { Dialog } from "../shared/Dialog";
 import { getDraftStore } from "../shared/draft-store";
 import type { Draft } from "../shared/draft-store";
 import { Notice as InlineNotice } from "../shared/Notice";
+import {
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  StatusFrame,
+} from "../shared/RegionStates";
 import { WarningMark } from "../shared/WarningMark";
 import { AccountHeader, AppFrame } from "./AppFrame";
 import { AuthScreen } from "./AuthScreen";
 import { Notices } from "./Notices";
 import { ProjectScope } from "./ProjectScope";
-import "./ProjectsLanding";
 import { RenderBoundary } from "./RenderBoundary";
 import { ApiContext } from "./api-context";
 import { lastOpenedProject, projectPath } from "./last-project";
@@ -110,11 +114,13 @@ function RegisteredScreen({ pattern }: { pattern: string }) {
         <Route
           path="*"
           element={
-            <EmptyState
-              title={t("shell:notFound")}
-              description={t("shell:notFoundHelp")}
-              actions={<Link to={projectsPath}>{t("shell:projects")}</Link>}
-            />
+            <StatusFrame>
+              <EmptyState
+                title={t("shell:notFound")}
+                description={t("shell:notFoundHelp")}
+                actions={<Link to={projectsPath}>{t("shell:projects")}</Link>}
+              />
+            </StatusFrame>
           }
         />
       </Routes>
@@ -477,7 +483,11 @@ function Shell({
         <>
           <AccountHeader />
           <Main flush>
-            <AuthScreen mode="login" submit={signIn} />
+            <AuthScreen
+              mode="login"
+              submit={signIn}
+              sessionEnded={Boolean(address.current?.userId)}
+            />
           </Main>
         </>
       ) : (
@@ -525,7 +535,7 @@ function Shell({
             )
           }
         >
-          <Main pattern={pattern} flush>
+          <Main pattern={pattern} flush={pathname === "/password"}>
             {region}
           </Main>
         </AppFrame>

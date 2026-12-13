@@ -24,6 +24,8 @@
   --pattern-list-inline: 10px;
   --pattern-list-gap: 18px;
   --pattern-list-title: 21px;
+  --pattern-project-list-width: 960px;
+  --pattern-project-list-wide-width: 1080px;
   --pattern-list-title-basis: 9rem;
   --pattern-project-title-basis: 210px;
   --pattern-project-title-max: 48%;
@@ -42,9 +44,13 @@
   --pattern-search-gap: 14px;
   --pattern-editor-gap: 15px;
   --pattern-editor-columns: repeat(2, minmax(0, 1fr));
+  --pattern-split-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  --pattern-split-border: var(--border-width);
+  --pattern-split-inset: 2.5vw;
   --pattern-editor-placeholder: 8rem;
   --pattern-editor-meta-height: 40px;
   --pattern-editor-meta-gap: 9px;
+  --pattern-state-select-height: 24px;
   --pattern-editor-text-top: 4.6vh;
   --pattern-editor-text-bottom: 2vh;
   --pattern-outline-title-size: clamp(34px, 2.5vw, 48px);
@@ -82,10 +88,18 @@
   --pattern-inline-input-min: min(8rem, 100%);
   --pattern-manuscript-text: 21px;
   --pattern-manuscript-stroke: 0.3px;
+  --pattern-manuscript-paragraph: 19px;
+  --pattern-manuscript-paragraph-leading: 1.9;
+  --pattern-manuscript-paragraph-stroke: 0.25px;
   --pattern-table-min: 28rem;
   --pattern-table-text: 15px;
+  --pattern-compact-table-title: 19px;
   --pattern-table-block: 12px;
   --pattern-table-inline: 14px;
+  --pattern-compact-page-top: var(--pattern-section-top);
+  --pattern-compact-heading-gap: var(--space-3);
+  --pattern-compact-table-body-block: var(--space-icon);
+  --pattern-compact-table-heading-block: var(--space-2);
   --pattern-disclosure-text: #513753;
   --pattern-disclosure-mark-width: 24px;
   --pattern-disclosure-row-height: 42px;
@@ -122,6 +136,7 @@
   --pattern-notice-marker: #917e89;
   --pattern-notice-text: #594751;
   --pattern-notice-leading: 1.8;
+  --pattern-import-receipt-marker: #477552;
   --pattern-notice-compact-block: 11px;
   --pattern-notice-compact-inline: 12px;
   --pattern-notice-compact-gap: 6px;
@@ -138,12 +153,19 @@
     --pattern-editor-gap: 20px;
     --pattern-table-text: 16px;
     --pattern-table-block: 17px;
+    --pattern-compact-page-top: var(--pattern-page-top);
+    --pattern-compact-heading-gap: var(--space-4);
+    --pattern-compact-table-body-block: var(--pattern-table-block);
+    --pattern-compact-table-heading-block: var(--pattern-table-block);
   }
 }
 
 @media (max-width: 1100px) {
   :root {
     --pattern-editor-columns: minmax(0, 1fr);
+    --pattern-split-columns: minmax(0, 1fr);
+    --pattern-split-border: var(--space-0);
+    --pattern-split-inset: var(--space-0);
   }
 }
 
