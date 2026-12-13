@@ -1,0 +1,170 @@
+// @vitest-environment jsdom
+import "@testing-library/jest-dom/vitest";
+import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
+import { expect, test, vi } from "vitest";
+import "../src/features/transfer/transfer.route";
+import type { components } from "../src/api/schema";
+import {
+  accessible,
+  error,
+  mockProject,
+  project,
+  renderWithProviders,
+  server,
+  url,
+  useTestServer,
+} from "./support";
+
+useTestServer();
+const page = `/p/${project.id}/transfer`;
+const exportPath = `/api/projects/${project.id}/export`;
+const copyId = "00000000-0000-4000-8000-000000000004";
+
+async function renderTransfer() {
+  mockProject();
+  const user = userEvent.setup();
+  await renderWithProviders({ path: page });
+  await screen.findByRole("heading", { name: "Import and export" });
+  return user;
+}
+
+test("downloads Markdown from the GET address and points to both import screens", async () => {
+  const user = await renderTransfer();
+  expect(screen.getByText(/never include model keys/)).toBeVisible();
+  expect(
+    screen.getByRole("link", { name: "Import a project file" }),
+  ).toHaveAttribute("href", "/projects");
+  expect(
+    screen.getByRole("link", { name: "Import an existing outline" }),
+  ).toHaveAttribute("href", `/p/${project.id}`);
+  await user.click(screen.getByRole("radio", { name: "Markdown" }));
+  expect(screen.queryByRole("checkbox", { name: /history/ })).toBeNull();
+  const link = screen.getByRole("link", { name: "Download Markdown" });
+  expect(link).toHaveAttribute(
+    "href",
+    `${exportPath}?format=markdown&scope=project`,
+  );
+  expect(link).toHaveAttribute("download");
+  await accessible();
+});
+
+test("checks the headers without reading the export and still offers an oversized file", async () => {
+  const probe = vi.fn(({ request }: { request: Request }) => {
+    expect(new URL(request.url).search).toBe(
+      "?format=bundle&scope=project&history=true",
+    );
+    return HttpResponse.text("invented stream", {
+      headers: { "Inkstage-Import-Exceeds": "bytes" },
+    });
+  });
+  server.use(http.get(url(exportPath), probe));
+  const user = await renderTransfer();
+  await user.click(screen.getByRole("checkbox", { name: /history/ }));
+  await user.click(screen.getByRole("button", { name: "Check project file" }));
+  expect(await screen.findByText(/too large to import/)).toBeVisible();
+  expect(
+    screen.getByRole("link", { name: "Download project file" }),
+  ).toHaveAttribute(
+    "href",
+    `${exportPath}?format=bundle&scope=project&history=true`,
+  );
+  expect(probe).toHaveBeenCalledTimes(1);
+  await accessible();
+  await user.click(screen.getByRole("checkbox", { name: /history/ }));
+  expect(screen.queryByText(/too large to import/)).toBeNull();
+  expect(
+    screen.queryByRole("link", { name: "Download project file" }),
+  ).toBeNull();
+});
+
+test("reports an export check failure in place and only retries on request", async () => {
+  const probe = vi
+    .fn()
+    .mockImplementationOnce(() =>
+      error(404, "not_found", "Sample file unavailable"),
+    )
+    .mockImplementationOnce(() => HttpResponse.text("invented"));
+  server.use(http.get(url(exportPath), probe));
+  const user = await renderTransfer();
+  await user.click(screen.getByRole("button", { name: "Check project file" }));
+  expect(await screen.findByText("Sample file unavailable")).toBeVisible();
+  expect(probe).toHaveBeenCalledTimes(1);
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  expect(
+    await screen.findByRole("link", { name: "Download project file" }),
+  ).toBeVisible();
+  expect(probe).toHaveBeenCalledTimes(2);
+});
+
+test("creates a named copy through the import route", async () => {
+  const bundle = { format_version: 1, project: { name: project.name } };
+  const imported = {
+    project_id: copyId,
+    counts: {},
+    dropped_references: [],
+  } satisfies components["schemas"]["ImportResult"];
+  const upload = vi.fn(async ({ request }: { request: Request }) => {
+    expect(new URL(request.url).searchParams.get("name")).toBe("Another plot");
+    expect(request.headers.get("content-type")).toBe("application/json");
+    expect(await request.json()).toEqual(bundle);
+    return HttpResponse.json(imported, { status: 201 });
+  });
+  server.use(
+    http.get(url(exportPath), () => HttpResponse.json(bundle)),
+    http.post(url("/api/projects/import"), upload),
+  );
+  const user = await renderTransfer();
+  await user.click(screen.getByRole("button", { name: /Make a copy/ }));
+  const dialog = within(await screen.findByRole("dialog"));
+  await accessible();
+  await user.type(
+    dialog.getByRole("textbox", { name: "New project name" }),
+    "Another plot",
+  );
+  await user.click(dialog.getByRole("button", { name: "Create copy" }));
+  expect(
+    await screen.findByRole("link", { name: "Open the copy" }),
+  ).toHaveAttribute("href", `/p/${copyId}`);
+  expect(upload).toHaveBeenCalledTimes(1);
+});
+
+test.each(["exceeds", "write failure"] as const)(
+  "keeps copy errors inside the dialog (%s)",
+  async (kind) => {
+    const upload = vi.fn(() => HttpResponse.error());
+    server.use(
+      http.get(url(exportPath), () =>
+        HttpResponse.json(
+          {},
+          {
+            headers:
+              kind === "exceeds" ? { "Inkstage-Import-Exceeds": "rules" } : {},
+          },
+        ),
+      ),
+      http.post(url("/api/projects/import"), upload),
+    );
+    const user = await renderTransfer();
+    await user.click(screen.getByRole("button", { name: /Make a copy/ }));
+    const dialog = within(await screen.findByRole("dialog"));
+    const input = dialog.getByRole("textbox", { name: "New project name" });
+    await user.type(input, "Another plot");
+    const confirm = dialog.getByRole("button", { name: "Create copy" });
+    await user.click(confirm);
+    await dialog.findByRole("alert");
+    expect(input).toHaveValue("Another plot");
+    if (kind === "exceeds") {
+      expect(dialog.getByText(/too large to import as a copy/)).toBeVisible();
+      expect(upload).not.toHaveBeenCalled();
+    } else {
+      expect(
+        dialog.getByRole("link", { name: "Check the project list" }),
+      ).toBeVisible();
+      await user.click(confirm);
+      expect(upload).toHaveBeenCalledTimes(1);
+    }
+    await accessible();
+  },
+);

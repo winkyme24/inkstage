@@ -1,0 +1,117 @@
+import type { Api } from "../../api/client";
+import { ApiError } from "../../api/errors";
+import type { operations } from "../../api/schema";
+
+type ExportOperation =
+  operations["download_api_projects__project_id__export_get"];
+type ExportQuery = ExportOperation["parameters"]["query"];
+export type Destination =
+  | { scope: "project" }
+  | { scope: "node"; node_id: string }
+  | { scope: "entities"; entity_id: string[] };
+export type ExportOptions = Destination & {
+  format: ExportQuery["format"];
+  history?: boolean;
+};
+
+const exportPath = "/api/projects/{project_id}/export";
+const exceedsHeader = "Inkstage-Import-Exceeds";
+const maxImportBytes = 20 * 1024 * 1024;
+
+export function exportAddress(projectId: string, options: ExportOptions) {
+  const query = new URLSearchParams({
+    format: options.format,
+    scope: options.scope,
+  });
+  if (options.history) query.set("history", "true");
+  if (options.scope === "node") query.set("node_id", options.node_id);
+  if (options.scope === "entities") {
+    for (const id of options.entity_id) query.append("entity_id", id);
+  }
+  return (
+    exportPath.replace("{project_id}", encodeURIComponent(projectId)) +
+    "?" +
+    query
+  );
+}
+
+function requestExport(
+  api: Api,
+  projectId: string,
+  query: ExportOptions,
+  signal?: AbortSignal,
+) {
+  return api.GET(exportPath, {
+    params: { path: { project_id: projectId }, query },
+    parseAs: "stream",
+    signal,
+  });
+}
+
+export async function checkBundle(
+  api: Api,
+  projectId: string,
+  options: ExportOptions,
+  signal: AbortSignal,
+) {
+  const { response } = await requestExport(api, projectId, options, signal);
+  const exceeds = response.headers.has(exceedsHeader);
+  // The download is a separate browser request. Stop this response at the headers.
+  void response.body?.cancel().catch(() => undefined);
+  return exceeds;
+}
+
+export class CopyExceedsImportLimit extends Error {}
+export class CopyOutcomeUnknown extends Error {}
+
+export async function copyProject(api: Api, projectId: string, name: string) {
+  const { response } = await requestExport(api, projectId, {
+    format: "bundle",
+    scope: "project",
+  });
+  if (response.headers.has(exceedsHeader)) {
+    void response.body?.cancel().catch(() => undefined);
+    throw new CopyExceedsImportLimit();
+  }
+  if (!response.body) throw new Error("Missing bundle body");
+
+  let bytes = 0;
+  const bounded = response.body.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        bytes += chunk.byteLength;
+        if (bytes > maxImportBytes) throw new CopyExceedsImportLimit();
+        controller.enqueue(chunk);
+      },
+    }),
+  );
+  const file = await new Response(bounded).arrayBuffer();
+  // The import contract describes an opaque JSON object. Write the original bytes.
+  try {
+    const { data } = await api.POST("/api/projects/import", {
+      params: { query: { name } },
+      headers: { "Content-Type": "application/json" },
+      body: {},
+      bodySerializer: () => file,
+    });
+    if (!data) throw new CopyOutcomeUnknown();
+    return data;
+  } catch (error) {
+    if (
+      error instanceof ApiError &&
+      ["network", "unexpected"].includes(error.code)
+    ) {
+      throw new CopyOutcomeUnknown(error.message);
+    }
+    throw error;
+  }
+}
+
+export function isSessionError(error: unknown) {
+  return (
+    error instanceof ApiError &&
+    (error.code === "auth.authentication_required" ||
+      error.code === "auth.password_change_required" ||
+      error.code === "auth.origin_not_allowed")
+  );
+}

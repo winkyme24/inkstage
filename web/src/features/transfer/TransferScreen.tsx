@@ -1,0 +1,186 @@
+import { useEffect, useId, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Link } from "react-router";
+import { ApiError } from "../../api/errors";
+import { FormSection } from "../../shared/Fields";
+import { Notice } from "../../shared/Notice";
+import { ErrorState } from "../../shared/RegionStates";
+import { ProjectPage } from "../../shared/ScreenLayout";
+import { useApi } from "../../shell/api-context";
+import { useProject } from "../../shell/project-context";
+import { checkBundle, exportAddress, isSessionError } from "./api";
+import type { ExportOptions } from "./api";
+import { CopyProject } from "./CopyProject";
+import styles from "./TransferScreen.module.css";
+
+type Check =
+  | { state: "idle" | "working" }
+  | { state: "ready"; exceeds: boolean }
+  | { state: "error"; message: string };
+
+function BundleDownload({
+  projectId,
+  options,
+}: {
+  projectId: string;
+  options: ExportOptions;
+}) {
+  const { t } = useTranslation();
+  const api = useApi();
+  const request = useRef<AbortController | null>(null);
+  const [check, setCheck] = useState<Check>({ state: "idle" });
+  useEffect(() => () => request.current?.abort(), []);
+
+  async function inspect() {
+    if (request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setCheck({ state: "working" });
+    try {
+      const exceeds = await checkBundle(
+        api,
+        projectId,
+        options,
+        controller.signal,
+      );
+      if (!controller.signal.aborted) setCheck({ state: "ready", exceeds });
+    } catch (error) {
+      if (controller.signal.aborted || isSessionError(error)) return;
+      setCheck({
+        state: "error",
+        message:
+          error instanceof ApiError ? error.message : t("errors:unexpected"),
+      });
+    } finally {
+      request.current = null;
+    }
+  }
+
+  return (
+    <div className={styles.download}>
+      <button
+        type="button"
+        aria-disabled={check.state === "working" || undefined}
+        onClick={() => void inspect()}
+      >
+        {t("transfer:checkFile")}
+      </button>
+      {check.state === "working" && (
+        <span role="status">{t("transfer:checking")}</span>
+      )}
+      {check.state === "error" && (
+        <ErrorState
+          heading="h3"
+          message={check.message}
+          retry={() => void inspect()}
+        />
+      )}
+      {check.state === "ready" && (
+        <>
+          {check.exceeds ? (
+            <Notice tone="warning">{t("transfer:tooLarge")}</Notice>
+          ) : (
+            <Notice>{t("transfer:ready")}</Notice>
+          )}
+          <a
+            className={styles.primaryLink}
+            href={exportAddress(projectId, options)}
+            download
+          >
+            {t("transfer:downloadBundle")}
+          </a>
+        </>
+      )}
+    </div>
+  );
+}
+
+export function TransferScreen() {
+  const { t } = useTranslation();
+  const { id } = useProject();
+  return (
+    <ProjectPage title={t("transfer:title")}>
+      <TransferContent key={id} projectId={id} />
+    </ProjectPage>
+  );
+}
+
+function TransferContent({ projectId }: { projectId: string }) {
+  const { t } = useTranslation();
+  const radioName = useId();
+  const [format, setFormat] = useState<ExportOptions["format"]>("bundle");
+  const [history, setHistory] = useState(false);
+  const options: ExportOptions = {
+    format,
+    scope: "project",
+    history: format === "bundle" && history,
+  };
+  const address = exportAddress(projectId, options);
+  return (
+    <div className={styles.columns}>
+      <section className={styles.section} aria-labelledby="transfer-export">
+        <h2 id="transfer-export">{t("transfer:export")}</h2>
+        <FormSection title={t("transfer:format")}>
+          <label className={styles.choice}>
+            <input
+              type="radio"
+              name={radioName}
+              checked={format === "bundle"}
+              onChange={() => setFormat("bundle")}
+            />
+            {t("transfer:bundle")}
+          </label>
+          <label className={styles.choice}>
+            <input
+              type="radio"
+              name={radioName}
+              checked={format === "markdown"}
+              onChange={() => setFormat("markdown")}
+            />
+            {t("transfer:markdown")}
+          </label>
+        </FormSection>
+        {format === "bundle" && (
+          <label className={styles.choice}>
+            <input
+              type="checkbox"
+              checked={history}
+              onChange={(event) => setHistory(event.target.checked)}
+            />
+            {t("transfer:history")}
+          </label>
+        )}
+        <p>{t("transfer:exclusions")}</p>
+        {format === "bundle" ? (
+          <BundleDownload
+            key={address}
+            projectId={projectId}
+            options={options}
+          />
+        ) : (
+          <a className={styles.primaryLink} href={address} download>
+            {t("transfer:downloadMarkdown")}
+          </a>
+        )}
+      </section>
+      <section className={styles.section} aria-labelledby="transfer-import">
+        <h2 id="transfer-import">{t("transfer:import")}</h2>
+        <div>
+          <h3>
+            <Link to="/projects">{t("transfer:projectImport")}</Link>
+          </h3>
+          <p>{t("transfer:projectImportHelp")}</p>
+        </div>
+        <div>
+          <h3>
+            <Link to={`/p/${encodeURIComponent(projectId)}`}>
+              {t("transfer:outlineImport")}
+            </Link>
+          </h3>
+          <p>{t("transfer:outlineImportHelp")}</p>
+        </div>
+        <CopyProject projectId={projectId} />
+      </section>
+    </div>
+  );
+}
