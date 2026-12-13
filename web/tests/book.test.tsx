@@ -129,10 +129,10 @@ it.each([
     const marks =
       count > 2
         ? ([
-            { scene_id: "scene-3", start: "continue" },
-            { scene_id: "scene-4", start: "chapter" },
+            { scene_id: "scene-3", start: "continue", left_out: false },
+            { scene_id: "scene-4", start: "chapter", left_out: false },
             { scene_id: "scene-5", left_out: true },
-            { scene_id: "scene-6", start: "volume" },
+            { scene_id: "scene-6", start: "volume", left_out: false },
           ] satisfies Schema["LayoutMark"][])
         : [];
     const read = fixture(
