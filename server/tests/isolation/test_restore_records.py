@@ -1,17 +1,24 @@
 import asyncio
+from uuid import UUID
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import event
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
 
+from app.ai.errors import RateLimited
+from app.ai.types import ProviderCredential, TextRequest, TextResult
+from app.api import projects
 from app.db.models import Entity, Idea, Project, ProjectRule
-from app.services.assist.runs import AssistService
+from app.services.assist.runs import AssistService, RunCreate, create_run
 from tests.accounts.conftest import AccountFactory
 from tests.accounts.test_auth import login
 
 from .test_adoption import item_path, make_node, outline_url
 from .test_adoption_records import Configured
 from .test_adoption_undo import assert_refused, detail_url, post_adoption, undo
-from .test_assist import PREFIX, enqueue
+from .test_assist import BODY, PREFIX, enqueue
 from .test_assist import configured as configured
 from .test_assist import project as project
 from .test_enrich_cast import GAP, figure
@@ -145,10 +152,58 @@ async def test_project_restore_only_reveals_previously_live_children(
     assert (await client.get(f"{outline_url(project_id)}/{node_id}")).status_code == 200
 
 
+@pytest.mark.parametrize(
+    ("retryable_failure", "failed_delete"),
+    [(False, False), (True, False), (True, True)],
+)
 async def test_project_restore_does_not_revive_a_pending_assist_run(
-    client: AsyncClient, configured: Configured, monkeypatch: pytest.MonkeyPatch
+    client: AsyncClient,
+    configured: Configured,
+    monkeypatch: pytest.MonkeyPatch,
+    retryable_failure: bool,
+    failed_delete: bool,
 ) -> None:
-    _, project_id, fake, _ = configured
+    owner, project_id, fake, ai = configured
+    await post(
+        client,
+        "/api/me/credentials",
+        provider="anthropic",
+        label="Fallback sample",
+        key="invented-fallback",
+        tier_models={"text.strong": "sample", "text.fast": "sample"},
+        priority=5,
+    )
+    original_generate = fake.generate_text
+    attempts = 0
+
+    async def generate(
+        request: TextRequest, credential: ProviderCredential
+    ) -> TextResult:
+        nonlocal attempts
+        attempts += 1
+        result = await original_generate(request, credential)
+        if retryable_failure and attempts == 1:
+            credential.usage = result.usage
+            raise RateLimited()
+        return result
+
+    monkeypatch.setattr(fake, "generate_text", generate)
+    if failed_delete:
+        interrupt = projects.interrupt_project_runs
+
+        def reject_commit(_: Session) -> None:
+            raise RuntimeError("Test rolls back project deletion")
+
+        async def interrupt_then_rollback(
+            session: AsyncSession, owner_id: UUID, identifier: UUID
+        ) -> list[UUID]:
+            interrupted = await interrupt(session, owner_id, identifier)
+            event.listen(
+                session.sync_session, "before_commit", reject_commit, once=True
+            )
+            return interrupted
+
+        monkeypatch.setattr(projects, "interrupt_project_runs", interrupt_then_rollback)
     finished = asyncio.Event()
     original_finish = AssistService.finish
 
@@ -160,19 +215,43 @@ async def test_project_restore_does_not_revive_a_pending_assist_run(
     fake.release.clear()
     run = await enqueue(client, project_id)
     await asyncio.wait_for(fake.started.wait(), timeout=10)
+    async with ai.meter.write.begin() as session:
+        queued = await create_run(
+            session, owner, project_id, RunCreate.model_validate(BODY)
+        )
     project_path = f"/api/projects/{project_id}"
     run_path = f"{PREFIX.format(project_id=project_id)}/{run['id']}"
     try:
-        await delete(client, project_path)
-        assert (await client.get(run_path)).status_code == 404
-        await restore(client, project_path)
+        if failed_delete:
+            response = await client.delete(project_path)
+            assert response.status_code == 500, response.text
+            assert (await client.get(run_path)).json()["status"] == "running"
+        else:
+            await delete(client, project_path)
+            assert (await client.get(run_path)).status_code == 404
+            await restore(client, project_path)
     finally:
         fake.release.set()
     await asyncio.wait_for(finished.wait(), timeout=10)
     reply = await client.get(run_path)
     assert reply.status_code == 200
+    if failed_delete:
+        assert reply.json()["status"] == "succeeded"
+        detail = await client.get(f"/api/me/usage/actions/{run['action_id']}")
+        assert [call["status"] for call in detail.json()["calls"]] == ["error", "ok"]
+        return
     assert reply.json()["status"] == "interrupted"
     assert reply.json()["items"] == []
+    detail = await client.get(f"/api/me/usage/actions/{run['action_id']}")
+    [call] = detail.json()["calls"]
+    assert call["status"] == ("error" if retryable_failure else "ok")
+    assert call["cost_usd"] is not None and call["usage_reported"]
+
+    await AssistService(ai, fake.app.state.runner).execute(owner, project_id, queued.id)
+    pending = await client.get(f"{PREFIX.format(project_id=project_id)}/{queued.id}")
+    assert pending.json()["status"] == "interrupted"
+    pending_usage = await client.get(f"/api/me/usage/actions/{queued.action_id}")
+    assert pending_usage.json()["calls"] == []
 
 
 async def test_place_restore_checks_cycle_and_keeps_history_and_missing_links(
