@@ -141,6 +141,58 @@
       "fast": "Fast tier",
       "strong": "Strong tier"
     },
+    "AnchorOutcome": {
+      "gone": "Anchor gone",
+      "kept": "Anchor kept",
+      "restored": "Anchor restored",
+      "shared": "Anchor shared by another adoption"
+    },
+    "EffectPreview": {
+      "status": {
+        "changed": "Changed",
+        "gone": "Gone",
+        "untouched": "Untouched"
+      }
+    },
+    "GapDetail": {
+      "next_sibling_status": {
+        "changed": "Changed",
+        "gone": "Gone",
+        "untouched": "Untouched"
+      },
+      "previous_sibling_status": {
+        "changed": "Changed",
+        "gone": "Gone",
+        "untouched": "Untouched"
+      }
+    },
+    "GapOutcome": {
+      "gone": "Gap gone",
+      "kept": "Gap kept as is",
+      "restored": "Gap restored",
+      "restored_elsewhere": "Gap restored elsewhere"
+    },
+    "GapParent": {
+      "depth_limit": "At the depth limit",
+      "gone": "Parent gone",
+      "present": "Parent available",
+      "root": "Top level",
+      "unplaced": "Parent unplaced"
+    },
+    "UndoEffectKind": {
+      "anchor": "Anchor",
+      "card": "Card",
+      "gap": "Gap",
+      "node": "Node",
+      "piece": "Piece"
+    },
+    "UndoEffectReason": {
+      "edited": "Edited",
+      "has_children": "Has children",
+      "moved": "Moved",
+      "referenced": "Still referenced",
+      "replaced": "Replaced by another adoption"
+    },
     "operations": {
       "download_api_projects__project_id__export_get": {
         "parameters": {

@@ -1,4 +1,3 @@
-from collections.abc import AsyncIterator
 from secrets import compare_digest
 from typing import Annotated, Literal
 
@@ -24,24 +23,23 @@ class SetupInput(LoginInput):
     locale: Literal["en", "zh-CN"]
 
 
-async def setup_session(request: Request) -> AsyncIterator[AsyncSession]:
+async def require_setup_available(request: Request) -> None:
     settings: Settings = request.app.state.settings
     if not settings.setup_token:
         raise AppError("not_found", 404)
-    factory: async_sessionmaker[AsyncSession] = request.app.state.write_session_factory
-    # SQLite serializes this check and write with BEGIN IMMEDIATE.
-    async with factory.begin() as session:
+    factory: async_sessionmaker[AsyncSession] = request.app.state.session_factory
+    async with factory() as session:
         if await accounts_exist(session):
             raise AppError("not_found", 404)
-        yield session
 
 
-@router.post("/api/setup", status_code=201)
+@router.post(
+    "/api/setup", status_code=201, dependencies=[Depends(require_setup_available)]
+)
 async def setup(
     data: SetupInput,
     request: Request,
     response: Response,
-    session: Annotated[AsyncSession, Depends(setup_session, scope="function")],
 ) -> UserOutput:
     settings: Settings = request.app.state.settings
     passwords: Passwords = request.app.state.passwords
@@ -52,21 +50,26 @@ async def setup(
         raise AppError("setup.token_expired", 403)
     if data.locale not in settings.supported_locales:
         raise AppError("validation_failed", 422)
-    try:
-        user = await create_account(
-            session,
-            passwords,
-            data.email,
-            data.password,
-            Role.ADMIN,
-            data.display_name,
-            admin=True,
-            locale=data.locale,
-        )
-    except AppError as exc:
-        # On PostgreSQL, another request can win after our initial check.
-        if exc.status == 409 and await accounts_exist(session):
-            raise AppError("not_found", 404) from None
-        raise
-    start_session(session, response, settings, user)
-    return UserOutput.model_validate(user)
+    factory: async_sessionmaker[AsyncSession] = request.app.state.write_session_factory
+    async with factory.begin() as session:
+        # Recheck after SQLite takes its write lock. A setup may have just completed.
+        if await accounts_exist(session):
+            raise AppError("not_found", 404)
+        try:
+            user = await create_account(
+                session,
+                passwords,
+                data.email,
+                data.password,
+                Role.ADMIN,
+                data.display_name,
+                admin=True,
+                locale=data.locale,
+            )
+        except AppError as exc:
+            # On PostgreSQL, another request can win after our initial check.
+            if exc.status == 409 and await accounts_exist(session):
+                raise AppError("not_found", 404) from None
+            raise
+        start_session(session, response, settings, user)
+        return UserOutput.model_validate(user)
