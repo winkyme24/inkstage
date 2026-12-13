@@ -56,6 +56,7 @@ from app.services.scene_estimate import OutputQuote, estimate_cost, output_quote
 from app.services.scene_generation import SceneGeneration
 from app.services.scene_versions import SceneVersions
 from app.services.scenes import SceneStore
+from app.services.screenplay_outcomes import ScreenplaySceneOutcome
 
 
 class ScreenplaySelection(StrictFields):
@@ -472,6 +473,21 @@ async def prepare_screenplay_generation(
         run,
         [item.scene.id for item, _ in selected],
         [*omitted, *(issue.scene_id for issue in no_room), *sorted(skipped)],
+        [
+            ScreenplaySceneOutcome(
+                scene_id=identifier,
+                outcome=(
+                    "left_out"
+                    if identifier in omitted
+                    else "no_room"
+                    if any(identifier == issue.scene_id for issue in no_room)
+                    else "over_budget"
+                    if identifier in skipped
+                    else "pending"
+                ),
+            )
+            for identifier in map(UUID, selection)
+        ],
     )
     first, _ = selected[0]
     trace = first.call.trace
