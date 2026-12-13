@@ -1,0 +1,187 @@
+import { expect } from "@playwright/test";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import { test } from "./support/smoke";
+
+for (const sample of [
+  {
+    locale: "en",
+    viewport: { width: 1366, height: 768 },
+    title: "Model keys",
+    add: "Add a model key",
+    empty: "No model keys yet",
+    edit: "Edit Sample key",
+    replace: "Replace key",
+    remove: "Delete Sample key",
+    save: "Save only",
+    test: "Save and test",
+    result: "Passed · $0.0002",
+    enabled: "Enabled",
+    disabled: "Disabled",
+    revoked: "Model key deleted.",
+  },
+  {
+    locale: "zh-CN",
+    viewport: { width: 1920, height: 1080 },
+    title: "模型密钥",
+    add: "添加模型密钥",
+    empty: "还没有模型密钥",
+    edit: "编辑「Sample key」",
+    replace: "更换密钥",
+    remove: "删除「Sample key」",
+    save: "只保存",
+    test: "保存并测试",
+    result: "通过 · $0.0002",
+    enabled: "启用",
+    disabled: "已停用",
+    revoked: "已删除模型密钥。",
+  },
+] as const) {
+  test(`uses model keys in ${sample.locale} with the SQLite-backed server`, async ({
+    page,
+    baseURL,
+  }) => {
+    await page.setViewportSize(sample.viewport);
+    const screenshotDir = process.env.INKSTAGE_KEYS_SCREENSHOTS;
+    if (screenshotDir) await mkdir(screenshotDir, { recursive: true });
+    async function capture(state: string) {
+      if (screenshotDir) {
+        await page.screenshot({
+          path: join(screenshotDir, `${sample.locale}-${state}.png`),
+        });
+      }
+    }
+    const email = process.env.INKSTAGE_SMOKE_EMAIL;
+    const password = process.env.INKSTAGE_SMOKE_PASSWORD;
+    if (!email || !password)
+      throw new Error("Smoke account was not configured.");
+    const pageErrors: string[] = [];
+    page.on("pageerror", (error) => pageErrors.push(error.name));
+    page.on("console", (message) => {
+      if (
+        /content security policy|securitypolicyviolation/iu.test(message.text())
+      ) {
+        pageErrors.push("CSP");
+      }
+    });
+    await page.route("**/*", async (route) => {
+      const address = new URL(route.request().url());
+      if (
+        address.origin !== baseURL ||
+        address.pathname === "/api/playground/generate"
+      ) {
+        pageErrors.push("Unexpected request");
+        await route.abort();
+      } else {
+        await route.continue();
+      }
+    });
+    expect(
+      await page.request.post("/api/auth/login", { data: { email, password } }),
+    ).toBeOK();
+    expect(
+      await page.request.patch("/api/me", { data: { locale: sample.locale } }),
+    ).toBeOK();
+    await page.goto("/me/keys");
+    await expect(
+      page.getByRole("heading", { name: sample.title }),
+    ).toBeVisible();
+    await expect(page.getByText(sample.empty)).toBeVisible();
+    await capture("empty");
+
+    const add = page.getByRole("button", { name: sample.add });
+    if (sample.locale === "en") await add.click();
+    else {
+      await add.focus();
+      await page.keyboard.press("Enter");
+    }
+    let dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await expect(
+      dialog.locator("select").first().locator("option").nth(1),
+    ).toBeAttached();
+    await capture("add");
+    await page.keyboard.press("Escape");
+    await expect(add).toBeFocused();
+
+    expect(
+      await page.request.post("/api/me/credentials", {
+        data: {
+          label: "Sample key",
+          provider: "openai",
+          key: "invented-browser-smoke-key",
+          tier_models: {
+            "text.fast": "sample-fast",
+            "text.strong": "sample-strong",
+          },
+          monthly_cap_usd: "1.25",
+        },
+      }),
+    ).toBeOK();
+    await page.reload();
+    const edit = page.getByRole("button", { name: sample.edit });
+    await expect(edit).toBeVisible();
+    await capture("list");
+    await edit.click();
+    dialog = page.getByRole("dialog");
+    await expect(dialog.getByText("…-key")).toBeVisible();
+    await capture("edit");
+    if (screenshotDir) {
+      const modelTest = "**/api/playground/generate";
+      await page.route(modelTest, async (route) => {
+        const { model } = route.request().postDataJSON() as { model: string };
+        if (model === "sample-fast") {
+          await route.fulfill({
+            status: 422,
+            json: {
+              error: {
+                code: "ai.invalid_request",
+                message: "Sample response",
+                params: {},
+              },
+            },
+          });
+        } else {
+          await route.fulfill({ json: { cost_usd: "0.0002" } });
+        }
+      });
+      await dialog.getByRole("button", { name: sample.test }).click();
+      const result = dialog.getByText(sample.result);
+      await expect(result).toBeVisible();
+      await result.scrollIntoViewIfNeeded();
+      await capture("test-results");
+      await page.unroute(modelTest);
+    }
+    await dialog.getByRole("button", { name: sample.replace }).press("Enter");
+    await expect(dialog.locator('input[type="password"]')).toBeFocused();
+    await expect(dialog.locator('input[type="password"]')).toHaveValue("");
+    await capture("replace");
+    await page.keyboard.press("Escape");
+    await expect(edit).toBeFocused();
+
+    await edit.press("Enter");
+    dialog = page.getByRole("dialog");
+    await dialog.getByRole("checkbox", { name: sample.enabled }).press("Space");
+    await dialog.getByRole("button", { name: sample.save }).press("Enter");
+    await expect(
+      page.getByText(sample.disabled, { exact: true }),
+    ).toBeVisible();
+    await capture("disabled");
+
+    await edit.press("Enter");
+    dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: sample.replace }).press("Enter");
+    await dialog.locator('input[type="password"]').fill("invented-new-sample");
+    await dialog.getByRole("button", { name: sample.save }).press("Enter");
+    await expect(page.getByText("…mple")).toBeVisible();
+
+    await page.getByRole("button", { name: sample.remove }).click();
+    dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await capture("revoke");
+    await dialog.getByRole("button", { name: sample.remove }).press("Enter");
+    await expect(page.getByText(sample.revoked)).toBeVisible();
+    await expect(page.getByText(sample.empty)).toBeVisible();
+    expect(pageErrors).toEqual([]);
+  });
+}

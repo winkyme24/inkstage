@@ -1,0 +1,102 @@
+.intro {
+  color: var(--color-text-muted);
+  margin-block-end: var(--space-3);
+}
+
+.identity strong {
+  font-family: var(--font-heading);
+  font-size: var(--pattern-compact-table-title);
+}
+
+.identity strong:lang(en) {
+  font-family: var(--font-heading-latin);
+}
+
+.identity small,
+.block {
+  display: block;
+  color: var(--color-text-muted);
+}
+
+.identity bdi,
+.warning {
+  font-size: var(--text-small);
+}
+
+.warning,
+.revoke {
+  color: var(--pattern-danger);
+}
+
+.success {
+  color: var(--color-success-text);
+}
+
+.modelList,
+.prices,
+.presetNotes {
+  margin: var(--space-0);
+  padding: var(--space-0);
+  list-style: none;
+}
+
+.prices,
+.presetNotes {
+  margin-block-start: var(--space-2);
+}
+
+.prices,
+.presetNotes,
+.actions span {
+  font-size: var(--text-small);
+}
+
+.rowActions,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.actions {
+  border-block-start: var(--border-width) solid var(--color-border);
+  padding-block-start: var(--space-3);
+}
+
+.textButton,
+.revoke {
+  background: var(--fill-transparent);
+  border-color: var(--fill-transparent);
+  padding: var(--space-1) var(--space-2);
+  text-decoration: underline;
+}
+
+.primary {
+  background: var(--color-action);
+  color: var(--color-on-action);
+}
+
+.primary:hover {
+  background: var(--color-action-hover);
+  color: var(--color-on-action);
+}
+
+.fullWidth {
+  grid-column: var(--layout-form-actions-column);
+}
+
+.results {
+  display: grid;
+  gap: var(--space-option-summary);
+  margin-block-end: var(--space-3);
+}
+
+.results:empty {
+  display: none;
+}
+
+.form input:not([type="checkbox"]),
+.form select {
+  inline-size: 100%;
+}
