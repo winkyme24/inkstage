@@ -1,5 +1,8 @@
 {
   "conflict": "当前版本已变化",
+  "discardChangesTitle": "放弃这些修改？",
+  "continueEditing": "继续编辑",
+  "discardChanges": "放弃修改",
   "conflictHelp": "请选择要保留的版本。关闭此窗口会保留草稿。",
   "mine": "我的草稿",
   "current": "当前版本",

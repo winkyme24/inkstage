@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement, ReactNode, RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { PrimaryAction, QuietAction } from "./Actions";
+import { Notice } from "./Notice";
 import styles from "./ScreenPatterns.module.css";
 
 type DialogProps = {
@@ -102,12 +103,14 @@ export function Dialog({
 
 export function ConfirmDialog({
   confirmLabel,
+  cancelLabel,
   destructive,
   beforeConfirm,
   onConfirm,
   ...dialog
 }: Omit<DialogProps, "actions"> & {
   confirmLabel: string;
+  cancelLabel?: string;
   destructive?: boolean;
   beforeConfirm?: ReactNode;
   onConfirm: () => void | false | Promise<void | false>;
@@ -153,7 +156,7 @@ export function ConfirmDialog({
             disabled={busy}
             onClick={() => dialog.onOpenChange(false)}
           >
-            {t("patterns:cancel")}
+            {cancelLabel ?? t("patterns:cancel")}
           </QuietAction>
           {beforeConfirm}
           <PrimaryAction
@@ -168,5 +171,71 @@ export function ConfirmDialog({
         </>
       }
     />
+  );
+}
+
+export function DraftDialog({
+  dirty,
+  discard,
+  cancelLabel,
+  actions,
+  onOpenChange,
+  ...dialog
+}: DialogProps & {
+  initialFocus?: RefObject<HTMLElement | null>;
+  dirty: boolean;
+  discard: () => boolean;
+  cancelLabel?: string;
+}) {
+  const { t } = useTranslation();
+  const [confirming, setConfirming] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  function requestClose() {
+    if (dialog.busy) return;
+    if (dirty) {
+      setFailed(false);
+      setConfirming(true);
+    } else {
+      onOpenChange(false);
+    }
+  }
+
+  return (
+    <>
+      <Dialog
+        {...dialog}
+        onOpenChange={(open) => {
+          if (open) onOpenChange(true);
+          else requestClose();
+        }}
+        actions={
+          <>
+            <QuietAction disabled={dialog.busy} onClick={requestClose}>
+              {cancelLabel ?? t("patterns:cancel")}
+            </QuietAction>
+            {actions}
+          </>
+        }
+      />
+      <ConfirmDialog
+        open={dialog.open && confirming}
+        onOpenChange={setConfirming}
+        title={t("drafts:discardChangesTitle")}
+        cancelLabel={t("drafts:continueEditing")}
+        confirmLabel={t("drafts:discardChanges")}
+        destructive
+        onConfirm={() => {
+          if (!discard()) {
+            setFailed(true);
+            return false;
+          }
+          setConfirming(false);
+          onOpenChange(false);
+        }}
+      >
+        {failed && <Notice tone="warning">{t("drafts:actionFailed")}</Notice>}
+      </ConfirmDialog>
+    </>
   );
 }
