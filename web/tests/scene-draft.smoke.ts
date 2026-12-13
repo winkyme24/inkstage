@@ -88,6 +88,169 @@ test.afterEach(async ({ page }) => {
   await page.request.patch("/api/me", { data: { locale: "en" } });
 });
 
+test("keeps composing through failed refreshes and reopens on the latest save", async ({
+  page,
+}) => {
+  const project = await setup(page, "en");
+  const created = await page.request.post(`/api/projects/${project}/scenes`, {
+    data: { title: "The bell tower" },
+  });
+  await expect(created).toBeOK();
+  const scene = (await created.json()) as components["schemas"]["SceneDetail"];
+  const api = `/api/projects/${project}/scenes/${scene.id}`;
+  const detail = (url: URL) => url.pathname === api;
+  const draftRequest = (url: URL) => url.pathname === api + "/draft";
+  await page.goto(`/p/${project}/scenes/${scene.id}?view=write`);
+  const prose = page.getByRole("textbox", { name: labels.en.draft });
+  await expect(prose).toBeVisible();
+  const editor = await prose.elementHandle();
+  let failDraftRead = true;
+  await page.route(draftRequest, async (route) => {
+    if (route.request().method() === "GET" && failDraftRead)
+      return route.abort("connectionreset");
+    return route.continue();
+  });
+  await page.route(detail, async (route) => {
+    if (route.request().method() === "GET")
+      return route.abort("connectionreset");
+    return route.continue();
+  });
+
+  const first = "钟响了。";
+  await prose.fill(first);
+  await prose.press("Control+s");
+  await prose.dispatchEvent("compositionstart");
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event("visibilitychange")),
+  );
+  await expect(page.getByText(/Could not refresh the scene/u)).toBeVisible();
+  await expect(
+    page.getByText(/Could not refresh the working draft/u),
+  ).toBeVisible();
+  expect(await editor!.evaluate((node) => node.isConnected)).toBe(true);
+  const second = first + "远处的灯还亮着。";
+  await prose.fill(second);
+  await prose.dispatchEvent("compositionend");
+  await prose.press("Control+s");
+  await expect
+    .poll(
+      async () => (await (await page.request.get(api + "/draft")).json()).text,
+    )
+    .toBe(second);
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: labels.en.back }).click();
+  await page.getByRole("button", { name: labels.en.write }).click();
+  await expect(prose).toHaveValue(second);
+  failDraftRead = false;
+  const third = second + "河边有人经过。";
+  await prose.fill(third);
+  await prose.press("Control+s");
+  await expect
+    .poll(
+      async () => (await (await page.request.get(api + "/draft")).json()).text,
+    )
+    .toBe(third);
+  await expect(page.getByRole("dialog")).toBeHidden();
+});
+
+test("drops stale draft answers and measures typing on a 30,000-character sheet", async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(120_000);
+  const project = await setup(page, "en");
+  const created = await page.request.post(`/api/projects/${project}/scenes`, {
+    data: { title: "The wet street" },
+  });
+  await expect(created).toBeOK();
+  const scene = (await created.json()) as components["schemas"]["SceneDetail"];
+  const api = `/api/projects/${project}/scenes/${scene.id}/draft`;
+  await page.goto(`/p/${project}/scenes/${scene.id}?view=write`);
+  const prose = page.getByRole("textbox", { name: labels.en.draft });
+  await expect(prose).toBeVisible();
+  const old = await (await page.request.get(api)).json();
+  let markWaiting = () => {};
+  const waiting = new Promise<void>((resolve) => {
+    markWaiting = resolve;
+  });
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    (url) => url.pathname === api,
+    async (route) => {
+      if (route.request().method() !== "GET") return route.continue();
+      markWaiting();
+      await held;
+      await route.fulfill({ json: old });
+    },
+  );
+  await page.evaluate(() =>
+    window.dispatchEvent(new Event("visibilitychange")),
+  );
+  await waiting;
+
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const block = "入夜，雨水顺着瓦檐滴落。\n\n";
+  const clean = block.repeat(Math.ceil(30_000 / block.length)).slice(0, 30_000);
+  await page.evaluate(
+    (text) => navigator.clipboard.writeText(text),
+    clean.replace("\n\n", "\v\f\x07"),
+  );
+  await prose.focus();
+  await prose.press("Control+v");
+  await expect(prose).toHaveValue(clean);
+  await expect(
+    page.getByText(/pasted text contained control characters/u),
+  ).toBeVisible();
+  await prose.press("Control+s");
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  const delivered = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === api &&
+      response.request().method() === "GET",
+  );
+  release();
+  await delivered;
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  await expect(prose).toHaveValue(clean);
+
+  // Measure from the input event to the second frame, after the sheet has laid out.
+  const previous = await prose.evaluate(
+    (element) => element.getBoundingClientRect().height,
+  );
+  const timings = await prose.evaluate(async (element) => {
+    const area = element as HTMLTextAreaElement;
+    const samples = [];
+    const setValue = Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value",
+    )!.set!;
+    for (let index = 0; index < 20; index += 1) {
+      const text = area.value;
+      const start = performance.now();
+      setValue.call(area, text.slice(0, -1) + (index % 2 === 0 ? "雨" : "风"));
+      area.dispatchEvent(
+        new InputEvent("input", { bubbles: true, inputType: "insertText" }),
+      );
+      area.getBoundingClientRect();
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      );
+      samples.push(performance.now() - start);
+    }
+    return samples;
+  });
+  expect(previous).toBeGreaterThan(768);
+  console.log(
+    `30,000 characters, Chromium input to second frame: mean ${(
+      timings.reduce((sum, sample) => sum + sample, 0) / timings.length
+    ).toFixed(1)} ms, max ${Math.max(...timings).toFixed(1)} ms`,
+  );
+});
+
 for (const locale of ["en", "zh-CN"] as const) {
   test(
     "writes, archives, exports and restores a scene in " + locale,

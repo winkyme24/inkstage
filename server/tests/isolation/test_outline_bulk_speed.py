@@ -10,7 +10,14 @@ import pytest
 from sqlalchemy import event, true
 
 from app.core.errors import AppError
-from app.db.models import OutlineNode, SceneCast, SceneNode
+from app.db.models import (
+    OutlineNode,
+    Scene,
+    SceneAdaptation,
+    SceneCast,
+    SceneNode,
+    SceneVersion,
+)
 from app.services.outline_order import POSITION_GAP
 from app.services.projects import (
     ProjectChildRepository,
@@ -36,7 +43,9 @@ SQL_BUDGET = {
     "move": 12,
     "adopt": 22,
     "undo": 20,
-    "import": 18,
+    # Version 3 reserves four statements for layouts, one for adaptations,
+    # and two for erased sources and their scene status updates.
+    "import": 25,
 }
 
 
@@ -221,7 +230,7 @@ async def test_outline_statement_budget(app, client, configured, size, scene_lin
             {"id": str(uuid4()), "text": f"Sample rule {index}"} for index in range(30)
         ]
     if scene_links:
-        bundle["format_version"] = 2
+        bundle["format_version"] = 3
         bundle["scenes"] = [
             {
                 "id": str(uuid4()),
@@ -235,12 +244,22 @@ async def test_outline_statement_budget(app, client, configured, size, scene_lin
         ]
         missing = str(uuid4())
         bundle["scenes"][0]["outline_node_ids"].append(missing)
+        for scene in bundle["scenes"]:
+            erased = str(uuid4())
+            scene["erased_source_ids"] = [erased]
+            scene["adaptation"] = {"checked_version_id": erased}
+        bundle["layouts"] = [
+            {"id": str(uuid4()), "form": form, "settings": {"form": form}}
+            for form in ("screenplay", "novel")
+        ]
     imported = await measure("import", "POST", IMPORT, status=201, json=bundle)
     assert imported.json()["counts"]["outline_nodes"] == size
     if size == 240:
         assert imported.json()["counts"]["entity_revisions"] == 61
     if scene_links:
         assert imported.json()["counts"]["scenes"] == len(bundle["scenes"])
+        assert imported.json()["counts"]["scene_adaptations"] == len(bundle["scenes"])
+        assert imported.json()["counts"]["output_layouts"] == 2
         assert imported.json()["dropped_references"] == [
             {
                 "record": bundle["scenes"][0]["id"],
@@ -370,7 +389,7 @@ async def test_bundle_copy_preserves_record_order_with_a_frozen_clock(
 
     monkeypatch.setattr("app.db.base.datetime", FrozenClock)
     bundle = empty_bundle()
-    bundle["format_version"] = 2
+    bundle["format_version"] = 3
     dates = {"created_at": "2026-01-01T00:00:00Z"} if with_dates else {}
 
     def row(**values):
@@ -383,12 +402,18 @@ async def test_bundle_copy_preserves_record_order_with_a_frozen_clock(
         for i in range(4)
     ]
     versions[-1]["parent_ids"] = [versions[0]["id"]]
+    versions[1]["format"] = "screenplay"
+    versions[1]["source_version_id"] = versions[0]["id"]
+    erased = [str(uuid4()), str(uuid4())]
     cast_orders = [cards[::-1], cards[2:] + cards[:2]]
     bundle.update(
         rules=[row(text=f"Sample rule {i}") for i in range(5)],
         ideas=[row(text=f"Sample idea {i}") for i in range(5)],
         entities=cards,
         outline_nodes=outline,
+        layouts=[
+            row(form=form, settings={"form": form}) for form in ("screenplay", "novel")
+        ],
         scenes=[
             row(
                 title=f"Sample scene {i}",
@@ -399,10 +424,26 @@ async def test_bundle_copy_preserves_record_order_with_a_frozen_clock(
                 outline_node_ids=[beat["id"] for beat in reversed(outline)],
                 versions=versions if i == 0 else [],
                 chosen_version_id=versions[-1]["id"] if i == 0 else None,
+                erased_source_ids=[erased[i]],
+                adaptation={
+                    "chosen_version_id": versions[1]["id"] if i == 0 else None,
+                    "checked_version_id": erased[i],
+                },
             )
             for i, order in enumerate(cast_orders)
         ],
     )
+
+    first_scene, last_scene = bundle["scenes"]
+    bundle["layouts"][1]["act_records"] = [
+        {
+            "scene_id": first_scene["id"],
+            "act": "move",
+            "before": {"left": last_scene["id"], "right": None},
+            "after": {"left": None, "right": last_scene["id"]},
+            "marks": [],
+        }
+    ]
 
     async def copy(source):
         response = await client.post(IMPORT, json=source)
@@ -419,6 +460,28 @@ async def test_bundle_copy_preserves_record_order_with_a_frozen_clock(
                 timestamps = [record.created_at for record in rows]
                 assert timestamps == sorted(set(timestamps))
                 assert len(rows) > 1
+            scenes = await ProjectChildRepository(session, Scene, project, true()).list(
+                limit=None
+            )
+            assert [scene.title for scene in scenes] == [
+                "Sample scene 0",
+                "Sample scene 1",
+            ]
+            adaptations = await ProjectChildRepository(
+                session, SceneAdaptation, project, SceneAdaptation.form == "screenplay"
+            ).list(limit=None)
+            assert [item.scene_id for item in adaptations] == [
+                scene.id for scene in scenes
+            ]
+            sources = await ProjectChildRepository(
+                session,
+                SceneVersion,
+                project,
+                (SceneVersion.format == "prose") & SceneVersion.erased_at.is_not(None),
+            ).list(limit=None)
+            assert [item.id for item in sources] == [
+                item.checked_version_id for item in adaptations
+            ]
         return (await download(client, project_id)).json()
 
     first = await copy(bundle)
@@ -450,8 +513,26 @@ async def test_bundle_copy_preserves_record_order_with_a_frozen_clock(
                 beat["title"] for beat in reversed(outline)
             ]
         history = result["scenes"][0]["versions"]
+        assert [layout["form"] for layout in result["layouts"]] == [
+            "screenplay",
+            "novel",
+        ]
+        [act] = result["layouts"][1]["act_records"]
+        assert act["act"] == "move" and act["marks"] == []
+        assert act["scene_id"] == result["scenes"][0]["id"]
+        assert (
+            act["before"]["left"] == act["after"]["right"] == result["scenes"][1]["id"]
+        )
+        layout_times = [
+            datetime.fromisoformat(layout["created_at"]) for layout in result["layouts"]
+        ]
+        if with_dates:
+            assert set(layout_times) == {datetime.fromisoformat(dates["created_at"])}
+        else:
+            assert layout_times == sorted(set(layout_times))
         assert [entry["text"] for entry in history] == [
             entry["text"] for entry in versions
         ]
         assert history[-1]["parent_ids"] == [history[0]["id"]]
+        assert history[1]["source_version_id"] == history[0]["id"]
         assert result["scenes"][0]["chosen_version_id"] == history[-1]["id"]

@@ -103,27 +103,46 @@ class SceneVersion(ProjectChildMixin, Base):
         _project_reference("call_id", "model_calls"),
         UniqueConstraint("id", "scene_id", "owner_id", "project_id"),
         CheckConstraint(
-            "origin IN ('generated', 'author', 'edited', 'mixed')", name="origin"
+            "origin IN ('generated', 'author', 'edited', 'mixed', 'imported')",
+            name="origin",
         ),
         CheckConstraint(
             "saved_as IN ('generated', 'kept', 'chosen', "
-            "'before_replace', 'conflict', 'base')",
+            "'before_replace', 'conflict', 'base', 'imported')",
             name="saved_as",
         ),
         CheckConstraint(
             "(origin = 'generated') = (saved_as = 'generated')", name="generated_origin"
         ),
         CheckConstraint("flavour IN ('expected', 'surprise')", name="flavour"),
-        CheckConstraint("format = 'prose'", name="format"),
+        CheckConstraint("format IN ('prose', 'screenplay')", name="format"),
+        ForeignKeyConstraint(
+            ("source_version_id", "scene_id", "owner_id", "project_id"),
+            (
+                "scene_versions.id",
+                "scene_versions.scene_id",
+                "scene_versions.owner_id",
+                "scene_versions.project_id",
+            ),
+        ),
         CheckConstraint(
             "stop IN ('max_tokens', 'cancelled', 'failed', 'interrupted')", name="stop"
         ),
         CheckConstraint("char_count >= 0", name="char_count"),
         CheckConstraint("length(note) <= 200", name="note_length"),
         Index("ix_scene_versions_scene_created", "scene_id", "created_at", "id"),
+        Index(
+            "ix_scene_versions_number",
+            "scene_id",
+            "format",
+            "version_number",
+            unique=True,
+        ),
     )
 
     scene_id: Mapped[UUID]
+    # Imported provenance placeholders stand for erased sources without a version.
+    version_number: Mapped[int | None]
     origin: Mapped[str] = mapped_column(String(16))
     saved_as: Mapped[str] = mapped_column(String(16))
     parent_ids: Mapped[list[str]] = mapped_column(JSON(none_as_null=True))
@@ -137,6 +156,8 @@ class SceneVersion(ProjectChildMixin, Base):
     run_id: Mapped[UUID | None]
     action_id: Mapped[UUID | None]
     call_id: Mapped[UUID | None]
+    import_id: Mapped[UUID | None]
+    source_version_id: Mapped[UUID | None]
     manifest: Mapped[dict[str, object]] = mapped_column(JSON(none_as_null=True))
     note: Mapped[str | None] = mapped_column(String(200))
     ever_chosen: Mapped[bool] = mapped_column(server_default=false())
@@ -157,11 +178,22 @@ class SceneDraft(ProjectChildMixin, Base):
         *project_child_constraints("scene_drafts"),
         _project_reference("scene_id", "scenes"),
         UniqueConstraint("scene_id", "format"),
+        ForeignKeyConstraint(
+            ("source_version_id", "scene_id", "owner_id", "project_id"),
+            (
+                "scene_versions.id",
+                "scene_versions.scene_id",
+                "scene_versions.owner_id",
+                "scene_versions.project_id",
+            ),
+        ),
+        CheckConstraint("format IN ('prose', 'screenplay')", name="format"),
         CheckConstraint("revision >= 1", name="revision"),
     )
 
     scene_id: Mapped[UUID]
     format: Mapped[str] = mapped_column(String(16), server_default="prose")
+    source_version_id: Mapped[UUID | None]
     text: Mapped[str] = mapped_column(Text)
     text_hash: Mapped[str] = mapped_column(String(64))
     parent_ids: Mapped[list[str]] = mapped_column(JSON(none_as_null=True))
@@ -169,3 +201,51 @@ class SceneDraft(ProjectChildMixin, Base):
     missing_model_parent: Mapped[bool] = mapped_column(server_default=false())
     revision: Mapped[int] = mapped_column(server_default="1")
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
+
+
+class OutputLayout(ProjectChildMixin, Base):
+    __tablename__ = "output_layouts"
+    __table_args__ = (
+        *project_child_constraints("output_layouts"),
+        UniqueConstraint("project_id", "form"),
+        CheckConstraint("form IN ('novel', 'screenplay')", name="form"),
+        CheckConstraint("revision >= 1", name="revision"),
+    )
+
+    form: Mapped[str] = mapped_column(String(16))
+    settings: Mapped[dict[str, object]] = mapped_column(JSON(none_as_null=True))
+    marks: Mapped[list[dict[str, object]]] = mapped_column(JSON(none_as_null=True))
+    act_records: Mapped[list[dict[str, object]]] = mapped_column(
+        JSON(none_as_null=True), default=list
+    )
+    revision: Mapped[int] = mapped_column(server_default="1")
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
+
+
+def _adaptation_version(column: str) -> ForeignKeyConstraint:
+    return ForeignKeyConstraint(
+        (column, "scene_id", "owner_id", "project_id"),
+        (
+            "scene_versions.id",
+            "scene_versions.scene_id",
+            "scene_versions.owner_id",
+            "scene_versions.project_id",
+        ),
+    )
+
+
+class SceneAdaptation(ProjectChildMixin, Base):
+    __tablename__ = "scene_adaptations"
+    __table_args__ = (
+        *project_child_constraints("scene_adaptations"),
+        _project_reference("scene_id", "scenes"),
+        _adaptation_version("chosen_version_id"),
+        _adaptation_version("checked_version_id"),
+        UniqueConstraint("scene_id", "form"),
+        CheckConstraint("form = 'screenplay'", name="form"),
+    )
+
+    scene_id: Mapped[UUID]
+    form: Mapped[str] = mapped_column(String(16))
+    chosen_version_id: Mapped[UUID | None]
+    checked_version_id: Mapped[UUID | None]

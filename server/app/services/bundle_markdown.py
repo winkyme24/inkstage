@@ -1,4 +1,3 @@
-import re
 from collections import defaultdict
 from collections.abc import Iterator
 from typing import Any
@@ -10,24 +9,15 @@ from app.services.bundle_export import Export
 from app.services.entities import references
 from app.services.entity_data import CharacterData
 from app.services.scene_assembly import Assembly, AssemblyScene
-
-INLINE_MARKDOWN = re.compile(r"([\x60*_\[<])")
-BLOCK_MARKER = re.compile(r"^([ \t]*)([#\-+>])")
-ORDERED_MARKER = re.compile(r"^([ \t]*[0-9]+)([.)])(?=[ \t]|$)")
-
-
-def escape_line(value: str) -> str:
-    value = INLINE_MARKDOWN.sub(r"\\\1", value)
-    value = BLOCK_MARKER.sub(r"\1\\\2", value)
-    return ORDERED_MARKER.sub(r"\1\\\2", value)
+from app.services.text_markdown import escape_line, markdown_paragraphs
 
 
 def one_line(value: str) -> str:
     return " ".join(value.splitlines())
 
 
-def inline(value: str) -> str:
-    return escape_line(one_line(value))
+def inline(value: str, *, heading: bool = False) -> str:
+    return escape_line(one_line(value), heading=heading)
 
 
 def bullet(prefix: str, value: str, suffix: str = "") -> Iterator[str]:
@@ -89,7 +79,7 @@ def markdown(export: Export, messages: dict[str, dict[str, str]], locale: str) -
 
     bundle = export.bundle
     output = [
-        f"# {inline(bundle.project.name)}",
+        f"# {inline(bundle.project.name, heading=True)}",
         "",
         labelled("writing_language", inline(bundle.project.writing_language)),
         "",
@@ -126,7 +116,7 @@ def markdown(export: Export, messages: dict[str, dict[str, str]], locale: str) -
             children[node.parent_id].append(node)
 
     def render_node(node: BundleNode, heading: int) -> None:
-        output.extend([f"{'#' * heading} {inline(node.title)}", ""])
+        output.extend([f"{'#' * heading} {inline(node.title, heading=True)}", ""])
         markers = [label(node.state)]
         if node.pinned:
             markers.append(label("pinned"))
@@ -159,7 +149,7 @@ def markdown(export: Export, messages: dict[str, dict[str, str]], locale: str) -
             continue
         output.extend([f"## {label(kind)}", ""])
         for entity in cards:
-            output.extend([f"### {inline(entity.name)}", ""])
+            output.extend([f"### {inline(entity.name, heading=True)}", ""])
             fields = entity.model_dump(
                 include={"summary", "aliases", "provenance", "sources", "secret"}
             )
@@ -211,13 +201,13 @@ def scene_markdown(
     unfinished = set(assembly.report.unfinished)
 
     def render(scene: AssemblyScene, level: str) -> None:
-        lines.extend([f"{level} {inline(scene.title)}", ""])
+        lines.extend([f"{level} {inline(scene.title, heading=True)}", ""])
         if scene.id in unfinished:
             lines.extend([f"*{label('scene_unfinished')}*", ""])
         if scene.text is None:
             lines.extend([f"*{label('scene_not_chosen')}*", ""])
         else:
-            lines.extend([scene.text, ""])
+            lines.extend(["\n\n".join(markdown_paragraphs(scene.text)), ""])
 
     if assembly.scenes:
         lines.extend([f"## {label('scenes')}", ""])
@@ -226,12 +216,12 @@ def scene_markdown(
                 render(scene, "###")
         unplaced = [scene for scene in assembly.scenes if not scene.placed]
         if unplaced:
-            lines.extend([f"### {label('scene_unplaced')}", ""])
+            lines.extend([f"### {label('scene_unplaced_report')}", ""])
             for scene in unplaced:
                 render(scene, "####")
     issues = (
         ("scene_not_chosen", assembly.report.not_chosen),
-        ("scene_unplaced", assembly.report.unplaced),
+        ("scene_unplaced_report", assembly.report.unplaced),
         ("scene_draft_differs", assembly.report.draft_differs),
         ("scene_unfinished", assembly.report.unfinished),
     )

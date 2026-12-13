@@ -74,7 +74,7 @@ export function SceneExport({
         },
         {
           ids: data.draft_differs ?? [],
-          label: t("scenes:draftDiffers"),
+          label: t("scenes:draftDiffersHelp"),
           result: t("scenes:reportDiffersResult"),
           edit: true,
         },

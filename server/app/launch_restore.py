@@ -92,6 +92,7 @@ def finish_restore(database: Path) -> None:
         raise LaunchError("restore_pending", path=pending) from None
     if restored_data:
         say("restore_ok", path=destination / archive.name)
+        say("restore_password_after")
 
 
 def _source_set(source: Path) -> dict[Path, tuple[int, int, int, int]]:
@@ -239,6 +240,7 @@ def restore(config: LaunchConfig, source: Path | None, folder: Path | None) -> N
     with open_guard(config.directory / "launch.guard") as guard:
         if not try_lock(guard):
             raise LaunchError("restore_running")
+        say("restore_password_before")
         if _journal(database).exists():
             finish_restore(database)
             return

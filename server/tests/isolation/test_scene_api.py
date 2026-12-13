@@ -171,7 +171,9 @@ async def test_scene_drafts_conflicts_choices_and_erase(client, configured, capl
         json={"revision": 4, "version_id": choice_id},
     )
     assert not (await send(client, "GET", url))["draft_differs"]
-    assert await send(client, "DELETE", url, status=204, params={"revision": 2}) is None
+    assert await send(client, "DELETE", url, params={"revision": 2}) == {
+        "layout_changes": []
+    }
     await send(client, "GET", url, status=404)
     assert (await send(client, "GET", url, params={"deleted": True}))["revision"] == 3
     assert (await send(client, "GET", f"{outline}/{node_id}"))["scene_ids"] == []
@@ -184,7 +186,7 @@ async def test_scene_drafts_conflicts_choices_and_erase(client, configured, capl
     await send(
         client, "PUT", draft, json={"revision": 5, "text": "Prose after restore"}
     )
-    await send(client, "DELETE", url, status=204, params={"revision": 4})
+    await send(client, "DELETE", url, params={"revision": 4})
     await send(client, "POST", f"{url}/erase", status=409, json={"revision": 3})
     await send(client, "DELETE", f"{url}/chosen", params={"deleted": True})
     await send(client, "DELETE", f"{archive}/{choice_id}", status=204)
@@ -193,7 +195,7 @@ async def test_scene_drafts_conflicts_choices_and_erase(client, configured, capl
     )
     await send(client, "POST", f"{url}/restore", json={"revision": 5})
     assert (await send(client, "GET", draft))["text"] == "Prose after restore"
-    await send(client, "DELETE", url, status=204, params={"revision": 6})
+    await send(client, "DELETE", url, params={"revision": 6})
     await send(client, "POST", f"{url}/erase", status=204, json={"revision": 7})
     assert not await send(client, "GET", archive, params={"deleted": True})
     await send(client, "POST", f"{url}/restore", json={"revision": 8})
@@ -253,9 +255,9 @@ async def test_assembly_report_and_markdown_include_all_four_cases(
         and "Unplaced private draft" not in response.text
     )
     assert "Not chosen yet" in response.text
-    assert "Not placed in the order yet" in response.text
-    assert "The chosen text is unfinished" in response.text
-    assert "Choose the draft to export it" in response.text
+    assert "Unplaced" in response.text
+    assert "Not finished" in response.text
+    assert "The export uses the chosen text." in response.text
     assert "Unplaced draft only" in response.text
     subset = await client.get(
         export,
@@ -268,6 +270,55 @@ async def test_assembly_report_and_markdown_include_all_four_cases(
     assert subset.status_code == 200
     assert "Unplaced book text" in subset.text
     assert "Unfinished book text" not in subset.text
+
+    await send(client, "PATCH", "/api/me", json={"locale": "zh-CN"})
+    chinese = await client.get(export, params={"format": "markdown"})
+    assert chinese.status_code == 200
+    assert "还没选定" in chinese.text
+    assert "未安放" in chinese.text
+    assert "没写完" in chinese.text
+    assert "工作稿与选定正文不同。导出用选定正文。" in chinese.text
+
+
+async def test_version_numbers_keep_erased_gaps_per_scene_and_format(
+    client, configured
+):
+    project = configured[1]
+    scene = await make_scene(client, project, "Bell tower")
+    url = f"{path(project)}/{scene['id']}"
+
+    async def save(text, revision, scene_url=url, format="prose"):
+        params = {"format": format}
+        await send(
+            client,
+            "PUT",
+            f"{scene_url}/draft",
+            params=params,
+            json={"text": text, "revision": revision},
+        )
+        return await send(
+            client,
+            "POST",
+            f"{scene_url}/versions",
+            status=201,
+            params=params,
+            json={"draft_revision": revision + 1},
+        )
+
+    first = await save("The bell rang.", 0)
+    second = await save("The bell rang twice.", 1)
+    assert [first["version_number"], second["version_number"]] == [1, 2]
+    await send(client, "DELETE", f"{url}/versions/{first['id']}", status=204)
+    third = await save("Someone answered.", 2)
+    history = await send(client, "GET", f"{url}/versions")
+    assert [(row["id"], row["version_number"]) for row in history] == [
+        (third["id"], 3),
+        (second["id"], 2),
+    ]
+    other = await make_scene(client, project, "The gate")
+    other_version = await save("The gate opened.", 0, f"{path(project)}/{other['id']}")
+    script = await save("The bell rings.", 0, format="screenplay")
+    assert other_version["version_number"] == script["version_number"] == 1
 
 
 async def test_scene_routes_are_all_isolated(client, configured, account_factory):
@@ -442,7 +493,7 @@ async def test_conflict_retries_empty_draft_deleted_preview_and_note_guard(
     save = await send(
         client, "PUT", f"{url}/draft", json={"revision": 2, "text": "More prose"}
     )
-    await send(client, "DELETE", url, status=204, params={"revision": 1})
+    await send(client, "DELETE", url, params={"revision": 1})
     await send(client, "GET", f"{url}/draft", status=404)
     assert await send(client, "GET", f"{url}/draft", params={"deleted": True}) == save
 
