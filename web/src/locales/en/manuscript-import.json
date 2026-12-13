@@ -29,6 +29,7 @@
   "stalePreview": "This preview is out of date. Wait for the report on your current choices before confirming.",
   "chaptersTitle": "Check chapter breaks",
   "chapterOverview": "{{total}} entries · {{review}} to review · {{omitted}} left out",
+  "recalculatingChapters": "Recalculating…",
   "chapterRange": "Entries {{start}}–{{end}} of {{total}}",
   "previousFinding": "Previous finding",
   "nextFinding": "Next finding",
