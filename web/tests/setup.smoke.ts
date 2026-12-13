@@ -1,0 +1,149 @@
+import { expect, test } from "@playwright/test";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import type { components } from "../src/api/schema";
+
+test.use({ locale: "zh-CN", viewport: { width: 1920, height: 1080 } });
+
+test("starts in an empty installation and creates the first outline node", async ({
+  page,
+}) => {
+  const origin = process.env.INKSTAGE_SETUP_SMOKE_ORIGIN;
+  const token = process.env.INKSTAGE_SETUP_SMOKE_TOKEN;
+  const email = process.env.INKSTAGE_SMOKE_EMAIL;
+  const password = process.env.INKSTAGE_SMOKE_PASSWORD;
+  if (!origin || !token || !email || !password)
+    throw new Error("First-run smoke fixtures are unavailable.");
+  const output = process.env.INKSTAGE_SETUP_SCREENSHOTS;
+  if (output) await mkdir(output, { recursive: true });
+
+  async function capture(name: string) {
+    if (output) await page.screenshot({ path: join(output, name + ".png") });
+  }
+
+  const violations: string[] = [];
+  page.on("pageerror", (error) => violations.push(error.name));
+  page.on("console", (message) => {
+    if (
+      /content security policy|securitypolicyviolation/iu.test(message.text())
+    )
+      violations.push("CSP");
+  });
+  await page.route("**/*", async (route) => {
+    const address = new URL(route.request().url());
+    if (
+      address.origin !== origin ||
+      address.pathname === "/api/playground/generate"
+    ) {
+      violations.push("Unexpected request");
+      await route.abort();
+    } else {
+      await route.continue();
+    }
+  });
+  const initialMeta = await page.request.get(origin + "/api/meta");
+  expect((await initialMeta.json()).setup_required).toBe(true);
+  await page.goto(origin + "/setup#token=" + encodeURIComponent(token));
+  await expect(page.getByRole("heading", { name: "创建账号" })).toBeVisible();
+  expect(new URL(page.url()).hash).toBe("");
+  await page.getByLabel("邮箱").fill(email);
+  await page.getByLabel("显示名称").fill("小岑");
+  await capture("zh-account");
+  if (output) {
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.getByLabel("界面语言").selectOption("en");
+    await expect(
+      page.getByRole("heading", { name: "Create your account" }),
+    ).toBeVisible();
+    await capture("en-account");
+    await page.getByLabel("Interface language").selectOption("zh-CN");
+    await page.setViewportSize({ width: 1920, height: 1080 });
+  }
+  await page.getByLabel("密码", { exact: true }).fill(password);
+  const confirmation = page.getByLabel("确认密码");
+  await confirmation.fill(password);
+  await confirmation.press("Enter");
+  await expect(
+    page.getByRole("heading", { name: "添加模型密钥" }),
+  ).toBeVisible();
+  const authenticated = await page.request.get(origin + "/api/auth/me");
+  expect(authenticated.status()).toBe(200);
+  if (output) {
+    await page.getByLabel("服务").selectOption({ label: "OpenAI" });
+    await page.getByLabel("模型密钥").fill("invented-setup-smoke-key");
+    await page.getByLabel("快档模型").fill("sample-fast");
+    await page.getByLabel("强档模型").fill("sample-strong");
+    const endpoint = "**/api/playground/generate";
+    await page.route(endpoint, async (route) => {
+      const { model } = route
+        .request()
+        .postDataJSON() as components["schemas"]["PlaygroundInput"];
+      if (model === "sample-fast") {
+        const result = {
+          action_id: "00000000-0000-4000-8000-000000000030",
+          call_id: "00000000-0000-4000-8000-000000000031",
+          cost_usd: "0.0001",
+          stop_reason: "end",
+          text: "OK",
+          usage: null,
+        } satisfies components["schemas"]["PlaygroundOutput"];
+        await route.fulfill({ json: result });
+      } else {
+        await route.fulfill({
+          status: 422,
+          json: {
+            error: {
+              code: "ai.invalid_request",
+              message: "示例请求未被接受。",
+              params: {},
+            },
+          },
+        });
+      }
+    });
+    await page.getByRole("button", { name: "保存并测试" }).click();
+    await expect(page.getByText(/请检查模型名/u)).toBeVisible();
+    await capture("zh-model-results");
+    await page.unroute(endpoint);
+    await page.getByRole("button", { name: "下一步" }).press("Enter");
+  } else {
+    await page.getByRole("button", { name: "先跳过" }).click();
+    await expect(page.getByText("已跳过", { exact: true })).toBeVisible();
+  }
+
+  await expect(
+    page.getByRole("heading", { name: "第一个项目", exact: true }),
+  ).toBeVisible();
+  const projectName = page.getByLabel("项目名称");
+  await projectName.fill("纸桥来信");
+  await capture("zh-first-project");
+  if (output) {
+    await page.getByRole("button", { name: "导入项目包" }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await capture("zh-import");
+    await page.keyboard.press("Escape");
+  }
+  const created = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/api/projects" &&
+      response.request().method() === "POST",
+  );
+  await projectName.press("Enter");
+  const createdResponse = await created;
+  expect(createdResponse.status()).toBe(201);
+  const project =
+    (await createdResponse.json()) as components["schemas"]["ProjectOutput"];
+  await expect(page).toHaveURL(origin + "/p/" + project.id);
+  await expect(page.getByText("纸桥来信")).toBeVisible();
+  const node: components["schemas"]["OutlineCreate"] = {
+    title: "桥灯熄灭之前",
+    state: "rough",
+    pinned: false,
+    unplaced: false,
+  };
+  const nodes = origin + "/api/projects/" + project.id + "/outline/nodes";
+  const firstNode = await page.request.post(nodes, { data: node });
+  expect(firstNode.status()).toBe(201);
+  expect((await firstNode.json()).title).toBe(node.title);
+  expect(violations).toEqual([]);
+});
