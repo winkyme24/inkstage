@@ -1,10 +1,7 @@
-import { registerDraftWriter } from "../../shared/draft-store";
 import { registerNavigation } from "../../shell/navigation";
 import { registerShellRoute } from "../../shell/routes";
 import { Scenes } from "./Scenes";
 import { WritingSettings } from "./WritingSettings";
-import { sceneResource, writeSceneDraft } from "./scene-data";
-import { writeSettings, writingResource } from "./writing-data";
 
 registerNavigation({
   id: "scenes",
@@ -18,11 +15,3 @@ registerShellRoute({
   path: "/p/:project/settings/writing",
   Component: WritingSettings,
 });
-registerDraftWriter(
-  sceneResource,
-  async (api, draft) => (await writeSceneDraft(api, draft)).revision,
-);
-registerDraftWriter(
-  writingResource,
-  async (api, draft) => (await writeSettings(api, draft)).revision,
-);

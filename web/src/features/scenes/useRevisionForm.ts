@@ -51,8 +51,16 @@ export function useRevisionForm<Fields extends DraftFields>({
   useEffect(
     () =>
       store.subscribe((event) => {
-        if (event.kind !== "saved" || event.draft.tabId !== store.tabId) return;
+        if (event.draft.tabId !== store.tabId) return;
         const own = current.current;
+        if (event.kind === "rebased" && own?.version === event.draft.version) {
+          const next = event.draft as Draft<Fields>;
+          current.current = next;
+          setDraft(next);
+          setStored(store.isStored(next));
+          return;
+        }
+        if (event.kind !== "saved") return;
         if (
           own?.version !== event.draft.version &&
           own?.version !== event.previousVersion
@@ -82,6 +90,9 @@ export function useRevisionForm<Fields extends DraftFields>({
       prior?.revision ?? baseRef.current.revision,
       title,
       fields,
+      prior?.retryRequired,
+      prior?.source,
+      true,
     );
     current.current = written.draft;
     setDraft(written.draft);
@@ -139,20 +150,27 @@ export function useRevisionForm<Fields extends DraftFields>({
   function review(fields: Fields, confirmedRevision: number) {
     const old = current.current;
     if (!old || pending.current) return false;
+    const nextBase = { fields, revision: confirmedRevision };
     if (
       Object.entries(old.fields).every(
         ([key, value]) => JSON.stringify(value) === JSON.stringify(fields[key]),
       )
-    )
-      return store.acknowledge(old, confirmedRevision);
+    ) {
+      if (!store.acknowledge(old, confirmedRevision)) return false;
+      baseRef.current = nextBase;
+      setBase(nextBase);
+      return true;
+    }
     if (!store.discard(old)) return false;
     const written = store.write<Fields>(
       scope,
       confirmedRevision,
       title,
       old.fields,
+      undefined,
+      old.source,
+      true,
     );
-    const nextBase = { fields, revision: confirmedRevision };
     baseRef.current = nextBase;
     setBase(nextBase);
     current.current = written.draft;

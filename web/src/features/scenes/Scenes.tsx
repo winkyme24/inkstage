@@ -16,11 +16,13 @@ import { getDraftStore } from "../../shared/draft-store";
 import type { DraftStore } from "../../shared/draft-store";
 import { useApi } from "../../shell/api-context";
 import { useProject } from "../../shell/project-context";
+import { useSignedInUser } from "../../shell/user-context";
 import { SceneNameDialog } from "./SceneNameDialog";
 import { ScenePlan } from "./ScenePlan";
 import { sceneKeys } from "./keys";
 import {
   loadOutline,
+  changeSceneRevision,
   loadScene,
   loadScenes,
   moveScene,
@@ -33,6 +35,7 @@ export function Scenes() {
   const { t, i18n } = useTranslation();
   const api = useApi();
   const project = useProject();
+  const account = useSignedInUser();
   const navigate = useNavigate();
   const cache = useQueryClient();
   const { scene: routeScene } = useParams();
@@ -84,6 +87,7 @@ export function Scenes() {
 
   function show(id: string) {
     setMode("plan");
+    setReadingOrderOpen(false);
     void navigate(scenePath(project.id, id));
   }
 
@@ -93,12 +97,21 @@ export function Scenes() {
   }
 
   async function move(scene: SceneSummary, placement: Placement) {
-    if (movement) return;
+    if (!store || movement) return;
     setMovement(scene.id);
     setOrderSaved(false);
     setFailure(undefined);
     try {
-      update(await moveScene(api, project.id, scene, placement));
+      update(
+        await changeSceneRevision(
+          store,
+          account.id,
+          project.id,
+          scene.id,
+          scene.revision,
+          () => moveScene(api, project.id, scene, placement),
+        ),
+      );
       await cache.invalidateQueries({ queryKey: sceneKeys.list(project.id) });
       setOrderSaved(true);
     } catch (error) {

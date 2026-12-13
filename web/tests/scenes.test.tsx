@@ -181,6 +181,142 @@ it("keeps the earlier scene position and preserves the current selection on reor
   ).toBeVisible();
 });
 
+it.each(["rename", "move"] as const)(
+  "keeps unsaved notes ready to save after an own %s",
+  async (operation) => {
+    const original = { ...second, id: "revision-" + operation };
+    let current = original;
+    const scenes = [sample, current];
+    fixture(scenes);
+    const save = vi.fn(async ({ request }: { request: Request }) => {
+      const patch = (await request.json()) as Patch;
+      expect(patch.revision).toBe(current.revision);
+      current = {
+        ...current,
+        title: patch.title ?? current.title,
+        brief: patch.brief ?? current.brief,
+        revision: current.revision + 1,
+      };
+      scenes[scenes.findIndex(({ id }) => id === current.id)] = current;
+      return HttpResponse.json(current);
+    });
+    const move = vi.fn(() => {
+      current = { ...current, narrative_pos: 0, revision: 2 };
+      scenes.splice(0, 2, current, sample);
+      return HttpResponse.json(current);
+    });
+    server.use(
+      http.patch(`${endpoint}/${original.id}`, save),
+      http.post(`${endpoint}/${original.id}/move`, move),
+    );
+    const user = userEvent.setup();
+    await renderWithProviders({ path: `${route}/${original.id}` });
+    const note = await screen.findByRole("textbox", {
+      name: "Notes for this scene",
+    });
+    fireEvent.change(note, {
+      target: { value: "These notes are still mine." },
+    });
+    if (operation === "rename") {
+      await user.click(screen.getByRole("button", { name: "Rename scene" }));
+      const dialog = screen.getByRole("dialog");
+      fireEvent.change(
+        within(dialog).getByRole("textbox", { name: "Scene title" }),
+        { target: { value: "Renamed scene" } },
+      );
+      await user.click(within(dialog).getByRole("button", { name: "Save" }));
+      await screen.findByRole("heading", { name: "Renamed scene" });
+    } else {
+      await user.click(screen.getByRole("button", { name: "Reorder" }));
+      await user.click(
+        screen.getByRole("button", { name: "Move “Red lantern” up" }),
+      );
+      await waitFor(() => expect(move).toHaveBeenCalledOnce());
+      await within(screen.getByRole("table")).findByRole("button", {
+        name: "Move “Red lantern” down",
+      });
+      await user.click(screen.getByRole("button", { name: "Done" }));
+    }
+    expect(
+      await screen.findByRole("textbox", { name: "Notes for this scene" }),
+    ).toHaveValue("These notes are still mine.");
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Save", exact: true }),
+      ).toBeEnabled(),
+    );
+    await user.click(screen.getByRole("button", { name: "Save", exact: true }));
+    await waitFor(() =>
+      expect(current.brief.notes).toBe("These notes are still mine."),
+    );
+    expect(current.revision).toBe(3);
+  },
+);
+
+it("opens details and focuses each invalid field before saving", async () => {
+  const scene = {
+    ...sample,
+    id: "invalid-details",
+    brief: { ...sample.brief, reveals: "First line." },
+  };
+  fixture([scene]);
+  const save = vi.fn(() => HttpResponse.json(scene));
+  server.use(http.patch(`${endpoint}/${scene.id}`, save));
+  const user = userEvent.setup();
+  await renderWithProviders({ path: `${route}/${scene.id}` });
+  await screen.findByRole("heading", { name: scene.title });
+  const more = screen.getByText("More about this scene", { exact: true });
+  await user.click(more);
+  const target = screen.getByRole("spinbutton", { name: "Target length" });
+  fireEvent.change(target, { target: { value: "10000" } });
+  await user.click(more);
+  await user.click(screen.getByRole("button", { name: "Save", exact: true }));
+  expect(more.closest("details")).toHaveAttribute("open");
+  expect(target).toHaveFocus();
+  expect(
+    screen.getByText("Enter a whole number between 1 and 8,000."),
+  ).toBeVisible();
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.change(target, { target: { value: "2300" } });
+  const reveal = screen.getByRole("textbox", {
+    name: "What this scene reveals",
+  });
+  fireEvent.change(reveal, { target: { value: "One line.\nAnother line." } });
+  await user.click(more);
+  await user.click(screen.getByRole("button", { name: "Save", exact: true }));
+  expect(more.closest("details")).toHaveAttribute("open");
+  expect(reveal).toHaveFocus();
+  expect(screen.getByText("Write the reveal on one line.")).toBeVisible();
+  expect(reveal).toHaveValue("One line.\nAnother line.");
+  expect(save).not.toHaveBeenCalled();
+});
+
+it("asks before signing out and keeps the plan unsaved", async () => {
+  const scene = { ...sample, id: "sign-out-plan" };
+  fixture([scene]);
+  const save = vi.fn(() => HttpResponse.json(scene));
+  const logout = vi.fn(() => new HttpResponse(null, { status: 204 }));
+  server.use(
+    http.patch(`${endpoint}/${scene.id}`, save),
+    http.post(url("/api/auth/logout"), logout),
+  );
+  const user = userEvent.setup();
+  await renderWithProviders({ path: `${route}/${scene.id}` });
+  const notes = await screen.findByRole("textbox", {
+    name: "Notes for this scene",
+  });
+  fireEvent.change(notes, {
+    target: { value: "Leave this for another evening." },
+  });
+  await user.click(screen.getByRole("button", { name: "Sign out" }));
+  const dialog = await screen.findByRole("dialog", {
+    name: "Some drafts are still unsaved",
+  });
+  expect(within(dialog).getByText(scene.title)).toBeVisible();
+  expect(save).not.toHaveBeenCalled();
+  expect(logout).not.toHaveBeenCalled();
+});
+
 it("keeps new input during a slow save and asks before discarding it", async () => {
   fixture();
   const update = vi.fn();
@@ -284,6 +420,84 @@ it("reviews the latest revision without losing a locally edited field", async ()
   expect(notes).toHaveValue("My local notes.");
   await user.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(serverScene.brief.notes).toBe("My local notes."));
+});
+
+it("shows both sets of named references before keeping a conflicting plan", async () => {
+  const scene: Scene = {
+    ...sample,
+    id: "review-references",
+    revision: 2,
+    outline_node_ids: ["node-saved"],
+    cast: [{ character_id: "cast-saved" }],
+    place_id: "place-saved",
+    brief: {
+      ...sample.brief,
+      pov_id: "pov-saved",
+      extra_card_ids: ["extra-saved"],
+      target_length: 2600,
+    },
+  };
+  fixture([scene]);
+  server.use(
+    http.get(outline, () =>
+      HttpResponse.json({
+        tree: [
+          { id: "node-mine", title: "My outline node", children: [] },
+          { id: "node-saved", title: "Saved outline node", children: [] },
+        ],
+        unplaced: [],
+      }),
+    ),
+    http.get(url(`/api/projects/${project.id}/entities/:id`), ({ params }) => {
+      const [role, side] = String(params.id).split("-");
+      return HttpResponse.json({
+        id: params.id,
+        name: `${side === "mine" ? "My" : "Saved"} ${role}`,
+        kind: role === "place" ? "place" : "character",
+        secret: false,
+        data: {},
+      });
+    }),
+  );
+  const store = await getDraftStore();
+  const scope = scopeFor(account.id, project.id, sceneResource, scene.id);
+  store.write(scope, 1, scene.title, {
+    outline_node_ids: ["node-mine"],
+    cast: [{ character_id: "cast-mine" }],
+    place_id: "place-mine",
+    pov_id: "pov-mine",
+    extra_card_ids: ["extra-mine"],
+    target_length: 2300,
+  });
+  const user = userEvent.setup();
+  await renderWithProviders({ path: `${route}/${scene.id}` });
+  await user.click(
+    await screen.findByRole("button", { name: "See the latest saved version" }),
+  );
+  const dialog = within(
+    await screen.findByRole("dialog", { name: "Latest saved plan" }),
+  );
+  for (const value of [
+    "My outline node",
+    "Saved outline node",
+    "My cast",
+    "Saved cast",
+    "My place",
+    "Saved place",
+    "My pov",
+    "Saved pov",
+    "My extra",
+    "Saved extra",
+    "2300",
+    "2600",
+  ])
+    expect(await dialog.findByText(value, { exact: true })).toBeVisible();
+  expect(
+    dialog.getByRole("button", { name: "Use the saved values" }),
+  ).toBeEnabled();
+  await user.click(dialog.getByRole("button", { name: "Keep my edits" }));
+  expect(store.list(account.id, scope)[0]?.revision).toBe(2);
+  expect(store.list(account.id, scope)[0]?.fields.place_id).toBe("place-mine");
 });
 
 it("writes named style samples using the settings revision", async () => {

@@ -1,5 +1,5 @@
-﻿import { useQueries, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useRef, useState } from "react";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { fieldErrors } from "../../api/errors";
@@ -23,11 +23,44 @@ import {
   scopeFor,
   writeSceneDraft,
 } from "./scene-data";
-import type { Card, loadOutline, Scene } from "./scene-data";
+import type { Card, loadOutline, PlanFields, Scene } from "./scene-data";
+import { ReviewFieldsDialog } from "./ReviewFieldsDialog";
+import type { ReviewField } from "./ReviewFieldsDialog";
+import { WritingAvailability } from "./WritingAvailability";
 import { useRevisionForm } from "./useRevisionForm";
 import styles from "./Scenes.module.css";
 
 type Picker = "cast" | "place" | "pov" | "extra" | "nodes";
+const planInputs = [
+  "brief.notes",
+  "brief.reveals",
+  "brief.target_length",
+  "brief.pov_id",
+  "brief.extra_card_ids",
+  "place_id",
+  "cast",
+  "outline_node_ids",
+] as const;
+type PlanInput = (typeof planInputs)[number];
+const referenceFields = [
+  "cast",
+  "place_id",
+  "pov_id",
+  "extra_card_ids",
+] as const;
+
+function sameValue(first: unknown, second: unknown) {
+  return JSON.stringify(first) === JSON.stringify(second);
+}
+
+function cardReferences(fields: PlanFields) {
+  return [
+    ...fields.cast.map(({ character_id }) => character_id),
+    ...(fields.place_id ? [fields.place_id] : []),
+    ...(fields.pov_id ? [fields.pov_id] : []),
+    ...fields.extra_card_ids,
+  ];
+}
 
 function hasHiddenSide(card: Card) {
   const hidden = card.data.true_self;
@@ -89,17 +122,34 @@ export function ScenePlan({
   const [showCover, setShowCover] = useState(true);
   const [involvedOpen, setInvolvedOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [checked, setChecked] = useState(false);
+  const [focusError, setFocusError] = useState<{ name: PlanInput }>();
   const involvedTrigger = useRef<HTMLButtonElement>(null);
-  const ids = Array.from(
-    new Set([
-      ...cast.map(({ character_id }) => character_id),
-      ...(place_id ? [place_id] : []),
-      ...(pov_id ? [pov_id] : []),
-      ...extra_card_ids,
-    ]),
-  );
+  const details = useRef<HTMLDetailsElement>(null);
+  const extraDetails = useRef<HTMLDetailsElement>(null);
+  const formElement = useRef<HTMLFormElement>(null);
+  const ids = Array.from(new Set(cardReferences(form.values)));
+  const savedPlan = review ? planFields(review) : undefined;
+  const reviewIds = savedPlan ? cardReferences(savedPlan) : [];
+  const queriedIds = Array.from(new Set([...ids, ...reviewIds]));
+  const differingCardIds = savedPlan
+    ? new Set(
+        referenceFields.flatMap((key) => {
+          const mine = form.values[key];
+          const saved = savedPlan[key];
+          if (sameValue(mine, saved)) return [];
+          if (key === "cast")
+            return [...form.values.cast, ...savedPlan.cast].map(
+              ({ character_id }) => character_id,
+            );
+          return [mine, saved]
+            .flat()
+            .filter((id): id is string => typeof id === "string");
+        }),
+      )
+    : new Set<string>();
   const cards = useQueries({
-    queries: ids.map((id) => ({
+    queries: queriedIds.map((id) => ({
       queryKey: sceneKeys.card(project.id, id),
       queryFn: async ({ signal }) =>
         (
@@ -113,10 +163,17 @@ export function ScenePlan({
   const byId = new Map(
     cards.flatMap(({ data }) => (data ? [[data.id, data] as const] : [])),
   );
+  const reviewCards = cards.filter((_, index) =>
+    differingCardIds.has(queriedIds[index]!),
+  );
   const selectionOf = (items: string[]): CardPickerSelection[] =>
     items.map((id) => byId.get(id) ?? { id, missing: true });
   const revealVisible = Boolean(
-    reveals || cards.some(({ data }) => data && hasHiddenSide(data)),
+    reveals ||
+    ids.some((id) => {
+      const card = byId.get(id);
+      return card && hasHiddenSide(card);
+    }),
   );
   const labels = {
     cast: t("scenes:cast"),
@@ -125,16 +182,41 @@ export function ScenePlan({
     extra: t("scenes:extra"),
     nodes: t("scenes:nodes"),
   };
-  const errors = form.error
-    ? fieldErrors(form.error, i18n, [
-        "brief.notes",
-        "brief.reveals",
-        "brief.target_length",
-        "brief.pov_id",
-        "place_id",
-        "cast",
-      ])
-    : {};
+  const serverErrors = useMemo(
+    () => (form.error ? fieldErrors(form.error, i18n, [...planInputs]) : {}),
+    [form.error, i18n],
+  );
+  const invalidTarget =
+    target_length !== null &&
+    (!Number.isInteger(target_length) ||
+      target_length < 1 ||
+      target_length > 8000);
+  const invalidReveal = /[\r\n\u2028\u2029]/u.test(reveals);
+  const invalidField = invalidTarget
+    ? "brief.target_length"
+    : invalidReveal
+      ? "brief.reveals"
+      : undefined;
+  const errors = {
+    ...serverErrors,
+    ...(checked && invalidTarget
+      ? { "brief.target_length": t("scenes:targetInvalid") }
+      : {}),
+    ...(checked && invalidReveal
+      ? { "brief.reveals": t("scenes:revealOneLine") }
+      : {}),
+  };
+  useLayoutEffect(() => {
+    const field =
+      focusError?.name ?? planInputs.find((name) => serverErrors[name]);
+    if (!field) return;
+    if (field !== "brief.notes" && details.current) details.current.open = true;
+    if (field === "brief.extra_card_ids" && extraDetails.current)
+      extraDetails.current.open = true;
+    formElement.current
+      ?.querySelector<HTMLElement>(`[data-scene-field="${field}"]`)
+      ?.focus();
+  }, [focusError, serverErrors]);
   const needsReview =
     form.draft?.retryRequired ||
     form.error?.code === "revision_conflict" ||
@@ -147,8 +229,57 @@ export function ScenePlan({
     return names.join(t("scenes:listSeparator")) || t("scenes:none");
   }
 
+  function reviewFields(saved: PlanFields) {
+    const fields: ReviewField[] = [];
+    function compare<Key extends keyof PlanFields>(
+      key: Key,
+      label: string,
+      format: (value: PlanFields[Key]) => string,
+    ) {
+      if (!sameValue(form.values[key], saved[key]))
+        fields.push({
+          label,
+          mine: format(form.values[key]),
+          saved: format(saved[key]),
+        });
+    }
+    compare("notes", t("scenes:notes"), (value) => value);
+    compare("reveals", t("scenes:reveals"), (value) => value);
+    compare("target_length", t("scenes:targetLength"), (value) =>
+      value === null ? t("scenes:projectDefault") : String(value),
+    );
+    compare("cast", labels.cast, (members) =>
+      members
+        .map(({ character_id, note }) =>
+          note
+            ? cardNames([character_id]) + "\n" + note
+            : cardNames([character_id]),
+        )
+        .join("\n"),
+    );
+    compare("place_id", labels.place, (id) => cardNames(id ? [id] : []));
+    compare("pov_id", labels.pov, (id) => cardNames(id ? [id] : []));
+    compare("extra_card_ids", labels.extra, (cards) => cardNames(cards));
+    compare("outline_node_ids", labels.nodes, (ids) =>
+      ids
+        .map(
+          (id) =>
+            nodes.find((node) => node.id === id)?.title ??
+            t("scenes:nodeUnavailable"),
+        )
+        .join("\n"),
+    );
+    return fields;
+  }
+
   async function save() {
     if (needsReview) return;
+    setChecked(true);
+    if (invalidField) {
+      setFocusError({ name: invalidField });
+      return;
+    }
+    setFocusError(undefined);
     await form.save(async (draft) => {
       const result = await writeSceneDraft(api, draft, scene);
       onSaved(result);
@@ -273,6 +404,8 @@ export function ScenePlan({
           <h2 className={styles.planHeading}>{t("scenes:plan")}</h2>
         </div>
         <form
+          ref={formElement}
+          noValidate
           className={styles.planForm}
           {...form.composition}
           onSubmit={(event) => {
@@ -288,9 +421,10 @@ export function ScenePlan({
             control={(props) => (
               <GrowingTextarea
                 {...props}
+                data-scene-field="brief.notes"
                 variant="ruled"
                 rows={5}
-                limit={4000}
+                limit={30000}
                 lang={project.writing_language}
                 value={notes}
                 onChange={(value) => form.change("notes", value)}
@@ -318,12 +452,14 @@ export function ScenePlan({
           )}
           <details
             className={styles.details}
+            ref={details}
             onToggle={(event) => setExpanded(event.currentTarget.open)}
           >
             <summary>{t("scenes:more")}</summary>
             <Field
               variant="scene"
               label={labels.nodes}
+              error={errors.outline_node_ids}
               control={(props) => (
                 <div>
                   <ul className={styles.links}>
@@ -345,7 +481,11 @@ export function ScenePlan({
                         </li>
                       ))}
                   </ul>
-                  <QuietAction {...props} onClick={() => setPicker("nodes")}>
+                  <QuietAction
+                    {...props}
+                    data-scene-field="outline_node_ids"
+                    onClick={() => setPicker("nodes")}
+                  >
                     {t("scenes:editNodes")}
                   </QuietAction>
                 </div>
@@ -357,7 +497,11 @@ export function ScenePlan({
                 label={labels.cast}
                 error={errors.cast}
                 control={(props) => (
-                  <QuietAction {...props} onClick={() => setPicker("cast")}>
+                  <QuietAction
+                    {...props}
+                    data-scene-field="cast"
+                    onClick={() => setPicker("cast")}
+                  >
                     {cardNames(
                       cast.map(({ character_id }) => character_id),
                       Boolean(scene.missing_cards.cast.length),
@@ -370,7 +514,11 @@ export function ScenePlan({
                 label={labels.place}
                 error={errors.place_id}
                 control={(props) => (
-                  <QuietAction {...props} onClick={() => setPicker("place")}>
+                  <QuietAction
+                    {...props}
+                    data-scene-field="place_id"
+                    onClick={() => setPicker("place")}
+                  >
                     {cardNames(
                       place_id ? [place_id] : [],
                       Boolean(scene.missing_cards.place_id),
@@ -383,7 +531,11 @@ export function ScenePlan({
                 label={labels.pov}
                 error={errors["brief.pov_id"]}
                 control={(props) => (
-                  <QuietAction {...props} onClick={() => setPicker("pov")}>
+                  <QuietAction
+                    {...props}
+                    data-scene-field="brief.pov_id"
+                    onClick={() => setPicker("pov")}
+                  >
                     {cardNames(
                       pov_id ? [pov_id] : [],
                       Boolean(scene.missing_cards.pov_id),
@@ -394,10 +546,12 @@ export function ScenePlan({
               <Field
                 variant="scene"
                 label={t("scenes:targetLength")}
+                hint={t("scenes:targetLimit")}
                 error={errors["brief.target_length"]}
                 control={(props) => (
                   <input
                     {...props}
+                    data-scene-field="brief.target_length"
                     type="number"
                     min={1}
                     max={8000}
@@ -424,9 +578,18 @@ export function ScenePlan({
                 control={(props) => (
                   <textarea
                     {...props}
+                    data-scene-field="brief.reveals"
                     lang={project.writing_language}
                     maxLength={500}
                     rows={2}
+                    onKeyDown={(event) => {
+                      if (
+                        event.key === "Enter" &&
+                        !event.nativeEvent.isComposing &&
+                        event.keyCode !== 229
+                      )
+                        event.preventDefault();
+                    }}
                     value={reveals}
                     onChange={(event) =>
                       form.change("reveals", event.currentTarget.value)
@@ -435,16 +598,23 @@ export function ScenePlan({
                 )}
               />
             )}
-            <details className={styles.details}>
+            <details className={styles.details} ref={extraDetails}>
               <summary>{labels.extra}</summary>
-              <QuietAction onClick={() => setPicker("extra")}>
+              <QuietAction
+                data-scene-field="brief.extra_card_ids"
+                onClick={() => setPicker("extra")}
+              >
                 {cardNames(
                   extra_card_ids,
                   Boolean(scene.missing_cards.extra_card_ids.length),
                 )}
               </QuietAction>
+              {errors["brief.extra_card_ids"] && (
+                <Notice tone="warning">{errors["brief.extra_card_ids"]}</Notice>
+              )}
             </details>
           </details>
+          <WritingAvailability />
           <div className={styles.planActions}>
             <PrimaryAction
               type="submit"
@@ -519,30 +689,22 @@ export function ScenePlan({
           change={(ids) => form.change("outline_node_ids", ids)}
         />
       )}
-      {review && (
-        <ConfirmDialog
-          open
+      {review && savedPlan && (
+        <ReviewFieldsDialog
           title={t("scenes:latestPlan")}
-          description={t("scenes:reviewDescription")}
-          confirmLabel={t("scenes:keepEdits")}
-          onOpenChange={(open) => {
-            if (!open) setReview(undefined);
-          }}
-          onConfirm={() => {
-            if (!form.review(planFields(review), review.revision)) {
-              setDiscardFailed(true);
-              return false;
-            }
-            setReview(undefined);
-          }}
-        >
-          {review.brief.notes && (
-            <p lang={project.writing_language}>{review.brief.notes}</p>
-          )}
-          {review.brief.reveals && (
-            <p lang={project.writing_language}>{review.brief.reveals}</p>
-          )}
-        </ConfirmDialog>
+          language={project.writing_language}
+          fields={reviewFields(savedPlan)}
+          loading={reviewCards.some(({ isPending }) => isPending)}
+          failedLookup={reviewCards.some(({ error }) => Boolean(error))}
+          retryLookup={() =>
+            reviewCards
+              .filter(({ isError }) => isError)
+              .forEach(({ refetch }) => void refetch())
+          }
+          close={() => setReview(undefined)}
+          keepEdits={() => form.review(savedPlan, review.revision)}
+          useSaved={form.discard}
+        />
       )}
       {discard && (
         <ConfirmDialog

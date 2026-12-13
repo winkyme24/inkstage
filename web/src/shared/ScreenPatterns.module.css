@@ -972,6 +972,7 @@
   background: var(--pattern-danger-hover);
 }
 
+.primaryAction:disabled,
 .headerActions button:disabled,
 .fieldControl button:disabled,
 .dialog button:disabled {
