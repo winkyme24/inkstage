@@ -1,5 +1,5 @@
 from asyncio import to_thread
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from alembic import command
@@ -10,6 +10,7 @@ from sqlalchemy import true
 from app.core.config import SERVER_DIR
 from app.core.errors import AppError
 from app.db.models import OutputLayout, SceneAdaptation, SceneVersion
+from app.services import output_layouts
 from app.services.bundle_data import BundleLayout
 from app.services.bundle_import import import_project, parse_bundle
 from app.services.output_data import (
@@ -17,8 +18,10 @@ from app.services.output_data import (
     LayoutMark,
     MarkChange,
     NovelLayoutSettings,
+    ReadingScene,
     ScreenplayLayoutSettings,
 )
+from app.services.output_grouping import revise_grouping
 from app.services.output_layouts import OutputLayouts
 from app.services.projects import (
     ProjectChildRepository,
@@ -33,6 +36,66 @@ from app.services.scenes import SceneStore
 from tests.isolation.test_assist import configured as configured
 from tests.isolation.test_scene_retention import bundle_for
 from tests.isolation.test_scenes import writer
+
+
+async def test_layout_save_batches_independent_omissions(app, configured, monkeypatch):
+    async with writer(app, configured) as (session, project):
+        store = SceneStore(session, project)
+        placed = []
+        for number in range(42):
+            scene = await store.import_scene(
+                ScenePlan(title=f"Sample {number}"), number + 1, None, None
+            )
+            placed.append(ReadingScene(scene.id, scene.title))
+        unplaced = await store.create(ScenePlan(title="Unplaced sample"))
+        omitted = [scene.id for scene in placed[1:-1]] + [unplaced.id]
+        expected_marks: dict[UUID, LayoutMark] = {}
+        expected_records: dict[UUID, ActRecord] = {}
+        for identifier in omitted:
+            assert not revise_grouping(
+                "novel",
+                identifier,
+                placed,
+                placed,
+                expected_marks,
+                expected_records,
+                act="leave_out",
+            )
+
+        def unexpected_regrouping(*_args, **_kwargs):
+            pytest.fail("Independent omissions should not regroup the whole book")
+
+        layouts = OutputLayouts(session, project)
+        settings = NovelLayoutSettings()
+        with monkeypatch.context() as patch:
+            patch.setattr(output_layouts, "revise_grouping", unexpected_regrouping)
+            layout, notices = await layouts.save(
+                "novel",
+                settings,
+                [
+                    LayoutMark(scene_id=identifier, left_out=True)
+                    for identifier in omitted
+                ],
+                0,
+            )
+        assert layout.marks == list(expected_marks.values())
+        assert notices == []
+        [row] = await layouts.rows.list()
+        assert [ActRecord.model_validate(item) for item in row.act_records] == list(
+            expected_records.values()
+        )
+
+        restored = placed[-2].id
+        layout, notices = await layouts.save(
+            "novel",
+            settings,
+            [mark for mark in layout.marks if mark.scene_id != restored],
+            layout.revision,
+        )
+        assert [(note.code, note.scene_id) for note in notices] == [
+            ("marks_restored", restored)
+        ]
+        assert {mark.scene_id for mark in layout.marks} == set(omitted) - {restored}
 
 
 async def test_layout_and_adaptation_resolve_only_project_scenes(

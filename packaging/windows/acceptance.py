@@ -32,6 +32,7 @@ from layout import (
     BUILD,
     METADATA,
     PAYLOAD_PREFIX,
+    PROXY,
     README_EN,
     README_ZH,
     RESET,
@@ -493,7 +494,7 @@ def files(program: Path) -> set[Path]:
 
 
 def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) -> None:
-    for name in (START, BACKUP, RESTORE, RESET, README_EN, README_ZH, BUILD):
+    for name in (START, BACKUP, RESTORE, RESET, PROXY, README_EN, README_ZH, BUILD):
         assert (current / name).is_file(), f"Explorer did not preserve {name}"
     runtime = payload(current)
     for omitted in ("ensurepip", "idlelib", "site-packages/pip", "test"):
@@ -525,6 +526,7 @@ def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) ->
         "policy.yaml",
         "models.example.yaml",
         "pricing.example.yaml",
+        "pricing.yaml",
         "presets.yaml",
     } <= {file.name for file in (runtime / "server/config").iterdir()}
     old_revision, head_revision = migration_fixture(older)
@@ -602,6 +604,7 @@ def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) ->
                 cookie=fresh.login(),
             )
             assert fresh.entry(current, RESET, "--help").wait(timeout=TIMEOUT) == 0
+            assert fresh.entry(current, PROXY, "--help").wait(timeout=TIMEOUT) == 0
             fresh.stop(restarted, next_instance["pid"])
             assert (
                 fresh.entry(current, RESTORE, f'--from "{backup}"').wait(
@@ -614,7 +617,7 @@ def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) ->
                 "restore-safety-*/restore-safety-*/inkstage.db"
             )
             assert row(safety, "SELECT count(*) FROM projects") == (2,)
-            for name in (START, BACKUP, RESTORE, RESET):
+            for name in (START, BACKUP, RESTORE, RESET, PROXY):
                 fresh.verify_error_pause(current, name)
 
             old_process, old_instance, _ = upgrade.start(older)

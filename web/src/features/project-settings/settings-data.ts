@@ -215,7 +215,7 @@ function identity(form: ProjectFields): Identity {
   return { name: form.name, writing_language: form.writing_language };
 }
 
-function document(form: ProjectFields): Settings {
+export function settingsDocument(form: ProjectFields): Settings {
   return {
     schema_version: 2,
     theme: form.theme || null,
@@ -266,7 +266,7 @@ export async function writeProject(
         : { writing_language: next.writing_language }),
     };
     let confirmedIdentity = identity(latest);
-    let confirmedDocument = document(latest);
+    let confirmedDocument = settingsDocument(latest);
     if (Object.keys(identityPatch).length) {
       const { data } = await api.PATCH("/api/projects/{identifier}", {
         params: { path: { identifier: id } },
@@ -275,7 +275,7 @@ export async function writeProject(
       if (!data) throw new Error("Missing saved project");
       confirmedIdentity = data;
     }
-    const nextDocument = document(next);
+    const nextDocument = settingsDocument(next);
     if (!equal(confirmedDocument, nextDocument)) {
       const { data } = await api.PUT("/api/projects/{project_id}/settings", {
         params: { path: { project_id: id } },
@@ -311,18 +311,16 @@ export async function loadRules(
   return data;
 }
 
-export async function findRule(api: Api, projectId: string, ruleId: string) {
+export async function findRule(
+  api: Api,
+  projectId: string,
+  ruleId: string,
+  signal?: AbortSignal,
+) {
   // There is no rule detail route. Stop scanning as soon as the rule is found.
   const limit = 100;
   for (let offset = 0; ; offset += limit) {
-    const page = await loadRules(
-      api,
-      projectId,
-      offset,
-      false,
-      undefined,
-      limit,
-    );
+    const page = await loadRules(api, projectId, offset, false, signal, limit);
     const rule = page.find(({ id }) => id === ruleId);
     if (rule) return ruleFields(rule);
     if (page.length < limit) return null;

@@ -226,8 +226,9 @@ What is not done, because quality would pay for it: a cheaper model for the writ
 
 - The estimate is the server's, never the client's (`frontend.md`, principle 4). It is computed from measured facts only: the tokens per character that this model reported for this project's earlier calls, in and out, and the prices in `pricing.yaml`. It is given as a range and labelled as an estimate.
 - Before the project's first scene call, the ratio measured on this model's other runs in the project (the outline tools) is used, and the label says so.
-- The estimate includes the number of measured calls. Its lower end allows a cache read from the first writer call. Its upper end allows a cache write on every call and adds the largest measured overshoot of an earlier answer over its target. Revising estimates the whole base and continuing estimates the new text. Both respect the output token cap.
+- The estimate includes the number of measured calls. Its lower end allows a cache read from the first writer call and uses the smallest measured share of the target that an uncut answer reached, up to the full target. Its upper end allows a cache write on every call and adds the largest measured overshoot over the target. Revising estimates the whole base and continuing estimates the new text. Both respect the output token cap.
 - Without measurements for that model in the project, the estimate is null and the screen shows the sizes. Without configured prices the estimate is also null and the preview flags the budget as unreliable. Unpriced usage does not contribute to known spend.
+- The estimate uses the first usable route. A call sent to a different model after failover can cost a different amount. The preview reports missing prices separately from having no usable key.
 
 ### After a run
 
@@ -261,15 +262,20 @@ A writer call that is cancelled or breaks off has no final usage from the provid
 Both roles are catalogue roles, so an operator can map either to another model in `models.yaml`. The author sees which tier each step uses.
 
 ### Length
-- The author gives a target in characters (default from settings, at most 8 000 for one call). The prompt carries it. The call's output cap is a server constant per tool.
+- The author gives a target in characters (default from settings, at most 8 000 for one call). The prompt carries it. The call's output cap is a server constant per tool, except for a revise (below).
 - **Shorter than the target** needs nothing: the writer is told the target is a guide and that a scene ends where it ends.
 - **Cut off at the output cap.** Unlike an outline tool, the text is kept: the version is stored with `stop = max_tokens` and shown as "not finished". `scene_continue` on it produces a complete version.
+- **Room for a revise.** A revise writes the whole scene again, and a revise that is cut cannot be mended by continuing: the writer would see only the shortened text. So its cap follows the base: `ceil(base characters × rate × 1.2) + 1 000` output tokens, where `rate` is the highest output tokens per character measured for the estimate (thinking is billed as output and is inside it), or 1.5 while nothing is measured. The call needs that much room and is sent only to a model that has it. A model's output limit is configuration: an optional map `output_limits` in `models.yaml`, by provider and model id, and 8 192 for a model without an entry. The router passes over a candidate whose limit is below what a call needs, as it passes over one without a usable key, and never sends a cap above a model's limit. When no usable candidate has the room, preview and enqueue refuse with `409 scenes.revise_no_room` and name the longest base that fits; nothing is saved and nothing is paid. The author then splits the scene or shortens the text. A revise is never split into several calls.
+- A revise that is cut all the same is stored like any cut version, and the server adds a remark that the end of the base is missing from it. The screen offers to revise the base again, not to continue.
 - **Longer than one answer by plan.** The author writes to the target and continues, or splits the scene in two. A version and its working draft each hold at most 30 000 characters, so an accepted draft can always be saved as a version. The same `scene_continue` serves an author who wrote the first half by hand and wants a suggestion for the rest; their half is in the new version word for word.
+- A continuation appends the new text directly to the base. Its target is limited by the space left in the version, and only the new text can be cut at the version limit. A base already at the limit refuses preview and enqueue with `409 scenes.continuation_no_room`.
 
 ### The writer's remarks
 The writer may end its answer with a delimiter line and up to five short remarks: things it had to assume or invent because the material did not say, anything it took as revealed without a reveal line, and anything about a secret it could not settle. The server cuts them off the text and stores them with the version. They are shown beside the version as "the writer added these on its own", so that an invented name or a guessed fact does not pass unnoticed into the book.
 
 If the model emitted unsupported control characters, the server replaces them before saving and records that replacement in the version's remarks.
+
+A continuation sometimes repeats what it was told to keep. Before the texts are joined, the server compares them exactly, with line breaks made alike and white space at the start of the answer set aside. An answer that starts with the whole base, or with a copy of the end of the base at least 200 characters long, loses that copy; the white space after it stays, because it is the seam. The server then adds a remark that gives the number of characters removed. A shorter repetition, such as the last sentence, stays for the author to see. If nothing but white space is left, the answer brought no prose and no version is stored. The 200-character rule for an interrupted answer and the version limit apply to what is left. The measurement keeps the answer as it arrived, because that is what was paid.
 
 ### Waiting
 - The writer call uses the streaming adapter and the runner keeps the text as it arrives, in memory. `GET` of the run returns the step ("version 2 of 3") and the text of the current version so far, so the author reads along at the pace of the poll. Until the first text arrives the screen says that the model is working, since a model that thinks first sends nothing for a while.
@@ -285,6 +291,7 @@ If the model emitted unsupported control characters, the server replaces them be
 - Nothing is retried automatically (rule 2).
 - **The scene changed while the run was going** (the author edited notes or cast): the version is stored anyway, with the manifest of what was actually sent. A version is a candidate text, not a write into the author's work, so there is nothing to refuse.
 - **The scene was deleted while the run was going:** the version is stored with the deleted scene and comes back if the scene is restored.
+- **The base was erased while the run was going:** the new model text remains available with the erased parent marked in its remarks. A continuation keeps only the model's new text and is shown as unfinished. The server does not copy the erased base back into it.
 
 ### Choosing, mixing, editing, history, undo
 - **Choose**: any version, or the working draft (which is first saved as a version). The previous choice is replaced; nothing is deleted. A version with `stop` set can be chosen; the scene is then marked "the chosen text is not finished" wherever its status is shown, and in the export.
@@ -707,12 +714,14 @@ requires it. Do not improve what you were not asked to change.
 
 **`scene_continue.md`**
 ```
-version: 1
+version: 2
 
 TEXT SO FAR is the beginning of this scene and will be kept exactly as it is. Continue from
 its last sentence in the same voice until the scene is complete. Do not repeat, rewrite or
-summarise any of TEXT SO FAR; start with the next words. INSTRUCTION, if present, says where
-the author wants it to go.
+summarise any of TEXT SO FAR; start with the next words. Your answer is attached directly to
+the end of TEXT SO FAR with nothing put between them: begin with the space or the line break
+that belongs between its last sentence and your first, if one belongs there. INSTRUCTION, if
+present, says where the author wants it to go.
 Target length for the continuation: <target_length> characters.
 ```
 

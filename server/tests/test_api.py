@@ -15,6 +15,7 @@ from app.core.errors import AppError
 from app.db.session import get_session
 from app.main import create_app
 from app.services.assist.tools import TOOLS
+from app.services.scene_context_data import SCENE_RUN_TOOLS
 
 
 async def test_health(client: AsyncClient) -> None:
@@ -207,10 +208,10 @@ async def test_openapi_cli_exports_named_api_types(
     schema = json.loads(capsys.readouterr().out)
     assert schema == (await client.get("/openapi.json")).json()
     components = schema["components"]["schemas"]
-    assert set(components["ToolCode"]["enum"]) == set(TOOLS) | {
-        "scene_approaches",
-        "scene_write",
-    }
+    assert set(components["ToolCode"]["enum"]) == set(TOOLS) | set(SCENE_RUN_TOOLS)
+    assert components["ContextPreview"]["properties"]["pricing_status"]["$ref"] == (
+        "#/components/schemas/ScenePricingStatus"
+    )
     assert {"position", "total", "text"} == set(
         components["SceneWriteProgress"]["required"]
     )
@@ -235,6 +236,7 @@ async def test_openapi_cli_exports_named_api_types(
         "Ordering",
         "ImportedOutlineContent",
         "SceneApproach",
+        "SceneWriteRemarks",
     } <= components.keys()
     project = "/api/projects/{project_id}"
     for path, parameter, model in [

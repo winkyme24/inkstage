@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { QueryClient } from "@tanstack/react-query";
 import { act, renderHook } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import type { Api } from "../src/api/client";
@@ -6,6 +7,10 @@ import { ApiError } from "../src/api/errors";
 import { initializeI18n } from "../src/locales/i18n";
 import { DraftStore, registerDraftWriter } from "../src/shared/draft-store";
 import type { Draft } from "../src/shared/draft-store";
+import {
+  cacheConfirmedRecord,
+  keepNewestRevision,
+} from "../src/shared/record-cache";
 import { useDraftedRecord } from "../src/shared/useDraftedRecord";
 
 const scope = {
@@ -69,24 +74,26 @@ function editor(
     missingIsDeleted?: boolean;
   } = {},
 ) {
-  return renderHook(() =>
-    useDraftedRecord({
-      store,
-      scope,
-      record,
-      fields,
-      revision,
-      load,
-      write,
-      automatic: false,
-      ...options,
-      title: () => "Sample",
-      merge: (previous, changes, confirmed) => ({
-        ...previous,
-        ...changes,
-        revision: confirmed ?? previous.revision,
+  return renderHook(
+    ({ incoming }: { incoming: RecordValue }) =>
+      useDraftedRecord({
+        store,
+        scope,
+        record: incoming,
+        fields,
+        revision,
+        load,
+        write,
+        automatic: false,
+        ...options,
+        title: () => "Sample",
+        merge: (previous, changes, confirmed) => ({
+          ...previous,
+          ...changes,
+          revision: confirmed ?? previous.revision,
+        }),
       }),
-    }),
+    { initialProps: { incoming: record } },
   );
 }
 
@@ -99,6 +106,73 @@ function deferred<T>() {
   });
   return { promise, resolve, reject };
 }
+
+it("keeps the latest confirmation when an older record arrives or a draft is discarded", async () => {
+  await initializeI18n("en");
+  const store = new DraftStore("sample-tab", backingStorage()().storage);
+  const confirmed = { body: "Saved text", revision: 3 };
+  const stale = { body: "Slow response", revision: 2 };
+  const view = editor(
+    store,
+    async () => stale,
+    async () => confirmed,
+  );
+  act(() => view.result.current.update("body", confirmed.body));
+  await act(async () => {
+    expect(await view.result.current.save()).toBe(true);
+  });
+  view.rerender({ incoming: stale });
+  expect(view.result.current.values.body).toBe(confirmed.body);
+  expect(view.result.current.status.state).toBe("saved");
+  act(() => {
+    view.result.current.update("body", "Temporary typing");
+    view.result.current.discard();
+  });
+  expect(view.result.current.values.body).toBe(confirmed.body);
+  const newer = { body: "Saved in another window", revision: 4 };
+  view.rerender({ incoming: newer });
+  expect(view.result.current.values.body).toBe(newer.body);
+  view.rerender({ incoming: confirmed });
+  expect(view.result.current.values.body).toBe(newer.body);
+});
+
+it("keeps a higher revision in the cache and accepts a subsequent newer read", async () => {
+  const cache = new QueryClient();
+  const queryKey = ["sample-versioned"];
+  const old = deferred<RecordValue>();
+  const current = { body: "Confirmed", revision: 3 };
+  const waiting = cache.fetchQuery({
+    queryKey,
+    queryFn: () => old.promise,
+    structuralSharing: keepNewestRevision,
+  });
+  cache.setQueryData(queryKey, current);
+  old.resolve(snapshot);
+  await waiting;
+  expect(cache.getQueryData(queryKey)).toEqual(current);
+  const next = { body: "Updated elsewhere", revision: 4 };
+  await cache.fetchQuery({
+    queryKey,
+    queryFn: async () => next,
+    structuralSharing: keepNewestRevision,
+  });
+  expect(cache.getQueryData(queryKey)).toEqual(next);
+});
+
+it("drops an unversioned read already running at confirmation and keeps later reads", async () => {
+  const cache = new QueryClient();
+  const queryKey = ["sample-unversioned"];
+  const old = deferred<string>();
+  const waiting = cache.fetchQuery({ queryKey, queryFn: () => old.promise });
+  const completed = waiting.catch(() => undefined);
+  cacheConfirmedRecord(cache, queryKey, "Saved");
+  old.resolve("Before the save");
+  await old.promise;
+  await completed;
+  expect(cache.getQueryData(queryKey)).toBe("Saved");
+  await cache.fetchQuery({ queryKey, queryFn: async () => "Saved elsewhere" });
+  expect(cache.getQueryData(queryKey)).toBe("Saved elsewhere");
+});
 
 function own(store: DraftStore) {
   return store

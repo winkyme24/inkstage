@@ -187,6 +187,59 @@ def test_configuration_and_missing_web(
     assert config.database and not config.database.exists()
 
 
+def test_set_outbound_proxy(
+    home: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    config = configure(load_keys=False)
+    path = config.directory / "launch.toml"
+    path.write_text("port = 47602\n# local settings\n", encoding="utf-8")
+    display = "http://127.0.0.1:7890"
+    for entry in ("127.0.0.1:7890", " http：／／127.0.0.1：7890 "):
+        monkeypatch.setattr(
+            launch.getpass, "getpass", lambda _prompt, value=entry: value
+        )
+        assert launch.main(["set-proxy"]) == 0
+        assert tomllib.loads(path.read_text("utf-8"))["outbound_proxy"] == display + "/"
+        assert MESSAGES["en"]["proxy_saved"].format(address=display) in (
+            capsys.readouterr().out
+        )
+    previous = path.read_bytes()
+    for entry, error in (
+        ("SoCkS5://127.0.0.1:7891", "proxy_socks"),
+        ("127.0.0.1:7890/path", "proxy_invalid"),
+    ):
+        monkeypatch.setattr(
+            launch.getpass, "getpass", lambda _prompt, value=entry: value
+        )
+        assert launch.main(["set-proxy"]) == 1
+        assert MESSAGES["en"][error] in capsys.readouterr().out
+        assert path.read_bytes() == previous
+    address = "http://sample:invented@127.0.0.1:7890"
+    monkeypatch.setattr(launch.getpass, "getpass", lambda _prompt: address)
+    assert launch.main(["set-proxy"]) == 0
+    content = path.read_text(encoding="utf-8")
+    assert "# local settings" in content
+    assert tomllib.loads(content)["outbound_proxy"] == address + "/"
+    config = configure(load_keys=False)
+    assert config.port == 47602
+    assert "invented" not in repr(config)
+    output = capsys.readouterr().out
+    assert MESSAGES["en"]["proxy_saved"].format(address=display) in output
+    assert "sample" not in output
+    assert "invented" not in output
+    config.export()
+    assert os.environ["INKSTAGE_OUTBOUND_PROXY"] == address + "/"
+    monkeypatch.setenv("INKSTAGE_OUTBOUND_PROXY", "https://proxy.example.test:8000")
+    assert str(configure(load_keys=False).settings.outbound_proxy) == (
+        "https://proxy.example.test:8000/"
+    )
+    monkeypatch.delenv("INKSTAGE_OUTBOUND_PROXY")
+    monkeypatch.setattr(launch.getpass, "getpass", lambda _prompt: "")
+    assert launch.main(["set-proxy"]) == 0
+    assert MESSAGES["en"]["proxy_off"] in capsys.readouterr().out
+    assert configure(load_keys=False).settings.outbound_proxy is None
+
+
 def test_port_question(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     with launch_server._bind("127.0.0.1", 0) as taken:
         port = taken.getsockname()[1]

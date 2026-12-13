@@ -13,6 +13,7 @@ import {
   LoadingState,
 } from "../../shared/RegionStates";
 import { useApi } from "../../shell/api-context";
+import { cacheConfirmedRecord } from "../../shared/record-cache";
 import { SavedReceipt, useSavedReceipt } from "../../shared/SavedReceipt";
 import { useProject } from "../../shell/project-context";
 import { useSignedInUser } from "../../shell/user-context";
@@ -25,6 +26,7 @@ import {
   loadRules,
   newRuleId,
   pageSize,
+  ruleFields,
   ruleResource,
   settingsPath,
 } from "./settings-data";
@@ -44,21 +46,30 @@ function RuleRow({
 }) {
   const { t, i18n } = useTranslation();
   const api = useApi();
+  const cache = useQueryClient();
   const { id, writing_language: language } = useProject();
   const [open, setOpen] = useState(false);
   const params = { path: { project_id: id, rule_id: rule.id } };
   const action = useMutation({
     mutationFn: async () => {
-      if (deleted)
-        await api.POST("/api/projects/{project_id}/rules/{rule_id}/restore", {
-          params,
-        });
-      else
+      if (deleted) {
+        const { data } = await api.POST(
+          "/api/projects/{project_id}/rules/{rule_id}/restore",
+          {
+            params,
+          },
+        );
+        if (!data) throw new Error("Missing restored rule");
+        return ruleFields(data);
+      } else {
         await api.DELETE("/api/projects/{project_id}/rules/{rule_id}", {
           params,
         });
+        return null;
+      }
     },
-    onSuccess() {
+    onSuccess(current) {
+      cacheConfirmedRecord(cache, settingsKeys.detail(id, rule.id), current);
       setOpen(false);
       saved();
     },
@@ -152,7 +163,7 @@ function SelectedRule({
   const { id: accountId } = useSignedInUser();
   const query = useQuery({
     queryKey: settingsKeys.detail(id, ruleId),
-    queryFn: () => findRule(api, id, ruleId),
+    queryFn: ({ signal }) => findRule(api, id, ruleId, signal),
     enabled: ruleId !== newRuleId,
     refetchOnMount: "always",
   });
@@ -166,13 +177,12 @@ function SelectedRule({
   const initial =
     ruleId === newRuleId
       ? emptyRule
-      : query.isFetchedAfterMount
-        ? (query.data ??
-          (query.data === null && hasDraft ? emptyRule : undefined))
-        : undefined;
+      : (query.data ??
+        (query.data === null && hasDraft ? emptyRule : undefined));
   if (initial) {
     return (
       <RuleEditor
+        key={query.data === null ? "missing" : "available"}
         ruleId={ruleId}
         initial={initial}
         missing={query.data === null}
@@ -268,7 +278,7 @@ export function Rules({ store }: { store: DraftStore | undefined }) {
           )}
         </div>
       </div>
-      {failure ? (
+      {failure && !query.data ? (
         <ErrorState
           heading="h3"
           message={failure.message}

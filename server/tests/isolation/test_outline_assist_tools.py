@@ -83,7 +83,7 @@ async def test_runs_and_adopts_on_two_nodes(client, configured, caplog, tool):
     assert run["manifest"]["surroundings"] == (
         [left, right] if tool == "bridge" else [left]
     )
-    assert fake.request.max_tokens == (10000 if tool == "ground_emotion" else 12000)
+    assert fake.request.max_tokens == 8192
     order = (
         ("_frame", "_options", tool)
         if tool == "flesh_out"

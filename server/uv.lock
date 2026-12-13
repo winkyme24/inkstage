@@ -434,7 +434,7 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [
     { name = "jsonschema", specifier = ">=4,<5" },
-    { name = "markdown-it-py", specifier = ">=4.3.0" },
+    { name = "markdown-it-py", specifier = ">=4.3.0,<5" },
     { name = "mypy", specifier = ">=1.14,<2" },
     { name = "pytest", specifier = ">=8.3,<9" },
     { name = "pytest-asyncio", specifier = ">=0.25,<1" },

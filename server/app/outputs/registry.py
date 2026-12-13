@@ -18,7 +18,14 @@ def _register(info: OutputInfo, renderer: FileOutput | None = None) -> None:
 _novel = NovelOutput()
 _register(_novel.info, _novel)
 # T5 supplies the renderer. Register the form without advertising a download.
-_register(OutputInfo(id="screenplay", inputs=("scenes", "layout")))
+_register(
+    OutputInfo(
+        id="screenplay",
+        inputs=("scenes", "layout"),
+        text_format="screenplay",
+        capabilities=(),
+    )
+)
 
 
 def output_modules() -> list[OutputInfo]:

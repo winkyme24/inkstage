@@ -1,9 +1,14 @@
 import asyncio
 import json
+import ssl
+from importlib import import_module
 
+import httpcore
+import httpcore2
 import httpx
 import httpx2
 import pytest
+from pydantic import HttpUrl
 
 from app.ai.errors import (
     AccessDenied,
@@ -14,6 +19,8 @@ from app.ai.errors import (
     NotSupported,
     OutcomeUnknown,
     ProviderUnavailable,
+    ProxyConnectionFailed,
+    ProxyTunnelRefused,
     RateLimited,
 )
 from app.ai.providers.claude import ClaudeAdapter
@@ -34,6 +41,99 @@ TEXT = TextRequest(
     messages=[Message(role="user", content="Invented input", cache=True)],
     max_tokens=32,
 )
+
+
+@pytest.mark.parametrize(
+    ("adapter_type", "core", "target"),
+    [
+        (ClaudeAdapter, httpcore2, "api.anthropic.com"),
+        (OpenAIAdapter, httpcore, "api.openai.com"),
+        (CompatibleAdapter, httpcore, "sample.example.test"),
+    ],
+)
+@pytest.mark.parametrize("scheme", ["http", "https"])
+@pytest.mark.parametrize("failure", ["connect", "proxy", "tls", "provider"])
+@pytest.mark.parametrize("stream", [False, True])
+async def test_provider_proxy_handshake_and_failures(
+    settings, monkeypatch, adapter_type, core, target, scheme, failure, stream
+) -> None:
+    calls = []
+    sent = []
+    tls_names = []
+
+    class Connection(core.AsyncMockStream):
+        async def write(self, buffer, *_args, **_options) -> None:
+            sent.append(buffer)
+
+        async def start_tls(
+            self, ssl_context, server_hostname=None, *_args, **_options
+        ):
+            assert ssl_context.check_hostname
+            tls_names.append(server_hostname)
+            if failure == "tls" and server_hostname == target:
+                try:
+                    raise ssl.SSLCertVerificationError()
+                except ssl.SSLCertVerificationError as exc:
+                    raise core.ConnectError(exc) from exc
+            return self
+
+    async def connect(_backend, host, port, **_options):
+        calls.append((host, port))
+        assert (host, port) == ("proxy.example.test", 7890)
+        if failure == "connect":
+            raise core.ConnectError("sample transport detail")
+        if failure == "proxy":
+            return Connection(
+                [
+                    b"HTTP/1.1 407 Proxy Authentication Required\r\n"
+                    b"Content-Length: 0\r\n\r\n"
+                ]
+            )
+        return Connection(
+            [
+                b"HTTP/1.1 200 Connection Established\r\n\r\n",
+                b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 2\r\n\r\n{}",
+            ]
+        )
+
+    async def reserved_dns(*_args, **_kwargs):
+        pytest.fail("Provider DNS must be resolved by the selected proxy")
+
+    monkeypatch.setattr(
+        import_module(f"{core.__name__}._backends.auto").AutoBackend,
+        "connect_tcp",
+        connect,
+    )
+    monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", reserved_dns)
+    monkeypatch.setenv("HTTPS_PROXY", "http://ignored.example.test:8888")
+    monkeypatch.setenv("NO_PROXY", "*")
+    settings.outbound_proxy = HttpUrl(f"{scheme}://proxy.example.test:7890")
+    credential = ProviderCredential(
+        model="sample", key="invented-key", base_url="https://sample.example.test/v1"
+    )
+    expected = {
+        "connect": ProxyConnectionFailed,
+        "proxy": ProxyTunnelRefused,
+        "tls": ProviderUnavailable,
+        "provider": AuthFailed,
+    }
+    adapter = adapter_type(settings)
+    with pytest.raises(expected[failure]) as error:
+        if stream:
+            async for _ in adapter.stream_text(TEXT, credential):
+                pytest.fail("A failed handshake must not yield text")
+        else:
+            await adapter.generate_text(TEXT, credential)
+    assert not str(error.value)
+    assert calls == [("proxy.example.test", 7890)]
+    assert credential.proxy_reached is (failure != "connect")
+    if failure != "connect":
+        assert sent[0].startswith(f"CONNECT {target}:443 HTTP/1.1\r\n".encode())
+        assert b"invented-key" not in sent[0]
+        assert tls_names == (
+            (["proxy.example.test"] if scheme == "https" else [])
+            + ([target] if failure in {"tls", "provider"} else [])
+        )
 
 
 @pytest.fixture

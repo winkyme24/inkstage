@@ -12,6 +12,7 @@ class CallMeasurement(BaseModel):
     input_characters: Annotated[int, Field(gt=0)]
     output_characters: Annotated[int, Field(gt=0)]
     target_output_characters: Annotated[int, Field(gt=0)] | None = None
+    cut_short: bool | None = None
 
 
 def measured_call(
@@ -28,6 +29,8 @@ def measured_call(
         + sum(len(block.content) for block in request.messages),
         output_characters=len(result.result.text),
         target_output_characters=target_output_characters,
+        cut_short=result.result.stop_reason == "max_tokens"
+        or (result.result.usage.token_out or 0) >= request.max_tokens,
     )
 
 

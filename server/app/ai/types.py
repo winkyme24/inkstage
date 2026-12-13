@@ -52,6 +52,9 @@ class TextRequest(BaseModel):
     system: TextBlock | str | None = None
     messages: list[Message] = Field(min_length=1)
     max_tokens: int = Field(gt=0, le=2**31 - 1, strict=True)
+    needs_output_tokens: int | None = Field(
+        default=None, gt=0, le=2**31 - 1, strict=True
+    )
     temperature: float | None = Field(default=None, ge=0, le=2)
     stop: list[str] | None = None
     json_schema: dict[str, object] | None = None
@@ -99,6 +102,7 @@ class ProviderCredential:
     response_started: bool = False
     response_has_content: bool = False
     response_completed: bool = False
+    proxy_reached: bool | None = None
 
 
 class TextAdapter(Protocol):
