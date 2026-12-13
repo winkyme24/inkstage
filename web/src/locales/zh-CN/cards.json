@@ -93,5 +93,6 @@
   "sourceUrlError": "请输入以 http:// 或 https:// 开头的网址。",
   "parentCycle": "请选择不属于此地点下级的地点。",
   "deletedReceipt": "卡片已移至最近删除。",
-  "reviewTrash": "请关闭对话框，查看最近删除的卡片后再试。"
+  "reviewTrash": "请关闭对话框，查看最近删除的卡片后再试。",
+  "restorePlaceCycle": "恢复这个地点会让地点的上下级关系形成循环。"
 }

@@ -301,3 +301,19 @@ export async function saveCard(
 export function failureMessage(failure: unknown, fallback: string) {
   return failure instanceof ApiError ? failure.message : fallback;
 }
+
+export function isPlaceCycle(failure: unknown) {
+  if (!(failure instanceof ApiError) || failure.code !== "validation_failed")
+    return false;
+  const { errors } = failure.params;
+  return (
+    Array.isArray(errors) &&
+    errors.some((entry: unknown) => {
+      const field = object(entry);
+      return (
+        field.field === "body.data.parent_place_id" &&
+        field.type === "reference_cycle"
+      );
+    })
+  );
+}

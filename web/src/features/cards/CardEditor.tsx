@@ -24,6 +24,7 @@ import {
   failureMessage,
   fieldValue,
   incompleteRows,
+  isPlaceCycle,
   kinds,
   loadCard,
   mergeCard,
@@ -124,14 +125,7 @@ export function CardEditor({
         if (field.endsWith(".url") && errors[field])
           errors[field] = t("cards:sourceUrlError");
       }
-      if (
-        Array.isArray(failure.params.errors) &&
-        failure.params.errors.some(
-          (entry) =>
-            entry?.field === "body.data.parent_place_id" &&
-            entry?.type === "reference_cycle",
-        )
-      )
+      if (isPlaceCycle(failure))
         errors["data.parent_place_id"] = t("cards:parentCycle");
       return errors;
     },

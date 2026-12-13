@@ -22,6 +22,7 @@ import {
   blankCard,
   cardResource,
   failureMessage,
+  isPlaceCycle,
   kinds,
   loadCard,
   newCard,
@@ -333,7 +334,11 @@ export function Cards() {
         queryKey: cardKeys.trash(project.id),
       });
     } catch (failure) {
-      setActionError(failureMessage(failure, t("cards:requestFailed")));
+      setActionError(
+        isPlaceCycle(failure)
+          ? t("cards:restorePlaceCycle")
+          : failureMessage(failure, t("cards:requestFailed")),
+      );
       if (failure instanceof ApiError && failure.code === "revision_conflict")
         setActionStale(true);
       if (
@@ -612,13 +617,14 @@ export function Cards() {
           store.data?.list(user.id, scope).length ? (
             <Notice>{t("cards:retainedDraft")}</Notice>
           ) : null}
-          {actionError && <Notice tone="warning">{actionError}</Notice>}
-          {actionStale && (
-            <p>
+          {actionStale ? (
+            <Notice tone="warning">
               {action.kind === "restore"
                 ? t("cards:reviewTrash")
                 : t("cards:confirmAfterReview")}
-            </p>
+            </Notice>
+          ) : (
+            actionError && <Notice tone="warning">{actionError}</Notice>
           )}
         </ConfirmDialog>
       )}

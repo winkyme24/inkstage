@@ -94,5 +94,6 @@
   "sourceUrlError": "Enter a URL beginning with http:// or https://.",
   "parentCycle": "Choose a parent outside the descendants of this place.",
   "deletedReceipt": "Card moved to Recently deleted.",
-  "reviewTrash": "Close this dialog and review Recently deleted before trying again."
+  "reviewTrash": "Close this dialog and review Recently deleted before trying again.",
+  "restorePlaceCycle": "Restoring this place would create a loop in the place hierarchy."
 }
