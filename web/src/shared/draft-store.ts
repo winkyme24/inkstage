@@ -4,7 +4,8 @@ import { ApiError } from "../api/errors";
 export function isConfirmedDraftRefusal(error: unknown) {
   return (
     error instanceof ApiError &&
-    (error.status === 422 || error.code === "revision_conflict")
+    ((error.status >= 400 && error.status < 500 && error.status !== 408) ||
+      error.code === "revision_conflict")
   );
 }
 
@@ -46,6 +47,7 @@ type DraftSource = Pick<
 type ClosedOwner = <Result>(
   tabId: string,
   action: () => Result,
+  mode?: LockMode,
 ) => Promise<Result | undefined>;
 
 type DraftWriter = (api: Api, draft: Draft) => Promise<void | number>;
@@ -228,8 +230,11 @@ export class DraftStore {
     if (draft.tabId === this.tabId) return "open";
     if (!this.withClosedOwner || !draft.lockedOwner) return "unknown";
     return (
-      (await this.withClosedOwner(draft.tabId, () => "closed" as const)) ??
-      "open"
+      (await this.withClosedOwner(
+        draft.tabId,
+        () => "closed" as const,
+        "shared",
+      )) ?? "open"
     );
   }
 
@@ -244,18 +249,22 @@ export class DraftStore {
     )
       return false;
     return (
-      (await this.withClosedOwner(source.tabId, () => {
-        const version = { ...source, scope };
-        for (const key of [draftKey(version), legacyKey(version)]) {
-          const draft = this.read(key);
-          if (draft?.version !== source.version) continue;
-          if (!this.remove(key)) return false;
-          this.emit({ kind: "discarded", draft });
-          return true;
-        }
-        return false;
-      })) ?? false
+      (await this.withClosedOwner(source.tabId, () =>
+        this.removeClosedVersion(scope, source),
+      )) ?? false
     );
+  }
+
+  private removeClosedVersion(scope: DraftScope, source: DraftSource) {
+    const version = { ...source, scope };
+    for (const key of [draftKey(version), legacyKey(version)]) {
+      const draft = this.read(key);
+      if (draft?.version !== source.version) continue;
+      if (!this.remove(key)) return false;
+      this.emit({ kind: "discarded", draft });
+      return true;
+    }
+    return false;
   }
 
   isStored(draft: Draft): boolean {
@@ -286,7 +295,9 @@ export class DraftStore {
     return true;
   }
 
-  private findKey(draft: Draft) {
+  private findKey(
+    draft: Pick<Draft, "scope" | "tabId" | "version" | "revision">,
+  ) {
     return [draftKey(draft), legacyKey(draft)].find(
       (key) => this.read(key)?.version === draft.version,
     );
@@ -428,11 +439,12 @@ export class DraftStore {
       .then((confirmed) => {
         const key = draftKey({ scope, tabId: this.tabId });
         const draft = this.read(key);
+        // A confirmed move at the draft's base revision proves an earlier
+        // unknown save did not advance that revision. Keep explicit retry required.
         if (
           confirmed.revision > revision &&
           draft?.revision === revision &&
-          !draft.failed &&
-          !draft.retryRequired
+          (!draft.failed || draft.retryRequired)
         ) {
           const rebased = { ...draft, revision: confirmed.revision };
           this.persist(key, rebased);
@@ -466,7 +478,11 @@ export class DraftStore {
           const pending = this.pending.get(owner);
           if (pending) return pending.work;
           const change = this.pendingRevisionChange(draft.scope);
-          if (change) await change;
+          if (change) {
+            await change;
+            const saving = this.pending.get(owner);
+            if (saving) return saving.work;
+          }
           const latest = change ? this.read(draftKey(draft)) : draft;
           const writer = writers.get(draft.scope.resource);
           if (
@@ -578,11 +594,11 @@ async function claimTabId() {
   return { id, locked };
 }
 
-const withClosedOwner: ClosedOwner = async (id, action) => {
+const withClosedOwner: ClosedOwner = async (id, action, mode = "exclusive") => {
   try {
     return await navigator.locks.request(
       `inkstage:draft-tab:${id}`,
-      { ifAvailable: true },
+      { ifAvailable: true, mode },
       (lock) => (lock ? action() : undefined),
     );
   } catch {

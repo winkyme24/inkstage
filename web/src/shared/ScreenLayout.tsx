@@ -14,14 +14,18 @@ type PageProps = {
   compact?: boolean;
 };
 
-type ProjectLayout = "standard" | "outline" | "centered";
+type ProjectLayout = "standard" | "outline" | "centered" | "scenes";
 
 export function AccountPage(props: PageProps) {
   return <PageFrame {...props} kind="account" />;
 }
 
 export function ProjectPage(
-  props: PageProps & { sidebar?: ReactNode; layout?: ProjectLayout },
+  props: PageProps & {
+    sidebar?: ReactNode;
+    layout?: ProjectLayout;
+    fill?: boolean;
+  },
 ) {
   return <PageFrame {...props} kind="project" />;
 }
@@ -36,10 +40,12 @@ function PageFrame({
   subNavigation,
   state = "ready",
   compact,
+  fill,
 }: PageProps & {
   kind: "project" | "account";
   sidebar?: ReactNode;
   layout?: ProjectLayout;
+  fill?: boolean;
 }) {
   const { t } = useTranslation();
   const loading = state === "loading";
@@ -51,6 +57,7 @@ function PageFrame({
       data-layout={layout}
       data-sidebar={Boolean(sidebar) || undefined}
       data-compact={compact || undefined}
+      data-fill={fill || undefined}
       aria-busy={state === "refreshing" || undefined}
     >
       {sidebar && (

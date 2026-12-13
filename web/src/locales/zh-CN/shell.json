@@ -2,6 +2,8 @@
   "skip": "跳到主要内容",
   "accountNav": "账号导航",
   "projectNav": "项目导航",
+  "moreProjectPages": "更多",
+  "moreProjectPagesCurrent": "更多（包含当前页面）",
   "projects": "项目",
   "setup": "第一次使用",
   "setupHelp": "请按服务器的设置说明创建第一个账号，然后重新加载此页。",

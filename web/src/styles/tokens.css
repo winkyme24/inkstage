@@ -129,6 +129,7 @@
   --text-result: var(--text-small);
   --leading-proposal: 1.7;
   --leading-edited-proposal: 1.55;
+  --leading-adoption-state: 22px;
   --leading-reason: var(--leading-body);
 
   --space-0: 0;
@@ -165,6 +166,7 @@
   --color-header-action-border: #b29bae;
   --size-header-row: var(--size-header);
   --size-header-project-max: min(24ch, 30vw);
+  --size-header-project-tooltip: min(52ch, 55vw);
   --size-icon: 17px;
   --size-icon-clock: 21px;
   --size-icon-help-chevron: 15px;
@@ -185,8 +187,11 @@
   --duration-motion: 0s;
   --space-main: var(--space-3);
   --space-nav: 1.8vw;
+  --space-nav-compact: 14px;
   --space-tree-indent: 34px;
   --space-outline-tree-stem: 17px;
+  --space-range-row: 28px;
+  --space-range-line: var(--space-3);
   --space-outline-tree-row-block: 6px;
   --space-outline-tree-pin: 7px;
   --space-tree-heading-inline: 10px;
@@ -211,6 +216,9 @@
   --border-result-marker: 4px;
   --offset-focus-on-header: -3px;
   --size-range-endpoint: 8px;
+  --size-range-gap: 10px;
+  --size-adoption-state: 76px;
+  --size-adoption-action: 104px;
   --size-tree-panel-min: 308px;
   --size-tree-panel-max: 402px;
   --size-workspace-main: 30rem;

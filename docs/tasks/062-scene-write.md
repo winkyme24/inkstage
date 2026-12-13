@@ -34,3 +34,5 @@ These are local `o200k_base` counts from `tiktoken` 0.12.0. The multi-line excer
 ## Restart
 
 Each scene call records provider and attempt metadata before dispatch. A restart marks a pending attempt with no receipt as unknown and keeps committed receipts and versions. A crash just before dispatch may leave a conservative unknown entry. The uncommitted text buffer is kept in memory during normal operation.
+
+If the database rejects both attempts to save a version, the model text in that buffer is lost. The call is never sent again automatically.

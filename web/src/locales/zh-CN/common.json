@@ -5,6 +5,10 @@
   "dismiss": "关闭",
   "title": "墨台",
   "codes": {
+    "EstimateSource": {
+      "scene_calls": "以往的场景调用",
+      "outline_runs": "以往的大纲运行"
+    },
     "ActionStatus": {
       "running": "进行中",
       "succeeded": "已完成",
@@ -248,8 +252,8 @@
       "scene_write": "撰写场景"
     },
     "SceneStatus": {
-      "draft": "草稿",
-      "idea": "构想"
+      "draft": "写作中",
+      "idea": "未动笔"
     },
     "Size": {
       "standard": "够用",

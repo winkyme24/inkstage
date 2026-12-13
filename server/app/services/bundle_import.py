@@ -3,13 +3,14 @@ from collections import defaultdict
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
-from app.db.models import Entity, Project, ProjectRule
+from app.db.base import ordered_uuids
+from app.db.models import Idea, Project, ProjectRule
 from app.services.bundle_data import (
     FORMAT,
     FORMAT_VERSION,
@@ -21,15 +22,16 @@ from app.services.bundle_data import (
     ImportResult,
 )
 from app.services.bundle_scenes import import_scenes
-from app.services.entities import EntityStore, replace_entity_links
+from app.services.entities import EntityStore, references, replace_entity_links
 from app.services.entity_data import (
     EntityContent,
+    EntityData,
+    EntityKind,
     PlaceData,
     entity_validation_error,
     invalid_field,
 )
-from app.services.ideas import IdeaCreate, IdeaStore
-from app.services.outline import POSITION_GAP, OutlineStore
+from app.services.outline import POSITION_GAP, NewOutlineNode, OutlineStore
 from app.services.outline_data import MAX_DEPTH, NodeFields
 from app.services.project_settings import ProjectSettings
 from app.services.projects import ProjectChildRepository, project_repository
@@ -80,10 +82,6 @@ def bundle_path(path: str) -> Iterator[None]:
         ) from None
 
 
-def timestamp(value: datetime | None) -> dict[str, datetime]:
-    return {"created_at": value} if value is not None else {}
-
-
 def validate_unique_ids(bundle: Bundle) -> None:
     seen: set[UUID] = set()
     for group in (
@@ -109,7 +107,13 @@ def validate_unique_ids(bundle: Bundle) -> None:
 
 class Remap:
     def __init__(self, bundle: Bundle) -> None:
-        self.entity_ids = {entity.id: uuid4() for entity in bundle.entities}
+        self.entity_ids = dict(
+            zip(
+                (entity.id for entity in bundle.entities),
+                ordered_uuids(len(bundle.entities)),
+                strict=True,
+            )
+        )
         self.dropped: list[DroppedReference] = []
 
     def reference(
@@ -208,30 +212,27 @@ async def import_entities(
 
     # Preallocate and stage every card before resolving references. Characters can
     # point forward, to one another, or to themselves in an existing project.
-    rows: list[Entity] = []
-    for record, content in zip(bundle.entities, entries, strict=True):
-        rows.append(
-            await store.stage_import(
-                remap.entity_ids[record.id],
-                content,
-                max(1, len(groups[record.id])),
-                record.created_at,
-            )
+    rows = await store.stage_import(
+        (
+            remap.entity_ids[record.id],
+            content,
+            max(1, len(groups[record.id])),
+            record.created_at,
         )
+        for record, content in zip(bundle.entities, entries, strict=True)
+    )
+    kinds = {row.id: entry.kind for row, entry in zip(rows, entries, strict=True)}
 
-    revision_count = 0
+    history: list[tuple[UUID, EntityContent, int, str | None, datetime | None]] = []
     for index, (record, entity, content) in enumerate(
         zip(bundle.entities, rows, entries, strict=True)
     ):
         path = f"body.entities.{index}"
         revisions = groups[record.id]
         with bundle_path(path):
-            await store.validate_references(
-                content.validated_data(), check_place_cycle=False
-            )
+            validate_import_references(content.validated_data(), kinds)
         if not revisions:
-            await store.add_import_revision(entity, content, 1, None, record.created_at)
-            revision_count += 1
+            history.append((entity.id, content, 1, None, record.created_at))
             continue
         for revision_index, revision in revisions:
             revision_path = f"body.entity_revisions.{revision_index}"
@@ -251,18 +252,29 @@ async def import_entities(
                     and historical_data.parent_place_id == entity.id
                 ):
                     raise invalid_field("body.data.parent_place_id", "reference_cycle")
-                await store.validate_references(
-                    historical_data, check_place_cycle=False
+                validate_import_references(historical_data, kinds)
+            history.append(
+                (
+                    entity.id,
+                    snapshot,
+                    revision.revision,
+                    revision.note,
+                    revision.created_at,
                 )
-            await store.add_import_revision(
-                entity,
-                snapshot,
-                revision.revision,
-                revision.note,
-                revision.created_at,
             )
-            revision_count += 1
-    return revision_count
+    await store.add_import_revisions(history)
+    return len(history)
+
+
+def validate_import_references(data: EntityData, kinds: dict[UUID, EntityKind]) -> None:
+    # Remapping targets the staged cards of this fresh project exclusively.
+    for reference in references(data):
+        path = f"body.data.{reference.field}"
+        kind = kinds.get(reference.id)
+        if kind is None:
+            raise invalid_field(path, "reference_missing")
+        if kind not in reference.kinds:
+            raise invalid_field(path, "reference_kind")
 
 
 async def import_outline(
@@ -296,8 +308,9 @@ async def import_outline(
         siblings.sort(key=lambda node: (node.position or 0, indexes[node.id]))
 
     inserted: dict[UUID, UUID] = {}
+    planned: list[NewOutlineNode] = []
 
-    async def add(
+    def add(
         node: BundleNode,
         parent: UUID | None,
         position: int | None,
@@ -327,27 +340,29 @@ async def import_outline(
             pinned=node.pinned,
             entity_ids=references,
         )
-        with bundle_path(path):
-            row = await store.create_imported(
-                data,
-                parent,
-                position,
-                node.created_at,
-                unplaced_order=unplaced_order,
-            )
+        row = NewOutlineNode(
+            data,
+            parent,
+            position,
+            path,
+            created_at=node.created_at,
+            unplaced_order=unplaced_order,
+        )
+        planned.append(row)
         inserted[node.id] = row.id
         for order, child in enumerate(children.get(node.id, []), 1):
-            await add(child, row.id, order * POSITION_GAP, depth + 1)
+            add(child, row.id, order * POSITION_GAP, depth + 1)
 
     for order, node in enumerate(children[None], 1):
-        await add(node, None, order * POSITION_GAP, 1)
+        add(node, None, order * POSITION_GAP, 1)
     for order, node in enumerate(unplaced, 1):
-        await add(node, None, None, 1, unplaced_order=order * POSITION_GAP)
+        add(node, None, None, 1, unplaced_order=order * POSITION_GAP)
     for index, node in enumerate(nodes):
         if node.id not in inserted:
             raise invalid_field(
                 f"body.outline_nodes.{index}.parent_id", "outline_cycle"
             )
+    await store.create_imported(planned)
     return inserted
 
 
@@ -373,23 +388,34 @@ async def import_project(
     rules = ProjectChildRepository(
         session, ProjectRule, project, ProjectRule.deleted_at.is_(None)
     )
-    for row in bundle.rules:
-        await rules.create(
-            text=row.text, applies_to=row.applies_to, **timestamp(row.created_at)
-        )
+    await rules.create_many(
+        [
+            {
+                "text": row.text,
+                "applies_to": row.applies_to,
+                "created_at": row.created_at,
+            }
+            for row in bundle.rules
+        ]
+    )
     revision_count = await import_entities(
         EntityStore.from_project(session, project, locked=True), bundle, remap
     )
     node_ids = await import_outline(
         OutlineStore(session, project, locked=True), bundle.outline_nodes, remap
     )
-    ideas = IdeaStore(session, project, locked=True)
-    for idea in bundle.ideas:
-        await ideas.create(
-            IdeaCreate(text=idea.text, tags=idea.tags),
-            status=idea.status,
-            created_at=idea.created_at,
-        )
+    ideas = ProjectChildRepository(session, Idea, project, Idea.deleted_at.is_(None))
+    await ideas.create_many(
+        [
+            {
+                "text": idea.text,
+                "tags": idea.tags,
+                "status": idea.status,
+                "created_at": idea.created_at,
+            }
+            for idea in bundle.ideas
+        ]
+    )
     scene_counts = await import_scenes(
         SceneStore(session, project),
         bundle.scenes,

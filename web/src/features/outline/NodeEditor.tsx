@@ -13,6 +13,7 @@ import { EditorFrame } from "../../shared/ScreenLayout";
 import { PinToggle, StateSelect } from "../../shared/VisualPieces";
 import type { DraftScope, DraftStore } from "../../shared/draft-store";
 import { useDraftedRecord } from "../../shared/useDraftedRecord";
+import type { DraftSaveResult } from "../../shared/useDraftedRecord";
 import { DraftRecovery } from "../../shared/DraftRecovery";
 import { useApi } from "../../shell/api-context";
 import {
@@ -61,7 +62,9 @@ export function NodeEditor({
   editIntent?: EditIntent;
   select: (id: string) => void;
   deleted?: boolean;
-  actions?: ReactNode;
+  actions?: (
+    flushDraft: () => Promise<DraftSaveResult<NodeDetail>>,
+  ) => ReactNode;
 }) {
   const { t, i18n } = useTranslation();
   const api = useApi();
@@ -157,23 +160,32 @@ export function NodeEditor({
     const pin = (value: boolean) =>
       value ? t("outline:pinned") : t("outline:unpinned");
     return [
-      { label: t("outline:title"), mine: values.title, current: server.title },
       {
+        field: "title",
+        label: t("outline:title"),
+        mine: values.title,
+        current: server.title,
+      },
+      {
+        field: "body",
         label: t("outline:body"),
         mine: values.body ?? "",
         current: server.body ?? "",
       },
       {
+        field: "purpose",
         label: t("outline:purpose"),
         mine: values.purpose ?? "",
         current: server.purpose ?? "",
       },
       {
+        field: "state",
         label: t("outline:state"),
         mine: describeState(values.state),
         current: describeState(server.state),
       },
       {
+        field: "pinned",
         label: t("outline:pin"),
         mine: pin(values.pinned),
         current: pin(server.pinned),
@@ -181,6 +193,7 @@ export function NodeEditor({
       ...(values.entity_ids
         ? [
             {
+              field: "entity_ids",
               label: t("outline:involved"),
               mine: cardSelection(values.entity_ids)
                 .map((card) => card.name ?? card.id)
@@ -191,7 +204,11 @@ export function NodeEditor({
             },
           ]
         : []),
-    ].filter((field) => conflict === "deleted" || field.mine !== field.current);
+    ].filter(
+      ({ field, mine, current }) =>
+        conflict === "deleted" ||
+        (draft && Object.hasOwn(draft.fields, field) && mine !== current),
+    );
   }
 
   function cardSelection(ids: string[]): CardPickerSelection[] {
@@ -256,7 +273,7 @@ export function NodeEditor({
       onSave={draft ? () => void editor.save() : undefined}
       actions={
         <>
-          {actions}
+          {actions?.(editor.flushDraft)}
           {!deleted && (
             <QuietAction
               data-outline-editor-action
