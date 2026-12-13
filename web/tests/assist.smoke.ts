@@ -242,6 +242,7 @@ for (const locale of ["en", "zh-CN"] as const) {
     await expect(menu).toBeVisible();
     await expect(page.getByText(labels.firstBody)).toBeVisible();
     await shots(page, locale, "menu");
+    await page.setViewportSize({ width: 1366, height: 768 });
     const bridge = menu.getByRole("button", {
       name: labels.bridge,
       exact: true,
@@ -271,7 +272,16 @@ for (const locale of ["en", "zh-CN"] as const) {
     await expect(
       page.getByRole("button", { name: alternative[0], exact: true }),
     ).toHaveAttribute("aria-pressed", "true");
-    await page.getByRole("button", { name: labels.history }).click();
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page
+      .getByRole("button", { name: alternative[1], exact: true })
+      .click();
+    await expect(
+      page.getByRole("button", { name: alternative[1], exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await page
+      .getByRole("button", { name: labels.history, exact: true })
+      .click();
     await expect(page.getByRole("table")).toBeVisible();
     await shots(page, locale, "history");
     await page.goto(url + "?run=" + findingId);

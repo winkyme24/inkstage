@@ -89,6 +89,7 @@
   "leftover": "Still unplaced",
   "ideaSuggestions": "Ideas for this order",
   "noFindings": "The check reported no findings.",
+  "findingsCount": "Findings: {{count}}",
   "noResults": "This run returned no readable results.",
   "noResultsHelp": "You can return to the outline or set up another run.",
   "gapReading": "Reading of the gap",

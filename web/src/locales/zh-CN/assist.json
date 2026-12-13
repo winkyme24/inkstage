@@ -89,6 +89,7 @@
   "leftover": "仍未排入",
   "ideaSuggestions": "可以放进这条线的点子",
   "noFindings": "这次检查没有发现问题。",
+  "findingsCount": "发现 {{count}} 处问题",
   "noResults": "这次求助没有返回可读结果。",
   "noResultsHelp": "可以返回大纲，或再次求助。",
   "gapReading": "空缺在哪里",

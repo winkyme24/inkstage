@@ -80,9 +80,7 @@ it("shows blocked tools with reasons and starts an explicitly requested tool", a
   const { container } = await renderWithProviders({
     path: root + "?node=" + node.id,
   });
-  await user.click(
-    await screen.findByRole("button", { name: "Help", exact: true }),
-  );
+  await user.click(await screen.findByRole("button", { name: /^Help$/ }));
   const menu = await screen.findByRole("group", { name: "Tools" });
   expect(
     within(menu).getByRole("button", {
@@ -111,7 +109,7 @@ it("shows blocked tools with reasons and starts an explicitly requested tool", a
   fireEvent.change(input, { target: { value: "Will the ferry return?" } });
   await user.click(screen.getByLabelText("Also suggest options"));
   await accessible(container);
-  await user.click(screen.getByRole("button", { name: "Start", exact: true }));
+  await user.click(screen.getByRole("button", { name: /^Start$/ }));
   await waitFor(() => expect(start).toHaveBeenCalledTimes(1));
   expect(await screen.findByText("Queued", { exact: true })).toBeVisible();
 }, 30_000);
@@ -127,17 +125,16 @@ it("retains typed input after an uncertain start and never repeats it automatica
   const input = await screen.findByLabelText("Your question");
   await waitFor(() => expect(input).toBeEnabled());
   await user.type(input, "Who lit the lantern?");
-  await user.click(screen.getByRole("button", { name: "Start", exact: true }));
+  await user.click(screen.getByRole("button", { name: /^Start$/ }));
   expect(
     await screen.findByText(/request may have started a run/i),
   ).toBeVisible();
   expect(input).toHaveValue("Who lit the lantern?");
   expect(start).toHaveBeenCalledTimes(1);
   await accessible(container);
+  await user.click(screen.getByRole("button", { name: "Back to help" }));
   await user.click(screen.getByRole("button", { name: "Back to the outline" }));
-  await user.click(
-    await screen.findByRole("button", { name: "Help", exact: true }),
-  );
+  await user.click(await screen.findByRole("button", { name: /^Help$/ }));
   expect(start).toHaveBeenCalledTimes(1);
 });
 
@@ -333,3 +330,83 @@ it("sends a selected option to the idea pool and requires confirmation to erase 
   ).toBeVisible();
   expect(erase).toHaveBeenCalledTimes(1);
 });
+
+const viewCases = [
+  {
+    tool: "enrich_cast",
+    text: "She knows every tide by ear.",
+    content: {
+      ...option,
+      kind: "character",
+      scale: "recurring",
+      name: "The night keeper",
+      who: "She knows every tide by ear.",
+      wants: "A quiet crossing",
+      own_logic: "The pier comes first.",
+      methods: "She listens before answering.",
+      not_a_mask: "Her duties began years before the ferry arrived.",
+      line: "She must decide who holds the bell.",
+      enters_at: "At midnight",
+      ties: [{ name: "The watchman", how: "They share the same key." }],
+      cards: [],
+    } satisfies Schema["FigureContent"],
+  },
+  {
+    tool: "arrange",
+    text: "The fog clears by dawn.",
+    content: {
+      title: "Put the bell before the crossing",
+      holds_because: "The crossing needs a signal.",
+      costs: "The bell is heard across the harbour.",
+      moves: [
+        {
+          gap: "later",
+          title: "Leave room for dawn",
+          purpose: "The fog clears by dawn.",
+          parent_id: null,
+          after_id: node.id,
+        },
+      ],
+      leftover: [
+        { node_id: node.id, reason: "This landing is already placed." },
+      ],
+      ideas: [],
+    } satisfies Schema["Ordering"],
+  },
+  {
+    tool: "import_outline",
+    text: "A lamp stays lit after dawn.",
+    content: {
+      nodes: [
+        {
+          title: "The unlit pier",
+          state: "rough",
+          body: "A lamp stays lit after dawn.",
+          purpose: null,
+          pinned: false,
+          children: [],
+          entity_ids: [],
+        },
+      ],
+    } satisfies Schema["ImportedOutlineContent"],
+  },
+] satisfies Array<{
+  tool: Schema["ToolCode"];
+  text: string;
+  content: Record<string, unknown>;
+}>;
+
+it.each(viewCases)(
+  "reads $tool results from its typed payload",
+  async ({ tool, text, content }) => {
+    mount();
+    const run = runDetail(project.id, {
+      tool,
+      items: [item("sample-run", { content })],
+    });
+    server.use(http.get(runsPath + "/" + run.id, () => HttpResponse.json(run)));
+    await renderWithProviders({ path: root + "?run=" + run.id });
+    expect(await screen.findByText(text)).toBeVisible();
+    expect(screen.queryByRole("button", { name: /^adopt/i })).toBeNull();
+  },
+);

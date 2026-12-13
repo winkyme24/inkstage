@@ -10,7 +10,7 @@
 
 - Keep the project outline route `/p/:project` and its existing navigation entry (`outline`, project area, order 10, `outline:navigation`). Optional query parameters identify a node or a stretch and an open run within that one screen.
 - Use the `assist` locale namespace for the help region. Keep run queries under the project `runs` key family, with detail and history keys in `src/features/assist/keys.ts`.
-- Use the shared menu, form fields, dialog, notice, option card and region states, with a single shared query-cache poller.
+- Reuse the shared form fields, dialog, card picker, notice, option card and region states. Keep the tool menu beside its outline excerpt and use a single shared query-cache poller.
 
 ## Scope
 

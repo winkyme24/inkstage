@@ -130,20 +130,6 @@ function Figure({
           </dl>
         </>
       )}
-      {figure.cards?.length > 0 && (
-        <>
-          <h4>{t("assist:proposedCards")}</h4>
-          <ul className={styles.proposals}>
-            {figure.cards.map((card, index) => (
-              <li key={index}>
-                <strong lang={language}>{card.name}</strong> ·{" "}
-                {t(`common:codes.EntityKind.${card.kind}`)}
-                {card.summary && <p lang={language}>{card.summary}</p>}
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
     </section>
   );
 }
@@ -156,11 +142,34 @@ function OptionDetails({
   language: string;
 }) {
   const { t } = useTranslation();
+  if ("who" in option)
+    return (
+      <div className={styles.compare} data-results="true">
+        <Figure figure={option} language={language} />
+        <div>
+          <ProposedNodes nodes={option.nodes} language={language} />
+          {option.cards?.length > 0 && (
+            <section>
+              <h3 className={styles.section}>{t("assist:proposedCards")}</h3>
+              <ul className={styles.proposals}>
+                {option.cards.map((card, index) => (
+                  <li key={index}>
+                    <strong lang={language}>{card.name}</strong>
+                    {" · "}
+                    {t(`common:codes.EntityKind.${card.kind}`)}
+                    {card.summary && <p lang={language}>{card.summary}</p>}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          <Reasons option={option} language={language} />
+        </div>
+      </div>
+    );
   return (
     <div className={styles.compare} data-results="true">
       <section>
-        <h3 className={styles.section}>{t("assist:proposals")}</h3>
-        {"who" in option && <Figure figure={option} language={language} />}
         {"why_it_happens" in option && (
           <>
             <p className={styles.metadata}>
@@ -180,26 +189,70 @@ function OptionDetails({
             </dl>
           </>
         )}
-        <ol className={styles.proposals}>
-          {option.nodes?.map((node, index) => (
-            <li key={index}>
-              <h4 lang={language}>{node.title}</h4>
-              <StateMark state={node.state} />
-              {node.purpose && <p lang={language}>{node.purpose}</p>}
-              {node.body && (
-                <p className={styles.manuscript} lang={language}>
-                  {node.body}
-                </p>
-              )}
-              {node.entity_names?.length > 0 && (
-                <p lang={language}>{node.entity_names.join(" · ")}</p>
-              )}
-            </li>
-          ))}
-        </ol>
+        <ProposedNodes nodes={option.nodes} language={language} />
       </section>
       <Reasons option={option} language={language} />
     </div>
+  );
+}
+
+function ProposedNodes({
+  nodes,
+  language,
+}: {
+  nodes: Option["nodes"];
+  language: string;
+}) {
+  const { t } = useTranslation();
+  return (
+    <section>
+      <h3 className={styles.section}>{t("assist:proposals")}</h3>
+      <ol className={styles.proposals}>
+        {nodes?.map((node, index) => (
+          <li key={index}>
+            <h4 lang={language}>{node.title}</h4>
+            <StateMark state={node.state} />
+            {node.purpose && <p lang={language}>{node.purpose}</p>}
+            {node.body && (
+              <p className={styles.manuscript} lang={language}>
+                {node.body}
+              </p>
+            )}
+            {node.entity_names?.length > 0 && (
+              <p lang={language}>{node.entity_names.join(" · ")}</p>
+            )}
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+function ImportedNodes({
+  nodes,
+  language,
+}: {
+  nodes: Schema["ImportedNode"][];
+  language: string;
+}) {
+  return (
+    <ol className={styles.proposals}>
+      {nodes.map((node, index) => (
+        <li key={index}>
+          <strong lang={language}>{node.title}</strong>{" "}
+          <StateMark state={node.state} />
+          {node.purpose && <p lang={language}>{node.purpose}</p>}
+          {node.body && (
+            <p className={styles.manuscript} lang={language}>
+              {node.body}
+            </p>
+          )}
+          {node.children?.length > 0 && (
+            <ImportedNodes nodes={node.children} language={language} />
+          )}
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -327,6 +380,22 @@ export function RunResults({
   const selectedOption =
     options.find(({ id }) => id === optionId) ?? options[0];
   const rest = items.filter(({ kind }) => kind !== "option");
+  if (run.tool === "import_outline" && items.length > 0) {
+    return items.map((item) => {
+      const content = item.content as Partial<Schema["ImportedOutlineContent"]>;
+      return (
+        <section key={item.id}>
+          <h2 className={styles.section}>{t("assist:proposals")}</h2>
+          <ImportedNodes nodes={content.nodes ?? []} language={language} />
+          <ItemControls
+            item={item}
+            projectId={projectId}
+            title={t("assist:proposals")}
+          />
+        </section>
+      );
+    });
+  }
   if (!options.length && !rest.length) {
     return run.status === "succeeded" ? (
       <EmptyState
@@ -341,6 +410,11 @@ export function RunResults({
   }
   return (
     <>
+      {run.tool === "stress_test" && (
+        <p className={styles.metadata}>
+          {t("assist:findingsCount", { count: rest.length })}
+        </p>
+      )}
       {rest.length > 0 && (
         <ul className={styles.findings}>
           {rest.map((item) => {
