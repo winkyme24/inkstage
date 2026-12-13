@@ -290,6 +290,10 @@ async def enqueue(
                     else "scenes.base_erased",
                 ),
                 data.budget_confirmation,
+                revise_cut_remark=error_message(request, "scenes.revise_cut"),
+                continuation_repeat_remark=error_message(
+                    request, "scenes.continuation_repeat_removed"
+                ),
             )
             if prompts is not None
             else None

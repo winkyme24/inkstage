@@ -61,6 +61,8 @@
   "testPrompt": "请仅回复 OK。",
   "testing": "正在测试…",
   "testResults": "模型测试结果",
+  "proxyReached": "模型代理已响应。",
+  "proxyUnconfirmed": "未能确认模型代理是否响应。",
   "notTested": "未测试",
   "passedUnknown": "通过 · 费用未知",
   "passedCost": "通过 · ${{cost}}",

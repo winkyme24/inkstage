@@ -361,31 +361,29 @@ async def test_whole_outline_enrichment_records_unplaced_nodes(
     assert all(node["position"] is None for node in response.json()["nodes"])
 
 
-async def test_arrange_can_adopt_picked_item_and_records_empty_ordering(
+async def test_arrange_can_adopt_picked_item_but_refuses_empty_ordering(
     client: AsyncClient, configured: Configured
 ) -> None:
     _, project_id, _, _ = configured
-    await make_node(client, project_id, "Loose piece", unplaced=True)
-    path, run = await run_arrange(client, configured, [ordering([])])
+    loose = await make_node(client, project_id, "Loose piece", unplaced=True)
+    moves = [piece(loose)]
+    path, run = await run_arrange(client, configured, [ordering(moves)])
     item = run["items"][0]
     endpoint = item_path(path, item)
     patch_url = endpoint.removesuffix("/adopt")
     marked = await client.patch(patch_url, json={"state": "picked"})
     assert marked.status_code == 200 and marked.json()["adoption_id"] is None
-    adopted = await client.post(endpoint, json={"moves": []})
+    empty = await client.post(endpoint, json={"moves": []})
+    assert empty.status_code == 422
+    assert await records(configured) == []
+    assert (await client.get(path)).json()["items"][0]["adoption_id"] is None
+    adopted = await client.post(endpoint, json={"moves": moves})
     assert adopted.status_code == 201, adopted.text
     identifier = adopted.json()["adoption"]["id"]
     [record] = await records(configured)
-    assert record.effects == {
-        "schema_version": 2,
-        "nodes_created": [],
-        "cards_created": [],
-        "anchor_fix": None,
-        "gap_replaced": None,
-        "pieces_placed": [],
-    }
+    assert record.effects["pieces_placed"][0]["node_id"] == loose
     refused = await client.patch(patch_url, json={"state": "open"})
-    retry = await client.post(endpoint, json={"moves": []})
+    retry = await client.post(endpoint, json={"moves": moves})
     for result in (refused, retry):
         assert result.status_code == 409
         assert result.json()["error"]["code"] == "assist.already_adopted"
@@ -403,7 +401,7 @@ async def test_arrange_can_adopt_picked_item_and_records_empty_ordering(
     undone = await client.post(f"{collection}/{identifier}/undo")
     assert undone.status_code == 200 and undone.json()["complete"]
     assert (await client.get(path)).json()["items"][0]["state"] == "open"
-    assert (await client.post(endpoint, json={"moves": []})).status_code == 201
+    assert (await client.post(endpoint, json={"moves": moves})).status_code == 201
 
 
 async def test_legacy_fallback_applies_only_without_any_record(

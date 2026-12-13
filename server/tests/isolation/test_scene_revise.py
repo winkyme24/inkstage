@@ -3,6 +3,7 @@ import json
 
 import pytest
 
+from app.ai.catalogue import Candidate, Catalogue, load_catalogue
 from app.ai.errors import ContentRefused, OutcomeUnknown
 from app.services.scene_data import PROSE_LIMIT
 from tests.accounts.test_auth import login
@@ -35,6 +36,151 @@ async def save_base(client, scene_url):
 def call_input(request):
     _, payload = request.messages[-1].content.rsplit("\nCALL INPUT\n", 1)
     return json.loads(payload)
+
+
+async def test_revise_requires_room_before_snapshot_and_uses_the_first_model_that_fits(
+    app, client, configured
+):
+    _, project, _, ai = configured
+    draft_text = "水" * 12_000
+    fake = setup(
+        app,
+        configured,
+        [
+            Shot("灯" * 400, token_per_character=True),
+            Shot(draft_text, token_per_character=True),
+        ],
+    )
+    seed_scene, _ = await draft_scene(client, project, "A light on the bridge.")
+    seed = await enqueue_scene(
+        client, project, seed_scene, {"direction": "Describe the light."}
+    )
+    assert (await terminal(client, seed))["status"] == "succeeded"
+
+    scene_id, scene_url = await draft_scene(client, project, draft_text)
+    inputs = {"draft_revision": 1, "instruction": "Keep the length."}
+    preview_path = f"{scene_url}/context-preview"
+    preview_body = {"tool": "scene_revise", **inputs}
+    rejected_preview = await send(
+        client, "POST", preview_path, status=409, json=preview_body
+    )
+    rejected_run = await enqueue_scene(
+        client, project, scene_id, inputs, tool="scene_revise", status=409
+    )
+    for rejection in (rejected_preview, rejected_run):
+        assert rejection["error"]["code"] == "scenes.revise_no_room"
+        assert rejection["error"]["params"] == {"limit": 5993, "length": 12000}
+    assert await send(client, "GET", f"{scene_url}/versions") == []
+    assert len(fake.requests) == 1
+
+    ai.catalogue = Catalogue(
+        tiers=ai.catalogue.tiers,
+        roles={
+            "scene.writer": {
+                "text.strong": (Candidate(provider="anthropic", model="roomy"),)
+            }
+        },
+        output_limits={"anthropic": {"roomy": 32000}},
+    )
+    ai.meter.prices["anthropic"]["roomy"] = ai.meter.prices["anthropic"]["sample"]
+    preview = await send(client, "POST", preview_path, json=preview_body)
+    assert preview["output_cap_tokens"] == 15_400
+    run = await enqueue_scene(client, project, scene_id, inputs, tool="scene_revise")
+    assert (await terminal(client, run))["status"] == "succeeded"
+    assert fake.models == ["sample", "roomy"]
+    assert (
+        fake.requests[-1].max_tokens == fake.requests[-1].needs_output_tokens == 15_400
+    )
+    [child] = [
+        row
+        for row in await send(client, "GET", f"{scene_url}/versions")
+        if row["origin"] == "generated"
+    ]
+    assert child["stop"] is None
+    saved = await send(client, "GET", f"{scene_url}/versions/{child['id']}")
+    assert saved["content"]["text"] == draft_text
+
+
+def test_model_output_limits_are_validated(tmp_path):
+    path = tmp_path / "models.yaml"
+    template = (
+        "tiers: {text.fast: [], text.strong: []}\n"
+        "output_limits: {anthropic: {sample: %s}}\n"
+    )
+    path.write_text(template % "32000", encoding="utf-8")
+    catalogue = load_catalogue(path)
+    assert catalogue.output_limit("anthropic", "sample") == 32000
+    assert catalogue.output_limit("anthropic", "other") == 8192
+    for invalid in ('"32000"', "0", "-1", "32000.5", "true"):
+        path.write_text(template % invalid, encoding="utf-8")
+        with pytest.raises(ValueError, match="Invalid AI catalogue"):
+            load_catalogue(path)
+
+
+@pytest.mark.parametrize(
+    ("repeat", "ending", "stop", "removed"),
+    [
+        (19_000, "\nThe light went out.", "end", 19_000),
+        (19_000, "", "end", 19_000),
+        (300, "\r\nThe light went out.", "end", 300),
+        (50, " The light went out.", "end", 0),
+        (500, "", "max_tokens", 500),
+        (300, " A short interrupted ending.", "refusal", 300),
+    ],
+)
+async def test_continuation_only_stores_new_words_after_a_repeated_base(
+    app, client, configured, repeat, ending, stop, removed
+):
+    project = configured[1]
+    base_text = "The gate was shut. " * 1000
+    copied = base_text[:repeat] if stop == "max_tokens" else base_text[-repeat:]
+    setup(app, configured, [Shot(" \n" + copied + ending, stop=stop)])
+    scene_id, scene_url = await draft_scene(client, project, base_text)
+    run = await enqueue_scene(
+        client, project, scene_id, {"draft_revision": 1}, tool="scene_continue"
+    )
+    detail = await terminal(client, run)
+    versions_url = f"{scene_url}/versions"
+    children = [
+        row
+        for row in await send(client, "GET", versions_url)
+        if row["origin"] == "generated"
+    ]
+    if not ending or stop == "refusal":
+        assert children == []
+        assert detail["status"] == "failed"
+        return
+    [child] = children
+    saved = await send(client, "GET", f"{versions_url}/{child['id']}")
+    assert child["stop"] is None
+    continuation = ending if removed else " \n" + copied + ending
+    assert saved["content"] == {
+        "text": base_text + continuation,
+        "remarks": f"Removed {removed} characters that repeated the base."
+        if removed
+        else None,
+    }
+    assert detail["manifest"]["steps"][0]["call_id"] == saved["manifest"]["call_id"]
+
+
+async def test_continuation_matches_windows_line_breaks_and_preserves_the_seam(
+    app, client, configured
+):
+    base = "The lamp burned.\r\nA cart stopped."
+    seam = "\r\nThe light went out."
+    setup(app, configured, [Shot("\t" + base.replace("\r\n", "\n") + seam)])
+    scene_id, scene_url = await draft_scene(client, configured[1], base)
+    run = await enqueue_scene(
+        client, configured[1], scene_id, {"draft_revision": 1}, tool="scene_continue"
+    )
+    assert (await terminal(client, run))["status"] == "succeeded"
+    [child] = [
+        row
+        for row in await send(client, "GET", f"{scene_url}/versions")
+        if row["origin"] == "generated"
+    ]
+    saved = await send(client, "GET", f"{scene_url}/versions/{child['id']}")
+    assert saved["content"]["text"] == base + seam
 
 
 @pytest.mark.parametrize("tool", ["scene_revise", "scene_continue"])
@@ -222,6 +368,8 @@ async def test_scene_edit_uses_paid_output_rules(
             (prefix if tool == "scene_continue" else "") + shot.text
         )
         assert version["stop"] == stop
+        if tool == "scene_revise" and stop == "max_tokens":
+            assert "missing the end of the base" in version["content"]["remarks"]
     else:
         assert not children
         if shot.failure is None:

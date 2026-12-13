@@ -1828,6 +1828,8 @@ export interface components {
              * Format: date-time
              */
             deleted_at: string;
+            /** Effective Revision */
+            effective_revision?: number | null;
             /** Entities */
             entities?: (components["schemas"]["ResolvedEntity"] | components["schemas"]["MissingEntity"])[];
             /**
@@ -2507,6 +2509,8 @@ export interface components {
         /** MetaResponse */
         MetaResponse: {
             default_locale: components["schemas"]["Locale"];
+            /** Official Prices As Of */
+            official_prices_as_of?: string | null;
             /** Public Url */
             public_url: string | null;
             /** Setup Required */
@@ -2930,6 +2934,8 @@ export interface components {
             call_id: string;
             /** Cost Usd */
             cost_usd: string | null;
+            /** Proxy Reached */
+            proxy_reached?: boolean | null;
             stop_reason: components["schemas"]["StopReason"];
             /** Text */
             text: string;
@@ -3872,6 +3878,8 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /** Effective Revision */
+            effective_revision?: number | null;
             /** Entities */
             entities?: (components["schemas"]["ResolvedEntity"] | components["schemas"]["MissingEntity"])[];
             /**

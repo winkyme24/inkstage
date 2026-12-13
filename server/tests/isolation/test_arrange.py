@@ -138,7 +138,7 @@ async def test_arrange_applies_moves_and_preserves_content(client, configured, c
         node_id: 1
         for node_id in [first, second, third, nested, pending, fixed, pinned, rough]
     }
-    assert fake.request.max_tokens == 12000
+    assert fake.request.max_tokens == 8192
     assert fake.request.system_block().content == "\n\n".join(
         read_prompt(f"{name}.md")[1] for name in ("_frame", "arrange")
     )

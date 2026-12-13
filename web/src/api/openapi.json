@@ -494,6 +494,7 @@
               "$ref": "#/components/schemas/Move"
             },
             "maxItems": 500,
+            "minItems": 1,
             "title": "Moves",
             "type": "array"
           }
@@ -1756,6 +1757,17 @@
             "format": "date-time",
             "title": "Deleted At",
             "type": "string"
+          },
+          "effective_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective Revision"
           },
           "entities": {
             "items": {
@@ -4142,6 +4154,18 @@
           "default_locale": {
             "$ref": "#/components/schemas/Locale"
           },
+          "official_prices_as_of": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Official Prices As Of"
+          },
           "public_url": {
             "anyOf": [
               {
@@ -5480,6 +5504,17 @@
               }
             ],
             "title": "Cost Usd"
+          },
+          "proxy_reached": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proxy Reached"
           },
           "stop_reason": {
             "$ref": "#/components/schemas/StopReason"
@@ -8301,6 +8336,17 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "effective_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective Revision"
           },
           "entities": {
             "items": {

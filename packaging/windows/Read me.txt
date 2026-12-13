@@ -40,3 +40,9 @@ For a trusted ZIP, right-click it before extracting and choose “Properties”,
 “Unblock”, then “OK”. If the first warning still appears, “Run” opens the
 trusted copy and “Cancel” closes the prompt. You can decline a firewall
 prompt for the default local installation.
+
+If the model provider requires your proxy, open “设置模型代理 (Set model proxy).cmd”,
+enter the proxy program’s HTTP or mixed port address, such as 127.0.0.1:7890,
+and restart Inkstage. To turn it off, run the same command and press Enter on
+an empty line. Inkstage stores the address, including any password, in launch.toml
+in the local settings folder.

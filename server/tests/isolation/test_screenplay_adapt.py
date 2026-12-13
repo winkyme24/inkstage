@@ -4,6 +4,7 @@ from uuid import UUID
 
 import pytest
 
+from app.ai.catalogue import Candidate, Catalogue
 from app.ai.errors import ContentRefused, OutcomeUnknown
 from app.core.config import SERVER_DIR
 from app.services.output_data import LayoutMark, ScreenplayLayoutSettings
@@ -99,6 +100,54 @@ async def adapt(client, project, ids, **options):
 
 async def versions(client, url):
     return await send(client, "GET", f"{url}/versions", params={"format": "screenplay"})
+
+
+async def test_screenplay_revision_uses_the_screenwriter_model_output_limit(
+    app, client, configured
+):
+    _, project, _, ai = configured
+    fake = setup(app, configured, [Shot("△ 灯熄了。")])
+    scene_id = (await make_scene(client, project))["id"]
+    url = f"{path(project)}/{scene_id}"
+    await send(
+        client,
+        "PUT",
+        f"{url}/draft",
+        params={"format": "screenplay"},
+        json={"revision": 0, "text": "灯" * 5000},
+    )
+    inputs = {
+        "format": "screenplay",
+        "draft_revision": 1,
+        "instruction": "改一个动作。",
+    }
+    rejected = await enqueue_scene(
+        client, project, scene_id, inputs, tool="scene_revise", status=409
+    )
+    assert rejected["error"]["code"] == "scenes.revise_no_room"
+    assert not fake.requests and await versions(client, url) == []
+
+    ai.catalogue = Catalogue(
+        tiers=ai.catalogue.tiers,
+        roles={
+            "screenplay.writer": {
+                "text.strong": (Candidate(provider="anthropic", model="ample"),)
+            }
+        },
+        output_limits={"anthropic": {"ample": 16_000}},
+    )
+    preview = await send(
+        client,
+        "POST",
+        f"{url}/context-preview",
+        json={"tool": "scene_revise", **inputs},
+    )
+    assert preview["output_cap_tokens"] == 10_000
+    run = await enqueue_scene(client, project, scene_id, inputs, tool="scene_revise")
+    assert (await terminal(client, run))["status"] == "succeeded"
+    assert fake.models == ["ample"] and fake.requests[0].max_tokens == 10_000
+    assert len(await versions(client, url)) == 2
+    assert await send(client, "GET", f"{url}/versions") == []
 
 
 async def test_batch_captures_source_and_public_people_without_overwriting_drafts(
