@@ -225,8 +225,18 @@ def revise_grouping(
     if (
         record is not None
         and REVERSE_ACT[record.act] == act
-        and record.after == origin
-        and record.before == destination
+        and (
+            (record.after == origin and record.before == destination)
+            # A position-independent delete record only removes this scene's mark.
+            or (
+                act == "restore"
+                and record.before is None
+                and record.after is None
+                and len(record.marks) == 1
+                and record.marks[0].scene_id == scene_id
+                and record.marks[0].after is None
+            )
+        )
         and all(
             previous.get(change.scene_id) == change.after for change in record.marks
         )

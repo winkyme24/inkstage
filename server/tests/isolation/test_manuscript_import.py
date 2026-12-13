@@ -11,9 +11,12 @@ from xml.etree.ElementTree import fromstring
 from zipfile import ZipFile
 
 import pytest
+from alembic import command
+from alembic.config import Config
 from httpx import ASGITransport, AsyncClient
 
 from app.api import manuscript_import
+from app.core.config import SERVER_DIR
 from app.services.manuscript_import import prepare, word_archive, worker
 from app.services.manuscript_import.word_reader import MC
 from app.services.output_layouts import OutputLayouts
@@ -239,6 +242,9 @@ async def test_preview_confirm_binds_exact_file_choices_project_and_owner(
     assert text == "  Body\n\nNext"
     assert scene["outline_node_ids"] == []
     assert scene["cast"] == [] and scene["place_id"] is None
+    assert (
+        await client.get(f"/api/projects/{other_project}/manuscript-import")
+    ).json() == []
     async with project_writer(app.state.write_session_factory, owner, project_id) as (
         session,
         project,
@@ -368,7 +374,119 @@ async def test_import_can_be_removed_but_changed_marks_drafts_and_titles_stay(
     )
     assert response.status_code == 200, response.text
     assert (await scene_and_text(client, root, removed))[1] == "Invented text 1"
+    export = await client.get(
+        f"{root}/outputs/novel/export", params={"format": "markdown"}
+    )
+    assert export.status_code == 200, export.text
+    assert "## Chapter 1 Sample" in export.text
+    assert "## Edited mark" in export.text
     assert (await client.delete(f"{path}/{uuid4()}")).status_code == 404
+
+
+async def test_restore_imported_chapters_in_a_different_order(
+    client, manuscript_project, inline_manuscript_reader
+):
+    root = manuscript_project[2]
+    path = f"{root}/manuscript-import"
+    volume = "第一卷 Quiet water"
+    chapters = ["Chapter 1 Crossing", "Chapter 2 Shelter", "Chapter 3 Morning"]
+    source = (
+        volume
+        + "\n"
+        + "\n".join(f"{name}\nStory {i}" for i, name in enumerate(chapters))
+    )
+    preview = await post_preview(client, path, source)
+    confirmed = await client.post(path, files=files(source, token=preview["token"]))
+    assert confirmed.status_code == 201, confirmed.text
+    import_id = confirmed.json()["import_id"]
+    scene_ids = confirmed.json()["scene_ids"]
+    removal = await client.delete(f"{path}/{import_id}")
+    assert removal.status_code == 200, removal.text
+    assert removal.json()["removed_scene_ids"] == scene_ids
+
+    for scene_id in reversed(scene_ids):
+        restored = await client.post(
+            f"{root}/scenes/{scene_id}/restore", json={"revision": 2}
+        )
+        assert restored.status_code == 200, restored.text
+
+    exported = await client.get(
+        f"{root}/outputs/novel/export", params={"format": "markdown"}
+    )
+    assert exported.status_code == 200, exported.text
+    headings = [line for line in exported.text.splitlines() if line.startswith("##")]
+    assert headings == [f"## {volume}", *(f"### {name}" for name in chapters)]
+
+
+async def test_manuscript_receipts_migrate_with_history_and_stay_out_of_bundles(
+    app, client, manuscript_project, settings, monkeypatch, inline_manuscript_reader
+):
+    owner, project_id, root = manuscript_project
+    path = f"{root}/manuscript-import"
+    source = "Opening note\nChapter 1 Sample\nStory."
+    choices = {"entries": [{"id": 1, "placement": "front_matter"}]}
+    preview = await post_preview(client, path, source, choices=choices)
+    form = files(source, choices=choices, token=preview["token"])
+    first = await client.post(path, files=form)
+    assert first.status_code == 201, first.text
+    first_id = first.json()["import_id"]
+    removal = await client.delete(f"{path}/{first_id}")
+    assert removal.status_code == 200, removal.text
+    second = await client.post(path, files=form)
+    assert second.status_code == 201, second.text
+    active_id = second.json()["import_id"]
+    assert active_id != first_id
+    history = (await client.get(path)).json()
+    assert {row["import_id"]: row["removed"] for row in history} == {
+        first_id: True,
+        active_id: False,
+    }
+    await app.state.session_factory.kw["bind"].dispose()
+    config = Config(str(SERVER_DIR / "alembic.ini"))
+    monkeypatch.setenv("INKSTAGE_DATABASE_URL", settings.database_url)
+    monkeypatch.setenv("INKSTAGE_DATA_DIR", str(settings.data_dir))
+    await asyncio.to_thread(command.downgrade, config, "0019")
+    try:
+        async with project_writer(
+            app.state.write_session_factory, owner, project_id
+        ) as (
+            session,
+            project,
+        ):
+            [row] = await OutputLayouts(session, project).rows.list()
+            legacy = row.settings["_manuscript_receipts"]
+            assert set(legacy) == {first_id, active_id}
+            assert legacy[first_id]["removed"] is True
+            assert legacy[active_id]["front_count"] == 1
+            assert legacy[active_id]["claims_hash"]
+            assert not legacy[first_id]["front_hash"]
+    finally:
+        await app.state.session_factory.kw["bind"].dispose()
+        await asyncio.to_thread(command.upgrade, config, "head")
+    await asyncio.to_thread(command.check, config)
+
+    assert (await client.get(path)).json() == history
+    replay = await client.post(path, files=form)
+    assert replay.status_code == 201, replay.text
+    assert replay.json() == second.json()
+    async with project_writer(app.state.write_session_factory, owner, project_id) as (
+        session,
+        project,
+    ):
+        [row] = await OutputLayouts(session, project).rows.list()
+        assert "_manuscript_receipts" not in row.settings
+    bundle = await client.get(
+        f"{root}/export", params={"format": "bundle", "history": True}
+    )
+    assert bundle.status_code == 200, bundle.text
+    assert all(
+        value not in bundle.text
+        for value in (first_id, active_id, "_manuscript_receipts", "claims_hash")
+    )
+    uploaded = await client.post("/api/projects/import", json=bundle.json())
+    assert uploaded.status_code == 201, uploaded.text
+    copy_id = uploaded.json()["project_id"]
+    assert (await client.get(f"/api/projects/{copy_id}/manuscript-import")).json() == []
 
 
 async def test_changed_encoding_changes_sample_and_keeps_project_empty(

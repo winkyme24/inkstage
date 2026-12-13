@@ -1,13 +1,14 @@
 import hmac
 import json
 from collections import defaultdict
-from datetime import datetime
 from uuid import UUID, uuid5
+
+from sqlalchemy import true
 
 from app.core.errors import AppError
 from app.core.user_text import STORED_TEXT
 from app.db.base import utc_now
-from app.db.models import Scene, SceneVersion
+from app.db.models import ManuscriptReceipt, Scene, SceneVersion
 from app.services.entity_data import StrictFields
 from app.services.manuscript_import.data import (
     ImportedManuscript,
@@ -24,6 +25,7 @@ from app.services.output_data import (
 )
 from app.services.output_grouping import chapters
 from app.services.output_layouts import Layout, OutputLayouts
+from app.services.projects import ProjectChildRepository
 from app.services.scene_data import SceneBrief, hash_text
 from app.services.scene_versions import SceneVersions
 from app.services.scenes import SceneStore
@@ -81,11 +83,9 @@ def _changed_memberships(
 
 
 class Receipt(StrictFields):
-    created_at: datetime
     chapter_count: int
     changes: list[LayoutChange]
     claims_hash: str | None = None
-    removed: bool = False
     front_hash: str | None = None
     front_count: int = 0
     front_end: int | None = None
@@ -132,36 +132,60 @@ def _receipt(
             scene_id for scene_id in scene_ids if scene_id in live_ids
         ],
         report=prepared.preview.report,
-        layout_changes=data.changes,
+        layout_changes=[
+            change
+            for change in data.changes
+            if change.scene_id in live_ids
+            and (change.other_scene_id is None or change.other_scene_id in live_ids)
+            and (
+                change.previous_scene_id is None or change.previous_scene_id in live_ids
+            )
+            and all(identifier in live_ids for identifier in change.affected_scene_ids)
+        ],
     )
 
 
-def _active_id(receipts: dict[str, object], import_id: UUID) -> UUID:
-    while (data := receipts.get(str(import_id))) is not None:
-        if not Receipt.model_validate(data).removed:
-            break
+def _receipts(store: SceneStore) -> ProjectChildRepository[ManuscriptReceipt]:
+    return ProjectChildRepository(
+        store.session, ManuscriptReceipt, store.project, true()
+    )
+
+
+async def _find_receipt(
+    receipts: ProjectChildRepository[ManuscriptReceipt], import_id: UUID
+) -> ManuscriptReceipt | None:
+    rows = await receipts.list(limit=1, extra=(ManuscriptReceipt.id == import_id,))
+    return rows[0] if rows else None
+
+
+async def _active_receipt(
+    receipts: ProjectChildRepository[ManuscriptReceipt], import_id: UUID
+) -> tuple[UUID, ManuscriptReceipt | None]:
+    receipt = await _find_receipt(receipts, import_id)
+    while receipt is not None and receipt.removed:
         import_id = uuid5(import_id, "reimport")
-    return import_id
+        receipt = await _find_receipt(receipts, import_id)
+    return import_id, receipt
 
 
 async def next_manuscript_id(store: SceneStore, token_id: UUID) -> UUID:
-    receipts = await OutputLayouts(store.session, store.project).manuscript_receipts()
-    return _active_id(receipts, token_id)
+    identifier, _ = await _active_receipt(_receipts(store), token_id)
+    return identifier
 
 
 async def list_manuscripts(store: SceneStore) -> list[ManuscriptImportSummary]:
+    receipts = await _receipts(store).list(limit=None, newest_first=True)
+    if not receipts:
+        return []
     groups: dict[UUID, list[SceneVersion]] = defaultdict(list)
     for record in await SceneVersions(store).manuscript_records():
         assert record.import_id is not None
         groups[record.import_id].append(record)
     live = {row.id for row in await store.list_scenes()}
     result: list[ManuscriptImportSummary] = []
-    for import_key, value in (
-        await OutputLayouts(store.session, store.project).manuscript_receipts()
-    ).items():
-        import_id = UUID(import_key)
-        receipt = Receipt.model_validate(value)
-        records = groups[import_id]
+    for row in receipts:
+        receipt = Receipt.model_validate(row.data)
+        records = groups[row.id]
         remaining = [record for record in records if record.scene_id in live]
         remaining_chapters = {
             chapter
@@ -170,18 +194,16 @@ async def list_manuscripts(store: SceneStore) -> list[ManuscriptImportSummary]:
         }
         result.append(
             ManuscriptImportSummary(
-                import_id=import_id,
-                removed=receipt.removed,
-                created_at=receipt.created_at,
+                import_id=row.id,
+                removed=row.removed,
+                created_at=row.created_at,
                 chapter_count=receipt.chapter_count,
                 remaining_chapter_count=len(remaining_chapters),
                 scene_count=len(records),
                 remaining_scene_count=len(remaining),
             )
         )
-    return sorted(
-        result, key=lambda entry: (entry.created_at, entry.import_id), reverse=True
-    )
+    return result
 
 
 async def confirm_manuscript(
@@ -189,18 +211,18 @@ async def confirm_manuscript(
 ) -> ImportedManuscript:
     layouts = OutputLayouts(store.session, store.project)
     versions = SceneVersions(store)
-    receipts = await layouts.manuscript_receipts()
+    receipts = _receipts(store)
     if not prepared.matching_token:
-        raw = receipts.get(str(token_id))
-        claims = Receipt.model_validate(raw).claims_hash if raw is not None else None
+        original = await _find_receipt(receipts, token_id)
+        claims = Receipt.model_validate(original.data).claims_hash if original else None
         if claims is None or not hmac.compare_digest(claims, prepared.claims_hash):
             raise AppError("import.preview_changed", 409)
     check_acceptance(prepared.preview.report, prepared.accepted_difference)
-    import_id = _active_id(receipts, token_id)
-    if (previous_receipt := receipts.get(str(import_id))) is not None:
+    import_id, previous_receipt = await _active_receipt(receipts, token_id)
+    if previous_receipt is not None:
         return _receipt(
             import_id,
-            Receipt.model_validate(previous_receipt),
+            Receipt.model_validate(previous_receipt.data),
             await versions.manuscript_records(import_id),
             {scene.id for scene in await store.list_scenes()},
             prepared,
@@ -263,7 +285,6 @@ async def confirm_manuscript(
         for notice in notices
     ]
     receipt = Receipt(
-        created_at=utc_now(),
         claims_hash=prepared.claims_hash,
         chapter_count=sum(
             item.part == 1
@@ -278,10 +299,8 @@ async def confirm_manuscript(
         front_end=len(front) if prepared.front_matter else None,
         front_prefix_hash=_front_digest(front) if prepared.front_matter else None,
     )
-    receipts[str(import_id)] = receipt.model_dump(mode="json")
-    await layouts.save(
-        "novel", settings, marks, previous.revision, manuscript_receipts=receipts
-    )
+    await receipts.create(id=import_id, data=receipt.model_dump(mode="json"))
+    await layouts.save("novel", settings, marks, previous.revision)
     scene_ids = [mark.scene_id for mark in prepared.marks]
     return ImportedManuscript(
         import_id=import_id,
@@ -296,9 +315,9 @@ async def remove_manuscript(store: SceneStore, import_id: UUID) -> RemovedManusc
     versions = SceneVersions(store)
     records = await versions.manuscript_records(import_id)
     layouts = OutputLayouts(store.session, store.project)
-    receipts = await layouts.manuscript_receipts()
-    raw_receipt = receipts.get(str(import_id))
-    if not records and raw_receipt is None:
+    receipts = _receipts(store)
+    row = await _find_receipt(receipts, import_id)
+    if not records and row is None:
         raise AppError("not_found", 404)
     previous = await layouts.get("novel")
     scenes = await store.list_scenes()
@@ -342,10 +361,9 @@ async def remove_manuscript(store: SceneStore, import_id: UUID) -> RemovedManusc
     assert isinstance(settings, NovelLayoutSettings)
     new_settings = settings
     receipt_changed = False
-    if raw_receipt is not None:
-        receipt = Receipt.model_validate(raw_receipt)
-        receipt_changed = not receipt.removed
-        receipt = receipt.model_copy(update={"removed": True})
+    if row is not None:
+        receipt = Receipt.model_validate(row.data)
+        receipt_changed = not row.removed
         front = settings.imported_front_matter
         if (start := _front_start(receipt, front)) is not None:
             end = start + receipt.front_count
@@ -353,15 +371,15 @@ async def remove_manuscript(store: SceneStore, import_id: UUID) -> RemovedManusc
             new_settings = settings.model_copy(
                 update={"imported_front_matter": remaining_front},
             )
-            for key, value in receipts.items():
-                later = Receipt.model_validate(value)
+            for other in await receipts.list(limit=None):
+                later = Receipt.model_validate(other.data)
                 if (
                     (later_end := later.front_end) is not None
                     and later_end - later.front_count >= end
                     and _front_start(later, front) is not None
                 ):
                     adjusted_end = later_end - receipt.front_count
-                    receipts[key] = later.model_copy(
+                    adjusted = later.model_copy(
                         update={
                             "front_end": adjusted_end,
                             "front_prefix_hash": _front_digest(
@@ -369,6 +387,7 @@ async def remove_manuscript(store: SceneStore, import_id: UUID) -> RemovedManusc
                             ),
                         }
                     ).model_dump(mode="json")
+                    await receipts.update(other.id, data=adjusted)
             receipt = receipt.model_copy(
                 update={
                     "front_hash": None,
@@ -377,7 +396,10 @@ async def remove_manuscript(store: SceneStore, import_id: UUID) -> RemovedManusc
                     "front_prefix_hash": None,
                 },
             )
-        receipts[str(import_id)] = receipt.model_dump(mode="json")
+        if receipt_changed or new_settings != settings:
+            await receipts.update(
+                import_id, removed=True, data=receipt.model_dump(mode="json")
+            )
     if removed or new_settings != settings or receipt_changed:
         removed_ids = set(removed)
         now = utc_now()
@@ -389,7 +411,7 @@ async def remove_manuscript(store: SceneStore, import_id: UUID) -> RemovedManusc
             new_settings,
             [mark for mark in previous.marks if mark.scene_id not in removed_ids],
             previous.revision,
-            manuscript_receipts=receipts,
+            record_deleted_marks=removed_ids,
         )
         changes = _changed_memberships(
             before,
