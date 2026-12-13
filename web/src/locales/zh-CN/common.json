@@ -271,7 +271,8 @@
     },
     "HeadingNumberIssue": {
       "repeated": "编号重复",
-      "skipped": "编号跳跃"
+      "skipped": "编号跳跃",
+      "unreadable": "无法识别章或卷的编号"
     },
     "HeadingNumerals": {
       "chinese": "中文数字",

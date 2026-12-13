@@ -5,20 +5,27 @@ from uuid import UUID
 from pydantic import BaseModel, Field
 
 from app.services.output_data import LayoutMark, LayoutSettings, OutputForm
-from app.services.scene_assembly import Assembly, AssemblyReport
+from app.services.scene_assembly import AssemblyReport, AssemblyScene
 
 type FileFormat = Literal["txt", "markdown"]
 type OutputCapability = Literal["text"]
 type HeadingKind = Literal["chapter", "volume"]
-type HeadingNumberIssue = Literal["repeated", "skipped"]
+type HeadingNumberIssue = Literal["repeated", "skipped", "unreadable"]
 
 
 class OutputInfo(BaseModel):
     id: OutputForm
     feature: str | None = None
-    inputs: tuple[str, ...] = ("scenes", "layout")
+    inputs: tuple[str, ...] = ()
     capabilities: tuple[OutputCapability, ...] = ("text",)
     formats: tuple[FileFormat, ...] = ()
+
+
+@dataclass(frozen=True)
+class OutputScenes:
+    scenes: tuple[AssemblyScene, ...]
+    report: AssemblyReport
+    live_ids: tuple[UUID, ...]
 
 
 @dataclass(frozen=True)
@@ -29,10 +36,11 @@ class OutputContext:
     project_id: UUID
     project_name: str
     form: OutputForm
-    settings: LayoutSettings
+    settings: LayoutSettings | None
     marks: tuple[LayoutMark, ...]
-    assembly: Assembly
+    assembly: OutputScenes | None
     unplaced_heading: str
+    missing_text: str
 
 
 @dataclass(frozen=True)
@@ -47,7 +55,7 @@ class NumberNotice(BaseModel):
     kind: HeadingKind
     reason: HeadingNumberIssue
     expected: int
-    actual: int
+    actual: int | None
 
 
 class PunctuationNotice(BaseModel):

@@ -3097,7 +3097,8 @@
       "HeadingNumberIssue": {
         "enum": [
           "repeated",
-          "skipped"
+          "skipped",
+          "unreadable"
         ],
         "type": "string"
       },
@@ -4526,6 +4527,7 @@
           },
           "starting_number": {
             "default": 1,
+            "maximum": 9999.0,
             "minimum": 1.0,
             "title": "Starting Number",
             "type": "integer"
@@ -4562,8 +4564,15 @@
       "NumberNotice": {
         "properties": {
           "actual": {
-            "title": "Actual",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual"
           },
           "expected": {
             "title": "Expected",
@@ -5060,10 +5069,7 @@
             "$ref": "#/components/schemas/OutputForm"
           },
           "inputs": {
-            "default": [
-              "scenes",
-              "layout"
-            ],
+            "default": [],
             "items": {
               "type": "string"
             },
@@ -7590,6 +7596,7 @@
           },
           "starting_number": {
             "default": 1,
+            "maximum": 9999.0,
             "minimum": 1.0,
             "title": "Starting Number",
             "type": "integer"

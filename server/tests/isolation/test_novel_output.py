@@ -1,9 +1,10 @@
 import asyncio
 import json
-from threading import Event
+from threading import Event, get_ident
 from uuid import uuid4
 
-from app.api import outputs
+from app.outputs import registry
+from app.outputs.contracts import OutputInfo, OutputReport
 from app.services.scene_data import ScenePlan, VersionText
 from app.services.scene_versions import SceneVersions
 from app.services.scenes import SceneStore
@@ -156,7 +157,7 @@ async def test_export_runs_through_registry_without_blocking_health(
 ):
     project = configured[1]
     endpoint = novel_path(project)
-    paragraph = ("字" * 27 + "*[\n") * 1000
+    paragraph = "甲" + " " * 29_998 + "#"
     async with writer(app, configured) as (session, row):
         store = SceneStore(session, row)
         versions = SceneVersions(store)
@@ -168,8 +169,9 @@ async def test_export_runs_through_registry_without_blocking_health(
                 scene, uuid4(), VersionText(text=paragraph), "author", "chosen", []
             )
             await versions.choose(scene.id, version.id)
-    actual = outputs.file_output("novel")
+    actual = registry.file_output("novel")
     loop = asyncio.get_running_loop()
+    request_thread = get_ident()
     started = asyncio.Event()
     release = Event()
     calls = []
@@ -179,6 +181,7 @@ async def test_export_runs_through_registry_without_blocking_health(
 
         def render(self, ctx, format, options):
             loop.call_soon_threadsafe(started.set)
+            assert get_ident() != request_thread
             assert str(ctx.project_id) == str(project)
             assert not hasattr(ctx, "session")
             assert len(ctx.assembly.scenes) == 25
@@ -187,15 +190,20 @@ async def test_export_runs_through_registry_without_blocking_health(
             assert release.wait(timeout=8)
             return actual.render(ctx, format, options)
 
-    monkeypatch.setattr(outputs, "file_output", lambda form: RecordedOutput())
+    monkeypatch.setitem(registry._FILE_OUTPUTS, "novel", RecordedOutput())
     download = asyncio.create_task(
-        client.get(f"{endpoint}/export", params={"format": "txt"})
+        client.get(f"{endpoint}/export", params={"format": "markdown"})
     )
     try:
         await asyncio.wait_for(started.wait(), timeout=6)
         healthy = await asyncio.wait_for(client.get("/api/health"), timeout=3)
         assert healthy.status_code == 200
         assert not download.done()
+        release.set()
+        measured_from = loop.time()
+        healthy = await asyncio.wait_for(client.get("/api/health"), timeout=6)
+        assert healthy.status_code == 200
+        assert loop.time() - measured_from < 6
     finally:
         release.set()
         response = await download
@@ -204,3 +212,71 @@ async def test_export_runs_through_registry_without_blocking_health(
         json.loads(response.headers["Inkstage-Output-Report"])["characters"] == 750_000
     )
     assert calls == ["novel"]
+
+
+async def test_context_only_delivers_declared_inputs_and_omits_excluded_scenes(
+    client, configured, monkeypatch
+):
+    project = configured[1]
+    endpoint = novel_path(project)
+    included = await make_scene(client, project, "Visible scene", placed=True)
+    omitted = await make_scene(client, project, "Excluded scene", placed=True)
+    await choose(client, project, included, "Visible text")
+    await choose(client, project, omitted, "Excluded text")
+    await send(
+        client,
+        "PUT",
+        f"{path(project)}/{omitted['id']}/draft",
+        json={"revision": 1, "text": "Excluded draft"},
+    )
+    layout = await send(client, "GET", f"{endpoint}/layout")
+    layout.pop("layout_changes")
+    layout["marks"] = [{"scene_id": omitted["id"], "left_out": True}]
+    await send(client, "PUT", f"{endpoint}/layout", json=layout)
+    report = await send(client, "GET", f"{endpoint}/report")
+    assert report["left_out"] == [omitted["id"]]
+    assert report["draft_differs"] == []
+
+    class ScenesOnly:
+        info = OutputInfo(id="novel", inputs=("scenes",))
+
+        def report(self, ctx):
+            assert ctx.settings is None and ctx.marks == () and ctx.project_name == ""
+            assert [(s.title, s.text) for s in ctx.assembly.scenes] == [
+                ("Visible scene", "Visible text")
+            ]
+            assert not hasattr(ctx.assembly, "titles")
+            return OutputReport()
+
+    class LayoutOnly:
+        info = OutputInfo(id="novel", inputs=("layout",))
+
+        def report(self, ctx):
+            assert ctx.settings.form == "novel" and ctx.assembly is None
+            assert [str(mark.scene_id) for mark in ctx.marks] == [omitted["id"]]
+            return OutputReport()
+
+    for module in (ScenesOnly(), LayoutOnly()):
+        monkeypatch.setitem(registry._FILE_OUTPUTS, "novel", module)
+        await send(client, "GET", f"{endpoint}/report")
+
+
+async def test_export_labels_follow_project_language(client, configured):
+    project = configured[1]
+    endpoint = novel_path(project)
+    await make_scene(client, project, "Awaiting text", placed=True)
+    unplaced = await make_scene(client, project, "A spare scene", placed=False)
+    await choose(client, project, unplaced, "For later.")
+
+    chinese = await client.get(f"{endpoint}/export", params={"format": "txt"})
+    assert chinese.status_code == 200
+    assert "【此处缺：Awaiting text】" in chinese.text
+    assert "尚未排入阅读顺序" in chinese.text
+
+    await send(
+        client, "PATCH", f"/api/projects/{project}", json={"writing_language": "en-GB"}
+    )
+    english = await client.get(f"{endpoint}/export", params={"format": "txt"})
+    assert english.status_code == 200
+    assert "[Missing text: Awaiting text]" in english.text
+    assert "Not placed in the order yet" in english.text

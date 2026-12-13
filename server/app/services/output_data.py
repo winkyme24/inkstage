@@ -111,7 +111,7 @@ class CommonLayoutSettings(StrictFields):
     synopsis: Annotated[UserText, Field(max_length=2000)] = ""
     note: Annotated[UserText, Field(max_length=1000)] = ""
     numerals: HeadingNumerals = "chinese"
-    starting_number: Annotated[StrictInt, Field(ge=1)] = 1
+    starting_number: Annotated[StrictInt, Field(ge=1, le=9999)] = 1
     missing_text: MissingText = "placeholder"
     text_encoding: TextEncoding = "utf-8"
 

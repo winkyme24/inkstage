@@ -2113,7 +2113,7 @@ export interface components {
         /** @enum {string} */
         HeadingKind: "chapter" | "volume";
         /** @enum {string} */
-        HeadingNumberIssue: "repeated" | "skipped";
+        HeadingNumberIssue: "repeated" | "skipped" | "unreadable";
         /** @enum {string} */
         HeadingNumerals: "chinese" | "arabic";
         /** IdeaCreate */
@@ -2592,7 +2592,7 @@ export interface components {
         /** NumberNotice */
         NumberNotice: {
             /** Actual */
-            actual: number;
+            actual: number | null;
             /** Expected */
             expected: number;
             kind: components["schemas"]["HeadingKind"];
@@ -2728,10 +2728,7 @@ export interface components {
             id: components["schemas"]["OutputForm"];
             /**
              * Inputs
-             * @default [
-             *       "scenes",
-             *       "layout"
-             *     ]
+             * @default []
              */
             inputs: string[];
         };

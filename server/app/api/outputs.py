@@ -15,6 +15,7 @@ from app.outputs.contracts import (
     OutputContext,
     OutputInfo,
     OutputReport,
+    OutputScenes,
 )
 from app.outputs.registry import file_output, output_modules
 from app.services.entity_data import StrictFields, invalid_field
@@ -87,27 +88,44 @@ async def save_layout(
 async def read_context(
     project_id: UUID,
     form: OutputForm,
+    inputs: tuple[str, ...],
     request: Request,
     user: CurrentUser,
     session: SessionDependency,
 ) -> OutputContext:
     await begin_read_snapshot(session)
     project = await project_repository(session, user.id).get(project_id)
-    layout = await OutputLayouts(session, project).get(form)
-    assembly = await assemble_scenes(
-        SceneStore(session, project),
-        include_text=True,
-        format="prose" if form == "novel" else "screenplay",
+    layout = (
+        await OutputLayouts(session, project).get(form)
+        if "layout" in inputs or "scenes" in inputs
+        else None
+    )
+    assembly = None
+    if "scenes" in inputs and layout is not None:
+        selected = await assemble_scenes(
+            SceneStore(session, project),
+            include_text=True,
+            format="prose" if form == "novel" else "screenplay",
+            excluded=frozenset(mark.scene_id for mark in layout.marks if mark.left_out),
+        )
+        assembly = OutputScenes(
+            tuple(selected.scenes), selected.report, tuple(selected.titles)
+        )
+    public_layout = layout if "layout" in inputs else None
+    messages = request.app.state.messages
+    language = (
+        "zh-CN" if project.writing_language.lower().split("-")[0] == "zh" else "en"
     )
     context = OutputContext(
         user.id,
         project.id,
-        project.name,
+        project.name if public_layout else "",
         form,
-        layout.settings,
-        tuple(layout.marks),
+        public_layout.settings if public_layout else None,
+        tuple(public_layout.marks) if public_layout else (),
         assembly,
-        translate(request.app.state.messages, "export.scene_unplaced", user.locale, {}),
+        translate(messages, "export.scene_unplaced", language, {}),
+        translate(messages, "export.scene_placeholder", language, {}),
     )
     await session.commit()
     return context
@@ -122,7 +140,9 @@ async def output_report(
     session: SessionDependency,
 ) -> OutputReport:
     output = file_output(form)
-    context = await read_context(project_id, form, request, user, session)
+    context = await read_context(
+        project_id, form, output.info.inputs, request, user, session
+    )
     return await run_in_threadpool(output.report, context)
 
 
@@ -160,7 +180,9 @@ async def export_output(
     output = file_output(form)
     if format not in output.info.formats:
         raise invalid_field("query.format", "export_format")
-    context = await read_context(project_id, form, request, user, session)
+    context = await read_context(
+        project_id, form, output.info.inputs, request, user, session
+    )
     rendered = await run_in_threadpool(
         output.render, context, format, ExportOptions(first, last, split)
     )

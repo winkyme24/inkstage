@@ -32,3 +32,7 @@ and checks that a health request completes while its export worker is active.
   keeps the title and front matter and leaves unplaced scenes for whole-book
   exports. Report counts in the download headers describe the whole book.
 - The format registry lists screenplay with no download formats until T5.
+- Archive entries with a repeated chapter number carry a numeric suffix.
+  Unnumbered chapters use their position in the whole book.
+- Export labels follow the project's writing language. Chinese tags use Chinese
+  labels and other languages use the English labels currently available.

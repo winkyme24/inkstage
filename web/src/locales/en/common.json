@@ -271,7 +271,8 @@
     },
     "HeadingNumberIssue": {
       "repeated": "Repeated number",
-      "skipped": "Skipped number"
+      "skipped": "Skipped number",
+      "unreadable": "Chapter or volume number could not be read"
     },
     "HeadingNumerals": {
       "chinese": "Chinese numerals",
