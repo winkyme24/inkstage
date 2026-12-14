@@ -1,18 +1,21 @@
 import { useQuery } from "@tanstack/react-query";
-import { useContext } from "react";
+import { createContext, useContext } from "react";
+import type { Api } from "../api/client";
 import type { paths } from "../api/schema";
-import { useApi } from "./api-context";
 import { navigationEntries } from "./navigation";
 import { shellRoutes } from "./routes";
-import { UserContext } from "./user-context";
+import type { User } from "./session-types";
 
 type FeatureStates =
   paths["/api/features"]["get"]["responses"][200]["content"]["application/json"];
 const empty: Readonly<Partial<FeatureStates>> = Object.freeze({});
+export const FeatureStatesContext = createContext(empty);
 
-export function useFeatures(): Readonly<Partial<FeatureStates>> {
-  const api = useApi();
-  const user = useContext(UserContext);
+export function useFeatures() {
+  return useContext(FeatureStatesContext);
+}
+
+export function useSessionFeatures(api: Api, user: User | null) {
   const registered =
     navigationEntries().some(({ feature }) => feature) ||
     shellRoutes().some(({ feature }) => feature);

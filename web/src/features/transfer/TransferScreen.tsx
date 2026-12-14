@@ -170,9 +170,13 @@ function TransferContent({
   });
   const storesProjectData =
     !isError &&
-    extensions?.some(
+    Array.isArray(extensions) &&
+    extensions.some(
       (entry) =>
-        "stores_project_data" in entry && entry.stores_project_data === true,
+        entry &&
+        typeof entry === "object" &&
+        "stores_project_data" in entry &&
+        entry.stores_project_data === true,
     );
   const selectionHint = useId();
   const exportNotice = useId();

@@ -2,6 +2,6 @@
 import.meta.glob("./features/**/*.route.tsx", { eager: true });
 
 export async function registerExtensionRoutes() {
-  const routes = import.meta.glob("./extensions/*/**/*.route.tsx");
+  const routes = import.meta.glob("@inkstage-overlays/*/**/*.route.tsx");
   for (const load of Object.values(routes)) await load();
 }

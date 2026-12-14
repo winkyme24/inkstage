@@ -6,7 +6,13 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  fireEvent,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { useLocation } from "react-router";
@@ -17,6 +23,7 @@ import { EmptyState } from "../src/shared/RegionStates";
 import { useApi } from "../src/shell/api-context";
 import { registerNavigation } from "../src/shell/navigation";
 import { registerShellRoute } from "../src/shell/routes";
+import { useFeatures } from "../src/shell/useFeatures";
 
 import {
   account,
@@ -598,6 +605,10 @@ describe("authentication form errors", () => {
     await screen.findByRole("heading", { name: "Projects" });
     expect(submit).toHaveBeenCalledOnce();
   });
+});
+
+it("exposes an empty feature map outside an authenticated shell", () => {
+  expect(renderHook(useFeatures).result.current).toEqual({});
 });
 
 it.each([false, true])(

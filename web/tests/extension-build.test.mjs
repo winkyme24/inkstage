@@ -26,6 +26,7 @@ function isolatedWeb(run) {
   try {
     for (const relative of [
       "src",
+      "src/extensions/README.md",
       "public",
       "index.html",
       "package.json",
@@ -116,15 +117,17 @@ test("ordinary builds have no extension chunks even with ignored extension code"
   isolatedWeb((root) => {
     const ordinary = build(root);
     installSample(root);
+    const route = join(root, sample, "sample.route.tsx");
+    const source = readFileSync(route, "utf8");
+    writeFileSync(route, 'import "./missing-overlay-dependency";');
     const publicWithOverlay = build(root);
-    expect(Object.keys(publicWithOverlay)).toHaveLength(
-      Object.keys(ordinary).length,
-    );
+    expect(Object.keys(publicWithOverlay)).toEqual(Object.keys(ordinary));
     for (const output of [ordinary, publicWithOverlay]) {
       const contents = Object.values(output).join("");
       expect(contents.includes(marker)).toBe(false);
       expect(contents.includes("/me/x/sample")).toBe(false);
     }
+    writeFileSync(route, source);
     const extended = build(root, "extensions");
     expect(Object.values(extended).join("")).toContain(marker);
     expect(Object.values(extended).join("")).toContain("/me/x/sample");
@@ -138,7 +141,13 @@ test("loads the sample overlay and fails locale coverage if a translated key dis
       join(fixture, "overlay.test.tsx.txt"),
       join(root, "tests", "overlay.test.tsx"),
     );
-    const args = ["run", "--mode", "extensions", "--maxWorkers=1"];
+    const args = [
+      "run",
+      "--no-cache",
+      "--mode",
+      "extensions",
+      "--maxWorkers=1",
+    ];
     const valid = nodeTool(root, "vitest/vitest.mjs", [
       ...args,
       "overlay.test.tsx",

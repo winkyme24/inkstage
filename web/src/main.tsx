@@ -9,7 +9,7 @@ import "./styles/tokens.css";
 import "./styles/base.css";
 
 const setupToken = captureSetupToken(window.location, window.history);
-if (import.meta.env.MODE === "extensions") await registerExtensionRoutes();
+await registerExtensionRoutes();
 const i18n = await initializeI18n(navigator.language);
 
 function updateDocumentLanguage(language: string) {

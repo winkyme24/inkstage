@@ -19,15 +19,13 @@ function namespaces(locale: string) {
 
 export async function loadResources() {
   const resources = { en: namespaces("en"), "zh-CN": namespaces("zh-CN") };
-  if (import.meta.env.MODE !== "extensions") return resources;
-
   const overlays = import.meta.glob<Record<string, unknown>>(
-    "../extensions/*/locales/{en,zh-CN}/*.json",
+    "@inkstage-overlays/*/locales/{en,zh-CN}/*.json",
     { import: "default" },
   );
   for (const [path, load] of Object.entries(overlays)) {
     const [, name, locale, namespace] =
-      /^\.\.\/extensions\/([a-z][a-z0-9_]*)\/locales\/(en|zh-CN)\/(x-[\w-]+)\.json$/u.exec(
+      /^\/src\/extensions\/([a-z][a-z0-9_]*)\/locales\/(en|zh-CN)\/(x-[\w-]+)\.json$/u.exec(
         path,
       ) ?? [];
     if (

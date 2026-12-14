@@ -9,11 +9,11 @@ const webRoot = fileURLToPath(new URL("../", import.meta.url));
 const extensionGlobs = new Map([
   [
     path.join(webRoot, "src", "register-features.ts"),
-    "./extensions/*/**/*.route.tsx",
+    "@inkstage-overlays/*/**/*.route.tsx",
   ],
   [
     path.join(webRoot, "src", "locales", "i18n.ts"),
-    "../extensions/*/locales/{en,zh-CN}/*.json",
+    "@inkstage-overlays/*/locales/{en,zh-CN}/*.json",
   ],
 ]);
 
@@ -105,6 +105,11 @@ export default {
 
       const specifier = source.value;
       if (glob && specifier.startsWith("!")) return;
+      if (/^@inkstage-overlays(?:\/|$)/u.test(specifier)) {
+        if (!(glob && extensionGlobs.get(filename) === specifier))
+          context.report({ node: source, messageId: "extension" });
+        return;
+      }
       const target = resolve(
         glob
           ? specifier.split(/[\/\\][^\/\\]*[*?\[\]{}()]/u, 1)[0]
@@ -113,8 +118,7 @@ export default {
       if (
         !extension &&
         (within(extensionRoot, target) ||
-          (glob && within(target, extensionRoot))) &&
-        !(glob && extensionGlobs.get(filename) === specifier)
+          (glob && within(target, extensionRoot)))
       ) {
         context.report({ node: source, messageId: "extension" });
         return;

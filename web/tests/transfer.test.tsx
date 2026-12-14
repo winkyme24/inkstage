@@ -56,11 +56,12 @@ test("reports stored extension results on the transfer screen", async () => {
   expect(await screen.findByText(extensionNotice)).toBeVisible();
 });
 
-test.each(["empty", "no stored results", "unreachable"])(
+test.each(["empty", "no stored results", "unreachable", "unreadable"])(
   "lets the reader export without an extension notice when discovery is %s",
   async (state) => {
     const discover = vi.fn(() => {
       if (state === "unreachable") return HttpResponse.error();
+      if (state === "unreadable") return HttpResponse.json({ extensions: [] });
       return HttpResponse.json(
         state === "empty"
           ? []
