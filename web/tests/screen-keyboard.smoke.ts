@@ -76,7 +76,11 @@ test("reaches the author screens by keyboard and keeps focus through editing", a
   ).toBeLessThanOrEqual(911);
   await page.setViewportSize({ width: 1920, height: 1080 });
 
-  await enter(page, link(`${path}/settings`));
+  const settings = link(`${path}/settings`);
+  if (!(await settings.isVisible())) {
+    await enter(page, page.getByRole("button", { name: "More", exact: true }));
+  }
+  await enter(page, settings);
   const genre = page.getByRole("combobox", { name: "Genres" });
   async function saveSettings() {
     await expect(

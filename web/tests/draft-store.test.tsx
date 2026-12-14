@@ -252,7 +252,7 @@ it("vetoes reload on storage failure and asks before signing out without droppin
   });
   expect(dialog).toHaveTextContent("Unfinished sample");
   await userEvent.click(
-    screen.getByRole("button", { name: "Keep drafts and sign out" }),
+    screen.getByRole("button", { name: "Keep drafts and close session" }),
   );
   expect(
     await screen.findByRole("heading", {

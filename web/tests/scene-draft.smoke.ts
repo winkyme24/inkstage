@@ -726,6 +726,7 @@ test("keeps a failed or lost draft and resumes after the session ends", async ({
     page.getByRole("heading", { name: "Open Inkstage from its shortcut" }),
   ).toBeVisible();
   await openSmokeSession(page);
+  await page.goto(url);
   await expect(prose).toHaveValue(final);
   await prose.press("Control+s");
   await expect

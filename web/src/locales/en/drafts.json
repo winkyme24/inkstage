@@ -26,6 +26,6 @@
   "signOutHelp": "Go back to keep working, or close the session and leave the drafts here for when you return.",
   "signOutUnsafeHelp": "Go back to copy or save your drafts, or close the session and keep this window open.",
   "signOutVolatile": "Some drafts could not be stored. Keep this browser window open to retain them.",
-  "keepAndSignOut": "Keep drafts and sign out",
+  "keepAndSignOut": "Keep drafts and close session",
   "goBack": "Go back"
 }

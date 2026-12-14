@@ -504,9 +504,11 @@ for (const [locale, strings] of Object.entries(languages)) {
     }
     if (locale === "en") {
       await page.keyboard.press("Escape");
-      await page.getByRole("button", { name: "Sign out", exact: true }).click();
       await page
-        .getByRole("button", { name: "Keep drafts and sign out" })
+        .getByRole("button", { name: "Close session", exact: true })
+        .click();
+      await page
+        .getByRole("button", { name: "Keep drafts and close session" })
         .click();
       await expect(
         page.getByRole("heading", { name: "Open Inkstage from its shortcut" }),

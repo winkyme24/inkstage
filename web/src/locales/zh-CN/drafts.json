@@ -18,7 +18,7 @@
   "signOutHelp": "可以返回继续处理，也可以结束会话，下次回来仍能找到草稿。",
   "signOutUnsafeHelp": "可以返回复制或保存草稿，也可以结束会话并保持此窗口打开。",
   "signOutVolatile": "有草稿未能存到本机。请保持此浏览器窗口打开。",
-  "keepAndSignOut": "保留草稿并退出登录",
+  "keepAndSignOut": "保留草稿并结束会话",
   "goBack": "返回",
   "resolveConflict": "请选择要保留的版本。",
   "checkUnknown": "请先检查上次修改是否已保存，再决定是否重试。",

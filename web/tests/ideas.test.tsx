@@ -629,7 +629,7 @@ it.each(["discard", "leave"])(
         }),
       );
       await userEvent.click(
-        dialog.getByRole("button", { name: "Keep drafts and sign out" }),
+        dialog.getByRole("button", { name: "Keep drafts and close session" }),
       );
       expect(store.list(account.id, scope)).toHaveLength(1);
     } else {
