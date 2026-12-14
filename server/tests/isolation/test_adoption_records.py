@@ -7,7 +7,6 @@ import pytest
 from httpx import AsyncClient
 
 from app.ai.router import AiRouter
-from app.core.permissions import Role
 from app.db.base import utc_now
 from app.db.models import AssistAdoption, OutlineNode
 from app.services.assist.adoption_records import project_adoptions
@@ -15,7 +14,7 @@ from app.services.assist.tools import TOOLS
 from app.services.outline import OutlineStore
 from app.services.outline_data import OutlineMove
 from app.services.projects import ProjectChildRepository, project_writer
-from tests.accounts.conftest import AccountFactory
+from tests.isolation.registry import AccountFactory
 from tests.isolation.test_adoption import (
     conflict,
     item_path,
@@ -477,12 +476,12 @@ async def test_legacy_arrange_with_no_origin_nodes_fails_stale_context(
     assert await records(configured) == []
 
 
-@pytest.mark.parametrize("role", [Role.USER, Role.ADMIN])
+@pytest.mark.parametrize("management", [False, True], ids=["ordinary", "management"])
 async def test_adoption_reads_are_scoped_and_erasure_keeps_record(
     client: AsyncClient,
     configured: Configured,
     account_factory: AccountFactory,
-    role: Role,
+    management: bool,
 ) -> None:
     _, project_id, _, _ = configured
     anchor = await make_node(client, project_id, "Anchor")
@@ -546,8 +545,8 @@ async def test_adoption_reads_are_scoped_and_erasure_keeps_record(
         await client.post(f"{own_other_project}/{identifier}/undo")
     ).status_code == 404
     assert (await client.get(own_other_project)).json() == []
-    other = await account_factory(role)
-    await login(client, other.email)
+    other = await account_factory(management=management)
+    await login(client, other.id)
     other_project = ADOPTIONS.format(project_id=await project(client))
     assert (await client.get(other_project)).json() == []
     for url in (collection, detail_url, f"{other_project}/{identifier}"):

@@ -51,8 +51,8 @@ from app.db.models import Credential, ModelCall
 from app.db.session import make_session_factory
 from app.main import create_app
 from app.services.credentials import CredentialRepository
-from tests.accounts.conftest import AccountFactory
 from tests.async_wait import active_timeout
+from tests.isolation.registry import AccountFactory
 from tests.test_identities import login
 
 SAMPLE = TextRequest(
@@ -116,7 +116,7 @@ async def test_playground_reports_proxy_contact(
 
     fake.adapters["anthropic"] = ProxyAdapter("Invented answer", OBSERVED)
     user = await account_factory()
-    await login(client, user.email)
+    await login(client, user.id)
     key = await add_credential(client)
     reply = await client.post(
         "/api/playground/generate",
@@ -152,7 +152,7 @@ async def test_playground_metering_and_no_content_leaks(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     user = await account_factory()
-    await login(client, user.email)
+    await login(client, user.id)
     key = await add_credential(client)
     reply = await client.post(
         "/api/playground/generate",
@@ -290,7 +290,7 @@ async def test_failover_by_error_class(
     tries: int,
 ) -> None:
     user = await account_factory()
-    await login(client, user.email)
+    await login(client, user.id)
     first = await add_credential(client)
     await add_credential(client, "openai")
     fake.adapters = {
@@ -327,7 +327,7 @@ async def test_usage_detail_orders_tied_attempts(
     fake: AiRouter, client: AsyncClient, account_factory: AccountFactory
 ) -> None:
     user = await account_factory()
-    await login(client, user.email)
+    await login(client, user.id)
     credential_id = await add_credential(client)
     recorded_at = datetime(2026, 1, 1, tzinfo=UTC)
     later = recorded_at + timedelta(seconds=1)
@@ -381,7 +381,7 @@ async def test_sse_failover_only_before_delta(
     after_delta: bool,
 ) -> None:
     user = await account_factory()
-    await login(client, user.email)
+    await login(client, user.id)
     await add_credential(client)
     await add_credential(client, "openai")
     fake.adapters = {
@@ -426,7 +426,7 @@ async def test_closed_stream_records_aborted_and_observed_usage(
     account_factory: AccountFactory,
 ) -> None:
     user = await account_factory()
-    await login(client, user.email)
+    await login(client, user.id)
     await add_credential(client)
     async with fake.meter.open_action(user.id, "playground") as action:
         ctx = CallContext(user.id, action.id)
@@ -445,7 +445,7 @@ async def test_unknown_usage_and_cap_boundary(
     account_factory: AccountFactory,
 ) -> None:
     user = await account_factory()
-    await login(client, user.email)
+    await login(client, user.id)
     key = await add_credential(client, cap="0.000000004")
     body = {"tier": "fast", "prompt": "Sample", "max_tokens": 16}
     fake.adapters = {"anthropic": FakeAdapter()}
@@ -518,7 +518,7 @@ async def test_cap_uses_utc_completion_month(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     owner = await account_factory()
-    await login(client, owner.email)
+    await login(client, owner.id)
     credential_id = await add_credential(client, cap="0.000000004")
     cutoff = datetime(2026, 12, 1, tzinfo=UTC)
     local = datetime(2026, 12, 1, 8, tzinfo=timezone(timedelta(hours=8)))
@@ -662,7 +662,7 @@ async def test_mixed_action_and_month_show_known_cost(
     now = datetime(2026, 12, 15, tzinfo=UTC)
     monkeypatch.setattr("app.ai.metering.utc_now", lambda: now)
     user = await account_factory()
-    await login(client, user.email)
+    await login(client, user.id)
     first = await add_credential(client)
     await add_credential(client, "openai")
     fake.adapters = {
@@ -713,7 +713,7 @@ async def test_nonstreaming_playground_releases_connection_before_call(
     explicit: bool,
 ) -> None:
     user = await account_factory()
-    await login(client, user.email)
+    await login(client, user.id)
     credential_id = await add_credential(client)
     engine = fake.meter.read.kw["bind"]
     assert isinstance(engine, AsyncEngine)
@@ -769,7 +769,7 @@ async def test_no_usable_credential_reasons(
     expected: tuple[int, ...],
 ) -> None:
     user = await account_factory()
-    await login(client, user.email)
+    await login(client, user.id)
     for index, status in enumerate(statuses):
         reply = await client.post(
             "/api/me/credentials",
@@ -830,7 +830,7 @@ async def test_skip_unreadable_credential(
     locale: str,
 ) -> None:
     user = await account_factory(locale=locale)
-    await login(client, user.email)
+    await login(client, user.id)
     path = "/api/me/credentials"
     first = await add_credential(client)
     new_keyring = master_keyring(generate_master_key())
@@ -911,7 +911,7 @@ async def test_skipping_unreadable_key_does_not_retry_unknown_outcome(
     stream: bool,
 ) -> None:
     user = await account_factory()
-    await login(client, user.email)
+    await login(client, user.id)
     unreadable = await add_credential(client)
     first_readable = await add_credential(client, "openai")
     response = await client.post(
@@ -953,7 +953,7 @@ async def test_auth_failure_for_old_key_does_not_invalidate_replacement(
     stream: bool,
 ) -> None:
     user = await account_factory()
-    await login(client, user.email)
+    await login(client, user.id)
     credential_id = await add_credential(client)
     path = f"/api/me/credentials/{credential_id}"
     new_key = "invented-new-marker"

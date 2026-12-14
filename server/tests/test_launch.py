@@ -54,7 +54,11 @@ async def test_disconnect_log_keeps_transport_details_off_the_console(
 
 
 @pytest.fixture
-def home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Path]:
+def home(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    replace_extension_entry_points: pytest.MonkeyPatch,
+) -> Iterator[Path]:
     original = {
         key: value for key, value in os.environ.items() if key.startswith("INKSTAGE_")
     }
@@ -589,10 +593,12 @@ import webbrowser
 
 from app.core.config import Settings
 from app import launch_messages, launch_server
+from app.extensions import loader
 from app.launch import main
 from app.launch_server import _Server
 
 Settings.model_config["env_file"] = None
+loader.entry_points = lambda **_: ()
 launch_messages._language = lambda: "en"
 original = _Server.startup
 original_record = launch_server._record

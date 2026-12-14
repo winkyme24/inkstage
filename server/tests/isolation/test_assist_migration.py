@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from app.core.config import SERVER_DIR
 from app.db.models import AssistAdoption, AssistItem, Idea, OutlineNode
 from app.services.outline import POSITION_GAP
-from tests.accounts.conftest import AccountFactory
+from tests.isolation.registry import AccountFactory
 from tests.isolation.test_adoption import item_path, make_node, proposal
 from tests.isolation.test_adoption_records import Configured
 from tests.isolation.test_adoption_undo import detail_url, post_adoption, undo
@@ -35,7 +35,7 @@ from tests.test_identities import login
 async def test_0013_adds_and_drops_equivalence_without_changing_saved_runs(
     client: AsyncClient, configured: Configured, engine: AsyncEngine
 ) -> None:
-    _, project_id, _, ai = configured
+    owner, project_id, _, ai = configured
     anchor = await make_node(client, project_id, "Legacy anchor", state="open")
     path, items = await proposal(client, configured, {"node_id": anchor})
     endpoint = item_path(path, items[1])
@@ -74,6 +74,7 @@ async def test_0013_adds_and_drops_equivalence_without_changing_saved_runs(
         await engine.dispose()
         # The live app selects fields introduced by migrations after 0013.
         await asyncio.to_thread(command.upgrade, config, "head")
+        await login(client, owner)
         adopted = await post_adoption(client, endpoint, **body)
         first_report = await undo(client, detail_url(project_id, adopted))
         assert first_report["complete"]
@@ -110,6 +111,7 @@ async def test_0013_adds_and_drops_equivalence_without_changing_saved_runs(
     finally:
         await engine.dispose()
         await asyncio.to_thread(command.upgrade, config, "head")
+    await login(client, owner)
     reply = await client.post(endpoint, json=body)
     assert reply.status_code == 409
     assert reply.json()["error"]["code"] == "assist.anchor_changed"
@@ -118,7 +120,7 @@ async def test_0013_adds_and_drops_equivalence_without_changing_saved_runs(
 async def test_0014_restores_a_subtree_deleted_before_trash_metadata(
     client: AsyncClient, configured: Configured, engine: AsyncEngine
 ) -> None:
-    _, project_id, _, ai = configured
+    owner, project_id, _, ai = configured
     root = await make_node(client, project_id, "Legacy root")
     child = await make_node(client, project_id, "Legacy child", parent_id=root)
     url = f"/api/projects/{project_id}/outline/nodes"
@@ -141,6 +143,7 @@ async def test_0014_restores_a_subtree_deleted_before_trash_metadata(
         await engine.dispose()
         await asyncio.to_thread(command.upgrade, config, "head")
 
+    await login(client, owner)
     listing = await client.get(url, params={"deleted": True})
     assert listing.status_code == 200, listing.text
     [entry] = listing.json()
@@ -156,7 +159,7 @@ async def test_0010_preserves_existing_nodes_and_idea_verification(
     engine: AsyncEngine,
 ) -> None:
     owner = await account_factory()
-    await login(client, owner.email)
+    await login(client, owner.id)
     project_id = await project(client)
     reply = await client.post(
         f"/api/projects/{project_id}/outline/nodes", json={"title": "Existing outline"}
@@ -298,7 +301,7 @@ async def test_0011_backfills_legacy_unplaced_order(
     client: AsyncClient, account_factory: AccountFactory, engine: AsyncEngine
 ) -> None:
     owner = await account_factory()
-    await login(client, owner.email)
+    await login(client, owner.id)
     project_id = await project(client)
     ids = []
     for title in ("Older", "Newer", "Same time"):

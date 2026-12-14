@@ -18,7 +18,7 @@ from app.core.ownership import unscoped
 from app.db.models import AuditLog, Credential
 from app.db.session import make_session_factory
 from app.services.credentials import CredentialRepository, decrypt_key
-from tests.accounts.conftest import AccountFactory
+from tests.isolation.registry import AccountFactory
 from tests.test_identities import login
 
 
@@ -29,7 +29,7 @@ async def test_credential_lifecycle(
     account_factory: AccountFactory,
 ) -> None:
     user = await account_factory()
-    await login(client, user.email)
+    await login(client, user.id)
     collection = "/api/me/credentials"
     key = "invented-long-sample-abcd"
     data = {
@@ -104,7 +104,7 @@ async def test_proxy_credential_url_validation_without_local_dns(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     user = await account_factory()
-    await login(client, user.email)
+    await login(client, user.id)
     monkeypatch.setattr(settings, "outbound_proxy", HttpUrl("http://127.0.0.1:7890"))
     monkeypatch.setattr(settings, "allow_private_base_urls", True)
 
@@ -143,7 +143,7 @@ async def test_replace_key(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     owner, other = await account_factory(), await account_factory()
-    await login(client, owner.email)
+    await login(client, owner.id)
     collection = "/api/me/credentials"
     original_key = "invented-original-marker"
     new_key = "invented-replacement-efgh"
@@ -162,12 +162,12 @@ async def test_replace_key(
         identifier = row.id
     path = f"{collection}/{identifier}"
 
-    await login(client, other.email)
+    await login(client, other.id)
     assert (await client.get(collection)).json() == []
     forbidden = await client.patch(path, json={"key": new_key})
     assert forbidden.status_code == 404
     assert new_key not in forbidden.text
-    await login(client, owner.email)
+    await login(client, owner.id)
 
     for invalid_key in (None, " \t\n", f"{new_key}\0", new_key * 1000):
         rejected = await client.patch(path, json={"key": invalid_key})
@@ -227,7 +227,7 @@ async def test_credential_response_pricing(
     app: FastAPI, client: AsyncClient, account_factory: AccountFactory
 ) -> None:
     user = await account_factory()
-    await login(client, user.email)
+    await login(client, user.id)
     app.state.ai.meter.prices = {
         "openai": {
             "zero": {"token_in": "0", "token_out": "0"},
@@ -289,7 +289,7 @@ async def test_credential_invalid_input(
     account_factory: AccountFactory,
 ) -> None:
     user = await account_factory()
-    await login(client, user.email)
+    await login(client, user.id)
     data = {"provider": "openai", "label": "Sample", "key": "invented-sample"}
     response = await client.post("/api/me/credentials", json={**data, **changes})
     assert response.status_code == 422
@@ -356,7 +356,7 @@ async def test_compatible_credential_respects_private_url_setting(
     account_factory: AccountFactory,
 ) -> None:
     user = await account_factory()
-    await login(client, user.email)
+    await login(client, user.id)
     path = "/api/me/credentials"
     data = {
         "label": "Local sample",
@@ -387,7 +387,7 @@ async def test_save_credential_uses_configured_dns_timeout(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     user = await account_factory()
-    await login(client, user.email)
+    await login(client, user.id)
     settings.dns_timeout_seconds = 0.01
     loop = asyncio.get_running_loop()
     dns_watchdog = asyncio.timeout(None)
@@ -422,7 +422,7 @@ async def test_private_override_refuses_link_local_at_save_and_call(
     client: AsyncClient, settings: Settings, account_factory: AccountFactory
 ) -> None:
     user = await account_factory()
-    await login(client, user.email)
+    await login(client, user.id)
     settings.allow_private_base_urls = True
     for host in ("169.254.1.2", "[fe80::1]", "[::ffff:169.254.1.2]"):
         url = f"http://{host}/v1"

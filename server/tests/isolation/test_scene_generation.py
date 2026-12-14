@@ -954,7 +954,7 @@ async def test_other_owner_cannot_enqueue_for_or_poll_scene(
     )
     other = await account_factory()
     client.cookies.clear()
-    await login(client, other.email)
+    await login(client, other.id)
     await enqueue_scene(
         client, project, scene["id"], {"direction": "Begin."}, status=404
     )

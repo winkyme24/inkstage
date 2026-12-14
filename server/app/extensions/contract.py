@@ -9,13 +9,14 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.ai.payer import Payer
 from app.ai.router import AiRouter
+from app.core.audit import ExtensionAudit
 from app.core.config import Settings
 from app.core.identity import Identity
 from app.db.session import WriteSessions
 from app.extensions.features import FeatureState
 from app.services.runner import Runner
 
-EXTENSION_API = 4
+EXTENSION_API = 5
 
 
 @dataclass(frozen=True)
@@ -25,6 +26,7 @@ class Core:
     ai: AiRouter
     runner: Runner
     settings: Settings
+    audit: ExtensionAudit = ExtensionAudit()
 
 
 class Extension(Protocol):
@@ -37,6 +39,7 @@ class Extension(Protocol):
     def features(self) -> frozenset[str]: ...
     async def feature_states(self, user: UUID) -> Mapping[str, FeatureState]: ...
     def messages(self) -> Mapping[str, Mapping[str, str]]: ...
+    def audit_actions(self) -> frozenset[str]: ...
     def migrations(self) -> Path | None: ...
     def identity(self) -> Identity | None: ...
     def payers(self) -> Sequence[Payer]: ...

@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.db.models import OutlineNode
 from app.services.outline import POSITION_GAP
-from tests.accounts.conftest import AccountFactory
+from tests.isolation.registry import AccountFactory
 from tests.test_identities import login
 
 from .test_adoption import outline_url
@@ -291,7 +291,7 @@ async def test_trash_is_isolated(
         await client.post(f"{other_project}/{node['id']}/restore")
     ).status_code == 404
     other_owner = await account_factory()
-    await login(client, other_owner.email)
+    await login(client, other_owner.id)
     assert (await client.get(outline, params={"deleted": "true"})).status_code == 404
     assert (await client.post(f"{outline}/{node['id']}/restore")).status_code == 404
 

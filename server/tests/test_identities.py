@@ -10,29 +10,24 @@ from httpx import AsyncClient, QueryParams
 from httpx import Response as HttpResponse
 from pydantic import BaseModel
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
-from app.core.auth import CurrentUser
-from app.core.config import Locale
 from app.core.errors import AppError
 from app.core.identity import Identity
 from app.core.security import token_digest
 from app.db.base import utc_now
 from app.db.models import LoginSession, User
-from app.db.session import WriteSession
+from app.db.session import WriteSession, make_write_session_factory
 from app.extensions import FeatureState
 from app.extensions.loader import LoadedExtension, discover_extensions
 from tests.extension_sample import SampleExtension
+from tests.isolation.registry import extension_contributions
 
 _COOKIE = "inkstage_test_session"
 
 
 class _SessionInput(BaseModel):
-    email: str
-
-
-class _LocaleInput(BaseModel):
-    locale: Locale
+    user_id: UUID
 
 
 class IsolationIdentity:
@@ -63,7 +58,7 @@ class IsolationIdentity:
         async def create(
             payload: _SessionInput, response: Response, writer: WriteSession
         ) -> dict[str, str]:
-            user = await writer.scalar(select(User).where(User.email == payload.email))
+            user = await writer.get(User, payload.user_id)
             if user is None:
                 raise AppError("auth.authentication_required", 401)
             token = token_urlsafe(32)
@@ -76,14 +71,6 @@ class IsolationIdentity:
             )
             response.set_cookie(_COOKIE, token, httponly=True, samesite="strict")
             return {"id": str(user.id)}
-
-        @router.put("/api/local/settings/locale", status_code=204)
-        async def change_locale(
-            payload: _LocaleInput, user: CurrentUser, writer: WriteSession
-        ) -> None:
-            row = await writer.get(User, user.id)
-            assert row is not None
-            row.locale = payload.locale
 
         return [router]
 
@@ -142,10 +129,24 @@ def install_identity(
     monkeypatch.setattr(import_module("app.main"), "discover_extensions", discover)
 
 
-async def login(client: AsyncClient, email: str) -> HttpResponse:
-    result = await client.post("/api/local/test-session", json={"email": email})
+async def sign_in(client: AsyncClient, user_id: UUID) -> HttpResponse:
+    fixture = extension_contributions().identity
+    if fixture is not None:
+        return await fixture.sign_in(client, user_id)
+    return await client.post("/api/local/test-session", json={"user_id": str(user_id)})
+
+
+async def login(client: AsyncClient, user_id: UUID) -> HttpResponse:
+    result = await sign_in(client, user_id)
     assert result.status_code == 200, result.text
     return result
+
+
+async def set_test_locale(engine: AsyncEngine, user_id: UUID, locale: str) -> None:
+    async with make_write_session_factory(engine).begin() as session:
+        user = await session.get(User, user_id)
+        assert user is not None
+        user.locale = locale
 
 
 async def download(

@@ -256,6 +256,8 @@ async def test_existing_administrator_becomes_owner(
                 assert (await browser.get("/api/projects")).status_code == 200
     async with make_session_factory(engine)() as session:
         assert len((await session.scalars(select(User))).all()) == (2 if many else 1)
+        adopted = await session.get(User, owner.id)
+        assert adopted is not None and adopted.status == status
 
 
 async def test_password_actions_revoke_other_sessions_and_audit(

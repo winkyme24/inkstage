@@ -33,7 +33,7 @@ from app.db.models import ModelCall
 from app.services.assist import runs as assist_runs
 from app.services.assist.tools import TOOLS
 from app.services.scene_context_data import SCENE_RUN_TOOLS
-from tests.accounts.conftest import AccountFactory
+from tests.isolation.registry import AccountFactory
 from tests.isolation.test_adoption import make_node
 from tests.isolation.test_assist import PREFIX, project, terminal
 from tests.isolation.test_payer import app as app
@@ -94,14 +94,20 @@ class MaxUsage(FakeAdapter):
 
 
 @pytest.fixture
+def locale() -> str:
+    return "en"
+
+
+@pytest.fixture
 async def reserving(
     app: FastAPI,
     sample: PayerSample,
     client: AsyncClient,
     account_factory: AccountFactory,
+    locale: str,
 ):
-    user = await account_factory()
-    await login(client, user.email)
+    user = await account_factory(locale=locale)
+    await login(client, user.id)
     ai: AiRouter = app.state.ai
     ai.catalogue = Catalogue(
         tiers={"text.strong": (), "text.fast": ()},
@@ -353,12 +359,9 @@ async def test_deleted_project_cannot_dispatch(reserving, client):
     ("locale", "charge_text"), [("en", "not charged"), ("zh-CN", "未收费")]
 )
 async def test_outline_context_growth_has_translated_refusal(
-    reserving, client, monkeypatch, locale, charge_text
+    reserving, client, monkeypatch, charge_text
 ):
     ai, payer, owner = reserving
-    assert (
-        await client.put("/api/local/settings/locale", json={"locale": locale})
-    ).status_code == 204
     ai.adapters = {"anthropic": MaxUsage()}
     project_id = await project(client)
     assemble = assist_runs.outline_request

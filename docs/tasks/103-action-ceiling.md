@@ -11,7 +11,7 @@ Implement Y2 of [the extension design](../design/extension-points.md#y2--estimat
 ## Scope
 
 - Plan every operation in the design table. Estimate from request sizes, adapter framing allowances, eligible catalogue prices, output limits and prior measurements. Size outline requests at start and check the request again at dispatch.
-- Pass the estimate to `open`. Raise the extension API to 4 because installed payers now receive an estimate with reservation semantics and new settlement fields through `Extension.payers()`.
+- Pass the estimate to `open`. Raise the extension API to 5 after the identity services took API 4. Installed payers now receive an estimate with reservation semantics and new settlement fields through `Extension.payers()`.
 - Store the action and call bounds. Under the action lock, check project availability and account for settled, pending and potentially billed unknown attempts before dispatch. Skip unpriced and unbounded pairs for reserving payers. Record over-reported usage as reported and stop later dispatches.
 - Report whether an attempt may have been billed. Give extensions an action lifecycle entry and an owner-scoped way to read their records for manual reconciliation after `payer_error`.
 - Expose payer quotes and amounts on backend responses. Keep the existing `own_keys` responses, and limit dollar totals to `own_keys` and the scene budget confirmation to non-reserving payers.

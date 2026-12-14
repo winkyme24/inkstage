@@ -10,7 +10,7 @@ from tests.isolation.test_adoption import make_node
 from tests.isolation.test_assist import configured as configured
 from tests.isolation.test_isolation import SCENE_ROUTES, SCENES_PATH, create_project
 from tests.isolation.test_scenes import generated, start_run, writer
-from tests.test_identities import download, login
+from tests.test_identities import download, login, set_test_locale
 
 
 def path(project_id):
@@ -211,7 +211,7 @@ async def test_scene_drafts_conflicts_choices_and_erase(client, configured, capl
 
 
 async def test_assembly_report_and_markdown_include_all_four_cases(
-    app, client, configured
+    app, client, configured, engine
 ):
     project = configured[1]
     unfinished = await make_scene(client, project, "Placed unfinished", placed=True)
@@ -272,13 +272,7 @@ async def test_assembly_report_and_markdown_include_all_four_cases(
     assert "Unplaced book text" in subset.text
     assert "Unfinished book text" not in subset.text
 
-    await send(
-        client,
-        "PUT",
-        "/api/local/settings/locale",
-        status=204,
-        json={"locale": "zh-CN"},
-    )
+    await set_test_locale(engine, configured[0], "zh-CN")
     chinese = await download(client, export, {"format": "markdown"})
     assert chinese.status_code == 200
     assert "还没选定" in chinese.text
@@ -396,7 +390,7 @@ async def test_scene_routes_are_all_isolated(client, configured, account_factory
     assert (await download(client, export, params)).status_code == 404
     another = await account_factory()
     client.cookies.clear()
-    await login(client, another.email)
+    await login(client, another.id)
     await deny_in(project, False)
     await send(
         client, "GET", f"/api/projects/{project}/export", status=404, params=params

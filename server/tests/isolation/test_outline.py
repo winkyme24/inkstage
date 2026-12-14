@@ -17,7 +17,7 @@ from app.services.outline_data import (
     OutlineMove,
     OutlinePatch,
 )
-from tests.accounts.conftest import AccountFactory
+from tests.isolation.registry import AccountFactory
 from tests.test_identities import login
 
 from .test_isolation import create_project
@@ -26,7 +26,7 @@ from .test_isolation import create_project
 @pytest.fixture
 async def outline(client: AsyncClient, account_factory: AccountFactory) -> str:
     owner = await account_factory()
-    await login(client, owner.email)
+    await login(client, owner.id)
     return f"/api/projects/{await create_project(client)}/outline/nodes"
 
 
@@ -396,7 +396,7 @@ async def test_outline_entity_references(
         return response.json()["id"]
 
     other = await account_factory()
-    await login(client, other.email)
+    await login(client, other.id)
     foreign_project = await create_project(client)
     foreign = await add_entity(foreign_project, "Sample foreign")
     foreign_parent = await create(
@@ -406,7 +406,7 @@ async def test_outline_entity_references(
     )
     client.cookies.clear()
     owner = await account_factory()
-    await login(client, owner.email)
+    await login(client, owner.id)
     project = await create_project(client)
     other_project = await create_project(client)
     cross_project = await add_entity(other_project, "Sample elsewhere")
@@ -564,7 +564,7 @@ async def test_outline_db_constraints_and_writer(
     client: AsyncClient, engine: AsyncEngine, account_factory: AccountFactory
 ) -> None:
     owner, foreign = await account_factory(), await account_factory()
-    await login(client, owner.email)
+    await login(client, owner.id)
     project = await create_project(client)
     sibling = await create_project(client)
     row = await create(client, f"/api/projects/{project}/outline/nodes", "Sample root")
@@ -696,7 +696,7 @@ async def test_outline_edits_reject_missing_and_stale_revisions(
 
     foreign = await account_factory()
     client.cookies.clear()
-    await login(client, foreign.email)
+    await login(client, foreign.id)
     caller_project = await create_project(client)
     mixed_path = f"/api/projects/{caller_project}/outline/nodes/{node['id']}"
     for target in (path, mixed_path):

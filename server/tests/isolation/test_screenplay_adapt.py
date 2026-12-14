@@ -817,7 +817,7 @@ async def test_selection_respects_layout_limits_and_isolation(
         json={"scene_ids": [one]},
     )
     outsider = await account_factory()
-    await login(client, outsider.email)
+    await login(client, outsider.id)
     await send(client, "POST", preview, status=404, json={"scene_ids": [one]})
     assert not fake.requests
 

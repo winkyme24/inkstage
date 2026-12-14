@@ -62,7 +62,7 @@ When a row says "core" for a model-layer change and "extension" for the tool, th
 - An extension runs in the server process with the server's full trust. The rules in section 7 are obligations on the extension's code, checked by its own review and tests; the core cannot enforce them by sandboxing.
 
 ```python
-EXTENSION_API = 4                  # the core's number; section 13
+EXTENSION_API = 5                  # the core's number (section 13)
 
 class Extension(Protocol):
     name: str                      # [a-z][a-z0-9_]*, unique
@@ -73,9 +73,10 @@ class Extension(Protocol):
     def features(self) -> frozenset[str]: ...             # short names; section 5
     async def feature_states(self, user: UUID) -> Mapping[str, FeatureState]: ...
     def messages(self) -> Mapping[str, Mapping[str, str]]: ...  # locale -> code -> text
+    def audit_actions(self) -> frozenset[str]: ...       # x.{name}.<action>
     def migrations(self) -> Path | None: ...              # its own Alembic directory
     def identity(self) -> Identity | None: ...             # optional sign-in and sessions
-    def payers(self) -> Sequence[Payer]: ...               # section 3
+    def payers(self) -> Sequence[Payer]: ...              # section 3
     async def startup(self, core: Core) -> None: ...      # section 10
     async def interrupt_project(
         self, session: AsyncSession, owner: UUID, project_id: UUID
@@ -88,6 +89,7 @@ Checked by the loader:
 - **Tables** are mapped on the core's `Base`, so the ownership guards see them, and are named `x_{name}_…`. After loading, every mapped table is either a core table or carries the prefix of a loaded extension.
 - **Migrations.** An extension's tables are migrated by its own Alembic directory with its own version table, `alembic_version_x_{name}`, after the core's. The core's Alembic environment ignores tables named `x_…`, so `alembic check` for the core gives the same answer with or without extensions. The launcher runs the core's upgrade and then each loaded extension's. An extension never alters a core table. As for the core, a downgrade is not supported.
 - **Messages.** Error codes of an extension start with `x.{name}.`. `messages()` must give the same keys for `en` and `zh-CN`, all with that prefix; they are merged into the server's messages at startup.
+- **Audit actions.** `audit_actions()` returns the full names registered for the extension, each starting with `x.{name}.` and fitting the 64-character audit action column. Use lowercase dot-separated names with digits and underscores after the first letter of each segment. Return an empty set if the extension writes no audit entries.
 
 An extension's routes act for the signed-in user on that user's own data. Roles and permissions are not a core concept (`personal-edition.md` section 3): an extension that has management routes brings its own rules for them.
 
@@ -97,7 +99,7 @@ An extension's routes act for the signed-in user on that user's own data. Roles 
 
 > 中文摘要：付费方（payer）是密钥的另一个来源，也是记账的地方。核心自带的 `own_keys` 行为不变。操作开始时定下付费方，中途不换。核心在开始前算出预估：预期值和一个真正的上限；会预占的付费方按上限预占，核心在每次调用发出前再核对一次，超出上限的调用不会发出。付费方的记账与核心的记录写在同一个事务里，所以崩溃后不会多扣也不会漏结。付费方拿不到任何正文。部署可以不提供 `own_keys`，这时密钥相关的接口和页面都不存在。
 
-Tasks Y1–Y3 of section 15 build it. Y1 adds `payers()` to `Extension` in API 3. API 4 passes an `Estimate` to payer hooks and adds billing certainty and the known cost to `CallRecord`.
+Tasks Y1–Y3 of section 15 build it. Y1 adds `payers()` to `Extension` in API 3. API 5 passes an `Estimate` to payer hooks and adds billing certainty and the known cost to `CallRecord`.
 
 A payer supplies credentials and accounts for what was spent. The core has one built-in payer, `own_keys`, which keeps the personal edition's routes, caps, budgets, metering, responses and screens. An extension may register additional payers.
 
@@ -341,6 +343,17 @@ The ledger and `guide` are core work and follow their own designs, not this orde
 
 `startup(core)` is called once, after the core's own recovery of interrupted work and before the server accepts requests. `Core` gives the objects core routes already use: the read and write session factories, the model router (and through it metering), the runner and the settings. In `startup` an extension settles what a crash left open in its own tables: runs still marked running, and reservations (section 7, rule 8).
 
+**Identity records.** Use `app.core.identity` in the caller's write transaction. The caller locks an existing user before changing account state, issuing a session or revoking sessions. The services leave commit and rollback to the caller. The extension owns authentication and account management policy.
+
+- `create_user` creates an enabled user ready for first run from a display name and locale, with a persistent id and no access through the shipped identities.
+- `lock_user` locks and refreshes the user in the write transaction and reports a missing id as `not_found`.
+- `set_user_enabled` changes the user's enabled state and revokes all sessions in the same transaction when disabling.
+- `create_session` stores the token hash, key hash and expiration for an enabled user and returns the persisted session id.
+- `revoke_sessions` ends a user's sessions and can keep one session by id.
+- `revoke_session` ends one session by user and session id and is safe to repeat.
+
+**Account audit.** Save `core.audit` from `startup` and use its `record` method in the transaction that changes the account or session. The writer accepts the extension's registered actions, an actor UUID and a user or session target UUID. Details may contain known field names under `fields` and UUID strings under `actor_id`, `target_id`, `user_id` and `session_id`. `app.core.audit.read_entries` returns audit metadata without tiers, newest first, using the last entry's UUID as the cursor for the next page. Page sizes run from 1 to 100. The caller applies its own authorization before reading.
+
 **Background work.** A multi-call action of an extension runs on the core's runner (`app/services/runner.py`), exactly as the core's assist runs do: `POST` stores a run row and returns `202`, `spawn` runs the coroutine, the coroutine opens short transactions for status and results and holds none across a provider call. Stop, cancel and orderly shutdown are the runner's. An extension creates no `asyncio` task of its own.
 
 **Progress.** The core's long actions are polled today, with progress kept in the runner. An extension does the same. When the core moves progress to SSE it will be one mechanism for both; an extension does not open an event stream of its own before that.
@@ -393,18 +406,19 @@ An overlay that supplies the frontend for the server's selected `Identity` calls
 - `signOut` supplies a translated `labelKey` and a `perform(api)` function that ends the identity's server session. The shell offers to flush unsaved drafts before calling it, then clears session state and returns to the signed-out screen on success. Saved local drafts stay scoped to their author.
 - Optional `Gate` wraps the signed-in shell, including first run. It receives `user`, `children`, a `signOut` control and `refresh()`, which rereads the current user after an identity-specific step. Render `children` once the account is ready and keep the route in place while the step runs. The identity enforces the step on the server and allows `GET /api/meta`, `GET /api/current-user`, and its own step and sign-out routes while the account is gated. A password-change flow can use `password_change_required` in the current-user answer and `auth.password_change_required` for requests that encounter that requirement during the session.
 
-The overlay sign-in replaces the launcher handoff, shortcut screen, start-password settings and local lock action. Locale and first-run completion belong to the current user. An identity initializes new users who need the wizard with `User(onboarded=False, ...)`. The shell reads `first_run` from `GET /api/current-user`, sets the interface language through `PUT /api/current-user/locale`, and completes first run through `POST /api/current-user/setup-complete`. The personal edition retains its existing URLs and uses the same stored preferences.
+The overlay sign-in replaces the launcher handoff, shortcut screen, start-password settings and local lock action. Locale and first-run completion belong to the current user. The core's `create_user` service initializes new users for the wizard. The shell reads `first_run` from `GET /api/current-user`, sets the interface language through `PUT /api/current-user/locale`, and completes first run through `POST /api/current-user/setup-complete`. An identity using the core session service sets `request.state.core_login_session_id` to the authenticated session UUID so preference writes can recheck it under the user lock. The personal edition retains its existing URLs and uses the same stored preferences.
 
 Considered and not taken: loading an extension's script at run time from the server (two copies of React to reconcile, a content-security policy to loosen, no shared type check, and a path by which a database or server setting loads code); publishing the core web app as a library that the extension builds against (it would turn the shell's internals into a public API to keep stable). Copying into the tree costs one copy step and gives one build, one type check and one set of rules.
 
 ## 13. Versions and tests
 
-- **One number.** The core holds `EXTENSION_API`, an integer raised whenever the `Extension` protocol or a rule the loader checks changes incompatibly. An extension states the number it was built for; a mismatch stops the server at start. API 2 adds `identity()` and rejects overlapping table prefixes.
+- **One number.** The core holds `EXTENSION_API`, an integer raised whenever the `Extension` protocol or a rule the loader checks changes incompatibly. An extension states the number it was built for; a mismatch stops the server at start. API 2 adds `identity()` and rejects overlapping table prefixes. API 3 adds `payers()`. API 4 adds `audit_actions()`. API 5 changes the payer hooks to receive estimates and the expanded `CallRecord`.
 - **One pin.** Everything else an extension uses is internal to the core (section 10). So an extension's repository pins **one core commit**, builds and tests against exactly that commit, and the hosted service deploys the pair. Moving the pin is a change like any other in that repository, with the suites below run on it.
 - **Database.** On upgrade the core's migrations run first, then each extension's. When an extension moves its pin, its CI upgrades a database that already holds extension rows from the old core commit to the new one and checks that the rows and their foreign keys are intact.
 - **The core's suites with an extension installed.** The isolation registry and the route allow-list are built from the core's entries plus entries contributed through the entry-point group `inkstage.extension_tests`. With none installed that group is empty and the core's CI is unchanged. With an extension installed, the generic tests cover its tables and routes with no copy of them in the extension: every owned model is registered, every route is exercised or allow-listed, cross-owner reads answer 404, owned foreign keys are composite, append-only triggers match the model metadata, and the SQL guards hold.
+- An isolation contribution can list its mapped account infrastructure tables in `account_tables`, with a reason for each table having no `owner_id`. The test entry-point name matches the extension name. An identity contribution also supplies `create_account(session, *, management, locale)` and `sign_in(client, user_id)`. The factory provisions both ordinary accounts and accounts with the extension's management rights. Sign-in authenticates through the installed identity. The harness supplies its own test identity when no identity fixture is contributed.
 - A sample extension under `server/tests/` exercises the loader, the checks of section 2 and the contribution path. It is loaded by the tests through the loader's own entry; it is not installed and not shipped.
-- On SQLite and PostgreSQL, CI also installs a minimal sample wheel with both entry points into a temporary directory and reruns the affected core tests and isolation checks.
+- On SQLite and PostgreSQL, CI installs a sample wheel with both entry points into a temporary directory. The backend check runs the focused installed-wheel tests, including the installed identity and account infrastructure table. A parallel job runs the full isolation suite with the same wheel.
 
 ## 14. Step 1 as tasks
 
