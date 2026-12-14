@@ -28,7 +28,7 @@ from pathlib import Path
 from urllib.error import URLError
 from urllib.parse import urljoin, urlsplit
 
-from build import write_wrappers
+from build import MAX_PACKAGE_FILES, SERVER_ARCHIVE, write_wrappers
 from layout import (
     BACKUP,
     BUILD,
@@ -733,7 +733,19 @@ def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) ->
         assert not (runtime / "python/Lib" / omitted).exists()
     assert not list((runtime / "python/tcl").glob("tk*/demos"))
     assert not list((runtime / "python/DLLs").glob("_test*.pyd"))
-    assert (runtime / "server/app/__pycache__/launch.cpython-312.pyc").is_file()
+    site = runtime / "python/Lib/site-packages"
+    for omitted in ("alembic/testing", "sqlalchemy/testing", "include"):
+        assert not (site / omitted).exists()
+    assert not list((site / "sqlalchemy/dialects").glob("*/provision.py"))
+    assert not list((runtime / "python/tcl").glob("tix*/demos"))
+    assert not list((runtime / "python/tcl").glob("tk*/msgs/fr.msg"))
+    assert list((runtime / "python/tcl").glob("tk*/msgs/zh_cn.msg"))
+    with zipfile.ZipFile(runtime / SERVER_ARCHIVE) as app:
+        assert "app/launch.pyc" in app.namelist()
+        assert "app/services/manuscript_import/reader_process.pyc" in app.namelist()
+        assert "app/db/migrations/env.py" not in app.namelist()
+    assert not (runtime / "server/app/launch.py").exists()
+    assert (runtime / "server/app/db/migrations/env.py").is_file()
     with zipfile.ZipFile(runtime / "python/python312.zip") as stdlib:
         assert "encodings/__init__.pyc" in stdlib.namelist()
     with zipfile.ZipFile(runtime / "python/Lib/site-packages/packages.zip") as wheels:
@@ -952,8 +964,8 @@ def main() -> None:
             current = scratch / "墨台 新版"
             older = scratch / "墨台 旧版"
             members = [member for member in archive.infolist() if not member.is_dir()]
-            assert len(members) < 3000, (
-                "The Windows ZIP exceeds the Explorer file limit for this package."
+            assert len(members) <= MAX_PACKAGE_FILES, (
+                "The Windows ZIP exceeds the package file budget."
             )
             unpacking = time.perf_counter()
             subprocess.run(

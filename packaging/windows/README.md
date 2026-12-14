@@ -21,13 +21,17 @@ runtime binary or a native wheel file with no named licence fails the build.
 The build also includes the [bundled wheel component inventory](wheel-licenses/README.md)
 and adds the supplemental notices to each affected DLL or PYD's entry.
 
-The ZIP contains fewer than 3,000 files. Python imports the standard library and
-pure Python wheel modules from two internal ZIPs in place. Source and compiled
-bytecode are both retained inside those archives. Native extensions, runtime
-data, and server files needed on disk live beside them in a build-specific
-folder. Alembic revision scripts ship as source and compile when used. Each
-entry checks for an incomplete or mixed folder before starting.
-CI logs the ZIP size, file count, Explorer extraction time, and cold start.
+The ZIP allows up to 2,700 files. This leaves room for a year of small migrations,
+dependency updates and resources while keeping the limit below its previous 3,000.
+Python imports the standard library, pure Python wheel modules and server modules
+from three internal ZIPs. The archives keep source and compiled bytecode.
+Alembic's environment and revisions, configuration, prompts, locale resources,
+and native extensions stay on disk. The package drops test and provisioning
+modules, build sources and headers, dependency command wrappers, Tcl/Tk demos,
+and message catalogs outside English and Chinese. Alembic's imported dialect
+implementations and Tcl's encodings and time-zone data stay available.
+Each entry checks for an incomplete or mixed folder before starting.
+CI logs the ZIP size, file count by package, Explorer extraction time, and cold start.
 
 For a first release with no prior ZIP, the upgrade test uses a second unpacked
 folder at the previous schema revision and checks the automatic pre-upgrade

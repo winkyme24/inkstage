@@ -12,6 +12,7 @@ import tempfile
 import tomllib
 import urllib.request
 import zipfile
+from collections import Counter
 from collections.abc import Iterator
 from email.parser import BytesParser
 from pathlib import Path
@@ -30,6 +31,9 @@ PYTHON_RELEASE = (
 PYTHON_SHA256 = "7e10570ab4d0c7b21560f86ddf8b2214f4192a9ec4428c57b8250adab68755cd"
 NOTICE_ASSET = "cpython-3.12.16+20261211-x86_64-pc-windows-msvc-pgo-full.tar.zst"
 NOTICE_SHA256 = "613f47f3b8b8631f705b31381b27ddfa53edd9c9b744b0fa50dc1bd9dd285016"
+SERVER_ARCHIVE = "server/app.zip"
+# Leave several hundred files for migrations and dependency updates over a year.
+MAX_PACKAGE_FILES = 2700
 
 
 def run(*args: str, cwd: Path = ROOT, capture: bool = False) -> bytes:
@@ -193,7 +197,7 @@ def install_python_dependencies(package: Path, scratch: Path) -> None:
         str(requirements),
     )
     # CPython's site module interprets this relative to site-packages after relocation.
-    (site / "inkstage.pth").write_text("../../../server\n", encoding="ascii")
+    (site / "inkstage.pth").write_text(f"../../../{SERVER_ARCHIVE}\n", encoding="ascii")
 
 
 def web_dependencies(tree: dict[str, Any]) -> Iterator[tuple[str, dict[str, Any]]]:
@@ -252,7 +256,7 @@ def copy_tracked_server(package: Path) -> None:
     # Do not copy ignored configuration or database files from a developer checkout.
     paths = run("git", "ls-files", "-z", "server/app", "server/config", capture=True)
     for name in paths.decode("utf-8").split("\0"):
-        if name:
+        if name and Path(name).name != "ruff.toml":
             destination = package / name
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / name, destination)
@@ -281,11 +285,16 @@ def trim_python(package: Path) -> None:
         lib / "test",
         lib / "turtledemo",
         site / "pip",
+        site / "include",
+        site / "alembic/testing",
+        site / "sqlalchemy/testing",
         python / "include",
         python / "libs",
+        python / "tcl/nmake",
     ]
     folders.extend(site.glob("pip-*.dist-info"))
-    folders.extend((python / "tcl").glob("tk*/demos"))
+    for pattern in ("tk*/demos", "tix*/demos"):
+        folders.extend((python / "tcl").glob(pattern))
     folders.extend(path for path in lib.rglob("tests") if path.is_dir())
     for path in folders:
         if not path.resolve().is_relative_to(package.resolve()):
@@ -297,6 +306,31 @@ def trim_python(package: Path) -> None:
     (python / "DLLs/_ctypes_test.pyd").unlink(missing_ok=True)
     for path in (python / "Scripts").glob("pip*.exe"):
         path.unlink()
+    for path in (site / "bin").glob("*.exe"):
+        path.unlink()
+    # Alembic imports the dialect implementations eagerly. Provisioning modules
+    # are used by SQLAlchemy's test harness and can be dropped independently.
+    for path in (site / "sqlalchemy/dialects").glob("*/provision.py"):
+        path.unlink()
+    for pattern in ("tcl*/msgs/*.msg", "tk*/msgs/*.msg"):
+        for path in (python / "tcl").glob(pattern):
+            if path.stem.split("_", 1)[0] not in {"en", "zh", "root"}:
+                path.unlink()
+    for wheel in ("asyncpg", "greenlet", "sqlalchemy"):
+        for path in (site / wheel).rglob("*"):
+            if path.is_file() and path.suffix in {
+                ".asm",
+                ".c",
+                ".cmd",
+                ".cpp",
+                ".h",
+                ".hpp",
+                ".obj",
+                ".pxd",
+                ".pxi",
+                ".pyx",
+            }:
+                path.unlink()
     for pattern in ("*.pyi", "*.pyc"):
         for path in lib.rglob(pattern):
             path.unlink()
@@ -304,8 +338,6 @@ def trim_python(package: Path) -> None:
 
 def compile_python(package: Path) -> None:
     # Retain source for tracebacks and Alembic. Strip staging paths from code objects.
-    # Revision scripts are only loaded during migrations. Keep just the source to
-    # leave room for future revisions under the Explorer package file limit.
     run(
         str(package / "python/python.exe"),
         "-I",
@@ -317,13 +349,18 @@ def compile_python(package: Path) -> None:
         "2",
         "--invalidation-mode",
         "unchecked-hash",
-        "-x",
-        r"[/\\]migrations[/\\]versions[/\\]",
         "-s",
         str(package),
         str(package / "python/Lib"),
         str(package / "server/app"),
     )
+
+
+def add_module(bundle: zipfile.ZipFile, file: Path, relative: Path) -> Path:
+    cache = file.parent / "__pycache__" / f"{file.stem}.cpython-312.pyc"
+    bundle.write(file, relative.as_posix())
+    bundle.write(cache, relative.with_suffix(".pyc").as_posix())
+    return cache
 
 
 def archive_modules(source: Path, output: Path, on_disk: set[str]) -> None:
@@ -340,22 +377,38 @@ def archive_modules(source: Path, output: Path, on_disk: set[str]) -> None:
                 for file in sorted(item.rglob("*")):
                     if "__pycache__" in file.parts:
                         continue
-                    relative = file.relative_to(source).as_posix()
-                    bundle.write(file, relative)
-                    if file.suffix == ".py":
-                        cache = (
-                            file.parent / "__pycache__" / f"{file.stem}.cpython-312.pyc"
-                        )
-                        bundle.write(
-                            cache, str(Path(relative).with_suffix(".pyc").as_posix())
-                        )
+                    relative = file.relative_to(source)
+                    if file.is_file() and file.suffix == ".py":
+                        add_module(bundle, file, relative)
+                    else:
+                        bundle.write(file, relative.as_posix())
                 shutil.rmtree(item)
             elif item.is_file() and item.suffix == ".py":
-                cache = source / "__pycache__" / f"{item.stem}.cpython-312.pyc"
-                bundle.write(item, item.name)
-                bundle.write(cache, item.with_suffix(".pyc").name)
+                cache = add_module(bundle, item, Path(item.name))
                 item.unlink()
                 cache.unlink()
+
+
+def archive_server(package: Path) -> None:
+    server = package / "server"
+    migrations = server / "app/db/migrations"
+    modules = [
+        path.relative_to(server)
+        for path in sorted((server / "app").rglob("*.py"))
+        if path != migrations / "env.py"
+        and not path.is_relative_to(migrations / "versions")
+    ]
+    with zipfile.ZipFile(package / SERVER_ARCHIVE, "w", zipfile.ZIP_STORED) as archive:
+        # zipimport needs directory entries for implicit namespace packages.
+        for directory in sorted(
+            {parent for path in modules for parent in path.parents} - {Path(".")}
+        ):
+            archive.mkdir(directory.as_posix())
+        for relative in modules:
+            module = server / relative
+            cache = add_module(archive, module, relative)
+            cache.unlink()
+            module.unlink()
 
 
 def compact_python(package: Path) -> None:
@@ -383,6 +436,7 @@ def write_wrappers(root: Path, payload: Path) -> None:
         "python/python312.zip",
         "python/vcruntime140.dll",
         "python/vcruntime140_1.dll",
+        SERVER_ARCHIVE,
         "entry.py",
         METADATA,
     )
@@ -441,6 +495,7 @@ def build(output: Path, cache: Path) -> Path:
         native_licenses(package, cache, wheels)
         compile_python(package)
         compact_python(package)
+        archive_server(package)
         shutil.copyfile(ROOT / "LICENSE", root / "LICENSE")
         files = {
             path.relative_to(package).as_posix(): path.stat().st_size
@@ -455,10 +510,12 @@ def build(output: Path, cache: Path) -> Path:
             encoding="utf-8",
         )
         write_wrappers(root, package)
-        count = sum(path.is_file() for path in root.rglob("*"))
-        if count >= 3000:
+        inventory = package_inventory(root, package)
+        count = inventory.total()
+        if count > MAX_PACKAGE_FILES:
             raise SystemExit(
-                f"The Windows package has {count} files. Keep it under 3000."
+                f"The Windows package has {count} files. "
+                f"The limit is {MAX_PACKAGE_FILES}."
             )
         print(
             "Runtime Python SHA-256:",
@@ -476,12 +533,30 @@ def build(output: Path, cache: Path) -> Path:
             )
             staged.replace(archive)
     print(f"Package ZIP bytes: {archive.stat().st_size}", flush=True)
-    with zipfile.ZipFile(archive) as zipped:
-        print(
-            f"Package files: {sum(not file.is_dir() for file in zipped.infolist())}",
-            flush=True,
-        )
+    print(f"Package files: {count}", flush=True)
+    print("Package file inventory:", flush=True)
+    for group, files in inventory.most_common():
+        print(f"  {group}: {files}")
     return archive
+
+
+def package_inventory(root: Path, payload: Path) -> Counter[str]:
+    inventory: Counter[str] = Counter()
+    for file in sorted(root.rglob("*")):
+        if not file.is_file():
+            continue
+        if file.parent == root:
+            inventory["Launcher and release files"] += 1
+            continue
+        parts = file.relative_to(payload).parts
+        if parts[:3] == ("python", "Lib", "site-packages"):
+            group = f"Wheels/{parts[3]}"
+        elif parts[:2] == ("python", "tcl"):
+            group = f"Tcl/{parts[2]}"
+        else:
+            group = "/".join(parts[:2])
+        inventory[group] += 1
+    return inventory
 
 
 def main() -> None:

@@ -5,13 +5,13 @@ import subprocess
 import sys
 from collections.abc import Callable
 from contextlib import suppress
-from pathlib import Path
 from uuid import UUID
 
 from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from app.core.app_error import AppError
+from app.core.config import SERVER_DIR
 from app.services.manuscript_import.data import Prepared
 from app.services.manuscript_import.prepare import prepare
 from app.services.manuscript_import.reader import manuscript_kind
@@ -31,7 +31,6 @@ from app.services.manuscript_import.reader_process import (
 from app.services.manuscript_import.upload import Upload, parse_upload
 
 logger = logging.getLogger(__name__)
-SERVER_ROOT = Path(__file__).resolve().parents[3]
 COMMAND = (sys.executable, "-B", "-m", "app.services.manuscript_import.reader_process")
 IDLE_SECONDS = 60
 
@@ -71,7 +70,7 @@ class ReaderProcesses:
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
-                cwd=SERVER_ROOT,
+                cwd=SERVER_DIR,
                 env={
                     key: os.environ[key] for key in ("SYSTEMROOT",) if key in os.environ
                 },
