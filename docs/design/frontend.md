@@ -46,9 +46,9 @@ This phase ends at finished text. The interface covers what the backend can alre
 
 | Route | Screen | Backend |
 | --- | --- | --- |
-| `/setup` | First-run setup (section 8), while no account exists | new, section 7 |
-| `/login` | Sign-in | `POST /api/auth/login` |
-| `/password` | Forced or voluntary password change | `POST /api/auth/password` |
+| `/setup` | First-run language, model key and project | `GET /api/current-user`, `POST /api/local/setup-complete` |
+| App shell without a session | Shortcut directions or start password | `POST /api/local/session`, `POST /api/local/session/password` |
+| `/password` | Set, change or remove the start password | `PUT /api/local/password` |
 | `/projects` | Project list; create, rename, delete, import a bundle | `/api/projects`, `/api/projects/import` |
 | `/p/:project` | **Outline** (the project's home) | `/outline/nodes`, `/assist/runs`, `/assist/adoptions` |
 | `/p/:project/cards`, `…/cards/:entity` | Cards | `/entities` |
@@ -58,7 +58,7 @@ This phase ends at finished text. The interface covers what the backend can alre
 | `/p/:project/scenes` | **Reserved** for the scene workbench | — |
 | `/me/keys` | Model keys and model choice | `/api/me/credentials` |
 | `/me/usage` | Usage and cost | `/api/me/usage` |
-| `/me/account` | Display name, interface language, password, sign out | `/api/me`, `/api/auth/*` |
+| `/me/account` | Settings, including interface language and start password | `/api/local/settings/locale`, `/api/local/password` |
 
 History routing; the server answers any non-`/api` path with the app (section 7, G1). A URL always identifies the project and, on the outline, the selected node and the open run (`/p/:project?node=…&run=…`), so a reload or a second tab lands in the same place.
 
@@ -70,7 +70,7 @@ first start ─► /setup ─► /projects ─► /p/:project (outline) ◄─�
                               └── /me/keys · /me/usage · /me/account (from anywhere)
 ```
 
-- After sign-in the author lands on the project they last had open, or on the project list when there is none.
+- When Inkstage opens, the author lands on the project they last had open, or on the project list when there is none.
 - Inside a project the outline stays one step away from every screen, and returning to it restores the selection and scroll position.
 - The account screens are outside projects and return to where the author came from.
 
@@ -248,12 +248,11 @@ No global state library: server state lives in the query cache, the rest in the 
 
 ### 6.3 Session
 
-- The session is the existing HttpOnly cookie. The client never sees or stores a token. All calls go to the relative path `/api/…` with credentials included; there is no configurable API base URL in the built app.
-- On load: `GET /api/meta` (G2), then `GET /api/auth/me`. `401` → `/login` (or `/setup` when setup is required). `must_change_password` → `/password`, and nothing else is reachable.
-- Any later `401 auth.authentication_required` clears the query cache and goes to `/login`, remembering the path. Unsaved drafts stay in the draft store and are offered again after sign-in.
-- `403 auth.password_change_required` → `/password`. `403 auth.origin_not_allowed` → a full-page message that the app was opened at an address the server does not accept, with the right address from `meta.public_url` as a link. This is the error a local user gets by typing `localhost` instead of `127.0.0.1`, so it must be explained and not shown as a failed save.
-- A failed sign-in always shows the same message (the server does not say why). After repeated failures the screen adds that the account may be locked for fifteen minutes and that restarting the program clears the lock.
-- **Sign-out never deletes unsaved text.** It first tries to save every draft of this user. If all are saved, it signs out. If any cannot be saved, it lists them by title and asks: go back and deal with them, or sign out and keep them on this computer for the next sign-in. There is no "discard all" in this dialog; a draft is discarded only from its own editor.
+- The personal session uses the HttpOnly cookie and origin-specific session key described in [Personal edition](personal-edition.md#23-opening-the-app). API calls and streams use the current origin.
+- On load the shell reads `GET /api/meta` and `GET /api/current-user`. If it needs a session, it exchanges the launch fragment. A browser without a usable session or handoff sees directions to open the shortcut. A pending legacy password change opens `/password` before the workspace.
+- A later `401 auth.authentication_required` clears cached data and remembers the current path. Draft recovery stays available after the shortcut opens a new session.
+- `403 auth.origin_not_allowed` shows the configured address. When a loopback URL is canonical, the server redirects pages opened at another loopback name on the same port.
+- Closing the session first tries to save drafts. Any drafts that could not be saved are listed so the author can go back or keep them for the next session.
 
 ### 6.4 API client and types
 
@@ -355,19 +354,17 @@ Checked and found sufficient: export and import, the outline tree in one request
 
 ## 8. First-run setup
 
-**Amended 2026-12-14.** Task P2 of `personal-edition.md` removes step 1 (the account), replaces `/login` with the start-password screen, and changes how the launcher opens the browser (a one-time token for a session, in place of the setup token for an account). Sections 3, 6 and 9 of this document change with it. Until P2 is merged, this section describes what is built.
+Enter setup once the owner has a session and `GET /api/current-user` reports `first_run`.
 
-Enter account setup automatically while `meta.setup_required` is true. After account creation, offer step 2 again while there is no key and step 3 again while there is no project, including after a restart. Both remaining steps can be skipped. A resumed flow never creates the account again.
-
-1. **Account.** Interface language (Chinese preselected from the browser), email, display name, password twice (at least 10 characters). The screen explains that the email is only a sign-in name on this machine and that nothing is sent anywhere. Sends `POST /api/setup`.
+1. **Interface language.** Choose English or Simplified Chinese. The browser language supplies the initial choice.
 2. **A model key.** The form and behaviour of section 4.5: choose a preset or "other (OpenAI-compatible)", paste the key, confirm the two models, **Save and test**. Each model's result is shown on its own line. A failed test leaves the key saved and marked "did not pass", with **Replace the key** beside it. A note states where the key is stored, that it is encrypted with the master key on this machine, and what a lost master key means (section 9.4).
 3. **A first project.** Name and writing language (Chinese preselected), then the outline's empty state. "Import a project file" is offered beside it.
 
 Skipping step 2 is allowed: the outline, cards, ideas and export work without a key. The header then shows "no model key yet" until one is added.
 
-**Work that already exists elsewhere.** A database from a source checkout (for example the trial in `server/README.md`) is a different home folder with its own account, and the package does not look for it. The way across is the one the product already has: export each project there as a project file, and import it here. Model keys are entered again; usage history stays behind. The setup's last step and the Chinese user guide say this in two sentences. If the launcher is pointed at an existing database instead, setup is not offered, because an account exists, and the author signs in with it.
+**Work that already exists elsewhere.** An installation in another data folder can export projects as project files. Import them here and add model keys again. To open a legacy database directly, the launcher adopts its administrator as the owner and uses the existing password as the start password.
 
-What still needs a terminal or a file, by design: resetting the admin password (G9, a window that asks one question); editing prices (G6). Neither is on the path of ordinary use.
+The launcher shortcut resets a forgotten start password. Prices are configured in a file.
 
 ## 9. One-command start
 
@@ -449,12 +446,12 @@ Both halves of G11 are required for this section's promise. Until G11 is merged 
 
 - One new setting, `INKSTAGE_PUBLIC_URL`: the address users type. Default for the launcher: `http://127.0.0.1:47600`. Port 8000 is avoided because development tools commonly take it.
 - From it the launcher derives `INKSTAGE_ALLOWED_ORIGINS` (exactly that origin) and `INKSTAGE_COOKIE_SECURE` (true when the scheme is `https`). This closes the backlog note "Allowed origins". Explicit values still win.
-- The server listens on `127.0.0.1` unless told otherwise. Listening on other interfaces is an explicit setting and the launcher prints a warning naming what must be in front of it (TLS, rate limit) — the items already on the deployment checklist.
+- The server listens on `127.0.0.1` by default. Listening beyond loopback requires an explicit public URL and a start password. The launcher prints the TLS and password rate-limit guidance.
 - **If the port is held by another program** the launcher does not pick another silently, because the address would change and with it the allowed origin and the drafts the browser shows (6.7). It asks in its window: "port 47600 is in use by another program. Use 47601 from now on?" On yes it writes the port to `launch.toml` and uses it at every later start, so the address changes once, knowingly, and not from day to day.
-- The web app is served from the same origin as the API. There is no CORS, and the existing `SameSite=Lax`, HttpOnly cookie and the origin check on writes are the whole cross-site defence; the content security policy of G1 is the defence against injected script.
-- `localhost` and `127.0.0.1` are different origins. The launcher always opens the configured one, and the interface explains the mismatch when it meets it (6.3).
+- The web app and API share an origin. The cookie uses `SameSite=Strict` and is paired with an origin-specific key. See [Personal edition](personal-edition.md#22-the-threat-and-what-answers-it) for the request checks.
+- When the launcher uses a loopback name, pages opened on another loopback name at the same port redirect to it.
 
-**Nothing here blocks hosting.** A hosted server sets `INKSTAGE_PUBLIC_URL=https://…`, runs behind a proxy, uses PostgreSQL through `INKSTAGE_DATABASE_URL`, takes its master key from its secret store instead of a file, and configures no setup token. The web app has no address built in. What hosting still needs is already listed elsewhere and unchanged: the login rate limit and lockout redesign, the admin console API, API tokens.
+A hosted service supplies its own identity through the extension interface and opens at its configured public origin. Keep the proxy and database configuration separate from the browser build.
 
 **Development.** Develop screens against the built app served by FastAPI so the API and the frontend share an origin. `pnpm dev` starts Vite for frontend tooling without an API proxy.
 

@@ -1,6 +1,6 @@
 # 在哪里下载 Windows 版？
 
-墨台目前没有公开发布版。是否发布、何时发布，由项目负责人决定。现在可以下载 GitHub 上的项目构建包。下载需要登录 GitHub 账号，构建包通常在 90 天后过期。
+墨台目前没有公开发布版。现在可以下载 GitHub 上的项目构建包。下载需要登录 GitHub，构建包通常在 90 天后过期。解压后双击墨台快捷方式即可打开。
 
 1. 登录 GitHub，打开 [Windows 构建包](https://github.com/winkyme24/inkstage/actions/workflows/windows-package.yml)。
 2. 点开分支标为 **main**、带绿色对勾的一次构建。

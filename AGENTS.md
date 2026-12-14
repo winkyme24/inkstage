@@ -121,7 +121,7 @@ data/                  runtime data (database, uploads). Git-ignored. Never comm
 - **No code path lets one account read another's creative content**, on any edition. If a deployment ever needs compliance review, it will be a separate, off-by-default setting designed in its own task, disclosed in the terms of service and visible to the affected user.
 - Opening the personal edition without sign-in is protected as `personal-edition.md` section 2 says: loopback only, the launcher's one-time token, the session key beside the cookie, host, origin and fetch-metadata checks, safe methods that change nothing, an optional start password, and a required one before listening on any other address. Do not weaken or bypass any of them, including in development conveniences.
 - User accounts are never hard-deleted.
-- **Until tasks P1–P3 of `personal-edition.md` are merged**, the code still has email sign-in, four roles, `config/policy.yaml` and `require(permission)`. They are being removed: build nothing new on them, add no route that uses `require`, and write no `if role == …`.
+- `LocalOwner` is the default identity. The old email sign-in is unmounted. Task P3 removes it, the account commands, four roles, `config/policy.yaml` and `require(permission)`. Build nothing new on them. Only the local identity may consult the legacy administrator field to adopt an existing owner.
 
 ### 5. Audit log and append-only tables
 - The audit log is **append-only**, enforced in the database by triggers on both SQLite and PostgreSQL and by an ORM guard.
