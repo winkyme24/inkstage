@@ -10,6 +10,7 @@ from app.db.models import AssistAdoption
 from app.services.assist.adoption_records import project_adoptions
 from app.services.outline import OutlineStore
 from app.services.projects import project_writer
+from tests.async_wait import wait_with_active_timeout
 from tests.isolation.test_adoption import item_path, make_node, outline_url, proposal
 from tests.isolation.test_adoption_records import Configured, outline_snapshot, records
 from tests.isolation.test_arrange import gap, ordering, piece, run_arrange
@@ -718,7 +719,7 @@ async def test_readoption_waits_for_undo_of_same_item(client, configured, monkey
     monkeypatch.setattr(OutlineStore, "restore_gap", paused_restore)
     async with asyncio.TaskGroup() as group:
         undo_call = group.create_task(client.post(f"{target}/undo"))
-        await asyncio.wait_for(restoring.wait(), timeout=10)
+        await wait_with_active_timeout(restoring.wait(), 10)
         adopt_call = group.create_task(client.post(endpoint, json=body))
         await asyncio.sleep(0)
         continue_undo.set()

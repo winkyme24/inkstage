@@ -82,6 +82,7 @@
 | Return address after session expiry | [Task 097](097-return-path-race.md). |
 | Open the personal edition without sign-in | [Task 098](098-open-without-sign-in.md). |
 | Scene context readers | [Task 099](099-scene-context-readers.md). |
+| Project deletion waits | [Task 100](100-deletion-wait.md). |
 | Frontend and packaging | See the [frontend build order](../design/frontend.md#13-build-order). |
 | Scene workbench | See the [workbench build order](../design/scene-workbench.md#14-build-order). |
 | Novel text and Markdown, T1 | [PR #115](https://github.com/winkyme24/inkstage/pull/115) is in review. |

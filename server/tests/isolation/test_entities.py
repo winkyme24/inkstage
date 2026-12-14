@@ -16,6 +16,7 @@ from app.db.session import make_session_factory
 from app.services.entities import entity_writer, stored_content
 from app.services.entity_data import character_brief
 from tests.accounts.conftest import AccountFactory
+from tests.async_wait import wait_with_active_timeout
 from tests.test_identities import login
 
 from .test_isolation import create_project
@@ -461,7 +462,7 @@ async def test_postgresql_two_sessions_compete_for_one_revision(
                 await store.checked(identifier, 1)
         return int(captured.value.params["current_revision"])
 
-    assert await asyncio.wait_for(asyncio.gather(first(), second()), timeout=10) == [
+    assert await wait_with_active_timeout(asyncio.gather(first(), second()), 10) == [
         2,
         2,
     ]

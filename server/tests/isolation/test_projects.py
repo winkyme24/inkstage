@@ -13,6 +13,7 @@ from app.db.models import Project
 from app.db.session import make_session_factory
 from app.services.projects import project_repository
 from tests.accounts.conftest import AccountFactory
+from tests.async_wait import active_timeout
 from tests.test_identities import login
 
 from .test_isolation import create_project
@@ -37,7 +38,7 @@ async def test_rename_waits_for_the_current_writer(
         ):
             started.set()
 
-    async with asyncio.timeout(10), asyncio.TaskGroup() as tasks:
+    async with active_timeout(10), asyncio.TaskGroup() as tasks:
         # Use an independent writer to exercise SQLite's own lock wait as well
         # as PostgreSQL's row lock.
         async with make_session_factory(engine, immediate=True).begin() as blocker:

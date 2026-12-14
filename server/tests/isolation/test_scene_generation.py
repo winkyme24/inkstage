@@ -23,9 +23,9 @@ from app.services.assist.runs import (
 from app.services.credentials import CredentialRepository
 from app.services.scene_data import ScenePlan
 from app.services.scenes import SceneStore
+from tests.async_wait import active_timeout
 from tests.isolation.test_assist import (
     PREFIX,
-    run_poll_deadline,
     run_timeout_details,
     terminal,
 )
@@ -149,7 +149,7 @@ async def enqueue_scene(
 
 async def see_progress(client, url, position):
     try:
-        async with run_poll_deadline():
+        async with active_timeout(60):
             while True:
                 run = await send(client, "GET", url)
                 assert run["status"] in ("queued", "running")
@@ -525,7 +525,7 @@ async def test_paid_approaches_survive_project_deletion(
         client, project, scene["id"], {}, tool="scene_approaches"
     )
     task = app.state.runner._tasks[UUID(run_url.rsplit("/", 1)[1])]
-    async with asyncio.timeout(10):
+    async with active_timeout(10):
         try:
             await arrived.wait()
             await send(client, "DELETE", f"/api/projects/{project}", status=204)
@@ -543,7 +543,7 @@ async def test_paid_approaches_survive_project_deletion(
                 assert detail["calls"][0]["status"] == "unresolved"
         finally:
             release.set()
-        await task
+        await asyncio.shield(task)
     await send(client, "POST", f"/api/projects/{project}/restore")
     saved = await terminal(client, run_url)
     assert saved["status"] == "interrupted"
@@ -682,8 +682,8 @@ async def test_project_trash_keeps_dispatched_version_on_restore(
         await see_progress(client, url, 1)
         await send(client, "DELETE", project_url, status=204)
         await send(client, "GET", url, status=404)
-        async with asyncio.timeout(10):
-            with pytest.raises(asyncio.CancelledError):
+        with pytest.raises(asyncio.CancelledError):
+            async with active_timeout(10):
                 await asyncio.shield(task)
     finally:
         held.set()
@@ -1037,7 +1037,7 @@ async def test_cancel_while_metering_keeps_the_attempt_and_text(
         client, project, scene["id"], {"direction": "At the bridge."}
     )
     run_id = UUID(url.rsplit("/", 1)[-1])
-    async with asyncio.timeout(10):
+    async with active_timeout(10):
         await started.wait()
         cancellation = asyncio.create_task(app.state.runner.cancel(run_id))
         asyncio.get_running_loop().call_soon(release.set)

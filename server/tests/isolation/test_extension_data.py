@@ -25,6 +25,7 @@ from app.launch_backup import prepare_database
 from app.launch_messages import LaunchError
 from app.main import create_app
 from tests.accounts.conftest import AccountFactory
+from tests.async_wait import wait_with_active_timeout
 from tests.extension_data_sample import (
     COLLECTION,
     ITEM,
@@ -229,7 +230,7 @@ async def test_interrupt_in_deletion_transaction(
         project = await create_project(client)
         collection = RESOURCE.collection.format(project_id=project)
         run = (await client.post(collection)).json()["id"]
-        await asyncio.wait_for(migrated_sample.started.wait(), 2)
+        await wait_with_active_timeout(migrated_sample.started.wait(), 2)
         item = RESOURCE.item.format(project_id=project, identifier=run)
         response = await client.delete(f"/api/projects/{project}")
         if fail:
@@ -238,7 +239,7 @@ async def test_interrupt_in_deletion_transaction(
             assert (await client.get(item)).json()["status"] == "running"
         else:
             assert response.status_code == 204
-            await asyncio.wait_for(migrated_sample.stopped.wait(), 2)
+            await wait_with_active_timeout(migrated_sample.stopped.wait(), 2)
             assert (await client.get(item)).status_code == 404
             assert (
                 await client.post(f"/api/projects/{project}/restore")
