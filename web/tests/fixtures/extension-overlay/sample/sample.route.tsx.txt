@@ -1,9 +1,134 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { createExtensionApi } from "../../api/client";
+import { ApiError } from "../../api/errors";
+import { SESSION_KEY_HEADER } from "../../api/session-key";
+import { useApi } from "../../shell/api-context";
 import { registerNavigation } from "../../shell/navigation";
 import { registerShellRoute } from "../../shell/routes";
+import { registerSignIn } from "../../shell/sign-in";
 
 const path = "/me/x/sample";
 const feature = "sample.read";
+const sessionPath = "/api/auth/sample-session";
+const storageKey = "inkstage:sample-session-key";
+type Account = "first" | "second";
+type Empty = { responses: { 204: { content?: never } } };
+type SamplePaths = {
+  [sessionPath]: {
+    post: {
+      requestBody: { content: { "application/json": { account: Account } } };
+      responses: {
+        200: { content: { "application/json": { session_key: string } } };
+      };
+    };
+    patch: Empty;
+    delete: Empty;
+  };
+};
+
+const signIn: Parameters<typeof registerSignIn>[0] = {
+  Screen: function SampleSignIn({ signedIn }) {
+    const { t } = useTranslation();
+    const api = createExtensionApi<SamplePaths>(useApi());
+    const [error, setError] = useState<string>();
+    const [pending, setPending] = useState(false);
+
+    async function start(account: Account) {
+      setPending(true);
+      setError(undefined);
+      try {
+        const { data } = await api.POST(sessionPath, { body: { account } });
+        if (data && !signedIn(data.session_key)) {
+          setError(t("x-sample:storageError"));
+          await api.DELETE(sessionPath, {
+            headers: { [SESSION_KEY_HEADER]: data.session_key },
+          });
+        }
+      } catch (failure) {
+        if (!(failure instanceof ApiError)) throw failure;
+        setError(failure.message);
+      } finally {
+        setPending(false);
+      }
+    }
+
+    return (
+      <>
+        <h1>{t("x-sample:signIn")}</h1>
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() => void start("first")}
+        >
+          {t("x-sample:first")}
+        </button>
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() => void start("second")}
+        >
+          {t("x-sample:second")}
+        </button>
+        {error && <p role="alert">{error}</p>}
+      </>
+    );
+  },
+  sessionKey: {
+    read: () => {
+      try {
+        return window.sessionStorage.getItem(storageKey);
+      } catch {
+        return null;
+      }
+    },
+    write: (key) => {
+      try {
+        if (key === null) window.sessionStorage.removeItem(storageKey);
+        else window.sessionStorage.setItem(storageKey, key);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  },
+  signOut: {
+    labelKey: "x-sample:signOut",
+    perform: async (api) => {
+      await createExtensionApi<SamplePaths>(api).DELETE(sessionPath);
+    },
+  },
+  Gate: function SampleGate({ user, children, refresh, signOut }) {
+    const { t } = useTranslation();
+    const api = createExtensionApi<SamplePaths>(useApi());
+    const [error, setError] = useState<string>();
+
+    async function finish() {
+      try {
+        await api.PATCH(sessionPath);
+        refresh();
+      } catch (failure) {
+        if (!(failure instanceof ApiError)) throw failure;
+        setError(failure.message);
+      }
+    }
+
+    return user.password_change_required ? (
+      <main id="main" tabIndex={-1}>
+        <h1>{t("x-sample:gate")}</h1>
+        <button type="button" onClick={() => void finish()}>
+          {t("x-sample:completeGate")}
+        </button>
+        {signOut}
+        {error && <p role="alert">{error}</p>}
+      </main>
+    ) : (
+      children
+    );
+  },
+};
+
+registerSignIn(signIn);
 
 function Sample() {
   const { t } = useTranslation();

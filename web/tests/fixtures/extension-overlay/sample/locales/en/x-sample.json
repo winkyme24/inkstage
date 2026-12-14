@@ -1,4 +1,11 @@
 {
   "title": "Sample notebook",
-  "body": "An invented notebook."
+  "body": "An invented notebook.",
+  "signIn": "Sample sign-in",
+  "first": "Open first sample account",
+  "second": "Open second sample account",
+  "signOut": "Sign out of sample",
+  "gate": "Complete the sample step",
+  "completeGate": "Complete step",
+  "storageError": "The sample session could not be stored."
 }

@@ -11492,6 +11492,48 @@
         "summary": "Current User"
       }
     },
+    "/api/current-user/locale": {
+      "put": {
+        "operationId": "change_locale_api_current_user_locale_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocaleChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Locale"
+      }
+    },
+    "/api/current-user/setup-complete": {
+      "post": {
+        "operationId": "complete_setup_api_current_user_setup_complete_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Complete Setup"
+      }
+    },
     "/api/extensions": {
       "get": {
         "operationId": "list_extensions_api_extensions_get",

@@ -9,7 +9,9 @@ import { Field, FormSection } from "../../shared/Fields";
 import { Notice } from "../../shared/Notice";
 import { SavedReceipt, useSavedReceipt } from "../../shared/SavedReceipt";
 import { AccountPage } from "../../shared/ScreenLayout";
+import { saveAccountLocale } from "../../shell/account-preferences";
 import { useApi } from "../../shell/api-context";
+import { registeredSignIn } from "../../shell/sign-in";
 import { useScreenForm } from "./form";
 import { projectListKeys } from "./keys";
 import styles from "./Projects.module.css";
@@ -33,7 +35,7 @@ export function AccountScreen() {
   async function save() {
     if (!dirty) return;
     receipt.clear();
-    await api.PUT("/api/local/settings/locale", { body: { locale: choice } });
+    await saveAccountLocale(api, choice);
     await i18n.changeLanguage(choice);
     receipt.saved();
     selector.current?.focus();
@@ -89,9 +91,11 @@ export function AccountScreen() {
             <SavedReceipt revision={receipt.revision} />
           </FormSection>
         </form>
-        <FormSection title={t("projects:account.security")}>
-          <Link to="/password">{t("auth:passwordSettings")}</Link>
-        </FormSection>
+        {!registeredSignIn() && (
+          <FormSection title={t("projects:account.security")}>
+            <Link to="/password">{t("auth:passwordSettings")}</Link>
+          </FormSection>
+        )}
       </div>
     </AccountPage>
   );
