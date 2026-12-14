@@ -208,10 +208,12 @@ async def test_openapi_cli_exports_named_api_types(
     schema = json.loads(capsys.readouterr().out)
     live = (await client.get("/openapi.json")).json()
     assert {"/api/extensions", "/api/features"} <= schema["paths"].keys()
-    assert live["paths"].keys() == schema["paths"].keys()
-    assert all(
-        live["paths"][path] == operation for path, operation in schema["paths"].items()
-    )
+    assert all(not path.startswith("/api/x/") for path in schema["paths"])
+    assert schema["paths"] == {
+        path: operation
+        for path, operation in live["paths"].items()
+        if not path.startswith("/api/x/")
+    }
     assert all(
         live["components"]["schemas"][name] == component
         for name, component in schema["components"]["schemas"].items()

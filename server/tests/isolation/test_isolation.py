@@ -247,7 +247,7 @@ def assert_route_coverage(app: FastAPI) -> None:
     assert not stale, f"Stale routes: {sorted(stale)}"
 
 
-def test_route_completeness(app: FastAPI) -> None:
+async def test_route_completeness(app: FastAPI, client: AsyncClient) -> None:
     assert_route_coverage(app)
 
 
