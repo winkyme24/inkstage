@@ -13,7 +13,7 @@ from app.db.models import Project
 from app.db.session import make_session_factory
 from app.services.projects import project_repository
 from tests.accounts.conftest import AccountFactory
-from tests.accounts.test_auth import login
+from tests.test_identities import login
 
 from .test_isolation import create_project
 

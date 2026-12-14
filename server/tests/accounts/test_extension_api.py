@@ -42,7 +42,11 @@ async def test_surface_without_extensions(
     for path in ("/api/extensions", "/api/features"):
         assert (await client.get(path)).status_code == 401
     await login(client, (await account_factory()).email)
-    assert (await client.get("/api/extensions")).json() == []
+    assert [
+        item
+        for item in (await client.get("/api/extensions")).json()
+        if item["name"] != "test_identity"
+    ] == []
     assert (await client.get("/api/features")).json() == {}
     assert (await client.post(SAMPLE_PATH)).status_code == 404
 
@@ -54,7 +58,7 @@ async def test_alternate_identity_serves_core_routes(
     other = await account_factory()
     identity = SampleIdentity(user)
     install(monkeypatch, SampleIdentityExtension(identity))
-    assert "/api/auth/login" in app.openapi()["paths"]
+    assert "/api/local/session" in app.openapi()["paths"]
 
     async with app.router.lifespan_context(app):
         async with AsyncClient(
@@ -77,6 +81,8 @@ async def test_alternate_identity_serves_core_routes(
                 "id": str(user.id),
                 "display_name": user.display_name,
                 "locale": "zh-CN",
+                "password_change_required": False,
+                "first_run": False,
             }
             before = identity.lookups
             assert (
@@ -115,12 +121,13 @@ async def test_alternate_identity_serves_core_routes(
                 ("GET", "/api/auth/me"),
                 ("POST", "/api/auth/logout"),
                 ("POST", "/api/auth/password"),
+                ("POST", "/api/local/session"),
             ):
                 assert path not in app.openapi()["paths"]
                 assert (await client.request(method, path)).status_code == 404
             assert (await client.post("/api/auth/sample-session")).status_code == 200
 
-    assert "/api/auth/login" in app.openapi()["paths"]
+    assert "/api/local/session" in app.openapi()["paths"]
     assert "/api/auth/sample-session" not in app.openapi()["paths"]
 
 
@@ -143,7 +150,11 @@ async def test_sample_uses_application_request_checks(
     )
     assert response.status_code == 200
     assert response.json() == {"ok": True}
-    assert (await client.get("/api/extensions")).json() == [
+    assert [
+        item
+        for item in (await client.get("/api/extensions")).json()
+        if item["name"] != "test_identity"
+    ] == [
         {"name": "sample", "features": ["sample.sample"], "stores_project_data": False}
     ]
     assert (await client.get("/api/features")).json() == {

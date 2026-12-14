@@ -36,13 +36,16 @@ class LaunchConfig:
     def set_port(self, port: int) -> None:
         self.port = port
         if not self.public_url_override:
+            old_origin = self.settings.public_origin
             self.settings.public_url = HttpUrl(f"http://{DEFAULT_HOST}:{port}")
             origin = self.settings.public_origin
             assert origin is not None
-            if not self.origins_override:
-                self.settings.allowed_origins = (origin,)
+            self.settings.allowed_origins = tuple(
+                origin if allowed == old_origin else allowed
+                for allowed in self.settings.allowed_origins
+            )
 
-    def export(self, setup_token: str | None = None) -> None:
+    def export(self) -> None:
         settings = self.settings
         assert settings.public_origin and settings.web_dir
         os.environ.update(
@@ -60,10 +63,6 @@ class LaunchConfig:
             os.environ["INKSTAGE_OUTBOUND_PROXY"] = str(settings.outbound_proxy)
         else:
             os.environ.pop("INKSTAGE_OUTBOUND_PROXY", None)
-        if setup_token:
-            os.environ["INKSTAGE_SETUP_TOKEN"] = setup_token
-        else:
-            os.environ.pop("INKSTAGE_SETUP_TOKEN", None)
 
 
 def _layout() -> tuple[Path, Path, Path]:
@@ -196,8 +195,6 @@ def configure(*, load_keys: bool = True, prepare_data: bool = True) -> LaunchCon
             if "cookie_secure" not in explicit:
                 settings.cookie_secure = settings.public_url.scheme == "https"
         settings.docs_enabled = False
-        # The launcher alone generates the per-start token.
-        settings.setup_token = None
         database = sqlite_path(settings)
         if database is not None:
             url = make_url(settings.database_url).set(database=database.as_posix())

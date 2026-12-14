@@ -28,9 +28,9 @@ from app.services.projects import ProjectChildRepository, project_writer
 from app.services.scene_data import ScenePlan, VersionText
 from app.services.scene_versions import SceneVersions
 from app.services.scenes import SceneStore
-from tests.accounts.test_auth import login
 from tests.isolation.test_isolation import create_project
 from tests.isolation.test_manuscript_reader import document, paragraph
+from tests.test_identities import login
 
 
 @pytest.fixture

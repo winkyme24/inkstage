@@ -1,7 +1,9 @@
+import asyncio
 import logging
 from pathlib import Path
 
 import pytest
+import uvicorn
 from httpx import ASGITransport, AsyncClient
 from pydantic import HttpUrl
 from starlette.types import Receive, Scope, Send
@@ -38,6 +40,7 @@ async def test_protection_uses_listener_port_and_configured_proxy_origin(
     (tmp_path / "index.html").write_text("Sample page", encoding="utf-8")
     settings.web_dir = tmp_path
     settings.public_url = HttpUrl("https://inkstage.example")
+    settings.local_network = True
     settings.allowed_origins = ("https://inkstage.example",)
     app = create_app(settings)
 
@@ -68,6 +71,7 @@ async def test_protection_uses_listener_port_and_configured_proxy_origin(
             )
             assert denied.json()["error"]["code"] == "auth.origin_not_allowed"
         settings.public_url = None
+        settings.local_network = False
         assert (await client.get("/")).json()["error"][
             "code"
         ] == "auth.host_not_allowed"
@@ -105,18 +109,45 @@ async def test_origin_and_fetch_metadata_apply_only_to_api(
         ).status_code == 404
 
 
-def test_uvicorn_access_log_omits_query(
+async def test_uvicorn_access_log_omits_query(
     settings: Settings, caplog: pytest.LogCaptureFixture
 ) -> None:
-    create_app(settings)
+    app = create_app(settings)
+    listening = asyncio.Event()
+
+    class Server(uvicorn.Server):
+        async def startup(self, sockets=None) -> None:
+            await super().startup(sockets)
+            listening.set()
+
+    server = Server(
+        uvicorn.Config(app, port=0, lifespan="off", log_config=None, http="h11")
+    )
     with caplog.at_level(logging.INFO, logger="uvicorn.access"):
-        logging.getLogger("uvicorn.access").info(
-            '%s - "%s %s HTTP/%s" %d',
-            "127.0.0.1",
-            "GET",
-            "/api/projects/sample/export?format=bundle&ticket=sample-ticket",
-            "1.1",
-            200,
-        )
-    assert "/api/projects/sample/export HTTP/1.1" in caplog.text
+        task = asyncio.create_task(server.serve())
+        try:
+            async with asyncio.timeout(5):
+                await listening.wait()
+                port = server.servers[0].sockets[0].getsockname()[1]
+                async with AsyncClient(base_url=f"http://127.0.0.1:{port}") as client:
+                    response = await client.get("/api/absent?ticket=sample-ticket")
+                    assert response.status_code == 404
+        finally:
+            server.should_exit = True
+            await task
+    assert "/api/absent HTTP/1.1" in caplog.text
     assert "sample-ticket" not in caplog.text
+
+
+async def test_websocket_denied_before_routing(settings: Settings) -> None:
+    app = create_app(settings)
+    messages = []
+
+    async def receive() -> dict:
+        raise AssertionError("Unexpected receive")
+
+    async def send(message: dict) -> None:
+        messages.append(message)
+
+    await app({"type": "websocket"}, receive, send)
+    assert messages == [{"type": "websocket.close", "code": 1008}]

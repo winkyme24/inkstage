@@ -6,7 +6,6 @@ import pytest
 from app.ai.catalogue import Candidate, Catalogue, load_catalogue
 from app.ai.errors import ContentRefused, OutcomeUnknown
 from app.services.scene_data import PROSE_LIMIT
-from tests.accounts.test_auth import login
 from tests.isolation.test_assist import PREFIX, terminal
 from tests.isolation.test_assist import configured as configured
 from tests.isolation.test_assist import project as create_project
@@ -18,6 +17,7 @@ from tests.isolation.test_scene_generation import (
     see_progress,
     setup,
 )
+from tests.test_identities import login
 
 
 async def draft_scene(client, project, text):

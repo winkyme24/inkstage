@@ -55,7 +55,7 @@ async def test_setup_creates_admin_audits_and_signs_in(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     caplog.set_level(logging.DEBUG)
-    assert (await client.get("/api/meta")).json()["setup_required"] is True
+    assert (await client.get("/api/meta")).json()["network_password"] is False
 
     created = await client.post(
         "/api/setup", json=BODY, headers={"Origin": "http://127.0.0.1:8000"}
@@ -73,7 +73,7 @@ async def test_setup_creates_admin_audits_and_signs_in(
     assert cookie.startswith(f"{COOKIE_NAME}=")
     assert "HttpOnly" in cookie and "SameSite=lax" in cookie and "Path=/" in cookie
     assert (await client.get("/api/auth/me")).json() == created.json()
-    assert (await client.get("/api/meta")).json()["setup_required"] is False
+    assert (await client.get("/api/meta")).json()["network_password"] is False
     repeated = await client.post("/api/setup", json=BODY)
     assert repeated.status_code == 404
     assert repeated.json()["error"]["code"] == "not_found"
@@ -104,7 +104,7 @@ async def test_setup_requires_configured_token(
     client: AsyncClient, settings: Settings
 ) -> None:
     settings.setup_token = None
-    assert (await client.get("/api/meta")).json()["setup_required"] is True
+    assert (await client.get("/api/meta")).json()["network_password"] is False
     response = await client.post("/api/setup", json={})
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "not_found"
@@ -119,7 +119,7 @@ async def test_metadata_does_not_reveal_setup_token_configuration(
     with_token = await client.get("/api/meta")
     assert without_token.status_code == with_token.status_code == 200
     assert without_token.json() == with_token.json()
-    assert with_token.json()["setup_required"] is True
+    assert with_token.json()["network_password"] is False
 
 
 @pytest.mark.parametrize("status", [Status.ACTIVE, Status.DISABLED])
@@ -134,7 +134,7 @@ async def test_setup_unavailable_with_only_a_user(
     user = await account_factory(Role.USER, status=status, must_change=True)
     if status == Status.ACTIVE:
         await login(client, user.email)
-    assert (await client.get("/api/meta")).json()["setup_required"] is False
+    assert (await client.get("/api/meta")).json()["network_password"] is False
     writer = Mock()
     monkeypatch.setattr(app.state, "write_session_factory", writer)
     response = await client.post("/api/setup", json=BODY)
@@ -177,7 +177,7 @@ async def test_rejected_tokens_are_safe_and_never_hash(
     assert rejected.json()["error"]["code"] == code
     hash_password.assert_not_awaited()
     writer.begin.assert_not_called()
-    assert (await client.get("/api/meta")).json()["setup_required"] is True
+    assert (await client.get("/api/meta")).json()["network_password"] is False
     for secret in (token, SETUP_TOKEN, SAMPLE_PASSWORD):
         if secret:
             assert secret not in rejected.text + caplog.text
@@ -239,7 +239,7 @@ async def test_setup_applies_cli_password_validation(
     error = response.json()["error"]
     assert error["code"] == "validation_failed"
     assert error["params"]["errors"][0]["field"] == "body.password"
-    assert (await client.get("/api/meta")).json()["setup_required"] is True
+    assert (await client.get("/api/meta")).json()["network_password"] is False
 
 
 @pytest.mark.parametrize("public_url", [None, "https://inkstage.example"])
@@ -275,7 +275,7 @@ async def test_setup_checks_origin(
         if public_url is None:
             assert same_origin.status_code == 403
             assert same_origin.json()["error"]["code"] == "auth.origin_not_allowed"
-            assert (await client.get("/api/meta")).json()["setup_required"] is True
+            assert (await client.get("/api/meta")).json()["network_password"] is False
         else:
             assert same_origin.status_code == 201
             assert "; Secure" in same_origin.headers["set-cookie"]

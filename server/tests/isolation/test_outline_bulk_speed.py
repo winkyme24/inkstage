@@ -282,7 +282,7 @@ async def test_outline_statement_budget(app, client, configured, size, scene_lin
             }
         ]
         copied = imported.json()["project_id"]
-        response = await client.get(f"/api/projects/{copied}/export?format=bundle")
+        response = await download(client, copied)
         assert response.status_code == 200, response.text
         exported = response.json()
         old_nodes = {row["id"]: row["title"] for row in bundle["outline_nodes"]}

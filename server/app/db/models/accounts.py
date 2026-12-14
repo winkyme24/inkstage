@@ -52,10 +52,18 @@ class User(RecordMixin, Base):
     locale: Mapped[str] = mapped_column(String(16), default="en")
     must_change_password: Mapped[bool] = mapped_column(default=False)
     created_by_id: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))
+    local_installation_id: Mapped[str | None] = mapped_column(String(43))
+    local_onboarded: Mapped[bool] = mapped_column(
+        default=True, server_default=text("true")
+    )
+    local_network_enabled: Mapped[bool] = mapped_column(
+        default=False, server_default=text("false")
+    )
 
 
 class LoginSession(RecordMixin, Base):
     __tablename__ = "sessions"
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), index=True)
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    key_hash: Mapped[str | None] = mapped_column(String(64))
     expires_at: Mapped[datetime] = mapped_column(UTCDateTime())

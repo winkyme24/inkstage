@@ -1,5 +1,6 @@
 import asyncio
 from collections.abc import AsyncIterator, Callable, Iterator
+from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
 from itertools import count
 from pathlib import Path
@@ -12,14 +13,55 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import Column, MetaData, Table
 from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlalchemy.schema import DropTable
+from starlette.types import Receive, Scope, Send
 
 from app.core.config import SERVER_DIR, Settings
 from app.core.crypto import generate_master_key
+from app.core.request_protections import SAFE_METHODS, RequestProtections
+from app.db import session as sessions
 from app.db.base import Base
 from app.db.migrations.runner import Migration, migration_plan
 from app.db.session import make_engine
 from app.extensions.loader import discover_extensions
 from app.main import create_app
+
+# Download tickets are consumed in memory and do not need an exception here.
+_SAFE_WRITE_EXCEPTIONS: frozenset[tuple[str, str]] = frozenset()
+
+
+@pytest.fixture(autouse=True)
+def guard_safe_requests(monkeypatch: pytest.MonkeyPatch) -> None:
+    active: ContextVar[list[str] | None] = ContextVar("safe_http_request", default=None)
+    serve = RequestProtections.__call__
+    write_scope = sessions._write_scope
+
+    async def guarded_request(
+        self: RequestProtections, scope: Scope, receive: Receive, send: Send
+    ) -> None:
+        if scope["type"] != "http" or scope["method"] not in SAFE_METHODS:
+            await serve(self, scope, receive, send)
+            return
+        name = (scope["method"], scope["path"])
+        violations: list[str] = []
+        token = active.set(violations if name not in _SAFE_WRITE_EXCEPTIONS else None)
+        try:
+            await serve(self, scope, receive, send)
+        finally:
+            active.reset(token)
+            # Report the violation even if middleware turned the error into a response.
+            assert not violations, f"{name[0]} {name[1]} opened a write session"
+
+    def guarded_write() -> object:
+        violations = active.get()
+        if violations is not None:
+            violations.append("write session")
+            raise AssertionError(
+                "Write sessions are forbidden during safe HTTP requests"
+            )
+        return write_scope()
+
+    monkeypatch.setattr(RequestProtections, "__call__", guarded_request)
+    monkeypatch.setattr(sessions, "_write_scope", guarded_write)
 
 
 @pytest.fixture

@@ -11,7 +11,7 @@ from app.ai.metering import actions, calls, usage
 from app.ai.types import UNITS
 from app.core.permissions import Role
 from tests.accounts.conftest import AccountFactory
-from tests.accounts.test_auth import login
+from tests.test_identities import login
 
 
 async def record_call(

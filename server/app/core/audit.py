@@ -17,6 +17,11 @@ ACTIONS = frozenset(
         "user.password_reset",
         "audit.listed",
         "credentials.master_keys_rotated",
+        "local.password_set",
+        "local.password_changed",
+        "local.password_removed",
+        "local.password_reset",
+        "local.network_enabled",
     }
 )
 FIELDS = frozenset(
@@ -50,7 +55,7 @@ def safe_details(details: dict[str, object]) -> dict[str, object]:
 
 def record(
     session: AsyncSession,
-    actor: Account | None,
+    actor: Account | UUID | None,
     action: str,
     target_type: str,
     target_id: UUID | None,
@@ -58,11 +63,17 @@ def record(
 ) -> AuditLog:
     if action not in ACTIONS or target_type not in {"user", "audit_log", "credential"}:
         raise ValueError("Unknown audit action or target type")
-    if actor is not None and actor.role == Role.USER:
+    if actor is not None and not isinstance(actor, UUID) and actor.role == Role.USER:
         raise ValueError("Ordinary users cannot perform management actions")
     entry = AuditLog(
-        actor_id=actor.id if actor is not None else None,
-        actor_role=actor.role.value if actor is not None else "system",
+        actor_id=actor
+        if isinstance(actor, UUID)
+        else actor.id
+        if actor is not None
+        else None,
+        actor_role=actor.role.value
+        if actor is not None and not isinstance(actor, UUID)
+        else "system",
         action=action,
         target_type=target_type,
         target_id=target_id,

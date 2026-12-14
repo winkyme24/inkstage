@@ -13,7 +13,7 @@ from app.api import projects
 from app.db.models import Entity, Idea, Project, ProjectRule
 from app.services.assist.runs import AssistService, RunCreate, create_run
 from tests.accounts.conftest import AccountFactory
-from tests.accounts.test_auth import login
+from tests.test_identities import login
 
 from .test_adoption import item_path, make_node, outline_url
 from .test_adoption_records import Configured

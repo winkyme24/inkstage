@@ -31,6 +31,7 @@ class Settings(BaseSettings):
     web_dir: Path | None = None
     docs_enabled: bool = True
     public_url: HttpUrl | None = None
+    local_network: bool = False
     cookie_secure: bool = True
     master_keys: str | None = Field(default=None, repr=False)
     setup_token: str | None = Field(

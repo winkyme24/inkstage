@@ -16,7 +16,6 @@ from app.services.outline import OutlineStore
 from app.services.outline_data import OutlineMove
 from app.services.projects import ProjectChildRepository, project_writer
 from tests.accounts.conftest import AccountFactory
-from tests.accounts.test_auth import login
 from tests.isolation.test_adoption import (
     conflict,
     item_path,
@@ -31,6 +30,7 @@ from tests.isolation.test_enrich_cast import GAP, figure
 from tests.isolation.test_enrich_cast import run_tool as run_figure
 from tests.isolation.test_import_outline import import_result, marker
 from tests.isolation.test_outline_assist_tools import options, run_tool
+from tests.test_identities import login
 
 ADOPTING_TOOLS = (
     "arrange",

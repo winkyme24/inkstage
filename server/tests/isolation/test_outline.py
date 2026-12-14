@@ -18,7 +18,7 @@ from app.services.outline_data import (
     OutlinePatch,
 )
 from tests.accounts.conftest import AccountFactory
-from tests.accounts.test_auth import login
+from tests.test_identities import login
 
 from .test_isolation import create_project
 

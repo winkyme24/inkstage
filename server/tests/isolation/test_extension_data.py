@@ -25,7 +25,6 @@ from app.launch_backup import prepare_database
 from app.launch_messages import LaunchError
 from app.main import create_app
 from tests.accounts.conftest import AccountFactory
-from tests.accounts.test_auth import login
 from tests.extension_data_sample import (
     COLLECTION,
     ITEM,
@@ -50,6 +49,7 @@ from tests.isolation.test_isolation import (
     test_project_children_have_composite_project_key as assert_project_keys,
 )
 from tests.test_extension_loader import TestEntryPoint, install
+from tests.test_identities import download, login
 
 PREFIX = "/api/x/sample"
 VERSION_TABLE = "alembic_version_x_sample"
@@ -264,7 +264,7 @@ async def test_bundle_and_removing_extension(
         collection = RESOURCE.collection.format(project_id=project)
         run = (await client.post(collection)).json()["id"]
         export_path = f"/api/projects/{project}/export?format=bundle"
-        exported = await client.get(export_path)
+        exported = await download(client, export_path)
         assert exported.status_code == 200
         assert exported.json()["format_version"] == 3
         assert run not in exported.text
@@ -289,7 +289,7 @@ async def test_bundle_and_removing_extension(
         ) as client,
     ):
         await login(client, owner.email)
-        standalone_bundle = (await client.get(export_path)).json()
+        standalone_bundle = (await download(client, export_path)).json()
         original_bundle = exported.json()
         assert standalone_bundle.pop("exported_at")
         assert original_bundle.pop("exported_at")

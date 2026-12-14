@@ -43,7 +43,7 @@ from app.services.credentials import CredentialRepository
 from app.services.projects import project_writer
 from app.services.scene_context_data import SCENE_RUN_TOOLS
 from tests.accounts.conftest import AccountFactory
-from tests.accounts.test_auth import login
+from tests.test_identities import login
 
 PREFIX = "/api/projects/{project_id}/assist/runs"
 ADOPTIONS = "/api/projects/{project_id}/assist/adoptions"

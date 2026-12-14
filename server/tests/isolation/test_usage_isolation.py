@@ -20,7 +20,7 @@ from app.db.models import Action, ModelCall, UsageEvent
 from app.db.session import make_session_factory
 from app.main import create_app
 from tests.accounts.conftest import AccountFactory
-from tests.accounts.test_auth import login
+from tests.test_identities import login
 
 from .test_ai_metering import add_credential
 

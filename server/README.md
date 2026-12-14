@@ -1,6 +1,6 @@
 # Backend development
 
-The backend API: accounts and roles with an append-only audit log, owner-scoped
+The backend API: a local owner with an append-only audit log, owner-scoped
 projects and encrypted model credentials, a model router with usage metering,
 project settings and rules, and characters and world entries with version history.
 The API reference is available at `/docs` of a running server.
@@ -44,9 +44,12 @@ one year. The app shell uses `Cache-Control: no-store`. The web mount sends
 
 `GET /api/meta` is public and remains available during a forced password change.
 It returns the server version, public URL (null if unset), supported locales,
-default locale and `setup_required`. Setup is required while the database has
-zero accounts, counting accounts of every role and status. The response is
-independent of the launcher token configuration.
+default locale and whether the listener uses a start password for network access.
+
+To open the personal edition from source, build the web app in `web/` and run
+`uv run python -m app.launch start` from `server/`. The launcher handles migrations
+and opens the browser. A directly run Uvicorn process is useful for health checks
+and OpenAPI. Use the launcher to obtain a local browser session.
 
 The application uses a single process. Each request database dependency owns one
 transaction, committing on success or rolling back on failure. Routes use
@@ -88,108 +91,43 @@ skipped on SQLite. All shared behavior runs on both. CI runs lint, format,
 strict typing, tests, and migration checks in both
 database jobs on every push and PR.
 
-## Accounts and CLI
+## Local sessions
 
-Apply migrations before creating accounts. The CLI acts as the server operator;
-successful commands record a system audit entry in the same transaction.
-Run `uv run python -m app.cli --help` for the command list.
+The personal edition creates its owner on startup. For an older database, it
+adopts the administrator and retains that password as the start password. The
+launcher reports how many other accounts are still in the database.
 
-```sh
-uv run python -m app.cli create-admin --email admin@example.test
-uv run python -m app.cli create-user --email writer@example.test --role user
-uv run python -m app.cli set-role --email writer@example.test --role operator
-uv run python -m app.cli disable-user --email writer@example.test
-uv run python -m app.cli enable-user --email writer@example.test
-uv run python -m app.cli reset-password --email writer@example.test
-uv run python -m app.cli audit list --limit 50
-```
-
-Create/reset commands prompt for a password without echo. Alternatively use
-`--password-stdin` to read one line from a secure pipe. Passwords are never
-command-line arguments and must have at least 10 characters (maximum 1024).
-`create-user` supports `--display-name` and roles `super_admin`, `operator`,
-or `user`. New accounts use the configured default locale.
-
-Only `create-admin` can create the first admin; a unique partial index prevents
-a second. The admin cannot be disabled, enabled, or demoted. Password reset
-works for all accounts; admin reset remains CLI-only.
-
-Non-admin creation and reset require a password change at next login. Admin
-creation/reset do not set that flag. While the flag is set, authenticated API
-requests may only use `auth/me`, `auth/password`, and `auth/logout`.
-Log out before attempting another login with that cookie.
-
-`audit list` outputs JSON lines, newest first. `--before <entry UUID>` continues
-from a previous entry; `--limit` accepts 1–1000. Listing itself records
-`audit.listed` after reading, so that new entry is not part of its own output.
-Audit details contain IDs and changed field names, never account display names,
-email addresses, passwords, or creative content.
-
-## HTTP authentication
-
-| Endpoint | Input / behavior |
+| Endpoint | Input and behavior |
 | --- | --- |
-| `POST /api/auth/login` | JSON `email`, `password`; sets the session cookie |
-| `GET /api/auth/me` | Safe profile, including role and password-change flag |
-| `GET /api/current-user` | The selected identity's current user ID, display name and locale |
-| `POST /api/auth/password` | JSON `current_password`, `new_password`; keeps only this session |
-| `POST /api/auth/logout` | Revokes this session and clears its cookie |
-| `PATCH /api/me` | Optional `display_name` and `locale`; role/status fields are rejected |
+| `POST /api/local/session` | Exchanges a launcher token for an installation cookie and a session key, or a password challenge |
+| `POST /api/local/session/password` | Checks the start password and completes the local challenge. A network listener uses the password alone |
+| `GET /api/current-user` | Reports the current user, language and first-run state |
+| `PUT /api/local/password` | Sets, changes or removes the start password and ends other sessions |
+| `DELETE /api/local/session` | Ends the current session |
 
-The cookie contains a random 256-bit token. Only its SHA-256 digest is stored.
-Cookies are HttpOnly and SameSite=Lax, lasting 30 days unless configured otherwise.
-Set `INKSTAGE_PUBLIC_URL` to the HTTP or HTTPS origin users open in their browser,
-for example `http://127.0.0.1:8000` for local Swagger or `https://inkstage.example`
-behind a TLS proxy. This setting adds exactly that origin to the default write
-allowlist and sets the cookie Secure flag according to the scheme.
-`localhost` and `127.0.0.1` are different origins.
+The HttpOnly cookie uses SameSite=Strict and includes an installation identifier.
+Send its accompanying key as `X-Inkstage-Session-Key`. The server stores digests
+of both values. The launcher sends its token in a browser URL fragment. On a
+second start it authenticates the request and response using separate HMAC
+proofs and the private key in the launcher lock file.
 
-Explicit values in `INKSTAGE_ALLOWED_ORIGINS` (a JSON list of exact origins) and
-`INKSTAGE_COOKIE_SECURE` override their derived values independently. Without a
-public URL or explicit overrides, cookies are Secure and the write allowlist is
-empty. API clients must send an allowed `Origin` for methods other than GET,
-HEAD and OPTIONS. API requests with `Sec-Fetch-Site: cross-site` are refused.
-The development web build and the API share FastAPI's origin.
+Set `INKSTAGE_PUBLIC_URL` explicitly and set a start password before the launcher
+can listen beyond loopback. Use TLS, preserve the public Host header and rate-limit
+password attempts at the proxy. The app derives the write Origin allowlist and
+Secure cookie setting from the public URL. GET, HEAD and OPTIONS are read-only.
+Cross-site API requests and WebSockets are refused. Loopback page aliases redirect
+to the canonical origin when the launcher uses a loopback URL.
 
-The server accepts `Host` values for `127.0.0.1`, `localhost` or `[::1]` on
-its listener port, and for the hostname and port in `INKSTAGE_PUBLIC_URL`.
-A reverse proxy must preserve the public `Host`, including a nondefault port.
-Set a public URL explicitly before listening beyond loopback. The launcher refuses
-to start without it, and a directly run ASGI server refuses requests on
-non-loopback addresses without it.
-
-Project and scene browser downloads use a signed-in POST to
+Project and scene browser downloads use a keyed POST to
 `/api/projects/{project_id}/export/ticket` followed by a GET with the ticket
-and the session cookie. Each ticket is valid for one export and its exact query
-parameters for up to 60 seconds. Issuing a ninth live ticket for a session
-discards that session's oldest ticket. A HEAD probe leaves the ticket unused.
-A GET spends it before export, so a browser retry needs a new ticket. The screen
-ignores a second click while the first request is pending. A new click after
-that issues a fresh ticket. Uvicorn's access log omits query strings, and proxies
-must also omit them from access and error logs.
+and the session cookie. The ticket lasts 60 seconds and binds the session and
+exact export parameters. The first matching GET consumes it. Uvicorn omits
+query strings from access logs. Configure the same omission in any other
+ASGI server or proxy.
 
-`INKSTAGE_SETUP_TOKEN` is reserved for the launcher. For a first run the
-launcher supplies a fresh token of at least 32 characters in the server process
-environment. Leave this setting unset in hand-written configuration and use
-`create-admin` for a server started directly.
-
-Login and health remain public without a valid cookie; account/profile endpoints
-require a live session and active account. Login failures for unknown email,
-wrong password, disabled account, and lockout use the same error envelope.
-Login and current-password checks share a counter per email. Each verification
-reserves a slot before running. By default, the fifth reservation within
-15 minutes blocks additional checks for 15 minutes unless a check succeeds and
-clears the counter. A wrong current password or a blocked password-change
-attempt returns HTTP 403 with `auth.current_password_incorrect`.
-The counter is process-local, consistent with the single-process deployment.
-
-Password reset, disable, and role changes revoke all sessions. Changing one's
-password revokes all other sessions. No endpoint deletes a user.
-
-`INKSTAGE_POLICY_FILE` defaults to `config/policy.yaml` and is validated at
-startup. Roles and permissions are an allowlist; admin has all known permissions
-implicitly, ordinary users have none, and operators cannot manage peers.
-Policy changes require restart. Model/pricing loaders remain for later tasks.
+Run `uv run python -m app.launch reset-password` to replace a forgotten start
+password. It prompts without echo and ends all owner sessions. The legacy
+account CLI and policy stay in the source until P3.
 
 ## Projects and credentials (Task 003)
 
@@ -245,8 +183,7 @@ To verify with your own provider account:
    To use custom rates, copy `config/pricing.example.yaml` to a separate file,
    enter prices as quoted USD per million units and point `INKSTAGE_PRICING_FILE`
    to that file.
-3. Configure the master key and local browser origin as described above, start
-   the server, then sign in. Add a dedicated test key through
+3. Configure the master key and start through the launcher. Add a dedicated test key through
    `POST /api/me/credentials`. Use `anthropic` for Claude, `openai` for
    OpenAI, or `openai_compatible` with the provider's API base URL.
 4. POST `{"tier":"fast","prompt":"Say hello in one sentence.","max_tokens":32}`
@@ -289,18 +226,12 @@ missing. No prompt or model output is stored in the metering tables.
    程序随附的 `config/pricing.yaml` 包含预设型号的价格。若要使用自定义价格，
    可将 `config/pricing.example.yaml` 另存为新文件，填入对应型号的价格，
    再将 `INKSTAGE_PRICING_FILE` 指向该文件。
-3. 运行 `uv run alembic upgrade head`，再运行
-   `uv run python -m app.cli create-user --email writer@example.test --role user`。
-   换成自己的邮箱，按提示输入初始密码。用
-   `uv run uvicorn app.main:app --host 127.0.0.1` 启动服务器，保持该终端开着。
-4. 在浏览器打开 <http://127.0.0.1:8000/docs>。展开 `POST /api/auth/login`，
-   点击 **Try it out**，填邮箱和初始密码，点击 **Execute**。首次登录后用
-   `POST /api/auth/password` 提交 `current_password` 和 `new_password`。
-   再展开 `POST /api/me/credentials`，填 `provider`、`label` 和 `key`。
-   如果用 `openai_compatible`，同时填模型服务的 `base_url`，并在模型配置
-   里使用对应的提供方和模型 ID。
+3. 在 `web/` 运行 `pnpm install --frozen-lockfile` 和 `pnpm build`。回到
+   `server/`，用 `uv run python -m app.launch start` 启动墨台，保留启动窗口。
+4. 在浏览器中选择界面语言，添加模型密钥并创建项目。选兼容 OpenAI 的服务时，
+   也要填写服务地址和模型。
 5. 在另一个终端进入 `server/`，运行 `uv run python scripts/trial.py`。
-   按中文提示登录、选项目、选 UTF-8 大纲文件，确认切分后再采纳。随后按脉络树
+   按中文提示选项目、选 UTF-8 大纲文件，确认切分后再采纳。随后按脉络树
    的编号运行工具，给每条方案选「会留 / 不会留 / 错的」，也可以采纳中意的方案。
    大纲上限是 30,000 字符。等待答复时按 Ctrl-C 会请求取消本次运行。
 6. 汇总默认放在个人目录的 `~/inkstage-trial/` 下。想换目录就加

@@ -24,12 +24,12 @@ from app.core.config import SERVER_DIR
 from app.db.models import AssistAdoption, AssistItem, Idea, OutlineNode
 from app.services.outline import POSITION_GAP
 from tests.accounts.conftest import AccountFactory
-from tests.accounts.test_auth import login
 from tests.isolation.test_adoption import item_path, make_node, proposal
 from tests.isolation.test_adoption_records import Configured
 from tests.isolation.test_adoption_undo import detail_url, post_adoption, undo
 from tests.isolation.test_assist import configured as configured
 from tests.isolation.test_assist import project
+from tests.test_identities import login
 
 
 async def test_0013_adds_and_drops_equivalence_without_changing_saved_runs(

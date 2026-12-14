@@ -73,6 +73,14 @@ MESSAGES = {
         "network_public_url": (
             "Set INKSTAGE_PUBLIC_URL before listening beyond this computer."
         ),
+        "network_password": (
+            "Start Inkstage on this computer and set a start password in Settings "
+            "before listening beyond it."
+        ),
+        "local_owner_missing": "Inkstage could not find the owner of this database.",
+        "hidden_accounts": (
+            "Inkstage opened the owner's work. Other accounts kept: {count}."
+        ),
         "port": "Another program is using port {old}. Use {new} from now on? [y/N] ",
         "port_declined": "Close the program using the port, then start Inkstage again.",
         "bind": "Check INKSTAGE_HOST, INKSTAGE_PORT or launch.toml, then restart.",
@@ -186,18 +194,16 @@ MESSAGES = {
         "restore_ok": "The replacement is in place. The previous files are in {path}.",
         "restore_password_before": (
             "Restoring a copy also restores its passwords. "
-            "If you no longer know the admin password, use {reset} after restoring."
+            "If you no longer know the start password, use {reset} after restoring."
         ),
         "restore_password_after": (
             "The passwords from the copy are active. "
-            "Use {reset} if you need a new admin password."
+            "Use {reset} if you need a new start password."
         ),
-        "no_admin": "There is no administrator account to reset.",
-        "password": "New administrator password: ",
-        "signin_email": "Sign in with {email}.",
+        "password": "New start password: ",
         "password_invalid": "Enter a valid password with at least 10 characters.",
         "password_terminal": "Use a terminal that can accept a hidden password.",
-        "reset_ok": "The administrator password was reset.",
+        "reset_ok": "The start password was reset.",
         "proxy_prompt": (
             "Enter the HTTP or HTTPS address of your trusted proxy "
             "(for example http://127.0.0.1:7890). Enter a blank line to turn "
@@ -214,7 +220,7 @@ MESSAGES = {
         ),
         "proxy_saved": "Saved: {address}. Restart Inkstage to apply it.",
         "proxy_off": "The proxy is turned off. Restart Inkstage to apply it.",
-        "reset_failed": "The administrator password could not be reset.",
+        "reset_failed": "The start password could not be reset.",
     },
     "zh": {
         "help": (
@@ -250,6 +256,9 @@ MESSAGES = {
         "cookies": "登录设置与公开网址不一致，请检查 INKSTAGE_COOKIE_SECURE。",
         "network": "墨台正在监听本机以外的连接。请在前置代理配置 TLS 和登录限流。",
         "network_public_url": "在监听本机以外的连接前，请先设置 INKSTAGE_PUBLIC_URL。",
+        "network_password": "请先在本机的设置中设好启动密码，再允许其他电脑访问。",
+        "local_owner_missing": "找不到这份数据库的主人。",
+        "hidden_accounts": "墨台已打开主人的作品。其余 {count} 个账号仍保留。",
         "port": "端口 {old} 已被占用，若同意以后改用 {new}，请输入 y 并按回车。 ",
         "port_declined": "请关闭占用端口的程序，再启动墨台。",
         "bind": "请检查 launch.toml 或 INKSTAGE_HOST 和 INKSTAGE_PORT 后重试。",
@@ -342,18 +351,16 @@ MESSAGES = {
         "restore_pending": "恢复尚未完成，文件在 {path}。请关闭占用数据的程序后重试。",
         "restore_ok": "恢复完成，可以启动墨台。恢复前的文件保存在 {path}。",
         "restore_password_before": (
-            "密码也会回到备份时的密码。如果忘记了当时的管理员密码，"
+            "启动密码也会回到备份时的密码。如果忘记了当时的启动密码，"
             "恢复后可以运行「{reset}」。"
         ),
         "restore_password_after": (
-            "现在使用备份时的密码。如需重设管理员密码，请运行「{reset}」。"
+            "现在使用备份时的密码。如需重设启动密码，请运行「{reset}」。"
         ),
-        "no_admin": "找不到管理员，请先完成首次设置。",
-        "password": "新的管理员密码：",
-        "signin_email": "请使用 {email} 登录。",
+        "password": "新的启动密码：",
         "password_invalid": "请输入至少 10 个字符的有效密码。",
         "password_terminal": "请使用能够隐藏密码输入的终端。",
-        "reset_ok": "管理员密码已重置。",
+        "reset_ok": "启动密码已重置。",
         "proxy_prompt": (
             "请输入可信代理的 HTTP 或 HTTPS 地址（例如 http://127.0.0.1:7890）。"
             "直接按回车可关闭代理。输入内容不会显示："
@@ -366,7 +373,7 @@ MESSAGES = {
         "proxy_invalid": "这不是有效的代理地址。应类似 http://127.0.0.1:7890，端口后面不要再有内容。",
         "proxy_saved": "已保存：{address}。重启墨台后生效。",
         "proxy_off": "已关闭代理。重启墨台后生效。",
-        "reset_failed": "无法重置管理员密码，请确认数据文件夹正确后重试。",
+        "reset_failed": "无法重置启动密码，请确认数据文件夹正确后重试。",
     },
 }
 

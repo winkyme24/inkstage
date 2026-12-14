@@ -99,42 +99,27 @@ def _set_proxy() -> None:
 
 
 async def _reset(config: LaunchConfig) -> None:
-    from sqlalchemy import select
-
     from app.core.errors import AppError
-    from app.core.permissions import Role
+    from app.core.identity.local import LocalStartupError, prepare_owner, save_password
     from app.core.security import Passwords
-    from app.db.models.accounts import User
     from app.db.session import (
         make_engine,
-        make_session_factory,
         make_write_session_factory,
     )
-    from app.services.accounts import reset_password
 
     settings = config.settings
     assert settings.database_url is not None
     if config.database is not None and not config.database.is_file():
-        raise LaunchError("no_admin")
+        raise LaunchError("local_owner_missing")
     engine = make_engine(settings.database_url)
     try:
-        sessions = make_session_factory(engine)
-        async with sessions() as session:
-            admin = (
-                await session.execute(
-                    select(User.id, User.email).where(User.role == Role.ADMIN)
-                )
-            ).one_or_none()
-        if admin is None:
-            raise LaunchError("no_admin")
-        admin_id, email = admin
-        say("signin_email", email=email)
         password = await asyncio.to_thread(_prompt_password)
+        password_hash = await Passwords(settings).hash(password)
         async with make_write_session_factory(engine).begin() as session:
-            target = await session.scalar(select(User).where(User.id == admin_id))
-            if target is None:
-                raise LaunchError("no_admin")
-            await reset_password(session, Passwords(settings), target, password)
+            owner = await prepare_owner(session, settings.default_locale, create=False)
+            await save_password(session, owner, password_hash, "local.password_reset")
+    except LocalStartupError as exc:
+        raise LaunchError(exc.reason) from None
     except (AppError, SQLAlchemyError):
         raise LaunchError("reset_failed") from None
     finally:

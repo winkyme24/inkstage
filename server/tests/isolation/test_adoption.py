@@ -10,7 +10,6 @@ from app.services.assist.runs import project_runs, run_items
 from app.services.outline import OutlineStore, outline_branches, outline_tree
 from app.services.projects import ProjectChildRepository, project_writer
 from tests.accounts.conftest import AccountFactory
-from tests.accounts.test_auth import login
 from tests.isolation.test_assist import (
     ADOPTIONS,
     ANSWER,
@@ -21,6 +20,7 @@ from tests.isolation.test_assist import (
     terminal,
 )
 from tests.isolation.test_assist import configured as configured
+from tests.test_identities import login
 
 
 def outline_url(project_id: UUID) -> str:

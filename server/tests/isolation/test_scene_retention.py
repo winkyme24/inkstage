@@ -24,6 +24,7 @@ from tests.isolation.test_adoption import make_node
 from tests.isolation.test_adoption_undo import adopt_at
 from tests.isolation.test_assist import configured as configured
 from tests.isolation.test_scenes import generated, writer
+from tests.test_identities import download
 
 
 async def bundle_for(session, project, *, small=False):
@@ -258,7 +259,9 @@ async def test_version_cap_is_reported_on_export_and_checked_on_import(
             scene = await store.create(ScenePlan(title="Test"))
             await versions.save_draft(scene.id, 0, DraftText(text=text))
             await versions.snapshot_draft(scene.id, 1, "kept")
-    response = await client.get(f"/api/projects/{configured[1]}/export?format=bundle")
+    response = await download(
+        client, f"/api/projects/{configured[1]}/export?format=bundle"
+    )
     assert response.status_code == 200
     assert "scene_versions" in response.headers["Inkstage-Import-Exceeds"]
     with pytest.raises(AppError):

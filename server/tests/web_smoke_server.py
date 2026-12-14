@@ -1,47 +1,29 @@
 """Start the application with an isolated SQLite database for browser smoke tests."""
 
-import asyncio
 import os
 import socket
 import sys
-from importlib import import_module
+from hmac import compare_digest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import uvicorn
 from alembic import command
 from alembic.config import Config
+from fastapi import Request
+from sqlalchemy import update
 
-from app.cli import execute, parser
 from app.core.config import SERVER_DIR, Settings
 from app.core.crypto import generate_master_key
+from app.core.errors import AppError
+from app.db.models import User
+from app.db.session import WriteSession
 from tests.adoption_smoke_fixture import WorkbenchSmokeAdapter
-
-
-class SmokeServer(uvicorn.Server):
-    async def startup(self, sockets: list[socket.socket] | None = None) -> None:
-        await super().startup(sockets)
-        if self.started:
-            if "--setup" not in sys.argv:
-                import_module("app.main").app.state.ai.adapters = {
-                    "anthropic": WorkbenchSmokeAdapter(),
-                }
-            label = (
-                "Inkstage setup smoke" if "--setup" in sys.argv else "Inkstage smoke"
-            )
-            print(
-                f"{label} ready at {os.environ['INKSTAGE_PUBLIC_URL']}",
-                flush=True,
-            )
 
 
 def main() -> None:
     setup = "--setup" in sys.argv
-    if setup:
-        token = os.environ["INKSTAGE_SETUP_SMOKE_TOKEN"]
-    else:
-        email = os.environ["INKSTAGE_SMOKE_EMAIL"]
-        password = os.environ["INKSTAGE_SMOKE_PASSWORD"]
+    secret = os.environ["INKSTAGE_SMOKE_HANDOFF_SECRET"]
 
     # Prevent both the application and Alembic from loading deployment settings.
     Settings.model_config["env_file"] = None
@@ -79,33 +61,40 @@ def main() -> None:
         )
         os.environ["INKSTAGE_PRICING_FILE"] = str(pricing)
         if setup:
-            os.environ["INKSTAGE_SETUP_TOKEN"] = token
             # Chromium mocks the compatible service at a loopback address.
             os.environ["INKSTAGE_ALLOW_PRIVATE_BASE_URLS"] = "true"
         command.upgrade(Config(str(SERVER_DIR / "alembic.ini")), "head")
-        if not setup:
-            args = parser().parse_args(["create-admin", "--email", email])
-            asyncio.run(execute(args, Settings(), password))
-            local, domain = email.split("@", 1)
-            for suffix in (
-                "adoption-en",
-                "adoption-zh-cn",
-                "arrange",
-                "book",
-                "help-cards",
-                "scene-revise",
-                "scene-runs-en",
-                "scene-runs-zh-cn",
-                "script",
-            ):
-                fixture_email = f"{local}+{suffix}@{domain}"
-                fixture_args = parser().parse_args(
-                    ["create-user", "--email", fixture_email, "--role", "user"]
+        from app.main import create_app
+
+        app = create_app(Settings(), extensions=())
+
+        @app.post("/api/local/smoke-handoff", include_in_schema=False)
+        async def handoff(request: Request, session: WriteSession) -> dict[str, str]:
+            supplied = request.headers.get("X-Inkstage-Smoke", "")
+            if not compare_digest(supplied.encode(), secret.encode()):
+                raise AppError("not_found", 404)
+            identity = app.state.identity
+            if not setup:
+                await session.execute(
+                    update(User)
+                    .where(User.id == identity.owner_id)
+                    .values(local_onboarded=True)
                 )
-                asyncio.run(execute(fixture_args, Settings(), password))
-        SmokeServer(uvicorn.Config("app.main:app", access_log=False)).run(
-            sockets=[listener]
-        )
+            return {"token": identity.issue_handoff()}
+
+        class SmokeServer(uvicorn.Server):
+            async def startup(self, sockets: list[socket.socket] | None = None) -> None:
+                await super().startup(sockets)
+                if self.started:
+                    if not setup:
+                        app.state.ai.adapters = {"anthropic": WorkbenchSmokeAdapter()}
+                    label = "Inkstage setup smoke" if setup else "Inkstage smoke"
+                    print(
+                        f"{label} ready at {os.environ['INKSTAGE_PUBLIC_URL']}",
+                        flush=True,
+                    )
+
+        SmokeServer(uvicorn.Config(app, access_log=False)).run(sockets=[listener])
 
 
 if __name__ == "__main__":

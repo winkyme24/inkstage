@@ -20,8 +20,11 @@ from uuid import UUID
 
 import httpx
 
+from app.core.identity.local import SESSION_KEY_HEADER
+from app.launch_config import _layout
+from app.launch_server import _read_instance, request_handoff
+
 REPOSITORY = Path(__file__).resolve().parents[2]
-DEFAULT_URL = "http://127.0.0.1:8000"
 ACTIVE = {"queued", "running"}
 RATINGS = ("会留", "不会留", "错的", "未标记")
 OUTLINE_LIMIT = 30_000
@@ -393,28 +396,25 @@ class Trial:
                 message = translated.format_map(error.get("params", {}))
         raise TrialError(f"{message}（{code}）", code)
 
-    async def login(self, email: str, password: str) -> None:
-        user = await self.request(
-            "POST", "/api/auth/login", json={"email": email, "password": password}
+    async def open_session(self, token: str) -> None:
+        session = await self.request(
+            "POST", "/api/local/session", json={"token": token}
         )
-        self.locale = user["locale"]
-        if user["must_change_password"]:
-            raise TrialError("请先在接口文档页面登录并修改初始密码，再运行试用脚本。")
-        cookie = next(
-            (
-                cookie
-                for cookie in self.client.cookies.jar
-                if cookie.name == "inkstage_session"
-            ),
-            None,
-        )
-        if cookie is None:
-            raise TrialError("服务器没有返回登录会话。")
-        if cookie.secure and self.client.base_url.scheme != "https":
-            raise TrialError(
-                "本机 HTTP 登录请设置 INKSTAGE_COOKIE_SECURE=false "
-                "后重启服务器，或使用 HTTPS。"
+        if challenge := session.get("challenge"):
+            password = await asyncio.to_thread(getpass, "启动密码：")
+            session = await self.request(
+                "POST",
+                "/api/local/session/password",
+                json={"challenge": challenge, "password": password},
             )
+        key = session.get("session_key")
+        if not key:
+            raise TrialError("无法打开会话，请重新启动墨台。")
+        self.client.headers[SESSION_KEY_HEADER] = key
+        user = await self.request("GET", "/api/current-user")
+        self.locale = user["locale"]
+        if user.get("password_change_required"):
+            raise TrialError("请先在浏览器中设置新的启动密码，再运行试用脚本。")
 
     async def choose_project(self) -> str:
         projects: list[dict[str, Any]] = []
@@ -608,10 +608,10 @@ class Trial:
             if accepted is not None:
                 await self.adopt(project, run, options[accepted - 1])
 
-    async def session(self) -> None:
+    async def session(self, token: str) -> None:
         print("请把大纲和试用结果留在本机，勿放进代码仓库。")
         print(f"输出目录：{self.directory}")
-        await self.login(*credentials())
+        await self.open_session(token)
         project = await self.choose_project()
         tree = await self.tree(project)
         self.summary = Summary(self.directory)
@@ -651,12 +651,6 @@ class Trial:
                     if isinstance(error, TrialError)
                     else "连接服务器失败，请重试。"
                 )
-
-
-def credentials() -> tuple[str, str]:
-    while not (email := input("电子邮箱：").strip()):
-        print("请输入电子邮箱。")
-    return email, getpass("密码（输入时不会显示）：")
 
 
 def select_node(
@@ -727,7 +721,7 @@ def parser() -> argparse.ArgumentParser:
     options = result.add_argument_group("可选参数")
     options.add_argument("-h", "--help", action="help", help="显示用法并退出")
     options.add_argument(
-        "--server", default=DEFAULT_URL, metavar="地址", help="本机 Inkstage 地址"
+        "--server", metavar="地址", help="本机 Inkstage 地址，默认使用启动器的地址"
     )
     options.add_argument(
         "--out",
@@ -740,11 +734,26 @@ def parser() -> argparse.ArgumentParser:
 
 
 async def execute(args: argparse.Namespace) -> None:
+    config, _, _ = _layout()
+    instance = _read_instance(config / "launch.lock")
+    if instance is None:
+        raise TrialError("请先用启动器打开墨台。")
+    origin = local_url(instance.public_url)
+    if args.server and local_url(args.server) != origin:
+        raise TrialError("请输入启动器显示的墨台地址。")
+
+    def handoff() -> tuple[str | None, str] | None:
+        with httpx.Client(timeout=2, trust_env=False) as client:
+            return request_handoff(instance, client)
+
+    proof = await asyncio.to_thread(handoff)
+    if proof is None or proof[0] is None:
+        raise TrialError("无法从启动器取得会话，请从本机启动墨台。")
     directory = output_directory(args.out)
     async with httpx.AsyncClient(
-        base_url=local_url(args.server), trust_env=False, follow_redirects=False
+        base_url=origin, trust_env=False, follow_redirects=False
     ) as client:
-        await Trial(client, directory).session()
+        await Trial(client, directory).session(proof[0])
 
 
 def main() -> int:
