@@ -12,7 +12,7 @@ from httpx import AsyncClient
 
 from app.ai.catalogue import Candidate, Catalogue
 from app.ai.errors import ProviderUnavailable
-from app.ai.estimate import FRAMING, PlannedCall, bound
+from app.ai.estimate import FRAMING, Expected, PlannedCall, bound
 from app.ai.metering import actions, calls, payer_errors, pending_calls
 from app.ai.payer import ActionOutcome, CallRecord
 from app.ai.providers.fake import FakeAdapter
@@ -147,6 +147,21 @@ def test_utf8_bound_covers_fake_tokenizer() -> None:
                 receipt.input_tokens
                 >= fake_tokens + request_frame + (len(strings) + 1) * message_frame
             )
+
+
+def test_expected_cost_can_be_available_without_a_ceiling() -> None:
+    plan = PlannedCall.of("strong", None, request_for(), Expected(10, 20, 40, 50))
+    pair = bound(
+        plan,
+        "anthropic",
+        "sample",
+        30,
+        {"token_in": "4", "token_out": "20"},
+        bounded_output=False,
+        supports_schema=True,
+    )
+    assert pair.ceiling_nusd is None and pair.output_tokens is None
+    assert pair.expected_nusd == (840_000, 1_080_000)
 
 
 @pytest.mark.parametrize(

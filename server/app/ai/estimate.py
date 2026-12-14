@@ -154,9 +154,9 @@ def bound(
     outputs = min(plan.max_tokens, output_limit)
     ceiling = None
     expected = None
+    input_prices = [price for unit, price in prices.items() if unit != "token_out"]
+    dearest = max(input_prices, key=Decimal, default=None)
     if bounded_output and all(unit in prices for unit in UNITS):
-        input_prices = [prices[unit] for unit in UNITS if unit != "token_out"]
-        dearest = max(input_prices, key=Decimal)
         input_cost = line_cost(inputs, dearest)
         output_cost = line_cost(outputs, prices["token_out"])
         if input_cost is not None and output_cost is not None:
@@ -167,18 +167,25 @@ def bound(
             ceiling = input_cost + output_cost + rounding
             if ceiling > MAX_NUSD:
                 ceiling = None
-        if ceiling is not None and (sample := plan.expected) is not None:
-            low = line_cost(min(inputs, sample.input_low), prices["token_in"])
-            high = line_cost(min(inputs, sample.input_high), dearest)
-            out_low = line_cost(min(outputs, sample.output_low), prices["token_out"])
-            out_high = line_cost(min(outputs, sample.output_high), prices["token_out"])
-            if (
-                low is not None
-                and high is not None
-                and out_low is not None
-                and out_high is not None
-            ):
-                expected = (low + out_low, high + out_high)
+    if (sample := plan.expected) is not None:
+        output_price = prices.get("token_out")
+        low = line_cost(min(inputs, sample.input_low), prices.get("token_in"))
+        high = line_cost(min(inputs, sample.input_high), dearest)
+        out_low = line_cost(
+            min(outputs, sample.output_low) if bounded_output else sample.output_low,
+            output_price,
+        )
+        out_high = line_cost(
+            min(outputs, sample.output_high) if bounded_output else sample.output_high,
+            output_price,
+        )
+        if (
+            low is not None
+            and high is not None
+            and out_low is not None
+            and out_high is not None
+        ):
+            expected = (low + out_low, high + out_high)
     return PairBound(
         provider, model, inputs, outputs if bounded_output else None, ceiling, expected
     )
