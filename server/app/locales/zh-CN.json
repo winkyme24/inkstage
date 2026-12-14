@@ -1,4 +1,5 @@
 {
+  "feature.locked": "此功能当前不可用。",
   "model_presets.grok_same_model": "快速和高质量都使用 Grok 4.7。用量相同时，两者的费用一样。",
   "model_presets.grok_chat": "xAI 已将墨台连接 Grok 的方式标为弃用，尚未公布停止使用的日期。",
   "model_presets.gemini_same_model": "快速和高质量都使用 Gemini Hydrogen。",

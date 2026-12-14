@@ -1,4 +1,5 @@
 {
+  "feature.locked": "This feature is unavailable.",
   "model_presets.grok_same_model": "Both choices use Grok 4.7. The fast and strong rates are the same.",
   "model_presets.grok_chat": "xAI has marked Inkstage's Grok connection for retirement. It hasn't announced an end date.",
   "model_presets.gemini_same_model": "Both choices use Gemini Hydrogen.",
