@@ -32,7 +32,8 @@ type ExportFormat = Literal["markdown", "bundle"]
 
 
 class DownloadTicketInput(BaseModel):
-    query: str = Field(max_length=64 * 1024)
+    # Leave room for a full selection of 5,000 repeated UUID query parameters.
+    query: str = Field(max_length=256 * 1024)
 
 
 class DownloadTicketOutput(BaseModel):

@@ -161,7 +161,8 @@ non-loopback addresses without it.
 Project and scene browser downloads use a signed-in POST to
 `/api/projects/{project_id}/export/ticket` followed by a GET with the ticket
 and the session cookie. Each ticket is valid for one export and its exact query
-parameters for 60 seconds. A HEAD probe is refused without spending the ticket.
+parameters for up to 60 seconds. Issuing a ninth live ticket for a session
+discards that session's oldest ticket. A HEAD probe leaves the ticket unused.
 A GET spends it before export, so a browser retry needs a new ticket. The screen
 ignores a second click while the first request is pending. A new click after
 that issues a fresh ticket. Uvicorn's access log omits query strings, and proxies

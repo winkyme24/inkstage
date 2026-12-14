@@ -1,9 +1,12 @@
 import asyncio
+from urllib.parse import urlencode
+from uuid import UUID
 
 import pytest
 from httpx import AsyncClient
 
 from app.core import download_tickets
+from app.services.bundle_data import BUNDLE_LIST_LIMITS
 
 from .conftest import AccountFactory
 from .test_auth import login
@@ -82,3 +85,21 @@ async def test_ticket_expires_and_session_limit_evicts_oldest(
     assert (
         await client.get(export, params={"format": "bundle", "ticket": tokens[-1]})
     ).status_code == 403
+
+
+async def test_ticket_accepts_a_full_scene_selection(
+    client: AsyncClient, account_factory: AccountFactory
+) -> None:
+    await login(client, (await account_factory()).email)
+    export = await _export_path(client)
+    query = urlencode(
+        [
+            ("format", "markdown"),
+            ("scope", "scenes"),
+            *(
+                ("scene_id", str(UUID(int=index)))
+                for index in range(1, BUNDLE_LIST_LIMITS["scenes"] + 1)
+            ),
+        ]
+    )
+    assert await _ticket(client, export, query)
