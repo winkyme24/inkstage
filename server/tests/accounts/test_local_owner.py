@@ -4,7 +4,7 @@ from uuid import UUID
 
 import pytest
 from fastapi import FastAPI
-from httpx import ASGITransport, AsyncClient
+from httpx import ASGITransport, AsyncClient, Cookies
 from pydantic import HttpUrl
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -325,7 +325,7 @@ async def test_reopening_on_a_new_port_requires_a_new_session(
     settings: Settings, engine: AsyncEngine
 ) -> None:
     origins = (ORIGIN, "http://127.0.0.1:8001")
-    cookies: dict[str, str] = {}
+    cookies = Cookies()
     previous_key: str | None = None
     for origin in origins:
         app = create_app(
@@ -350,4 +350,4 @@ async def test_reopening_on_a_new_port_requires_a_new_session(
             previous_key = await exchange(browser, app)
             assert (await browser.get("/api/current-user")).status_code == 200
             assert len(browser.cookies) == 1
-            cookies = dict(browser.cookies)
+            cookies = browser.cookies
