@@ -209,10 +209,10 @@ it("exchanges the handoff once, chooses a language, skips the key and opens the 
     setupToken: { current: launchToken },
   });
   const author = userEvent.setup();
-  await author.selectOptions(
-    await screen.findByLabelText("Interface language"),
-    "en",
-  );
+  await author.click(await screen.findByRole("radio", { name: "简体中文" }));
+  await screen.findByRole("heading", { name: "欢迎来到墨台" });
+  await author.click(screen.getByRole("radio", { name: "English" }));
+  await screen.findByRole("heading", { name: "Welcome to Inkstage" });
   await author.click(screen.getByRole("button", { name: "Continue" }));
   await author.click(
     await screen.findByRole("button", { name: "Skip for now" }),
@@ -251,7 +251,7 @@ it("returns to the shortcut page when browser storage is unavailable", async () 
     expect(exchange).toHaveBeenCalledOnce();
     expect(discard).toHaveBeenCalledOnce();
     expect(
-      screen.queryByLabelText("Interface language"),
+      screen.queryByRole("radio", { name: "English" }),
     ).not.toBeInTheDocument();
   } finally {
     storage.mockRestore();

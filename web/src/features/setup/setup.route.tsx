@@ -88,8 +88,9 @@ function SetupScreen({ user, finish }: SetupScreenProps) {
         <section className={paper.panel}>
           <div className={paper.intro}>
             <h1 className={styles.heading} ref={title} tabIndex={-1}>
-              {names[step]}
+              {step === "language" ? t("setup:welcome") : names[step]}
             </h1>
+            {step === "language" && <p>{t("setup:welcomeHelp")}</p>}
             {step === "key" && <p>{t("setup:keyIntro")}</p>}
             {step === "project" && !project.data && (
               <p>{t("setup:projectIntro")}</p>
@@ -106,34 +107,42 @@ function SetupScreen({ user, finish }: SetupScreenProps) {
                   if (project.isError) void project.refetch();
                 }}
               />
-            ) : waiting ? (
-              <LoadingState />
             ) : step === "language" ? (
               <form
                 className={styles.fields}
                 onSubmit={form.submit(chooseLanguage)}
               >
-                <select
-                  name="locale"
+                <fieldset
+                  className={styles.languageChoices}
                   aria-label={names.language}
-                  defaultValue={i18n.language === "zh-CN" ? "zh-CN" : "en"}
                 >
-                  <option value="zh-CN" lang="zh-CN">
-                    {t("projects:languages.zh-CN", { lng: "zh-CN" })}
-                  </option>
-                  <option value="en" lang="en">
-                    {t("projects:languages.en", { lng: "en" })}
-                  </option>
-                </select>
+                  {(["zh-CN", "en"] as const).map((locale) => (
+                    <label key={locale} lang={locale}>
+                      <input
+                        type="radio"
+                        name="locale"
+                        value={locale}
+                        checked={i18n.language === locale}
+                        disabled={form.busy}
+                        onChange={() => void i18n.changeLanguage(locale)}
+                      />
+                      {locale === "zh-CN"
+                        ? t("projects:languages.zh-CN", { lng: "zh-CN" })
+                        : t("projects:languages.en", { lng: "en" })}
+                    </label>
+                  ))}
+                </fieldset>
                 {form.error && <p role="alert">{form.error.message}</p>}
                 <button
                   type="submit"
-                  className={styles.primary}
-                  disabled={form.busy}
+                  className={`${styles.primary} ${styles.languageContinue}`}
+                  disabled={form.busy || waiting}
                 >
                   {t("setup:continue")}
                 </button>
               </form>
+            ) : waiting ? (
+              <LoadingState />
             ) : step === "key" ? (
               <KeyStep
                 next={(status) => {

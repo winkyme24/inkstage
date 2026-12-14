@@ -22,7 +22,9 @@ test("starts in an empty installation and creates the first outline node", async
   }
 
   async function chooseInterface(locale: "en" | "zh-CN", heading: string) {
-    await page.getByRole("combobox").selectOption(locale);
+    await page
+      .getByRole("radio", { name: locale === "en" ? "English" : "简体中文" })
+      .check();
     await page.getByRole("button", { name: /^(继续|Continue)$/u }).click();
     await expect(
       page.getByRole("heading", { name: heading, exact: true }),
@@ -50,10 +52,20 @@ test("starts in an empty installation and creates the first outline node", async
     }
   });
   await page.goto(launch);
-  const heading = page.getByRole("heading", { name: "界面语言" });
+  const heading = page.getByRole("heading", { name: "欢迎来到墨台" });
   await expect(heading).toBeFocused();
   await expect(heading).toHaveCSS("outline-style", "none");
-  await expect(page.getByLabel("界面语言")).toBeVisible();
+  await expect(page.getByRole("radio", { name: "简体中文" })).toBeChecked();
+  await page.getByRole("radio", { name: "English" }).check();
+  await expect(
+    page.getByRole("heading", { name: "Welcome to Inkstage" }),
+  ).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  await page.getByRole("radio", { name: "简体中文" }).check();
+  await expect(heading).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "继续", exact: true }),
+  ).toBeEnabled();
   expect(new URL(page.url()).hash).toBe("");
   expect(
     await page.evaluate(

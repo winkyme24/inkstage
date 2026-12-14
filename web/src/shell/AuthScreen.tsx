@@ -60,6 +60,8 @@ export function AuthScreen(props: Props) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<ApiError>();
   const [passwordMismatch, setPasswordMismatch] = useState(false);
+  const [removalNeedsPassword, setRemovalNeedsPassword] = useState(false);
+  const currentPassword = useRef<HTMLInputElement>(null);
   const confirmation = useRef<HTMLInputElement>(null);
   const editing = props.mode === "password" || props.mode === "forced";
   const options = "options" in props ? props.options : undefined;
@@ -112,6 +114,13 @@ export function AuthScreen(props: Props) {
       (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") ===
       "remove";
     const values = new FormData(event.currentTarget);
+    const password = String(values.get("password") ?? "");
+    if (remove && !password) {
+      setError(undefined);
+      setRemovalNeedsPassword(true);
+      currentPassword.current?.focus();
+      return;
+    }
     const newPassword = String(values.get("new_password") ?? "");
     if (
       editing &&
@@ -125,8 +134,8 @@ export function AuthScreen(props: Props) {
     submitting.current = true;
     setPending(true);
     setError(undefined);
+    setRemovalNeedsPassword(false);
     try {
-      const password = String(values.get("password") ?? "");
       if (props.mode === "unlock") await props.submit(password);
       else if (props.mode === "password" || props.mode === "forced")
         await props.submit(password, remove ? null : newPassword);
@@ -146,7 +155,6 @@ export function AuthScreen(props: Props) {
       <section className={styles.panel}>
         <div className={styles.intro}>
           <h1>{heading}</h1>
-          {props.mode === "shortcut" && <p>{t("auth:shortcutHelp")}</p>}
           {props.mode === "unlock" && props.showAdoptedPassword && (
             <p>{t("auth:adoptedPasswordHint")}</p>
           )}
@@ -154,7 +162,12 @@ export function AuthScreen(props: Props) {
           {props.mode === "forced" && <p>{t("auth:replaceStartPassword")}</p>}
           <img className={styles.art} src="/assets/lighthouse.svg" alt="" />
         </div>
-        {props.mode !== "shortcut" && (
+        {props.mode === "shortcut" ? (
+          <div className={styles.shortcutGuide}>
+            <p>{t("auth:shortcutHelp")}</p>
+            <strong>{t("auth:windowsShortcut")}</strong>
+          </div>
+        ) : (
           <form
             ref={form}
             className={styles.form}
@@ -182,20 +195,28 @@ export function AuthScreen(props: Props) {
                     : t("auth:passwordSettings")}
                 </label>
                 <input
+                  ref={currentPassword}
                   id="password"
                   name="password"
                   type="password"
                   autoComplete="current-password"
                   required
-                  aria-invalid={Boolean(fields[currentField])}
+                  onChange={() => setRemovalNeedsPassword(false)}
+                  aria-invalid={
+                    Boolean(fields[currentField]) || removalNeedsPassword
+                  }
                   aria-describedby={
-                    fields[currentField] ? "password-error" : undefined
+                    fields[currentField] || removalNeedsPassword
+                      ? "password-error"
+                      : undefined
                   }
                 />
-                {fields[currentField] && (
+                {(fields[currentField] || removalNeedsPassword) && (
                   <p id="password-error" role="alert">
                     <WarningMark />
-                    {fields[currentField]}
+                    {removalNeedsPassword
+                      ? t("auth:removePasswordNeedsCurrent")
+                      : fields[currentField]}
                   </p>
                 )}
               </>
@@ -259,16 +280,6 @@ export function AuthScreen(props: Props) {
             )}
             <div className={styles.actions}>
               {"signOut" in props && props.signOut}
-              {canRemove && (
-                <button
-                  type="submit"
-                  value="remove"
-                  formNoValidate
-                  disabled={pending}
-                >
-                  {t("auth:removeStartPassword")}
-                </button>
-              )}
               <button
                 type="submit"
                 disabled={
@@ -282,6 +293,17 @@ export function AuthScreen(props: Props) {
                     : t("auth:unlock")}
               </button>
             </div>
+            {canRemove && (
+              <button
+                className={styles.remove}
+                type="submit"
+                value="remove"
+                formNoValidate
+                disabled={pending}
+              >
+                {t("auth:removeStartPassword")}
+              </button>
+            )}
           </form>
         )}
       </section>

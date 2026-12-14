@@ -1,4 +1,6 @@
 {
+  "welcome": "欢迎来到墨台",
+  "welcomeHelp": "请选择界面语言，以后可以在设置中更改。",
   "progress": "首次使用",
   "projectStep": "第一个项目",
   "skipped": "已跳过",

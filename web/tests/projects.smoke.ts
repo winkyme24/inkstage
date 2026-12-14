@@ -136,6 +136,10 @@ test("uses the project and settings screens against the SQLite-backed server", a
   await page.getByRole("button", { name: "Save" }).press("Enter");
   await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
   await expect(page.getByRole("heading", { name: "设置" })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("combobox", { name: "界面语言" })).toHaveValue(
+    "zh-CN",
+  );
   await picture(page, "zh-1920-account");
 
   await page.getByRole("link", { name: "项目", exact: true }).click();
@@ -240,6 +244,11 @@ test("uses the project and settings screens against the SQLite-backed server", a
   await page.goto("/password");
   await changePassword(password, changedPassword);
   await page.goto("/password");
+  await page.getByRole("button", { name: "移除启动密码" }).click();
+  await expect(page.getByRole("alert")).toHaveText(
+    "请输入当前密码，再移除启动密码。",
+  );
+  await expect(page.getByLabel("当前密码")).toBeFocused();
   await changePassword(changedPassword, null);
   await page.getByRole("link", { name: "设置", exact: true }).click();
   await page

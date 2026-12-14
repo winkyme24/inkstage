@@ -24,8 +24,8 @@ try {
 
   step = "create the owner from the launcher URL";
   await page.goto(url);
-  const language = page.getByLabel(/^(Interface language|界面语言)$/u);
-  await language.selectOption("en");
+  await page.getByRole("radio", { name: "English" }).check();
+  await page.getByRole("heading", { name: "Welcome to Inkstage" }).waitFor();
   if (new URL(page.url()).hash) throw new Error("Setup fragment was retained");
   await page.getByRole("button", { name: /^(Continue|继续)$/u }).click();
 
