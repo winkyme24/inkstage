@@ -40,7 +40,9 @@ class RequestProtections:
     def refusal(self, request: Request) -> str | None:
         settings = self.settings
         server_name, server_port = request.scope.get("server") or ("", None)
-        scheme = request.scope["scheme"]
+        scheme = request.scope.get("scheme", "http")
+        if scheme not in _DEFAULT_PORTS:
+            return "auth.host_not_allowed"
         hosts = request.headers.getlist("host")
         host = hosts[0] if len(hosts) == 1 else ""
         public = settings.public_url

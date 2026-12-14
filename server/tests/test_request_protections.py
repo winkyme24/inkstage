@@ -45,6 +45,12 @@ async def test_protection_uses_listener_port_and_configured_proxy_origin(
         await app({**scope, "server": ("0.0.0.0", 8000)}, receive, send)
 
     async with AsyncClient(
+        transport=ASGITransport(app=proxy), base_url="wss://inkstage.example"
+    ) as client:
+        bad_scheme = await client.get("/")
+        assert bad_scheme.json()["error"]["code"] == "auth.host_not_allowed"
+
+    async with AsyncClient(
         transport=ASGITransport(app=proxy), base_url="http://127.0.0.1:8000"
     ) as client:
         for host in (
