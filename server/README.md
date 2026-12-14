@@ -215,11 +215,8 @@ missing. No prompt or model output is stored in the metering tables.
 
 请先安装 Python 3.12 和 uv。以下命令都在仓库的 `server/` 目录执行。
 
-1. 运行 `uv sync --locked`，把 `.env.example` 复制为 `.env`。运行
-   `uv run python -m app.cli generate-master-key`，把生成的密钥填入
-   `.env` 的 `INKSTAGE_MASTER_KEYS`。本机用 HTTP 时，设置
-   `INKSTAGE_PUBLIC_URL=http://127.0.0.1:8000`。若已有
-   `INKSTAGE_COOKIE_SECURE` 或 `INKSTAGE_ALLOWED_ORIGINS`，显式值优先。
+1. 运行 `uv sync --locked`。启动器会配置本机地址和加密钥匙。
+   如果需要自定义模型配置，可把 `.env.example` 复制为 `.env`。
 2. 把 `config/models.example.yaml` 复制为 `config/models.yaml`，把
    `text.fast` 和 `text.strong` 下的占位模型换成你实际能用的模型 ID，删除
    未使用的条目。将 `INKSTAGE_MODELS_FILE` 设为 `config/models.yaml`。

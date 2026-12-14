@@ -60,6 +60,14 @@ test("opens from the shortcut and closes its session", async ({ page }) => {
   await expect(page.getByRole("main")).toHaveCSS("outline-style", "none");
   await expect(await page.request.get("/api/current-user")).toBeOK();
 
+  await page.evaluate(() => localStorage.removeItem("inkstage:session-key"));
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "Open Inkstage from its shortcut" }),
+  ).toBeVisible();
+  await expect(page).toHaveURL(/\/projects$/u);
+  await openSmokeSession(page);
+
   const rejectedPassword = await page.request.put("/api/local/password", {
     data: { new_password: "short" },
   });

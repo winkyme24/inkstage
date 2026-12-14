@@ -220,12 +220,6 @@
       "low": "Low",
       "medium": "Medium"
     },
-    "Role": {
-      "admin": "Administrator",
-      "super_admin": "Super administrator",
-      "operator": "Operator",
-      "user": "User"
-    },
     "RunStatus": {
       "cancelled": "Cancelled",
       "failed": "Failed",

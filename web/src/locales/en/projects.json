@@ -43,10 +43,8 @@
   },
   "account": {
     "title": "Settings",
-    "displayName": "Signed in as {{name}}",
     "language": "Interface language",
-    "security": "Password",
-    "noDisplayName": "No display name has been set."
+    "security": "Password"
   },
   "title": "Project list",
   "navigation": "Projects",

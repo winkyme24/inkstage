@@ -187,7 +187,7 @@ describe("shell session and route guards", () => {
       await accessible(container);
       await reopen();
       expect(
-        await screen.findByRole("navigation", { name: "Account navigation" }),
+        await screen.findByRole("navigation", { name: "Workspace navigation" }),
       ).toBeVisible();
       expect(observed.path).toBe("/projects?view=all#list");
       await accessible(container);
@@ -717,6 +717,6 @@ it("renders registered project links in the header beside account navigation", a
     within(projectNav).getByRole("link", { name: "Inkstage" }),
   ).toHaveAttribute("aria-current", "page");
   expect(
-    header.getByRole("navigation", { name: "Account navigation" }),
+    header.getByRole("navigation", { name: "Workspace navigation" }),
   ).toBeVisible();
 });

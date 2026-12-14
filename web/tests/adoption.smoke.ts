@@ -70,7 +70,7 @@ for (const locale of ["zh-CN", "en"] as const) {
     const profile = await page.request.put("/api/local/settings/locale", {
       data: { locale },
     });
-    expect(profile.status()).toBe(200);
+    expect(profile.status()).toBe(204);
     const credential = await page.request.post("/api/me/credentials", {
       data: {
         provider: "anthropic",

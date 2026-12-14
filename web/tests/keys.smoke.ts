@@ -95,6 +95,13 @@ for (const sample of [
         data: { locale: sample.locale },
       }),
     ).toBeOK();
+    const previous = await page.request.get("/api/me/credentials?limit=100");
+    await expect(previous).toBeOK();
+    for (const key of await previous.json()) {
+      await expect(
+        await page.request.delete(`/api/me/credentials/${key.id}`),
+      ).toBeOK();
+    }
     await page.goto("/me/keys");
     await expect(
       page.getByRole("heading", { name: sample.title, level: 1, exact: true }),

@@ -84,6 +84,13 @@ export const server = setupServer(
   http.get(url("/api/current-user"), () =>
     error(401, "auth.authentication_required"),
   ),
+  http.get(url("/api/local/settings"), () =>
+    HttpResponse.json({
+      password_set: false,
+      password_change_required: false,
+      network_enabled: false,
+    }),
+  ),
 );
 
 export function useTestServer() {

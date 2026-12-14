@@ -43,10 +43,8 @@
   },
   "account": {
     "title": "设置",
-    "displayName": "当前账号为「{{name}}」",
     "language": "界面语言",
-    "security": "密码",
-    "noDisplayName": "尚未设置显示名称。"
+    "security": "密码"
   },
   "title": "项目列表",
   "navigation": "项目",

@@ -15,7 +15,6 @@ const dynamicTargets = new Map([
   ["shell/App.tsx", new Set(["address.href"])],
   ["features/book/book-data.ts", new Set(["url"])],
   ["features/manuscript-import/ImportReport.tsx", new Set(["url"])],
-  ["features/projects/ProjectsScreen.tsx", new Set(["url"])],
 ]);
 
 test("native browser requests to the API use the ticketed download helper", () => {
