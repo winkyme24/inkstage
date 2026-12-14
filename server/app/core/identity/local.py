@@ -15,13 +15,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette._utils import get_route_path
 
 from app.core import audit
-from app.core.auth import CurrentUser
+from app.core.auth import CurrentUser, LocaleChange, mark_onboarded, set_locale
 from app.core.config import Settings
 from app.core.download_tickets import DownloadTickets
 from app.core.errors import AppError
 from app.core.permissions import Role
 from app.core.security import LoginThrottle, Passwords, token_digest
-from app.core.user_preferences import LocaleChange, mark_onboarded, set_locale
 from app.core.user_text import reject_controls
 from app.db.base import utc_now
 from app.db.models.accounts import LoginSession, Status, User

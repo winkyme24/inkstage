@@ -3,9 +3,8 @@ from uuid import UUID
 from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel, ConfigDict
 
-from app.core.auth import CurrentUser
+from app.core.auth import CurrentUser, LocaleChange, mark_onboarded, set_locale
 from app.core.config import Locale
-from app.core.user_preferences import LocaleChange, mark_onboarded, set_locale
 from app.db.session import WriteSession
 
 router = APIRouter()
