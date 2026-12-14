@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import AsyncIterator, Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from itertools import count
@@ -8,12 +9,16 @@ from alembic import command
 from alembic.config import Config
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import Column
+from sqlalchemy import Column, MetaData, Table
 from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.schema import DropTable
 
 from app.core.config import SERVER_DIR, Settings
 from app.core.crypto import generate_master_key
+from app.db.base import Base
+from app.db.migrations.runner import Migration, migration_plan
 from app.db.session import make_engine
+from app.extensions.loader import discover_extensions
 from app.main import create_app
 
 
@@ -43,6 +48,20 @@ def migrate(database_url: str, data_dir: Path, *, upgrade: bool) -> None:
             command.downgrade(config, "base")
 
 
+async def remove_extension_schema(url: str, migrations: tuple[Migration, ...]) -> None:
+    engine = make_engine(url)
+    try:
+        async with engine.begin() as connection:
+            for table in reversed(Base.metadata.sorted_tables):
+                if table.name.startswith("x_"):
+                    await connection.execute(DropTable(table, if_exists=True))
+            for item in migrations:
+                version = Table(item.version_table, MetaData())
+                await connection.execute(DropTable(version, if_exists=True))
+    finally:
+        await engine.dispose()
+
+
 @pytest.fixture(scope="session")
 def migrated_account_db(
     tmp_path_factory: pytest.TempPathFactory,
@@ -52,10 +71,20 @@ def migrated_account_db(
     template = None if test_url else directory / "template.db"
     url = test_url or f"sqlite+aiosqlite:///{(directory / 'template.db').as_posix()}"
     migrate(url, directory, upgrade=True)
+    installed = discover_extensions()
+    migrations = (
+        migration_plan(Settings(database_url=url, data_dir=directory), installed)[1:]
+        if installed
+        else ()
+    )
     try:
+        for item in migrations:
+            item.upgrade()
         yield template
     finally:
         if test_url:
+            if migrations:
+                asyncio.run(remove_extension_schema(test_url, migrations))
             migrate(test_url, directory, upgrade=False)
 
 

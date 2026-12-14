@@ -30,6 +30,7 @@ from starlette.types import Message, Receive, Scope, Send
 from app.api.meta import VERSION
 from app.core.config import Settings
 from app.db.session import make_engine, make_session_factory
+from app.extensions.loader import LoadedExtension
 from app.launch_backup import prepare_database, prune
 from app.launch_config import LaunchConfig, save_port
 from app.launch_files import open_guard, open_private, try_lock, write_private
@@ -270,6 +271,7 @@ async def _serve(
     path: Path,
     instance: Instance,
     no_browser: bool,
+    extensions: tuple[LoadedExtension, ...],
 ) -> None:
     from app.main import create_app
 
@@ -277,7 +279,7 @@ async def _serve(
         update={"setup_token": os.environ.get("INKSTAGE_SETUP_TOKEN")}
     )
     _clear_browser_secrets()
-    application = create_app(settings)
+    application = create_app(settings, extensions=extensions)
 
     async def handle(scope: Scope, receive: Receive, send: Send) -> None:
         if (
@@ -507,7 +509,7 @@ def start(
                 say("origins")
             if settings.cookie_secure != (settings.public_url.scheme == "https"):
                 say("cookies")
-            prepare_database(
+            extensions = prepare_database(
                 settings,
                 config.database,
                 initialize=config.load_keys,
@@ -535,5 +537,7 @@ def start(
                 build_id,
             )
             with suppress(KeyboardInterrupt):
-                asyncio.run(_serve(config, listener, path, instance, no_browser))
+                asyncio.run(
+                    _serve(config, listener, path, instance, no_browser, extensions)
+                )
     return 0

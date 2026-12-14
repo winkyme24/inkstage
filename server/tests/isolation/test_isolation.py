@@ -1,4 +1,4 @@
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Iterable
 from dataclasses import dataclass
 from uuid import UUID, uuid4
 
@@ -44,6 +44,7 @@ from app.services.projects import project_children, project_repository
 from tests.accounts.conftest import AccountFactory
 from tests.accounts.test_auth import login
 
+from .registry import Resource, extension_contributions
 from .test_assist import ASSIST_REGISTRY, ASSIST_ROUTES
 from .test_usage_isolation import METERING_REGISTRY, METERING_ROUTES
 
@@ -51,31 +52,6 @@ PROJECT_BODY = {"name": "Sample project", "writing_language": "zh-Hans"}
 RULE_BODY = {"text": "Accept sample exception", "applies_to": "setting"}
 SETTINGS_PATH = "/api/projects/{project_id}/settings"
 WRITING_PATH = "/api/projects/{project_id}/writing"
-
-
-@dataclass(frozen=True)
-class Resource:
-    collection: str
-    item: str
-    create_body: dict[str, object]
-    changes: dict[str, object]
-    item_methods: tuple[str, ...] = ("PATCH", "DELETE")
-    parent: Callable[[AsyncClient], Awaitable[UUID]] | None = None
-    extra_reads: tuple[str, ...] = ()
-    collection_key: str | None = None
-    collection_posts: tuple[tuple[str, dict[str, object]], ...] = ()
-    item_posts: tuple[tuple[str, dict[str, object]], ...] = ()
-    delete_params: dict[str, int] | None = None
-
-    @property
-    def routes(self) -> set[tuple[str, str]]:
-        return {
-            ("GET", self.collection),
-            ("POST", self.collection),
-            *((method, self.item) for method in self.item_methods),
-            *(("GET", path) for path in self.extra_reads),
-            *(("POST", path) for path, _ in self.collection_posts + self.item_posts),
-        }
 
 
 async def create_project(client: AsyncClient) -> UUID:
@@ -257,11 +233,13 @@ def assert_route_coverage(app: FastAPI) -> None:
         | {("GET", SETTINGS_PATH), ("PUT", SETTINGS_PATH)}
         | {("GET", WRITING_PATH), ("PUT", WRITING_PATH)}
     )
-    for resource in REGISTRY.values():
+    contributions = extension_contributions()
+    for resource in (*REGISTRY.values(), *contributions.resources.values()):
         covered.update(resource.routes)
     for history in HISTORY_REGISTRY.values():
         covered.update(history.routes)
-    exempt = ROUTE_ALLOW_LIST.keys()
+    assert not ROUTE_ALLOW_LIST.keys() & contributions.route_allow_list.keys()
+    exempt = ROUTE_ALLOW_LIST.keys() | contributions.route_allow_list.keys()
     assert not covered & exempt, "Isolation-covered routes must not be exempt"
     uncovered = actual - covered - exempt
     assert not uncovered, f"Uncovered routes: {sorted(uncovered)}"
@@ -273,7 +251,9 @@ def test_route_completeness(app: FastAPI) -> None:
     assert_route_coverage(app)
 
 
-def test_route_completeness_detects_unregistered_route(app: FastAPI) -> None:
+async def test_route_completeness_detects_unregistered_route(
+    app: FastAPI, client: AsyncClient
+) -> None:
     router = APIRouter()
 
     @router.get("/hidden", include_in_schema=False)
@@ -309,6 +289,7 @@ def test_isolation_registry_covers_all_owned_models() -> None:
     assert (
         owned
         == set(REGISTRY)
+        | set(extension_contributions().resources)
         | set(METERING_REGISTRY)
         | set(HISTORY_REGISTRY)
         | ASSIST_REGISTRY
@@ -366,6 +347,15 @@ async def test_cross_owner_isolation(
     client: AsyncClient,
     account_factory: AccountFactory,
 ) -> None:
+    await assert_cross_owner_isolation(resource, other_role, client, account_factory)
+
+
+async def assert_cross_owner_isolation(
+    resource: Resource,
+    other_role: Role,
+    client: AsyncClient,
+    account_factory: AccountFactory,
+) -> None:
     async def items(path: str) -> list[dict[str, object]]:
         response = await client.get(path)
         assert response.status_code == 200
@@ -381,7 +371,7 @@ async def test_cross_owner_isolation(
     parent_id = await resource.parent(client) if resource.parent else None
     collection = resource.collection.format(project_id=parent_id)
     created = await client.post(collection, json=resource.create_body)
-    assert created.status_code == 201, created.text
+    assert created.status_code == resource.create_status, created.text
     identifier = created.json()["id"]
     assert (await items(collection))[0]["id"] == identifier
 
@@ -500,6 +490,18 @@ async def test_owner_guard(
             await session.execute(select(Project))
         with pytest.raises(ValueError, match="requires a reason"), unscoped(" "):
             pytest.fail("Blank scope bypass reason was accepted")
+
+
+async def assert_extension_guards(engine: AsyncEngine) -> None:
+    async with make_session_factory(engine)() as session:
+        for model in extension_contributions().resources:
+            for statement in (select(model), update(model), delete(model)):
+                with pytest.raises(RuntimeError, match="requires an owner scope"):
+                    await session.execute(statement)
+
+
+async def test_extension_owner_guards(engine: AsyncEngine) -> None:
+    await assert_extension_guards(engine)
 
 
 async def test_owned_flush_insert_is_rejected(
