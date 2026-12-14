@@ -213,16 +213,17 @@ export function AuthScreen(props: Props) {
                   onChange={() => setPasswordMismatch(false)}
                   aria-describedby={
                     fields.new_password
-                      ? "new-password-hint new-password-error"
+                      ? "new-password-error"
                       : "new-password-hint"
                   }
                 />
-                <p id="new-password-hint">{t("auth:newPasswordTooShort")}</p>
-                {fields.new_password && (
+                {fields.new_password ? (
                   <p id="new-password-error" role="alert">
                     <WarningMark />
                     {fields.new_password}
                   </p>
+                ) : (
+                  <p id="new-password-hint">{t("auth:newPasswordTooShort")}</p>
                 )}
                 <label htmlFor="confirm_password">
                   {t("auth:confirmPassword")}

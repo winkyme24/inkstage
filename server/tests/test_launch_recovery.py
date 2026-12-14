@@ -190,8 +190,8 @@ def test_completed_setup_guards_missing_database_even_without_a_copy(
     assert f"The folder {absent} was not found." in wrong_folder.stdout
     restored = _run("restore", script=interactive, answer=f"{moved}\ny\n")
     assert restored.returncode == 0 and "replacement is in place" in restored.stdout
-    assert "Restoring a copy also restores its passwords" in restored.stdout
-    assert "The passwords from the copy are active" in restored.stdout
+    assert "Restoring a copy also brings back the start password" in restored.stdout
+    assert "The start password from the day of the backup is active again" in restored.stdout
     assert "python -m app.launch reset-password" in restored.stdout
     marker.unlink()  # A prior launcher did not write a setup record.
     with _running(home, public, "--no-browser"):
