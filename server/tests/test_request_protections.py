@@ -1,12 +1,15 @@
 import asyncio
 import logging
 from pathlib import Path
+from unittest.mock import Mock
 
+import h11
 import pytest
-import uvicorn
 from httpx import ASGITransport, AsyncClient
 from pydantic import HttpUrl
 from starlette.types import Receive, Scope, Send
+from uvicorn.protocols.http.flow_control import FlowControl
+from uvicorn.protocols.http.h11_impl import RequestResponseCycle
 
 from app.core.config import Settings
 from app.main import create_app
@@ -113,28 +116,42 @@ async def test_uvicorn_access_log_omits_query(
     settings: Settings, caplog: pytest.LogCaptureFixture
 ) -> None:
     app = create_app(settings)
-    listening = asyncio.Event()
-
-    class Server(uvicorn.Server):
-        async def startup(self, sockets=None) -> None:
-            await super().startup(sockets)
-            listening.set()
-
-    server = Server(
-        uvicorn.Config(app, port=0, lifespan="off", log_config=None, http="h11")
+    connection = h11.Connection(h11.SERVER)
+    path = b"/api/absent"
+    query = b"ticket=sample-ticket"
+    connection.receive_data(
+        b"GET " + path + b"?" + query + b" HTTP/1.1\r\nHost: 127.0.0.1:8000\r\n\r\n"
+    )
+    parsed = connection.next_event()
+    assert isinstance(parsed, h11.Request)
+    protocol = Mock(spec=asyncio.Transport)
+    cycle = RequestResponseCycle(
+        scope={
+            "type": "http",
+            "asgi": {"version": "3.0", "spec_version": "2.3"},
+            "http_version": "1.1",
+            "method": "GET",
+            "scheme": "http",
+            "path": path.decode(),
+            "raw_path": path,
+            "query_string": query,
+            "root_path": "",
+            "headers": list(parsed.headers),
+            "server": ("127.0.0.1", 8000),
+            "client": ("127.0.0.1", 8001),
+        },
+        conn=connection,
+        transport=protocol,
+        flow=FlowControl(protocol),
+        logger=logging.getLogger("uvicorn.error"),
+        access_logger=logging.getLogger("uvicorn.access"),
+        access_log=True,
+        default_headers=[],
+        message_event=asyncio.Event(),
+        on_response=lambda: None,
     )
     with caplog.at_level(logging.INFO, logger="uvicorn.access"):
-        task = asyncio.create_task(server.serve())
-        try:
-            async with asyncio.timeout(5):
-                await listening.wait()
-                port = server.servers[0].sockets[0].getsockname()[1]
-                async with AsyncClient(base_url=f"http://127.0.0.1:{port}") as client:
-                    response = await client.get("/api/absent?ticket=sample-ticket")
-                    assert response.status_code == 404
-        finally:
-            server.should_exit = True
-            await task
+        await cycle.run_asgi(app)
     assert "/api/absent HTTP/1.1" in caplog.text
     assert "sample-ticket" not in caplog.text
 

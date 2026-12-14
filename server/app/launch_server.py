@@ -141,12 +141,16 @@ def request_handoff(
 ) -> tuple[str | None, str] | None:
     challenge = secrets.token_urlsafe()
     try:
-        response = client.post(
-            f"{instance.probe_url}{_HANDOFF_PATH}",
-            headers={
-                _CHALLENGE: challenge,
-                _PROOF: _proof(instance.proof_key, f"request:{challenge}"),
-            },
+        response = client.send(
+            httpx.Request(
+                "POST",
+                f"{instance.probe_url}{_HANDOFF_PATH}",
+                headers={
+                    _CHALLENGE: challenge,
+                    _PROOF: _proof(instance.proof_key, f"request:{challenge}"),
+                },
+            ),
+            follow_redirects=False,
         )
         if response.status_code != 200:
             return None

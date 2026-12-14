@@ -514,7 +514,9 @@ it("sign-out lists project settings still waiting for the author's save", async 
   await userEvent.click(
     dialog.getByRole("button", { name: "Keep drafts and sign out" }),
   );
-  await screen.findByRole("heading", { name: "Sign in" });
+  await screen.findByRole("heading", {
+    name: "Open Inkstage from its shortcut",
+  });
   expect(write).not.toHaveBeenCalled();
 });
 

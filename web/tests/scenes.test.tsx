@@ -615,7 +615,9 @@ it("preserves plan text when saving ends the session", async () => {
   fireEvent.change(notes, { target: { value: "The window was left ajar." } });
   await user.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(write).toHaveBeenCalledOnce());
-  await screen.findByRole("button", { name: "Sign in" });
+  await screen.findByRole("heading", {
+    name: "Open Inkstage from its shortcut",
+  });
   const store = await getDraftStore();
   const draft = store.list(
     account.id,

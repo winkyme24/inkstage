@@ -254,7 +254,11 @@ it("vetoes reload on storage failure and asks before signing out without droppin
   await userEvent.click(
     screen.getByRole("button", { name: "Keep drafts and sign out" }),
   );
-  expect(await screen.findByRole("heading", { name: "Sign in" })).toBeVisible();
+  expect(
+    await screen.findByRole("heading", {
+      name: "Open Inkstage from its shortcut",
+    }),
+  ).toBeVisible();
   expect(store.list(account.id)).toContainEqual(draft);
   store.discard(draft);
 });

@@ -160,9 +160,9 @@ export function AuthScreen(props: Props) {
             {hasPassword && (
               <>
                 <label htmlFor="password">
-                  {t(
-                    editing ? "auth:currentPassword" : "auth:passwordSettings",
-                  )}
+                  {editing
+                    ? t("auth:currentPassword")
+                    : t("auth:passwordSettings")}
                 </label>
                 <input
                   id="password"

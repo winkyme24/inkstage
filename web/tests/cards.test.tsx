@@ -250,7 +250,9 @@ it.each([401, 404, 422])(
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     if (status === 401) {
       expect(
-        await screen.findByRole("heading", { name: "Sign in" }),
+        await screen.findByRole("heading", {
+          name: "Open Inkstage from its shortcut",
+        }),
       ).toBeVisible();
     } else {
       expect(

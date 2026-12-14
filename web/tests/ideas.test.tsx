@@ -635,7 +635,9 @@ it.each(["discard", "leave"])(
     } else {
       expect(store.list(account.id, scope)).toEqual([]);
     }
-    await screen.findByRole("heading", { name: "Sign in" });
+    await screen.findByRole("heading", {
+      name: "Open Inkstage from its shortcut",
+    });
     expect(write).not.toHaveBeenCalled();
   },
   30_000,

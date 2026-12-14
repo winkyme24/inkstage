@@ -38,11 +38,11 @@ function exportQuery(options: ExportOptions) {
   return query;
 }
 
-export async function requestBrowserDownload(
+async function ticketedQuery(
   api: Api,
   projectId: string,
   options: ExportOptions,
-  signal: AbortSignal,
+  signal?: AbortSignal,
 ) {
   const query = exportQuery(options);
   const { data } = await api.POST("/api/projects/{project_id}/export/ticket", {
@@ -50,9 +50,19 @@ export async function requestBrowserDownload(
     body: { query: query.toString() },
     signal,
   });
-  signal.throwIfAborted();
+  signal?.throwIfAborted();
   if (!data?.ticket) throw new Error("Missing download ticket");
   query.set("ticket", data.ticket);
+  return query;
+}
+
+export async function requestBrowserDownload(
+  api: Api,
+  projectId: string,
+  options: ExportOptions,
+  signal?: AbortSignal,
+) {
+  const query = await ticketedQuery(api, projectId, options, signal);
   const link = document.createElement("a");
   link.href =
     exportPath.replace("{project_id}", encodeURIComponent(projectId)) +
@@ -63,14 +73,16 @@ export async function requestBrowserDownload(
   link.click();
 }
 
-function requestExport(
+async function requestExport(
   api: Api,
   projectId: string,
   query: ExportOptions,
   signal?: AbortSignal,
 ) {
+  const ticket = await ticketedQuery(api, projectId, query, signal);
   return api.GET(exportPath, {
     params: { path: { project_id: projectId }, query },
+    querySerializer: () => ticket.toString(),
     parseAs: "stream",
     signal,
   });

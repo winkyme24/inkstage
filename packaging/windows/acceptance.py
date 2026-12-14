@@ -879,7 +879,7 @@ def exercise(current: Path, older: Path, scratch: Path, block_outbound: bool) ->
             old_owner, _ = upgrade.first_run(owner_only=True)
             upgrade.stop(old_process, old_instance["pid"])
             # Build a pre-0024 database after checking the separate package build.
-            with sqlite3.connect(upgrade.database) as connection:
+            with closing(sqlite3.connect(upgrade.database)) as connection, connection:
                 connection.executescript(
                     "ALTER TABLE sessions DROP COLUMN key_hash;"
                     "ALTER TABLE users DROP COLUMN local_installation_id;"
