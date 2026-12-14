@@ -319,3 +319,35 @@ async def test_browser_keeps_two_local_installations_separate(
             await client.get("/api/current-user", headers={KEY: second_key})
         ).status_code == 401
         assert (await browser.get("/api/current-user")).status_code == 200
+
+
+async def test_reopening_on_a_new_port_requires_a_new_session(
+    settings: Settings, engine: AsyncEngine
+) -> None:
+    origins = (ORIGIN, "http://127.0.0.1:8001")
+    cookies: dict[str, str] = {}
+    previous_key: str | None = None
+    for origin in origins:
+        app = create_app(
+            settings.model_copy(
+                update={"public_url": HttpUrl(origin), "allowed_origins": (origin,)}
+            ),
+            extensions=(),
+        )
+        async with (
+            app.router.lifespan_context(app),
+            AsyncClient(
+                transport=ASGITransport(app=app),
+                base_url=origin,
+                headers={"Origin": origin},
+                cookies=cookies,
+            ) as browser,
+        ):
+            if previous_key is not None:
+                assert (
+                    await browser.get("/api/current-user", headers={KEY: previous_key})
+                ).status_code == 401
+            previous_key = await exchange(browser, app)
+            assert (await browser.get("/api/current-user")).status_code == 200
+            assert len(browser.cookies) == 1
+            cookies = dict(browser.cookies)

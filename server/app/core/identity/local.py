@@ -97,6 +97,12 @@ class LocalOwner:
                 return entry
         raise AppError("auth.local_token_invalid", 401)
 
+    def session_key_digest(self, key: str) -> str:
+        # A service that takes the old port can read that origin's storage.
+        return token_digest(
+            f"{self.settings.public_origin}\n{self.settings.local_network}\n{key}"
+        )
+
     async def current_user(self, request: Request) -> User | None:
         if self.cookie_name is None:
             return None
@@ -127,7 +133,9 @@ class LocalOwner:
         login, user = row
         tickets: DownloadTickets = request.app.state.download_tickets
         if keys:
-            if not compare_digest(login.key_hash or "", token_digest(keys[0])):
+            if not compare_digest(
+                login.key_hash or "", self.session_key_digest(keys[0])
+            ):
                 return None
         elif not tickets.matches(request, login.id):
             return None
@@ -271,7 +279,7 @@ def _start_session(
         LoginSession(
             user_id=owner.id,
             token_hash=token_digest(token),
-            key_hash=token_digest(key),
+            key_hash=identity.session_key_digest(key),
             expires_at=utc_now() + timedelta(seconds=ttl),
         )
     )
