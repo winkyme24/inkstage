@@ -17,8 +17,15 @@ from app.core.crypto import MasterKeyError, generate_master_key, master_keyring
 from app.core.errors import AppError
 from app.core.permissions import Role, load_policy
 from app.core.security import Passwords
+from app.db.migrations.runner import (
+    MigrationError,
+    current_revisions,
+    migration_plan,
+    pending_migrations,
+)
 from app.db.models.accounts import Status
 from app.db.session import make_engine, make_write_session_factory
+from app.extensions.loader import ExtensionLoadError, discover_extensions
 from app.services.accounts import (
     create_account,
     find_user,
@@ -70,6 +77,7 @@ def parser() -> argparse.ArgumentParser:
     commands.add_parser("generate-master-key", allow_abbrev=False)
     commands.add_parser("rotate-master-keys", allow_abbrev=False)
     commands.add_parser("openapi", allow_abbrev=False)
+    commands.add_parser("migrate", allow_abbrev=False)
     return result
 
 
@@ -177,11 +185,19 @@ def main(argv: Sequence[str] | None = None) -> int:
             else getpass.getpass("Password: ")
         )
     try:
-        result = asyncio.run(execute(args, Settings(), password))
+        settings = Settings()
+        if args.command == "migrate":
+            plan = migration_plan(settings, discover_extensions())
+            settings.prepare_data_dir()
+            current = asyncio.run(current_revisions(settings, plan))
+            for item in pending_migrations(plan, current):
+                item.upgrade()
+            return 0
+        result = asyncio.run(execute(args, settings, password))
     except AppError as exc:
         print(f"Error: {exc.code}", file=sys.stderr)
         return 1
-    except MasterKeyError as exc:
+    except (MasterKeyError, ExtensionLoadError, MigrationError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
     except (ValidationError, ValueError):

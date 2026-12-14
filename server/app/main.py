@@ -46,21 +46,24 @@ from app.core.i18n import load_messages
 from app.core.permissions import load_policy
 from app.core.security import LoginThrottle, Passwords
 from app.core.web import ApiNosniff, WebMount, WebStaticFiles
-from app.db.base import Base
+from app.db.migrations.runner import MigrationError, migration_plan, pending_migrations
 from app.db.models import User
 from app.db.session import make_engine, make_session_factory, make_write_session_factory
 from app.extensions import Core
 from app.extensions.api import router as extensions_router
-from app.extensions.loader import load_extensions
+from app.extensions.loader import LoadedExtension, discover_extensions, load_extensions
 from app.services.assist.runs import interrupt_stale_runs
 from app.services.manuscript_import.worker import ReaderProcesses
 from app.services.runner import Runner
 
 logger = logging.getLogger(__name__)
-_CORE_TABLES = frozenset(Base.metadata.tables.values())
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    *,
+    extensions: tuple[LoadedExtension, ...] | None = None,
+) -> FastAPI:
     configured = settings if settings is not None else Settings()
     web_dir = configured.web_dir
     web_build_available = web_dir is not None and (web_dir / "index.html").is_file()
@@ -127,7 +130,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             cleanup.push_async_callback(meter.drain)
             cleanup.push_async_callback(runner.shutdown)
             cleanup.push_async_callback(reader_processes.close)
+            loaded = discover_extensions() if extensions is None else extensions
             async with engine.connect() as connection:
+                if any(item.migrations is not None for item in loaded):
+                    plan = migration_plan(configured, loaded)
+                    current = await connection.run_sync(
+                        lambda conn: {
+                            item.version_table: item.current(conn) for item in plan
+                        }
+                    )
+                    pending = pending_migrations(plan, current)
+                    if pending:
+                        raise MigrationError(
+                            pending[0].name,
+                            "are pending. Run python -m app.cli migrate.",
+                        )
                 has_runs, has_pending = await connection.run_sync(
                     lambda conn: (
                         inspect(conn).has_table("assist_runs"),
@@ -158,7 +175,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
             application.state.ai = ai
             core = Core(read, write, ai, runner, configured)
-            async with load_extensions(application, core, _CORE_TABLES):
+            async with load_extensions(application, core, loaded):
                 yield
 
     application = FastAPI(

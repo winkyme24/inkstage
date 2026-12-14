@@ -122,6 +122,20 @@ MESSAGES = {
         "recover_damaged": "Use {restore} when you have a verified copy.",
         "migration": "The data upgrade failed at {path}. Keep the file and retry.",
         "migration_copy": "The data upgrade failed. Keep the verified copy at {path}.",
+        "migration_configuration": "Could not prepare database migrations. {detail}",
+        "extension_migration": (
+            "The upgrade for extension {name} failed. Keep the database at {path}."
+        ),
+        "extension_migration_copy": (
+            "The upgrade for extension {name} failed. Keep the verified copy at {path}."
+        ),
+        "extension_newer": (
+            "Extension {name} does not recognize the database revision at {path}."
+        ),
+        "postgres_extension_migration": (
+            "Extension {name} has pending migrations. Back up PostgreSQL with pg_dump "
+            "and run python -m app.cli migrate before starting."
+        ),
         "backup_ok": "A verified database backup was written to {path}.",
         "backup_picker": "Choose a folder for the backup.",
         "backup_cancelled": "Nothing was saved, so open {backup} to try again.",
@@ -278,6 +292,16 @@ MESSAGES = {
         "recover_damaged": "如有校验通过的副本，请打开「{restore}」。",
         "migration": "升级 {path} 时出错，请保留文件并重试。",
         "migration_copy": "升级数据时出错，请保留校验通过的副本 {path}。",
+        "migration_configuration": "无法准备数据库迁移。{detail}",
+        "extension_migration": "扩展 {name} 升级失败，请保留位于 {path} 的数据库。",
+        "extension_migration_copy": (
+            "扩展 {name} 升级失败，请保留校验通过的副本 {path}。"
+        ),
+        "extension_newer": "扩展 {name} 无法识别 {path} 中的数据库版本。",
+        "postgres_extension_migration": (
+            "扩展 {name} 有待运行的迁移。请先用 pg_dump 备份 PostgreSQL，"
+            "然后运行 python -m app.cli migrate，再启动墨台。"
+        ),
         "backup_ok": "备份已保存至 {path}，并已验证可以读取。",
         "backup_picker": "选择保存备份的文件夹",
         "backup_cancelled": "没有保存备份，要重试请重新打开「{backup}」。",

@@ -9,6 +9,7 @@
 > - **启动：**一个启动器负责建数据目录、生成主密钥、备份并升级数据库、启动服务、打开浏览器。先做给 Windows 用的免安装压缩包，Docker 排在它后面。
 > - **主密钥丢了不会丢稿子，也不会打不开。**主密钥只用来加密模型密钥；丢了，启动器会说明情况、换一把新的照常启动，只需要把模型密钥重新填一遍。
 > - **没保存的文字不会被悄悄删掉。**包括退出登录的时候：要么先存好，要么先问。
+> - **2026-12-14 修订：**个人版只有一位主人，计划改成双击就打开、不用登录；下文里的登录页、账号页和第一次使用的"建账号"一步，按 `personal-edition.md` 第 2 节和任务 P2 改掉。在 P2 合并之前，下文描述的仍是现状。
 > - **现在只在本机用，但不堵死以后上线。**
 > - 文档列出了挡路的后端缺口（15 项）和最小补法，以及按 PR 切好的施工顺序。
 >
@@ -353,6 +354,8 @@ Compatible endpoint URLs still require HTTPS and reject private or reserved IP l
 Checked and found sufficient: export and import, the outline tree in one request, run listing by status for the poller, item notes and states, adoption including cards, credential masking and revocation, the error envelope, locale handling.
 
 ## 8. First-run setup
+
+**Amended 2026-12-14.** Task P2 of `personal-edition.md` removes step 1 (the account), replaces `/login` with the start-password screen, and changes how the launcher opens the browser (a one-time token for a session, in place of the setup token for an account). Sections 3, 6 and 9 of this document change with it. Until P2 is merged, this section describes what is built.
 
 Enter account setup automatically while `meta.setup_required` is true. After account creation, offer step 2 again while there is no key and step 3 again while there is no project, including after a restart. Both remaining steps can be skipped. A resumed flow never creates the account again.
 

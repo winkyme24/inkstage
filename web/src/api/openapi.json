@@ -2797,11 +2797,16 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "stores_project_data": {
+            "title": "Stores Project Data",
+            "type": "boolean"
           }
         },
         "required": [
           "name",
-          "features"
+          "features",
+          "stores_project_data"
         ],
         "title": "ExtensionInfo",
         "type": "object"

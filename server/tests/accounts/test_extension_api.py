@@ -54,7 +54,7 @@ async def test_sample_uses_application_request_checks(
     assert response.status_code == 200
     assert response.json() == {"ok": True}
     assert (await client.get("/api/extensions")).json() == [
-        {"name": "sample", "features": ["sample.sample"]}
+        {"name": "sample", "features": ["sample.sample"], "stores_project_data": False}
     ]
     assert (await client.get("/api/features")).json() == {
         "sample.sample": {"state": "allowed"}

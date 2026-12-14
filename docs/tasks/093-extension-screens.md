@@ -13,7 +13,7 @@ Let a build include operator-provided extension screens while keeping the public
 ## Scope
 
 - Add the ignored overlay directory, route and locale discovery, import boundaries, and a typed API client factory. Export the two core discovery endpoints in the checked-in API contract.
-- Read feature states once per signed-in session when a registration names a feature. Keep reported entries visible in every state. Handle `feature.locked` in the shell.
+- Keep the first successful feature lookup per signed-in session when a registration names a feature. Retry failed lookups with backoff, on focus and on reconnect. Keep reported entries visible in every state. Handle `feature.locked` in the shell.
 - Query extension discovery on the transfer screen and show the export sentence when any installed extension stores project data.
 - Keep a sample overlay under the web tests.
 

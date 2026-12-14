@@ -6,11 +6,11 @@ Read this file before every task. It holds the rules that apply to all work in t
 
 ## What Inkstage is
 
-Inkstage (墨台) is an open-source, self-hostable **universal creator platform**. Its core is a **story layer** (world, characters, scenes, each character's knowledge, canon). **Output modules** turn the story into novels, screenplays, storyboards, images, comics, audio, video and translations. A crew of AI agents (actors, writer, reviewers) works on scenes; the human author always has the final say. See `README.md` for the product overview.
+Inkstage (墨台) is a writing workshop for fiction. **This repository is its personal edition**: one author, on their own computer, with their own model API keys, taking a story from an idea to a finished book. Its core is a **story layer** (world, characters, outline, scenes); **output modules** turn the story into a novel and a screenplay. The human author always has the final say. What the personal edition has is listed in `docs/design/personal-edition.md` section 1; see `README.md` for the product overview.
 
-Users bring their own model API keys.
+The personal edition has **one owner**. It has no registration, roles, permissions or account management, and none are to be added here.
 
-**This repository is the open core.** It is a complete writing tool on its own, and nothing merged here is made to depend on an extension. Some later features are built as closed extensions in a separate repository and offered only on the official hosted service: among them a platform-funded key pool, credits, membership, AI review and media outputs. They are **not built here**; do not add them, their stubs, or screens that advertise them. Which side a piece of work belongs to, and the only ways an extension may attach, are in `docs/design/extension-points.md`. The core never imports an extension, and no core route, screen or tool checks a feature state.
+An official **web edition** is built in a separate private repository as closed extensions on this same core: accounts for several people, review by several AI reviewers, automatic checking, the AI crew, learning, translation, advanced screenplay work, storyboard and other media, and its own billing. They are **not built here**; do not add them or their stubs. The personal edition mentions the web edition on one page and nowhere else. Which side a piece of work belongs to, and the only ways an extension may attach, are in `docs/design/extension-points.md`. The core never imports an extension, and no core route, screen or tool checks a feature state, a plan or a balance.
 
 ## Workflow
 
@@ -62,7 +62,7 @@ Run one server process per database. Startup recovery in a second process can ma
 ```
 server/                FastAPI backend (run all backend commands here)
   app/
-    core/              config, errors, i18n, security, permissions, audit, ownership scoping
+    core/              config, errors, i18n, security, identity, audit, ownership scoping
     db/                engine, session, base classes, column types
       models/          ORM models
       migrations/      Alembic
@@ -103,6 +103,7 @@ data/                  runtime data (database, uploads). Git-ignored. Never comm
 
 ### 3. Data isolation is enforced centrally
 - Every table holding user data has a non-null `owner_id` column (the `OwnedMixin`), including child tables under a project. Ownership is never derived by joining through a parent.
+- Isolation stays whole in the personal edition, although it has one owner: the web edition runs this same core. Do not shortcut it because "there is only one user".
 - Account infrastructure — `users`, `sessions`, `audit_log` — is not user data and has no `owner_id`. Any other table without `owner_id` must be added to the isolation suite's explicit allow-list, with a comment saying why.
 - All access to owned tables goes through the shared repository base in `app/core/`. Routes never write their own ownership checks. The session guards reject, outside `unscoped(reason)`:
   - any top-level select, update or delete on an owned table that was not scoped;
@@ -115,25 +116,19 @@ data/                  runtime data (database, uploads). Git-ignored. Never comm
 - Another user's record answers **404**, never 403.
 - Every new owned table must be registered in the isolation test suite, and every route that returns owned data must be exercised by it; the suite fails if a table or a route is missing.
 
-### 4. Roles and permissions
-- Four tiers, top to bottom: `admin` (exactly one), `super_admin`, `operator`, `user`. An account has exactly one role. There are no per-user permission grants.
-- **Hard rules live in code and cannot be configured away:**
-  - Any action on another account requires the target's tier to be **strictly below** the actor's.
-  - **No role can read another user's creative content.** There is no permission for it and no code path. If a deployment ever needs compliance review, it will be a separate, off-by-default setting designed in its own task, disclosed in the terms of service and visible to the affected user.
-  - Nobody can change their own role or status.
-  - A role can only be granted if it is strictly below the granter's.
-  - The `admin` account cannot be disabled, demoted or deleted. Its password is reset only from the CLI.
-  - Audit visibility (rule 5).
-- **Everything else comes from `config/policy.yaml`**, checked only through the shared `require(permission)` helper. Never write `if role == …` in routes or services. The file is validated at startup and the server refuses to start if it breaks a hard rule.
-- User accounts are never hard-deleted, only disabled.
+### 4. One owner, and who the current user is
+- The personal edition has exactly one owner. The core asks one question of the outside, **who is the current user of this request**, through the identity interface (`docs/design/personal-edition.md` section 3). Core code never asks what kind of identity is in use and never reads a role.
+- **No code path lets one account read another's creative content**, on any edition. If a deployment ever needs compliance review, it will be a separate, off-by-default setting designed in its own task, disclosed in the terms of service and visible to the affected user.
+- Opening the personal edition without sign-in is protected as `personal-edition.md` section 2 says: loopback only, the launcher's one-time token, the session key beside the cookie, host, origin and fetch-metadata checks, safe methods that change nothing, an optional start password, and a required one before listening on any other address. Do not weaken or bypass any of them, including in development conveniences.
+- User accounts are never hard-deleted.
+- **Until tasks P1–P3 of `personal-edition.md` are merged**, the code still has email sign-in, four roles, `config/policy.yaml` and `require(permission)`. They are being removed: build nothing new on them, add no route that uses `require`, and write no `if role == …`.
 
-### 5. Audit log
-- Every management action writes an audit entry: actor, the actor's role **at that moment**, action, target, timestamp, details.
+### 5. Audit log and append-only tables
 - The audit log is **append-only**, enforced in the database by triggers on both SQLite and PostgreSQL and by an ORM guard.
 - Every append-only table (audit, usage, revision histories) uses the one shared mechanism: triggers that reject update, delete and, on SQLite, insert-or-replace of an existing row, plus `TRUNCATE` on PostgreSQL, and the ORM guard. Do not write a second mechanism.
 - On SQLite, `REPLACE` removes the row that conflicts on **any** unique constraint. Pass every unique key of an append-only table (other than `id`) to the helper; a test compares the triggers with the model metadata and fails if one is missing.
-- Visibility is by the recorded role: a viewer sees entries whose actor role is strictly below their own. `admin` sees everything. Nobody but `admin` sees entries of their own tier. Ordinary users never see audit entries.
-- An audit entry is written in the same transaction as the action it records.
+- In the personal edition the core writes an audit entry for the few actions that change who can reach the data: setting, changing or removing the start password, a password reset from the launcher, and enabling listening beyond loopback. An entry is written in the same transaction as the action it records, with actor, action, target, timestamp and details.
+- Who may read the audit log on a deployment with several accounts is not a core rule; it belongs to the extension that brings the accounts.
 
 ### 6. Credentials (API keys)
 - Keys are encrypted at rest with the master keys from the environment (`INKSTAGE_MASTER_KEYS`, first key is primary, older keys still decrypt). Plaintext keys never appear in the API, the logs or the database.
@@ -167,10 +162,10 @@ data/                  runtime data (database, uploads). Git-ignored. Never comm
 
 ### 10. Output modules
 - Each output module declares its inputs, the capability it needs and the format it produces. Do not couple the story layer to any single output format.
-- The core's output modules are ordinary packages inside this repository. Code from outside it is loaded only as an extension the server operator installed, in the way `docs/design/extension-points.md` section 2 describes. There is no upload, marketplace or runtime install.
+- The core's output modules (novel, screenplay) are ordinary packages inside this repository. Code from outside it is loaded only as an extension the server operator installed, in the way `docs/design/extension-points.md` section 2 describes. There is no upload, marketplace or runtime install.
 
 ### 11. Configuration has one source of truth
-- `policy.yaml`, `models.yaml`, `pricing.yaml` and `presets.yaml` are read at startup and are read-only at runtime. Do not add database overrides or admin endpoints for them without a task that says so. `presets.yaml` holds suggestions only (provider, base URL, suggested model ids): it never holds a price and never changes routing.
+- `models.yaml`, `pricing.yaml` and `presets.yaml` (and `policy.yaml` until task P3 removes it) are read at startup and are read-only at runtime. Do not add database overrides or admin endpoints for them without a task that says so. `presets.yaml` holds suggestions only (provider, base URL, suggested model ids): it never holds a price and never changes routing.
 
 ## Testing rules
 

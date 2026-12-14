@@ -24,10 +24,14 @@ from app import launch, launch_backup, launch_server
 from app.api import meta
 from app.core.config import Settings
 from app.core.crypto import generate_master_key, master_keyring
+from app.db.migrations.runner import command, migration_plan
 from app.launch_config import LaunchConfig, configure
 from app.launch_files import open_guard, open_private, try_lock, write_private
 from app.launch_messages import MESSAGES, EntryNames, LaunchError
+from app.launch_restore import _verify_restore
 from app.launch_server import Instance
+from tests.extension_sample import SampleExtension
+from tests.test_extension_loader import install
 
 
 async def test_disconnect_log_keeps_transport_details_off_the_console(
@@ -319,8 +323,8 @@ def test_failed_pre_migration_copy_and_crash(
     config = configure()
     database = config.database
     assert database is not None
-    migration, _ = launch_backup.migration_scripts(config.settings)
-    launch_backup.command.upgrade(migration, "0011")
+    migration = migration_plan(config.settings, ())[0]
+    command.upgrade(migration.config, "0011")
     before = database.read_bytes()
     folder = config.settings.data_dir / "backups"
     good = launch_backup.write_backup(database, folder)
@@ -334,7 +338,7 @@ def test_failed_pre_migration_copy_and_crash(
 
     with monkeypatch.context() as patch:
         patch.setattr("app.launch_backup.os.fsync", disk_full)
-        patch.setattr("app.launch_backup.command.upgrade", migration_not_run)
+        patch.setattr("app.db.migrations.runner.command.upgrade", migration_not_run)
         with pytest.raises(LaunchError, match="backup_failed"):
             launch_backup.prepare_database(config.settings, database)
     assert set(folder.iterdir()) == {good}
@@ -348,7 +352,7 @@ def test_failed_pre_migration_copy_and_crash(
         raise Crash
 
     with monkeypatch.context() as patch:
-        patch.setattr("app.launch_backup.command.upgrade", crash)
+        patch.setattr("app.db.migrations.runner.command.upgrade", crash)
         with pytest.raises(Crash):
             launch_backup.prepare_database(config.settings, database)
     assert len(list(folder.glob("*.db"))) == 2
@@ -358,7 +362,7 @@ def test_failed_pre_migration_copy_and_crash(
         raise RuntimeError("dummy migration failure")
 
     with monkeypatch.context() as patch:
-        patch.setattr("app.launch_backup.command.upgrade", fail_migration)
+        patch.setattr("app.db.migrations.runner.command.upgrade", fail_migration)
         with pytest.raises(LaunchError, match="migration_copy") as failed:
             launch_backup.prepare_database(config.settings, database)
         copy = failed.value.values["path"]
@@ -367,6 +371,60 @@ def test_failed_pre_migration_copy_and_crash(
 
     launch_backup.prepare_database(config.settings, database)
     assert database.read_bytes() != before and good.read_bytes() == original
+
+
+@pytest.mark.parametrize("core_pending", [False, True])
+def test_extension_upgrade_backup_and_restore(
+    home: Path, monkeypatch: pytest.MonkeyPatch, core_pending: bool
+) -> None:
+    config = configure()
+    database = config.database
+    assert database is not None
+    core = migration_plan(config.settings, ())[0]
+    command.upgrade(core.config, "0022" if core_pending else "head")
+
+    sample = SampleExtension()
+    directory = Path(__file__).with_name("extension_data_migrations")
+    monkeypatch.setattr(sample, "migrations", lambda: directory)
+    install(monkeypatch, sample)
+    upgrade = command.upgrade
+
+    def fail_extension(config: Any, revision: str) -> None:
+        if config.attributes.get("extension_name") == "sample":
+            with closing(sqlite3.connect(database)) as connection:
+                versions = connection.execute("SELECT version_num FROM alembic_version")
+                assert {row[0] for row in versions} == core.heads
+            raise RuntimeError("Invented migration failure")
+        upgrade(config, revision)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(command, "upgrade", fail_extension)
+        with pytest.raises(LaunchError, match="extension_migration_copy") as failed:
+            launch_backup.prepare_database(config.settings, database)
+    backup = failed.value.values["path"]
+    assert failed.value.values["name"] == "sample"
+    assert backup.is_file()
+    with closing(sqlite3.connect(backup)) as connection:
+        assert launch_backup._revisions(connection) == (
+            ("0022",) if core_pending else tuple(core.heads)
+        )
+        assert "alembic_version_x_sample" not in launch_backup._tables(connection)
+    _verify_restore(config, backup, backup)
+
+    launch_backup.prepare_database(config.settings, database)
+    with closing(sqlite3.connect(database)) as connection, connection:
+        assert connection.execute(
+            "SELECT version_num FROM alembic_version_x_sample"
+        ).fetchone() == ("0001",)
+        connection.execute("UPDATE alembic_version_x_sample SET version_num = 'future'")
+    with pytest.raises(LaunchError, match="extension_newer"):
+        launch_backup.prepare_database(config.settings, database)
+    restore_copy = config.settings.data_dir / "restore-test.db"
+    launch_backup.snapshot_database(database, restore_copy)
+    with pytest.raises(LaunchError, match="extension_newer"):
+        _verify_restore(config, restore_copy, restore_copy)
+    install(monkeypatch)
+    _verify_restore(config, restore_copy, restore_copy)
 
 
 def test_prune_retains_seven_valid_copies(home: Path) -> None:

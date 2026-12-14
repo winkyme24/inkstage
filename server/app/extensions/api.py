@@ -12,6 +12,7 @@ router = APIRouter(prefix="/api", tags=["extensions"])
 class ExtensionInfo(BaseModel):
     name: str
     features: list[str]
+    stores_project_data: bool
 
 
 @router.get("/extensions")
@@ -20,6 +21,7 @@ async def list_extensions(request: Request, user: CurrentUser) -> list[Extension
     return [
         ExtensionInfo(
             name=item.name,
+            stores_project_data=item.stores_project_data,
             features=[
                 f"{item.name}.{feature}" for feature in sorted(item.feature_names)
             ],

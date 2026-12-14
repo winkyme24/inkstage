@@ -2231,6 +2231,8 @@ export interface components {
             features: string[];
             /** Name */
             name: string;
+            /** Stores Project Data */
+            stores_project_data: boolean;
         };
         /** FigureContent */
         FigureContent: {

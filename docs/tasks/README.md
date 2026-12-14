@@ -74,6 +74,7 @@
 | Work | Status |
 | --- | --- |
 | Extension loader and backend surface | [Task 091](091-extension-loader.md). |
+| Extension data | [Task 092](092-extension-data.md). |
 | Extension screens | [Task 093](093-extension-screens.md). |
 | Frontend and packaging | See the [frontend build order](../design/frontend.md#13-build-order). |
 | Scene workbench | See the [workbench build order](../design/scene-workbench.md#14-build-order). |
