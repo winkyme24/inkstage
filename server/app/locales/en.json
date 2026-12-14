@@ -1,6 +1,9 @@
 {
   "ai.payer_unavailable": "The chosen payer is unavailable.",
+  "ai.no_bounded_model": "This payer has no eligible model with a known price and output limit for this request.",
+  "ai.ceiling_reached": "This request would exceed the amount reserved for this run. The request was not sent and you were not charged for it. Start a new run to get an updated quote, or reduce the context and try again.",
   "ai.payer_named_credential": "Choose a tier to use this payer.",
+  "ai.payer_playground": "The playground is unavailable with this payer. Choose your own keys to continue.",
   "feature.locked": "This feature is unavailable.",
   "model_presets.grok_same_model": "Both choices use Grok 4.7. The fast and strong rates are the same.",
   "model_presets.grok_chat": "xAI has marked Inkstage's Grok connection for retirement. It hasn't announced an end date.",

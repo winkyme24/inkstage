@@ -250,13 +250,20 @@ async def action_cost_totals(
 
 
 async def call_cost_total(
-    session: AsyncSession, owner: UUID, call_ids: list[UUID]
+    session: AsyncSession,
+    owner: UUID,
+    call_ids: list[UUID],
+    *,
+    own_keys: bool = False,
 ) -> CostTotals:
     # Detail responses show these exact append-only calls, even while new calls arrive.
     total = CostTotals()
     for start in range(0, len(call_ids), 400):
         batch = call_ids[start : start + 400]
-        groups = await _group_totals(session, owner, filters=(ModelCall.id.in_(batch),))
+        filters: tuple[ColumnElement[bool], ...] = (ModelCall.id.in_(batch),)
+        if own_keys:
+            filters += (ModelCall.credential_id.is_not(None),)
+        groups = await _group_totals(session, owner, filters=filters)
         total += groups.get((), CostTotals())
     return total
 
@@ -268,7 +275,11 @@ async def call_cost_totals(
     for start in range(0, len(call_ids), 400):
         totals.update(
             await _totals_by_id(
-                session, owner, "id", ModelCall.id.in_(call_ids[start : start + 400])
+                session,
+                owner,
+                "id",
+                ModelCall.id.in_(call_ids[start : start + 400]),
+                ModelCall.credential_id.is_not(None),
             )
         )
     return totals
@@ -331,8 +342,11 @@ async def monthly_cost_totals(
         "credential_id",
         "provider",
         "model",
-        filters=_month_filters(when),
-        pending_filters=_pending_month_filters(when),
+        filters=(*_month_filters(when), ModelCall.credential_id.is_not(None)),
+        pending_filters=(
+            *_pending_month_filters(when),
+            ModelCallPending.credential_id.is_not(None),
+        ),
     )
     total = CostTotals()
     credentials: dict[UUID, CostTotals] = {}

@@ -34,6 +34,7 @@ class Catalogue(BaseModel):
     output_limits: dict[Provider, dict[ModelId, OutputLimit]] = Field(
         default_factory=dict
     )
+    unbounded_output: dict[Provider, frozenset[ModelId]] = Field(default_factory=dict)
 
     def candidates(self, tier: TextTier, role: str | None) -> tuple[Candidate, ...]:
         return self.roles.get(role or "", {}).get(tier, ()) + self.tiers.get(tier, ())

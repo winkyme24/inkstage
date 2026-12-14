@@ -19,7 +19,7 @@ from app.ai.metering import (
     finish_action,
     record_unfinished_attempt,
 )
-from app.ai.payer import Payers
+from app.ai.payer import Payers, choose_payer
 from app.ai.router import AiRouter
 from app.ai.types import CallContext, Capability, TextBlock, TextRequest, Tier
 from app.core.errors import AppError
@@ -209,6 +209,7 @@ async def finding_anchors(
 
 
 CONFIRMATION_RECEIPT = "budget_confirmation_receipt"
+PAYER_QUOTE = "payer_quote"
 
 
 def confirmation_receipt(token: str) -> str:
@@ -271,6 +272,7 @@ async def create_run(
     data: RunCreate,
     *,
     payers: Payers | None = None,
+    defer_open: bool = False,
 ) -> AssistRun:
     project = await project_repository(session, owner).get(project_id, for_update=True)
     tool = TOOLS.get(data.tool)
@@ -295,6 +297,10 @@ async def create_run(
         is_screenplay
         and (data.skip_over_budget or data.skip_no_room)
         and data.budget_confirmation is None
+        and (
+            not payers
+            or not (await choose_payer(session, owner, payers, data.payer)).reserves
+        )
     ):
         raise invalid_field("body.budget_confirmation", "value_error")
     if data.budget_confirmation is not None:
@@ -322,6 +328,7 @@ async def create_run(
             if (
                 data.entity_ids
                 or "tool" in data.input
+                or "payer" in data.input
                 or data.options.second_review
                 or not data.options.auto_context
             ):
@@ -391,6 +398,7 @@ async def create_run(
         project_id,
         payers=payers,
         requested=data.payer,
+        defer_open=defer_open,
     )
     return await project_runs(session, owner, project_id).create(
         project_id=project_id,
@@ -631,6 +639,21 @@ def enrich_items(
     return gaps + figures, partial
 
 
+async def outline_request(
+    session: AsyncSession, project: Project, run: AssistRun
+) -> tuple[TextRequest, dict[str, object]]:
+    tool = TOOLS[run.tool]
+    versions, system = prompt(run.tool, tool, run.input)
+    messages, manifest = await assemble_context(session, project, run)
+    manifest["prompts"] = versions
+    return TextRequest(
+        system=TextBlock(content=system, cache=True),
+        messages=messages,
+        max_tokens=tool.max_tokens,
+        json_schema=tool.output_model.model_json_schema(),
+    ), manifest
+
+
 @dataclass
 class AssistService:
     ai: AiRouter
@@ -732,9 +755,7 @@ class AssistService:
                     return
                 project = await project_repository(session, owner).get(project_id)
                 tool = TOOLS[run.tool]
-                versions, system = prompt(run.tool, tool, run.input)
-                messages, manifest = await assemble_context(session, project, run)
-                manifest["prompts"] = versions
+                request, manifest = await outline_request(session, project, run)
                 await repo.update(
                     run.id,
                     status="running",
@@ -742,12 +763,6 @@ class AssistService:
                     manifest=manifest,
                     updated_at=utc_now(),
                 )
-            request = TextRequest(
-                system=TextBlock(content=system, cache=True),
-                messages=messages,
-                max_tokens=tool.max_tokens,
-                json_schema=tool.output_model.model_json_schema(),
-            )
             result = await self.ai.generate_text(
                 CallContext(owner, run.action_id, project_id, tool.role),
                 Capability.TEXT,

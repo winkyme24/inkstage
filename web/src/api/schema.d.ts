@@ -1718,6 +1718,8 @@ export interface components {
             format: components["schemas"]["VersionFormat"];
             /** Instruction */
             instruction?: string | null;
+            /** Payer */
+            payer?: string | null;
             target_length?: components["schemas"]["SceneLength"] | null;
             tool: components["schemas"]["SceneTool"];
         };
@@ -3662,6 +3664,17 @@ export interface components {
             straight_quotes: number;
         };
         Purpose: string;
+        /** Quote */
+        Quote: {
+            /** Ceiling */
+            ceiling: string | null;
+            /** High */
+            high: string | null;
+            /** Low */
+            low: string | null;
+            /** Unit */
+            unit: string;
+        };
         Reason: string;
         /** RemovedCharacters */
         RemovedCharacters: {
@@ -3803,6 +3816,7 @@ export interface components {
              * Format: uuid
              */
             project_id: string;
+            quote?: components["schemas"]["Quote"] | null;
             /** Scene Outcomes */
             scene_outcomes?: components["schemas"]["ScreenplaySceneResult"][];
             /** Session Id */
@@ -3878,6 +3892,7 @@ export interface components {
              * Format: uuid
              */
             project_id: string;
+            quote?: components["schemas"]["Quote"] | null;
             /** Session Id */
             session_id: string | null;
             status: components["schemas"]["RunStatus"];
@@ -3958,6 +3973,7 @@ export interface components {
              * Format: uuid
              */
             project_id: string;
+            quote?: components["schemas"]["Quote"] | null;
             /** Session Id */
             session_id: string | null;
             status: components["schemas"]["RunStatus"];
@@ -4463,6 +4479,8 @@ export interface components {
         };
         /** ScreenplaySelection */
         ScreenplaySelection: {
+            /** Payer */
+            payer?: string | null;
             /** Scene Ids */
             scene_ids: string[];
             /** @default strong */

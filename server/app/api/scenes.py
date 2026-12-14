@@ -4,6 +4,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Path, Query, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
@@ -25,7 +26,11 @@ from app.services.scene_adaptations import (
 )
 from app.services.scene_assembly import AssemblyReport, assemble_scenes
 from app.services.scene_context import context_preview, load_scene_prompts
-from app.services.scene_context_data import ContextPreview, ContextRequest
+from app.services.scene_context_data import (
+    ContextPreview,
+    ContextRequest,
+    PayerContextPreview,
+)
 from app.services.scene_data import (
     CastEntry,
     DraftRevision,
@@ -264,8 +269,8 @@ async def detail(
 
 def version_summary(row: SceneVersion, costs: dict[UUID, CostTotals]) -> VersionSummary:
     summary = VersionSummary.model_validate(row)
-    if row.call_id is not None:
-        cost = costs.get(row.call_id, CostTotals(unknown_cost_calls=1))
+    if row.call_id is not None and row.call_id in costs:
+        cost = costs[row.call_id]
         summary = summary.model_copy(update=cost.fields())
     return summary
 
@@ -353,12 +358,17 @@ async def get_scene(
     )
 
 
-@router.post("/{scene_id}/context-preview")
+@router.post("/{scene_id}/context-preview", response_model=ContextPreview)
 async def preview_scene_context(
     scene_id: UUID, data: ContextRequest, store: ReadStore, request: Request
-) -> ContextPreview:
+) -> ContextPreview | JSONResponse:
     prompts = await run_in_threadpool(load_scene_prompts)
-    return await context_preview(store, scene_id, data, prompts, request.app.state.ai)
+    preview = await context_preview(
+        store, scene_id, data, prompts, request.app.state.ai, data.payer
+    )
+    if isinstance(preview, PayerContextPreview):
+        return JSONResponse(preview.model_dump(mode="json"))
+    return preview
 
 
 @router.patch("/{scene_id}")

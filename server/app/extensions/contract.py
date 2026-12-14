@@ -15,7 +15,7 @@ from app.db.session import WriteSessions
 from app.extensions.features import FeatureState
 from app.services.runner import Runner
 
-EXTENSION_API = 3
+EXTENSION_API = 4
 
 
 @dataclass(frozen=True)

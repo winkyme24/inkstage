@@ -89,14 +89,16 @@ class CompatibleAdapter:
     async def generate_text(
         self, request: TextRequest, credential: ProviderCredential
     ) -> TextResult:
+        credential.request_started = False
         with map_sdk_failures(
             credential, through_proxy=self.settings.outbound_proxy is not None
         ):
             async with await self.http(credential) as http:
-                async with self.client(
-                    credential, http
-                ).chat.completions.with_streaming_response.create(
-                    **payload(request, credential)
+                params = payload(request, credential)
+                client = self.client(credential, http)
+                credential.request_started = True
+                async with client.chat.completions.with_streaming_response.create(
+                    **params
                 ) as raw:
                     credential.response_started = True
                     credential.request_id = request_id(raw.headers)
@@ -106,7 +108,9 @@ class CompatibleAdapter:
                     error = mapping(response.get("error"))
                     credential.response_completed = not error or bool(choices)
                     if error:
-                        raise event_error(error.get("code") or error.get("type"))
+                        raise event_error(
+                            error.get("code") or error.get("type"), credential
+                        )
                 if not choices:
                     raise MalformedResponse()
                 choice = choices[0]
@@ -123,6 +127,7 @@ class CompatibleAdapter:
     async def stream_text(
         self, request: TextRequest, credential: ProviderCredential
     ) -> AsyncGenerator[TextDelta | TextResult, None]:
+        credential.request_started = False
         with map_sdk_failures(
             credential, through_proxy=self.settings.outbound_proxy is not None
         ):
@@ -130,12 +135,13 @@ class CompatibleAdapter:
                 reason: object = None
                 refused = False
                 parts: list[str] = []
-                async with self.client(
-                    credential, http
-                ).chat.completions.with_streaming_response.create(
+                params = payload(request, credential)
+                client = self.client(credential, http)
+                credential.request_started = True
+                async with client.chat.completions.with_streaming_response.create(
                     stream=True,
                     stream_options={"include_usage": True},
-                    **payload(request, credential),
+                    **params,
                 ) as raw:
                     credential.response_started = True
                     credential.request_id = request_id(raw.headers)
@@ -144,7 +150,9 @@ class CompatibleAdapter:
                             credential.usage = openai_usage(event["usage"], chat=True)
                             credential.response_completed = True
                         if error := mapping(event.get("error")):
-                            raise event_error(error.get("code") or error.get("type"))
+                            raise event_error(
+                                error.get("code") or error.get("type"), credential
+                            )
                         for choice in event.get("choices") or []:
                             delta = mapping(choice.get("delta"))
                             if any(

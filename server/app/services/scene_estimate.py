@@ -10,9 +10,11 @@ from sqlalchemy import Select, case, select
 from sqlalchemy.sql.selectable import Subquery
 
 from app.ai.catalogue import Provider, line_cost
+from app.ai.estimate import Expected, PlannedCall
 from app.ai.metering import calls, usage
+from app.ai.payer import OWN_KEYS, Payer
 from app.ai.router import AiRouter, Pair
-from app.ai.types import Tier, Unit
+from app.ai.types import TextRequest, Tier, Unit
 from app.core.errors import AppError
 from app.core.ownership import read_from_visible
 from app.db.models import AssistRun, ModelCall, UsageEvent
@@ -95,9 +97,16 @@ def price_available(pricing: EstimatePricing) -> bool:
 
 
 async def revise_quote(
-    ai: AiRouter, store: SceneStore, length: int, *, format: VersionFormat = "prose"
+    ai: AiRouter,
+    store: SceneStore,
+    length: int,
+    *,
+    format: VersionFormat = "prose",
+    payer: Payer | None = None,
 ) -> tuple[int, EstimateRates | None, ScenePricingStatus]:
-    (quote,) = await output_quotes(ai, store, "scene_revise", [length], format=format)
+    (quote,) = await output_quotes(
+        ai, store, "scene_revise", [length], format=format, payer=payer
+    )
     if length > quote.limit:
         raise AppError(
             "scenes.revise_no_room", 409, {"limit": quote.limit, "length": length}
@@ -121,23 +130,36 @@ async def output_quotes(
     *,
     format: VersionFormat = "prose",
     tier_override: Tier | None = None,
+    payer: Payer | None = None,
 ) -> list[OutputQuote]:
     if not lengths:
         return []
     tier, role = scene_profile(tool, format)
-    pairs = [
-        pair
-        async for pair in ai.usable_pairs(
-            store.session, store.project.owner_id, tier_override or tier, role
+    owner = store.project.owner_id
+    if payer is None or payer.id == OWN_KEYS:
+        pairs = [
+            pair
+            async for pair in ai.usable_pairs(
+                store.session, owner, tier_override or tier, role
+            )
+        ]
+    else:
+        pairs, _ = await ai.candidates(
+            store.session, owner, payer, tier_override or tier, role
         )
-    ]
+        if payer.reserves:
+            pairs = [pair for pair in pairs if ai.supports_ceiling(pair)]
+            if not pairs:
+                raise AppError("ai.no_bounded_model", 422)
     measured: dict[tuple[str, str], EstimateRates | None] = {}
 
     async def samples(pair: Pair) -> EstimateRates | None:
         key = (pair.provider, pair.model)
         if key not in measured:
             measured[key] = await rates_for_scene(
-                store, pair_pricing(ai, tool, pair, format=format)
+                store,
+                pair_pricing(ai, tool, pair, format=format),
+                own_keys=payer is None or payer.id == OWN_KEYS,
             )
         return measured[key]
 
@@ -164,7 +186,11 @@ async def output_quotes(
 
 
 async def rates_for_scene(
-    store: SceneStore, pricing: EstimatePricing
+    store: SceneStore,
+    pricing: EstimatePricing,
+    *,
+    tool: str | None = None,
+    own_keys: bool = True,
 ) -> EstimateRates | None:
     project = store.project
     pair = pricing.pair
@@ -189,6 +215,7 @@ async def rates_for_scene(
         find_measurements,
         project_runs(store.session, project.owner_id, project.id).visible_rows(
             AssistRun.manifest["measurements"].as_string().is_not(None),
+            *((AssistRun.tool == tool,) if tool is not None else ()),
         ),
         calls(store.session, project.owner_id).visible_rows(
             ModelCall.project_id == project.id,
@@ -196,6 +223,7 @@ async def rates_for_scene(
             ModelCall.model == pair.model,
             ModelCall.status == "ok",
             ModelCall.usage_complete.is_(True),
+            *((ModelCall.credential_id.is_not(None),) if own_keys else ()),
         ),
     )
     measurements: dict[UUID, tuple[str, CallMeasurement]] = {}
@@ -245,6 +273,51 @@ async def rates_for_scene(
         prices=pricing.prices,
         cache_prefix=pricing.cache_prefix,
     )
+
+
+async def plan_request(
+    ai: AiRouter,
+    store: SceneStore,
+    payer: Payer,
+    tool: str,
+    tier: Tier,
+    role: str | None,
+    request: TextRequest,
+    target: int | None = None,
+) -> PlannedCall:
+    pairs, _ = await ai.candidates(
+        store.session, store.project.owner_id, payer, tier, role
+    )
+    samples: list[RateSample] = []
+    for pair in {(pair.provider, pair.model): pair for pair in pairs}.values():
+        rates = await rates_for_scene(
+            store,
+            EstimatePricing(pair, {}, False),
+            tool=tool,
+            own_keys=False,
+        )
+        if rates is not None:
+            samples.extend(rates.samples)
+    expected = None
+    if samples:
+        system = request.system_block()
+        size = (len(system.content) if system is not None else 0) + sum(
+            len(message.content) for message in request.messages
+        )
+        inputs = [ceil(sample.input_rate * size) for sample in samples]
+        outputs = [
+            ceil(
+                sample.output_rate
+                * target
+                * sample.output_characters
+                / sample.target_output_characters
+            )
+            if target and sample.target_output_characters
+            else ceil(sample.output_rate * sample.output_characters)
+            for sample in samples
+        ]
+        expected = Expected(min(inputs), max(inputs), min(outputs), max(outputs))
+    return PlannedCall.of(tier, role, request, expected)
 
 
 def estimate_cost(

@@ -64,10 +64,10 @@ def from_response(
         and not credential.response_completed
         and not response.get("output")
     ):
-        raise event_error(error.get("code"))
+        raise event_error(error.get("code"), credential)
     credential.response_completed = True
     if error or status == "failed":
-        raise event_error(error.get("code"))
+        raise event_error(error.get("code"), credential)
     reason = mapping(response.get("incomplete_details")).get("reason")
     parts = [
         part
@@ -116,16 +116,18 @@ class OpenAIAdapter:
     async def generate_text(
         self, request: TextRequest, credential: ProviderCredential
     ) -> TextResult:
+        credential.request_started = False
         with map_sdk_failures(
             credential, through_proxy=self.settings.outbound_proxy is not None
         ):
             async with await http_client(
                 self.settings, transport=self.transport
             ) as http:
-                async with self.client(
-                    credential, http
-                ).responses.with_streaming_response.create(
-                    **payload(request, credential)
+                params = payload(request, credential)
+                client = self.client(credential, http)
+                credential.request_started = True
+                async with client.responses.with_streaming_response.create(
+                    **params
                 ) as raw:
                     credential.response_started = True
                     credential.request_id = request_id(raw.headers)
@@ -134,16 +136,18 @@ class OpenAIAdapter:
     async def stream_text(
         self, request: TextRequest, credential: ProviderCredential
     ) -> AsyncGenerator[TextDelta | TextResult, None]:
+        credential.request_started = False
         with map_sdk_failures(
             credential, through_proxy=self.settings.outbound_proxy is not None
         ):
             async with await http_client(
                 self.settings, transport=self.transport
             ) as http:
-                async with self.client(
-                    credential, http
-                ).responses.with_streaming_response.create(
-                    stream=True, **payload(request, credential)
+                params = payload(request, credential)
+                client = self.client(credential, http)
+                credential.request_started = True
+                async with client.responses.with_streaming_response.create(
+                    stream=True, **params
                 ) as raw:
                     credential.response_started = True
                     credential.request_id = request_id(raw.headers)
@@ -166,5 +170,5 @@ class OpenAIAdapter:
                             )
                             return
                         elif kind == "error":
-                            raise event_error(event.get("code"))
+                            raise event_error(event.get("code"), credential)
                 raise OutcomeUnknown()

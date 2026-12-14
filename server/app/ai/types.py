@@ -103,6 +103,9 @@ class ProviderCredential:
     response_has_content: bool = False
     response_completed: bool = False
     proxy_reached: bool | None = None
+    request_started: bool | None = None
+    refused_before_work: bool = False
+    preserve_reported_usage: bool = False
 
 
 class TextAdapter(Protocol):

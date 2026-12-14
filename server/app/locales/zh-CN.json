@@ -1,6 +1,9 @@
 {
   "ai.payer_unavailable": "所选付费方不可用。",
+  "ai.no_bounded_model": "所选付费方没有价格明确且输出有上限的模型可处理此请求。",
+  "ai.ceiling_reached": "此请求会超出本次运行的预占额度，因此未发送，也未收费。请重新发起运行以获取最新报价，或缩小上下文后重试。",
   "ai.payer_named_credential": "请选择档位以使用此付费方。",
+  "ai.payer_playground": "所选付费方需要预占额度。请使用自己的密钥运行模型试验。",
   "feature.locked": "此功能当前不可用。",
   "model_presets.grok_same_model": "快速和高质量都使用 Grok 4.7。用量相同时，两者的费用一样。",
   "model_presets.grok_chat": "xAI 已将墨台连接 Grok 的方式标为弃用，尚未公布停止使用的日期。",

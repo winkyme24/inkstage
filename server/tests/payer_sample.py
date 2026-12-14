@@ -16,6 +16,7 @@ from app.core.errors import AppError
 from app.core.ownership import OwnedMixin, OwnedRepository
 from app.db.base import Base, utc_now
 from app.db.session import SessionDependency, WriteSession
+from app.db.types import nusd_to_usd_str
 from app.extensions import Core
 from tests.extension_sample import SampleExtension
 
@@ -77,12 +78,19 @@ class SamplePayer:
         return ProviderCredential(model=model, key=SAMPLE_KEY)
 
     def quote(self, estimate: Estimate) -> Quote:
-        return Quote(self.unit, "0", "0", "0")
+        low, high = estimate.expected_nusd or (None, None)
+        return Quote(
+            self.unit,
+            nusd_to_usd_str(low) if low is not None else None,
+            nusd_to_usd_str(high) if high is not None else None,
+            nusd_to_usd_str(estimate.ceiling_nusd)
+            if estimate.ceiling_nusd is not None
+            else None,
+        )
 
     async def open(
         self, session: AsyncSession, user: UUID, action_id: UUID, estimate: Estimate
     ) -> None:
-        assert estimate is None
         await self.rows(session, user).create(id=action_id, status="open", attempts=0)
         if self.refuse:
             raise AppError("x.payer_sample.refused", 422)
@@ -113,7 +121,11 @@ class SamplePayer:
     async def amounts(
         self, session: AsyncSession, user: UUID, action_ids: Sequence[UUID]
     ) -> Mapping[UUID, Amount]:
-        return {}
+        rows = await self.rows(session, user).list(
+            limit=None,
+            extra=(self.ledger.id.in_(action_ids),),
+        )
+        return {row.id: Amount(self.unit, str(row.attempts)) for row in rows}
 
 
 class PayerSample(SampleExtension):
