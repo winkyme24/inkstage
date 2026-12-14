@@ -12,7 +12,7 @@ import type { DraftStore } from "../../shared/draft-store";
 import { useApi } from "../../shell/api-context";
 import { useProject } from "../../shell/project-context";
 import { useSignedInUser } from "../../shell/user-context";
-import { exportAddress, inspectExport } from "../transfer/public";
+import { inspectExport, requestBrowserDownload } from "../transfer/public";
 import type { ExportOptions } from "../transfer/public";
 import { loadAssembly, proseResource } from "./draft-data";
 import { sceneKeys } from "./keys";
@@ -40,7 +40,6 @@ export function SceneExport({
   const [error, setError] = useState<string>();
   const [checking, setChecking] = useState(false);
   const request = useRef<AbortController | undefined>(undefined);
-  const link = useRef<HTMLAnchorElement>(null);
   useEffect(() => () => request.current?.abort(), []);
   const report = useQuery({
     queryKey: sceneKeys.assembly(project.id, ids),
@@ -103,7 +102,7 @@ export function SceneExport({
     setError(undefined);
     try {
       await inspectExport(api, project.id, options, controller.signal);
-      if (!controller.signal.aborted) link.current?.click();
+      await requestBrowserDownload(api, project.id, options, controller.signal);
     } catch (error) {
       if (!controller.signal.aborted)
         setError(
@@ -141,7 +140,6 @@ export function SceneExport({
         </>
       }
     >
-      <a href={exportAddress(project.id, options)} ref={link} download hidden />
       <Field
         label={t("scenes:exportScope")}
         control={(props) => (

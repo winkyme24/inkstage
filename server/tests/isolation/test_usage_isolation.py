@@ -263,6 +263,7 @@ async def test_failed_settlement_becomes_unknown_without_restart(
         async with AsyncClient(
             transport=ASGITransport(app=app, raise_app_exceptions=False),
             base_url=str(client.base_url),
+            headers={"Origin": client.headers["origin"]},
             cookies=client.cookies,
         ) as interrupted:
             assert (

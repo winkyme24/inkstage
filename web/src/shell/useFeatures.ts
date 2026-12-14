@@ -4,7 +4,7 @@ import type { Api } from "../api/client";
 import type { paths } from "../api/schema";
 import { navigationEntries } from "./navigation";
 import { shellRoutes } from "./routes";
-import type { User } from "./session-types";
+import type { SessionUser } from "./session-types";
 
 type FeatureStates =
   paths["/api/features"]["get"]["responses"][200]["content"]["application/json"];
@@ -15,7 +15,7 @@ export function useFeatures() {
   return useContext(FeatureStatesContext);
 }
 
-export function useSessionFeatures(api: Api, user: User | null) {
+export function useSessionFeatures(api: Api, user: SessionUser | null) {
   const registered =
     navigationEntries().some(({ feature }) => feature) ||
     shellRoutes().some(({ feature }) => feature);

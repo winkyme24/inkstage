@@ -499,6 +499,8 @@ async def test_exports_omit_operational_data_and_enforce_scope_ownership(
     )
     foreign = await client.get(f"{path}/export", params={"format": "bundle"})
     assert foreign.status_code == 404
+    ticket = await client.post(f"{path}/export/ticket", json={"query": "format=bundle"})
+    assert ticket.status_code == 404
     client.cookies.clear()
     client.cookies.update(owner_cookies)
     for selector in (

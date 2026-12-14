@@ -150,7 +150,11 @@ async def test_sample_uses_generic_isolation_checks(
     app = create_app(settings)
     async with (
         app.router.lifespan_context(app),
-        AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client,
+        AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://127.0.0.1:8000",
+            headers={"Origin": "http://127.0.0.1:8000"},
+        ) as client,
     ):
         assert_route_coverage(app)
         await assert_cross_owner_isolation(RESOURCE, role, client, account_factory)
@@ -203,7 +207,11 @@ async def test_interrupt_in_deletion_transaction(
     app = create_app(settings)
     async with (
         app.router.lifespan_context(app),
-        AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client,
+        AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://127.0.0.1:8000",
+            headers={"Origin": "http://127.0.0.1:8000"},
+        ) as client,
     ):
         await login(client, owner.email)
         extensions = (await client.get("/api/extensions")).json()
@@ -245,7 +253,11 @@ async def test_bundle_and_removing_extension(
     app = create_app(settings)
     async with (
         app.router.lifespan_context(app),
-        AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client,
+        AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://127.0.0.1:8000",
+            headers={"Origin": "http://127.0.0.1:8000"},
+        ) as client,
     ):
         await login(client, owner.email)
         project = await create_project(client)
@@ -270,7 +282,11 @@ async def test_bundle_and_removing_extension(
     app = create_app(settings)
     async with (
         app.router.lifespan_context(app),
-        AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client,
+        AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://127.0.0.1:8000",
+            headers={"Origin": "http://127.0.0.1:8000"},
+        ) as client,
     ):
         await login(client, owner.email)
         standalone_bundle = (await client.get(export_path)).json()
@@ -322,7 +338,11 @@ async def test_core_batch_rebuild_preserves_extension_rows(
     app = create_app(settings)
     async with (
         app.router.lifespan_context(app),
-        AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client,
+        AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://127.0.0.1:8000",
+            headers={"Origin": "http://127.0.0.1:8000"},
+        ) as client,
     ):
         await login(client, owner.email)
         project = await create_project(client)

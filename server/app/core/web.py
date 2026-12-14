@@ -58,7 +58,7 @@ def _usable_path(path: str) -> bool:
     )
 
 
-def _api_path(scope: Scope) -> bool:
+def is_api_path(scope: Scope) -> bool:
     path = get_route_path(scope)
     return path == "/api" or path.startswith("/api/")
 
@@ -73,7 +73,7 @@ class ApiNosniff:
                 MutableHeaders(scope=message)["X-Content-Type-Options"] = "nosniff"
             await send(message)
 
-        if scope["type"] == "http" and _api_path(scope):
+        if scope["type"] == "http" and is_api_path(scope):
             await self.app(scope, receive, secure_send)
         else:
             await self.app(scope, receive, send)
@@ -82,7 +82,7 @@ class ApiNosniff:
 class WebMount(Mount):
     def matches(self, scope: Scope) -> tuple[Match, Scope]:
         # Leave API misses, method errors and slash redirects to the main router.
-        if scope["type"] in {"http", "websocket"} and _api_path(scope):
+        if scope["type"] in {"http", "websocket"} and is_api_path(scope):
             return Match.NONE, {}
         return super().matches(scope)
 

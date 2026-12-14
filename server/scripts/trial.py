@@ -373,7 +373,13 @@ class Trial:
 
     async def request(self, method: str, path: str, **kwargs: Any) -> Any:
         response = await self.client.request(
-            method, path, headers={"Accept-Language": "zh-CN"}, **kwargs
+            method,
+            path,
+            headers={
+                "Accept-Language": "zh-CN",
+                "Origin": str(self.client.base_url).rstrip("/"),
+            },
+            **kwargs,
         )
         if response.is_success:
             return response.json() if response.content else None

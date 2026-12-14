@@ -104,7 +104,7 @@ def settings(tmp_path: Path) -> Settings:
         argon2_time_cost=1,
         argon2_memory_cost=8,
         argon2_parallelism=1,
-        allowed_origins=("http://test",),
+        allowed_origins=("http://127.0.0.1:8000",),
         master_keys=generate_master_key(),
     )
 
@@ -126,6 +126,7 @@ async def client(app: FastAPI) -> AsyncIterator[AsyncClient]:
     async with app.router.lifespan_context(app):
         async with AsyncClient(
             transport=ASGITransport(app=app),
-            base_url="http://test",
+            base_url="http://127.0.0.1:8000",
+            headers={"Origin": "http://127.0.0.1:8000"},
         ) as instance:
             yield instance

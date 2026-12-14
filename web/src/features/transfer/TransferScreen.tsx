@@ -12,7 +12,7 @@ import { ProjectPage } from "../../shared/ScreenLayout";
 import { useApi } from "../../shell/api-context";
 import { useProject } from "../../shell/project-context";
 import { useSignedInUser } from "../../shell/user-context";
-import { inspectExport, exportAddress, isSessionError } from "./api";
+import { inspectExport, isSessionError, requestBrowserDownload } from "./api";
 import type { Destination, ExportOptions } from "./api";
 import { CardSelection } from "./CardSelection";
 import { CopyProject } from "./CopyProject";
@@ -53,7 +53,6 @@ function Download({
   const { t } = useTranslation();
   const api = useApi();
   const request = useRef<AbortController | null>(null);
-  const download = useRef<HTMLAnchorElement>(null);
   const [check, setCheck] = useState<Check>({ state: "idle" });
   useEffect(() => () => request.current?.abort(), []);
 
@@ -74,7 +73,7 @@ function Download({
         setCheck({ state: "oversized", limits });
         return;
       }
-      download.current?.click();
+      await requestBrowserDownload(api, projectId, options, controller.signal);
       setCheck({ state: "sent" });
     } catch (error) {
       if (controller.signal.aborted || isSessionError(error)) return;
@@ -95,12 +94,6 @@ function Download({
 
   return (
     <div className={styles.download}>
-      <a
-        ref={download}
-        href={exportAddress(projectId, options)}
-        download
-        hidden
-      />
       {check.state === "working" && (
         <span role="status">{t("transfer:checking")}</span>
       )}
@@ -288,7 +281,7 @@ function TransferContent({
           </div>
         ) : (
           <Download
-            key={exportAddress(projectId, options)}
+            key={JSON.stringify([projectId, options])}
             projectId={projectId}
             options={options}
           />

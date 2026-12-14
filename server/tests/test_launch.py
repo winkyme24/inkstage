@@ -222,6 +222,14 @@ def test_configuration_and_missing_web(
     assert config.database and not config.database.exists()
 
 
+def test_non_loopback_bind_requires_explicit_public_url(
+    home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("INKSTAGE_HOST", "0.0.0.0")
+    assert launch.main(["start", "--no-browser"]) == 1
+    assert MESSAGES["en"]["network_public_url"] in capsys.readouterr().out
+
+
 def test_set_outbound_proxy(
     home: Path, monkeypatch: pytest.MonkeyPatch, capsys
 ) -> None:
@@ -644,7 +652,9 @@ def _ready_instance(
     lock: Path, public: str, *processes: subprocess.Popen[str]
 ) -> Instance:
     pids = {process.pid for process in processes}
-    with httpx.Client(base_url=public, trust_env=False, timeout=2) as client:
+    with httpx.Client(
+        base_url=public, headers={"Origin": public}, trust_env=False, timeout=2
+    ) as client:
 
         def check() -> Instance | None:
             state = launch_server._read_instance(lock)
@@ -723,7 +733,9 @@ def test_simultaneous_starts_setup_and_restart(
         assert f"/setup {fragment}" in duplicate_output
         assert instance.setup_token not in duplicate_output
 
-        with httpx.Client(base_url=public, trust_env=False) as client:
+        with httpx.Client(
+            base_url=public, headers={"Origin": public}, trust_env=False
+        ) as client:
             assert client.get("/api/meta").json()["setup_required"] is True
             assert client.get("/docs").status_code == 404
             assert client.get("/redoc").status_code == 404
@@ -745,7 +757,9 @@ def test_simultaneous_starts_setup_and_restart(
         # A second launcher may be reading the old lock as setup finishes.
         with (
             open_private(lock) if windows else nullcontext(),
-            httpx.Client(base_url=public, trust_env=False) as client,
+            httpx.Client(
+                base_url=public, headers={"Origin": public}, trust_env=False
+            ) as client,
         ):
             signup = client.post(
                 "/api/setup",
@@ -780,7 +794,9 @@ def test_simultaneous_starts_setup_and_restart(
         migrated = spawn()
         ready = _ready_instance(lock, public, migrated)
         assert ready.setup_token is None
-        with httpx.Client(base_url=public, trust_env=False) as client:
+        with httpx.Client(
+            base_url=public, headers={"Origin": public}, trust_env=False
+        ) as client:
             assert (
                 client.post(
                     "/api/auth/login",

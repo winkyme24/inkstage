@@ -50,7 +50,11 @@ async def web_client(settings: Settings, web_dir: Path) -> AsyncIterator[AsyncCl
     app = create_app(settings)
     async with (
         app.router.lifespan_context(app),
-        AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client,
+        AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://127.0.0.1:8000",
+            headers={"Origin": "http://127.0.0.1:8000"},
+        ) as client,
     ):
         yield client
 
@@ -253,7 +257,11 @@ async def test_server_starts_without_a_build(
     app = create_app(settings)
     async with (
         app.router.lifespan_context(app),
-        AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client,
+        AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://127.0.0.1:8000",
+            headers={"Origin": "http://127.0.0.1:8000"},
+        ) as client,
     ):
         assert (await client.get("/api/health")).status_code == 200
         response = await client.get("/")

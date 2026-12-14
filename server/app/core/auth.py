@@ -2,7 +2,6 @@ from typing import Annotated
 
 from fastapi import Depends, Request
 
-from app.core.config import Settings
 from app.core.errors import AppError
 from app.core.identity import Identity
 from app.db.models.accounts import User
@@ -22,12 +21,6 @@ async def load_identity(request: Request, session: SessionDependency) -> User | 
 async def enforce_request(
     request: Request, user: Annotated[User | None, Depends(load_identity)]
 ) -> None:
-    settings: Settings = request.app.state.settings
-    origin = request.headers.get("origin")
-    if request.method not in {"GET", "HEAD", "OPTIONS"} and (
-        origin is not None and origin not in settings.allowed_origins
-    ):
-        raise AppError("auth.origin_not_allowed", 403)
     identity: Identity = request.app.state.identity
     await identity.check_request(request, user)
 

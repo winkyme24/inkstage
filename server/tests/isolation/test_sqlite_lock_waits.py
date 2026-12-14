@@ -114,7 +114,9 @@ async def test_forty_writers_share_one_sqlite_file(
 
     async def sign_in(email: str) -> Response:
         async with AsyncClient(
-            transport=ASGITransport(app=app), base_url="http://test"
+            transport=ASGITransport(app=app),
+            base_url="http://127.0.0.1:8000",
+            headers={"Origin": "http://127.0.0.1:8000"},
         ) as separate:
             response = await separate.post(
                 "/api/auth/login", json={"email": email, "password": SAMPLE_PASSWORD}

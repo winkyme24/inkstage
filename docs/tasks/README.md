@@ -77,6 +77,7 @@
 | Extension data | [Task 092](092-extension-data.md). |
 | Extension screens | [Task 093](093-extension-screens.md). |
 | The identity interface | [Task 094](094-identity-interface.md). |
+| Request protections | [Task 095](095-request-protections.md). |
 | Core suite with an installed extension | [Task 096](096-suite-with-extension.md). |
 | Return address after session expiry | [Task 097](097-return-path-race.md). |
 | Frontend and packaging | See the [frontend build order](../design/frontend.md#13-build-order). |
