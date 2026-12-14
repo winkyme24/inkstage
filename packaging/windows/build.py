@@ -304,6 +304,8 @@ def trim_python(package: Path) -> None:
 
 def compile_python(package: Path) -> None:
     # Retain source for tracebacks and Alembic. Strip staging paths from code objects.
+    # Revision scripts are only loaded during migrations. Keep just the source to
+    # leave room for future revisions under the Explorer package file limit.
     run(
         str(package / "python/python.exe"),
         "-I",
@@ -315,6 +317,8 @@ def compile_python(package: Path) -> None:
         "2",
         "--invalidation-mode",
         "unchecked-hash",
+        "-x",
+        r"[/\\]migrations[/\\]versions[/\\]",
         "-s",
         str(package),
         str(package / "python/Lib"),

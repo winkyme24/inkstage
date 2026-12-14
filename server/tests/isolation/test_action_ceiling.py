@@ -284,6 +284,31 @@ async def test_skips_unpriced_and_unbounded_pairs(reserving):
     assert isinstance(report, CallRecord) and report.model == "bounded"
 
 
+@pytest.mark.parametrize("stream", [False, True])
+async def test_dispatch_sends_the_payload_it_sized(reserving, monkeypatch, stream):
+    ai, payer, owner = reserving
+    request = request_for()
+    credential = payer.credential
+    expected = PlannedCall.of("strong", None, request)
+
+    async def mutate(*args):
+        request.messages.append(Message(role="user", content="雨" * 1000))
+        return await credential(*args)
+
+    monkeypatch.setattr(payer, "credential", mutate)
+    ai.adapters = {"anthropic": MaxUsage()}
+    async with ai.open_action(owner, "ceiling-test", payer.id, [expected]) as action:
+        ctx = CallContext(owner, action.id)
+        if stream:
+            async for _ in ai.stream_text(ctx, Capability.TEXT, "strong", request):
+                pass
+        else:
+            await ai.generate_text(ctx, Capability.TEXT, "strong", request)
+    [report, _] = payer.observed
+    assert isinstance(report, CallRecord) and report.cost_nusd == action.ceiling_nusd
+    assert not report.over_ceiling
+
+
 async def test_deleted_project_cannot_dispatch(reserving, client):
     ai, payer, owner = reserving
     project_id = await project(client)

@@ -450,6 +450,9 @@ class AiRouter:
         proxy_reached: bool | None = None
         number = 0
         payer, pairs, reasons = await self._pairs(ctx, capability, tier, explicit)
+        if payer.reserves:
+            # Send the same payload we size, even if the caller edits its request.
+            request = request.model_copy(deep=True)
         plan = PlannedCall.of(tier, ctx.role, request) if payer.reserves else None
         no_room: Reasons = {}
         for pair in pairs:
@@ -561,6 +564,8 @@ class AiRouter:
     ) -> AsyncGenerator[TextDelta | MeteredResult, None]:
         errors: list[str] = []
         payer, pairs, reasons = await self._pairs(ctx, capability, tier, explicit)
+        if payer.reserves:
+            request = request.model_copy(deep=True)
         plan = PlannedCall.of(tier, ctx.role, request) if payer.reserves else None
         no_room: Reasons = {}
         number = 0

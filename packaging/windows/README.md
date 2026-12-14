@@ -25,7 +25,8 @@ The ZIP contains fewer than 3,000 files. Python imports the standard library and
 pure Python wheel modules from two internal ZIPs in place. Source and compiled
 bytecode are both retained inside those archives. Native extensions, runtime
 data, and server files needed on disk live beside them in a build-specific
-folder. Each entry checks for an incomplete or mixed folder before starting.
+folder. Alembic revision scripts ship as source and compile when used. Each
+entry checks for an incomplete or mixed folder before starting.
 CI logs the ZIP size, file count, Explorer extraction time, and cold start.
 
 For a first release with no prior ZIP, the upgrade test uses a second unpacked
