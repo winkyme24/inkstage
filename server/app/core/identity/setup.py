@@ -5,9 +5,9 @@ from fastapi import APIRouter, Depends, Request, Response
 from pydantic import Field
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.api.auth import LoginInput, Password, UserOutput, start_session
 from app.core.config import Locale, Settings
 from app.core.errors import AppError
+from app.core.identity.routes import LoginInput, Password, UserOutput, start_session
 from app.core.permissions import Role
 from app.core.security import Passwords
 from app.core.user_text import UserText

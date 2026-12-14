@@ -3,11 +3,15 @@ import re
 from collections.abc import AsyncIterator, Iterator, Mapping
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
+from functools import partial
 from importlib.metadata import entry_points
 from pathlib import Path
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, FastAPI
+
+# FastAPI's private inclusion API can change. On upgrade, recheck effective
+# paths, inherited dependencies, and frontend/mount handling in the loader tests.
 from fastapi.routing import APIRoute, _IncludedRouter, iter_route_contexts
 from pydantic import TypeAdapter
 from sqlalchemy import Table
@@ -21,6 +25,7 @@ from starlette.convertors import (
 
 from app.core.auth import get_current_user
 from app.core.i18n import load_messages
+from app.core.identity import Identity
 from app.db import models  # noqa: F401 -- capture core metadata before discovery
 from app.db.base import Base
 from app.extensions.contract import EXTENSION_API, Core, Extension
@@ -47,6 +52,7 @@ _METHODS = (
     "feature_states",
     "messages",
     "migrations",
+    "identity",
     "startup",
     "interrupt_project",
 )
@@ -62,6 +68,8 @@ class LoadedExtension:
     migrations: Path | None
     routers: tuple[APIRouter, ...]
     messages: Mapping[str, Mapping[str, str]]
+    identity: Identity | None
+    identity_routers: tuple[APIRouter, ...]
 
     async def states(self, user: UUID) -> dict[str, FeatureState]:
         try:
@@ -155,10 +163,12 @@ def _extend_messages(
             messages[locale][code] = template
 
 
-def _register_routes(app: FastAPI, item: LoadedExtension) -> list[_IncludedRouter]:
-    prefix = f"/api/x/{item.name}"
+def _include_routes(
+    app: FastAPI, routers: tuple[APIRouter, ...], *, prefix: str = ""
+) -> list[_IncludedRouter]:
+    dependencies = [Depends(get_current_user)] if prefix else []
     registered = []
-    for router in item.routers:
+    for router in routers:
         # Extension initialization belongs to startup(core). Including a router
         # during lifespan must not change the lifespan of a later server start.
         lifespan = app.router.lifespan_context
@@ -166,9 +176,7 @@ def _register_routes(app: FastAPI, item: LoadedExtension) -> list[_IncludedRoute
         shutdown_count = len(app.router.on_shutdown)
         start = len(app.routes)
         try:
-            app.include_router(
-                router, prefix=prefix, dependencies=[Depends(get_current_user)]
-            )
+            app.include_router(router, prefix=prefix, dependencies=dependencies)
         finally:
             app.router.lifespan_context = lifespan
             del app.router.on_startup[startup_count:]
@@ -177,12 +185,14 @@ def _register_routes(app: FastAPI, item: LoadedExtension) -> list[_IncludedRoute
             if not isinstance(branch, _IncludedRouter):
                 raise _InvalidExtension("only FastAPI HTTP routes are supported")
             registered.append(branch)
-    _check_routes(registered, item.name)
     return registered
 
 
-def _check_routes(registered: list[_IncludedRouter], name: str) -> None:
-    prefix = f"/api/x/{name}/"
+def _check_routes(
+    registered: list[_IncludedRouter],
+    prefixes: tuple[str, ...],
+    exact_paths: tuple[str, ...] = (),
+) -> None:
     # FastAPI serves frontend groups separately from ordinary route contexts.
     for registered_branch in registered:
         # A direct change to a router's routes can leave FastAPI's cached
@@ -198,7 +208,7 @@ def _check_routes(registered: list[_IncludedRouter], name: str) -> None:
             path = route.path
             if (
                 path is None
-                or not path.startswith(prefix)
+                or (not path.startswith(prefixes) and path not in exact_paths)
                 or any(segment in {".", ".."} for segment in path.split("/"))
                 or re.search(r"[\\%?#\x00-\x20\x7f]", path)
                 or any(
@@ -206,9 +216,28 @@ def _check_routes(registered: list[_IncludedRouter], name: str) -> None:
                     for convertor in route.param_convertors.values()
                 )
             ):
-                raise _InvalidExtension(
-                    "route must stay beneath the extension's API prefix"
-                )
+                raise _InvalidExtension("route must stay beneath its API prefix")
+
+
+def _register_routes(app: FastAPI, item: LoadedExtension) -> list[_IncludedRouter]:
+    prefix = f"/api/x/{item.name}"
+    registered = _include_routes(app, item.routers, prefix=prefix)
+    _check_routes(registered, (f"{prefix}/",))
+    return registered
+
+
+_check_identity_routes = partial(
+    _check_routes,
+    prefixes=("/api/auth/", "/api/local/"),
+    exact_paths=("/api/setup", "/api/me"),
+)
+
+
+def _identity_provider(loaded: tuple[LoadedExtension, ...]) -> LoadedExtension | None:
+    providers = [item for item in loaded if item.identity is not None]
+    if len(providers) > 1:
+        raise _InvalidExtension("at most one extension may supply an identity")
+    return next(iter(providers), None)
 
 
 def discover_extensions() -> tuple[LoadedExtension, ...]:
@@ -232,6 +261,12 @@ def discover_extensions() -> tuple[LoadedExtension, ...]:
         with _checking("validation", name):
             if name in loaded:
                 raise _InvalidExtension("duplicate extension name")
+            prefix = _prefix(name)
+            if any(
+                prefix.startswith(_prefix(other)) or _prefix(other).startswith(prefix)
+                for other in loaded
+            ):
+                raise _InvalidExtension("extension table prefixes overlap")
             api = getattr(extension, "api", None)
             if type(api) is not int or api != EXTENSION_API:
                 raise _InvalidExtension(
@@ -266,6 +301,14 @@ def discover_extensions() -> tuple[LoadedExtension, ...]:
                 for feature in features
             ):
                 raise _InvalidExtension("feature names must match [a-z][a-z0-9_]*")
+            identity = extension.identity()
+            identity_routers: tuple[APIRouter, ...] = ()
+            if identity is not None:
+                for method in ("current_user", "check_request", "routers"):
+                    if not callable(getattr(identity, method, None)):
+                        raise _InvalidExtension(f"identity.{method} must be callable")
+                identity_routers = tuple(identity.routers())
+                _check_identity_routes(_include_routes(app, identity_routers))
             item = LoadedExtension(
                 extension,
                 name,
@@ -275,24 +318,41 @@ def discover_extensions() -> tuple[LoadedExtension, ...]:
                 migrations,
                 tuple(extension.routers()),
                 extension.messages(),
+                identity,
+                identity_routers,
             )
             _extend_messages(name, messages, item.messages)
             _register_routes(app, item)
-            _check_tables(_tables() - existing, (_prefix(name),))
+            _check_tables(_tables() - existing, (prefix,))
             loaded[name] = item
     with _checking("validation"):
         _check_tables(_tables(), tuple(_prefix(name) for name in loaded))
-    return tuple(loaded.values())
+        extensions = tuple(loaded.values())
+        _identity_provider(extensions)
+    return extensions
 
 
 @asynccontextmanager
 async def load_extensions(
-    app: FastAPI, core: Core, loaded: tuple[LoadedExtension, ...]
+    app: FastAPI,
+    core: Core,
+    loaded: tuple[LoadedExtension, ...],
+    default_identity: slice,
 ) -> AsyncIterator[None]:
     base_messages: dict[str, dict[str, str]] = app.state.messages
-    original_route_count = len(app.routes)
+    original_routes = app.routes.copy()
+    original_identity = app.state.identity
     try:
         if loaded:
+            with _checking("validation"):
+                provider = _identity_provider(loaded)
+            identity_routes: list[_IncludedRouter] = []
+            if provider is not None:
+                with _checking("validation", provider.name):
+                    del app.routes[default_identity]
+                    identity_routes = _include_routes(app, provider.identity_routers)
+                    _check_identity_routes(identity_routes)
+                    app.state.identity = provider.identity
             messages = {
                 locale: entries.copy() for locale, entries in base_messages.items()
             }
@@ -311,7 +371,8 @@ async def load_extensions(
                         _tables(), tuple(_prefix(other.name) for other in loaded)
                     )
                     for name, branches in registered.items():
-                        _check_routes(branches, name)
+                        _check_routes(branches, (f"/api/x/{name}/",))
+                    _check_identity_routes(identity_routes)
             for item in loaded:
                 logger.info("Loaded extension %s version %s", item.name, item.version)
             app.state.extensions = loaded
@@ -320,6 +381,7 @@ async def load_extensions(
     finally:
         app.state.messages = base_messages
         app.state.extensions = ()
-        if len(app.routes) != original_route_count:
-            del app.routes[original_route_count:]
+        app.state.identity = original_identity
+        if loaded:
+            app.routes[:] = original_routes
             app.openapi_schema = None

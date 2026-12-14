@@ -10,6 +10,8 @@ from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from sqlalchemy import Connection
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 
 from app.core.config import Settings
 from app.db.session import make_engine
@@ -26,6 +28,10 @@ class MigrationError(RuntimeError):
 
 
 class UnknownRevision(MigrationError):
+    pass
+
+
+class MigrationConnectionError(MigrationError):
     pass
 
 
@@ -52,7 +58,12 @@ class Migration:
                 connection, opts={"version_table": self.version_table}
             ).get_current_heads()
         except Exception as exc:
-            raise MigrationError(
+            error_type = MigrationError
+            if isinstance(exc, (OSError, PoolTimeout)) or (
+                isinstance(exc, DBAPIError) and exc.connection_invalidated
+            ):
+                error_type = MigrationConnectionError
+            raise error_type(
                 self.name, f"could not be read ({type(exc).__name__})"
             ) from None
 

@@ -8,7 +8,7 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from app.core.auth import COOKIE_NAME
+from app.core.identity.routes import COOKIE_NAME
 from app.core.permissions import Role
 from app.core.security import token_digest
 from app.db.base import utc_now

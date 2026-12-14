@@ -9,11 +9,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.ai.router import AiRouter
 from app.core.config import Settings
+from app.core.identity import Identity
 from app.db.session import WriteSessions
 from app.extensions.features import FeatureState
 from app.services.runner import Runner
 
-EXTENSION_API = 1
+EXTENSION_API = 2
 
 
 @dataclass(frozen=True)
@@ -36,6 +37,7 @@ class Extension(Protocol):
     async def feature_states(self, user: UUID) -> Mapping[str, FeatureState]: ...
     def messages(self) -> Mapping[str, Mapping[str, str]]: ...
     def migrations(self) -> Path | None: ...
+    def identity(self) -> Identity | None: ...
     async def startup(self, core: Core) -> None: ...
     async def interrupt_project(
         self, session: AsyncSession, owner: UUID, project_id: UUID

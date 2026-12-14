@@ -57,12 +57,12 @@ When a row says "core" for a model-layer change and "extension" for the tool, th
 
 - An extension is a Python package installed beside the server by the **server operator**. It is found through the entry-point group `inkstage.extensions`; each entry point returns one `Extension` object. There is no upload, marketplace or runtime install, and no setting in the database can load code.
 - The core **never imports an extension**, and no core test needs one. CI for this repository runs with none installed.
-- At startup the server logs the name and version of every loaded extension. The server **refuses to start** when an extension's `api` differs from the core's (section 13), when two share a name, or when a check below fails. An extension that fails at start never leaves the server running half-extended.
+- At startup the server logs the name and version of every loaded extension. The server **refuses to start** when an extension's `api` differs from the core's (section 13), when names are duplicated or have overlapping table prefixes (for example `a` and `a_b`), or when a check below fails. An extension that fails at start never leaves the server running half-extended.
 - `GET /api/extensions` returns, to any signed-in user, each extension's name, its feature names and `stores_project_data` (no secrets, no versions).
 - An extension runs in the server process with the server's full trust. The rules in section 7 are obligations on the extension's code, checked by its own review and tests; the core cannot enforce them by sandboxing.
 
 ```python
-EXTENSION_API = 1                  # the core's number; section 13
+EXTENSION_API = 2                  # the core's number; section 13
 
 class Extension(Protocol):
     name: str                      # [a-z][a-z0-9_]*, unique
@@ -74,6 +74,7 @@ class Extension(Protocol):
     async def feature_states(self, user: UUID) -> Mapping[str, FeatureState]: ...
     def messages(self) -> Mapping[str, Mapping[str, str]]: ...  # locale -> code -> text
     def migrations(self) -> Path | None: ...              # its own Alembic directory
+    def identity(self) -> Identity | None: ...             # optional sign-in and sessions
     async def startup(self, core: Core) -> None: ...      # section 10
     async def interrupt_project(
         self, session: AsyncSession, owner: UUID, project_id: UUID
@@ -82,14 +83,14 @@ class Extension(Protocol):
 
 Checked by the loader:
 
-- **Routes** are mounted only under `/api/x/{name}/`. The application-wide request checks (sign-in state, origin, forced password change) apply to them as to any route.
+- **Business routes** are mounted only under `/api/x/{name}/`. They require a current user and run the core origin check and the selected identity's request checks, including any forced-password-change check.
 - **Tables** are mapped on the core's `Base`, so the ownership guards see them, and are named `x_{name}_…`. After loading, every mapped table is either a core table or carries the prefix of a loaded extension.
 - **Migrations.** An extension's tables are migrated by its own Alembic directory with its own version table, `alembic_version_x_{name}`, after the core's. The core's Alembic environment ignores tables named `x_…`, so `alembic check` for the core gives the same answer with or without extensions. The launcher runs the core's upgrade and then each loaded extension's. An extension never alters a core table. As for the core, a downgrade is not supported.
 - **Messages.** Error codes of an extension start with `x.{name}.`. `messages()` must give the same keys for `en` and `zh-CN`, all with that prefix; they are merged into the server's messages at startup.
 
 An extension's routes act for the signed-in user on that user's own data. Roles and permissions are not a core concept (`personal-edition.md` section 3): an extension that has management routes brings its own rules for them.
 
-**Identity.** Who the current user is comes from one interface, `Identity`, which at most one extension may supply in place of the core's single local owner. It is specified in `personal-edition.md` section 3.1, joins `Extension` with task P1 there, and raises `EXTENSION_API`.
+**Identity.** At most one extension returns an `Identity` from `identity()`. All others return `None`. The provider handles sign-in and sessions and supplies any identity-specific request checks through the interface in [Personal edition](personal-edition.md#31-the-one-question). Its HTTP routes replace the default identity's routes and may use `/api/auth/…`, `/api/local/…`, `/api/me` and `/api/setup`. The core origin check also applies to these routes. The shared read session is available as `request.state.read_session` during user resolution. The identity leaves committing and closing that session to the application.
 
 ## 3. Who pays for a call (`Payer`)
 
@@ -169,7 +170,7 @@ Owner's decision, 2026-12-13: organisations are not built now, and nothing in ow
 2. Every extension table that holds user data uses `OwnedMixin` and the core's repositories, with composite foreign keys to the core tables it points at. The isolation suite and the route-completeness test run in the extension's CI with the extension installed, and must pass with its routes and tables included (section 13).
 3. An extension adds no way for any account, including the operator's, to read another user's creative content.
 4. An extension never writes to a core table except through the core's services, and never alters one.
-5. Routes are mounted only under `/api/x/{name}/`. An extension does not replace, wrap or intercept a core route, and adds no middleware.
+5. Business routes are mounted only under `/api/x/{name}/`. Only the selected identity supplies routes in the identity paths reserved in section 2. An extension adds no middleware and never wraps or intercepts a core route.
 6. A payer follows section 3.
 7. **Reading and exporting what a user has made is never limited.** No feature state, and nothing else an extension decides, stops a user from reading or exporting results they already have.
 8. **Whatever an extension counts or charges is reserved before the work starts and settled on what actually happened**: a counted use is confirmed only when the user got a result they can read, and released otherwise; an amount is settled at the recorded usage. The check and the reservation happen in one transaction under a lock on that user, so concurrent requests cannot reserve the same use twice. `startup` settles, by the same test, reservations whose work is no longer running.
@@ -233,6 +234,8 @@ The ledger and `guide` are core work and follow their own designs, not this orde
 
 **Deletion.** A project is soft-deleted and its rows stay (`AGENTS.md` rule 9). An extension's rows under it stay too. They are reached through the core's project scoping, so they read as missing while the project is deleted and return when it is restored; an extension writes no deletion logic for them. For work in progress, the core's project deletion calls `interrupt_project` of each extension in the deleting transaction: the extension marks its running runs of that project as interrupted and returns their ids, and the core stops them on the runner, as it does for assist runs.
 
+The lock order for `interrupt_project` is the project row first, then rows in the extension's own tables. The core already holds the project row lock when it calls the hook. Any extension transaction that needs both locks takes them in the same order.
+
 **Erasure.** Where an extension stores text derived from the author's work (findings that quote a scene, a translation), it offers erasure of that text in the way the core does for runs and versions: the content is wiped and the row stays.
 
 **The project bundle is the core's format and carries core data only.** Format version 3 is unchanged. An extension's results are not written into a bundle and a bundle is never refused or altered because an extension is installed, so a bundle made on any edition imports on any edition.
@@ -261,7 +264,7 @@ Considered and not taken: loading an extension's script at run time from the ser
 
 ## 13. Versions and tests
 
-- **One number.** The core holds `EXTENSION_API`, an integer raised whenever the `Extension` protocol or a rule the loader checks changes incompatibly. An extension states the number it was built for; a mismatch stops the server at start.
+- **One number.** The core holds `EXTENSION_API`, an integer raised whenever the `Extension` protocol or a rule the loader checks changes incompatibly. An extension states the number it was built for; a mismatch stops the server at start. API 2 adds `identity()` and rejects overlapping table prefixes.
 - **One pin.** Everything else an extension uses is internal to the core (section 10). So an extension's repository pins **one core commit**, builds and tests against exactly that commit, and the hosted service deploys the pair. Moving the pin is a change like any other in that repository, with the suites below run on it.
 - **Database.** On upgrade the core's migrations run first, then each extension's. When an extension moves its pin, its CI upgrades a database that already holds extension rows from the old core commit to the new one and checks that the rows and their foreign keys are intact.
 - **The core's suites with an extension installed.** The isolation registry and the route allow-list are built from the core's entries plus entries contributed through the entry-point group `inkstage.extension_tests`. With none installed that group is empty and the core's CI is unchanged. With an extension installed, the generic tests cover its tables and routes with no copy of them in the extension: every owned model is registered, every route is exercised or allow-listed, cross-owner reads answer 404, owned foreign keys are composite, append-only triggers match the model metadata, and the SQL guards hold.

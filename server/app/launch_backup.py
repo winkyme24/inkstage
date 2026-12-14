@@ -17,6 +17,7 @@ from app.core.config import Settings
 from app.db.base import Base
 from app.db.migrations.runner import (
     Migration,
+    MigrationConnectionError,
     MigrationError,
     UnknownRevision,
     current_revisions,
@@ -398,6 +399,8 @@ def prepare_database(
     if database is None:
         try:
             revisions = asyncio.run(current_revisions(settings, plan))
+        except MigrationConnectionError:
+            raise LaunchError("startup", path=settings.data_dir) from None
         except MigrationError as exc:
             raise LaunchError("migration_configuration", detail=str(exc)) from None
     elif existing and (database.stat().st_size or side_files):
