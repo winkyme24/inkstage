@@ -48,7 +48,7 @@
   align-self: center;
   min-inline-size: 0;
   padding: var(--space-setup-form-block) var(--space-setup-form-inline);
-  font-size: var(--text-body);
+  font-size: var(--text-project-title);
   line-height: var(--leading-setup-note);
 }
 

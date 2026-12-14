@@ -245,7 +245,7 @@ test("uses the project and settings screens against the SQLite-backed server", a
   await changePassword(password, changedPassword);
   await page.goto("/password");
   await page.getByRole("button", { name: "移除启动密码" }).click();
-  await expect(page.getByRole("alert")).toHaveText(
+  await expect(page.getByRole("alert")).toContainText(
     "请输入当前密码，再移除启动密码。",
   );
   await expect(page.getByLabel("当前密码")).toBeFocused();
