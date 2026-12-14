@@ -13,7 +13,7 @@ async function picture(page: Page, name: string) {
     });
 }
 
-test("uses the project and account screens against the SQLite-backed server", async ({
+test("uses the project and settings screens against the SQLite-backed server", async ({
   page,
   baseURL,
 }) => {
@@ -219,15 +219,15 @@ test("uses the project and account screens against the SQLite-backed server", as
   async function changePassword(current: string | null, next: string | null) {
     if (current) await page.getByLabel("当前密码").fill(current);
     if (next) await page.getByLabel("新密码", { exact: true }).fill(next);
+    const submit = page.getByRole("button", {
+      name: next ? "保存" : "移除启动密码",
+      exact: true,
+    });
+    await expect(submit).toBeEnabled();
     const response = page.waitForResponse(
       (result) => new URL(result.url()).pathname === "/api/local/password",
     );
-    await page
-      .getByRole("button", {
-        name: next ? "保存" : "移除启动密码",
-        exact: true,
-      })
-      .press("Enter");
+    await submit.press("Enter");
     expect((await response).status()).toBe(200);
     await expect(page).not.toHaveURL(/\/password$/u);
   }
