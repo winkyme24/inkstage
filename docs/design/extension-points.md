@@ -56,7 +56,7 @@ When a row says "core" for a model-layer change and "extension" for the tool, th
 ## 2. Loading
 
 - An extension is a Python package installed beside the server by the **server operator**. It is found through the entry-point group `inkstage.extensions`; each entry point returns one `Extension` object. There is no upload, marketplace or runtime install, and no setting in the database can load code.
-- The core **never imports an extension**, and no core test needs one. CI for this repository runs with none installed.
+- The core **never imports an extension**, and its ordinary suite runs with none installed. A separate CI check installs a sample distribution (section 13).
 - At startup the server logs the name and version of every loaded extension. The server **refuses to start** when an extension's `api` differs from the core's (section 13), when names are duplicated or have overlapping table prefixes (for example `a` and `a_b`), or when a check below fails. An extension that fails at start never leaves the server running half-extended.
 - `GET /api/extensions` returns, to any signed-in user, each extension's name, its feature names and `stores_project_data` (no secrets, no versions).
 - An extension runs in the server process with the server's full trust. The rules in section 7 are obligations on the extension's code, checked by its own review and tests; the core cannot enforce them by sandboxing.
@@ -269,6 +269,7 @@ Considered and not taken: loading an extension's script at run time from the ser
 - **Database.** On upgrade the core's migrations run first, then each extension's. When an extension moves its pin, its CI upgrades a database that already holds extension rows from the old core commit to the new one and checks that the rows and their foreign keys are intact.
 - **The core's suites with an extension installed.** The isolation registry and the route allow-list are built from the core's entries plus entries contributed through the entry-point group `inkstage.extension_tests`. With none installed that group is empty and the core's CI is unchanged. With an extension installed, the generic tests cover its tables and routes with no copy of them in the extension: every owned model is registered, every route is exercised or allow-listed, cross-owner reads answer 404, owned foreign keys are composite, append-only triggers match the model metadata, and the SQL guards hold.
 - A sample extension under `server/tests/` exercises the loader, the checks of section 2 and the contribution path. It is loaded by the tests through the loader's own entry; it is not installed and not shipped.
+- On SQLite and PostgreSQL, CI also installs a minimal sample wheel with both entry points into a temporary directory and reruns the affected core tests and isolation checks.
 
 ## 14. Step 1 as tasks
 

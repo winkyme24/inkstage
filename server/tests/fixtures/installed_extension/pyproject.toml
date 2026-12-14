@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "inkstage-suite-sample"
+version = "1.0.0"
+
+[project.entry-points."inkstage.extensions"]
+suite_sample = "inkstage_suite_sample:SampleExtension"
+
+[project.entry-points."inkstage.extension_tests"]
+suite_sample = "inkstage_suite_sample:isolation"
+
+[tool.setuptools]
+py-modules = ["inkstage_suite_sample"]
