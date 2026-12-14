@@ -3,12 +3,15 @@ from typing import Annotated, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 from starlette.concurrency import run_in_threadpool
 
+from app.ai.metering import actions, reserve_action
+from app.ai.payer import OWN_KEYS, Amount, Quote, payer_amounts
 from app.ai.types import Tier
 from app.ai.usage_totals import CostTotals, action_cost_totals
 from app.api.outline import TreeNode, tree_node
@@ -16,7 +19,7 @@ from app.api.scenes import ReadStore
 from app.core.auth import CurrentUser
 from app.core.errors import error_message
 from app.core.ownership import read_from_visible
-from app.db.models import AssistAdoption, AssistItem, AssistRun, Entity, Scene
+from app.db.models import Action, AssistAdoption, AssistItem, AssistRun, Entity, Scene
 from app.db.session import SessionDependency
 from app.services.assist.adoption import Adoption, adopt_item
 from app.services.assist.adoption_records import AdoptionEffects, project_adoptions
@@ -26,6 +29,7 @@ from app.services.assist.figures import describe_figure_ties, figure_relation_id
 from app.services.assist.runs import (
     ACTIVE,
     CONFIRMATION_RECEIPT,
+    PAYER_QUOTE,
     AssistService,
     ItemPatch,
     ItemState,
@@ -36,6 +40,7 @@ from app.services.assist.runs import (
     erase,
     finding_anchors,
     item_patch,
+    outline_request,
     project_runs,
     run_items,
 )
@@ -49,6 +54,7 @@ from app.services.projects import (
 )
 from app.services.scene_context import load_scene_prompts
 from app.services.scene_context_data import SCENE_RUN_TOOLS
+from app.services.scene_estimate import plan_request
 from app.services.scene_generation import prepare_scene_generation
 from app.services.scenes import SceneStore
 from app.services.screenplay_outcomes import (
@@ -56,6 +62,7 @@ from app.services.screenplay_outcomes import (
     screenplay_scene_outcomes,
 )
 from app.services.screenplay_runs import (
+    PayerScreenplayPreview,
     ScreenplayPreview,
     ScreenplaySelection,
     prepare_screenplay_generation,
@@ -223,13 +230,14 @@ class RunOutput(BaseModel):
     updated_at: datetime
     finished_at: datetime | None
     entity_ids: list[UUID]
+    quote: Quote | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @classmethod
     def from_run(cls, run: AssistRun, request: Request) -> "RunOutput":
         values = {
             name: getattr(run, name)
             for name in cls.model_fields
-            if name not in {"entity_ids", "error_message"}
+            if name not in {"entity_ids", "error_message", "quote"}
         }
         payload = dict(run.input)
         values.update(input=payload, entity_ids=payload.pop("entity_ids", []))
@@ -241,8 +249,16 @@ class RunOutput(BaseModel):
         values["manifest"] = {
             key: value
             for key, value in run.manifest.items()
-            if key not in {"pending_attempt", "measurements", CONFIRMATION_RECEIPT}
+            if key
+            not in {
+                "pending_attempt",
+                "measurements",
+                CONFIRMATION_RECEIPT,
+                PAYER_QUOTE,
+            }
         }
+        if cls is RunOutput:
+            values["quote"] = run.manifest.get(PAYER_QUOTE)
         values["error_message"] = (
             error_message(request, run.error_code)
             if run.error_code is not None
@@ -256,6 +272,10 @@ class RunWithCost(RunOutput):
     known_cost_usd: str
     unknown_cost_calls: int
     unsettled_calls: int
+
+
+class RunWithAmount(RunOutput):
+    amount: Amount | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class SceneWriteProgress(BaseModel):
@@ -273,7 +293,19 @@ class RunDetail(RunWithCost):
     )
 
 
+class PayerRunDetail(RunWithAmount):
+    items: list[ItemOutput]
+    writing: SceneWriteProgress | None = None
+    scene_outcomes: list[ScreenplaySceneResult] = Field(
+        default_factory=list, exclude_if=lambda value: not value
+    )
+
+
 class RunListEntry(RunWithCost):
+    anchor_title: str | None
+
+
+class PayerRunListEntry(RunWithAmount):
     anchor_title: str | None
 
 
@@ -322,8 +354,15 @@ async def enqueue(
         if previous is not None:
             return RunOutput.from_run(previous, request)
         run = await create_run(
-            writer, user.id, project_id, data, payers=assist.ai.meter.payers
+            writer,
+            user.id,
+            project_id,
+            data,
+            payers=assist.ai.meter.payers,
+            defer_open=True,
         )
+        action = await actions(writer, user.id).get(run.action_id)
+        payer = assist.ai.meter.payers[action.payer]
         scene = (
             await prepare_scene_generation(
                 assist,
@@ -349,6 +388,7 @@ async def enqueue(
                 continuation_limit_remark=error_message(
                     request, "scenes.continuation_limit"
                 ),
+                payer=payer,
             )
             if prompts is not None
             else None
@@ -371,6 +411,26 @@ async def enqueue(
                 if data.scene_submission is not None
                 else None,
                 tier=data.options.screenplay_tier or "strong",
+                payer=payer,
+            )
+        if payer.id != OWN_KEYS:
+            project = await project_repository(writer, user.id).get(project_id)
+            store = SceneStore(writer, project)
+            if scene is None:
+                tool = TOOLS[run.tool]
+                payload, _ = await outline_request(writer, project, run)
+                plan = [
+                    await plan_request(
+                        assist.ai, store, payer, run.tool, tool.tier, tool.role, payload
+                    )
+                ]
+            else:
+                plan = await scene.plan(store, payer)
+            estimate = await assist.ai.estimate(writer, user.id, payer.id, plan)
+            await reserve_action(writer, action, payer, estimate)
+            run = await project_runs(writer, user.id, project_id).update(
+                run.id,
+                manifest={**run.manifest, PAYER_QUOTE: vars(payer.quote(estimate))},
             )
     work = (
         scene.execute()
@@ -388,17 +448,25 @@ async def enqueue(
     return RunOutput.from_run(run, request)
 
 
-@router.post("/screenplay-preview")
+@router.post("/screenplay-preview", response_model=ScreenplayPreview)
 async def preview_adaptation(
     data: ScreenplaySelection, store: ReadStore, request: Request
-) -> ScreenplayPreview:
+) -> ScreenplayPreview | JSONResponse:
     prompts = await run_in_threadpool(screenplay_prompts)
-    return await screenplay_preview(
-        store, data.scene_ids, prompts, service(request).ai, data.tier
+    preview = await screenplay_preview(
+        store,
+        data.scene_ids,
+        prompts,
+        service(request).ai,
+        data.tier,
+        data.payer,
     )
+    if isinstance(preview, PayerScreenplayPreview):
+        return JSONResponse(preview.model_dump(mode="json"))
+    return preview
 
 
-@router.get("")
+@router.get("", response_model=list[RunListEntry])
 async def list_runs(
     project_id: UUID,
     request: Request,
@@ -411,7 +479,7 @@ async def list_runs(
     has_options: bool = False,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
-) -> list[RunListEntry]:
+) -> list[RunListEntry | PayerRunListEntry] | JSONResponse:
     project = await project_repository(session, user.id).get(project_id)
     filters: list[ColumnElement[bool]] = []
     if tool is not None:
@@ -444,7 +512,25 @@ async def list_runs(
     rows = await repository.list(
         limit=limit, offset=offset, newest_first=True, extra=tuple(filters)
     )
-    costs = await action_cost_totals(session, user.id, [row.action_id for row in rows])
+    action_payers = {
+        row.id: row.payer
+        for row in await actions(session, user.id).list(
+            limit=None,
+            extra=(Action.id.in_([row.action_id for row in rows]),),
+        )
+    }
+    costs = await action_cost_totals(
+        session,
+        user.id,
+        [
+            identifier
+            for identifier, payer in action_payers.items()
+            if payer == OWN_KEYS
+        ],
+    )
+    amounts = await payer_amounts(
+        session, user.id, service(request).ai.meter.payers, action_payers
+    )
     anchors = {row.id: anchor_id(row, "node_id") for row in rows}
     titles = await OutlineStore(session, project).node_titles(
         {node_id for node_id in anchors.values() if node_id is not None}
@@ -462,11 +548,19 @@ async def list_runs(
         if scene_ids
         else {}
     )
-    return [
-        RunListEntry.model_validate(
+    entries = [
+        (
+            RunListEntry
+            if action_payers[row.action_id] == OWN_KEYS
+            else PayerRunListEntry
+        ).model_validate(
             {
                 **RunOutput.from_run(row, request).model_dump(),
-                **costs.get(row.action_id, CostTotals()).fields(),
+                **(
+                    costs.get(row.action_id, CostTotals()).fields()
+                    if action_payers[row.action_id] == OWN_KEYS
+                    else {"amount": amounts.get(row.action_id)}
+                ),
                 "anchor_title": titles.get(node_id)
                 if (node_id := anchors[row.id])
                 else scene_titles.get(scene_id)
@@ -476,22 +570,36 @@ async def list_runs(
         )
         for row in rows
     ]
+    if any(isinstance(entry, PayerRunListEntry) for entry in entries):
+        return JSONResponse([entry.model_dump(mode="json") for entry in entries])
+    return entries
 
 
-@router.get("/{run_id}")
+@router.get("/{run_id}", response_model=RunDetail)
 async def show(
     project_id: UUID,
     run_id: UUID,
     request: Request,
     user: CurrentUser,
     session: SessionDependency,
-) -> RunDetail:
+) -> RunDetail | JSONResponse:
     run = await visible_run(session, user.id, project_id, run_id)
     items = await run_items(session, run).list(
         limit=None, order_by=(AssistItem.position.asc(),)
     )
-    costs = await action_cost_totals(session, user.id, [run.action_id])
-    totals = costs.get(run.action_id, CostTotals())
+    action = await actions(session, user.id).get(run.action_id)
+    cost_fields: dict[str, object]
+    if action.payer == OWN_KEYS:
+        costs = await action_cost_totals(session, user.id, [run.action_id])
+        cost_fields = dict(costs.get(run.action_id, CostTotals()).fields())
+    else:
+        amounts = await payer_amounts(
+            session,
+            user.id,
+            service(request).ai.meter.payers,
+            {action.id: action.payer},
+        )
+        cost_fields = {"amount": amounts.get(action.id)}
     progress = (
         service(request).runner.progress(run.id) if run.status in ACTIVE else None
     )
@@ -504,10 +612,10 @@ async def show(
             progress = None
         else:
             progress_scene = UUID(identifier)
-    return RunDetail.model_validate(
+    detail = (RunDetail if action.payer == OWN_KEYS else PayerRunDetail).model_validate(
         {
             **RunOutput.from_run(run, request).model_dump(),
-            **totals.fields(),
+            **cost_fields,
             "items": await item_outputs(session, run, items),
             "scene_outcomes": await screenplay_scene_outcomes(session, run),
             "writing": (
@@ -522,6 +630,9 @@ async def show(
             ),
         }
     )
+    if isinstance(detail, PayerRunDetail):
+        return JSONResponse(detail.model_dump(mode="json"))
+    return detail
 
 
 @router.post("/{run_id}/cancel")

@@ -16,6 +16,7 @@ from sqlalchemy.schema import DropTable
 
 from app.ai.catalogue import Catalogue
 from app.ai.errors import OutcomeUnknown
+from app.ai.estimate import Estimate
 from app.ai.metering import (
     Attempt,
     actions,
@@ -177,8 +178,10 @@ async def test_payer_dispatch_and_savepoint(
             "token_cache_write": 0,
         },
         "cost_nusd": 5,
+        "may_have_been_billed": True,
         "ceiling_nusd": None,
         "over_ceiling": False,
+        "known_cost_nusd": 5,
     }
     assert outcome == ActionOutcome("succeeded", 5, 0)
     detail = await client.get(f"/api/me/usage/actions/{action.id}")
@@ -314,7 +317,7 @@ async def test_payer_slots_failure_is_sanitized(
     assert SAMPLE_KEY not in response.text + caplog.text
     async with ai.meter.read() as session:
         assert not await calls(session, user.id).list()
-    assert payer.observed == [ActionOutcome("failed", 0, 0)]
+    assert not payer.observed
 
 
 @pytest.mark.parametrize("pending", [False, True])
@@ -389,9 +392,13 @@ async def test_cancel_after_action_insert_closes_reservation(
     insert_action = ai.meter._insert_action
 
     async def delayed_return(
-        user: UUID, kind: str, project_id: UUID | None, payer: str | None
+        user: UUID,
+        kind: str,
+        project_id: UUID | None,
+        payer: str | None,
+        estimate: Estimate | None,
     ) -> Action:
-        action = await insert_action(user, kind, project_id, payer)
+        action = await insert_action(user, kind, project_id, payer, estimate)
         inserted.set()
         await release.wait()
         return action

@@ -3,8 +3,9 @@ from itertools import chain
 from typing import Annotated, Literal, cast
 from uuid import UUID
 
-from fastapi import APIRouter, Query
-from pydantic import BaseModel
+from fastapi import APIRouter, Query, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
 
 from app.ai.catalogue import Provider
 from app.ai.metering import (
@@ -14,6 +15,7 @@ from app.ai.metering import (
     pending_calls,
     usd,
 )
+from app.ai.payer import OWN_KEYS, Amount, payer_amounts
 from app.ai.types import Unit
 from app.ai.usage_totals import (
     CostTotals,
@@ -95,6 +97,38 @@ class UsageActionDetail(UsageAction):
     calls: list[UsageCall | PendingUsageCall]
 
 
+class PayerUsageAction(BaseModel):
+    id: UUID
+    project_id: UUID | None
+    type: str
+    status: ActionStatus
+    created_at: datetime
+    finished_at: datetime | None
+    call_count: int
+    amount: Amount | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
+class TokenCount(BaseModel):
+    unit: Unit
+    quantity: int
+
+
+class PayerUsageCall(BaseModel):
+    id: UUID
+    provider: Provider
+    model: str
+    credential_ref: str
+    attempt: int
+    status: CallStatus | PendingCallStatus
+    created_at: datetime
+    token_reasoning: int | None = None
+    usage: list[TokenCount]
+
+
+class PayerUsageDetail(PayerUsageAction):
+    calls: list[PayerUsageCall]
+
+
 class CredentialUsage(CostSummary):
     credential_id: UUID
     label: str
@@ -162,42 +196,119 @@ def call_output(record: CallUsage, credential_label: str) -> dict[str, object]:
 
 @router.get("/actions", response_model=list[UsageAction])
 async def list_actions(
+    request: Request,
     user: CurrentUser,
     session: SessionDependency,
     offset: Annotated[int, Query(ge=0, le=2**31 - 1)] = 0,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
-) -> list[dict[str, object]]:
+) -> list[UsageAction | PayerUsageAction] | JSONResponse:
     page = await actions(session, user.id).list(
         offset=offset, limit=limit, newest_first=True
     )
     totals = await action_cost_totals(session, user.id, [row.id for row in page])
-    return [action_output(row, totals.get(row.id, CostTotals())) for row in page]
+    amounts = await payer_amounts(
+        session,
+        user.id,
+        request.app.state.ai.meter.payers,
+        {row.id: row.payer for row in page},
+    )
+    entries = [
+        UsageAction.model_validate(action_output(row, totals.get(row.id, CostTotals())))
+        if row.payer == OWN_KEYS
+        else PayerUsageAction.model_validate(
+            {
+                **payer_action_output(row, totals.get(row.id, CostTotals()).call_count),
+                "amount": amounts.get(row.id),
+            }
+        )
+        for row in page
+    ]
+    if any(isinstance(entry, PayerUsageAction) for entry in entries):
+        return JSONResponse([entry.model_dump(mode="json") for entry in entries])
+    return entries
+
+
+def payer_action_output(action: Action, call_count: int) -> dict[str, object]:
+    return {
+        "id": action.id,
+        "project_id": action.project_id,
+        "type": action.type,
+        "status": action.status,
+        "created_at": action.created_at,
+        "finished_at": action.finished_at,
+        "call_count": call_count,
+    }
 
 
 @router.get("/actions/{identifier}", response_model=UsageActionDetail)
 async def action_detail(
     identifier: UUID,
+    request: Request,
     user: CurrentUser,
     session: SessionDependency,
-) -> dict[str, object]:
+) -> dict[str, object] | JSONResponse:
     await begin_read_snapshot(session)
     row = await actions(session, user.id).get(identifier)
     records = await load_usage(session, user.id, ModelCall.action_id == row.id)
-    total = await call_cost_total(
-        session, user.id, [record.call.id for record in records]
-    )
     pending = await pending_calls(session, user.id).list(
         limit=None,
         extra=(ModelCallPending.action_id == row.id,),
     )
     running = row.status == "running"
+    if row.payer != OWN_KEYS:
+        amounts = await payer_amounts(
+            session, user.id, request.app.state.ai.meter.payers, {row.id: row.payer}
+        )
+        payer_calls = [
+            PayerUsageCall(
+                id=call.id,
+                provider=cast(Provider, call.provider),
+                model=call.model,
+                credential_ref=call.credential_ref,
+                attempt=call.attempt,
+                status=cast(CallStatus, call.status),
+                created_at=call.created_at,
+                token_reasoning=call.token_reasoning,
+                usage=[
+                    TokenCount(unit=cast(Unit, line.unit), quantity=line.quantity)
+                    for line in record.lines
+                ],
+            )
+            for record in records
+            if (call := record.call).credential_ref is not None
+        ]
+        payer_calls.extend(
+            PayerUsageCall(
+                id=attempt.id,
+                provider=cast(Provider, attempt.provider),
+                model=attempt.model,
+                credential_ref=attempt.credential_ref,
+                attempt=attempt.attempt,
+                status="pending" if running else "unresolved",
+                created_at=attempt.created_at,
+                usage=[],
+            )
+            for attempt in pending
+            if attempt.credential_ref is not None
+        )
+        detail = PayerUsageDetail.model_validate(
+            {
+                **payer_action_output(row, len(payer_calls)),
+                "amount": amounts.get(row.id),
+                "calls": sorted(
+                    payer_calls, key=lambda call: (call.created_at, call.attempt)
+                ),
+            }
+        )
+        return JSONResponse(detail.model_dump(mode="json"))
+    total = await call_cost_total(
+        session, user.id, [record.call.id for record in records]
+    )
     total += CostTotals(
         call_count=len(pending),
         unsettled_calls=len(pending) if running else 0,
         unknown_cost_calls=0 if running else len(pending),
     )
-    # These call entries require a stored credential. Extension payer details
-    # will be exposed when the usage contract supports their amounts and refs.
     labels = await usage_credential_labels(
         session,
         user.id,

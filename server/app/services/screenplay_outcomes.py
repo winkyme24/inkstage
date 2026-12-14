@@ -127,7 +127,7 @@ async def screenplay_scene_outcomes(
         )
         for row in recorded:
             key = attempts.get(str(row.attempt))
-            if isinstance(key, str):
+            if isinstance(key, str) and row.id in totals:
                 costs[key] = costs.get(key, CostTotals()) + totals[row.id]
     erased = run.anchor.get("erased_scene_ids")
     unavailable = set(erased) if isinstance(erased, list) else set()

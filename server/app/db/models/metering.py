@@ -2,6 +2,7 @@ from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import (
+    JSON,
     BigInteger,
     CheckConstraint,
     ForeignKeyConstraint,
@@ -10,6 +11,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     false,
+    true,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -40,6 +42,10 @@ class Action(OwnedMixin, Base):
     finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime())
     payer: Mapped[str] = mapped_column(Text, server_default="own_keys")
     payer_error: Mapped[bool] = mapped_column(server_default=false())
+    ceiling_nusd: Mapped[int | None] = mapped_column(BigInteger())
+    planned_input_sizes: Mapped[list[int] | None] = mapped_column(
+        JSON(none_as_null=True)
+    )
 
 
 class ModelCall(AppendOnlyMixin, OwnedMixin, Base):
@@ -86,6 +92,10 @@ class ModelCall(AppendOnlyMixin, OwnedMixin, Base):
     usage_reported: Mapped[bool]
     usage_complete: Mapped[bool]
     token_reasoning: Mapped[int | None] = mapped_column(BigInteger())
+    ceiling_nusd: Mapped[int | None] = mapped_column(BigInteger())
+    over_ceiling: Mapped[bool] = mapped_column(server_default=false())
+    may_have_been_billed: Mapped[bool] = mapped_column(server_default=true())
+    missing_usage_units: Mapped[int | None]
 
 
 class ModelCallPending(OwnedMixin, Base):
@@ -117,6 +127,7 @@ class ModelCallPending(OwnedMixin, Base):
     credential_ref: Mapped[str | None] = mapped_column(String(64))
     role: Mapped[str | None] = mapped_column(Text)
     streamed: Mapped[bool]
+    ceiling_nusd: Mapped[int | None] = mapped_column(BigInteger())
 
 
 class UsageEvent(AppendOnlyMixin, OwnedMixin, Base):

@@ -10,6 +10,14 @@ tiers:
     - {provider: openai, model: "<model-id>"}
 # Optional role-specific candidates are tried before the tier defaults.
 roles: {}
+# The compatible API does not guarantee that all billed output fits max_tokens.
+# A reserving payer's operator can remove a mark after verifying the endpoint.
+unbounded_output:
+  openai_compatible:
+    - deepseek-flash
+    - deepseek-v4-pro
+    - grok-4.7
+    - gemini-4-hydrogen
 # Output token limits for the models in presets.yaml. Unlisted models allow 8192.
 output_limits:
   anthropic:

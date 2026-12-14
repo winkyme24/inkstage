@@ -62,7 +62,7 @@ When a row says "core" for a model-layer change and "extension" for the tool, th
 - An extension runs in the server process with the server's full trust. The rules in section 7 are obligations on the extension's code, checked by its own review and tests; the core cannot enforce them by sandboxing.
 
 ```python
-EXTENSION_API = 4                  # the core's number (section 13)
+EXTENSION_API = 5                  # the core's number (section 13)
 
 class Extension(Protocol):
     name: str                      # [a-z][a-z0-9_]*, unique
@@ -99,9 +99,9 @@ An extension's routes act for the signed-in user on that user's own data. Roles 
 
 > 中文摘要：付费方（payer）是密钥的另一个来源，也是记账的地方。核心自带的 `own_keys` 行为不变。操作开始时定下付费方，中途不换。核心在开始前算出预估：预期值和一个真正的上限；会预占的付费方按上限预占，核心在每次调用发出前再核对一次，超出上限的调用不会发出。付费方的记账与核心的记录写在同一个事务里，所以崩溃后不会多扣也不会漏结。付费方拿不到任何正文。部署可以不提供 `own_keys`，这时密钥相关的接口和页面都不存在。
 
-Not built. Tasks Y1–Y3 of section 15 build it. It joins the `Extension` protocol as `payers()` with `EXTENSION_API` 3.
+Tasks Y1–Y3 of section 15 build it. Y1 adds `payers()` to `Extension` in API 3. API 5 passes an `Estimate` to payer hooks and adds billing certainty and the known cost to `CallRecord`.
 
-Today every model call is paid with one of the user's own credentials. A payer is another source of credentials and a place to account for what was spent. The core has one built-in payer, `own_keys`. **Nothing about `own_keys` changes**: the same routes, caps, budgets, records, responses and screens. Every difference below applies to other payers only.
+A payer supplies credentials and accounts for what was spent. The core has one built-in payer, `own_keys`, which keeps the personal edition's routes, caps, budgets, metering, responses and screens. An extension may register additional payers.
 
 ### 3.1 Choosing a payer
 
@@ -130,8 +130,8 @@ class Payer(Protocol):
 ```
 
 - `Slot(ref, provider, tier_models)` is one place calls can be sent from. `ref` is a short label that is not a secret (at most 64 characters); it is stored on the call record. For `own_keys` a slot is a credential row and also carries its id.
-- `Quote(unit, low, high, ceiling)` and `Amount(unit, value)` are decimal strings in the payer's unit. `quote` is pure: no I/O.
-- `CallRecord`: call id, attempt number, provider, model, slot `ref`, role, status, error class, the usage counts per unit (or none when unknown), the cost in nano-USD at the catalogue price (or none), the call's ceiling, and whether the reported usage went over it.
+- `Quote(unit, low, high, ceiling)` and `Amount(unit, value)` are decimal strings in the payer's unit. Either end of the expected range or the ceiling can be null when unavailable. `quote` is pure: no I/O.
+- `CallRecord`: call id, attempt number, provider, model, slot `ref`, role, status, error class, usage counts per unit, the total cost when known, the sum of known lines, the call's ceiling, whether the attempt may have been billed, and whether reported usage went over the bound. Core costs use nano-USD at the catalogue price. A reserving payer's unknown-call count excludes refusals before work and cancellations known to be unsent. An attempt recovered after a crash may have reached the provider.
 - `ActionOutcome`: final status, the known cost, and the number of calls whose cost is unknown.
 
 **When each method is called, and inside which transaction:**
@@ -149,7 +149,7 @@ Because the payer's rows and the core's rows commit together, an accepted `open`
 What a payer must do in return:
 
 - In `open`, `settled` and `close` it uses only the session it is given, writes only its own tables, makes no network call and does not wait. A payer whose ledger lives elsewhere writes an outbox row here and sends it later.
-- Only `open` may refuse, with an `AppError` under the extension's prefix. If `settled` or `close` raises, the core rolls back that payer's part alone (a savepoint), commits its own record, sets `actions.payer_error`, and logs the error class. The payer repairs such actions from the core's records in its `startup`.
+- Only `open` may refuse, with an `AppError` under the extension's prefix. If `settled` or `close` raises, the core rolls back that payer's part alone (a savepoint), commits its own record, sets `actions.payer_error`, and logs the error class. The core does not replay the hooks.
 - Recovery at start-up runs before `startup(core)`. A payer's methods must therefore work as soon as the extension is loaded.
 - `open` takes whatever lock it needs on the user so that two requests cannot reserve the same balance (section 7, rule 8). The core inserts the action before calling `open` in the same transaction, and rolls back the insert if the payer refuses.
 
@@ -159,6 +159,8 @@ What the core guarantees whatever a payer does:
 - **A payer never receives prompt or response text**, only the estimate and the call records.
 - The core writes its own call and usage records for every payer, in nano-USD at the catalogue price, with unknown kept unknown. What a payer charges is the payer's ledger and never enters core tables.
 - A credential from a payer is used for one attempt and is never stored, logged or returned. Its `base_url` passes the same checks as a user's (`AGENTS.md` rule 6).
+
+**Reconciliation.** In an operator-initiated repair, take the owner and payer from the extension's own accounting records. Call `app.ai.metering.payer_errors(session, owner, payer)` to read ended actions with `payer_error` for that owner and payer. Each result has the action id, original ceiling, final outcome and the immutable call records including billing certainty, positive usage counts, and known cost. Compare call IDs and the final action state with the extension's ledger and apply any missing settlement or close in its own transaction. Use those identifiers to make the repair safe to repeat. The core keeps the error flag and does not alter the payer's ledger.
 
 ### 3.3 Routing under a payer
 
@@ -186,12 +188,14 @@ PlannedCall(capability, tier, role, input_bytes, messages, max_tokens, expected:
 
 A caller that has built its requests uses `PlannedCall.of(tier, role, request, expected)`; an extension names its own capability, tier, role and output cap. `Estimate` holds, per call and in total, the token bounds and the ceiling in nano-USD, an expected range in nano-USD when measurements exist, and the candidate pairs it was computed for. It is what `quote` turns into the payer's unit, what `open` receives and what the screen shows before the action starts.
 
+An extension uses `core.ai.estimate(...)` for a preview and `async with core.ai.open_action(owner, kind, payer_id, calls, project_id=...) as action` to execute. Its model calls use `CallContext(owner, action.id, project_id, role)`. A caller skipping or dispatching calls out of order supplies their zero-based `plan_index` so the guard can compare each with its planned input size. Leaving the block settles pending attempts and ends the action, including on failure or cancellation.
+
 **The ceiling is a real upper bound, built from three facts and enforced by a fourth.**
 
 1. **The calls are listed before the action starts.** The plan is fixed when the action is created.
 2. **Input.** Tokens of a call are at most the UTF-8 bytes of everything sent (system, messages, the JSON schema) plus a fixed allowance per message for framing, set per adapter. This holds for byte-level tokenisers. The core cannot verify it for a model behind a compatible endpoint: the operator of a reserving payer vouches for each model it offers, and the rule on over-reporting below covers a wrong claim. Input is priced at the dearest input unit of the pair (cache write where the pair has it).
 3. **Output.** At most `max_tokens`, lowered to the pair's output limit, at the output price.
-4. **The guard.** A call's ceiling is the largest such amount over the candidate pairs; the action's ceiling is their sum, stored in `actions.ceiling_nusd`. Before every attempt, in the transaction that writes the pending record, the core computes the ceiling of the request actually being sent and refuses it with `ai.ceiling_reached` unless the settled cost of the action, plus the ceilings of its calls under way and of its calls of unknown cost, plus this one, stays within the action's ceiling. An extra call, a context that grew after the estimate, or a failed attempt that still reported usage therefore cannot take an action over what was reserved.
+4. **The guard.** A call's ceiling is the largest such amount over the candidate pairs. The action stores their sum and the input sizes of the planned calls. Before dispatch, the core locks the project (if any), then the action, and checks that the project is still live. In that transaction it verifies that the new attempt fits the planned input size, remaining call count and ceiling. The total includes settled known costs and ceilings held for pending and potentially billed attempts of unknown cost. For a partially known attempt the greater of the known cost and its ceiling is held. A guard refusal writes no pending attempt and the new request is never sent.
 
 `actions.ceiling_nusd` is null for `own_keys`, and the guard does not run for it.
 
@@ -231,6 +235,7 @@ What is missing, and how task Y2 fills it:
 - Before an action: for `own_keys`, today's fields, unchanged. For another payer the response carries `quote` (`unit`, `low`, `high`, `ceiling`) in place of the dollar fields.
 - Usage: token counts are shown for every action. For an action of another payer the dollar fields are absent and `amount` (`unit`, `value`) comes from `amounts`; an action the payer does not answer for shows no amount.
 - The unit's name and any wording about it are the payer's messages (`x.{name}.…`). The core has no word for any unit but the dollar.
+- Y2 returns the extension payer shapes from the backend. The generated personal-edition API types still describe its dollar responses. Y3 updates the front end and its generated response types to consume both shapes.
 
 ### 3.7 A deployment without `own_keys`
 
@@ -407,7 +412,7 @@ Considered and not taken: loading an extension's script at run time from the ser
 
 ## 13. Versions and tests
 
-- **One number.** The core holds `EXTENSION_API`, an integer raised whenever the `Extension` protocol or a rule the loader checks changes incompatibly. An extension states the number it was built for; a mismatch stops the server at start. API 2 adds `identity()` and rejects overlapping table prefixes. API 3 adds `payers()`. API 4 adds `audit_actions()`.
+- **One number.** The core holds `EXTENSION_API`, an integer raised whenever the `Extension` protocol or a rule the loader checks changes incompatibly. An extension states the number it was built for; a mismatch stops the server at start. API 2 adds `identity()` and rejects overlapping table prefixes. API 3 adds `payers()`. API 4 adds `audit_actions()`. API 5 changes the payer hooks to receive estimates and the expanded `CallRecord`.
 - **One pin.** Everything else an extension uses is internal to the core (section 10). So an extension's repository pins **one core commit**, builds and tests against exactly that commit, and the hosted service deploys the pair. Moving the pin is a change like any other in that repository, with the suites below run on it.
 - **Database.** On upgrade the core's migrations run first, then each extension's. When an extension moves its pin, its CI upgrades a database that already holds extension rows from the old core commit to the new one and checks that the rows and their foreign keys are intact.
 - **The core's suites with an extension installed.** The isolation registry and the route allow-list are built from the core's entries plus entries contributed through the entry-point group `inkstage.extension_tests`. With none installed that group is empty and the core's CI is unchanged. With an extension installed, the generic tests cover its tables and routes with no copy of them in the extension: every owned model is registered, every route is exercised or allow-listed, cross-owner reads answer 404, owned foreign keys are composite, append-only triggers match the model metadata, and the SQL guards hold.

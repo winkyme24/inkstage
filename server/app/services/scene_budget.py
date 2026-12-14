@@ -10,6 +10,7 @@ from sqlalchemy.orm import load_only
 from sqlalchemy.sql.selectable import Subquery
 
 from app.ai.metering import actions, calls, pending_calls
+from app.ai.payer import OWN_KEYS
 from app.ai.usage_totals import (
     CostTotals,
     action_cost_totals,
@@ -19,7 +20,7 @@ from app.ai.usage_totals import (
 from app.core.errors import AppError
 from app.core.ownership import read_from_visible
 from app.db.base import utc_now
-from app.db.models import AssistRun, ModelCall, ModelCallPending, Scene
+from app.db.models import Action, AssistRun, ModelCall, ModelCallPending, Scene
 from app.db.types import nusd_to_usd_str, usd_to_nusd
 from app.services.assist.context import run_scene_filter
 from app.services.assist.runs import (
@@ -84,9 +85,20 @@ async def scene_spend(
     )
     relevant = [row for row in rows if row.id != excluding]
     owner = store.project.owner_id
-    solo = [row.action_id for row in relevant if "scene_ids" not in row.anchor]
+    own: set[UUID] = set()
+    for start in range(0, len(relevant), 400):
+        identifiers = [row.action_id for row in relevant[start : start + 400]]
+        own.update(
+            row.id
+            for row in await actions(store.session, owner).list(
+                limit=None,
+                extra=(Action.id.in_(identifiers), Action.payer == OWN_KEYS),
+            )
+        )
+    dollar_runs = [row for row in relevant if row.action_id in own]
+    solo = [row.action_id for row in dollar_runs if "scene_ids" not in row.anchor]
     totals = await action_cost_totals(store.session, owner, solo)
-    batch = {row.action_id: row for row in relevant if "scene_ids" in row.anchor}
+    batch = {row.action_id: row for row in dollar_runs if "scene_ids" in row.anchor}
     call_ids: list[UUID] = []
     unsettled_calls = 0
     unknown_calls = 0
@@ -154,7 +166,7 @@ async def scene_spend(
             unknown_cost_calls=unknown_calls,
         ),
         len(active),
-        tuple(sorted(str(row.id) for row in relevant)),
+        tuple(sorted(str(row.id) for row in dollar_runs)),
     )
 
 

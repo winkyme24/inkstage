@@ -1,3 +1,5 @@
+import logging
+from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal, Protocol
@@ -6,13 +8,13 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.catalogue import TextTier
+from app.ai.estimate import Estimate as Estimate
 from app.ai.types import ProviderCredential, Unit
 from app.core.errors import AppError
 
 OWN_KEYS = "own_keys"
+logger = logging.getLogger(__name__)
 type Unavailable = Literal["disabled", "invalid", "over_cap", "unreadable", "no_room"]
-# Y1 opens actions before the estimate and ceiling are introduced.
-type Estimate = None
 
 
 @dataclass(frozen=True)
@@ -25,9 +27,9 @@ class Slot:
 @dataclass(frozen=True)
 class Quote:
     unit: str
-    low: str
-    high: str
-    ceiling: str
+    low: str | None
+    high: str | None
+    ceiling: str | None
 
 
 @dataclass(frozen=True)
@@ -48,8 +50,10 @@ class CallRecord:
     error_class: str | None
     usage: Mapping[Unit, int | None] | None
     cost_nusd: int | None
+    may_have_been_billed: bool
     ceiling_nusd: int | None = None
     over_ceiling: bool = False
+    known_cost_nusd: int = 0
 
 
 @dataclass(frozen=True)
@@ -103,3 +107,30 @@ async def choose_payer(
             if payer is not own and await payer.available(session, user):
                 return payer
     raise AppError("ai.payer_unavailable", 422)
+
+
+async def payer_amounts(
+    session: AsyncSession,
+    owner: UUID,
+    payers: Payers,
+    action_payers: Mapping[UUID, str],
+) -> dict[UUID, Amount]:
+    grouped = defaultdict[str, list[UUID]](list)
+    for action_id, payer_id in action_payers.items():
+        if payer_id != OWN_KEYS and payer_id in payers:
+            grouped[payer_id].append(action_id)
+    result = {}
+    for payer_id, action_ids in grouped.items():
+        try:
+            async with session.begin_nested():
+                returned = await payers[payer_id].amounts(session, owner, action_ids)
+            result.update(
+                {
+                    action_id: returned[action_id]
+                    for action_id in action_ids
+                    if action_id in returned
+                }
+            )
+        except Exception as exc:
+            logger.warning("Payer amounts failed (class=%s)", type(exc).__name__)
+    return result

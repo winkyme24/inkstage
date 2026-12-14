@@ -85,6 +85,7 @@
 | Project deletion waits | [Task 100](100-deletion-wait.md). |
 | The router behind `Payer` | [Task 101](101-payer.md). |
 | Core suite with installed extension tables | [Task 102](102-suite-with-extension-tables.md). |
+| Estimate and ceiling | [Task 103](103-action-ceiling.md). |
 | Sign-in for an extension's identity | [Task 104](104-sign-in-seam.md). |
 | Undo inventory for installed extensions | [Task 106](106-undo-inventory-extensions.md). |
 | Windows package file count | [Task 107](107-package-file-count.md). |

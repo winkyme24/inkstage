@@ -1,6 +1,7 @@
 import logging
 import re
 from asyncio import CancelledError
+from collections.abc import Sequence
 from contextlib import aclosing
 from dataclasses import dataclass, field, replace
 from typing import Annotated, Literal
@@ -9,7 +10,9 @@ from uuid import UUID, uuid4
 from pydantic import Field, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.ai.estimate import PlannedCall
 from app.ai.metering import MeteredResult, PendingAttempt, calls
+from app.ai.payer import OWN_KEYS, Payer
 from app.ai.types import (
     CallContext,
     Capability,
@@ -46,6 +49,7 @@ from app.services.scene_context import (
     select_context,
 )
 from app.services.scene_context_data import (
+    ContextBlock,
     ContextRequest,
     SceneRunTool,
     scene_profile,
@@ -59,7 +63,7 @@ from app.services.scene_data import (
     Stop,
     VersionText,
 )
-from app.services.scene_estimate import revise_quote, scene_pricing
+from app.services.scene_estimate import plan_request, revise_quote, scene_pricing
 from app.services.scene_versions import SceneVersions, save_scene_draft_version
 from app.services.scenes import SceneStore
 from app.services.screenplay_outcomes import ScreenplayOutcome
@@ -91,6 +95,24 @@ class ApproachOption(StrictFields):
 
 class ApproachesOutput(StrictFields):
     items: Annotated[list[ApproachOption], Field(min_length=3, max_length=3)]
+
+
+def scene_request(
+    tool: SceneRunTool, blocks: Sequence[ContextBlock], cap: int | None
+) -> TextRequest:
+    system, *messages = blocks
+    return TextRequest(
+        system=TextBlock(content=system.content),
+        messages=[
+            Message(role="user", content=block.content, cache=block.cache)
+            for block in messages
+        ],
+        max_tokens=cap or OUTPUT_CAPS[tool],
+        needs_output_tokens=cap,
+        json_schema=ApproachesOutput.model_json_schema()
+        if tool == "scene_approaches"
+        else None,
+    )
 
 
 class SceneWriteRemarks(StrictFields):
@@ -242,22 +264,26 @@ class SceneGeneration:
     adaptation_tier: Tier | None = None
 
     def request(self, index: int) -> TextRequest:
-        system, *blocks = self.prepared.blocks_for_call(index)
         cap = self.prepared.calls[index].output_cap_tokens or self.output_cap_tokens
-        return TextRequest(
-            system=TextBlock(content=system.content),
-            messages=[
-                Message(role="user", content=block.content, cache=block.cache)
-                for block in blocks
-            ],
-            max_tokens=cap or OUTPUT_CAPS[self.tool],
-            needs_output_tokens=cap,
-            json_schema=(
-                ApproachesOutput.model_json_schema()
-                if self.tool == "scene_approaches"
-                else None
-            ),
+        return scene_request(self.tool, self.prepared.blocks_for_call(index), cap)
+
+    async def plan(self, store: SceneStore, payer: Payer) -> list[PlannedCall]:
+        tier, role = scene_profile(
+            self.tool, "screenplay" if self.prepared.calls[0].screenplay else "prose"
         )
+        return [
+            await plan_request(
+                self.assist.ai,
+                store,
+                payer,
+                self.tool,
+                self.adaptation_tier or tier,
+                role,
+                self.request(index),
+                call.output_characters,
+            )
+            for index, call in enumerate(self.prepared.calls)
+        ]
 
     def can_start(self) -> bool:
         return not self.assist.runner.is_stopping(self.run_id)
@@ -336,6 +362,7 @@ class SceneGeneration:
                 on_record=pending.recorded,
                 before_attempt=before_attempt,
                 recording=lambda: runner.saving(self.run_id),
+                plan_index=index,
             )
         ) as chunks:
             async for chunk in chunks:
@@ -694,6 +721,7 @@ async def prepare_scene_generation(
     continuation_repeat_remark: str,
     continuation_limit_remark: str,
     context_digest_expected: str | None = None,
+    payer: Payer | None = None,
 ) -> SceneGeneration:
     project = await project_repository(session, run.owner_id).get(run.project_id)
     request = ContextRequest.model_validate({**run.input, "tool": run.tool})
@@ -718,26 +746,33 @@ async def prepare_scene_generation(
         (call,) = context.calls
         assert call.output_characters is not None
         cap, _, pricing_status = await revise_quote(
-            assist.ai, store, call.output_characters, format=request.format
+            assist.ai,
+            store,
+            call.output_characters,
+            format=request.format,
+            payer=payer,
         )
         if request.draft_revision is not None:
             base = await save_scene_draft_version(
                 store, scene_id, request.draft_revision, format=request.format
             )
             context = replace(context, calls=(replace(call, base_version_id=base.id),))
-    else:
+    elif payer is None or payer.id == OWN_KEYS:
         _, pricing_status = await scene_pricing(
             assist.ai, store, request.tool, format=request.format
         )
-    await confirm_scene_budget(
-        store,
-        source.scene,
-        source.writing,
-        run,
-        budget_confirmation,
-        context_digest,
-        pricing_status=pricing_status,
-    )
+    else:
+        pricing_status = "priced"
+    if payer is None or not payer.reserves:
+        await confirm_scene_budget(
+            store,
+            source.scene,
+            source.writing,
+            run,
+            budget_confirmation,
+            context_digest,
+            pricing_status=pricing_status,
+        )
     return SceneGeneration(
         assist,
         run.owner_id,

@@ -1,7 +1,12 @@
 import asyncio
 import logging
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
-from contextlib import AbstractContextManager, aclosing, nullcontext
+from contextlib import (
+    AbstractContextManager,
+    aclosing,
+    asynccontextmanager,
+    nullcontext,
+)
 from dataclasses import dataclass
 from time import monotonic
 from typing import cast
@@ -20,6 +25,7 @@ from app.ai.errors import (
     OutcomeUnknown,
     ProviderError,
 )
+from app.ai.estimate import CallEstimate, Estimate, PairBound, PlannedCall, bound
 from app.ai.metering import (
     Attempt,
     DispatchCheck,
@@ -29,8 +35,9 @@ from app.ai.metering import (
     calls,
 )
 from app.ai.own_keys import OwnCredential, OwnKeys, OwnSlot, own_slots
-from app.ai.payer import OWN_KEYS, Payer, Slot, Unavailable
+from app.ai.payer import OWN_KEYS, Payer, Slot, Unavailable, choose_payer
 from app.ai.types import (
+    UNITS,
     CallContext,
     Capability,
     ProviderCredential,
@@ -41,7 +48,7 @@ from app.ai.types import (
     Tier,
 )
 from app.core.errors import AppError
-from app.db.models import Credential, ModelCall
+from app.db.models import Action, Credential, ModelCall
 from app.services.credentials import CredentialRepository
 
 logger = logging.getLogger(__name__)
@@ -183,13 +190,26 @@ class AiRouter:
                     explicit.credential_id
                 )
                 return payer, [Pair(OwnSlot.from_row(row), explicit.model)], {}
-            try:
-                slots = await payer.slots(session, ctx.user)
-            except Exception as exc:
-                if payer is self.own_keys:
-                    raise
-                logger.warning("Payer slots failed (class=%s)", type(exc).__name__)
-                raise AppError("ai.payer_unavailable", 422) from None
+            pairs, reasons = await self.candidates(
+                session, ctx.user, payer, tier, ctx.role
+            )
+        return payer, pairs, reasons
+
+    async def candidates(
+        self,
+        session: AsyncSession,
+        user: UUID,
+        payer: Payer,
+        tier: Tier,
+        role: str | None,
+    ) -> tuple[list[Pair], Reasons]:
+        try:
+            slots = await payer.slots(session, user)
+        except Exception as exc:
+            if payer is self.own_keys:
+                raise
+            logger.warning("Payer slots failed (class=%s)", type(exc).__name__)
+            raise AppError("ai.payer_unavailable", 422) from None
         if payer.id != OWN_KEYS:
             for slot in slots:
                 if (
@@ -199,10 +219,103 @@ class AiRouter:
                     or slot.provider not in self.adapters
                 ):
                     raise InvalidRequest().as_app_error()
-        pairs, reasons = resolve_slots(
-            self.catalogue, slots, cast(TextTier, f"text.{tier}"), ctx.role
+        return resolve_slots(
+            self.catalogue, slots, cast(TextTier, f"text.{tier}"), role
         )
-        return payer, pairs, reasons
+
+    def pair_bound(self, pair: Pair, plan: PlannedCall) -> PairBound:
+        provider = cast(Provider, pair.provider)
+        return bound(
+            plan,
+            provider,
+            pair.model,
+            self.output_limit(pair),
+            self.meter.prices.get(provider, {}).get(pair.model, {}),
+            bounded_output=pair.model
+            not in self.catalogue.unbounded_output.get(provider, ()),
+            supports_schema=self.adapters[provider].supports_json_schema,
+        )
+
+    def supports_ceiling(self, pair: Pair) -> bool:
+        provider = cast(Provider, pair.provider)
+        return pair.model not in self.catalogue.unbounded_output.get(
+            provider, ()
+        ) and all(
+            unit in self.meter.prices.get(provider, {}).get(pair.model, {})
+            for unit in UNITS
+        )
+
+    async def estimate(
+        self,
+        session: AsyncSession,
+        user: UUID,
+        payer_id: str,
+        calls: Sequence[PlannedCall],
+    ) -> Estimate:
+        payer = await choose_payer(session, user, self.meter.payers, payer_id)
+        estimates = []
+        for plan in calls:
+            if plan.capability != Capability.TEXT:
+                raise NotSupported().as_app_error()
+            if (
+                plan.input_bytes < 0
+                or plan.messages < 1
+                or plan.max_tokens < 1
+                or plan.schema_bytes < 0
+            ):
+                raise InvalidRequest().as_app_error()
+            pairs, _ = await self.candidates(session, user, payer, plan.tier, plan.role)
+            candidates = {}
+            for pair in pairs:
+                if self.output_limit(pair) < (plan.needs_output_tokens or 0):
+                    continue
+                key = (pair.provider, pair.model)
+                if key not in candidates:
+                    item = self.pair_bound(pair, plan)
+                    if not payer.reserves or item.ceiling_nusd is not None:
+                        candidates[key] = item
+            if not candidates and payer.reserves:
+                raise AppError("ai.no_bounded_model", 422)
+            ceilings = [
+                item.ceiling_nusd
+                for item in candidates.values()
+                if item.ceiling_nusd is not None
+            ]
+            ranges = [
+                item.expected_nusd
+                for item in candidates.values()
+                if item.expected_nusd is not None
+            ]
+            estimates.append(
+                CallEstimate(
+                    tuple(candidates.values()),
+                    max(ceilings)
+                    if ceilings and len(ceilings) == len(candidates)
+                    else None,
+                    (min(low for low, _ in ranges), max(high for _, high in ranges))
+                    if ranges
+                    else None,
+                    plan.input_size,
+                )
+            )
+        return Estimate.of(estimates)
+
+    @asynccontextmanager
+    async def open_action(
+        self,
+        user: UUID,
+        kind: str,
+        payer_id: str,
+        calls: Sequence[PlannedCall],
+        *,
+        project_id: UUID | None = None,
+    ) -> AsyncGenerator[Action, None]:
+        async with self.meter.read() as session:
+            estimate = await self.estimate(session, user, payer_id, calls)
+        async with self.meter.open_action(
+            user, kind, project_id, payer=payer_id, estimate=estimate
+        ) as action:
+            yield action
 
     async def _prepare(
         self, payer: Payer, owner: UUID, pair: Pair
@@ -229,7 +342,10 @@ class AiRouter:
                 return "unreadable"
             # The provider adapter alone populates the observation fields.
             return ProviderCredential(
-                model=pair.model, key=credential.key, base_url=credential.base_url
+                model=pair.model,
+                key=credential.key,
+                base_url=credential.base_url,
+                preserve_reported_usage=payer.reserves,
             )
         except Exception as exc:
             logger.warning("Payer credential failed (class=%s)", type(exc).__name__)
@@ -297,8 +413,21 @@ class AiRouter:
 
     @staticmethod
     def _error(attempt: Attempt, exc: Exception) -> None:
-        if isinstance(exc, OutcomeUnknown):
+        if (
+            isinstance(exc, OutcomeUnknown)
+            and not attempt.credential.preserve_reported_usage
+        ):
             attempt.credential.usage = None
+        if (
+            attempt.credential.request_started is False
+            or attempt.credential.refused_before_work
+            or (
+                isinstance(exc, RETRYABLE_ERRORS)
+                and not attempt.credential.response_completed
+                and not attempt.credential.response_has_content
+            )
+        ):
+            attempt.may_have_been_billed = False
         attempt.status = "error"
         attempt.error_class = type(exc).__name__
         attempt.invalidate = isinstance(exc, AuthFailed)
@@ -315,14 +444,23 @@ class AiRouter:
         before_attempt: DispatchCheck | None = None,
         recording: Callable[[], AbstractContextManager[None]] = nullcontext,
         on_result: Callable[[MeteredResult], Awaitable[None]] | None = None,
+        plan_index: int | None = None,
     ) -> MeteredResult:
         errors: list[str] = []
         proxy_reached: bool | None = None
         number = 0
         payer, pairs, reasons = await self._pairs(ctx, capability, tier, explicit)
+        if payer.reserves:
+            # Send the same payload we size, even if the caller edits its request.
+            request = request.model_copy(deep=True)
+        plan = PlannedCall.of(tier, ctx.role, request) if payer.reserves else None
         no_room: Reasons = {}
         for pair in pairs:
             if pair.credential_id in reasons:
+                continue
+            limit = self.pair_bound(pair, plan) if plan is not None else None
+            if limit is not None and limit.ceiling_nusd is None:
+                no_room[pair.identity] = "no_room"
                 continue
             prepared = await self._prepare(payer, ctx.user, pair)
             if isinstance(prepared, str):
@@ -352,6 +490,9 @@ class AiRouter:
                 if isinstance(credential, OwnCredential)
                 else None,
                 credential_ref=pair.credential_ref,
+                bound=limit,
+                input_size=plan.input_size if plan is not None else None,
+                plan_index=plan_index,
             )
             failure: ProviderError | None = None
             result: TextResult | None = None
@@ -361,6 +502,7 @@ class AiRouter:
                 adapter = self.adapters[pair.provider]
                 if payload.json_schema is not None and not adapter.supports_json_schema:
                     payload = payload.model_copy(update={"json_schema": None})
+                attempt.may_have_been_billed = True
                 result = await adapter.generate_text(payload, credential)
                 credential.usage = result.usage
                 credential.request_id = result.provider_request_id
@@ -372,6 +514,8 @@ class AiRouter:
                 self._error(attempt, exc)
                 raise
             finally:
+                if credential.request_started is False:
+                    attempt.may_have_been_billed = False
                 with CancelScope(shield=True), recording():
                     call_id, cost = await self._record_attempt(attempt)
                     if result is not None and on_result is not None:
@@ -416,9 +560,13 @@ class AiRouter:
         on_record: Callable[[UUID], None] | None = None,
         before_attempt: DispatchCheck | None = None,
         recording: Callable[[], AbstractContextManager[None]] = nullcontext,
+        plan_index: int | None = None,
     ) -> AsyncGenerator[TextDelta | MeteredResult, None]:
         errors: list[str] = []
         payer, pairs, reasons = await self._pairs(ctx, capability, tier, explicit)
+        if payer.reserves:
+            request = request.model_copy(deep=True)
+        plan = PlannedCall.of(tier, ctx.role, request) if payer.reserves else None
         no_room: Reasons = {}
         number = 0
         if on_record is not None:
@@ -433,6 +581,10 @@ class AiRouter:
                     number = previous[0].attempt
         for pair in pairs:
             if pair.credential_id in reasons:
+                continue
+            limit = self.pair_bound(pair, plan) if plan is not None else None
+            if limit is not None and limit.ceiling_nusd is None:
+                no_room[pair.identity] = "no_room"
                 continue
             prepared = await self._prepare(payer, ctx.user, pair)
             if isinstance(prepared, str):
@@ -462,6 +614,9 @@ class AiRouter:
                 if isinstance(credential, OwnCredential)
                 else None,
                 credential_ref=pair.credential_ref,
+                bound=limit,
+                input_size=plan.input_size if plan is not None else None,
+                plan_index=plan_index,
             )
             await self.meter.dispatch(attempt, before_attempt, can_start)
             attempt.started = monotonic()
@@ -470,6 +625,7 @@ class AiRouter:
             failure: ProviderError | None = None
             result: TextResult | None = None
             try:
+                attempt.may_have_been_billed = True
                 stream = self.adapters[pair.provider].stream_text(payload, credential)
                 async for chunk in stream:
                     if isinstance(chunk, TextDelta):
@@ -490,6 +646,8 @@ class AiRouter:
                 self._error(attempt, exc)
                 raise
             finally:
+                if credential.request_started is False:
+                    attempt.may_have_been_billed = False
                 with CancelScope(shield=True), recording():
                     try:
                         if stream is not None:
@@ -497,10 +655,15 @@ class AiRouter:
                     finally:
                         observation = credential.usage
                         if (
-                            on_record is not None
+                            (on_record is not None or payer.reserves)
                             and result is None
                             and observation is not None
                             and not credential.response_completed
+                            and (
+                                not payer.reserves
+                                or failure is None
+                                or isinstance(failure, OutcomeUnknown)
+                            )
                         ):
                             credential.usage = observation.model_copy(
                                 update={"token_out": None, "token_reasoning": None}

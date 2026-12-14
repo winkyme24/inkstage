@@ -111,7 +111,9 @@ def request_id(headers: httpx.Headers | httpx2.Headers) -> str | None:
     return value if value and re.fullmatch(r"[A-Za-z0-9_.:-]{1,255}", value) else None
 
 
-def event_error(code: object) -> ProviderError:
+def event_error(code: object, credential: ProviderCredential) -> ProviderError:
+    if not credential.response_completed and not credential.response_has_content:
+        credential.refused_before_work = True
     if code in ("rate_limit_error", "rate_limit_exceeded"):
         return RateLimited()
     if code in ("authentication_error", "invalid_api_key"):
@@ -181,6 +183,7 @@ def sdk_failures(credential: ProviderCredential) -> Iterator[None]:
             credential.proxy_reached = True
         credential.request_id = request_id(exc.response.headers)
         status = exc.status_code
+        credential.refused_before_work = 400 <= status < 600
         if status == 429:
             raise RateLimited() from None
         if status == 401:
@@ -202,7 +205,9 @@ def sdk_failures(credential: ProviderCredential) -> Iterator[None]:
         httpx.HTTPError,
         httpx2.HTTPError,
     ) as exc:
-        raise transport_failure(exc, credential) from None
+        failure = transport_failure(exc, credential)
+        credential.refused_before_work = not isinstance(failure, OutcomeUnknown)
+        raise failure from None
     except (openai.APIError, anthropic.APIError):
         # An unclassified SDK failure cannot establish that no request was sent.
         raise OutcomeUnknown() from None
@@ -218,7 +223,8 @@ def map_sdk_failures(
         with sdk_failures(credential):
             yield
     except OutcomeUnknown:
-        credential.usage = None
+        if not credential.preserve_reported_usage:
+            credential.usage = None
         raise
     except RETRYABLE_ERRORS:
         if credential.response_completed:

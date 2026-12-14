@@ -111,6 +111,8 @@ def test_undo_classification_accounts_for_live_references() -> None:
         "outline_nodes.entity_ids",
         "entities.data",
         "scenes.brief",
+        # Reservation input sizes contain only integer counts.
+        "actions.planned_input_sizes",
         # Archived snapshots and adoption bookkeeping tolerate missing targets.
         "entity_revisions.snapshot",
         # Trash anchors guide restore and do not keep a live node in place.

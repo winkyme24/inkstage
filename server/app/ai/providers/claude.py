@@ -104,6 +104,7 @@ class ClaudeAdapter:
     async def generate_text(
         self, request: TextRequest, credential: ProviderCredential
     ) -> TextResult:
+        credential.request_started = False
         with map_sdk_failures(
             credential, through_proxy=self.settings.outbound_proxy is not None
         ):
@@ -115,8 +116,10 @@ class ClaudeAdapter:
                     timeout=self.settings.ai_timeout_seconds,
                     http_client=http,
                 )
+                params = payload(request, credential)
+                credential.request_started = True
                 async with client.messages.with_streaming_response.create(
-                    **payload(request, credential)
+                    **params
                 ) as raw:
                     credential.response_started = True
                     credential.request_id = request_id(raw.headers)
@@ -126,7 +129,9 @@ class ClaudeAdapter:
                         "type"
                     ) != "error" or bool(message.get("content"))
                     if message.get("type") == "error":
-                        raise event_error(mapping(message.get("error")).get("type"))
+                        raise event_error(
+                            mapping(message.get("error")).get("type"), credential
+                        )
                 return TextResult(
                     text="".join(
                         block["text"]
@@ -141,6 +146,7 @@ class ClaudeAdapter:
     async def stream_text(
         self, request: TextRequest, credential: ProviderCredential
     ) -> AsyncGenerator[TextDelta | TextResult, None]:
+        credential.request_started = False
         with map_sdk_failures(
             credential, through_proxy=self.settings.outbound_proxy is not None
         ):
@@ -155,8 +161,10 @@ class ClaudeAdapter:
                 parts: list[str] = []
                 usage: dict[str, Any] = {}
                 reason: object = None
+                params = payload(request, credential)
+                credential.request_started = True
                 async with client.messages.with_streaming_response.create(
-                    stream=True, **payload(request, credential)
+                    stream=True, **params
                 ) as raw:
                     credential.response_started = True
                     credential.request_id = request_id(raw.headers)
@@ -183,7 +191,9 @@ class ClaudeAdapter:
                                 if text:
                                     yield TextDelta(text=text)
                         elif kind == "error":
-                            raise event_error(mapping(event.get("error")).get("type"))
+                            raise event_error(
+                                mapping(event.get("error")).get("type"), credential
+                            )
                         elif kind == "message_stop":
                             credential.response_completed = True
                             credential.usage = usage_from_message(usage)

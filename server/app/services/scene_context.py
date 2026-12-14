@@ -7,6 +7,7 @@ from sqlalchemy import true
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 
+from app.ai.payer import OWN_KEYS, choose_payer
 from app.ai.router import AiRouter
 from app.core.errors import AppError
 from app.core.user_text import STORED_TEXT
@@ -45,12 +46,15 @@ from app.services.scene_context_data import (
     ContextReference,
     ContextRequest,
     ContextSizePreview,
+    PayerContextPreview,
+    PayerContextSize,
     ReaderContextManifest,
     SceneContext,
     SceneContextRead,
     SceneRunTool,
     SceneTool,
     StandardBlock,
+    scene_profile,
 )
 from app.services.scene_context_limits import (
     GROUP_LABELS,
@@ -81,6 +85,7 @@ from app.services.scene_data import (
 )
 from app.services.scene_estimate import (
     estimate_cost,
+    plan_request,
     rates_for_scene,
     revise_quote,
     scene_pricing,
@@ -1176,10 +1181,70 @@ async def context_preview(
     request: ContextRequest,
     prompts: dict[str, Prompt],
     ai: AiRouter,
-) -> ContextPreview:
+    payer_id: str | None = None,
+) -> ContextPreview | PayerContextPreview:
     source, prepared = await prepare_context(store, scene_id, request, prompts)
     context = select_context(source, request, prepared)
     spend = await scene_spend(store, scene_id)
+    payer = await choose_payer(
+        store.session, store.project.owner_id, ai.meter.payers, payer_id
+    )
+    if payer.id != OWN_KEYS:
+        from app.services.scene_generation import scene_request
+
+        tier, role = scene_profile(request.tool, request.format)
+        cap = None
+        if request.tool == "scene_revise":
+            cap, _, _ = await revise_quote(
+                ai,
+                store,
+                context.calls[0].output_characters or 0,
+                format=request.format,
+                payer=payer,
+            )
+        variants = []
+        for item in prepared.values():
+            quote = None
+            if item.preview.available:
+                plan = [
+                    await plan_request(
+                        ai,
+                        store,
+                        payer,
+                        request.tool,
+                        tier,
+                        role,
+                        scene_request(request.tool, item.blocks_for_call(index), cap),
+                        call.output_characters,
+                    )
+                    for index, call in enumerate(item.calls)
+                ]
+                quote = payer.quote(
+                    await ai.estimate(
+                        store.session, store.project.owner_id, payer.id, plan
+                    )
+                )
+            variants.append(
+                PayerContextSize(
+                    **item.preview.model_dump(exclude={"estimate"}),
+                    quote=quote,
+                )
+            )
+        selected = next(
+            item
+            for item in variants
+            if item.context_size == context.preview.context_size
+        )
+        assert selected.quote is not None
+        return PayerContextPreview(
+            selected_size=selected.context_size,
+            sizes=variants,
+            calls=len(context.calls),
+            output_cap_tokens=cap or OUTPUT_CAPS[request.tool],
+            active_runs=spend.active_runs,
+            includes_earlier_reveals=source.scene.narrative_pos is not None,
+            quote=selected.quote,
+        )
     # The approaches estimate uses observed output lengths. Other prompts
     # prepare the expected output length along with the call block.
     target = context.calls[0].output_characters or 0

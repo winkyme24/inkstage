@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
+from app.ai.payer import Quote
 from app.ai.types import Tier
 from app.core.user_text import UserText
 from app.services.entity_data import StrictFields
@@ -52,6 +53,7 @@ class ContextRequest(StrictFields):
     instruction: Annotated[UserText, Field(min_length=1, max_length=2000)] | None = None
     base_version_id: UUID | None = None
     draft_revision: DraftRevision | None = None
+    payer: str | None = Field(default=None, exclude=True)
 
     @model_validator(mode="after")
     def tool_input(self) -> Self:
@@ -98,7 +100,7 @@ class SceneCostEstimate(StrictFields):
     measured_calls: int
 
 
-class ContextSizePreview(StrictFields):
+class ContextSize(StrictFields):
     context_size: Size
     context_digest: Digest
     available: bool
@@ -108,7 +110,24 @@ class ContextSizePreview(StrictFields):
     per_call_characters: list[int]
     cut_details: list[ContextCut]
     pov_shortened: bool
+
+
+class ContextSizePreview(ContextSize):
     estimate: SceneCostEstimate | None = None
+
+
+class PayerContextSize(ContextSize):
+    quote: Quote | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
+class PayerContextPreview(StrictFields):
+    selected_size: Size
+    sizes: list[PayerContextSize]
+    calls: int
+    output_cap_tokens: int
+    active_runs: int
+    includes_earlier_reveals: bool
+    quote: Quote
 
 
 class ContextPreview(StrictFields):

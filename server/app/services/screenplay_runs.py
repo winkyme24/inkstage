@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
+from app.ai.payer import OWN_KEYS, Payer, Quote, choose_payer
 from app.ai.router import AiRouter
 from app.ai.types import Tier
 from app.core.errors import AppError
@@ -53,8 +54,13 @@ from app.services.scene_data import (
     Writing,
     hash_text,
 )
-from app.services.scene_estimate import OutputQuote, estimate_cost, output_quotes
-from app.services.scene_generation import SceneGeneration
+from app.services.scene_estimate import (
+    OutputQuote,
+    estimate_cost,
+    output_quotes,
+    plan_request,
+)
+from app.services.scene_generation import SceneGeneration, scene_request
 from app.services.scene_versions import SceneVersions
 from app.services.scenes import SceneStore
 from app.services.screenplay_outcomes import ScreenplaySceneOutcome
@@ -63,6 +69,7 @@ from app.services.screenplay_outcomes import ScreenplaySceneOutcome
 class ScreenplaySelection(StrictFields):
     scene_ids: Annotated[list[UUID], Field(min_length=1, max_length=10)]
     tier: Tier = "strong"
+    payer: str | None = None
 
     @model_validator(mode="after")
     def unique_scenes(self) -> Self:
@@ -104,6 +111,23 @@ class ScreenplayPreview(StrictFields):
     pricing_status: ScenePricingStatus
     budget_unreliable: bool
     budget_every_run: bool
+
+
+class PayerScreenplayScene(StrictFields):
+    scene_id: UUID
+    source_version_id: UUID
+    input_characters: int
+    output_cap_tokens: int
+
+
+class PayerScreenplayPreview(StrictFields):
+    context_digest: str
+    scenes: list[PayerScreenplayScene]
+    skipped_scene_ids: list[UUID]
+    no_room: list[ScreenplayNoRoom]
+    calls: int
+    output_cap_tokens: int
+    quote: Quote
 
 
 @dataclass(frozen=True)
@@ -314,11 +338,20 @@ async def prepare_screenplay_calls(
 
 
 async def quote_screenplay_calls(
-    ai: AiRouter, store: SceneStore, prepared: list[ScreenplayCall], tier: Tier
+    ai: AiRouter,
+    store: SceneStore,
+    prepared: list[ScreenplayCall],
+    tier: Tier,
+    payer: Payer | None = None,
 ) -> tuple[list[tuple[ScreenplayCall, OutputQuote]], list[ScreenplayNoRoom]]:
     lengths = [item.call.output_characters or 0 for item in prepared]
     quotes = await output_quotes(
-        ai, store, "screenplay_adapt", lengths, tier_override=tier
+        ai,
+        store,
+        "screenplay_adapt",
+        lengths,
+        tier_override=tier,
+        payer=payer,
     )
     available = []
     no_room = []
@@ -384,9 +417,50 @@ async def screenplay_preview(
     prompts: tuple[Prompt, Prompt],
     ai: AiRouter,
     tier: Tier = "strong",
-) -> ScreenplayPreview:
+    payer_id: str | None = None,
+) -> ScreenplayPreview | PayerScreenplayPreview:
     prepared, omitted = await prepare_screenplay_calls(store, scene_ids, prompts)
-    available, no_room = await quote_screenplay_calls(ai, store, prepared, tier)
+    owner = store.project.owner_id
+    payer = await choose_payer(store.session, owner, ai.meter.payers, payer_id)
+    available, no_room = await quote_screenplay_calls(ai, store, prepared, tier, payer)
+    if payer.id != OWN_KEYS:
+        plan = []
+        payer_scenes = []
+        for item, output in available:
+            call = item.call
+            assert call.source_version_id is not None
+            plan.append(
+                await plan_request(
+                    ai,
+                    store,
+                    payer,
+                    "screenplay_adapt",
+                    tier,
+                    "screenplay.writer",
+                    scene_request("screenplay_adapt", call.blocks, output.tokens),
+                    call.output_characters,
+                )
+            )
+            payer_scenes.append(
+                PayerScreenplayScene(
+                    scene_id=item.scene.id,
+                    source_version_id=call.source_version_id,
+                    input_characters=item.preview.limit,
+                    output_cap_tokens=output.tokens,
+                )
+            )
+        payer_estimate = await ai.estimate(store.session, owner, payer.id, plan)
+        return PayerScreenplayPreview(
+            context_digest=batch_digest(available, no_room, omitted, tier),
+            scenes=payer_scenes,
+            skipped_scene_ids=omitted,
+            no_room=no_room,
+            calls=len(payer_scenes),
+            output_cap_tokens=max(
+                (item.output_cap_tokens for item in payer_scenes), default=0
+            ),
+            quote=payer.quote(payer_estimate),
+        )
     status = batch_pricing(available)
     writing = Writing.model_validate(store.project.writing, context=STORED_TEXT)
     every_run = project_budget(writing) == 0
@@ -466,39 +540,54 @@ async def prepare_screenplay_generation(
     *,
     expected_context: str | None = None,
     tier: Tier = "strong",
+    payer: Payer | None = None,
 ) -> SceneGeneration:
     selection = anchored_scene_ids(run.anchor)
     prepared, omitted = await prepare_screenplay_calls(
         store, [UUID(value) for value in selection], prompts
     )
-    available, no_room = await quote_screenplay_calls(assist.ai, store, prepared, tier)
+    available, no_room = await quote_screenplay_calls(
+        assist.ai, store, prepared, tier, payer
+    )
     if expected_context is not None and expected_context != batch_digest(
         available, no_room, omitted, tier
     ):
         raise AppError("scenes.submission_changed", 409, {"context_changed": True})
     pricing_status = batch_pricing(available)
     writing = Writing.model_validate(store.project.writing, context=STORED_TEXT)
-    skipped = await confirm_screenplay_budget(
-        store,
-        writing,
-        run,
-        [
-            (
-                item.scene,
-                hash_text(
-                    f"{item.call.source_version_id}:{quote.tokens}"
-                    + ":"
-                    + ":".join(hash_text(part.content) for part in item.call.blocks)
-                ),
-            )
-            for item, quote in available
-        ],
-        confirmation,
-        skip_over_budget,
-        pricing_status,
-        selection=selection,
-        no_room=[issue.model_dump(mode="json") for issue in no_room],
-        skip_no_room=skip_no_room,
+    if payer is not None and payer.reserves and no_room and not skip_no_room:
+        raise AppError(
+            "scenes.adaptation_no_room",
+            409,
+            {
+                "no_room": [issue.model_dump(mode="json") for issue in no_room],
+            },
+        )
+    skipped = (
+        set()
+        if payer is not None and payer.reserves
+        else await confirm_screenplay_budget(
+            store,
+            writing,
+            run,
+            [
+                (
+                    item.scene,
+                    hash_text(
+                        f"{item.call.source_version_id}:{quote.tokens}"
+                        + ":"
+                        + ":".join(hash_text(part.content) for part in item.call.blocks)
+                    ),
+                )
+                for item, quote in available
+            ],
+            confirmation,
+            skip_over_budget,
+            pricing_status,
+            selection=selection,
+            no_room=[issue.model_dump(mode="json") for issue in no_room],
+            skip_no_room=skip_no_room,
+        )
     )
     selected = [
         (item, quote) for item, quote in available if item.scene.id not in skipped
