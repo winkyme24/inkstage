@@ -17,6 +17,8 @@ from app.main import create_app
 from app.services.assist.tools import TOOLS
 from app.services.scene_context_data import SCENE_RUN_TOOLS
 
+pytestmark = pytest.mark.usefixtures("replace_extension_entry_points")
+
 
 async def test_health(client: AsyncClient) -> None:
     response = await client.get("/api/health")

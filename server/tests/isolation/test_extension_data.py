@@ -77,15 +77,19 @@ def unmap_sample(sample: DataSample) -> None:
 
 @pytest.fixture
 async def sample(
-    engine: AsyncEngine, account_db: None, monkeypatch: pytest.MonkeyPatch
+    engine: AsyncEngine,
+    account_db: None,
+    replace_extension_entry_points: pytest.MonkeyPatch,
 ) -> AsyncIterator[DataSample]:
     run = map_sample_run()
     extension = DataSample(run)
     table = run.__table__
-    install(monkeypatch, extension)
+    install(replace_extension_entry_points, extension)
     contribution = IsolationContribution({run: RESOURCE}, ALLOW_LIST)
     entries = (TestEntryPoint(lambda: contribution),)
-    monkeypatch.setattr(registry, "entry_points", lambda **_: entries)
+    replace_extension_entry_points.setattr(
+        registry, "entry_points", lambda **_: entries
+    )
     try:
         yield extension
     finally:
@@ -141,7 +145,7 @@ async def test_sample_uses_generic_isolation_checks(
     settings: Settings,
     account_factory: AccountFactory,
     engine: AsyncEngine,
-    monkeypatch: pytest.MonkeyPatch,
+    replace_extension_entry_points: pytest.MonkeyPatch,
     role: Role,
 ) -> None:
     assert_model_coverage()
@@ -160,7 +164,7 @@ async def test_sample_uses_generic_isolation_checks(
         assert_route_coverage(app)
         await assert_cross_owner_isolation(RESOURCE, role, client, account_factory)
         without_resource = IsolationContribution({}, ALLOW_LIST)
-        monkeypatch.setattr(
+        replace_extension_entry_points.setattr(
             registry,
             "entry_points",
             lambda **_: (TestEntryPoint(lambda: without_resource),),
@@ -251,7 +255,7 @@ async def test_bundle_and_removing_extension(
     migrated_sample: DataSample,
     settings: Settings,
     account_factory: AccountFactory,
-    monkeypatch: pytest.MonkeyPatch,
+    replace_extension_entry_points: pytest.MonkeyPatch,
     engine: AsyncEngine,
 ) -> None:
     owner = await account_factory()
@@ -282,7 +286,7 @@ async def test_bundle_and_removing_extension(
 
     table = migrated_sample.run.__table__
     unmap_sample(migrated_sample)
-    install(monkeypatch)
+    install(replace_extension_entry_points)
     await asyncio.to_thread(command.check, migration_plan(settings, ())[0].config)
     app = create_app(settings)
     async with (

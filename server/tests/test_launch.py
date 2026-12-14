@@ -414,7 +414,10 @@ def test_failed_pre_migration_copy_and_crash(
 
 @pytest.mark.parametrize("core_pending", [False, True])
 def test_extension_upgrade_backup_and_restore(
-    home: Path, monkeypatch: pytest.MonkeyPatch, core_pending: bool
+    home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    core_pending: bool,
+    replace_extension_entry_points: pytest.MonkeyPatch,
 ) -> None:
     config = configure()
     database = config.database
@@ -425,7 +428,7 @@ def test_extension_upgrade_backup_and_restore(
     sample = SampleExtension()
     directory = Path(__file__).with_name("extension_data_migrations")
     monkeypatch.setattr(sample, "migrations", lambda: directory)
-    install(monkeypatch, sample)
+    install(replace_extension_entry_points, sample)
     upgrade = command.upgrade
 
     def fail_extension(config: Any, revision: str) -> None:
@@ -462,7 +465,7 @@ def test_extension_upgrade_backup_and_restore(
     launch_backup.snapshot_database(database, restore_copy)
     with pytest.raises(LaunchError, match="extension_newer"):
         _verify_restore(config, restore_copy, restore_copy)
-    install(monkeypatch)
+    install(replace_extension_entry_points)
     _verify_restore(config, restore_copy, restore_copy)
 
 

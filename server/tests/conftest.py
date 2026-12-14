@@ -12,6 +12,7 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import Column, MetaData, Table
 from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.orm import instrumentation
 from sqlalchemy.schema import DropTable
 from starlette.types import Receive, Scope, Send
 
@@ -22,11 +23,43 @@ from app.db import session as sessions
 from app.db.base import Base
 from app.db.migrations.runner import Migration, migration_plan
 from app.db.session import make_engine
+from app.extensions import loader
 from app.extensions.loader import discover_extensions
 from app.main import create_app
+from tests.isolation import registry
 
 # Download tickets are consumed in memory and do not need an exception here.
 _SAFE_WRITE_EXCEPTIONS: frozenset[tuple[str, str]] = frozenset()
+
+
+@pytest.fixture
+def replace_extension_entry_points() -> Iterator[pytest.MonkeyPatch]:
+    metadata = Base.metadata
+    tables = {
+        table for table in metadata.tables.values() if table.name.startswith("x_")
+    }
+    managers = Base.registry._managers
+    with pytest.MonkeyPatch.context() as patch:
+        if tables:
+            # Keep the original Table and mapper objects for the cached modules.
+            # Give temporary mappings their own metadata bookkeeping.
+            Base.registry.configure()
+            patch.setattr(metadata, "tables", type(metadata.tables)(metadata.tables))
+            patch.setattr(metadata, "_schemas", metadata._schemas.copy())
+            patch.setattr(metadata, "_fk_memos", metadata._fk_memos.copy())
+            for key, foreign_keys in metadata._fk_memos.items():
+                metadata._fk_memos[key] = foreign_keys.copy()
+            patch.setattr(Base.registry, "_managers", managers.copy())
+            for mapper in Base.registry.mappers:
+                if mapper.local_table in tables:
+                    del Base.registry._managers[
+                        instrumentation.manager_of_class(mapper.class_)
+                    ]
+            for table in tables:
+                metadata.remove(table)
+        patch.setattr(loader, "entry_points", lambda **_: ())
+        patch.setattr(registry, "entry_points", lambda **_: ())
+        yield patch
 
 
 @pytest.fixture(autouse=True)
