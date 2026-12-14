@@ -47,7 +47,7 @@ def web_dir(tmp_path: Path) -> Path:
 @pytest.fixture
 async def web_client(settings: Settings, web_dir: Path) -> AsyncIterator[AsyncClient]:
     settings.web_dir = web_dir
-    app = create_app(settings)
+    app = create_app(settings, extensions=())
     async with (
         app.router.lifespan_context(app),
         AsyncClient(
@@ -254,7 +254,7 @@ async def test_server_starts_without_a_build(
     if build_directory_exists:
         settings.web_dir.mkdir()
         (settings.web_dir / "sample.txt").write_text("unbuilt marker", encoding="utf-8")
-    app = create_app(settings)
+    app = create_app(settings, extensions=())
     async with (
         app.router.lifespan_context(app),
         AsyncClient(

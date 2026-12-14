@@ -41,10 +41,12 @@ def install(monkeypatch: pytest.MonkeyPatch, *extensions: Extension) -> None:
 
 
 def test_migration_cli_uses_loader_validation(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    replace_extension_entry_points: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delattr(SampleExtension, "interrupt_project")
-    install(monkeypatch, SampleExtension())
+    install(replace_extension_entry_points, SampleExtension())
     assert cli(["migrate"]) == 1
     assert "Extension sample validation failed: interrupt_project must be callable" in (
         capsys.readouterr().err
@@ -80,10 +82,11 @@ async def test_refuses_invalid_extensions(
     attribute: str,
     value: object,
     error: str,
+    replace_extension_entry_points: pytest.MonkeyPatch,
 ) -> None:
     sample = SampleExtension()
     monkeypatch.setattr(sample, attribute, value)
-    install(monkeypatch, sample)
+    install(replace_extension_entry_points, sample)
     with pytest.raises(loader.ExtensionLoadError, match=error):
         async with app.router.lifespan_context(app):
             pytest.fail("Startup must fail")
@@ -91,9 +94,9 @@ async def test_refuses_invalid_extensions(
 
 
 async def test_duplicate_name_restores_routes_and_messages(
-    app: FastAPI, monkeypatch: pytest.MonkeyPatch
+    app: FastAPI, replace_extension_entry_points: pytest.MonkeyPatch
 ) -> None:
-    install(monkeypatch, SampleExtension(), SampleExtension())
+    install(replace_extension_entry_points, SampleExtension(), SampleExtension())
     original_routes = list(app.routes)
     original_messages = app.state.messages
     with pytest.raises(loader.ExtensionLoadError, match="duplicate extension name"):
@@ -106,22 +109,22 @@ async def test_duplicate_name_restores_routes_and_messages(
 
 @pytest.mark.parametrize("names", [("a", "a_b"), ("a_b", "a")])
 def test_rejects_overlapping_table_prefixes(
-    monkeypatch: pytest.MonkeyPatch, names: tuple[str, str]
+    replace_extension_entry_points: pytest.MonkeyPatch, names: tuple[str, str]
 ) -> None:
     first, second = SampleExtension(), SampleExtension()
     first.name, second.name = names
-    install(monkeypatch, first, second)
+    install(replace_extension_entry_points, first, second)
     with pytest.raises(loader.ExtensionLoadError, match="table prefixes overlap"):
         loader.discover_extensions()
 
 
 async def test_rejects_two_identity_providers(
-    app: FastAPI, monkeypatch: pytest.MonkeyPatch
+    app: FastAPI, replace_extension_entry_points: pytest.MonkeyPatch
 ) -> None:
     first = SampleIdentityExtension(SampleIdentity())
     second = SampleIdentityExtension(SampleIdentity())
     second.name = "second"
-    install(monkeypatch, first, second)
+    install(replace_extension_entry_points, first, second)
     with pytest.raises(loader.ExtensionLoadError, match="one extension may supply"):
         async with app.router.lifespan_context(app):
             pytest.fail("Startup must fail")
@@ -131,6 +134,7 @@ async def test_rejects_two_identity_providers(
 def test_identity_cannot_mount_outside_its_routes(
     monkeypatch: pytest.MonkeyPatch,
     path: str,
+    replace_extension_entry_points: pytest.MonkeyPatch,
 ) -> None:
     identity = SampleIdentity()
     router = APIRouter()
@@ -140,7 +144,7 @@ def test_identity_cannot_mount_outside_its_routes(
         pass
 
     monkeypatch.setattr(identity, "routers", lambda: [router])
-    install(monkeypatch, SampleIdentityExtension(identity))
+    install(replace_extension_entry_points, SampleIdentityExtension(identity))
     with pytest.raises(loader.ExtensionLoadError, match="API prefix"):
         loader.discover_extensions()
 
@@ -153,6 +157,7 @@ async def test_checks_effective_registered_routes(
     monkeypatch: pytest.MonkeyPatch,
     kind: str,
     tmp_path: Path,
+    replace_extension_entry_points: pytest.MonkeyPatch,
 ) -> None:
     router = APIRouter()
 
@@ -180,20 +185,22 @@ async def test_checks_effective_registered_routes(
         }[kind]
     sample = SampleExtension()
     monkeypatch.setattr(sample, "routers", lambda: [router])
-    install(monkeypatch, sample)
+    install(replace_extension_entry_points, sample)
     with pytest.raises(loader.ExtensionLoadError, match="only FastAPI HTTP|API prefix"):
         async with app.router.lifespan_context(app):
             pytest.fail("Startup must fail")
 
 
 async def test_refuses_tables_mapped_during_discovery(
-    app: FastAPI, monkeypatch: pytest.MonkeyPatch
+    app: FastAPI, replace_extension_entry_points: pytest.MonkeyPatch
 ) -> None:
     def load() -> Extension:
         Table("sample_record", Base.metadata, Column("id", Integer, primary_key=True))
         return SampleExtension()
 
-    monkeypatch.setattr(loader, "entry_points", lambda **_: (TestEntryPoint(load),))
+    replace_extension_entry_points.setattr(
+        loader, "entry_points", lambda **_: (TestEntryPoint(load),)
+    )
     try:
         with pytest.raises(loader.ExtensionLoadError, match="tables must use"):
             async with app.router.lifespan_context(app):
@@ -203,7 +210,9 @@ async def test_refuses_tables_mapped_during_discovery(
 
 
 async def test_rechecks_routes_after_startup(
-    app: FastAPI, monkeypatch: pytest.MonkeyPatch
+    app: FastAPI,
+    monkeypatch: pytest.MonkeyPatch,
+    replace_extension_entry_points: pytest.MonkeyPatch,
 ) -> None:
     sample = SampleExtension()
     router = APIRouter()
@@ -213,7 +222,7 @@ async def test_rechecks_routes_after_startup(
 
     monkeypatch.setattr(sample, "routers", lambda: [router])
     monkeypatch.setattr(sample, "startup", startup)
-    install(monkeypatch, sample)
+    install(replace_extension_entry_points, sample)
     with pytest.raises(loader.ExtensionLoadError, match="startup failed: only FastAPI"):
         async with app.router.lifespan_context(app):
             pytest.fail("Startup must fail")
@@ -227,6 +236,7 @@ async def test_failure_is_sanitized_and_core_resources_close_in_order(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
     phase: str,
+    replace_extension_entry_points: pytest.MonkeyPatch,
 ) -> None:
     calls = []
     original_dispose = AsyncEngine.dispose
@@ -266,11 +276,15 @@ async def test_failure_is_sanitized_and_core_resources_close_in_order(
     monkeypatch.setattr(AsyncEngine, "dispose", dispose)
 
     sample = SampleExtension()
-    install(monkeypatch, sample)
+    install(replace_extension_entry_points, sample)
     if phase == "discovery":
-        monkeypatch.setattr(loader, "entry_points", lambda **_: fail())
+        replace_extension_entry_points.setattr(
+            loader, "entry_points", lambda **_: fail()
+        )
     elif phase == "entry-point loading":
-        monkeypatch.setattr(loader, "entry_points", lambda **_: (TestEntryPoint(fail),))
+        replace_extension_entry_points.setattr(
+            loader, "entry_points", lambda **_: (TestEntryPoint(fail),)
+        )
     elif phase == "validation":
         monkeypatch.setattr(sample, "messages", fail)
     else:
@@ -293,11 +307,11 @@ async def test_failure_is_sanitized_and_core_resources_close_in_order(
 
 async def test_registration_is_lifespan_local_and_preserves_web_fallback(
     settings: Settings,
-    monkeypatch: pytest.MonkeyPatch,
+    replace_extension_entry_points: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    install(monkeypatch)
+    install(replace_extension_entry_points)
     (tmp_path / "index.html").write_text("Sample app", encoding="utf-8")
     app = main.create_app(settings.model_copy(update={"web_dir": tmp_path}))
     original = list(app.routes)
@@ -306,7 +320,7 @@ async def test_registration_is_lifespan_local_and_preserves_web_fallback(
     assert path not in app.openapi()["paths"]
     async with app.router.lifespan_context(app):
         assert app.routes == original
-    install(monkeypatch, sample)
+    install(replace_extension_entry_points, sample)
 
     for _ in range(2):
         async with app.router.lifespan_context(app):

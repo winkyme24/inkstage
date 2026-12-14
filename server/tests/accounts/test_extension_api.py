@@ -22,20 +22,15 @@ SAMPLE_PATH = "/api/x/sample/api/auth/me"
 
 
 @pytest.fixture
-def no_installed_extensions(monkeypatch: pytest.MonkeyPatch) -> None:
-    install(monkeypatch)
-
-
-@pytest.fixture
-def installed_sample(monkeypatch: pytest.MonkeyPatch) -> None:
+def installed_sample(replace_extension_entry_points: pytest.MonkeyPatch) -> None:
     def discover(*, group: str) -> tuple[EntryPoint, ...]:
         assert group == "inkstage.extensions"
         return (EntryPoint("sample", "tests.extension_sample:SampleExtension", group),)
 
-    monkeypatch.setattr(loader, "entry_points", discover)
+    replace_extension_entry_points.setattr(loader, "entry_points", discover)
 
 
-@pytest.mark.usefixtures("no_installed_extensions")
+@pytest.mark.usefixtures("replace_extension_entry_points")
 async def test_surface_without_extensions(
     client: AsyncClient, account_factory: AccountFactory
 ) -> None:
@@ -52,12 +47,14 @@ async def test_surface_without_extensions(
 
 
 async def test_alternate_identity_serves_core_routes(
-    app: FastAPI, account_factory: AccountFactory, monkeypatch: pytest.MonkeyPatch
+    app: FastAPI,
+    account_factory: AccountFactory,
+    replace_extension_entry_points: pytest.MonkeyPatch,
 ) -> None:
     user = await account_factory(locale="zh-CN")
     other = await account_factory()
     identity = SampleIdentity(user)
-    install(monkeypatch, SampleIdentityExtension(identity))
+    install(replace_extension_entry_points, SampleIdentityExtension(identity))
     assert "/api/local/session" in app.openapi()["paths"]
 
     async with app.router.lifespan_context(app):
@@ -202,7 +199,7 @@ async def test_extension_error_envelopes(
 async def test_feature_failure_isolated_and_auth_connection_released(
     app: FastAPI,
     account_factory: AccountFactory,
-    monkeypatch: pytest.MonkeyPatch,
+    replace_extension_entry_points: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     connections = set()
@@ -242,7 +239,7 @@ async def test_feature_failure_isolated_and_auth_connection_released(
         def load(self) -> type[SampleExtension]:
             return self.extension
 
-    monkeypatch.setattr(
+    replace_extension_entry_points.setattr(
         loader, "entry_points", lambda **_: [Entry(Broken), Entry(Healthy)]
     )
     user = await account_factory()

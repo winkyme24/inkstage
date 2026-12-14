@@ -3,6 +3,7 @@ from collections.abc import AsyncIterator
 from dataclasses import asdict
 from datetime import timedelta
 from time import monotonic
+from unittest.mock import AsyncMock
 from uuid import UUID
 
 import pytest
@@ -40,6 +41,7 @@ from app.db.migrations.runner import migration_plan
 from app.db.models import Action
 from app.extensions.loader import discover_extensions
 from app.main import create_app
+from app.services.assist import runs as assist_runs
 from tests.accounts.conftest import AccountFactory
 from tests.async_wait import wait_with_active_timeout
 from tests.isolation import registry
@@ -379,7 +381,15 @@ async def test_cancel_after_action_insert_closes_reservation(
 
 
 @pytest.mark.parametrize(
-    "ending", ["cancel", "delete", "delete_after_response", "shutdown", "spawn_failed"]
+    "ending",
+    [
+        "cancel",
+        "delete",
+        "delete_after_response",
+        "delete_after_record",
+        "shutdown",
+        "spawn_failed",
+    ],
 )
 async def test_run_endings(
     app: FastAPI,
@@ -395,6 +405,9 @@ async def test_run_endings(
     ai: AiRouter = app.state.ai
     started = asyncio.Event()
     release_record = asyncio.Event()
+    finish = AsyncMock(wraps=finish_action)
+    if ending == "delete_after_record":
+        monkeypatch.setattr(assist_runs, "finish_action", finish)
 
     class BlockingAdapter(FakeAdapter):
         async def generate_text(
@@ -405,7 +418,8 @@ async def test_run_endings(
             raise AssertionError("Only cancellation should end this provider call")
 
     ai.adapters = {"anthropic": BlockingAdapter(ANSWER, OBSERVED)}
-    if ending == "delete_after_response":
+    recorded_response = ending in ("delete_after_response", "delete_after_record")
+    if recorded_response:
         ai.adapters = {"anthropic": FakeAdapter(ANSWER, OBSERVED)}
         ai.meter.prices = {
             "anthropic": {"sample": {"token_in": "0.001", "token_out": "0.002"}}
@@ -413,6 +427,11 @@ async def test_run_endings(
         save_attempt = ai.meter.record
 
         async def delayed_record(attempt: Attempt) -> tuple[UUID, int | None]:
+            if ending == "delete_after_record":
+                result = await save_attempt(attempt)
+                started.set()
+                await release_record.wait()
+                return result
             started.set()
             await release_record.wait()
             return await save_attempt(attempt)
@@ -442,23 +461,33 @@ async def test_run_endings(
         try:
             await wait_with_active_timeout(started.wait(), 5)
             async with ai.meter.read() as session:
-                [pending] = await pending_calls(session, user.id).list()
-                assert (
-                    pending.credential_id is None
-                    and pending.credential_ref == "sample-slot"
-                )
+                pending = await pending_calls(session, user.id).list()
+                if ending == "delete_after_record":
+                    assert not pending
+                else:
+                    [attempt] = pending
+                    assert (
+                        attempt.credential_id is None
+                        and attempt.credential_ref == "sample-slot"
+                    )
             if ending == "cancel":
                 assert (await client.post(f"{path}/{run_id}/cancel")).status_code == 200
-            elif ending in ("delete", "delete_after_response"):
+            elif ending.startswith("delete"):
                 assert (
                     await client.delete(f"/api/projects/{project}")
                 ).status_code == 204
+                if ending == "delete_after_record":
+                    assert sample.payer.observed[-1] == ActionOutcome(
+                        "interrupted", 5, 0
+                    )
         finally:
             release_record.set()
         await app.state.runner.shutdown()
     async with ai.meter.completion.begin() as session:
         [action] = await actions(session, user.id).list()
         assert not await pending_calls(session, user.id).list()
+        if ending == "delete_after_record":
+            assert [call.args[2] for call in finish.await_args_list] == [action.id] * 2
         expected = "failed" if ending == "spawn_failed" else "interrupted"
         assert (action.status, action.payer_error) == (expected, False)
         # A late or repeated cleanup must leave the original outcome intact.
@@ -473,12 +502,10 @@ async def test_run_endings(
     if ending != "spawn_failed":
         record = sample.payer.observed[0]
         assert isinstance(record, CallRecord)
-        assert record.status == (
-            "ok" if ending == "delete_after_response" else "aborted"
-        )
+        assert record.status == ("ok" if recorded_response else "aborted")
     assert sample.payer.observed[-1] == ActionOutcome(
         expected,
-        5 if ending == "delete_after_response" else 0,
-        int(ending not in ("delete_after_response", "spawn_failed")),
+        5 if recorded_response else 0,
+        int(not recorded_response and ending != "spawn_failed"),
     )
     assert len(sample.payer.observed) == (1 if ending == "spawn_failed" else 2)
