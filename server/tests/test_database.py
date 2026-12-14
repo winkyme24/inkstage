@@ -114,6 +114,7 @@ async def test_sqlite_pragmas(engine: AsyncEngine) -> None:
             await connection.run_sync(metadata.drop_all)
 
 
+@pytest.mark.usefixtures("replace_extension_entry_points")
 async def test_session_commit_and_rollback(
     app: FastAPI, client: AsyncClient, engine: AsyncEngine, sample_table: None
 ) -> None:
@@ -135,6 +136,7 @@ async def test_session_commit_and_rollback(
     assert len(rows) == 1
 
 
+@pytest.mark.usefixtures("replace_extension_entry_points")
 async def test_commit_failure_returns_error(
     app: FastAPI, client: AsyncClient, engine: AsyncEngine, sample_table: None
 ) -> None:

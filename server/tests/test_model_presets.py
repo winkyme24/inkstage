@@ -116,7 +116,7 @@ async def test_startup_loads_override_without_dns(
         pytest.fail("Preset loading must not resolve hostnames")
 
     monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", unexpected_dns)
-    app = create_app(settings)
+    app = create_app(settings, extensions=())
     async with app.router.lifespan_context(app):
         (preset,) = app.state.model_presets
         assert preset.name == "Sample"
