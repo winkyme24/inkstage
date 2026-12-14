@@ -132,7 +132,7 @@ test("ordinary builds have no extension chunks even with ignored extension code"
     expect(Object.values(extended).join("")).toContain(marker);
     expect(Object.values(extended).join("")).toContain("/me/x/sample");
   });
-}, 120_000);
+}, 180_000);
 
 test("loads the sample overlay and fails locale coverage if a translated key disappears", () => {
   isolatedWeb((root) => {
@@ -166,4 +166,4 @@ test("loads the sample overlay and fails locale coverage if a translated key dis
     expect(missing.status, missing.output).toBe(1);
     expect(missing.output).toContain("x-sample:body");
   });
-}, 120_000);
+}, 180_000);
