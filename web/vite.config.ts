@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 import en from "./src/locales/en/upgrade.json";
 import zhCN from "./src/locales/zh-CN/upgrade.json";
@@ -6,7 +7,20 @@ function escapeText(text: string) {
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
 }
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
+  resolve: {
+    alias: {
+      // Point public builds at a file so neither glob matches any overlay.
+      "@inkstage-overlays": fileURLToPath(
+        new URL(
+          mode === "extensions"
+            ? "./src/extensions"
+            : "./src/extensions/README.md",
+          import.meta.url,
+        ),
+      ),
+    },
+  },
   build: { assetsInlineLimit: 0 },
   plugins: [
     {
@@ -43,4 +57,4 @@ export default defineConfig({
       },
     },
   ],
-});
+}));

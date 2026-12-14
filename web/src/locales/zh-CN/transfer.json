@@ -1,4 +1,5 @@
 {
+  "extensionExport": "项目文件不含扩展功能的结果，请在各自的页面导出。",
   "title": "导入导出",
   "export": "导出《{{name}}》",
   "format": "格式",

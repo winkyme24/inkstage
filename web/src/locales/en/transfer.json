@@ -1,4 +1,5 @@
 {
+  "extensionExport": "The project file omits add-on results. Export them from their own screens.",
   "title": "Import and export",
   "export": "Export “{{name}}”",
   "format": "File format",

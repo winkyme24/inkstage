@@ -79,7 +79,7 @@ export function AppFrame({
       .filter(
         (entry) =>
           entry.area === area &&
-          (!entry.feature || features[entry.feature] !== "locked"),
+          (!entry.feature || Object.hasOwn(features, entry.feature)),
       )
       .map((entry) => ({
         id: entry.id,

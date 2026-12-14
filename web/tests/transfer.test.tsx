@@ -20,6 +20,7 @@ import {
 useTestServer();
 beforeEach(() => {
   vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  server.use(http.get(url("/api/extensions"), () => HttpResponse.json([])));
 });
 afterEach(() => {
   vi.restoreAllMocks();
@@ -38,6 +39,54 @@ async function renderTransfer() {
   await screen.findByRole("heading", { name: "Import and export" });
   return user;
 }
+
+const extensionNotice =
+  "The project file omits add-on results. Export them from their own screens.";
+
+test("reports stored extension results on the transfer screen", async () => {
+  server.use(
+    http.get(url("/api/extensions"), () =>
+      HttpResponse.json([
+        { name: "notes", features: ["notes.read"], stores_project_data: false },
+        { name: "index", features: ["index.read"], stores_project_data: true },
+      ]),
+    ),
+  );
+  await renderTransfer();
+  expect(await screen.findByText(extensionNotice)).toBeVisible();
+});
+
+test.each(["empty", "no stored results", "unreachable", "unreadable"])(
+  "lets the reader export without an extension notice when discovery is %s",
+  async (state) => {
+    const discover = vi.fn(() => {
+      if (state === "unreachable") return HttpResponse.error();
+      if (state === "unreadable") return HttpResponse.json({ extensions: [] });
+      return HttpResponse.json(
+        state === "empty"
+          ? []
+          : [
+              {
+                name: "notes",
+                features: ["notes.read"],
+                stores_project_data: false,
+              },
+            ],
+      );
+    });
+    server.use(
+      http.get(url("/api/extensions"), discover),
+      http.get(url(exportPath), () => HttpResponse.text("sample")),
+    );
+    const user = await renderTransfer();
+    await user.click(
+      screen.getByRole("button", { name: "Download project file" }),
+    );
+    expect(await screen.findByText("Download requested.")).toBeVisible();
+    expect(discover).toHaveBeenCalledOnce();
+    expect(screen.queryByText(extensionNotice)).toBeNull();
+  },
+);
 
 test("downloads Markdown from the GET address and points to both import screens", async () => {
   const probe = vi.fn(() => HttpResponse.text("sample"));

@@ -1,4 +1,5 @@
 {
+  "featureLocked": "此功能当前不可用。",
   "writeOutcomeUnknown": "墨台无法确认操作结果。请先检查修改是否已保存，再决定是否重试。",
   "network": "无法连接到墨台。请检查连接后重试。",
   "unexpected": "墨台收到了无法识别的响应。",
